@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Tab actions shared by keyboard shortcuts, the tab context menu and the command palette. */
+import { toast } from 'sonner';
+
 import { isTauri, newId } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
-import { SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
+import {
+  SFTP_TAB,
+  VAULT_TAB,
+  useApp,
+  type Tab,
+  type TerminalTab,
+  type WorkspaceTab,
+} from '@/stores/app';
 
+import { MAX_PANES, type Side } from '../workspaces/paneTree';
 import { terminalRegistry } from './registry';
 
 /** Tabs shown in the tab bar, in order (workspace panes are inside their workspace). */
@@ -62,14 +72,54 @@ export function duplicate(id: string): void {
   s.duplicateTab(id, newId(), localCwd(tab));
 }
 
-/** Splits tab `id` (or the focused pane of a workspace) with another connection like it. */
-export function splitPane(id: string): void {
+/** Smallest pane a split may leave, in CSS pixels. */
+export const MIN_PANE = { width: 160, height: 90 };
+
+/**
+ * Splits `id` (a terminal tab, a pane, or a split tab's focused pane) and opens another
+ * connection like it on `side`: the same host, or a local shell with the same profile in the
+ * same directory. Says so instead if the pane is too small or the tab is full.
+ */
+export function splitPane(id: string, side: Side = 'right'): void {
   const s = useApp.getState();
   const tab = s.tabs.find((t) => t.id === id);
   const source =
     tab?.kind === 'workspace' ? s.tabs.find((t) => t.id === (tab.focused ?? tab.panes[0])) : tab;
   if (source?.kind !== 'terminal') return;
-  s.splitPane(id, newId(), newId(), localCwd(source));
+  const ws = s.tabs.find((t) => t.id === source.workspace);
+  if (ws?.kind === 'workspace' && ws.panes.length >= MAX_PANES) {
+    toast.info(i18n.t('panes.full', { count: MAX_PANES }));
+    return;
+  }
+  // Splitting a maximized pane splits the visible one; restore the split first.
+  if (ws?.kind === 'workspace' && ws.zoomed) s.updateTab(ws.id, { zoomed: null });
+  const slot = document.querySelector(`[data-terminal-slot="${CSS.escape(source.id)}"]`);
+  const rect = slot?.getBoundingClientRect();
+  const across = side === 'left' || side === 'right';
+  if (
+    rect &&
+    rect.width > 0 &&
+    (across ? rect.width / 2 < MIN_PANE.width : rect.height / 2 < MIN_PANE.height)
+  ) {
+    toast.info(i18n.t('panes.noRoom'));
+    return;
+  }
+  s.splitPane(source.id, side, newId(), newId(), localCwd(source));
+}
+
+/** The split tab that is active and has more than one pane, if any. */
+export function activeSplit(): WorkspaceTab | null {
+  const { tabs, activeTab } = useApp.getState();
+  const tab = tabs.find((t) => t.id === activeTab);
+  return tab?.kind === 'workspace' && tab.panes.length > 1 ? tab : null;
+}
+
+/** Takes a pane out of its split into a tab of its own, right after the split. */
+export function moveToNewTab(wsId: string, paneId: string): void {
+  const s = useApp.getState();
+  const visible = visibleTabs(s.tabs);
+  const after = visible[visible.findIndex((t) => t.id === wsId) + 1];
+  s.detachPane(wsId, paneId, after?.id ?? null);
 }
 
 /** Whether a command is running in tab `id` (or in one of its panes). */

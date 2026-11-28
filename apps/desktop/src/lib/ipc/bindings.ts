@@ -1045,6 +1045,14 @@ export type PairingInfo = {
 	code: string,
 };
 
+/**
+ *  The pane tree of a workspace: a split holds children with relative sizes, a leaf refers to
+ *  a pane of [`WorkspaceTemplate::panes`] by index.
+ */
+export type PaneLayout = { type: "leaf"; pane: number } | { type: "split"; direction: SplitDirection; children: PaneLayout[]; 
+/**  Fractions of the split's size, one per child (sum to 1.0). */
+sizes: (number | null)[] };
+
 /**  Where path suggestions come from. */
 export type PathSource = 
 /**  No listings (e.g. telnet or an unsaved host). */
@@ -1342,6 +1350,9 @@ export type Snippet_Serialize = {
 	updatedAt: number | null,
 };
 
+/**  How a split lays out its children: side by side (`row`) or stacked (`column`). */
+export type SplitDirection = "row" | "column";
+
 /**  SSH protocol settings. */
 export type SshConfig = SshConfig_Serialize | SshConfig_Deserialize;
 
@@ -1590,15 +1601,13 @@ export type VaultStatus_Serialize = {
 /**  Identifier of a [`crate::WorkspaceTemplate`]. */
 export type WorkspaceId = string;
 
-/**  Workspace layout mode. */
-export type WorkspaceMode = "split" | "focus";
-
 /**  One pane in a workspace template. */
 export type WorkspacePane = WorkspacePane_Serialize | WorkspacePane_Deserialize;
 
 /**  One pane in a workspace template. */
 export type WorkspacePane_Deserialize = {
-	host: HostId,
+	/**  The host to connect to; `None` opens a local terminal. */
+	host?: HostId | null,
 	title?: string | null,
 	cwd?: string | null,
 	command?: string | null,
@@ -1606,7 +1615,8 @@ export type WorkspacePane_Deserialize = {
 
 /**  One pane in a workspace template. */
 export type WorkspacePane_Serialize = {
-	host: HostId,
+	/**  The host to connect to; `None` opens a local terminal. */
+	host: HostId | null,
 	title: string | null,
 	cwd: string | null,
 	command: string | null,
@@ -1619,10 +1629,9 @@ export type WorkspaceTemplate = WorkspaceTemplate_Serialize | WorkspaceTemplate_
 export type WorkspaceTemplate_Deserialize = {
 	id: WorkspaceId,
 	label: string,
-	mode: WorkspaceMode,
 	panes: WorkspacePane_Deserialize[],
-	/**  Column fractions for the grid layout (sum to 1.0). */
-	columnSizes?: (number | null)[],
+	/**  How the panes are arranged; `None` lays them out in a grid. */
+	layout?: PaneLayout | null,
 	createdAt?: number | null,
 	updatedAt?: number | null,
 };
@@ -1631,10 +1640,9 @@ export type WorkspaceTemplate_Deserialize = {
 export type WorkspaceTemplate_Serialize = {
 	id: WorkspaceId,
 	label: string,
-	mode: WorkspaceMode,
 	panes: WorkspacePane_Serialize[],
-	/**  Column fractions for the grid layout (sum to 1.0). */
-	columnSizes: (number | null)[],
+	/**  How the panes are arranged; `None` lays them out in a grid. */
+	layout: PaneLayout | null,
 	createdAt: number | null,
 	updatedAt: number | null,
 };

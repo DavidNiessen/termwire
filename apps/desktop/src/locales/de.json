@@ -527,7 +527,7 @@
       "tabs": "Tabs",
       "app": "App",
       "terminal": "Terminal",
-      "workspaces": "Arbeitsbereiche",
+      "workspaces": "Geteilte Bereiche & Workspaces",
       "fixed": "Eingebaut"
     },
     "shortcutPress": "Tasten drücken…",
@@ -641,7 +641,6 @@
     "search": "Im Terminal suchen",
     "settings": "Einstellungen",
     "sidePanel": "Seitenleiste ein/aus",
-    "splitMode": "Geteilt / Fokus umschalten",
     "connect": "Mit Host verbinden…",
     "reopenTab": "Geschlossenen Tab wiederherstellen",
     "duplicateTab": "Tab duplizieren",
@@ -660,9 +659,19 @@
     "zoomOut": "Kleinere Schrift",
     "zoomReset": "Schriftgröße zurücksetzen",
     "paste": "Einfügen",
-    "splitPane": "Bereich teilen",
     "nextPane": "Nächster Bereich",
-    "prevPane": "Vorheriger Bereich"
+    "prevPane": "Vorheriger Bereich",
+    "splitRight": "Rechts teilen",
+    "splitDown": "Unten teilen",
+    "focusPaneLeft": "Linken Bereich fokussieren",
+    "focusPaneRight": "Rechten Bereich fokussieren",
+    "focusPaneUp": "Oberen Bereich fokussieren",
+    "focusPaneDown": "Unteren Bereich fokussieren",
+    "resizePaneLeft": "Trennlinie nach links",
+    "resizePaneRight": "Trennlinie nach rechts",
+    "resizePaneUp": "Trennlinie nach oben",
+    "resizePaneDown": "Trennlinie nach unten",
+    "zoomPane": "Bereich maximieren / wiederherstellen"
   },
   "snippets": {
     "all": "Alle",
@@ -895,11 +904,37 @@
     "create_other": "Arbeitsbereich erstellen ({{count}})",
     "defaultName_one": "Arbeitsbereich",
     "defaultName_other": "Arbeitsbereich · {{count}} Hosts",
-    "focusMode": "Fokus",
     "saveTemplate": "Speichern",
     "saved": "Arbeitsbereich gespeichert",
     "select": "{{host}} auswählen",
-    "splitView": "Geteilte Ansicht",
-    "templates": "Arbeitsbereiche"
+    "templates": "Arbeitsbereiche",
+    "saveHint": "Diese Bereiche und ihre Anordnung speichern, um sie im Neuer-Tab-Dialog wieder zu öffnen",
+    "nothingToSave": "Nichts zu speichern: Nur gespeicherte Hosts und lokale Terminals können Teil eines Workspaces sein.",
+    "nothingToOpen": "Keiner der Hosts dieses Workspaces existiert noch."
+  },
+  "panes": {
+    "label": "Bereiche",
+    "split": "Teilen",
+    "maximize": "Bereich maximieren",
+    "restore": "Bereiche wiederherstellen",
+    "maximized_one": "Maximiert · {{count}} Bereich",
+    "maximized_other": "Maximiert · alle {{count}} Bereiche zeigen",
+    "equalize": "Gleich groß",
+    "toNewTab": "In neuen Tab verschieben",
+    "close": "Bereich schließen",
+    "menu": "Aktionen für {{title}}",
+    "dragHint": "Ziehen, um den Bereich zu verschieben: an den Rand eines anderen Bereichs, in seine Mitte zum Tauschen oder in die Tableiste für einen eigenen Tab",
+    "divider": "Bereichsgröße ändern",
+    "dividerHint": "Ziehen zum Ändern der Größe, Doppelklick für gleiche Größen",
+    "full_one": "Ein Tab fasst höchstens {{count}} Bereich.",
+    "full_other": "Ein Tab fasst höchstens {{count}} Bereiche.",
+    "noRoom": "Nicht genug Platz, um diesen Bereich zu teilen. Vergrößere zuerst das Fenster oder den Bereich.",
+    "zone": {
+      "left": "Links",
+      "right": "Rechts",
+      "top": "Oben",
+      "bottom": "Unten",
+      "center": "Tauschen"
+    }
   }
 }

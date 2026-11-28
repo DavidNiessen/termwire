@@ -3,6 +3,22 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+import {
+  closePaneTabs,
+  detachPaneTabs,
+  dropTabs,
+  placeTab,
+  splitTabs,
+  withLayout,
+} from '@/features/workspaces/paneOps';
+import {
+  neighbour,
+  resizePane,
+  type Direction,
+  type DropZone,
+  type PaneNode,
+  type Side,
+} from '@/features/workspaces/paneTree';
 import { DEFAULT_PRESET, isPreset, type PresetId } from '@/lib/presets';
 
 export type VaultSection =
@@ -55,12 +71,17 @@ export interface SftpTab {
   title: string;
 }
 
+/** A split tab: several terminals arranged in a pane tree. */
 export interface WorkspaceTab {
   id: string;
   kind: 'workspace';
   title: string;
+  /** How the panes are arranged. */
+  layout: PaneNode;
+  /** The pane ids of `layout` in reading order (kept in sync with it). */
   panes: string[];
-  mode: 'split' | 'focus';
+  /** A pane shown alone, filling the tab, until it is restored. */
+  zoomed: string | null;
   broadcast: boolean;
   focused: string | null;
   templateId: string | null;
@@ -81,21 +102,22 @@ export const SFTP_TAB = 'sftp';
 /** Closed terminal tabs remembered for "Reopen closed tab". */
 const MAX_CLOSED = 20;
 
-/** A fresh, unconnected copy of a terminal tab (for duplicate and reopen). */
+/**
+ * A fresh, unconnected copy of a terminal tab (for duplicate, split and reopen): the same
+ * session configuration (host, protocol, profile…), none of the live state.
+ */
 export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): TerminalTab {
+  const config: Partial<TerminalTab> = { ...tab };
+  delete config.initialInput;
+  delete config.activity;
+  delete config.workspace;
   return {
+    ...(config as TerminalTab),
     id,
-    kind: 'terminal',
-    title: tab.title,
-    hostId: tab.hostId,
-    protocol: tab.protocol,
     sessionId: null,
     status: 'connecting',
     unread: false,
-    quick: tab.quick,
-    serial: tab.serial,
     cwd: cwd ?? tab.cwd,
-    customTitle: tab.customTitle,
   };
 }
 
@@ -141,14 +163,30 @@ interface AppState {
   /** Renames a tab (an empty title gives control back to the remote program). */
   renameTab: (id: string, title: string) => void;
   /**
-   * Splits the tab `id` (or the focused pane of a workspace): the tab becomes a workspace with
-   * a second connection like it. Returns the new pane's id.
+   * Splits `id` (a terminal tab, a pane, or a split tab's focused pane) with a new connection
+   * like it on `side`; a plain tab becomes a split tab `wsId`. Returns the new pane's id.
    */
-  splitPane: (id: string, newId: string, wsId: string, cwd?: string) => string | null;
-  /** Closes one pane of a workspace; a workspace left with one pane turns back into a tab. */
+  splitPane: (id: string, side: Side, newId: string, wsId: string, cwd?: string) => string | null;
+  /** Closes one pane of a split; a split left with one pane turns back into a tab. */
   closePane: (wsId: string, paneId: string) => void;
-  /** Focuses the next / previous pane of a workspace. */
+  /** Focuses the next / previous pane of a split (in reading order). */
   cyclePane: (wsId: string, delta: number) => void;
+  /** Focuses pane `paneId` of split `wsId`. */
+  focusPane: (wsId: string, paneId: string) => void;
+  /** Focuses the pane next to the focused one in `dir`. Returns `false` if there is none. */
+  focusDirection: (wsId: string, dir: Direction) => boolean;
+  /** Moves the nearest divider of the focused pane (`amount`: a fraction of its split). */
+  resizeFocused: (wsId: string, dir: Direction, amount: number, min?: number) => void;
+  /** Replaces the layout of split `wsId` (e.g. after dragging a divider). */
+  setLayout: (wsId: string, layout: PaneNode) => void;
+  /** Shows pane `paneId` (default: the focused one) alone, or restores the split. */
+  toggleZoom: (wsId: string, paneId?: string) => void;
+  /** Drops tab or pane `source` on `zone` of pane `paneId` in tab `tabId` (see `dropTabs`). */
+  dropOnPane: (source: string, tabId: string, paneId: string, zone: DropZone, wsId: string) => void;
+  /** Takes a pane out of its split into a tab of its own, before tab `beforeId` (or last). */
+  detachPane: (wsId: string, paneId: string, beforeId: string | null) => void;
+  /** Moves tab `id` to just before tab `beforeId` (or to the end). */
+  placeTab: (id: string, beforeId: string | null) => void;
   setRenaming: (id: string | null) => void;
   activate: (id: string) => void;
   moveTab: (from: number, to: number) => void;
@@ -259,101 +297,86 @@ export const useApp = create<AppState>()(
           }),
         })),
       setRenaming: (renaming) => set({ renaming }),
-      splitPane: (id, newId, wsId, cwd) => {
-        const { tabs } = get();
-        const target = tabs.find((t) => t.id === id);
-        if (target?.kind === 'workspace') {
-          const src = tabs.find((t) => t.id === (target.focused ?? target.panes[0]));
-          if (src?.kind !== 'terminal' || target.panes.length >= 16) return null;
-          const pane = { ...cloneTerminal(src, newId, cwd), workspace: target.id };
-          set({
-            tabs: [
-              ...tabs.map((t) =>
-                t.id === target.id
-                  ? {
-                      ...target,
-                      panes: [...target.panes, newId],
-                      focused: newId,
-                      mode: 'split' as const,
-                    }
-                  : t,
-              ),
-              pane,
-            ],
-            activeTab: target.id,
-          });
-          return newId;
-        }
-        if (target?.kind !== 'terminal' || target.workspace) return null;
-        const ws: WorkspaceTab = {
-          id: wsId,
-          kind: 'workspace',
-          title: target.title,
-          panes: [target.id, newId],
-          mode: 'split',
-          broadcast: false,
-          focused: newId,
-          templateId: null,
-        };
-        const pane = { ...cloneTerminal(target, newId, cwd), workspace: wsId };
-        set({
-          // The workspace takes the tab's place in the tab bar.
-          tabs: [
-            ...tabs.flatMap((t) => (t.id === id ? [ws, { ...target, workspace: wsId }] : [t])),
-            pane,
-          ],
-          activeTab: wsId,
-        });
+      splitPane: (id, side, newId, wsId, cwd) => {
+        const s = get();
+        const target = s.tabs.find((t) => t.id === id);
+        const srcId = target?.kind === 'workspace' ? (target.focused ?? target.panes[0]) : id;
+        const src = s.tabs.find((t) => t.id === srcId);
+        if (src?.kind !== 'terminal') return null;
+        const next = splitTabs(s, id, side, cloneTerminal(src, newId, cwd), wsId);
+        if (!next) return null;
+        set(next);
         return newId;
       },
       closePane: (wsId, paneId) => {
-        const { tabs, activeTab } = get();
-        const ws = tabs.find((t) => t.id === wsId);
+        const s = get();
+        const ws = s.tabs.find((t) => t.id === wsId);
         if (ws?.kind !== 'workspace' || !ws.panes.includes(paneId)) return;
-        const closing = tabs.find((t) => t.id === paneId);
-        const panes = ws.panes.filter((p) => p !== paneId);
-        const closed =
+        const closing = s.tabs.find((t) => t.id === paneId);
+        const closedTabs =
           closing?.kind === 'terminal'
-            ? [...get().closedTabs, { ...closing, workspace: undefined }].slice(-MAX_CLOSED)
-            : get().closedTabs;
-        if (panes.length === 0) {
-          set({ closedTabs: closed });
+            ? [...s.closedTabs, { ...closing, workspace: undefined }].slice(-MAX_CLOSED)
+            : s.closedTabs;
+        const next = closePaneTabs(s, wsId, paneId);
+        if (next) {
+          set({ ...next, closedTabs });
+        } else {
+          // The last pane: the tab goes with it.
+          set({ closedTabs });
           get().closeTab(wsId);
-          return;
         }
-        if (panes.length === 1) {
-          // Back to a plain tab, in the workspace's place.
-          const last = panes[0];
-          const rest = tabs.filter((t) => t.id !== paneId && t.id !== last);
-          const lastTab = tabs.find((t) => t.id === last);
-          if (lastTab?.kind !== 'terminal') return;
-          const plain: TerminalTab = { ...lastTab, workspace: undefined };
-          set({
-            tabs: rest.map((t) => (t.id === wsId ? plain : t)),
-            activeTab: activeTab === wsId ? plain.id : activeTab,
-            closedTabs: closed,
-          });
-          return;
-        }
-        const i = ws.panes.indexOf(paneId);
-        set({
-          tabs: tabs
-            .filter((t) => t.id !== paneId)
-            .map((t) =>
-              t.id === wsId
-                ? { ...ws, panes, focused: panes[Math.min(i, panes.length - 1)] ?? null }
-                : t,
-            ),
-          closedTabs: closed,
-        });
       },
       cyclePane: (wsId, delta) => {
         const ws = get().tabs.find((t) => t.id === wsId);
         if (ws?.kind !== 'workspace' || ws.panes.length === 0) return;
         const i = ws.panes.indexOf(ws.focused ?? ws.panes[0] ?? '');
         const next = ws.panes[(i + delta + ws.panes.length) % ws.panes.length] ?? null;
-        get().updateTab(wsId, { focused: next });
+        // A maximized split shows the next pane maximized.
+        get().updateTab(wsId, { focused: next, zoomed: ws.zoomed ? next : null });
       },
+      focusPane: (wsId, paneId) => {
+        const ws = get().tabs.find((t) => t.id === wsId);
+        if (ws?.kind !== 'workspace' || !ws.panes.includes(paneId) || ws.focused === paneId) {
+          return;
+        }
+        get().updateTab(wsId, { focused: paneId });
+      },
+      focusDirection: (wsId, dir) => {
+        const ws = get().tabs.find((t) => t.id === wsId);
+        if (ws?.kind !== 'workspace' || !ws.focused) return false;
+        const next = neighbour(ws.layout, ws.focused, dir);
+        if (!next) return false;
+        // Moving out of a maximized pane restores the split, as in other terminals.
+        get().updateTab(wsId, { focused: next, zoomed: null });
+        return true;
+      },
+      resizeFocused: (wsId, dir, amount, min) => {
+        const ws = get().tabs.find((t) => t.id === wsId);
+        if (ws?.kind !== 'workspace' || !ws.focused || ws.zoomed) return;
+        get().setLayout(wsId, resizePane(ws.layout, ws.focused, dir, amount, min));
+      },
+      setLayout: (wsId, layout) =>
+        set((s) => ({
+          tabs: s.tabs.map((t) =>
+            t.id === wsId && t.kind === 'workspace' ? withLayout(t, layout) : t,
+          ),
+        })),
+      toggleZoom: (wsId, paneId) => {
+        const ws = get().tabs.find((t) => t.id === wsId);
+        if (ws?.kind !== 'workspace') return;
+        const pane = paneId ?? ws.focused;
+        if (!pane || !ws.panes.includes(pane)) return;
+        get().updateTab(wsId, { zoomed: ws.zoomed === pane ? null : pane, focused: pane });
+      },
+      dropOnPane: (source, tabId, paneId, zone, wsId) => {
+        const next = dropTabs(get(), source, tabId, paneId, zone, wsId);
+        if (next) set(next);
+      },
+      detachPane: (wsId, paneId, beforeId) => {
+        const next = detachPaneTabs(get(), wsId, paneId, beforeId);
+        if (next) set(next);
+      },
+      placeTab: (id, beforeId) => set((s) => ({ tabs: placeTab(s.tabs, id, beforeId) })),
       activate: (activeTab) =>
         set((s) => {
           const ws = s.tabs.find((t) => t.id === activeTab && t.kind === 'workspace');

@@ -182,6 +182,105 @@ test('opens, closes and reopens terminal tabs from the keyboard', async ({ page,
   await expect.poll(text).toContain('\ndeploy\n');
 });
 
+test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones show one pane at a time');
+  await unlock(page);
+  const tabs = page.getByRole('tablist', { name: 'Tabs' });
+  const closeButtons = page.getByRole('button', { name: /Close pane/ });
+  const dividers = page.getByRole('separator', { name: 'Resize panes' });
+  /** The pane ids in the visible split, and which one has the keyboard. */
+  const panes = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('[data-drop-pane]')]
+        .filter((el) => el.getBoundingClientRect().width > 0 && el.closest('[aria-hidden="false"]'))
+        .map((el) => ({ id: el.dataset.dropPane ?? '', focused: el.dataset.focused === 'true' })),
+    );
+
+  await page.keyboard.press('Control+t');
+  await expect(tabs.getByRole('tab', { name: /Local/ })).toHaveCount(1);
+  // Split right, then split the new pane down: one tab, three panes, two dividers.
+  await page.keyboard.press('Control+Shift+d');
+  await page.keyboard.press('Control+Alt+Shift+d');
+  await expect(closeButtons).toHaveCount(3);
+  await expect(dividers).toHaveCount(2);
+  await expect(tabs.getByRole('tab')).toHaveCount(3); // Vault, SFTP and the split
+  const [left, topRight, bottomRight] = await panes();
+  expect(bottomRight.focused).toBe(true);
+
+  // Alt+arrows move the focus by position.
+  await page.keyboard.press('Alt+ArrowUp');
+  expect((await panes()).find((p) => p.focused)?.id).toBe(topRight.id);
+  await page.keyboard.press('Alt+ArrowLeft');
+  expect((await panes()).find((p) => p.focused)?.id).toBe(left.id);
+
+  // Dividers resize with the keyboard, the mouse and back to equal with a double-click.
+  const vertical = dividers.first();
+  await expect(vertical).toHaveAttribute('aria-valuenow', '50');
+  await page.keyboard.press('Alt+Shift+ArrowRight');
+  await expect(vertical).toHaveAttribute('aria-valuenow', '55');
+  const box = await vertical.boundingBox();
+  if (!box) throw new Error('divider not visible');
+  // Away from where the other divider meets it.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 100, box.y + box.height / 4, { steps: 5 });
+  await page.mouse.up();
+  await expect(vertical).not.toHaveAttribute('aria-valuenow', '55');
+  await vertical.dblclick({ position: { x: 0, y: box.height / 4 } });
+  await expect(vertical).toHaveAttribute('aria-valuenow', '50');
+
+  // Maximize the focused pane and restore the split.
+  await page.keyboard.press('Control+Shift+Enter');
+  await expect(page.getByRole('button', { name: /Maximized/ })).toBeVisible();
+  await page.getByRole('button', { name: /Maximized/ }).click();
+  await expect(page.getByRole('button', { name: /Maximized/ })).toHaveCount(0);
+
+  // A pane moves to a tab of its own from its menu…
+  await page.getByRole('button', { name: 'Pane actions for Local' }).first().click();
+  await page.getByRole('menuitem', { name: 'Move to new tab' }).click();
+  await expect(tabs.getByRole('tab')).toHaveCount(4);
+  await expect(closeButtons).toHaveCount(0);
+  // …and back into the split by dragging its tab onto a pane's right edge.
+  await tabs.getByRole('tab').nth(2).click();
+  await expect(closeButtons).toHaveCount(2);
+  const tab = await tabs.getByRole('tab').nth(3).boundingBox();
+  const target = await page.locator('[data-drop-pane][data-focused]').boundingBox();
+  if (!tab || !target) throw new Error('tab or pane not visible');
+  await page.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width - 10, target.y + target.height / 2, { steps: 8 });
+  await expect(page.getByText('Right', { exact: true })).toBeVisible();
+  await page.mouse.up();
+  await expect(tabs.getByRole('tab')).toHaveCount(3);
+  await expect(closeButtons).toHaveCount(3);
+
+  // Ctrl+W closes the focused pane; the last one turns back into a plain tab.
+  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+w');
+  await expect(closeButtons).toHaveCount(0);
+  await expect(tabs.getByRole('tab', { name: /Local/ })).toHaveCount(1);
+});
+
+test('saves a split as a workspace and reopens it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'covered by the desktop layout');
+  await unlock(page);
+  const tabs = page.getByRole('tablist', { name: 'Tabs' });
+  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Alt+Shift+d');
+  await page.keyboard.press('Alt+Shift+ArrowUp');
+  const divider = page.getByRole('separator', { name: 'Resize panes' });
+  await expect(divider).toHaveAttribute('aria-valuenow', '45');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Workspace saved')).toBeVisible();
+
+  await page.keyboard.press('Control+Shift+n');
+  await page.getByRole('button', { name: /2 connections/ }).click();
+  await expect(tabs.getByRole('tab')).toHaveCount(4);
+  // The same layout, with new connections.
+  await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
+  await expect(divider).toHaveAttribute('aria-valuenow', '45');
+});
+
 test('creates a snippet', async ({ page, isMobile }) => {
   test.skip(isMobile, 'covered by the desktop layout');
   await unlock(page);
