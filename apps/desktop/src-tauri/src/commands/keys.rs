@@ -292,12 +292,14 @@ pub async fn key_create_hardware(
     label: String,
 ) -> CmdResult<String> {
     let backend = crate::mobile::hardware_backend();
-    if !backend.is_available().await {
-        return Err(CmdError::new(
-            ErrorCode::Unsupported,
-            "this device has no supported secure hardware for SSH keys",
-        ));
-    }
+    // Says why, e.g. on Linux: no TPM, or no permission to open /dev/tpmrm0.
+    backend.check_available().await.map_err(|e| {
+        let reason = match e {
+            hw_keys::Error::Unsupported(reason) => reason.to_owned(),
+            other => other.to_string(),
+        };
+        CmdError::new(ErrorCode::Unsupported, reason)
+    })?;
     let signer = hw_keys::platform::PlatformSigner::create(
         backend,
         &label,
