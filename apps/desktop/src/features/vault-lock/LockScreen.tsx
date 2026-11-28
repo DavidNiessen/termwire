@@ -25,7 +25,6 @@ import {
   type UnlockRequest,
   type VaultStatus,
 } from '@/lib/ipc';
-import { usePlatform } from '@/lib/platform';
 
 import { availableMethods, deviceLabelKey, type LockMethod } from './methods';
 

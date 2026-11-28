@@ -13,11 +13,7 @@ use vault::KdfParams;
 const NOW: i64 = 1_800_000_000_000;
 
 fn opts() -> CreateOptions<'static> {
-    CreateOptions {
-        password: Some(b"pw"),
-        device_key: None,
-        kdf: KdfParams::insecure_for_tests(),
-    }
+    CreateOptions::with_password(b"pw", KdfParams::insecure_for_tests())
 }
 
 fn host(v: &mut Vault, label: &str) {

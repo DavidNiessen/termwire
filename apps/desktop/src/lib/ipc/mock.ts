@@ -97,13 +97,9 @@ async function mockAcceptPairing(a: Record<string, unknown>): Promise<null> {
   await sleep(300);
   const name = a.name as string;
   db = seed();
-  vault = {
-    vaults: [...new Set([...vault.vaults, name])],
-    active: name,
-    locked: false,
-    hasPassword: true,
-    hasDeviceKey: false,
-  };
+  methodsByVault.set(name, { ...NO_METHODS, password: true });
+  lastOpened.set(name, Date.now());
+  vaultState({ vaults: [...new Set([...vault.vaults, name])].sort(), active: name, locked: false });
   return null;
 }
 

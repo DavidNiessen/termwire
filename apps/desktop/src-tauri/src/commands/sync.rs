@@ -841,10 +841,7 @@ fn create_paired_replica(
     kdf: KdfParams,
 ) -> CmdResult<Vault> {
     received
-        .create_replica(
-            dest,
-            &CreateOptions::with_password(password, kdf),
-        )
+        .create_replica(dest, &CreateOptions::with_password(password, kdf))
         .map_err(map_sync)
 }
 

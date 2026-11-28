@@ -196,6 +196,12 @@ export const commands = {
 	fsMkdir: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_mkdir", { source, path }, options),
 	/**  Renames / moves an entry within one file system. */
 	fsRename: (source: FsSource, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_rename", { source, from, to }, options),
+	/**
+	 *  Moves `paths` into directory `to_dir` on one file system (drag and drop within a pane).
+	 *  `conflict` is `"keepBoth"` (rename to `name (1)`) or anything else to skip existing names.
+	 *  Refuses, before moving anything, to move a folder into itself or one of its subfolders.
+	 */
+	fsMove: (source: FsSource, paths: string[], toDir: string, conflict: string, options?: InvokeOptions) => __TAURI_INVOKE<FsMoveResult>("fs_move", { source, paths, toDir, conflict }, options),
 	/**  Changes Unix permissions. */
 	fsChmod: (source: FsSource, path: string, mode: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_chmod", { source, path, mode }, options),
 	/**  Deletes a file or (recursively, never following symlinks) a directory. */
@@ -253,6 +259,12 @@ export const commands = {
 	fsUploadEdit: (editId: string, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_upload_edit", { editId, force }, options),
 	/**  Serial ports available on this device (attached USB serial adapters on Android). */
 	serialListPorts: (options?: InvokeOptions) => __TAURI_INVOKE<SerialPort_Serialize[]>("serial_list_ports", undefined, options),
+	/**
+	 *  Finds the shells installed on this computer for terminal profiles (none on mobile, which
+	 *  has no local terminals). Runs off the main thread: on Windows it asks `wsl.exe` for its
+	 *  distributions, which is given a few seconds at most.
+	 */
+	terminalProfilesDetect: (options?: InvokeOptions) => __TAURI_INVOKE<TerminalProfile_Serialize[]>("terminal_profiles_detect", undefined, options),
 	/**  Agent settings, connected clients and setup snippets. */
 	agentStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AgentStatus_Serialize>("agent_status", undefined, options),
 	/**  Saves agent settings and starts or stops the local endpoint. */
@@ -638,6 +650,16 @@ export type FsListing_Deserialize = {
 export type FsListing_Serialize = {
 	path: string,
 	entries: FileEntry_Serialize[],
+};
+
+/**  Result of [`fs_move`]. */
+export type FsMoveResult = {
+	/**  Number of entries moved. */
+	moved: number,
+	/**  Sources left in place (already in the folder, or a skipped name conflict). */
+	skipped: string[],
+	/**  `path: error` for every source that could not be moved. */
+	failed: string[],
 };
 
 export type FsSource = { type: "local" } | { type: "remote"; hostId: string };
@@ -1148,6 +1170,14 @@ export type PairingInfo_Serialize = {
 	target: string | null,
 };
 
+/**
+ *  The pane tree of a workspace: a split holds children with relative sizes, a leaf refers to
+ *  a pane of [`WorkspaceTemplate::panes`] by index.
+ */
+export type PaneLayout = { type: "leaf"; pane: number } | { type: "split"; direction: SplitDirection; children: PaneLayout[]; 
+/**  Fractions of the split's size, one per child (sum to 1.0). */
+sizes: (number | null)[] };
+
 /**  A configured passkey. */
 export type PasskeyInfo = {
 	id: string,
@@ -1232,6 +1262,39 @@ export type PortForwardRule_Serialize = {
 	createdAt: number | null,
 	updatedAt: number | null,
 };
+
+/**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
+export type ProfileKind = ProfileKind_Serialize | ProfileKind_Deserialize;
+
+/**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
+export type ProfileKind_Deserialize = 
+/**  Windows PowerShell 5.1 (`powershell.exe`). */
+"windowsPowerShell" | 
+/**  PowerShell 7 (`pwsh`). */
+"powerShell" | "cmd" | "gitBash" | 
+/**  A WSL distribution (`wsl.exe -d <name>`). */
+"wsl" | 
+/**  Developer PowerShell for Visual Studio. */
+"devPowerShell" | 
+/**  Developer Command Prompt for Visual Studio. */
+"devCmd" | "bash" | "zsh" | "fish" | 
+/**  Another POSIX shell (sh, dash, ksh, …). */
+"sh" | string;
+
+/**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
+export type ProfileKind_Serialize = 
+/**  Windows PowerShell 5.1 (`powershell.exe`). */
+"windowsPowerShell" | 
+/**  PowerShell 7 (`pwsh`). */
+"powerShell" | "cmd" | "gitBash" | 
+/**  A WSL distribution (`wsl.exe -d <name>`). */
+"wsl" | 
+/**  Developer PowerShell for Visual Studio. */
+"devPowerShell" | 
+/**  Developer Command Prompt for Visual Studio. */
+"devCmd" | "bash" | "zsh" | "fish" | 
+/**  Another POSIX shell (sh, dash, ksh, …). */
+"sh" | "custom";
 
 /**  A keyboard-interactive / password prompt line. */
 export type PromptLine = {
@@ -1355,9 +1418,15 @@ export type SessionTarget_Deserialize =
 { type: "local"; 
 /**
  *  Directory to start in (e.g. that of the tab it was opened from). Ignored unless it
- *  is an existing directory; the home directory is used otherwise.
+ *  is an existing directory; the home directory is used otherwise. A start directory
+ *  of the profile wins.
  */
-cwd?: string | null } | 
+cwd?: string | null; 
+/**
+ *  Terminal profile to start (Settings → Terminal → Profiles); missing or unknown:
+ *  the default profile, else the system shell.
+ */
+profileId?: string | null } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 
@@ -1371,9 +1440,15 @@ export type SessionTarget_Serialize =
 { type: "local"; 
 /**
  *  Directory to start in (e.g. that of the tab it was opened from). Ignored unless it
- *  is an existing directory; the home directory is used otherwise.
+ *  is an existing directory; the home directory is used otherwise. A start directory
+ *  of the profile wins.
  */
-cwd: string | null } | 
+cwd: string | null; 
+/**
+ *  Terminal profile to start (Settings → Terminal → Profiles); missing or unknown:
+ *  the default profile, else the system shell.
+ */
+profileId: string | null } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 
@@ -1453,6 +1528,9 @@ export type Snippet_Serialize = {
 	createdAt: number | null,
 	updatedAt: number | null,
 };
+
+/**  How a split lays out its children: side by side (`row`) or stacked (`column`). */
+export type SplitDirection = "row" | "column";
 
 /**  SSH protocol settings. */
 export type SshConfig = SshConfig_Serialize | SshConfig_Deserialize;
@@ -1641,6 +1719,51 @@ export type TerminalPrefs_Serialize = {
 	brightBold: boolean | null,
 };
 
+/**  A local shell a terminal tab can start. */
+export type TerminalProfile = TerminalProfile_Serialize | TerminalProfile_Deserialize;
+
+/**  A local shell a terminal tab can start. */
+export type TerminalProfile_Deserialize = {
+	/**  Stable id: derived from what was found for detected profiles, random for the user's. */
+	id: string,
+	name: string,
+	kind?: ProfileKind_Deserialize,
+	/**  Program to run (absolute path or a name looked up on `PATH`). */
+	program: string,
+	args?: string[],
+	/**
+	 *  Directory to start in; empty or missing: the directory of the tab it is opened from,
+	 *  else the home directory.
+	 */
+	cwd?: string | null,
+	env?: EnvVar[],
+	/**  Found on this computer (rather than added by the user). */
+	detected?: boolean,
+	/**  Left out of the new-tab menus. */
+	hidden?: boolean,
+};
+
+/**  A local shell a terminal tab can start. */
+export type TerminalProfile_Serialize = {
+	/**  Stable id: derived from what was found for detected profiles, random for the user's. */
+	id: string,
+	name: string,
+	kind: ProfileKind_Serialize,
+	/**  Program to run (absolute path or a name looked up on `PATH`). */
+	program: string,
+	args: string[],
+	/**
+	 *  Directory to start in; empty or missing: the directory of the tab it is opened from,
+	 *  else the home directory.
+	 */
+	cwd: string | null,
+	env: EnvVar[],
+	/**  Found on this computer (rather than added by the user). */
+	detected: boolean,
+	/**  Left out of the new-tab menus. */
+	hidden: boolean,
+};
+
 export type Transfer = Transfer_Serialize | Transfer_Deserialize;
 
 export type TransferState = "queued" | "running" | "paused" | "done" | "failed" | "cancelled";
@@ -1773,15 +1896,13 @@ export type VaultStatus_Serialize = {
 /**  Identifier of a [`crate::WorkspaceTemplate`]. */
 export type WorkspaceId = string;
 
-/**  Workspace layout mode. */
-export type WorkspaceMode = "split" | "focus";
-
 /**  One pane in a workspace template. */
 export type WorkspacePane = WorkspacePane_Serialize | WorkspacePane_Deserialize;
 
 /**  One pane in a workspace template. */
 export type WorkspacePane_Deserialize = {
-	host: HostId,
+	/**  The host to connect to; `None` opens a local terminal. */
+	host?: HostId | null,
 	title?: string | null,
 	cwd?: string | null,
 	command?: string | null,
@@ -1789,7 +1910,8 @@ export type WorkspacePane_Deserialize = {
 
 /**  One pane in a workspace template. */
 export type WorkspacePane_Serialize = {
-	host: HostId,
+	/**  The host to connect to; `None` opens a local terminal. */
+	host: HostId | null,
 	title: string | null,
 	cwd: string | null,
 	command: string | null,
@@ -1802,10 +1924,9 @@ export type WorkspaceTemplate = WorkspaceTemplate_Serialize | WorkspaceTemplate_
 export type WorkspaceTemplate_Deserialize = {
 	id: WorkspaceId,
 	label: string,
-	mode: WorkspaceMode,
 	panes: WorkspacePane_Deserialize[],
-	/**  Column fractions for the grid layout (sum to 1.0). */
-	columnSizes?: (number | null)[],
+	/**  How the panes are arranged; `None` lays them out in a grid. */
+	layout?: PaneLayout | null,
 	createdAt?: number | null,
 	updatedAt?: number | null,
 };
@@ -1814,10 +1935,9 @@ export type WorkspaceTemplate_Deserialize = {
 export type WorkspaceTemplate_Serialize = {
 	id: WorkspaceId,
 	label: string,
-	mode: WorkspaceMode,
 	panes: WorkspacePane_Serialize[],
-	/**  Column fractions for the grid layout (sum to 1.0). */
-	columnSizes: (number | null)[],
+	/**  How the panes are arranged; `None` lays them out in a grid. */
+	layout: PaneLayout | null,
 	createdAt: number | null,
 	updatedAt: number | null,
 };
