@@ -34,9 +34,15 @@ pub enum SyncError {
     /// A file or payload is malformed.
     #[error("malformed data: {0}")]
     Format(String),
-    /// A pairing offer has expired.
+    /// A pairing offer has expired (or the other device no longer offers it).
     #[error("the pairing code has expired")]
     Expired,
+    /// Pairing: the other device could not be reached on any of its addresses.
+    #[error("the other device could not be reached: {0}")]
+    Unreachable(String),
+    /// Pairing: the other device ended the pairing.
+    #[error("the other device stopped pairing: {0}")]
+    PeerAborted(String),
     /// The sync state belongs to another vault.
     #[error("sync state belongs to vault {state}, not {vault}")]
     StateMismatch {

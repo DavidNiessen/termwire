@@ -12,7 +12,8 @@
 //! * the vault is a CRDT, so concurrent edits on several devices merge without conflicts.
 //!
 //! Also provided: an encrypted single-file export/import ([`export`]) and device pairing via
-//! QR code + short code ([`pairing`]).
+//! QR code + short code, which copies the vault directly over the local network
+//! ([`pairing`]).
 //!
 //! # What the app provides
 //!
@@ -35,6 +36,7 @@ pub mod fuzzing {
     //! Entry points for the cargo-fuzz targets in `fuzz/` (feature `fuzzing`). Not an API:
     //! each function feeds untrusted bytes to one parser and discards the result.
     pub use crate::backends::git::fuzzing::*;
+    pub use crate::pairing::fuzzing::*;
 }
 mod keys;
 pub mod pairing;

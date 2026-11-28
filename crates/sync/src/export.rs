@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use uuid::Uuid;
-use vault::{CreateOptions, KdfParams, SealedOp, Vault, unwrap_exported_key};
+use vault::{CreateOptions, KdfParams, SealedOp, SymmetricKey, Vault, unwrap_exported_key};
 
 const MAGIC: &[u8; 8] = b"VAULTPRT";
 /// Current file format version.
@@ -152,8 +152,21 @@ pub fn import_file(
         serde_json::from_slice(&plain).map_err(|e| SyncError::Format(e.to_string()))?;
     drop(plain);
 
-    let mut vault = Vault::create_replica(dest, header.vault_id, &vk, local)?;
-    if let Err(e) = vault.apply_remote(&ops) {
+    replica_from_ops(dest, header.vault_id, &vk, &ops, local)
+}
+
+/// Creates a new local replica of `vault_id` at `dest` and applies `ops` (an import or a
+/// pairing transfer). Every op is authenticated with the vault key; if one fails, the new
+/// vault file is removed again.
+pub(crate) fn replica_from_ops(
+    dest: &Path,
+    vault_id: Uuid,
+    vault_key: &SymmetricKey,
+    ops: &[SealedOp],
+    local: &CreateOptions<'_>,
+) -> Result<Vault, SyncError> {
+    let mut vault = Vault::create_replica(dest, vault_id, vault_key, local)?;
+    if let Err(e) = vault.apply_remote(ops) {
         drop(vault);
         for suffix in ["", "-wal", "-shm"] {
             let mut p = dest.as_os_str().to_owned();
