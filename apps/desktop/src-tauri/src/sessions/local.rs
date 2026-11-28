@@ -1,54 +1,48 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Local shell sessions through a pseudo terminal (ConPTY on Windows).
 
+use super::profiles::{self, ProfilesPrefs, TerminalProfile};
 use super::{EventSink, Input, SessionPhase};
 use crate::error::{CmdError, CmdResult};
 use crate::prefs::TerminalPrefs;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::io::{Read, Write};
+use term_intel::scripts::Shell;
 use tokio::sync::mpsc;
 
-/// Program and arguments for a local terminal.
+/// Program, arguments, environment and start directory for a local terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ShellCmd {
     program: String,
     args: Vec<String>,
+    env: Vec<(String, String)>,
+    /// Directory to start in, if one was asked for (see [`start_dir`]).
+    cwd: Option<String>,
 }
 
-/// Shells that accept `-l` to start as a login shell.
+/// The system default shell, used when there is no terminal profile: `$SHELL` as a login
+/// shell on Unix (else `/bin/sh`), Windows PowerShell on Windows.
 #[cfg(not(windows))]
-const LOGIN_SHELLS: &[&str] = &["bash", "zsh", "fish", "sh", "dash", "ksh", "mksh", "yash"];
-
-/// Picks the local shell: the configured program (Settings → Terminal → Local shell), else the
-/// system default (`$SHELL` on Unix, Windows PowerShell on Windows).
-#[cfg(not(windows))]
-fn shell_cmd(configured: &str, env_shell: Option<String>) -> ShellCmd {
-    let configured = configured.trim();
-    let program = if configured.is_empty() {
-        env_shell
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "/bin/sh".into())
-    } else {
-        configured.to_owned()
-    };
+fn system_shell(env_shell: Option<String>) -> ShellCmd {
+    let program = env_shell
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "/bin/sh".into());
     let name = program.rsplit('/').next().unwrap_or(&program);
-    let args = if LOGIN_SHELLS.contains(&name) {
+    let args = if profiles::LOGIN_SHELLS.contains(&name) {
         vec!["-l".to_owned()]
     } else {
         Vec::new()
     };
-    ShellCmd { program, args }
+    ShellCmd {
+        program,
+        args,
+        env: Vec::new(),
+        cwd: None,
+    }
 }
 
 #[cfg(windows)]
-fn shell_cmd(configured: &str, system_root: Option<String>) -> ShellCmd {
-    let configured = configured.trim();
-    if !configured.is_empty() {
-        return ShellCmd {
-            program: configured.to_owned(),
-            args: Vec::new(),
-        };
-    }
+fn system_shell(system_root: Option<String>) -> ShellCmd {
     let program = system_root.map_or_else(
         || "powershell.exe".into(),
         |root| format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
@@ -56,6 +50,8 @@ fn shell_cmd(configured: &str, system_root: Option<String>) -> ShellCmd {
     ShellCmd {
         program,
         args: vec!["-NoLogo".to_owned()],
+        env: Vec::new(),
+        cwd: None,
     }
 }
 
@@ -70,33 +66,97 @@ fn system_shell_env() -> Option<String> {
     }
 }
 
-/// The name of the shell a new local terminal runs (`powershell`, `cmd`, `zsh`, …), for the
-/// AI's context.
-pub fn shell_name(app: &tauri::AppHandle) -> Option<String> {
-    let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
-    let program = shell_cmd(&prefs.local_shell, system_shell_env()).program;
-    if let Some(shell) = term_intel::scripts::Shell::from_path(&program) {
-        return Some(shell.name().to_owned());
-    }
-    let base = program.rsplit(['/', '\\']).next().unwrap_or(&program);
-    let base = base.strip_suffix(".exe").unwrap_or(base);
-    (!base.is_empty()).then(|| base.to_owned())
+/// File name of `program` without directories.
+fn file_name(program: &str) -> &str {
+    program.rsplit(['/', '\\']).next().unwrap_or(program)
 }
 
-/// Loads the shell integration script into bash, zsh, fish, PowerShell or cmd (Settings → Terminal → Shell
-/// integration) by rewriting the arguments and returning extra environment variables. Other
-/// shells, and failures to write the startup files, leave the command unchanged.
-fn with_integration(app: &tauri::AppHandle, shell: &mut ShellCmd) -> Vec<(String, String)> {
-    use tauri::Manager;
-    let Some(kind) = term_intel::scripts::Shell::from_path(&shell.program) else {
-        return Vec::new();
+/// What a local terminal runs for `profile` (`None`: the system default shell), opened from a
+/// tab in `requested`. The profile's own start directory wins over `requested`.
+fn shell_for(
+    profile: Option<&TerminalProfile>,
+    requested: Option<&str>,
+    system: Option<String>,
+) -> ShellCmd {
+    let Some(p) = profile else {
+        return ShellCmd {
+            cwd: requested.map(str::to_owned),
+            ..system_shell(system)
+        };
     };
+    let mut args = p.args.clone();
+    let own = p.cwd.as_deref().map(str::trim).filter(|d| !d.is_empty());
+    let mut cwd = own.or(requested).map(str::to_owned);
+    if p.is_wsl() {
+        (args, cwd) = profiles::wsl_start(&args, cwd.as_deref());
+    }
+    let program = p.program.trim().to_owned();
+    if !cfg!(windows) && args.is_empty() && profiles::LOGIN_SHELLS.contains(&file_name(&program)) {
+        args.push("-l".to_owned());
+    }
+    ShellCmd {
+        program,
+        args,
+        env: p
+            .env
+            .iter()
+            .filter(|e| !e.name.trim().is_empty())
+            .map(|e| (e.name.trim().to_owned(), e.value.clone()))
+            .collect(),
+        cwd,
+    }
+}
+
+/// The profile a new local terminal starts (see [`ProfilesPrefs::resolve`]).
+fn load_profile(app: &tauri::AppHandle, id: Option<&str>) -> Option<TerminalProfile> {
+    let prefs: ProfilesPrefs = crate::prefs::load(app, crate::prefs::PROFILES);
+    prefs.resolve(id).cloned()
+}
+
+/// Fills in the shell (`powershell`, `cmd`, `zsh`, …), the operating system when it is not
+/// this computer's, and the WSL distribution of a local terminal started with `profile_id`
+/// (for the AI's context and path completion).
+pub fn describe(app: &tauri::AppHandle, profile_id: Option<&str>, info: &mut super::SessionInfo) {
+    if let Some(p) = load_profile(app, profile_id) {
+        info.shell = p.shell_name();
+        info.os = p.os_name();
+        info.wsl_distro = p.wsl_distro();
+        return;
+    }
+    let program = system_shell(system_shell_env()).program;
+    info.shell = Shell::from_path(&program).map_or_else(
+        || {
+            let base = file_name(&program);
+            let base = base.strip_suffix(".exe").unwrap_or(base);
+            (!base.is_empty()).then(|| base.to_owned())
+        },
+        |shell| Some(shell.name().to_owned()),
+    );
+}
+
+/// Loads the shell integration script into bash, zsh, fish, PowerShell or cmd (Settings →
+/// Terminal → Shell integration) by rewriting the arguments and returning extra environment
+/// variables. Profile arguments the integration cannot be combined with, and failures to
+/// write the startup files, leave the command unchanged.
+fn with_integration(
+    app: &tauri::AppHandle,
+    shell: &mut ShellCmd,
+    kind: Shell,
+) -> Vec<(String, String)> {
+    use tauri::Manager;
     let dir = app
         .state::<crate::state::AppState>()
         .data_dir
         .join("shell-integration");
     let zdotdir = std::env::var("ZDOTDIR").ok();
     let launch = term_intel::scripts::local_launch(kind, &dir, zdotdir.as_deref());
+    let Some(args) = profiles::integrated_args(kind, &shell.args, launch.args) else {
+        log::info!(
+            "{} starts without shell integration: its arguments replace the shell's startup",
+            shell.program
+        );
+        return Vec::new();
+    };
     let written = std::fs::create_dir_all(&dir).is_ok()
         && launch
             .files
@@ -109,20 +169,33 @@ fn with_integration(app: &tauri::AppHandle, shell: &mut ShellCmd) -> Vec<(String
         );
         return Vec::new();
     }
-    shell.args = launch.args;
+    shell.args = args;
     launch.env
 }
 
-/// The directory a new local shell starts in: `requested` if it is an existing directory,
-/// else the home directory.
+/// The directory a new local shell starts in: `requested` if it is an existing absolute
+/// directory (`~` and `~/…` are in the home directory), else the home directory.
 fn start_dir(requested: Option<&str>) -> Option<std::ffi::OsString> {
-    if let Some(dir) = requested.map(str::trim).filter(|d| !d.is_empty())
-        && std::path::Path::new(dir).is_absolute()
-        && std::path::Path::new(dir).is_dir()
-    {
-        return Some(dir.into());
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    if let Some(dir) = requested.map(str::trim).filter(|d| !d.is_empty()) {
+        let path = match dir
+            .strip_prefix('~')
+            .map(|r| r.trim_start_matches(['/', '\\']))
+        {
+            Some("") => home.as_ref().map(std::path::PathBuf::from),
+            Some(rest) if dir.len() > rest.len() + 1 => {
+                home.as_ref().map(|h| std::path::Path::new(h).join(rest))
+            }
+            _ => Some(std::path::PathBuf::from(dir)),
+        };
+        if let Some(path) = path
+            && path.is_absolute()
+            && path.is_dir()
+        {
+            return Some(path.into_os_string());
+        }
     }
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+    home
 }
 
 /// The cursor position query (`ESC [ 6 n`) ConPTY sends before anything else.
@@ -139,10 +212,12 @@ fn answer_startup_query(first: &[u8], reply: &mpsc::UnboundedSender<Vec<u8>>) ->
     Some(rest.to_vec())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn(
     app: &tauri::AppHandle,
     id: String,
     cwd: Option<String>,
+    profile_id: Option<String>,
     cols: u16,
     rows: u16,
     mut input: mpsc::UnboundedReceiver<Input>,
@@ -158,20 +233,28 @@ pub fn spawn(
         })
         .map_err(|e| CmdError::internal(format!("could not open a pseudo terminal: {e}")))?;
     let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
-    let mut shell = shell_cmd(&prefs.local_shell, system_shell_env());
-    let mut extra_env = Vec::new();
-    if prefs.shell_integration {
-        extra_env = with_integration(app, &mut shell);
+    let profile = load_profile(app, profile_id.as_deref());
+    let mut shell = shell_for(profile.as_ref(), cwd.as_deref(), system_shell_env());
+    let kind = match &profile {
+        Some(p) => p.shell(),
+        None => Shell::from_path(&shell.program),
+    };
+    let mut integration_env = Vec::new();
+    if prefs.shell_integration
+        && let Some(kind) = kind
+    {
+        integration_env = with_integration(app, &mut shell, kind);
     }
     let mut cmd = CommandBuilder::new(&shell.program);
     cmd.args(&shell.args);
-    for (k, v) in extra_env {
-        cmd.env(k, v);
-    }
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "vaultport");
-    if let Some(dir) = start_dir(cwd.as_deref()) {
+    // The profile's variables may override the above; the integration's must win.
+    for (k, v) in shell.env.iter().chain(&integration_env) {
+        cmd.env(k, v);
+    }
+    if let Some(dir) = start_dir(shell.cwd.as_deref()) {
         cmd.cwd(dir);
     }
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
@@ -193,7 +276,10 @@ pub fn spawn(
     let out = sink.clone();
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     // Commands run here go to the history, like those of SSH sessions.
-    let mut rec = super::record::Recorder::history_only(app, &shell.program);
+    let label = profile
+        .as_ref()
+        .map_or(shell.program.as_str(), |p| p.name.as_str());
+    let mut rec = super::record::Recorder::history_only(app, label);
     std::thread::spawn(move || {
         let mut buf = [0u8; 16 * 1024];
         // ConPTY asks for the cursor position first and blocks until it is answered.
@@ -276,17 +362,93 @@ mod startup_tests {
     }
 }
 
-#[cfg(all(test, not(windows)))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    use profiles::{EnvVar, ProfileKind};
 
+    #[cfg(not(windows))]
     #[test]
     fn system_default_is_a_login_shell() {
-        let c = shell_cmd("", Some("/usr/bin/zsh".into()));
+        let c = system_shell(Some("/usr/bin/zsh".into()));
         assert_eq!(c.program, "/usr/bin/zsh");
         assert_eq!(c.args, ["-l"]);
-        assert_eq!(shell_cmd("  ", None).program, "/bin/sh");
-        assert_eq!(shell_cmd("", Some(String::new())).program, "/bin/sh");
+        assert_eq!(system_shell(None).program, "/bin/sh");
+        assert_eq!(system_shell(Some(" ".into())).program, "/bin/sh");
+        assert!(system_shell(Some("/usr/bin/nu".into())).args.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn system_default_is_windows_powershell() {
+        let c = system_shell(Some(r"C:\WINDOWS".into()));
+        assert_eq!(
+            c.program,
+            r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe"
+        );
+        assert_eq!(c.args, ["-NoLogo"]);
+    }
+
+    fn profile(program: &str, args: &[&str]) -> TerminalProfile {
+        TerminalProfile {
+            id: "p".into(),
+            name: "P".into(),
+            kind: ProfileKind::Custom,
+            program: program.into(),
+            args: args.iter().map(|a| (*a).to_owned()).collect(),
+            cwd: None,
+            env: vec![
+                EnvVar {
+                    name: "A".into(),
+                    value: "1".into(),
+                },
+                EnvVar {
+                    name: " ".into(),
+                    value: "x".into(),
+                },
+            ],
+            detected: false,
+            hidden: false,
+        }
+    }
+
+    #[test]
+    fn profiles_set_program_arguments_and_environment() {
+        let mut p = profile(" /opt/homebrew/bin/fish ", &["-i"]);
+        let c = shell_for(Some(&p), Some("/srv"), None);
+        assert_eq!(c.program, "/opt/homebrew/bin/fish");
+        assert_eq!(c.args, ["-i"]);
+        assert_eq!(c.env, [("A".to_owned(), "1".to_owned())]);
+        assert_eq!(c.cwd.as_deref(), Some("/srv"));
+        // A profile's own directory wins over the one of the tab it was opened from.
+        p.cwd = Some("~/src".into());
+        let c = shell_for(Some(&p), Some("/srv"), None);
+        assert_eq!(c.cwd.as_deref(), Some("~/src"));
+        // Without a profile: the system shell in the requested directory.
+        let c = shell_for(None, Some("/srv"), None);
+        assert_eq!(c.cwd.as_deref(), Some("/srv"));
+        assert!(c.env.is_empty());
+    }
+
+    #[test]
+    fn login_shells_without_arguments_get_l_on_unix() {
+        let c = shell_for(Some(&profile("/bin/zsh", &[])), None, None);
+        if cfg!(windows) {
+            assert!(c.args.is_empty());
+        } else {
+            assert_eq!(c.args, ["-l"]);
+        }
+    }
+
+    #[test]
+    fn wsl_profiles_start_in_linux() {
+        let mut p = profile(r"C:\WINDOWS\System32\wsl.exe", &["-d", "Ubuntu"]);
+        p.kind = ProfileKind::Wsl;
+        let c = shell_for(Some(&p), Some("/home/me"), None);
+        assert_eq!(c.args, ["-d", "Ubuntu", "--cd", "/home/me"]);
+        assert_eq!(c.cwd, None);
+        let c = shell_for(Some(&p), None, None);
+        assert_eq!(c.args, ["-d", "Ubuntu", "--cd", "~"]);
     }
 
     #[test]
@@ -294,19 +456,10 @@ mod tests {
         let tmp = std::env::temp_dir();
         let tmp = tmp.to_string_lossy();
         assert_eq!(start_dir(Some(&tmp)), Some(tmp.as_ref().into()));
-        let home = std::env::var_os("HOME");
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
         assert_eq!(start_dir(Some("relative/dir")), home);
         assert_eq!(start_dir(Some("/definitely/not/here")), home);
         assert_eq!(start_dir(None), home);
-    }
-
-    #[test]
-    fn configured_shell_wins() {
-        let c = shell_cmd(" /opt/homebrew/bin/fish ", Some("/bin/zsh".into()));
-        assert_eq!(c.program, "/opt/homebrew/bin/fish");
-        assert_eq!(c.args, ["-l"]);
-        let c = shell_cmd("/usr/bin/nu", Some("/bin/zsh".into()));
-        assert_eq!(c.program, "/usr/bin/nu");
-        assert!(c.args.is_empty());
+        assert_eq!(start_dir(Some("~")), home);
     }
 }

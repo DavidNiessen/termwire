@@ -139,6 +139,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             keys::key_export_to_host,
             files::fs_upload_edit,
             session_cmd::serial_list_ports,
+            session_cmd::terminal_profiles_detect,
             agent_cmd::agent_status,
             agent_cmd::agent_save_settings,
             agent_cmd::agent_respond,

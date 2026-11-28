@@ -39,9 +39,16 @@ import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { VAULT_TAB, useApp } from '@/stores/app';
 
+import { ProfileIcon } from '../terminal/ProfileMenu';
+import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
 import { useSessions } from '../terminal/sessions';
 import { sendInput, terminalRegistry, type TerminalAction } from '../terminal/registry';
-import { activeTerminal as activeTerminalTab, duplicate, splitPane } from '../terminal/tabActions';
+import {
+  activeTerminal as activeTerminalTab,
+  duplicate,
+  openLocalTerminal,
+  splitPane,
+} from '../terminal/tabActions';
 import { primaryBinding, useKeymap, type ShortcutId } from './shortcuts';
 
 const itemCls =
@@ -68,6 +75,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
   const hosts = useHosts().data ?? EMPTY;
   const snippets = useSnippets().data ?? EMPTY;
   const sessions = useSessions();
+  const profiles = visibleProfiles(useProfiles());
   const close = () => setPaletteOpen(false);
   const run = (fn: () => void) => () => {
     close();
@@ -199,7 +207,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               {termAction('prevBlock', <ArrowUp />, ['block', 'jump'])}
               {termAction('nextBlock', <ArrowDown />, ['block', 'jump'])}
               {termAction('copyLastOutput', <Copy />, ['block', 'clipboard'])}
-              {term.protocol === 'ssh' || term.protocol === 'mosh'
+              {term.protocol === 'ssh' || term.protocol === 'mosh' || needsIntegrationLoader(term)
                 ? action(
                     t('terminal.installIntegration'),
                     <Wand2 />,
@@ -233,6 +241,16 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   () => sessions.openLocal(),
                   ['local', 'shell'],
                   'newTab',
+                )
+              : null}
+            {platform.localTerminal
+              ? profiles.map((p) =>
+                  action(
+                    t('profiles.newTerminal', { name: p.name }),
+                    <ProfileIcon kind={p.kind} />,
+                    () => openLocalTerminal(undefined, p.id),
+                    ['local', 'shell', 'profile', p.kind],
+                  ),
                 )
               : null}
             {action(

@@ -18,11 +18,17 @@ pub enum SessionTarget {
         username: Option<String>,
     },
     /// A local shell (desktop only).
+    #[serde(rename_all = "camelCase")]
     Local {
         /// Directory to start in (e.g. that of the tab it was opened from). Ignored unless it
-        /// is an existing directory; the home directory is used otherwise.
+        /// is an existing directory; the home directory is used otherwise. A start directory
+        /// of the profile wins.
         #[serde(default)]
         cwd: Option<String>,
+        /// Terminal profile to start (Settings → Terminal → Profiles); missing or unknown:
+        /// the default profile, else the system shell.
+        #[serde(default)]
+        profile_id: Option<String>,
     },
     /// A serial port.
     #[serde(rename_all = "camelCase")]

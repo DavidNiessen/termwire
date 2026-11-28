@@ -46,6 +46,7 @@ import {
 } from '../palette/shortcuts';
 import { SyncSettings } from '../sync/SyncSettings';
 import { isValidPattern } from '../terminal/highlight';
+import { ProfilesSettings } from '../terminal/ProfilesSettings';
 import {
   DEFAULT_TERMINAL_SETTINGS,
   type HighlightRule,
@@ -270,6 +271,7 @@ function Terminal() {
           />
         </Row>
       </Card>
+      {platform.localTerminal ? <ProfilesSettings /> : null}
       <Card title={t('settings.suggestions')}>
         {toggle('autocomplete', t('settings.autocomplete'), t('settings.autocompleteHint'))}
         <Row label={t('settings.suggestMode')} description={t('settings.suggestModeHint')}>
@@ -371,24 +373,6 @@ function Terminal() {
             <option value="deny">{t('settings.deny')}</option>
           </Select>
         </Row>
-        {!platform.mobile ? (
-          <Row label={t('settings.localShell')} description={t('settings.localShellHint')}>
-            <Input
-              key={settings.localShell}
-              aria-label={t('settings.localShell')}
-              className="w-48 font-mono"
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              placeholder={t('settings.systemDefault')}
-              defaultValue={settings.localShell}
-              onBlur={(e) => {
-                const value = e.target.value.trim();
-                if (value !== settings.localShell) update({ localShell: value });
-              }}
-            />
-          </Row>
-        ) : null}
         <Row label={t('settings.termType')}>
           <Select
             aria-label={t('settings.termType')}

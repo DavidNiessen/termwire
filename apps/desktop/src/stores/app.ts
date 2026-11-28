@@ -40,6 +40,8 @@ export interface TerminalTab {
   workspace?: string | undefined;
   /** Working directory to start a local shell in (e.g. inherited from another tab). */
   cwd?: string | undefined;
+  /** Terminal profile of a local shell (missing: the default profile). */
+  profileId?: string | undefined;
   /** The user renamed the tab: remote programs may no longer change its title. */
   customTitle?: boolean | undefined;
   /**
@@ -95,6 +97,7 @@ export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): Termi
     quick: tab.quick,
     serial: tab.serial,
     cwd: cwd ?? tab.cwd,
+    profileId: tab.profileId,
     customTitle: tab.customTitle,
   };
 }

@@ -4,6 +4,7 @@ import { isTauri, newId } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import { SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
 
+import { currentProfiles, newTabProfile, rememberProfile, visibleProfiles } from './profiles';
 import { terminalRegistry } from './registry';
 
 /** Tabs shown in the tab bar, in order (workspace panes are inside their workspace). */
@@ -29,20 +30,32 @@ function localCwd(tab: TerminalTab | null): string | undefined {
   return terminalRegistry.get(tab.id)?.cwd() ?? tab.cwd;
 }
 
-/** Opens a local terminal tab, in the directory of the current local tab if there is one. */
-export function openLocalTerminal(cwd?: string): void {
-  const id = newId();
+/**
+ * Opens a local terminal tab with terminal profile `profileId` (default: the profile New tab
+ * opens, see `newTabProfile`), in the directory of the current local tab if there is one.
+ */
+export function openLocalTerminal(cwd?: string, profileId?: string): void {
+  const doc = currentProfiles();
+  const profile = profileId ? doc.profiles.find((p) => p.id === profileId) : newTabProfile(doc);
   useApp.getState().openTab({
-    id,
+    id: newId(),
     kind: 'terminal',
-    title: 'Local',
+    title: profile?.name.trim() ? profile.name : 'Local',
     hostId: null,
     protocol: 'local',
     sessionId: null,
     status: 'connecting',
     unread: false,
     cwd: cwd ?? localCwd(activeTerminal()),
+    profileId: profile?.id ?? profileId,
   });
+  if (profile) rememberProfile(profile.id);
+}
+
+/** Opens the `n`-th (1-based) profile of the new-tab menu. */
+export function openProfileAt(n: number): void {
+  const profile = visibleProfiles(currentProfiles())[n - 1];
+  if (profile) openLocalTerminal(undefined, profile.id);
 }
 
 /**
