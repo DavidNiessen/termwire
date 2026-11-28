@@ -498,3 +498,32 @@ test('searches the settings of every section', async ({ page, isMobile }) => {
   await search.press('Escape');
   await expect(page.getByRole('heading', { name: 'Appearance' }).first()).toBeVisible();
 });
+
+test('selects part of the command with Shift and replaces or cuts it', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  // Shift+Home selects back to the start; typing replaces the selection.
+  await page.keyboard.type('zzz');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.type('whoami\r');
+  await expect.poll(text).toContain('deploy\n');
+  // Shift+← three times selects "yyy"; Ctrl+X cuts it.
+  await page.keyboard.type('yyy');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Control+x');
+  await page.keyboard.type('uptime\r');
+  await expect.poll(text).toContain('load average');
+  const all = await text();
+  expect(all).not.toContain('zzz');
+  expect(all).not.toContain('yyyuptime');
+});

@@ -70,7 +70,20 @@ macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>�
 
 Outside macOS, <kbd>Ctrl</kbd>+<kbd>C</kbd> works as in Windows Terminal: with text selected it copies it and clears the selection, so the next <kbd>Ctrl</kbd>+<kbd>C</kbd> goes to the program again (to interrupt it); without a selection it always goes to the program. On macOS <kbd>⌃</kbd>+<kbd>C</kbd> always interrupts. Pasting with <kbd>Ctrl</kbd>+<kbd>V</kbd> uses bracketed paste when the program supports it, so a pasted multi-line command does not run line by line. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
 
-On Windows and Linux, **Text-editor shortcuts** (on by default, in **Settings → Terminal**) edit commands as in a text field: <kbd>Ctrl</kbd>+<kbd>A</kbd> selects the command you are typing — typing replaces it, <kbd>Backspace</kbd> or <kbd>Delete</kbd> removes it, <kbd>Ctrl</kbd>+<kbd>C</kbd> copies it — or everything in the terminal when the line is empty; <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> and <kbd>Ctrl</kbd>+<kbd>Delete</kbd> delete the previous or next word, and <kbd>Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd> move by word. They work in every shell, cmd and PowerShell included, because Termwire turns them into plain key presses for the line at the prompt. Full-screen programs (vim, tmux, less, …) still receive the keys unchanged. Turn them off to get the shell's own meaning back, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> jumping to the start of the line in bash and zsh.
+On Windows and Linux, **Text-editor shortcuts** (on by default, in **Settings → Terminal**) make the command at the prompt edit like a text field:
+
+| Key                                                                                                    | Action                                                           |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd>                                                                           | Select the command (everything in the terminal on an empty line) |
+| <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> | Select by character or word                                      |
+| <kbd>Shift</kbd>+<kbd>Home</kbd>/<kbd>End</kbd>                                                        | Select to the start or end of the command                        |
+| Typing, <kbd>Backspace</kbd>, <kbd>Delete</kbd>                                                        | Replace or remove the selection                                  |
+| <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>C</kbd> / <kbd>V</kbd>                                             | Cut, copy, or paste over the selection                           |
+| <kbd>Esc</kbd>                                                                                         | Drop the selection                                               |
+| <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> / <kbd>Delete</kbd>                                               | Delete the previous or next word                                 |
+| <kbd>Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd>                                                              | Move by word                                                     |
+
+Text selected with the mouse inside the command works the same way. The keys work in every shell, cmd and PowerShell included, because Termwire turns them into plain key presses for the line at the prompt; full-screen programs (vim, tmux, less, …) still receive them unchanged. <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> keep their shell meaning (suspend, yank). Turn the setting off to get the shell's own meaning back for the others, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> jumping to the start of the line in bash and zsh.
 
 ## SFTP
 

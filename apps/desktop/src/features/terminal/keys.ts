@@ -189,3 +189,49 @@ export function cellWidth(s: string): number {
   }
   return n;
 }
+
+/** A selected part of the command at the prompt, as UTF-16 offsets into its line. */
+export interface LineSelection {
+  start: number;
+  end: number;
+}
+
+/** The UTF-16 offset in `line` at `cells` terminal cells from its start (clamped). */
+export function indexAtCell(line: string, cells: number): number {
+  let used = 0;
+  let index = 0;
+  for (const { segment } of graphemes.segment(line)) {
+    if (used >= cells) break;
+    used += cellWidth(segment);
+    index += segment.length;
+  }
+  return index;
+}
+
+/** The grapheme boundary before (`-1`) or after (`1`) `offset` in `line`. */
+export function stepGrapheme(line: string, offset: number, dir: -1 | 1): number {
+  let prev = 0;
+  for (const { index, segment } of graphemes.segment(line)) {
+    const end = index + segment.length;
+    if (dir === 1 && index >= offset) return end;
+    if (dir === -1 && end >= offset) return index < offset ? index : prev;
+    prev = index;
+  }
+  return dir === 1 ? line.length : prev;
+}
+
+/**
+ * Keys that delete the selected part of the line being edited: move the cursor to the end of
+ * the selection, then Backspace over it. Plain keys every shell understands.
+ */
+export function deleteSelectionKeys(
+  input: { line: string; cursor: number },
+  sel: LineSelection,
+): string {
+  const { line, cursor } = input;
+  const move =
+    sel.end >= cursor
+      ? RIGHT.repeat(charsBetween(line, cursor, sel.end))
+      : LEFT.repeat(charsBetween(line, sel.end, cursor));
+  return move + BACKSPACE.repeat(charsBetween(line, sel.start, sel.end));
+}
