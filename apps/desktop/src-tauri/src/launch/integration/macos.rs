@@ -17,9 +17,6 @@ pub const TERMINAL_BUNDLE_ID: &str = "com.apple.Terminal";
 /// `.command` and `.tool` (declared by Terminal.app) and `.sh`.
 pub const SCRIPT_TYPES: [&str; 2] = ["com.apple.terminal.shell-script", "public.shell-script"];
 
-/// Integrations macOS supports, in display order.
-pub const SUPPORTED: [OsIntegration; 2] = [OsIntegration::SshLinks, OsIntegration::ScriptFiles];
-
 /// A JXA script printing the current handlers as JSON: `{"ssh": …, "<uti>": …}`.
 pub fn query_script() -> String {
     let types = SCRIPT_TYPES

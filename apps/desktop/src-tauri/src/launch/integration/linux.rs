@@ -17,9 +17,6 @@ pub const DESKTOP_ID: &str = "Vaultport.desktop";
 pub const GENERATED_KEY: &str = "X-Vaultport-Generated";
 pub const SSH_MIME: &str = "x-scheme-handler/ssh";
 
-/// Integrations Linux supports, in display order.
-pub const SUPPORTED: [OsIntegration; 2] = [OsIntegration::DefaultTerminal, OsIntegration::SshLinks];
-
 /// Quotes one argument of an `Exec` line (Desktop Entry Specification, "The Exec key"), then
 /// escapes it as a desktop entry string value.
 pub fn exec_arg(arg: &str) -> String {
