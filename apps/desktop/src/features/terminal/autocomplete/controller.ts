@@ -15,6 +15,7 @@ import type { CompletionItem } from '@/lib/ipc';
 import { stripControls } from '../sanitize';
 import {
   dialectOf,
+  pathOfCwdProperty,
   pathOfFileUrl,
   pathOfOsc9,
   unescape633,
@@ -277,7 +278,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         break;
       case 'P': {
         const prop = rest.join(';');
-        if (prop.startsWith('Cwd=')) cwd = unescape633(prop.slice(4)) || null;
+        if (prop.startsWith('Cwd=')) cwd = pathOfCwdProperty(prop.slice(4));
         else if (prop.startsWith('Shell=')) shell = dialectOf(prop.slice(6));
         else if (prop.startsWith('TermwireCommands=')) {
           reported = unescape633(prop.slice(18))

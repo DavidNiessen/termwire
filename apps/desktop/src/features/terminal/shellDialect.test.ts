@@ -10,6 +10,7 @@ import {
   dialectOf,
   guessWindowsDialect,
   KnownCommands,
+  pathOfCwdProperty,
   pathOfFileUrl,
   pathOfOsc9,
   unescape633,
@@ -49,6 +50,14 @@ describe('shell dialects', () => {
     expect(pathOfOsc9('9;C:\\Users\\me')).toBe('C:\\Users\\me');
     expect(pathOfOsc9('9;"D:\\a b"')).toBe('D:\\a b');
     expect(pathOfOsc9('4;1;50')).toBeNull();
+    // UNC paths would connect to a server (and send NTLM credentials) when looked at.
+    expect(pathOfFileUrl('file:////evil/share')).toBeNull();
+    expect(pathOfFileUrl('file://h/%2F%2Fevil/share')).toBeNull();
+    expect(pathOfFileUrl('file://h/%5C%5Cevil%5Cshare')).toBeNull();
+    expect(pathOfOsc9('9;\\\\evil\\share')).toBeNull();
+    expect(pathOfOsc9('9;"//?/C:/"')).toBeNull();
+    expect(pathOfCwdProperty('\\\\\\\\evil\\\\share')).toBeNull();
+    expect(pathOfCwdProperty('C:\\\\Users')).toBe('C:\\Users');
   });
 
   it('knows commands the way the shell compares them', () => {

@@ -9,7 +9,7 @@
  */
 import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
-import { pathOfFileUrl, pathOfOsc9 } from './shellDialect';
+import { pathOfCwdProperty, pathOfFileUrl, pathOfOsc9 } from './shellDialect';
 
 /** Blocks kept (older ones are dropped with their decorations). */
 const MAX_BLOCKS = 500;
@@ -328,7 +328,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
       }
       case 'P': {
         const prop = rest.join(';');
-        if (vscode && prop.startsWith('Cwd=')) cwd = unescapeCommand(prop.slice(4)) || null;
+        if (vscode && prop.startsWith('Cwd=')) cwd = pathOfCwdProperty(prop.slice(4));
         break;
       }
     }

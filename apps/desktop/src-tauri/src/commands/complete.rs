@@ -399,9 +399,36 @@ fn is_windows_absolute(p: &str) -> bool {
         || p.starts_with("\\\\")
 }
 
-/// [`resolve_dir`] for PowerShell and cmd: drive and UNC paths, `\\dir` on the drive of the
-/// working directory, `~\\` (PowerShell) and paths relative to the working directory.
+/// Whether `p` starts like a UNC or device path once slashes are normalised: `\\\\server\\…`,
+/// `//server/…`, `\\\\?\\…`, `\\\\.\\…`, `/\\…`. On Windows, looking at such a path connects to
+/// the server (SMB, sending the user's NTLM credentials), so paths the terminal reports or
+/// the user's line names are never one.
+fn is_unc(p: &str) -> bool {
+    let b = p.as_bytes();
+    b.len() >= 2 && matches!(b[0], b'\\' | b'/') && matches!(b[1], b'\\' | b'/')
+}
+
+/// Whether `p` is in a WSL distribution (`\\\\wsl.localhost\\<distro>\\…`, `\\\\wsl$\\…`): the
+/// UNC paths the app itself makes for a WSL terminal (see [`wsl_to_windows`]).
+fn is_wsl_unc(p: &str) -> bool {
+    let n = p.replace('/', "\\").to_ascii_lowercase();
+    (n.starts_with(r"\\wsl.localhost\") || n.starts_with(r"\\wsl$\"))
+        && !n.split('\\').any(|c| c == "..")
+}
+
+/// Whether `p` may be listed or read: not a UNC or device path, except a WSL distribution's.
+fn is_local_path(p: &str) -> bool {
+    !is_unc(p) || is_wsl_unc(p)
+}
+
+/// [`resolve_dir`] for PowerShell and cmd: drive paths, `\\dir` on the drive of the working
+/// directory, `~\\` (PowerShell) and paths relative to the working directory. UNC and device
+/// paths are not resolved (see [`is_unc`]), except a WSL distribution's.
 fn resolve_windows_dir(dir: &str, cwd: Option<&str>, home: Option<&str>) -> Option<String> {
+    if !is_local_path(dir) {
+        return None;
+    }
+    let cwd = cwd.filter(|c| is_local_path(c));
     let join = |base: &str, rest: &str| {
         let base = base.trim_end_matches(['\\', '/']);
         if rest.is_empty() {
@@ -468,6 +495,9 @@ fn wsl_to_windows(p: &str, distro: &str) -> String {
 /// system files (the `My Documents`-style junctions in a user profile). Names with control
 /// characters are skipped too: completing one would type them into the shell.
 fn list_local(dir: &str) -> Option<Vec<PathEntry>> {
+    if !is_local_path(dir) {
+        return None;
+    }
     let rd = std::fs::read_dir(dir).ok()?;
     let mut out = Vec::new();
     for de in rd.flatten().take(MAX_ENTRIES) {
@@ -638,6 +668,8 @@ pub async fn term_complete(
             completer.set_environment(names.iter().map(|n| (n.as_str(), None)));
         }
     }
+    // The working directory comes from the terminal's output: never a UNC path (see `is_unc`).
+    let cwd = req.cwd.as_deref().filter(|c| !is_unc(c));
     let line = req.line;
     let cursor = byte_offset(&line, req.cursor);
     let now = now_secs();
@@ -655,13 +687,16 @@ pub async fn term_complete(
             .and_then(|id| app.state::<crate::sessions::SessionManager>().get(id))
             .and_then(|(info, _)| info.wsl_distro);
         let listed = tokio::time::timeout(LIST_TIMEOUT, async {
+            if is_unc(&needs.dir) {
+                return None;
+            }
             let home = if needs.dir.starts_with('~') && wsl.is_none() {
                 fs.home().await.ok()
             } else {
                 None
             };
             let dir = if dialect.is_windows() {
-                resolve_windows_dir(&needs.dir, req.cwd.as_deref(), home.as_deref())?
+                resolve_windows_dir(&needs.dir, cwd, home.as_deref())?
             } else if local && cfg!(windows) {
                 // A POSIX shell on Windows (Git Bash, MSYS2): `/c/Users` is `C:/Users`; in
                 // WSL `/mnt/c/Users` is, and `/home` is `\\wsl.localhost\<distro>\home`.
@@ -669,10 +704,10 @@ pub async fn term_complete(
                     Some(distro) => wsl_to_windows(p, distro),
                     None => msys_to_windows(p),
                 };
-                let cwd = req.cwd.as_deref().map(to_windows);
+                let cwd = cwd.map(to_windows);
                 resolve_windows_dir(&to_windows(&needs.dir), cwd.as_deref(), home.as_deref())?
             } else {
-                resolve_dir(&needs.dir, req.cwd.as_deref(), home.as_deref())?
+                resolve_dir(&needs.dir, cwd, home.as_deref())?
             };
             if local {
                 return tokio::task::spawn_blocking(move || list_local(&dir))
@@ -713,13 +748,7 @@ pub async fn term_complete(
         let mut values: Vec<term_intel::generators::Value> = Vec::new();
         if let Some(m) = &machine {
             let generated = completions
-                .values(
-                    &m.key,
-                    m.fs.as_ref(),
-                    req.cwd.as_deref(),
-                    kind,
-                    &completion.command_path,
-                )
+                .values(&m.key, m.fs.as_ref(), cwd, kind, &completion.command_path)
                 .await;
             values.extend(generated.iter().cloned());
         } else if kind == term_intel::ArgKind::Signal {
@@ -861,7 +890,8 @@ pub async fn term_context(
     };
     let absolute = req.cwd.starts_with('/')
         || (req.cwd.as_bytes().get(1) == Some(&b':') && req.cwd.as_bytes().get(2).is_some());
-    if !absolute || req.cwd.len() > 4096 {
+    // From the terminal's output: reading `//server/share` would connect to the server.
+    if !absolute || is_unc(&req.cwd) || req.cwd.len() > 4096 {
         return Ok(TermContext::default());
     }
     let git_head = tokio::time::timeout(
@@ -1042,7 +1072,27 @@ mod tests {
         assert_eq!(r(r"D:\x\").as_deref(), Some(r"D:\x\"));
         assert_eq!(r("D:/x/").as_deref(), Some("D:/x/"));
         assert_eq!(r(r"\Windows\").as_deref(), Some(r"C:\Windows\"));
-        assert_eq!(r(r"\\srv\share\").as_deref(), Some(r"\\srv\share\"));
+        // UNC and device paths would connect to a server (and send NTLM credentials).
+        for unc in [
+            r"\\srv\share\",
+            "//srv/share/",
+            r"/\srv\share\",
+            r"\\?\UNC\srv\share\",
+            r"\\.\pipe\",
+            "//?/C:/",
+            r"\\wsl.localhost\..\srv\share\",
+        ] {
+            assert_eq!(r(unc), None, "{unc}");
+        }
+        assert_eq!(
+            resolve_windows_dir("src\\", Some(r"\\srv\share"), None),
+            None
+        );
+        assert_eq!(
+            resolve_windows_dir(r"D:\x\", Some("//srv/share"), None).as_deref(),
+            Some(r"D:\x\")
+        );
+        assert!(list_local(r"\\srv\share").is_none() && list_local("//srv/share").is_none());
         assert_eq!(r(r"~\").as_deref(), Some(r"C:\Users\me\"));
         assert_eq!(r(r"~\Desktop\").as_deref(), Some(r"C:\Users\me\Desktop\"));
         assert_eq!(resolve_windows_dir("src\\", None, None), None);
