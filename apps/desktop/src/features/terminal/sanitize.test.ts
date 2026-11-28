@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { isMultiLine, sanitizePaste, stripControls, visibleControls } from './sanitize';
+import {
+  isMultiLine,
+  plainTerminalText,
+  sanitizePaste,
+  stripControls,
+  visibleControls,
+} from './sanitize';
 
 describe('terminal text sanitizing', () => {
   it('types no control characters', () => {
@@ -14,6 +20,12 @@ describe('terminal text sanitizing', () => {
     expect(isMultiLine('one line')).toBe(false);
     expect(isMultiLine('rm -rf ~\n')).toBe(true);
     expect(isMultiLine('a\rb')).toBe(true);
+  });
+
+  it('writes banners as plain text', () => {
+    expect(plainTerminalText('Welcome\n\x1b]0;pwned\x07\x1b[2J\tnow\r\nbye\r')).toBe(
+      'Welcome\r\n]0;pwned[2J\tnow\r\nbye\r\n',
+    );
   });
 
   it('shows control characters', () => {

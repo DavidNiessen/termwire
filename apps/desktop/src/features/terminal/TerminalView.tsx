@@ -72,7 +72,13 @@ import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
 import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { confirmAndOpen, linkHandler } from './links';
-import { isMultiLine, sanitizePaste, stripControls, visibleControls } from './sanitize';
+import {
+  isMultiLine,
+  plainTerminalText,
+  sanitizePaste,
+  stripControls,
+  visibleControls,
+} from './sanitize';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
@@ -1081,7 +1087,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           nonceRef.current = ev.nonce || null;
           break;
         case 'banner':
-          term.write(`\x1b[2m${ev.message.replace(/\n/g, '\r\n')}\x1b[0m\r\n`);
+          // Sent by the server before login: shown as plain text, never as escape sequences
+          // (which could fake a prompt, set the title or answer for the terminal).
+          term.write(`\x1b[2m${plainTerminalText(ev.message)}\x1b[0m\r\n`);
           break;
         case 'hostKey':
           setPrompt({ kind: 'hostKey', event: ev });

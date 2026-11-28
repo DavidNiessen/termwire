@@ -28,6 +28,17 @@ export function sanitizePaste(text: string): string {
   return text.replace(PASTE_MARKS, '').replace(CONTROLS_BUT_LINES, '');
 }
 
+/**
+ * Text from outside the shell (a server's pre-login banner) for writing to the screen: no
+ * control characters other than tab, line breaks as CR LF.
+ */
+export function plainTerminalText(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(CONTROLS, (c) => (c === '\n' || c === '\t' ? c : ''))
+    .replace(/\n/g, '\r\n');
+}
+
 /** Whether pasting `text` puts more than one line at the prompt (a final newline counts). */
 export function isMultiLine(text: string): boolean {
   return /[\r\n]/.test(text);
