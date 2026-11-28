@@ -41,8 +41,8 @@ jobs:
       - name: Build test server image
         run: docker build -t termwire-test-sshd:1 docker/test-servers/sshd
       - name: SSH engine integration tests
-        run: cargo test -p ssh-engine --features integration -- --test-threads=1
+        run: cargo test --locked -p ssh-engine --features integration -- --test-threads=1
       - name: SFTP engine integration tests
-        run: cargo test -p sftp-engine --features integration,watch -- --test-threads=1
+        run: cargo test --locked -p sftp-engine --features integration,watch -- --test-threads=1
       - name: Telnet and Mosh protocol tests
-        run: cargo test -p telnet-proto -p mosh-proto
+        run: cargo test --locked -p telnet-proto -p mosh-proto
