@@ -529,6 +529,13 @@ struct Machine {
     local: bool,
 }
 
+/// Whether the commands found on the machine are those of the shell. A POSIX shell on a
+/// Windows computer (Git Bash, MSYS2, a WSL distribution) has its own `PATH`, not the
+/// Windows one the app sees, so its commands are left unknown rather than guessed.
+fn lists_commands(m: &Machine, dialect: term_intel::Dialect) -> bool {
+    !(m.local && cfg!(windows) && !dialect.is_windows())
+}
+
 fn machine(
     completions: &CompletionState,
     files: &FilesState,
@@ -617,7 +624,9 @@ pub async fn term_complete(
         req.host_id.as_deref(),
     );
     if let Some(m) = &machine {
-        if let Some(found) = completions.commands(&m.key, &m.fs, m.local, &app) {
+        if lists_commands(m, dialect)
+            && let Some(found) = completions.commands(&m.key, &m.fs, m.local, &app)
+        {
             completer.set_commands(found.iter().cloned());
         }
         if m.local {
@@ -742,6 +751,9 @@ pub struct KnownCommandsRequest {
     pub host_id: Option<String>,
     pub session_id: Option<String>,
     pub paths: PathSource,
+    /// The shell, whose builtins count as commands (POSIX when unknown).
+    #[serde(default)]
+    pub shell: Option<ShellDialect>,
 }
 
 /// The commands found on the machine of a terminal.
@@ -749,6 +761,7 @@ pub struct KnownCommandsRequest {
 #[specta::specta]
 pub fn term_commands(
     app: AppHandle,
+    state: State<'_, AppState>,
     completions: State<'_, CompletionState>,
     files: State<'_, FilesState>,
     req: KnownCommandsRequest,
@@ -762,9 +775,30 @@ pub fn term_commands(
     ) else {
         return KnownCommands::default();
     };
+    let dialect: term_intel::Dialect = req.shell.unwrap_or_default().into();
+    if !lists_commands(&m, dialect) {
+        return KnownCommands::default();
+    }
     match completions.commands(&m.key, &m.fs, m.local, &app) {
         Some(found) => {
             let mut names: Vec<String> = found.iter().map(|c| c.name.clone()).collect();
+            names.extend(
+                term_intel::generators::shell_builtins(dialect)
+                    .iter()
+                    .map(|(n, _)| (*n).to_owned()),
+            );
+            // Commands the user ran before are known too (aliases and functions included),
+            // except those typed into another shell (local terminals share their history).
+            let host_id = req
+                .host_id
+                .as_deref()
+                .and_then(|h| uuid::Uuid::parse_str(h).ok())
+                .map(core_model::HostId);
+            if let Ok(mut completer) = completions.completer(&state, host_id) {
+                completer.set_dialect(dialect);
+                completer.set_commands(found.iter().cloned());
+                names.extend(completer.history_commands());
+            }
             names.extend(
                 term_intel::SpecSet::builtin()
                     .names()

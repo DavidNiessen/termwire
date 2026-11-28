@@ -60,6 +60,8 @@ Suggestions appear at the cursor while you type at the prompt. They come from Te
 - **Values from the machine**: git branches, tags and remotes of the repository you are in; `npm run` scripts, `make` and `just` targets; users and groups; SSH hosts from `~/.ssh/config`, `known_hosts`, `/etc/hosts` and your saved hosts; systemd units, init scripts and launchd jobs; network interfaces; signals; environment variables after `$`.
 - Your **command history** for the host and your **snippets**.
 
+Suggestions follow the shell you are in. Command Prompt is offered cmd's own commands and builtins and what is installed on `PATH` — not `pwd`, `ls` or `grep` unless they really are installed — and PowerShell its aliases and cmdlets. Local terminals share one history, so a command typed in another shell (`pwd` from PowerShell or WSL, `Get-ChildItem` from PowerShell) is not suggested in a shell that does not have it; your own aliases and functions always are. Tools of another operating system (`pbcopy` on Linux, `winget` on macOS) are left out where they are not installed. In Git Bash and WSL, whose `PATH` differs from Windows', Termwire does not guess which commands exist.
+
 | Key                                        | Action                            |
 | ------------------------------------------ | --------------------------------- |
 | <kbd>↑</kbd> / <kbd>↓</kbd>                | Choose a suggestion               |

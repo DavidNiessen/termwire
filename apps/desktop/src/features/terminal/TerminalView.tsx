@@ -145,6 +145,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const highlightRef = useRef<InputHighlighter | null>(null);
   /** Commands that exist on the machine (null: not known yet). */
   const knownRef = useRef<KnownCommands | null>(null);
+  /** The shell `knownRef` was loaded for (the shell may only be recognised at its prompt). */
+  const knownShellRef = useRef<ShellDialect | null>(null);
+  const loadKnownRef = useRef<() => Promise<void>>(() => Promise.resolve());
   /** Commands the shell itself reported (PowerShell aliases and functions). */
   const reportedRef = useRef<string[]>([]);
   /** The shell's quoting rules (from its integration marks, else guessed). */
@@ -366,10 +369,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
     });
     blocksRef.current = blocks;
+    let reloadingKnown = false;
     const highlighter = attachInputHighlight(term, {
       enabled: () => settingsRef.current.syntaxHighlight,
       ac,
-      known: (name) => knownRef.current?.has(name, dialectRef.current()) ?? null,
+      known: (name) => {
+        const shell = dialectRef.current();
+        // Loaded before the shell was recognised (cmd and PowerShell are, at their prompt).
+        if (knownRef.current && knownShellRef.current !== shell && !reloadingKnown) {
+          reloadingKnown = true;
+          void loadKnownRef.current().finally(() => (reloadingKnown = false));
+        }
+        return knownRef.current?.has(name, shell) ?? null;
+      },
       dialect: () => dialectRef.current(),
     });
     highlightRef.current = highlighter;
@@ -693,33 +705,41 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     [t, writeSession],
   );
 
-  /** Fetches the commands on the machine, for highlighting unknown ones. */
+  /**
+   * Fetches the commands of the shell on the machine, for highlighting unknown ones: what is
+   * on its `PATH`, the shell's builtins and what the user ran there before (the core leaves out
+   * commands typed into other shells, as local terminals share their history).
+   */
   const loadKnownCommands = useCallback(async () => {
     for (let attempt = 0; attempt < 8; attempt++) {
       const id = sessionRef.current;
+      const shell = dialectRef.current();
       const res = await commands
-        .termCommands({ hostId: tab.hostId ?? null, sessionId: id, paths: pathSource(tab) })
+        .termCommands({
+          hostId: tab.hostId ?? null,
+          sessionId: id,
+          paths: pathSource(tab),
+          shell,
+        })
         .catch(() => null);
       if (res?.complete) {
         const set = new KnownCommands(res.names);
         for (const n of reportedRef.current) set.add(n);
-        // Commands the user ran before are known too (aliases and functions included).
-        const history = await commands.historyList(tab.hostId ?? null, 500).catch(() => []);
-        for (const h of history) {
-          const first = /^\s*(?:\w+=\S*\s+)*(\S+)/.exec(h.command)?.[1];
-          if (first) set.add(first);
-        }
         for (const b of blocksRef.current?.blocks() ?? []) {
           const first = b.command.trim().split(/\s+/)[0];
           if (first && b.exit === 0) set.add(first);
         }
         knownRef.current = set;
+        knownShellRef.current = shell;
         return;
       }
       if (pathSource(tab) === 'none') return;
       await new Promise((r) => setTimeout(r, 1500 + attempt * 1000));
     }
   }, [tab]);
+  useEffect(() => {
+    loadKnownRef.current = loadKnownCommands;
+  }, [loadKnownCommands]);
 
   const refreshContext = async (last?: TermContextView['last']) => {
     const cwd = acRef.current?.cwd() ?? null;
