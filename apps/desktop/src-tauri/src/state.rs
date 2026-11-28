@@ -27,6 +27,10 @@ pub struct AppState {
     /// The vault (by name) that was just opened with a recovery code: it needs a new master
     /// password before anything else.
     pub recovered: Mutex<Option<String>>,
+    /// Vaults being deleted: never selected, opened or listed, so that nothing reopens a
+    /// vault between closing it and removing its file (which Windows cannot remove while a
+    /// handle is open).
+    pub deleting: Mutex<std::collections::HashSet<String>>,
 }
 
 impl AppState {
@@ -38,6 +42,7 @@ impl AppState {
             registry_lock: Mutex::new(()),
             locked_by_user: Mutex::new(std::collections::HashSet::new()),
             recovered: Mutex::new(None),
+            deleting: Mutex::new(std::collections::HashSet::new()),
         }
     }
 
@@ -65,6 +70,14 @@ impl AppState {
             reg.save(&path)?;
         }
         Ok(out)
+    }
+
+    /// The vaults on this device, without those being deleted.
+    pub fn vault_names(&self) -> CmdResult<Vec<String>> {
+        let mut names = list_vault_files(&self.vaults_dir())?;
+        let deleting = self.deleting.lock();
+        names.retain(|n| !deleting.contains(n));
+        Ok(names)
     }
 
     pub fn vault_path(&self, name: &str) -> CmdResult<PathBuf> {
@@ -122,7 +135,21 @@ pub fn list_vault_files(dir: &Path) -> CmdResult<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn vaults_being_deleted_are_not_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().to_path_buf());
+        std::fs::create_dir_all(state.vaults_dir()).unwrap();
+        for n in ["personal", "work"] {
+            std::fs::write(state.vault_path(n).unwrap(), b"").unwrap();
+        }
+        assert_eq!(state.vault_names().unwrap(), ["personal", "work"]);
+        state.deleting.lock().insert("work".into());
+        assert_eq!(state.vault_names().unwrap(), ["personal"]);
+    }
 
     #[test]
     fn vault_names_are_safe() {

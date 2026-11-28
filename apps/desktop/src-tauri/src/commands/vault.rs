@@ -3,7 +3,7 @@
 //! (key slots, see `crate::unlock`).
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
-use crate::state::{AppState, OpenVault, list_vault_files};
+use crate::state::{AppState, OpenVault};
 use crate::unlock::registry::{Startup, may_auto_unlock, startup_decision};
 use crate::unlock::{self, DeviceKind, Inputs, MethodsInfo, Prepared, platform};
 use serde::{Deserialize, Serialize};
@@ -135,7 +135,7 @@ fn ensure_selected(state: &AppState) -> CmdResult<()> {
     if state.vault.lock().is_some() {
         return Ok(());
     }
-    let on_disk = list_vault_files(&state.vaults_dir())?;
+    let on_disk = state.vault_names()?;
     let Some(name) = state.update_registry(|r| r.preferred(&on_disk))? else {
         return Ok(());
     };
@@ -149,10 +149,11 @@ fn ensure_selected(state: &AppState) -> CmdResult<()> {
 
 async fn status(state: &AppState) -> CmdResult<VaultStatus> {
     ensure_selected(state)?;
-    let names = list_vault_files(&state.vaults_dir())?;
+    let names = state.vault_names()?;
     let entries = state.update_registry(|r| {
         r.vaults
             .iter()
+            .filter(|e| names.contains(&e.name))
             .map(|e| VaultEntry {
                 name: e.name.clone(),
                 last_opened: e.last_opened.map(|t| t as f64),
@@ -205,7 +206,7 @@ async fn select(app: &tauri::AppHandle, state: &AppState, name: &str) -> CmdResu
     if state.vault.lock().as_ref().is_some_and(|o| o.name == name) {
         return Ok(());
     }
-    if !path.exists() {
+    if !path.exists() || state.deleting.lock().contains(name) {
         return Err(CmdError::not_found(format!("no vault named {name}")));
     }
     close_current(app, state).await;
@@ -252,7 +253,7 @@ pub async fn vault_startup(
     if state.startup_done.swap(true, Ordering::SeqCst) {
         return status(&state).await;
     }
-    let on_disk = list_vault_files(&state.vaults_dir())?;
+    let on_disk = state.vault_names()?;
     let registry = state.update_registry(|r| r.clone())?;
     let vaults_dir = state.vaults_dir();
     let decision = startup_decision(
@@ -541,8 +542,18 @@ pub async fn vault_delete(
     let slots = check.slots().to_vec();
     drop(check);
 
+    // From here on nothing may open the vault again: locking it emits VAULT_LOCKED, and the
+    // UI's status request would otherwise reopen it as the preferred vault, keeping a handle
+    // on the file that Windows then cannot delete.
+    let _deleting = Deleting::new(&state, &name);
     if state.vault.lock().as_ref().is_some_and(|o| o.name == name) {
         close_current(&app, &state).await;
+    }
+    {
+        let mut open = state.vault.lock();
+        if open.as_ref().is_some_and(|o| o.name == name) {
+            *open = None;
+        }
     }
     let ks = platform::key_store();
     let device = platform::device();
@@ -555,9 +566,8 @@ pub async fn vault_delete(
         let mut p = path.clone().into_os_string();
         p.push(suffix);
         // Only the vault file itself must go; SQLite's side files may not exist.
-        if let Err(e) = std::fs::remove_file(&p)
+        if let Err(e) = remove_with_retry(std::path::Path::new(&p)).await
             && suffix.is_empty()
-            && e.kind() != std::io::ErrorKind::NotFound
         {
             return Err(e.into());
         }
@@ -579,6 +589,51 @@ pub async fn vault_delete(
     }
     state.update_registry(|_| ())?;
     status(&state).await
+}
+
+/// Marks a vault as being deleted for as long as it lives (see [`AppState::deleting`]).
+struct Deleting<'a> {
+    state: &'a AppState,
+    name: String,
+}
+
+impl<'a> Deleting<'a> {
+    fn new(state: &'a AppState, name: &str) -> Self {
+        state.deleting.lock().insert(name.to_owned());
+        Self {
+            state,
+            name: name.to_owned(),
+        }
+    }
+}
+
+impl Drop for Deleting<'_> {
+    fn drop(&mut self) {
+        self.state.deleting.lock().remove(&self.name);
+    }
+}
+
+/// Removes a file, retrying for a moment while Windows reports it in use (a handle that is
+/// just being closed, a virus scanner or the search indexer). A missing file is success.
+async fn remove_with_retry(path: &std::path::Path) -> std::io::Result<()> {
+    let mut attempt = 0;
+    loop {
+        match std::fs::remove_file(path) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e)
+                if attempt < 20
+                    && matches!(
+                        e.kind(),
+                        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy
+                    ) =>
+            {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// Emitted after the core locks the vault on its own (e.g. when the computer sleeps).

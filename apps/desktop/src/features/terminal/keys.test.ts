@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { cellWidth, clipboardKey, editorKey, nextWordStart, prevWordStart } from './keys';
+import {
+  cellWidth,
+  clipboardKey,
+  deleteSelectionKeys,
+  editorKey,
+  indexAtCell,
+  nextWordStart,
+  prevWordStart,
+  stepGrapheme,
+} from './keys';
 
 const key = (
   k: string,
@@ -106,5 +115,29 @@ describe('cell width', () => {
     expect(cellWidth('echo 日本')).toBe(9);
     expect(cellWidth('e\u0301')).toBe(1);
     expect(cellWidth('🚀')).toBe(2);
+  });
+});
+
+describe('selections in the command line', () => {
+  it('maps cells to offsets and steps by character', () => {
+    expect(indexAtCell('ls -la', 3)).toBe(3);
+    expect(indexAtCell('日本 x', 2)).toBe(1);
+    expect(indexAtCell('ab', 9)).toBe(2);
+    expect(stepGrapheme('a😀b', 1, 1)).toBe(3);
+    expect(stepGrapheme('a😀b', 3, -1)).toBe(1);
+    expect(stepGrapheme('ab', 0, -1)).toBe(0);
+    expect(stepGrapheme('ab', 2, 1)).toBe(2);
+  });
+
+  it('deletes a selection with plain keys from anywhere on the line', () => {
+    const line = 'git commit -m wip';
+    // Cursor at the end, "commit " selected: back over " -m wip", delete 7.
+    expect(deleteSelectionKeys({ line, cursor: 17 }, { start: 4, end: 11 })).toBe(
+      '\x1b[D'.repeat(6) + '\x7f'.repeat(7),
+    );
+    // Cursor at the start: forward to the end of the selection first.
+    expect(deleteSelectionKeys({ line, cursor: 0 }, { start: 0, end: 3 })).toBe(
+      '\x1b[C'.repeat(3) + '\x7f'.repeat(3),
+    );
   });
 });
