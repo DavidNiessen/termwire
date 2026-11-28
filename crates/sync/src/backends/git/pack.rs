@@ -13,7 +13,9 @@ use std::collections::HashSet;
 use std::io::Write as _;
 use std::path::Path;
 
-/// Largest pack accepted from or sent to a remote.
+/// Largest pack accepted from or sent to a remote. Also the largest allocation indexing a
+/// received pack may make: segment data is encrypted and does not compress, so no object
+/// we store is larger than the pack that carries it.
 pub const MAX_PACK: usize = 1 << 30;
 
 /// Every object reachable from `tips` (commits, trees, blobs, tags), skipping `known` and
@@ -138,16 +140,29 @@ pub fn store_pack(path: &Path, pack: &[u8]) -> Result<(), SyncError> {
     let repo = open_repo(path)?;
     let dir = repo.git_dir().join("objects").join("pack");
     std::fs::create_dir_all(&dir)?;
+    index_pack(pack, Some(dir.as_path()), MAX_PACK)
+}
+
+/// Verifies and indexes `pack` with `gix-pack`, writing the pack and its index into `dir`
+/// (`None`: verify only). No single allocation may exceed `alloc_limit` bytes: the pack
+/// header (object count) and every object and delta header (sizes) come from the remote,
+/// and without a limit `gix-pack` reserves what they announce before checking it.
+pub(super) fn index_pack(
+    pack: &[u8],
+    dir: Option<&Path>,
+    alloc_limit: usize,
+) -> Result<(), SyncError> {
     let mut input: &[u8] = pack;
     let outcome = gix_pack::Bundle::write_to_directory(
         &mut input,
-        Some(&dir),
+        dir,
         &mut gix::progress::Discard,
         &std::sync::atomic::AtomicBool::new(false),
         None::<gix::objs::find::Never>,
         gix::hash::Kind::Sha1,
         gix_pack::bundle::write::Options {
             thread_limit: Some(1),
+            alloc_limit_bytes: Some(alloc_limit),
             ..Default::default()
         },
     )
@@ -216,5 +231,57 @@ mod tests {
         let n = corrupt.len();
         corrupt[n - 30] ^= 0xff;
         assert!(store_pack(&tmp.path().join("src.git"), &corrupt).is_err());
+
+        // The allocation limit applies to every object.
+        index_pack(&pack, None, MAX_PACK).unwrap();
+        let err = index_pack(&pack, None, 64 * 1024).unwrap_err().to_string();
+        assert!(err.contains("git:"), "{err}");
+    }
+
+    /// A pack whose body is `body`, with a valid SHA-1 trailer.
+    fn with_trailer(body: &[u8]) -> Vec<u8> {
+        let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha1);
+        hasher.update(body);
+        let mut out = body.to_vec();
+        out.extend_from_slice(hasher.try_finalize().unwrap().as_bytes());
+        out
+    }
+
+    #[test]
+    fn rejects_sizes_announced_by_the_remote_beyond_the_limit() {
+        // A 12-byte header claiming 4 billion objects used to make gix-pack reserve
+        // ~100 GiB for its delta tree before reading a single entry.
+        let mut header = b"PACK\0\0\0\x02".to_vec();
+        header.extend_from_slice(&u32::MAX.to_be_bytes());
+        assert!(index_pack(&with_trailer(&header), None, MAX_PACK).is_err());
+
+        // An ofs-delta whose header announces a 1 TiB result (base: an empty blob): its
+        // result buffer used to be reserved and zero-filled before the delta was applied,
+        // as far as the system granted the memory.
+        let mut body = b"PACK\0\0\0\x02\0\0\0\x02".to_vec();
+        let deflate = |data: &[u8]| {
+            let mut out = Vec::new();
+            let mut z = gix::zlib::stream::deflate::Write::new(
+                &mut out,
+                gix::zlib::Compression::BEST_SPEED,
+            );
+            z.write_all(data).unwrap();
+            z.flush().unwrap();
+            drop(z);
+            out
+        };
+        let base_offset = body.len();
+        body.push(0x30); // blob, size 0
+        body.extend_from_slice(&deflate(b""));
+        // Delta data: base size 0, result size 2^40 (LEB128), no instructions.
+        let delta = [0x00, 0x80, 0x80, 0x80, 0x80, 0x80, 0x20];
+        let delta_offset = body.len();
+        body.push(0x60 | delta.len() as u8); // ofs-delta, size 7
+        body.push((delta_offset - base_offset) as u8); // negative offset to the base
+        body.extend_from_slice(&deflate(&delta));
+        let err = index_pack(&with_trailer(&body), None, MAX_PACK)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("git:"), "{err}");
     }
 }

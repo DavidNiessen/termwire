@@ -176,7 +176,15 @@ impl SshRemote {
                 let (h, after) = v6
                     .split_once(']')
                     .ok_or_else(|| bad_remote("unbalanced brackets in the host"))?;
-                (h, after.strip_prefix(':'))
+                if after.is_empty() {
+                    (h, None)
+                } else {
+                    // `[::1]junk` must not silently become host `::1`.
+                    let port = after
+                        .strip_prefix(':')
+                        .ok_or_else(|| bad_remote("unexpected characters after the host"))?;
+                    (h, Some(port))
+                }
             } else {
                 match hostport.rsplit_once(':') {
                     Some((h, p)) => (h, Some(p)),
@@ -261,7 +269,7 @@ impl SshRemote {
 
 /// Refs and capabilities sent by the service when the connection starts.
 #[derive(Debug, Default)]
-struct Advertisement {
+pub(super) struct Advertisement {
     refs: HashMap<String, ObjectId>,
     caps: Vec<String>,
 }
@@ -337,7 +345,7 @@ fn parse_ref_line(adv: &mut Advertisement, data: &[u8], first: bool) -> Result<(
 
 /// Parses the `report-status` lines after a push into the result for `refname`:
 /// `Ok(None)` if it was updated, `Ok(Some(reason))` if it was refused.
-fn parse_report(lines: &[Vec<u8>], refname: &str) -> Result<Option<String>, SyncError> {
+pub(super) fn parse_report(lines: &[Vec<u8>], refname: &str) -> Result<Option<String>, SyncError> {
     let mut lines = lines
         .iter()
         .map(|l| String::from_utf8_lossy(pktline::trim(l)).into_owned());
@@ -368,7 +376,7 @@ fn parse_report(lines: &[Vec<u8>], refname: &str) -> Result<Option<String>, Sync
 }
 
 /// The read side of a running service.
-struct Reader {
+pub(super) struct Reader {
     read: BufReader<ReadHalf<Box<dyn ServiceIo>>>,
     stderr: Box<dyn Fn() -> String + Send + Sync>,
 }
@@ -380,6 +388,17 @@ struct Session {
 }
 
 impl Reader {
+    /// A reader over a canned response (the fuzz targets feed it arbitrary bytes).
+    #[cfg(feature = "fuzzing")]
+    pub(super) fn from_bytes(data: Vec<u8>) -> Self {
+        let io: Box<dyn ServiceIo> = Box::new(std::io::Cursor::new(data));
+        let (read, _write) = tokio::io::split(io);
+        Self {
+            read: BufReader::new(read),
+            stderr: Box::new(String::new),
+        }
+    }
+
     /// Adds what the remote printed on stderr to `e`.
     fn explain(&self, e: SyncError) -> SyncError {
         let stderr = (self.stderr)();
@@ -402,7 +421,7 @@ impl Reader {
         }
     }
 
-    async fn advertisement(&mut self) -> Result<Advertisement, SyncError> {
+    pub(super) async fn advertisement(&mut self) -> Result<Advertisement, SyncError> {
         let mut adv = Advertisement::default();
         let mut first = true;
         loop {
@@ -424,7 +443,7 @@ impl Reader {
     /// Reads side-band data until the closing flush: band 1 is returned, band 2 (progress)
     /// is dropped, band 3 is a fatal error. With `after_negotiation`, fetch negotiation
     /// replies before the first band packet are skipped.
-    async fn sideband(
+    pub(super) async fn sideband(
         &mut self,
         limit: usize,
         after_negotiation: bool,
@@ -470,8 +489,36 @@ impl Reader {
         }
     }
 
+    /// Reads the fetch negotiation replies and then the raw pack data (up to `limit`
+    /// bytes) that follows them without side-band.
+    pub(super) async fn raw_pack(&mut self, limit: usize) -> Result<Vec<u8>, SyncError> {
+        loop {
+            let next = self.read.fill_buf().await?;
+            if next.first() == Some(&b'P') {
+                break; // "PACK": raw pack data follows.
+            }
+            match self.packet().await? {
+                Packet::Data(d) if is_negotiation(&d) => {}
+                other => {
+                    return Err(proto(format!("unexpected negotiation reply {other:?}")));
+                }
+            }
+        }
+        let mut pack = Vec::new();
+        (&mut self.read)
+            .take(limit as u64 + 1)
+            .read_to_end(&mut pack)
+            .await?;
+        if pack.len() > limit {
+            return Err(SyncError::Backend(
+                "git: the remote sent too much data".into(),
+            ));
+        }
+        Ok(pack)
+    }
+
     /// Reads the `report-status` packets of a push (nested in band 1 with side-band).
-    async fn report(&mut self, sideband: bool) -> Result<Vec<Vec<u8>>, SyncError> {
+    pub(super) async fn report(&mut self, sideband: bool) -> Result<Vec<Vec<u8>>, SyncError> {
         let mut lines = Vec::new();
         if sideband {
             for p in pktline::parse_all(&self.sideband(1 << 20, false).await?)? {
@@ -579,29 +626,7 @@ impl<C: GitConnector> GitTransport for SmartTransport<C> {
         let pack = if sideband {
             s.reader.sideband(MAX_PACK, true).await?
         } else {
-            loop {
-                let next = s.reader.read.fill_buf().await?;
-                if next.first() == Some(&b'P') {
-                    break; // "PACK": raw pack data follows.
-                }
-                match s.reader.packet().await? {
-                    Packet::Data(d) if is_negotiation(&d) => {}
-                    other => {
-                        return Err(proto(format!("unexpected negotiation reply {other:?}")));
-                    }
-                }
-            }
-            let mut pack = Vec::new();
-            (&mut s.reader.read)
-                .take(MAX_PACK as u64 + 1)
-                .read_to_end(&mut pack)
-                .await?;
-            if pack.len() > MAX_PACK {
-                return Err(SyncError::Backend(
-                    "git: the remote sent too much data".into(),
-                ));
-            }
-            pack
+            s.reader.raw_pack(MAX_PACK).await?
         };
         let _ = s.write.shutdown().await;
         let path = repo.to_owned();
@@ -744,6 +769,8 @@ mod tests {
             "@host:repo",
             "ho st:repo",
             "u@[::1:repo",
+            "ssh://[::1]x/r.git",
+            "ssh://[::1]x:22/r.git",
         ] {
             assert!(SshRemote::parse(bad).is_err(), "{bad}");
         }

@@ -42,6 +42,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[cfg(feature = "fuzzing")]
+pub(crate) mod fuzzing;
 mod pack;
 mod pktline;
 pub mod smart;

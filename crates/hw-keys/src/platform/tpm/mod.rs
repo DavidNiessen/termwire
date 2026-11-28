@@ -53,6 +53,8 @@ pub(crate) mod marshal;
 
 #[cfg(target_os = "linux")]
 mod device;
+#[cfg(feature = "fuzzing")]
+pub(crate) mod fuzzing;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
@@ -218,39 +220,20 @@ impl Tpm {
     fn create_primary(&mut self) -> Result<u32> {
         let cmd = marshal::create_primary(&[])?;
         let (handles, params) = self.execute(TPM_CC_CREATE_PRIMARY, &cmd, true, 1)?;
-        let mut r = Reader::new(&params, "TPM2_CreatePrimary response");
-        r.tpm2b()?; // outPublic
-        marshal::skip_creation_outputs(&mut r)?;
-        r.tpm2b()?; // name
-        r.finish()?;
-        handles
-            .first()
-            .copied()
-            .ok_or_else(|| Error::malformed("TPM2_CreatePrimary response", "missing handle"))
+        parse_create_primary(&handles, &params)
     }
 
     /// Creates a signing key under `parent`; returns `(TPM2B_PRIVATE, TPM2B_PUBLIC)`.
     fn create(&mut self, parent: u32) -> Result<(Vec<u8>, Vec<u8>)> {
         let cmd = marshal::create(parent, &[])?;
         let (_, params) = self.execute(TPM_CC_CREATE, &cmd, true, 0)?;
-        let mut r = Reader::new(&params, "TPM2_Create response");
-        let private = r.tpm2b_with_size()?.to_vec();
-        let public = r.tpm2b_with_size()?.to_vec();
-        marshal::skip_creation_outputs(&mut r)?;
-        r.finish()?;
-        Ok((private, public))
+        parse_create(&params)
     }
 
     fn load(&mut self, parent: u32, key: &StoredKey) -> Result<u32> {
         let cmd = marshal::load(parent, &key.private, &key.public)?;
         let (handles, params) = self.execute(TPM_CC_LOAD, &cmd, true, 1)?;
-        let mut r = Reader::new(&params, "TPM2_Load response");
-        r.tpm2b()?; // name
-        r.finish()?;
-        handles
-            .first()
-            .copied()
-            .ok_or_else(|| Error::malformed("TPM2_Load response", "missing handle"))
+        parse_load(&handles, &params)
     }
 
     fn sign(&mut self, key: u32, digest: &[u8; 32]) -> Result<[u8; 2 * P256_LEN]> {
@@ -273,6 +256,40 @@ impl Tpm {
         self.flush(srk);
         result
     }
+}
+
+/// The storage root key handle from a `TPM2_CreatePrimary` response.
+fn parse_create_primary(handles: &[u32], params: &[u8]) -> Result<u32> {
+    let mut r = Reader::new(params, "TPM2_CreatePrimary response");
+    r.tpm2b()?; // outPublic
+    marshal::skip_creation_outputs(&mut r)?;
+    r.tpm2b()?; // name
+    r.finish()?;
+    handles
+        .first()
+        .copied()
+        .ok_or_else(|| Error::malformed("TPM2_CreatePrimary response", "missing handle"))
+}
+
+/// `(TPM2B_PRIVATE, TPM2B_PUBLIC)` from a `TPM2_Create` response.
+fn parse_create(params: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+    let mut r = Reader::new(params, "TPM2_Create response");
+    let private = r.tpm2b_with_size()?.to_vec();
+    let public = r.tpm2b_with_size()?.to_vec();
+    marshal::skip_creation_outputs(&mut r)?;
+    r.finish()?;
+    Ok((private, public))
+}
+
+/// The loaded key's handle from a `TPM2_Load` response.
+fn parse_load(handles: &[u32], params: &[u8]) -> Result<u32> {
+    let mut r = Reader::new(params, "TPM2_Load response");
+    r.tpm2b()?; // name
+    r.finish()?;
+    handles
+        .first()
+        .copied()
+        .ok_or_else(|| Error::malformed("TPM2_Load response", "missing handle"))
 }
 
 /// Maps a TPM error to an actionable [`Error`].

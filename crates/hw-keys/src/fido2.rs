@@ -79,13 +79,13 @@ use ctap_hid_fido2::{FidoKeyHid, FidoKeyHidFactory, HidParam, LibCfg};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
+use crate::cose;
 use crate::error::{Error, Result, fill_random};
 use crate::pin::PinProvider;
 use crate::signer::HardwareSigner;
 use crate::sk::{DEFAULT_APPLICATION, SkAlgorithm, SkKey, SkSignature, auth_data_flags, key_flags};
 use crate::task::blocking;
 
-mod cose;
 mod resident;
 mod transport;
 #[cfg(windows)]

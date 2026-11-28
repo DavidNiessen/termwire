@@ -9,6 +9,10 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Entry points for the cargo-fuzz targets in `fuzz/` (`sync::fuzzing`); not an API.
+fuzzing = []
+
 [dependencies]
 vault = { path = "../vault" }
 cloud-inventory = { path = "../cloud-inventory" }

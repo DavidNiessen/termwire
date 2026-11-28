@@ -27,6 +27,16 @@
 // `unsafe_code` is denied workspace-wide; the only exception is the Windows WebAuthn
 // FFI in `fido2/webauthn.rs`, which allows it locally.
 
+// Authenticator data / COSE key parsing for the FIDO2 WebAuthn backend; pure Rust, so it
+// is also compiled for the fuzz targets without the HID stack.
+#[cfg(any(
+    all(
+        feature = "fido2-hid",
+        not(any(target_os = "android", target_os = "ios"))
+    ),
+    feature = "fuzzing"
+))]
+mod cose;
 pub mod ecdsa;
 mod error;
 #[cfg(all(
@@ -34,6 +44,9 @@ mod error;
     not(any(target_os = "android", target_os = "ios"))
 ))]
 pub mod fido2;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 mod pin;
 pub mod platform;
 pub mod pubkey;

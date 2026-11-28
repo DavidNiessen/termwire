@@ -6,8 +6,8 @@
 //! OKP / Ed25519 / EdDSA keys, encoded as definite-length CBOR. The parser is strict and
 //! never panics on untrusted input.
 
-// Only the Windows WebAuthn backend needs it; the tests run everywhere.
-#![cfg_attr(not(windows), allow(dead_code))]
+// Only the Windows WebAuthn backend needs it; the tests and fuzz targets run everywhere.
+#![cfg_attr(not(all(windows, feature = "fido2-hid")), allow(dead_code))]
 
 use sha2::{Digest as _, Sha256};
 

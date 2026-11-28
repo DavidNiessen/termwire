@@ -51,10 +51,11 @@ mod windows;
 #[cfg(windows)]
 pub use self::windows::WindowsHelloBackend;
 
-// Compiled in tests on every OS: the TPM protocol and backend logic are tested against
-// canned responses; only the device transport is Linux specific.
-#[cfg(any(target_os = "linux", test))]
-mod tpm;
+// Compiled in tests and for fuzzing on every OS: the TPM protocol and backend logic are
+// tested against canned responses; only the device transport is Linux specific.
+#[cfg(any(target_os = "linux", test, feature = "fuzzing"))]
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+pub(crate) mod tpm;
 #[cfg(target_os = "linux")]
 pub use tpm::TpmBackend;
 

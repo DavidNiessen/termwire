@@ -14,6 +14,9 @@ default = ["fido2-hid"]
 # FIDO2 security keys over USB HID (CTAP2). Only compiled on desktop targets; on Android
 # and iOS the dependency is never pulled in, even with the feature enabled.
 fido2-hid = ["dep:ctap-hid-fido2", "dep:hidapi"]
+# Entry points for the cargo-fuzz targets in `fuzz/` (`hw_keys::fuzzing`); not an API.
+# Also compiles the TPM 2.0 protocol code on every OS.
+fuzzing = []
 
 [dependencies]
 core-model = { path = "../core-model" }

@@ -29,6 +29,13 @@ pub mod backends;
 pub mod engine;
 mod error;
 pub mod export;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing {
+    //! Entry points for the cargo-fuzz targets in `fuzz/` (feature `fuzzing`). Not an API:
+    //! each function feeds untrusted bytes to one parser and discards the result.
+    pub use crate::backends::git::fuzzing::*;
+}
 mod keys;
 pub mod pairing;
 pub mod segment;
