@@ -8,7 +8,7 @@
 //! - `ssh -J bastion user@host`, `ssh://user@host:2222`
 
 use crate::error::ModelError;
-use crate::validate::{validate_hostname, validate_port};
+use crate::validate::{validate_hostname, validate_port, validate_username};
 use serde::{Deserialize, Serialize};
 
 /// Result of parsing a quick-connect string.
@@ -93,6 +93,9 @@ pub fn parse_quick_connect(input: &str) -> Result<Option<QuickConnect>, ModelErr
     let target = target.ok_or_else(|| ModelError::Parse("missing destination".into()))?;
     let mut qc = parse_target(&target)?;
     if qc.username.is_none() {
+        if let Some(l) = &login {
+            validate_username(l)?;
+        }
         qc.username = login;
     }
     if port.is_some() {
@@ -136,6 +139,9 @@ fn parse_target(t: &str) -> Result<QuickConnect, ModelError> {
         (hostport.to_owned(), None)
     };
     validate_hostname(&host)?;
+    if let Some(u) = &user {
+        validate_username(u)?;
+    }
     Ok(QuickConnect {
         username: user,
         host,
@@ -245,5 +251,17 @@ mod tests {
         assert!(parse_quick_connect("ssh -p").is_err());
         assert!(parse_quick_connect("ssh -p 99999 host").is_err());
         assert!(parse_quick_connect("ssh 'unterminated").is_err());
+        // A login name that ssh would read as an option, or with control characters.
+        assert!(parse_quick_connect("ssh -l -oProxyCommand=sh host").is_err());
+        assert!(parse_quick_connect("ssh '-oProxyCommand=sh'@host").is_err());
+        assert!(parse_quick_connect("ssh 'a\u{1b}b@host'").is_err());
+        assert_eq!(
+            qc("ssh 'CORP\\me'@host").username.as_deref(),
+            Some("CORP\\me")
+        );
+        assert_eq!(
+            qc("ssh me@realm@host").username.as_deref(),
+            Some("me@realm")
+        );
     }
 }
