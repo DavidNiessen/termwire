@@ -1,22 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {
+  ArchiveRestore,
   ArrowRightLeft,
+  Check,
+  ChevronsUpDown,
   Code2,
   Fingerprint,
   History,
   KeyRound,
   Lock,
+  Plus,
   Server,
   Settings,
+  Smartphone,
+  Vault,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Logo } from '@/components/Logo';
 import { Tooltip } from '@/components/ui/controls';
+import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { useForwards, useHosts, useKeys, useKnownHosts, useSnippets } from '@/lib/queries';
+import type { VaultStatus } from '@/lib/ipc';
 import { useApp, type VaultSection } from '@/stores/app';
+
+import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 
 export const SECTIONS: { id: VaultSection; icon: ReactNode; key: string }[] = [
   { id: 'hosts', icon: <Server />, key: 'nav.hosts' },
@@ -37,45 +47,90 @@ function useSectionCounts(): Partial<Record<VaultSection, number>> {
   return { hosts, keychain: keys, forwarding: forwards, snippets, knownHosts };
 }
 
-/** The vault this window has open, with a reminder that it is unlocked. */
-function VaultBadge({ name, compact }: { name: string; compact: boolean }) {
+/**
+ * The vault this window has open, with a reminder that it is unlocked. Opens the vault
+ * switcher: the vaults on this device, create / restore / pair, and lock.
+ */
+function VaultBadge({
+  status,
+  compact,
+  onLock,
+  onSwitchVault,
+  onVaultFlow,
+}: {
+  status: VaultStatus;
+  compact: boolean;
+  onLock: () => void;
+  onSwitchVault: (name: string) => void;
+  onVaultFlow: (start: LockScreenStart) => void;
+}) {
   const { t } = useTranslation();
-  if (compact) {
-    return (
-      <Tooltip content={`${name} · ${t('nav.unlocked')}`} side="right">
-        <div className="relative mb-3">
-          <Logo title={name} className="size-8" />
-          <span
-            className="bg-success ring-sidebar absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2"
-            aria-hidden
-          />
-        </div>
-      </Tooltip>
-    );
-  }
-  return (
-    <div className="bg-text/[0.06] mb-5 flex items-center gap-2.5 rounded-[14px] p-2.5">
+  const name = status.active ?? '';
+  const items: MenuItemDef[] = [
+    ...status.vaults.map((v) => ({
+      label: (
+        <span className="flex items-center justify-between gap-3">
+          <span className="truncate">{v}</span>
+          <span className="text-subtle text-[11px] font-semibold">
+            {v === name ? t('nav.unlocked') : t('vaults.locked')}
+          </span>
+        </span>
+      ),
+      icon: v === name ? <Check /> : <Vault />,
+      onSelect: v === name ? undefined : () => onSwitchVault(v),
+    })),
+    { separator: true },
+    { label: t('vaults.create'), icon: <Plus />, onSelect: () => onVaultFlow('create') },
+    { label: t('lock.restore'), icon: <ArchiveRestore />, onSelect: () => onVaultFlow('restore') },
+    { label: t('lock.pairDevice'), icon: <Smartphone />, onSelect: () => onVaultFlow('pair') },
+    { separator: true },
+    { label: t('lock.lockNow'), icon: <Lock />, onSelect: onLock },
+  ];
+  const trigger = compact ? (
+    <button
+      type="button"
+      aria-label={t('vaults.switcher', { name })}
+      className="relative mb-3 rounded-full"
+    >
+      <Logo title={name} className="size-8" />
+      <span
+        className="bg-success ring-sidebar absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2"
+        aria-hidden
+      />
+    </button>
+  ) : (
+    <button
+      type="button"
+      aria-label={t('vaults.switcher', { name })}
+      className="bg-text/[0.06] hover:bg-text/[0.09] mb-5 flex w-full items-center gap-2.5 rounded-[14px] p-2.5 text-left transition-colors"
+    >
       <Logo className="size-8" />
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="truncate text-[14px] leading-tight font-extrabold">{name}</div>
         <div className="text-muted mt-0.5 flex items-center gap-1.5 text-[11.5px] leading-tight font-semibold">
           <span className="bg-success size-1.5 rounded-full" aria-hidden />
           {t('nav.unlocked')}
         </div>
       </div>
-    </div>
+      <ChevronsUpDown className="text-subtle size-4 shrink-0" />
+    </button>
   );
+  return <DropdownMenu trigger={trigger} items={items} align="start" />;
 }
 
 /** Left navigation of the Vault tab: labelled on desktop, icon rail on tablets. */
 export function VaultNav({
   compact,
-  vaultName,
+  status,
   onLock,
+  onSwitchVault,
+  onVaultFlow,
 }: {
   compact: boolean;
-  vaultName: string;
+  status: VaultStatus;
   onLock: () => void;
+  onSwitchVault: (name: string) => void;
+  onVaultFlow: (start: LockScreenStart) => void;
 }) {
   const { t } = useTranslation();
   const { section, setSection } = useApp();
@@ -140,7 +195,13 @@ export function VaultNav({
         compact ? 'w-[64px] items-center' : 'w-60 px-3',
       )}
     >
-      <VaultBadge name={vaultName} compact={compact} />
+      <VaultBadge
+        status={status}
+        compact={compact}
+        onLock={onLock}
+        onSwitchVault={onSwitchVault}
+        onVaultFlow={onVaultFlow}
+      />
       {!compact ? (
         <div className="text-subtle mb-1 px-3 text-[11px] font-extrabold tracking-[0.1em] uppercase">
           {t('nav.vault')}

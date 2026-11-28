@@ -56,6 +56,7 @@ import {
 import { useTabRestore } from '../features/terminal/restore';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { SerialDialog } from '../features/terminal/SerialDialog';
+import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
 import { TitleBar } from './TitleBar';
 import { SECTIONS, VaultNav } from './VaultNav';
@@ -64,6 +65,10 @@ interface ShellProps {
   status: VaultStatus;
   onStatus: (s: VaultStatus) => void;
   onLock: () => void;
+  /** Switches to another vault (the current one is locked and closed first). */
+  onSwitchVault: (name: string) => void;
+  /** Locks the vault and opens the create, restore or pairing screen. */
+  onVaultFlow: (start: LockScreenStart) => void;
 }
 
 const NO_OVERRIDES: ShortcutOverrides = {};
@@ -264,7 +269,7 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
   );
 }
 
-function DesktopShell({ status, onStatus, onLock }: ShellProps) {
+function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: ShellProps) {
   const bp = useBreakpoint();
   const { activeTab, tabs, selected, select } = useApp();
   const [importOpen, setImportOpen] = useState(false);
@@ -279,7 +284,13 @@ function DesktopShell({ status, onStatus, onLock }: ShellProps) {
           className={cn('absolute inset-0 flex', !inVault && 'invisible')}
           aria-hidden={!inVault}
         >
-          <VaultNav compact={bp === 'tablet'} vaultName={status.active ?? ''} onLock={onLock} />
+          <VaultNav
+            compact={bp === 'tablet'}
+            status={status}
+            onLock={onLock}
+            onSwitchVault={onSwitchVault}
+            onVaultFlow={onVaultFlow}
+          />
           <div className="min-w-0 flex-1">
             <SectionView status={status} onStatus={onStatus} onImport={() => setImportOpen(true)} />
           </div>

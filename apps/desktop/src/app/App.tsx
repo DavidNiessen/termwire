@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Toaster } from 'sonner';
+import { Toaster, toast } from 'sonner';
 
 import { Ambient } from '@/components/Ambient';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
-import { commands, onVaultLocked, type VaultStatus } from '@/lib/ipc';
+import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
 import { useColorScheme, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from '../features/settings/security';
-import { LockScreen } from '../features/vault-lock/LockScreen';
+import { LockScreen, type LockScreenStart } from '../features/vault-lock/LockScreen';
 import { Shell } from './Shell';
 import { WindowBar } from './TitleBar';
 
@@ -71,7 +71,8 @@ function useAutoLock(enabled: boolean, lock: () => void) {
 function Root() {
   const qc = useQueryClient();
   const scheme = useDocumentTheme();
-  const initial = useQuery({ queryKey: ['vaultStatus'], queryFn: () => commands.vaultStatus() });
+  // Startup: the core opens the last vault by itself if it has auto-unlock (once per run).
+  const initial = useQuery({ queryKey: ['vaultStatus'], queryFn: () => commands.vaultStartup() });
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const current = status ?? initial.data ?? null;
   const unlocked = Boolean(current && !current.locked && current.active);
@@ -80,24 +81,51 @@ function Root() {
     const kind = s.tabs.find((t) => t.id === s.activeTab)?.kind;
     return kind === 'terminal' || kind === 'workspace';
   });
+  const [lockStart, setLockStart] = useState<LockScreenStart | null>(null);
+  const shownVault = useRef<string | null>(null);
 
   const onStatus = useCallback(
     (s: VaultStatus) => {
       setStatus(s);
-      if (s.locked) {
+      // Locked, or another vault: nothing of the previous vault may stay in the UI.
+      const switched = shownVault.current !== null && shownVault.current !== s.active;
+      shownVault.current = s.locked ? null : s.active;
+      if (s.locked || switched) {
         qc.removeQueries({
           predicate: (q) => q.queryKey[0] !== 'platform' && q.queryKey[0] !== 'vaultStatus',
         });
-        useApp.setState({ tabs: [], activeTab: 'vault', selected: null });
-      } else {
-        void qc.invalidateQueries();
+        useApp.setState({ tabs: [], activeTab: 'vault', selected: null, closedTabs: [] });
       }
+      if (!s.locked) void qc.invalidateQueries();
     },
     [qc],
   );
   const lock = useCallback(() => {
     void commands.vaultLock().then(onStatus);
   }, [onStatus]);
+  const switchVault = useCallback(
+    (name: string) => {
+      commands.vaultSelect(name).then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
+    },
+    [onStatus],
+  );
+  /** Locks the open vault, then shows the create, restore or pairing screen. */
+  const startFlow = useCallback(
+    (start: LockScreenStart) => {
+      void commands.vaultLock().then((s) => {
+        setLockStart(start);
+        onStatus(s);
+      });
+    },
+    [onStatus],
+  );
+  const onLockScreen = useCallback(
+    (s: VaultStatus) => {
+      setLockStart(null);
+      onStatus(s);
+    },
+    [onStatus],
+  );
   useAutoLock(unlocked, lock);
 
   // The core locks the vault by itself when the computer wakes from sleep.
@@ -131,7 +159,13 @@ function Root() {
       <Ambient variant={unlocked && !sessionActive ? 'top' : 'full'} />
       <div className={hidden ? 'h-full blur-xl' : 'h-full'}>
         {current && unlocked ? (
-          <Shell status={current} onStatus={onStatus} onLock={lock} />
+          <Shell
+            status={current}
+            onStatus={onStatus}
+            onLock={lock}
+            onSwitchVault={switchVault}
+            onVaultFlow={startFlow}
+          />
         ) : (
           // Before unlock there is no Shell, but the window must still be movable and
           // closable (decorations are off), so the bare title bar is shown.
@@ -139,7 +173,12 @@ function Root() {
             <WindowBar />
             <div className="min-h-0 flex-1 overflow-y-auto">
               {current ? (
-                <LockScreen status={current} onChange={onStatus} />
+                <LockScreen
+                  key={lockStart ?? 'lock'}
+                  status={current}
+                  onChange={onLockScreen}
+                  start={lockStart}
+                />
               ) : (
                 <div className="flex h-full items-center justify-center">
                   <Spinner />
