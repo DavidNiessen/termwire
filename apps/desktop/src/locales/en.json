@@ -33,8 +33,8 @@
       "denied": "Denied"
     },
     "approval": {
-      "title": "{{client}} wants to act",
-      "description": "An AI agent connected to Termwire asks for permission.",
+      "title": "An AI agent wants to act",
+      "description": "It calls itself “{{client}}” (a name the agent reports itself, not verified).",
       "on": "on {{host}}",
       "changes": "Makes changes",
       "deny": "Deny",

@@ -20,7 +20,7 @@ mod protocol;
 mod server;
 
 pub use protocol::{
-    ClientInfo, Content, LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, Tool,
-    ToolAnnotations, ToolResult,
+    ClientInfo, Content, LATEST_PROTOCOL_VERSION, MAX_CLIENT_NAME_CHARS,
+    SUPPORTED_PROTOCOL_VERSIONS, Tool, ToolAnnotations, ToolResult,
 };
 pub use server::{CallContext, Handler, ServerInfo, serve};

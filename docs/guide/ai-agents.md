@@ -130,7 +130,9 @@ Agents can see what happens in the terminals you have open — for example to ex
 
 ## Approvals
 
-When an agent wants to do something that needs approval, Termwire comes to the front and shows **"&lt;agent&gt; wants to act"** with the tool, the host and the exact details: the full command, the path, or a preview of the content to write. Destructive actions are marked **Makes changes**.
+When an agent wants to do something that needs approval, Termwire comes to the front and shows **"An AI agent wants to act"** with the tool, the host and the exact details: the full command, the path, or a preview of the content to write. Destructive actions are marked **Makes changes**. Invisible and direction-changing characters (zero-width spaces, bidi overrides, control characters) are shown as `\u{…}` escapes, so what you see is what runs.
+
+The agent's name is shown as the agent reports it ("It calls itself …"). Any program that has the access token can claim any name, so do not rely on it to tell agents apart.
 
 - **Deny** — the agent is told that you declined and not to retry unchanged.
 - **Allow once** — only this call.
