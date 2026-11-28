@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Terminal } from '@xterm/xterm';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { CompletionItem } from '@/lib/ipc';
+
+import { attachAutocomplete, ghostRest, type Autocomplete, type GhostView } from './controller';
+
+/** Cell size the fake layout uses. */
+const CW = 10;
+const CH = 20;
+const PROMPT = '\x1b]633;A\x07PS C:\\Users\\me> \x1b]633;B\x07';
+const PROMPT_COLS = 'PS C:\\Users\\me> '.length;
+
+let term: Terminal | null = null;
+let ac: Autocomplete | null = null;
+
+const write = (t: Terminal, data: string) =>
+  new Promise<void>((resolve) => {
+    t.write(data, resolve);
+  });
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function setup(history: string[]) {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const t = new Terminal({ cols: 80, rows: 10, allowProposedApi: true });
+  term = t;
+  // xterm does not open in jsdom, which lays nothing out either: a stand-in element whose
+  // screen has one 10×20 px box per cell.
+  const element = document.createElement('div');
+  const screen = document.createElement('div');
+  screen.className = 'xterm-screen';
+  element.append(screen);
+  screen.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 80 * CW, height: 10 * CH }) as DOMRect;
+  Object.defineProperty(t, 'element', { get: () => element });
+  root.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 200 }) as DOMRect;
+  const ghosts: (GhostView | null)[] = [];
+  const sent: string[] = [];
+  ac = attachAutocomplete(t, {
+    enabled: () => true,
+    mode: () => 'auto',
+    ghost: () => true,
+    request: (input) =>
+      Promise.resolve(
+        history
+          .filter((h) => h.startsWith(input.line))
+          .map((h): CompletionItem => ({
+            text: h,
+            label: h,
+            description: null,
+            kind: 'history',
+            deleteBefore: input.line.length,
+            deleteAfter: 0,
+          })),
+      ),
+    send: (d) => sent.push(d),
+    onView: () => undefined,
+    onGhost: (g) => ghosts.push(g),
+    root: () => root,
+  });
+  return { t, ac, ghosts, sent };
+}
+
+afterEach(() => {
+  ac?.dispose();
+  term?.dispose();
+  ac = null;
+  term = null;
+  document.body.innerHTML = '';
+});
+
+describe('ghost text', () => {
+  it('follows the echo when the shell sends it in several writes', async () => {
+    const { t, ac, ghosts } = setup(['#echo hello world']);
+    await write(t, PROMPT);
+    ac.noteInput('#');
+    await write(t, '\x1b[?25l');
+    await write(t, '\x1b[32m#\x1b[?25h');
+    await wait(150);
+    expect(ghosts.at(-1)).toMatchObject({ text: 'echo hello world', left: (PROMPT_COLS + 1) * CW });
+    // PSReadLine through ConPTY: the cursor is hidden first, then the line is redrawn.
+    ac.noteInput('e');
+    await write(t, '\x1b[m\x1b[?25l');
+    await write(t, '\x1b[32m\b#e\x1b[?25h');
+    expect(ghosts.at(-1)).toMatchObject({ text: 'cho hello world', left: (PROMPT_COLS + 2) * CW });
+    await wait(150);
+    expect(ghosts.at(-1)).toMatchObject({ text: 'cho hello world', left: (PROMPT_COLS + 2) * CW });
+  });
+
+  it('goes away when the typed text leaves the suggestion', async () => {
+    const { t, ac, ghosts } = setup(['git status']);
+    await write(t, PROMPT);
+    ac.noteInput('g');
+    await write(t, 'g');
+    await wait(150);
+    expect(ghosts.at(-1)?.text).toBe('it status');
+    ac.noteInput('x');
+    expect(ghosts.at(-1)).toBeNull();
+  });
+
+  it('is the rest of the line after the input', () => {
+    expect(ghostRest('git status', { line: 'git s', cursor: 5 })).toBe('tatus');
+    expect(ghostRest('git status', { line: 'git s', cursor: 2 })).toBeNull();
+    expect(ghostRest('git status', { line: 'git x', cursor: 5 })).toBeNull();
+    expect(ghostRest('git status', { line: 'git status', cursor: 10 })).toBeNull();
+  });
+});

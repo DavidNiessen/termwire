@@ -152,6 +152,16 @@ export function listItems(items: CompletionItem[], word: string): CompletionItem
   return [...exact, ...rest].slice(0, MAX_ITEMS);
 }
 
+/**
+ * The ghost text for a suggested `line` when the screen shows `input`: what is left of it, if
+ * the cursor is at the end of the input and the input is the start of the line.
+ */
+export function ghostRest(line: string, input: InputLine): string | null {
+  if (input.cursor !== input.line.length || !input.line.trim()) return null;
+  if (line.length <= input.line.length || !line.startsWith(input.line)) return null;
+  return line.slice(input.line.length);
+}
+
 /** The first word of `ghost` (with the spaces before it), for accepting word by word. */
 export function ghostWord(ghost: string): string {
   const m = /^\s*\S+/.exec(ghost);
@@ -177,13 +187,15 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   let timer: ReturnType<typeof setTimeout> | null = null;
   let seq = 0;
   let view: PopupView | null = null;
+  /** The ghost text on screen: the rest of `ghostLine` after what is typed. */
   let ghost: string | null = null;
+  /** The whole line the ghost text completes. */
+  let ghostLine: string | null = null;
+  let ghostShown: GhostView | null = null;
   /** Suggestions for the input as it is now (in `tab` mode, shown on Tab). */
   let ready: { line: string; cursor: number; items: CompletionItem[]; word: string } | null = null;
   /** Open the list as soon as the next answer arrives (Tab / Ctrl+Space). */
   let wantOpen = false;
-  /** The ghost text must move to the cursor after the next write. */
-  let reposition = false;
   /** When the user last typed (see `ECHO_WINDOW_MS`). */
   let typedAt = 0;
   /** The input the last request was made for (`line` + cursor), to skip repeats. */
@@ -194,15 +206,33 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     view = v;
     deps.onView(v);
   };
-  const setGhost = (g: string | null) => {
-    if (g === ghost) return;
-    ghost = g;
-    if (!g) {
-      deps.onGhost(null);
-      return;
-    }
-    const p = cellPosition();
-    deps.onGhost(p ? { text: g, ...p } : null);
+  const emitGhost = (v: GhostView | null) => {
+    const same =
+      v === null || ghostShown === null
+        ? v === ghostShown
+        : v.text === ghostShown.text &&
+          v.left === ghostShown.left &&
+          v.top === ghostShown.top &&
+          v.height === ghostShown.height;
+    if (same) return;
+    ghostShown = v;
+    deps.onGhost(v);
+  };
+  /**
+   * Draws the rest of `ghostLine` after the line as the screen shows it now, at the cursor.
+   * Runs after every write: a shell may echo a key in several writes (PSReadLine through
+   * ConPTY hides the cursor first, then redraws the line), so the ghost follows the screen
+   * rather than the keys.
+   */
+  const syncGhost = () => {
+    const input = ghostLine === null ? null : currentInput();
+    ghost = input && ghostLine !== null ? ghostRest(ghostLine, input) : null;
+    const p = ghost ? cellPosition() : null;
+    emitGhost(ghost && p ? { text: ghost, ...p } : null);
+  };
+  const setGhost = (line: string | null) => {
+    ghostLine = line;
+    syncGhost();
   };
   const close = () => {
     seq++;
@@ -347,7 +377,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     if (mine !== seq) return;
     const word = wordBefore(input);
     ready = { line: input.line, cursor: input.cursor, items, word };
-    setGhost(deps.ghost() ? ghostFor(input, items) : null);
+    const rest = deps.ghost() ? ghostFor(input, items) : null;
+    setGhost(rest ? input.line + rest : null);
     if (deps.mode() === 'auto' || wantOpen || view) {
       wantOpen = false;
       show(items, word);
@@ -361,12 +392,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
 
   disposables.push(
     term.onWriteParsed(() => {
-      if (reposition) {
-        reposition = false;
-        const g = ghost;
-        ghost = null;
-        setGhost(g);
-      }
+      if (ghostLine !== null) syncGhost();
       if (!pending && Date.now() - typedAt > ECHO_WINDOW_MS) return;
       pending = false;
       schedule();
@@ -408,15 +434,9 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       if (isTyping(data)) {
         pending = true;
         typedAt = Date.now();
-        // The ghost stays only while the typed text continues it.
-        if (ghost && data.length === 1 && data !== '\x7f' && ghost.startsWith(data)) {
-          // Moved to the new cursor cell once the shell has echoed the key.
-          const rest = ghost.slice(data.length);
-          if (rest) {
-            ghost = rest;
-            reposition = true;
-          } else setGhost(null);
-        } else {
+        // The ghost stays only while the typed text continues it; it moves along once the
+        // shell has echoed the key (see syncGhost).
+        if (!(ghost && data !== '\x7f' && ghost.startsWith(data) && ghost.length > data.length)) {
           setGhost(null);
         }
       } else {
