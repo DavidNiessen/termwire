@@ -69,6 +69,25 @@ macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>�
 
 Plain <kbd>Ctrl</kbd>+<kbd>C</kbd> is always sent to the remote program (to interrupt it), which is why copying uses <kbd>Shift</kbd> outside macOS. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
 
+## SFTP
+
+With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
+
+| Key                                                           | Action                                          |
+| ------------------------------------------------------------- | ----------------------------------------------- |
+| <kbd>↑</kbd> / <kbd>↓</kbd>, <kbd>Home</kbd> / <kbd>End</kbd> | Move to the previous / next, first / last entry |
+| <kbd>PgUp</kbd> / <kbd>PgDn</kbd>                             | Move by a page                                  |
+| <kbd>Shift</kbd> + any of the above                           | Extend the selection                            |
+| <kbd>Mod</kbd>+<kbd>A</kbd>                                   | Select all                                      |
+| <kbd>Esc</kbd>                                                | Clear the selection (or cancel a drag)          |
+| <kbd>Space</kbd> / <kbd>Mod</kbd>+<kbd>Space</kbd>            | Select the focused entry / add or remove it     |
+| <kbd>Enter</kbd>                                              | Open the folder, or edit the file locally       |
+| <kbd>Backspace</kbd>, <kbd>Alt</kbd>+<kbd>↑</kbd>             | Go to the parent folder                         |
+| <kbd>F2</kbd>                                                 | Rename the focused entry                        |
+| <kbd>Delete</kbd>                                             | Delete the selection (asks first)               |
+
+With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+click selects a range, and dragging moves or copies the selection (see [SFTP](./sftp.md#drag-and-drop)).
+
 ## Workspaces
 
 | Action               | Shortcut                                                                                                                          |

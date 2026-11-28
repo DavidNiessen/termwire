@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { defineConfig, devices } from '@playwright/test';
 
+// `PW_PORT` runs the mock UI on another port (e.g. next to a running `pnpm dev`).
+const port = Number(process.env.PW_PORT ?? 1420);
+const url = `http://localhost:${String(port)}`;
+
 /**
  * End-to-end tests of the UI against the in-browser mock core (no Tauri runtime needed).
  * Native end-to-end tests of the packaged app run in the release smoke tests.
@@ -12,7 +16,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: 'http://localhost:1420',
+    baseURL: url,
     trace: 'off',
     // Allows reusing a system Chromium (e.g. in sandboxes); CI installs its own browsers.
     launchOptions: process.env.PW_CHROMIUM_PATH
@@ -31,8 +35,8 @@ export default defineConfig({
     { name: 'phone', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: 'pnpm exec vite --port 1420 --strictPort',
-    url: 'http://localhost:1420',
+    command: `pnpm exec vite --port ${String(port)} --strictPort`,
+    url,
     reuseExistingServer: !process.env.CI,
     env: { VITE_MOCK_IPC: '1' },
   },

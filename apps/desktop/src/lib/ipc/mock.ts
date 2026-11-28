@@ -34,6 +34,7 @@ import {
   mockSessionWrite,
   mockTermComplete,
 } from './mockShell';
+import { fsHandlers, installMockFs } from './mockFs';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -294,6 +295,7 @@ const knownHosts = crud(() => db.knownHosts, 'knownHost');
 const workspaces = crud(() => db.workspaces, 'workspace');
 
 const handlers: Record<string, Handler> = {
+  ...fsHandlers,
   platform_info: () => platform(),
   vault_status: () => vault,
   vault_create: (a) => {
@@ -403,7 +405,6 @@ const handlers: Record<string, Handler> = {
   prompt_respond: () => null,
   list_logs: () => [],
   forward_status: () => [],
-  transfer_list: () => [],
   sync_list_targets: () => [...db.syncTargets.values()],
   sync_add_target: (a) => {
     const target = {
@@ -559,6 +560,7 @@ export function registerMockHandler(cmd: string, handler: Handler): void {
 
 export function installMockIpc(): void {
   mockWindows('main');
+  installMockFs();
   (window as unknown as { __mockAgentRequest: typeof mockAgentRequest }).__mockAgentRequest =
     mockAgentRequest;
   mockIPC(
