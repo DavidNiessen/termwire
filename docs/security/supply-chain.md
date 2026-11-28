@@ -22,7 +22,7 @@ description: How Termwire keeps its dependencies and releases trustworthy — li
 
 ## Optional downloads at runtime
 
-The only file Termwire downloads on its own initiative is the [local AI model](/guide/local-ai), and only after you ask for it. Each model is pinned to an immutable Hugging Face commit with its exact size and SHA-256; anything else is rejected. Updating a model is a reviewed code change.
+The only file Termwire downloads on its own initiative is the [local AI model](/guide/local-ai), and only after you ask for it. Each model is pinned to an immutable Hugging Face commit with its exact size and SHA-256; anything else is rejected. It is downloaded from the project's GitHub release `models-v1` (published by the manually run `models` workflow, which fetches the pinned files and checks them), with Hugging Face as the fallback; both are held to the same digest. Updating a model is a reviewed code change.
 
 ## Releases
 

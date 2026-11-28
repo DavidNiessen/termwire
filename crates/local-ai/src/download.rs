@@ -69,6 +69,15 @@ const HF_EXACT_HOSTS: &[&str] = &[
 /// over time, so subdomains of these two registrable domains are accepted.
 const HF_DOMAIN_SUFFIXES: &[&str] = &["huggingface.co", "hf.co"];
 
+/// Exact hosts of the project's GitHub release mirror: release download links on `github.com`
+/// redirect to one of the asset hosts. Exact names only: other `githubusercontent.com` hosts
+/// serve anyone's content.
+const GITHUB_EXACT_HOSTS: &[&str] = &[
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
+
 /// Which URLs the downloader may fetch, including redirect targets.
 #[derive(Debug, Clone)]
 pub struct UrlPolicy {
@@ -79,9 +88,20 @@ pub struct UrlPolicy {
 }
 
 impl UrlPolicy {
-    /// The policy for the pinned model catalog: Hugging Face and its CDNs, HTTPS only.
+    /// Hugging Face and its CDNs, HTTPS only.
     pub fn hugging_face() -> Self {
         Self::new(HF_EXACT_HOSTS, HF_DOMAIN_SUFFIXES)
+    }
+
+    /// The policy for the pinned model catalog: the project's GitHub release mirror and
+    /// Hugging Face with its CDNs, HTTPS only.
+    pub fn catalog() -> Self {
+        let exact: Vec<&str> = HF_EXACT_HOSTS
+            .iter()
+            .chain(GITHUB_EXACT_HOSTS)
+            .copied()
+            .collect();
+        Self::new(&exact, HF_DOMAIN_SUFFIXES)
     }
 
     /// An HTTPS-only policy accepting the `exact` hosts plus every host equal to or below one of
@@ -256,9 +276,9 @@ pub struct Downloader {
 }
 
 impl Downloader {
-    /// A downloader for the Hugging Face hosted catalog.
+    /// A downloader for the catalog's sources (GitHub release mirror, Hugging Face).
     pub fn new() -> Result<Self> {
-        Self::with_policy(UrlPolicy::hugging_face())
+        Self::with_policy(UrlPolicy::catalog())
     }
 
     /// A downloader with a custom (still HTTPS-only) policy, e.g. for a self-hosted mirror.

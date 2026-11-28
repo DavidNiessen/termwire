@@ -19,11 +19,25 @@
 //!
 //! Only permissively licensed models (Apache-2.0 / MIT) are listed, so that redistributing the
 //! application together with a model download feature stays compatible with GPL-3.0-or-later.
+//!
+//! # Where files are downloaded from
+//!
+//! First from the project's own GitHub release [`MIRROR_TAG`] ([`ModelEntry::mirror_url`]),
+//! which carries the same files unmodified, with their license and a notice (published by the
+//! `models` workflow from the pinned Hugging Face revisions, after checking size and SHA-256);
+//! then, if that fails, from Hugging Face ([`ModelEntry::url`]). Both are verified against the
+//! same pinned size and SHA-256, so neither source can substitute another file.
 
 use serde::Serialize;
 
 /// Hosting repository of a pinned model file.
 const HF_BASE: &str = "https://huggingface.co";
+
+/// Tag of the GitHub release that mirrors the model files.
+pub const MIRROR_TAG: &str = "models-v1";
+
+/// Where the mirror release's assets are downloaded from.
+const MIRROR_BASE: &str = "https://github.com/DavidNiessen/termwire/releases/download";
 
 /// Where a model is the recommended default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -71,6 +85,16 @@ impl ModelEntry {
             "{HF_BASE}/{}/resolve/{}/{}",
             self.repo, self.revision, self.file_name
         )
+    }
+
+    /// The same file in the project's GitHub release ([`MIRROR_TAG`]).
+    pub fn mirror_url(&self) -> String {
+        format!("{MIRROR_BASE}/{MIRROR_TAG}/{}", self.file_name)
+    }
+
+    /// Where to download the file from, in order: the GitHub release, then Hugging Face.
+    pub fn urls(&self) -> [String; 2] {
+        [self.mirror_url(), self.url()]
     }
 
     /// Whether the entry carries a well-formed pinned digest. Entries that do not are refused by
@@ -204,6 +228,28 @@ mod tests {
             assert!(m.license_url.starts_with("https://huggingface.co/"));
             assert!(m.license_url.contains(m.revision));
             assert!(m.model_card_url.starts_with("https://huggingface.co/"));
+        }
+    }
+
+    #[test]
+    fn the_mirror_is_github_and_publishes_the_pinned_files() {
+        let policy = crate::download::UrlPolicy::catalog();
+        // The workflow that fills the release must download exactly the pinned files.
+        let workflow = include_str!("../../../.github/workflows/models.yml");
+        assert!(workflow.contains(MIRROR_TAG));
+        for m in MODELS {
+            let url = m.mirror_url();
+            assert!(
+                url.starts_with("https://github.com/DavidNiessen/termwire/releases/download/"),
+                "{url}"
+            );
+            policy
+                .check(&url::Url::parse(&url).expect("valid url"))
+                .expect("allow-listed");
+            assert_eq!(m.urls()[1], m.url());
+            for pinned in [m.repo, m.revision, m.file_name, m.sha256] {
+                assert!(workflow.contains(pinned), "models.yml lacks {pinned}");
+            }
         }
     }
 
