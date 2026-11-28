@@ -99,11 +99,20 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
   let seen = false;
   let nextId = 1;
   let selected: Block | null = null;
+  /** A running block whose rows were cleared: it still has to finish (tab activity). */
+  let orphan: Block | null = null;
   let flash: IDecoration | null = null;
   const disposables: IDisposable[] = [];
 
+  /** Stops tracking `b` as the current block; a running one still finishes. */
+  const forget = (b: Block) => {
+    if (current !== b) return;
+    if (b.output && b.finishedAt === null) orphan = b;
+    current = null;
+  };
+
   const drop = (b: Block) => {
-    if (current === b) current = null;
+    forget(b);
     if (selected === b) selected = null;
     for (const d of b.decorations) d.dispose();
     b.decorations.length = 0;
@@ -127,7 +136,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
       if (b.prompt !== marker) return;
       const i = blocks.indexOf(b);
       if (i >= 0) blocks.splice(i, 1);
-      if (current === b) current = null;
+      forget(b);
       for (const d of b.decorations) d.dispose();
       b.decorations.length = 0;
     });
@@ -214,6 +223,11 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     switch (code) {
       case 'A': {
         seen = true;
+        if (orphan) {
+          orphan.finishedAt = Date.now();
+          if (orphan.command) ev.onFinished?.(orphan);
+          orphan = null;
+        }
         if (current?.output && current.end === null) {
           // Finished without D (e.g. Ctrl+C in some shells).
           current.end = term.registerMarker(0);
@@ -270,8 +284,17 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         break;
       }
       case 'D': {
-        if (!current || current.end) break;
         const exit = Number.parseInt(rest[0] ?? '', 10);
+        if (orphan) {
+          // Its rows were cleared (`clear`), so there is nothing to mark, only to report.
+          const b = orphan;
+          orphan = null;
+          b.exit = Number.isNaN(exit) ? null : exit;
+          b.finishedAt = Date.now();
+          if (b.command) ev.onFinished?.(b);
+          break;
+        }
+        if (!current || current.end) break;
         current.exit = Number.isNaN(exit) ? null : exit;
         current.end = term.registerMarker(0);
         current.finishedAt = Date.now();

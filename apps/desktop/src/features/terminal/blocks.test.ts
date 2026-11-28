@@ -16,6 +16,8 @@ const blankScreen = (rows: number) =>
 
 let term: Terminal | null = null;
 let tracker: BlockTracker | null = null;
+/** Commands reported as finished, with their exit status. */
+let done: [string, number | null][] = [];
 
 const write = (t: Terminal, data: string) =>
   new Promise<void>((resolve) => {
@@ -25,9 +27,11 @@ const write = (t: Terminal, data: string) =>
 async function setup(rows = 30) {
   const t = new Terminal({ cols: 100, rows, allowProposedApi: true });
   term = t;
+  done = [];
   tracker = attachBlocks(t, {
     enabled: () => true,
     colors: () => ({ ok: '#00ff00', fail: '#ff0000', separator: '#888888' }),
+    onFinished: (b) => done.push([b.command, b.exit]),
   });
   await write(t, PROMPT);
   await write(t, run('echo one', 'one\r\n'));
@@ -60,6 +64,8 @@ describe('command blocks', () => {
     );
     await write(t, `\x1b[3J${blankScreen(30)}\x1b]633;D;0\x07${PROMPT}`);
     expect(finished(blocks)).toEqual([]);
+    // `cls` itself still finishes (the tab stops showing it as running).
+    expect(done.at(-1)).toEqual(['cls', 0]);
     const prompt = blocks.blocks().at(-1);
     expect(prompt?.prompt.line).toBe(t.buffer.active.baseY);
     await write(t, run('echo three', 'three\r\n'));
