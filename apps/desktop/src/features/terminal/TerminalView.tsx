@@ -372,7 +372,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     highlightRef.current = highlighter;
     // The answer to the shell integration bootstrap, and freezing colours of a line that runs.
     term.parser.registerOscHandler(633, (data) => {
-      const reported = 'P;VaultportCommands=';
+      const reported = 'P;TermwireCommands=';
       if (data.startsWith(reported)) {
         reportedRef.current = unescape633(data.slice(reported.length))
           .split(',')
@@ -380,7 +380,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         for (const n of reportedRef.current) knownRef.current?.add(n);
         return false;
       }
-      const ready = 'P;VaultportReady=';
+      const ready = 'P;TermwireReady=';
       if (data.startsWith(ready)) {
         readyRef.current?.(data.slice(ready.length));
         readyRef.current = null;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! macOS: there is no system-wide default terminal. Like other Terminal.app alternatives,
-//! Vaultport declares `ssh://` and shell script documents in its `Info.plist` and can make
+//! Termwire declares `ssh://` and shell script documents in its `Info.plist` and can make
 //! itself their default handler through Launch Services.
 //!
 //! Launch Services is called from JavaScript for Automation (`osascript -l JavaScript`), which
@@ -11,7 +11,7 @@
 use crate::launch::types::{OsIntegration, OsIntegrationState};
 
 /// The app's bundle identifier (`identifier` in `tauri.conf.json`).
-pub const BUNDLE_ID: &str = "dev.niessen.vaultport";
+pub const BUNDLE_ID: &str = "dev.niessen.termwire";
 /// Terminal.app, the system's handler that switching off gives the types back to.
 pub const TERMINAL_BUNDLE_ID: &str = "com.apple.Terminal";
 /// `.command` and `.tool` (declared by Terminal.app) and `.sh`.
@@ -62,7 +62,7 @@ pub fn set_script(id: OsIntegration, bundle: &str) -> Option<String> {
     ))
 }
 
-/// Whether `handler` (a bundle id from Launch Services) is Vaultport.
+/// Whether `handler` (a bundle id from Launch Services) is Termwire.
 pub fn is_us(handler: Option<&str>) -> bool {
     handler.is_some_and(|h| h.eq_ignore_ascii_case(BUNDLE_ID))
 }
@@ -137,7 +137,7 @@ mod tests {
         ));
         let s = set_script(OsIntegration::SshLinks, BUNDLE_ID).expect("ssh script");
         assert!(
-            s.contains(r#"LSSetDefaultHandlerForURLScheme($('ssh'), $("dev.niessen.vaultport"))"#)
+            s.contains(r#"LSSetDefaultHandlerForURLScheme($('ssh'), $("dev.niessen.termwire"))"#)
         );
         let f = set_script(OsIntegration::ScriptFiles, TERMINAL_BUNDLE_ID).expect("files script");
         assert_eq!(
@@ -150,8 +150,8 @@ mod tests {
 
     #[test]
     fn recognises_its_bundle_id() {
-        assert!(is_us(Some("dev.niessen.vaultport")));
-        assert!(is_us(Some("Dev.Niessen.Vaultport")));
+        assert!(is_us(Some("dev.niessen.termwire")));
+        assert!(is_us(Some("Dev.Niessen.Termwire")));
         assert!(!is_us(Some("com.apple.Terminal")));
         assert!(!is_us(None));
     }

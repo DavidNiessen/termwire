@@ -314,7 +314,7 @@ pub async fn prepare_passkey(
 
 /// Relying party id of vault passkeys (`hw_keys::fido2::prf::VAULT_RP_ID`, which is only
 /// compiled on desktop).
-pub const PASSKEY_RP_ID: &str = "vaultport-vault";
+pub const PASSKEY_RP_ID: &str = "termwire-vault";
 
 // ----- unlocking -----------------------------------------------------------------------------
 

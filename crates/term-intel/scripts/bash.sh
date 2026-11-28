@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Vaultport shell integration for bash >= 4.4 (opt-in).
+# Termwire shell integration for bash >= 4.4 (opt-in).
 # Emits OSC 7 (cwd), OSC 133 A/B/C/D (prompt / command marks) and OSC 633;E (command line).
 # Safe to source twice.
-if [[ $- == *i* && -n ${VAULTPORT_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; then
+if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; then
   __sshc_si=1
   __sshc_first=1
   __sshc_osc7() {

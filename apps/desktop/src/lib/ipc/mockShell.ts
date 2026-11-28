@@ -33,7 +33,7 @@ function out(s: FakeSession, text: string) {
   s.channel.onmessage({ type: 'output', data: b64(text) });
 }
 
-/** Shell integration marks, as Vaultport's bash/zsh scripts emit them. */
+/** Shell integration marks, as Termwire's bash/zsh scripts emit them. */
 const OSC = (body: string) => `\x1b]${body}\x07`;
 
 function prompt(s: FakeSession) {

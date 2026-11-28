@@ -37,7 +37,7 @@ import { PairingProgress, pairingChannel, pairingPercent } from './pairing';
 type Kind = SyncTargetConfig['type'];
 
 /** Dedicated branch for sync data, so the user's own branches are never written. */
-const GIT_BRANCH = 'vaultport-sync';
+const GIT_BRANCH = 'termwire-sync';
 
 /** `identity:<id>` / `key:<id>` from the authentication picker; empty for the SSH agent. */
 function gitCredential(choice: string): Credential | null {
@@ -59,7 +59,7 @@ function AddTargetDialog({ onClose }: { onClose: () => void }) {
   const [secret, setSecret] = useState('');
   const [bucket, setBucket] = useState('');
   const [region, setRegion] = useState('us-east-1');
-  const [prefix, setPrefix] = useState('vaultport');
+  const [prefix, setPrefix] = useState('termwire');
   const [branch, setBranch] = useState(GIT_BRANCH);
   const [auth, setAuth] = useState('');
   const [busy, setBusy] = useState(false);
@@ -252,8 +252,8 @@ function PassphraseDialog({ mode, onClose }: { mode: 'export' | 'import'; onClos
       const dialog = await import('@tauri-apps/plugin-dialog');
       if (mode === 'export') {
         const path = await dialog.save({
-          defaultPath: 'vault.vaultport',
-          filters: [{ name: 'Vaultport vault', extensions: ['vaultport'] }],
+          defaultPath: 'vault.termwire',
+          filters: [{ name: 'Termwire vault', extensions: ['termwire'] }],
         });
         if (path) {
           await commands.syncExportFile(path, pw);
@@ -261,7 +261,7 @@ function PassphraseDialog({ mode, onClose }: { mode: 'export' | 'import'; onClos
         }
       } else {
         const path = await dialog.open({
-          filters: [{ name: 'Vaultport vault', extensions: ['vaultport'] }],
+          filters: [{ name: 'Termwire vault', extensions: ['termwire'] }],
         });
         if (typeof path === 'string') {
           const name = window.prompt(t('sync.importName'), 'restored') ?? '';

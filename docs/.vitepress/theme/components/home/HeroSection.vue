@@ -28,7 +28,7 @@ import ShaderBackdrop from './ShaderBackdrop.vue';
 const platform = usePlatform();
 const downloadLabel = computed(() => {
   const os = platform.value?.os;
-  return os ? `Download for ${OS_LABEL[os]}` : 'Download Vaultport';
+  return os ? `Download for ${OS_LABEL[os]}` : 'Download Termwire';
 });
 
 const SHOT = '/screens/terminal.webp';
@@ -148,7 +148,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
           <div class="shot">
             <img
               :src="withBase(SHOT)"
-              alt="Vaultport with a terminal session in the see-through Pulse theme and the snippets side panel open"
+              alt="Termwire with a terminal session in the see-through Pulse theme and the snippets side panel open"
               width="2000"
               height="1250"
               fetchpriority="high"

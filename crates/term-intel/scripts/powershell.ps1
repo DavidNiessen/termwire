@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Vaultport shell integration for Windows PowerShell 5.1 and PowerShell 7 (opt-in).
+# Termwire shell integration for Windows PowerShell 5.1 and PowerShell 7 (opt-in).
 # Emits OSC 633 A/B/C/D (prompt and command marks), E (command line) and P (Cwd, Shell and,
 # once, the aliases and functions the session knows). Safe to load twice.
-if ($env:VAULTPORT_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
+if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
   $Global:__VpSi = $true
   $Global:__VpHist = -1
   $Global:__VpFirst = $true
@@ -27,7 +27,7 @@ if ($env:VAULTPORT_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -e
       $names = @(Get-Alias | ForEach-Object Name) + @(Get-ChildItem Function: | ForEach-Object Name)
       $names += @(Get-Command -ListImported -CommandType Cmdlet -ErrorAction Ignore | ForEach-Object Name)
       $list = ($names | Where-Object { $_ -notmatch '[,;\s]' } | Sort-Object -Unique) -join ','
-      $out += "$e]633;P;VaultportCommands=$(__VpEsc $list)$a"
+      $out += "$e]633;P;TermwireCommands=$(__VpEsc $list)$a"
     } elseif ($last -and $last.Id -ne $Global:__VpHist) {
       $exit = if ($ok) { 0 } elseif ($code -is [int] -and $code -ne 0 -and $code -ne $Global:__VpExit) { $code } else { 1 }
       $out += "$e]633;D;$exit$a"

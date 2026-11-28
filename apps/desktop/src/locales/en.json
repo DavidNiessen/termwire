@@ -1,8 +1,8 @@
 {
   "agents": {
     "title": "AI agents",
-    "description": "Let AI tools such as Claude Code, Claude Desktop, Cursor or VS Code work with your servers through Vaultport using the Model Context Protocol (MCP). Everything stays on this device: agents connect locally, never see your passwords or keys, and you approve what they do.",
-    "desktopOnly": "AI agents connect to Vaultport on your computer. Turn this on in the desktop app.",
+    "description": "Let AI tools such as Claude Code, Claude Desktop, Cursor or VS Code work with your servers through Termwire using the Model Context Protocol (MCP). Everything stays on this device: agents connect locally, never see your passwords or keys, and you approve what they do.",
+    "desktopOnly": "AI agents connect to Termwire on your computer. Turn this on in the desktop app.",
     "enable": "Allow AI agents",
     "enableHint": "Off: no agent can connect",
     "listening": "On: agents on this computer can connect",
@@ -15,7 +15,7 @@
     "selectedHosts": "Selected",
     "noHosts": "No hosts saved yet.",
     "setup": "Connect a client",
-    "setupHint": "vaultport works as an MCP server: add it to your AI tool once. The tool starts it when needed; Vaultport opens if it is not running.",
+    "setupHint": "termwire works as an MCP server: add it to your AI tool once. The tool starts it when needed; Termwire opens if it is not running.",
     "addTo": "Add to {{file}}:",
     "runInTerminal": "Run in a terminal:",
     "connected": "Connected agents",
@@ -34,7 +34,7 @@
     },
     "approval": {
       "title": "{{client}} wants to act",
-      "description": "An AI agent connected to Vaultport asks for permission.",
+      "description": "An AI agent connected to Termwire asks for permission.",
       "on": "on {{host}}",
       "changes": "Makes changes",
       "deny": "Deny",
@@ -108,19 +108,19 @@
   },
   "defaultTerminal": {
     "appPaths": "Start from Run",
-    "appPathsHint": "Type vaultport in Run (Win+R), or start vaultport from a terminal.",
+    "appPathsHint": "Type termwire in Run (Win+R), or start termwire from a terminal.",
     "confirmScript": "Run {{program}}? It was downloaded from the internet.",
-    "contextMenu": "“Open in Vaultport” for folders",
+    "contextMenu": "“Open in Termwire” for folders",
     "contextMenuHint": "Adds the entry to the Explorer menu of folders and drives. On Windows 11 it is under “Show more options”.",
-    "defaultTerminal": "Make Vaultport the default terminal",
+    "defaultTerminal": "Make Termwire the default terminal",
     "defaultTerminalHint": "First choice in ~/.config/xdg-terminals.list, which xdg-terminal-exec and the desktops built on it use.",
     "failed": "Could not change the setting: {{error}}",
-    "introLinux": "File managers, launchers and ssh:// links can open Vaultport like any terminal. The changes are made for your user only.",
-    "introMacos": "macOS has no system-wide default terminal. Vaultport can take over ssh:// links and shell scripts from Terminal.",
-    "introWindows": "Open folders, links and the Run dialog in Vaultport. Everything is registered for your user only and removed when switched off.",
+    "introLinux": "File managers, launchers and ssh:// links can open Termwire like any terminal. The changes are made for your user only.",
+    "introMacos": "macOS has no system-wide default terminal. Termwire can take over ssh:// links and shell scripts from Terminal.",
+    "introWindows": "Open folders, links and the Run dialog in Termwire. Everything is registered for your user only and removed when switched off.",
     "learnMore": "How it works",
     "linuxNote": "Debian and Ubuntu also have x-terminal-emulator, which only root can change with update-alternatives; the guide shows how.",
-    "macosNote": "Tip: drag a folder onto Vaultport in the Dock to open a tab in it.",
+    "macosNote": "Tip: drag a folder onto Termwire in the Dock to open a tab in it.",
     "notDefault": "Another app is still chosen for ssh:// links in Windows Settings.",
     "openSettings": "Open Default apps",
     "scriptFiles": "Open shell scripts",
@@ -128,7 +128,7 @@
     "sshLinks": "Handle ssh:// links",
     "sshLinksHint": "A link opens the saved host with that address, or a quick connection with the usual host key check. Nothing in a link is run.",
     "title": "Default terminal",
-    "windowsNote": "Windows’ own “Default terminal application” setting only lists Windows Terminal and other apps installed as MSIX packages, so Vaultport cannot appear there."
+    "windowsNote": "Windows’ own “Default terminal application” setting only lists Windows Terminal and other apps installed as MSIX packages, so Termwire cannot appear there."
   },
   "forwarding": {
     "active_one": "Active · {{count}} connection",
@@ -386,12 +386,12 @@
     "pairLost": "The connection to the other device was lost. Keep both devices awake and on the same network, and try again.",
     "pairReceiving": "Receiving the vault… {{percent}}%",
     "pairSaving": "Saving the vault on this device…",
-    "pairUnreachable": "Couldn’t reach the other device. Make sure both devices are on the same network, the pairing window is still open there, and no firewall blocks Vaultport. Copying the pairing text to another network does not work: to set up a device elsewhere, use sync storage or restore an encrypted backup instead.",
+    "pairUnreachable": "Couldn’t reach the other device. Make sure both devices are on the same network, the pairing window is still open there, and no firewall blocks Termwire. Copying the pairing text to another network does not work: to set up a device elsewhere, use sync storage or restore an encrypted backup instead.",
     "pairWrongCode": "The pairing code is wrong. Check it and try again — after three wrong codes the other device stops pairing.",
     "pairTitle": "Pair with another device",
     "passwordHint": "At least 8 characters. A long passphrase is best.",
     "restore": "Restore from backup",
-    "restoreDescription": "Choose a .vaultport file. It becomes a new vault on this device protected by the backup passphrase.",
+    "restoreDescription": "Choose a .termwire file. It becomes a new vault on this device protected by the backup passphrase.",
     "restoreTitle": "Restore an encrypted backup",
     "serverless": "No account. No cloud. No telemetry. Your data never leaves your devices unless you set up sync to storage you own.",
     "strength": "Password strength {{score}} of 4",
@@ -404,7 +404,7 @@
     "promiseEncryptedTitle": "Encrypted on your device",
     "promiseEncrypted": "Hosts, keys and passwords are sealed with XChaCha20-Poly1305 under your master password.",
     "promiseServerlessTitle": "No account, no servers",
-    "promiseServerless": "Nothing to sign up for and no telemetry. Vaultport never talks to a server of ours.",
+    "promiseServerless": "Nothing to sign up for and no telemetry. Termwire never talks to a server of ours.",
     "promiseSyncTitle": "Sync on your terms",
     "promiseSync": "Keep devices in step through storage you already own, end-to-end encrypted."
   },
@@ -877,7 +877,7 @@
     "pairDone_other": "Paired. The new device received {{count}} changes.",
     "pairExpires": "Valid for 10 minutes",
     "pairFailed": "Pairing failed: {{message}}",
-    "pairFirewall": "Your vault travels directly over the local network, encrypted. Vaultport only listens while this window is open; if your firewall asks, allow it on private networks.",
+    "pairFirewall": "Your vault travels directly over the local network, encrypted. Termwire only listens while this window is open; if your firewall asks, allow it on private networks.",
     "pairListening": "Reachable at {{addresses}}",
     "pairNoQr": "This offer is too large for a QR code. Copy the pairing text below to the new device instead.",
     "pairOneTime": "One-time copy: this device has no sync storage, so later changes stay on the device where you make them. To keep both devices in sync, add the same sync storage on both.",
@@ -999,8 +999,8 @@
       "noBlocks": "No finished commands yet. Command blocks need shell integration.",
       "copied": "Copied",
       "jumpToCommand": "Jump to the command",
-      "agentPrompt": "In Vaultport, use read_terminal on the terminal “{{title}}” (id {{id}}) and explain why `{{command}}` failed and how to fix it.",
-      "agentPromptCopied": "Prompt copied: paste it into Claude Code, Cursor or another agent connected to Vaultport"
+      "agentPrompt": "In Termwire, use read_terminal on the terminal “{{title}}” (id {{id}}) and explain why `{{command}}` failed and how to fix it.",
+      "agentPromptCopied": "Prompt copied: paste it into Claude Code, Cursor or another agent connected to Termwire"
     },
     "integration": {
       "already": "Shell integration is already active in this session",
@@ -1130,9 +1130,9 @@
     "passwordWithTwoFactor": "Two-factor unlock is on. To change the master password, turn it off, change the password, then turn it on again.",
     "autoUnlockTitle": "Auto-unlock",
     "autoUnlock": "Auto-unlock on this device",
-    "autoUnlockHint": "Off by default. Opens this vault when Vaultport starts, without asking for anything.",
-    "autoUnlockWarning": "Anyone who can use this account on this device can open the vault without a password. After you lock the vault it stays locked until Vaultport restarts.",
-    "autoUnlockWarningWindows": "Anyone who can use this Windows account, and any program running as you, can open the vault without a password: the key sits in Credential Manager. After you lock the vault it stays locked until Vaultport restarts."
+    "autoUnlockHint": "Off by default. Opens this vault when Termwire starts, without asking for anything.",
+    "autoUnlockWarning": "Anyone who can use this account on this device can open the vault without a password. After you lock the vault it stays locked until Termwire restarts.",
+    "autoUnlockWarningWindows": "Anyone who can use this Windows account, and any program running as you, can open the vault without a password: the key sits in Credential Manager. After you lock the vault it stays locked until Termwire restarts."
   },
   "vaults": {
     "create": "Create vault",

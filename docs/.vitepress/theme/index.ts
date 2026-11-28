@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Vaultport's own theme (no VitePress default theme): landing pages, docs and search. */
+/** Termwire's own theme (no VitePress default theme): landing pages, docs and search. */
 import type { Theme } from 'vitepress';
 
 import '@fontsource-variable/geist';

@@ -175,7 +175,7 @@ fn remote_tip(remote: &Path) -> String {
         "--git-dir",
         remote.to_str().unwrap(),
         "rev-parse",
-        "refs/heads/vaultport-sync",
+        "refs/heads/termwire-sync",
     ])
 }
 
@@ -215,7 +215,7 @@ async fn syncs_through_git_upload_and_receive_pack() {
             "for-each-ref",
             "--format=%(refname)"
         ]),
-        "refs/heads/vaultport-sync"
+        "refs/heads/termwire-sync"
     );
 
     // Another replica fetches it.

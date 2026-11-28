@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.niessen.vaultport.mobile"
+    namespace = "dev.niessen.termwire.mobile"
     compileSdk = 36
 
     defaultConfig {

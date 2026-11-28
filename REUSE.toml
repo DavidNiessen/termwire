@@ -1,12 +1,12 @@
 version = 1
-SPDX-PackageName = "vaultport"
+SPDX-PackageName = "termwire"
 SPDX-PackageSupplier = "David Niessen"
-SPDX-PackageDownloadLocation = "https://github.com/DavidNiessen/vaultport"
+SPDX-PackageDownloadLocation = "https://github.com/DavidNiessen/termwire"
 
 [[annotations]]
 path = ["**"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 David Niessen and Vaultport contributors"
+SPDX-FileCopyrightText = "2026 David Niessen and Termwire contributors"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 [[annotations]]

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Registers Vaultport with the OS as a terminal and `ssh://` handler, as far as each OS
+//! Registers Termwire with the OS as a terminal and `ssh://` handler, as far as each OS
 //! allows. Every change is per user and switched off again by the same setting.
 
 #[cfg(any(test, target_os = "linux"))]
@@ -37,6 +37,6 @@ pub fn set(id: OsIntegration, enabled: bool) -> Result<(), String> {
 
 /// The OS page where the user confirms a default app, if there is one.
 pub fn os_settings_url() -> Option<&'static str> {
-    // Windows 11 opens Vaultport's own page in Default apps.
-    cfg!(windows).then_some("ms-settings:defaultapps?registeredAppUser=Vaultport")
+    // Windows 11 opens Termwire's own page in Default apps.
+    cfg!(windows).then_some("ms-settings:defaultapps?registeredAppUser=Termwire")
 }

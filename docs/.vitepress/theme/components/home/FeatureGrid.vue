@@ -125,7 +125,7 @@ const serviceName = computed(() => SERVICES[service.value]);
         <!-- Protocols -->
         <article v-spotlight v-reveal class="card span-2">
           <div class="visual term">
-            <div class="term-bar"><span /><span /><span /><em class="mono">vaultport</em></div>
+            <div class="term-bar"><span /><span /><span /><em class="mono">termwire</em></div>
             <div class="term-body mono">
               <p v-for="(h, i) in history" :key="i + h" class="done">
                 <span class="ps">❯</span> {{ h }} <span class="ok">✓ connected</span>

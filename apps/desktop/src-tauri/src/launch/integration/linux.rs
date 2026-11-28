@@ -2,7 +2,7 @@
 //! Linux: the default terminal of `xdg-terminal-exec` (`~/.config/xdg-terminals.list`) and
 //! the `x-scheme-handler/ssh` default (`xdg-mime`, `~/.config/mimeapps.list`).
 //!
-//! The packages ship `Vaultport.desktop` (see `linux/vaultport.desktop` in the app crate)
+//! The packages ship `Termwire.desktop` (see `linux/termwire.desktop` in the app crate)
 //! with `Categories=System;TerminalEmulator;` and the `X-TerminalArg*` keys. Without an
 //! installed entry (AppImage, a source build) one is written to `~/.local/share/applications`.
 //! `update-alternatives --config x-terminal-emulator` needs root and is left to the user.
@@ -12,9 +12,9 @@
 use crate::launch::types::{OsIntegration, OsIntegrationState};
 
 /// Desktop entry id of the packages (Tauri names it after the product name).
-pub const DESKTOP_ID: &str = "Vaultport.desktop";
-/// Marks a desktop entry Vaultport wrote itself (and may delete again).
-pub const GENERATED_KEY: &str = "X-Vaultport-Generated";
+pub const DESKTOP_ID: &str = "Termwire.desktop";
+/// Marks a desktop entry Termwire wrote itself (and may delete again).
+pub const GENERATED_KEY: &str = "X-Termwire-Generated";
 pub const SSH_MIME: &str = "x-scheme-handler/ssh";
 
 /// Quotes one argument of an `Exec` line (Desktop Entry Specification, "The Exec key"), then
@@ -46,7 +46,7 @@ pub fn desktop_entry(exec: &str, icon: &str) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name=Vaultport\n\
+         Name=Termwire\n\
          GenericName=Terminal\n\
          Comment=Secure, serverless SSH client and terminal\n\
          Exec={} %U\n\
@@ -55,7 +55,7 @@ pub fn desktop_entry(exec: &str, icon: &str) -> String {
          Categories=System;TerminalEmulator;\n\
          Keywords=ssh;sftp;mosh;telnet;shell;terminal;console;\n\
          MimeType=x-scheme-handler/ssh;\n\
-         StartupWMClass=vaultport\n\
+         StartupWMClass=termwire\n\
          X-TerminalArgExec=-e\n\
          X-TerminalArgDir=--working-directory=\n\
          X-TerminalArgTitle=--title=\n\
@@ -216,7 +216,7 @@ mod os {
         data_home().map(|d| d.join("applications").join(DESKTOP_ID))
     }
 
-    /// An installed (package) desktop entry for Vaultport.
+    /// An installed (package) desktop entry for Termwire.
     fn system_entry() -> Option<PathBuf> {
         let dirs = std::env::var("XDG_DATA_DIRS")
             .ok()
@@ -232,7 +232,7 @@ mod os {
         std::fs::read_to_string(path).is_ok_and(|s| s.lines().any(|l| l.trim() == marker))
     }
 
-    /// Makes sure a desktop entry for Vaultport exists, writing one for this executable (or
+    /// Makes sure a desktop entry for Termwire exists, writing one for this executable (or
     /// AppImage) when no package installed one.
     fn ensure_entry() -> Result<(), String> {
         if system_entry().is_some() {
@@ -253,7 +253,7 @@ mod os {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&path, desktop_entry(&exec, "vaultport")).map_err(|e| e.to_string())?;
+        std::fs::write(&path, desktop_entry(&exec, "termwire")).map_err(|e| e.to_string())?;
         if let Some(dir) = path.parent() {
             let _ = Command::new("update-desktop-database").arg(dir).status();
         }
@@ -386,15 +386,15 @@ mod tests {
 
     #[test]
     fn desktop_entry_follows_the_terminal_spec() {
-        let e = desktop_entry("/opt/Vaultport/vaultport", "vaultport");
+        let e = desktop_entry("/opt/Termwire/termwire", "termwire");
         for line in [
-            "Exec=/opt/Vaultport/vaultport %U",
+            "Exec=/opt/Termwire/termwire %U",
             "Categories=System;TerminalEmulator;",
             "MimeType=x-scheme-handler/ssh;",
             "X-TerminalArgExec=-e",
             "X-TerminalArgDir=--working-directory=",
             "X-TerminalArgTitle=--title=",
-            "X-Vaultport-Generated=true",
+            "X-Termwire-Generated=true",
         ] {
             assert!(e.lines().any(|l| l == line), "missing {line}:\n{e}");
         }
@@ -403,10 +403,10 @@ mod tests {
 
     #[test]
     fn exec_arguments_are_quoted() {
-        assert_eq!(exec_arg("/usr/bin/vaultport"), "/usr/bin/vaultport");
+        assert_eq!(exec_arg("/usr/bin/termwire"), "/usr/bin/termwire");
         assert_eq!(
-            exec_arg("/home/me/Apps/Vault Port.AppImage"),
-            "\"/home/me/Apps/Vault Port.AppImage\""
+            exec_arg("/home/me/Apps/Term Wire.AppImage"),
+            "\"/home/me/Apps/Term Wire.AppImage\""
         );
         // `"` → `\"` (Exec quoting) → `\\"` (string escaping).
         assert_eq!(exec_arg("/a\"b"), "\"/a\\\\\"b\"");
@@ -416,13 +416,13 @@ mod tests {
     }
 
     #[test]
-    fn terminal_list_puts_vaultport_first() {
-        let list = "# my terminals\nkitty.desktop\nVaultport.desktop:new-window\nfoot.desktop\n";
+    fn terminal_list_puts_termwire_first() {
+        let list = "# my terminals\nkitty.desktop\nTermwire.desktop:new-window\nfoot.desktop\n";
         assert_eq!(first_terminal(list), Some("kitty.desktop"));
         let with = terminals_with(list, DESKTOP_ID);
         assert_eq!(
             with,
-            "Vaultport.desktop\n# my terminals\nkitty.desktop\nfoot.desktop\n"
+            "Termwire.desktop\n# my terminals\nkitty.desktop\nfoot.desktop\n"
         );
         assert_eq!(first_terminal(&with), Some(DESKTOP_ID));
         assert_eq!(terminals_with(&with, DESKTOP_ID), with);
@@ -430,9 +430,9 @@ mod tests {
             terminals_without(&with, DESKTOP_ID),
             "# my terminals\nkitty.desktop\nfoot.desktop\n"
         );
-        assert_eq!(terminals_with("", DESKTOP_ID), "Vaultport.desktop\n");
-        assert_eq!(terminals_without("Vaultport.desktop\n", DESKTOP_ID), "");
-        assert_eq!(first_terminal("+Vaultport.desktop\n"), Some(DESKTOP_ID));
+        assert_eq!(terminals_with("", DESKTOP_ID), "Termwire.desktop\n");
+        assert_eq!(terminals_without("Termwire.desktop\n", DESKTOP_ID), "");
+        assert_eq!(first_terminal("+Termwire.desktop\n"), Some(DESKTOP_ID));
         assert_eq!(first_terminal("# none\n\n"), None);
     }
 
@@ -450,7 +450,7 @@ mod tests {
         // Added associations and other types are untouched.
         assert!(with.contains("[Added Associations]\nx-scheme-handler/ssh=putty.desktop;\n"));
         assert!(with.contains("text/plain=gedit.desktop;\n"));
-        assert!(with.contains("x-scheme-handler/ssh=Vaultport.desktop;putty.desktop;\n"));
+        assert!(with.contains("x-scheme-handler/ssh=Termwire.desktop;putty.desktop;\n"));
         assert_eq!(with.matches("x-scheme-handler/ssh=").count(), 2);
         // Switching off gives the previous default back.
         let without = mime_without(&with, SSH_MIME, DESKTOP_ID);
@@ -461,7 +461,7 @@ mod tests {
         assert!(without.contains("text/plain=gedit.desktop;\n"));
         assert_eq!(
             mime_without(
-                "[Default Applications]\nx-scheme-handler/ssh=Vaultport.desktop;\n",
+                "[Default Applications]\nx-scheme-handler/ssh=Termwire.desktop;\n",
                 SSH_MIME,
                 DESKTOP_ID
             ),
@@ -471,10 +471,10 @@ mod tests {
         let fresh = mime_with("", SSH_MIME, DESKTOP_ID);
         assert_eq!(
             fresh,
-            "[Default Applications]\nx-scheme-handler/ssh=Vaultport.desktop;\n"
+            "[Default Applications]\nx-scheme-handler/ssh=Termwire.desktop;\n"
         );
         let shared =
-            "[Default Applications]\nx-scheme-handler/ssh=Vaultport.desktop;other.desktop;\n";
+            "[Default Applications]\nx-scheme-handler/ssh=Termwire.desktop;other.desktop;\n";
         assert_eq!(
             mime_without(shared, SSH_MIME, DESKTOP_ID),
             "[Default Applications]\nx-scheme-handler/ssh=other.desktop;\n"

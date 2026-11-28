@@ -131,7 +131,7 @@ async fn open_port(
     Err(serial_io::Error::Unsupported(IOS_UNSUPPORTED))
 }
 
-/// USB serial adapters on Android, through `tauri-plugin-vaultport-mobile`.
+/// USB serial adapters on Android, through `tauri-plugin-termwire-mobile`.
 ///
 /// The Kotlin plugin owns the USB device: it asks the user for access, configures the chip
 /// and runs a reader thread that pushes received bytes into a Tauri channel. The channel's
@@ -145,14 +145,14 @@ mod android {
     use std::io;
     use std::time::Duration;
 
-    use tauri_plugin_vaultport_mobile::{
+    use tauri_plugin_termwire_mobile::{
         Error as NativeError, UsbFlowControl, UsbParity, UsbSerialErrorKind, UsbSerialEvent,
         UsbSerialPort, UsbSerialSettings,
     };
     #[cfg(target_os = "android")]
     use {
         std::sync::atomic::{AtomicBool, Ordering},
-        tauri_plugin_vaultport_mobile::{MobileServices, MobileServicesExt as _},
+        tauri_plugin_termwire_mobile::{MobileServices, MobileServicesExt as _},
         tokio::sync::{Mutex, mpsc},
     };
 
@@ -335,10 +335,7 @@ mod android {
         /// Runs a plugin call on a blocking thread (plugin calls wait for the Kotlin side).
         async fn call(
             &self,
-            f: impl FnOnce(
-                &MobileServices<tauri::Wry>,
-                u32,
-            ) -> tauri_plugin_vaultport_mobile::Result<()>
+            f: impl FnOnce(&MobileServices<tauri::Wry>, u32) -> tauri_plugin_termwire_mobile::Result<()>
             + Send
             + 'static,
         ) -> io::Result<()> {
@@ -399,7 +396,7 @@ mod android {
 mod tests {
     use super::android::*;
     use std::time::Duration;
-    use tauri_plugin_vaultport_mobile::{
+    use tauri_plugin_termwire_mobile::{
         Error as NativeError, UsbFlowControl, UsbParity, UsbSerialErrorKind, UsbSerialEvent,
         UsbSerialPort,
     };

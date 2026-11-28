@@ -29,7 +29,7 @@ pub enum SessionTarget {
         /// the default profile, else the system shell.
         #[serde(default)]
         profile_id: Option<String>,
-        /// Runs this program instead of the configured shell (`vaultport -e …`).
+        /// Runs this program instead of the configured shell (`termwire -e …`).
         #[serde(default)]
         command: Option<LocalCommand>,
     },

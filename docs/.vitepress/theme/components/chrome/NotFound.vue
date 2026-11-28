@@ -13,7 +13,7 @@ const path = computed(() => route.path);
     <div class="glitch" data-text="404" aria-hidden="true">404</div>
     <div class="term" role="img" aria-label="An SSH warning saying this page could not be found">
       <div class="term-bar"><span /><span /><span /></div>
-      <pre class="mono" tabindex="0"><span class="p">$</span> ssh vaultport.niessen.dev{{ path }}
+      <pre class="mono" tabindex="0"><span class="p">$</span> ssh termwire.niessen.dev{{ path }}
 <span class="w">@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 @    WARNING: REMOTE PAGE IDENTIFICATION HAS VANISHED!   @
 @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@</span>

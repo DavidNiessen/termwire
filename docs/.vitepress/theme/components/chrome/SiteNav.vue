@@ -86,9 +86,9 @@ watch(menuOpen, async (open, wasOpen) => {
     :class="[`nav--${variant === 'doc' ? 'doc' : 'landing'}`, { scrolled, open: menuOpen }]"
   >
     <div class="nav-inner">
-      <a :href="withBase('/')" class="brand" aria-label="Vaultport home">
+      <a :href="withBase('/')" class="brand" aria-label="Termwire home">
         <LogoMark :size="28" />
-        <span class="wordmark">Vaultport</span>
+        <span class="wordmark">Termwire</span>
       </a>
 
       <nav ref="linksEl" class="links" aria-label="Main" @pointerleave="unhover">
@@ -127,7 +127,7 @@ watch(menuOpen, async (open, wasOpen) => {
           :href="REPO_URL"
           target="_blank"
           rel="noreferrer"
-          aria-label="Vaultport on GitHub"
+          aria-label="Termwire on GitHub"
         >
           <GithubIcon />
         </a>

@@ -217,7 +217,7 @@ jobs:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
           tagName: ${{ inputs.tag }}
-          releaseName: Vaultport ${{ inputs.version }}
+          releaseName: Termwire ${{ inputs.version }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           uploadUpdaterJson: ${{ steps.updater.outputs.json == 'true' }}
@@ -304,9 +304,9 @@ jobs:
           out=apps/desktop/src-tauri/gen/android/app/build/outputs
           apk=$(find "$out/apk" -name '*universal*release*.apk' | head -1)
           aab=$(find "$out/bundle" -name '*universal*release*.aab' | head -1)
-          cp "$apk" "vaultport_${v}_android-universal.apk"
-          cp "$aab" "vaultport_${v}_android-universal.aab"
-          gh release upload "${{ inputs.tag }}" "vaultport_${v}_android-universal.apk" "vaultport_${v}_android-universal.aab" --clobber
+          cp "$apk" "termwire_${v}_android-universal.apk"
+          cp "$aab" "termwire_${v}_android-universal.aab"
+          gh release upload "${{ inputs.tag }}" "termwire_${v}_android-universal.apk" "termwire_${v}_android-universal.aab" --clobber
 
   ios:
     name: iOS
@@ -347,8 +347,8 @@ jobs:
         run: |
           pnpm tauri ios build --export-method app-store-connect -- --features metal
           ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)
-          cp "$ipa" "../../vaultport_${{ inputs.version }}_ios.ipa"
-          gh release upload "${{ inputs.tag }}" "../../vaultport_${{ inputs.version }}_ios.ipa" --clobber
+          cp "$ipa" "../../termwire_${{ inputs.version }}_ios.ipa"
+          gh release upload "${{ inputs.tag }}" "../../termwire_${{ inputs.version }}_ios.ipa" --clobber
       - name: Verify the iOS build (unsigned, simulator)
         if: env.HAS_IOS_SIGNING != 'true'
         working-directory: apps/desktop

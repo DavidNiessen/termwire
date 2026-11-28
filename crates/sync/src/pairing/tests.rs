@@ -441,7 +441,7 @@ fn payloads_roundtrip_and_are_validated() {
     )
     .unwrap();
     let qr = offer.payload.to_qr_string().unwrap();
-    assert!(qr.starts_with("vaultport-pair:2:"));
+    assert!(qr.starts_with("termwire-pair:2:"));
     // Small enough for a comfortable QR code.
     assert!(qr.len() < 400, "{}", qr.len());
     assert_eq!(PairingPayload::from_qr_string(&qr).unwrap(), offer.payload);
@@ -470,8 +470,8 @@ fn payloads_roundtrip_and_are_validated() {
     assert!(PairingPayload::from_qr_string(&encode(&p)).is_err());
 
     assert!(PairingPayload::from_qr_string("https://example.com").is_err());
-    assert!(PairingPayload::from_qr_string("vaultport-pair:2:!!!").is_err());
-    let legacy = PairingPayload::from_qr_string("vaultport-pair:1:e30").unwrap_err();
+    assert!(PairingPayload::from_qr_string("termwire-pair:2:!!!").is_err());
+    let legacy = PairingPayload::from_qr_string("termwire-pair:1:e30").unwrap_err();
     assert!(legacy.to_string().contains("older version"));
     let long = format!("{QR_PREFIX}{}", "A".repeat(MAX_QR + 1));
     assert!(PairingPayload::from_qr_string(&long).is_err());

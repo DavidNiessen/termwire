@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Native mobile services for Vaultport.
+//! Native mobile services for Termwire.
 //!
 //! The plugin exposes **no commands to the web UI**: it is used only from the Rust core.
 //!
@@ -376,7 +376,7 @@ impl<R: Runtime, T: Manager<R>> MobileServicesExt<R> for T {
 
 /// Initializes the plugin.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("vaultport-mobile")
+    Builder::new("termwire-mobile")
         .setup(|app, api| {
             #[cfg(mobile)]
             let services = MobileServices {

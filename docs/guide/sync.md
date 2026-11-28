@@ -5,7 +5,7 @@ description: Sync your encrypted vault between devices through a folder, WebDAV,
 
 # Sync, backup & pairing
 
-Vaultport has no cloud of its own. To use the same vault on several devices, you point it at **storage you already control**. That storage only ever receives encrypted, integrity-protected files.
+Termwire has no cloud of its own. To use the same vault on several devices, you point it at **storage you already control**. That storage only ever receives encrypted, integrity-protected files.
 
 Open **Settings → Sync & backup**.
 
@@ -26,17 +26,17 @@ Press **Sync now** to sync a target. Each sync downloads the changes of your oth
 
 ## Git over SSH
 
-A Git repository works as sync storage on every platform, phones included: Vaultport speaks the Git protocol itself over its own SSH connection, so no `git` program is needed.
+A Git repository works as sync storage on every platform, phones included: Termwire speaks the Git protocol itself over its own SSH connection, so no `git` program is needed.
 
 1. **Create a repository** for the vault, e.g. a private GitHub repository `me/vault`. It can be empty.
 2. **Choose a key.** Create or import one under **Keys** (a key stored in the vault; see below for security keys). Copy its public key and add it to the repository **with write access** — on GitHub: _Settings → Deploy keys → Add deploy key_, tick **Allow write access**. A deploy key only grants access to this one repository, which makes it a good fit. An account-wide key or an [identity](/guide/keys) works too.
 3. **Add the target:** storage type **Git repository over SSH**, then
    - **Repository**: the SSH address, `git@github.com:me/vault.git` or `ssh://user@host:2222/srv/vault.git`. HTTPS addresses are not supported.
    - **Sign in with**: the key or identity from step 2. Without one, desktop builds use the system SSH agent.
-   - **Branch**: `vaultport-sync` by default. Sync data lives only on this branch; your other branches are never read or written, so the repository can hold other things too.
-4. **Sync now.** On the first connection Vaultport shows the server's **host key** like for any new host. Compare the fingerprint with the one your provider publishes (GitHub lists them in its documentation) and trust it. The key is saved in [Known hosts](/guide/known-hosts); if it ever changes, syncing stops with a warning instead of connecting.
+   - **Branch**: `termwire-sync` by default. Sync data lives only on this branch; your other branches are never read or written, so the repository can hold other things too.
+4. **Sync now.** On the first connection Termwire shows the server's **host key** like for any new host. Compare the fingerprint with the one your provider publishes (GitHub lists them in its documentation) and trust it. The key is saved in [Known hosts](/guide/known-hosts); if it ever changes, syncing stops with a warning instead of connecting.
 
-Each sync fetches the branch, merges it with this device's copy, and pushes. If another device pushed in the meantime, Vaultport fetches and merges again. The repository's history only ever contains encrypted segment files and commits by "Vaultport".
+Each sync fetches the branch, merges it with this device's copy, and pushes. If another device pushed in the meantime, Termwire fetches and merges again. The repository's history only ever contains encrypted segment files and commits by "Termwire".
 
 A local copy of the branch is kept in the app's data folder; removing the target deletes it. Security keys (FIDO2) work on the device they are plugged into; for [pairing](#pair-a-new-device), use a key stored in the vault.
 
@@ -48,7 +48,7 @@ The vault is a CRDT: every change is an operation with a timestamp from a hybrid
 
 Only immutable **segment files**, one series per device, named by vault id, device id and counter. Each segment is encrypted with XChaCha20-Poly1305 under a key derived from your vault key, and chained to the device's previous segment by a SHA-256 hash.
 
-The storage provider therefore cannot read your data, and it cannot forge, reorder or silently drop changes either: Vaultport detects and reports missing segments (gaps), rollbacks to an older state, tampered files and forks, and stops applying that device's changes until the problem is resolved. Details are in the [sync protocol](/security/sync).
+The storage provider therefore cannot read your data, and it cannot forge, reorder or silently drop changes either: Termwire detects and reports missing segments (gaps), rollbacks to an older state, tampered files and forks, and stops applying that device's changes until the problem is resolved. Details are in the [sync protocol](/security/sync).
 
 Conflict copies made by sync tools and unexpected files are ignored.
 
@@ -76,8 +76,8 @@ Data that is marked to stay on its device — for example the credentials of eac
 ### If the devices cannot reach each other
 
 - Both devices must be on the **same network**. Guest Wi-Fi and some company networks isolate devices from each other ("client isolation"); a phone on mobile data cannot reach a computer at home.
-- **Windows** may ask whether Vaultport may accept connections the first time you pair: allow it on **private networks**. The firewall rule only matters while the pairing window is open — Vaultport does not listen at any other time.
-- **iOS** asks for permission to find devices on the local network; allow it (Settings → Privacy & Security → Local Network → Vaultport).
+- **Windows** may ask whether Termwire may accept connections the first time you pair: allow it on **private networks**. The firewall rule only matters while the pairing window is open — Termwire does not listen at any other time.
+- **iOS** asks for permission to find devices on the local network; allow it (Settings → Privacy & Security → Local Network → Termwire).
 - A VPN on either device can route the connection elsewhere; turn it off while pairing.
 
 Copying the pairing text to a device on **another network** does not work. To set up a device elsewhere, add a [sync target](#sync-targets) on both devices, or move an [encrypted backup](#encrypted-backups) across and restore it there.
@@ -88,7 +88,7 @@ Someone who sees _both_ the QR code and the pairing code, and is on the same net
 
 ## Encrypted backups
 
-**Export** writes the whole vault to one `.vaultport` file, protected by a passphrase of its own (at least 8 characters). The file is encrypted with Argon2id and XChaCha20-Poly1305, and any modification is detected.
+**Export** writes the whole vault to one `.termwire` file, protected by a passphrase of its own (at least 8 characters). The file is encrypted with Argon2id and XChaCha20-Poly1305, and any modification is detected.
 
 To restore, choose **Restore from backup** on the lock screen (or **Import** in Sync & backup) and pick the file. It becomes a new vault on this device, protected by the backup passphrase, which you can change afterwards. Because the file contains the vault's own operations, a restored vault is the same replica and can keep syncing with your other devices.
 

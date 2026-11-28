@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Tabs requested from outside the app: the command line of the first launch, a second launch
 //! (forwarded by `tauri-plugin-single-instance`), `ssh://` links and, on macOS, files and
-//! folders opened with Vaultport.
+//! folders opened with Termwire.
 //!
 //! Requests wait in a queue until the UI takes them. The UI only does so while the vault is
 //! unlocked: the lock screen covers every tab, and locking closes them, so a terminal opened

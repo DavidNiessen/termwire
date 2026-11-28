@@ -46,7 +46,7 @@ const PLATFORMS: PlatformInfo[] = [
     short: 'Windows',
     icon: Monitor,
     requirement: 'Windows 10 or 11 · x64 or ARM64',
-    note: 'The installer sets Vaultport up for your user, no administrator rights needed. Use the MSI for managed deployments. WebView2 is installed automatically if it is missing.',
+    note: 'The installer sets Termwire up for your user, no administrator rights needed. Use the MSI for managed deployments. WebView2 is installed automatically if it is missing.',
     mobile: false,
   },
   {
@@ -54,7 +54,7 @@ const PLATFORMS: PlatformInfo[] = [
     short: 'macOS',
     icon: Laptop,
     requirement: 'macOS 13 Ventura or later',
-    note: 'One universal disk image for Apple silicon and Intel Macs. Open it and drag Vaultport into Applications.',
+    note: 'One universal disk image for Apple silicon and Intel Macs. Open it and drag Termwire into Applications.',
     mobile: false,
   },
   {
@@ -78,7 +78,7 @@ const PLATFORMS: PlatformInfo[] = [
     short: 'iOS',
     icon: Tablet,
     requirement: 'iOS & iPadOS 16 or later',
-    note: 'Vaultport is not in the App Store. When a release is signed, the IPA reaches devices through TestFlight (when a beta is offered) or by re-signing it with a sideloading tool such as AltStore or Sideloadly.',
+    note: 'Termwire is not in the App Store. When a release is signed, the IPA reaches devices through TestFlight (when a beta is offered) or by re-signing it with a sideloading tool such as AltStore or Sideloadly.',
     mobile: true,
   },
 ];
@@ -121,7 +121,7 @@ const published = computed(() => {
       <div class="hero-grid container">
         <div class="copy">
           <p class="eyebrow" v-reveal>Download</p>
-          <h1 class="display" v-reveal="60">Get Vaultport for {{ info.short }}.</h1>
+          <h1 class="display" v-reveal="60">Get Termwire for {{ info.short }}.</h1>
           <p class="lede" v-reveal="120">
             Free and open source. No account — install it and create your vault.
           </p>
@@ -220,7 +220,7 @@ const published = computed(() => {
             <div v-if="info.mobile" key="mobile" class="phones">
               <PhoneMockup
                 shot="phone-hosts"
-                alt="Vaultport's hosts list on a phone"
+                alt="Termwire's hosts list on a phone"
                 :lazy="false"
               />
               <PhoneMockup
@@ -232,7 +232,7 @@ const published = computed(() => {
             <div v-else key="desktop" v-tilt="5" class="desk">
               <img
                 :src="withBase('/screens/hosts.webp')"
-                alt="Vaultport's hosts view on the desktop"
+                alt="Termwire's hosts view on the desktop"
                 width="2000"
                 height="1250"
               />

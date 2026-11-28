@@ -5,7 +5,7 @@ description: How the encrypted vault stores hosts, keys and secrets, how it is u
 
 # The vault
 
-Everything you configure in Vaultport — hosts, groups, identities, keys, passwords, known hosts, snippets, port-forwarding rules, workspaces, cloud integrations and settings — is stored in a **vault**: a single encrypted SQLite file in the app's data directory. You can have several vaults on one device (for example _work_ and _personal_) and switch between them with the vault switcher or on the lock screen.
+Everything you configure in Termwire — hosts, groups, identities, keys, passwords, known hosts, snippets, port-forwarding rules, workspaces, cloud integrations and settings — is stored in a **vault**: a single encrypted SQLite file in the app's data directory. You can have several vaults on one device (for example _work_ and _personal_) and switch between them with the vault switcher or on the lock screen.
 
 ## Encryption at a glance
 
@@ -40,28 +40,28 @@ On Android, the device key is encrypted with an AES-256-GCM key that is generate
 
 ## Several vaults
 
-Click the vault card at the top of the sidebar to open the **vault switcher**: it lists the vaults on this device, switches between them, and offers **Create vault**, **Restore from backup**, **Pair with another device** and **Lock vault**. Switching locks and closes the current vault first — its sessions, port forwards and connections end, and nothing of it stays in memory or on screen — then shows the other vault's lock screen, or opens it directly if it has auto-unlock and you have not locked it since Vaultport started. Vaultport remembers the last selected vault and shows it first when it starts.
+Click the vault card at the top of the sidebar to open the **vault switcher**: it lists the vaults on this device, switches between them, and offers **Create vault**, **Restore from backup**, **Pair with another device** and **Lock vault**. Switching locks and closes the current vault first — its sessions, port forwards and connections end, and nothing of it stays in memory or on screen — then shows the other vault's lock screen, or opens it directly if it has auto-unlock and you have not locked it since Termwire started. Termwire remembers the last selected vault and shows it first when it starts.
 
 ## Locking
 
-When the vault locks, decrypted data is wiped from memory and open sessions are closed. Vaultport locks the vault:
+When the vault locks, decrypted data is wiped from memory and open sessions are closed. Termwire locks the vault:
 
 - after a period of inactivity (15 minutes by default, configurable or _never_),
-- when the computer wakes from sleep (desktop, on by default; **Settings → Security → Lock when the computer sleeps**) — Vaultport notices the suspend as soon as it runs again, before you can use it,
+- when the computer wakes from sleep (desktop, on by default; **Settings → Security → Lock when the computer sleeps**) — Termwire notices the suspend as soon as it runs again, before you can use it,
 - when the app moves to the background (phones and tablets, on by default),
 - when you press <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> or choose **Lock vault**.
 
-A vault with auto-unlock opens by itself only when Vaultport starts or when you switch to it. Once you lock it (or it locks after inactivity or sleep), it stays locked until Vaultport restarts or you unlock it with another method.
+A vault with auto-unlock opens by itself only when Termwire starts or when you switch to it. Once you lock it (or it locks after inactivity or sleep), it stays locked until Termwire restarts or you unlock it with another method.
 
 ## Why an operation log?
 
 Internally the vault is not a set of rows that get overwritten. It is an append-only **log of operations** — "set field `/config/ssh/port` of host X to 2222 at time T" — that is materialized into documents. Each field is a _last-writer-wins register_ ordered by a hybrid logical clock, and deletions are tombstones.
 
-This is a [CRDT](https://crdt.tech/): any two devices that have seen the same set of operations hold exactly the same data, no matter in which order the operations arrived. That property is what lets Vaultport sync through plain, untrusted storage — a folder, WebDAV or an S3 bucket — without a server to resolve conflicts. See [Sync, backup & pairing](/guide/sync) and the [sync protocol](/security/sync).
+This is a [CRDT](https://crdt.tech/): any two devices that have seen the same set of operations hold exactly the same data, no matter in which order the operations arrived. That property is what lets Termwire sync through plain, untrusted storage — a folder, WebDAV or an S3 bucket — without a server to resolve conflicts. See [Sync, backup & pairing](/guide/sync) and the [sync protocol](/security/sync).
 
 ## Backups
 
 Because the vault is end-to-end encrypted, losing every device _and_ the master password means losing the data. Protect yourself with at least one of:
 
 - sync to a second device,
-- an [encrypted `.vaultport` export](/guide/sync#encrypted-backups) kept somewhere safe.
+- an [encrypted `.termwire` export](/guide/sync#encrypted-backups) kept somewhere safe.

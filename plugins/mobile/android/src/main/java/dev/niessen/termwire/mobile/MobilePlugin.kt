@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.niessen.vaultport.mobile
+package dev.niessen.termwire.mobile
 
 import android.app.Activity
 import android.content.Context
@@ -57,7 +57,7 @@ class SignArgs {
 }
 
 /**
- * Native services used by the vaultport Rust core. Nothing here is callable from the web UI:
+ * Native services used by the termwire Rust core. Nothing here is callable from the web UI:
  * the plugin registers no Tauri commands, only mobile plugin entry points used from Rust.
  */
 @TauriPlugin
@@ -235,7 +235,7 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
                     },
                 )
                 val info = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("vaultport")
+                    .setTitle("termwire")
                     .setSubtitle(args.reason)
                     .setNegativeButtonText("Cancel")
                     .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
@@ -281,8 +281,8 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
 
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val WRAP_ALIAS = "vaultport-secure-store"
-        private const val PREFS = "vaultport-secure-store"
+        private const val WRAP_ALIAS = "termwire-secure-store"
+        private const val PREFS = "termwire-secure-store"
         private const val AES_GCM = "AES/GCM/NoPadding"
     }
 }

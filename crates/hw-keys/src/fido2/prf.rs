@@ -40,7 +40,7 @@ use crate::pin::PinProvider;
 use crate::task::blocking;
 
 /// Relying party id of vault unlock credentials.
-pub const VAULT_RP_ID: &str = "vaultport-vault";
+pub const VAULT_RP_ID: &str = "termwire-vault";
 
 /// Lowest Windows WebAuthn API version that takes PRF inputs in `getAssertion`.
 pub(crate) const WEBAUTHN_PRF_API_VERSION: u32 = 4;
@@ -484,7 +484,7 @@ mod tests {
     #[async_trait::async_trait]
     impl PinProvider for Pin {
         async fn pin(&self) -> Option<Zeroizing<String>> {
-            std::env::var("VAULTPORT_TEST_FIDO_PIN")
+            std::env::var("TERMWIRE_TEST_FIDO_PIN")
                 .ok()
                 .map(Zeroizing::new)
         }
@@ -492,7 +492,7 @@ mod tests {
         fn touch_prompt(&self) {}
     }
 
-    /// Needs a security key with hmac-secret and a PIN (in `VAULTPORT_TEST_FIDO_PIN` for the
+    /// Needs a security key with hmac-secret and a PIN (in `TERMWIRE_TEST_FIDO_PIN` for the
     /// HID path), and four touches: `cargo test -p hw-keys -- --ignored prf_is_stable`.
     #[tokio::test]
     #[ignore = "needs a FIDO2 security key and a person to touch it"]

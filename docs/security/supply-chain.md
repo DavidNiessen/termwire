@@ -1,6 +1,6 @@
 ---
 title: Supply chain
-description: How Vaultport keeps its dependencies and releases trustworthy — license and advisory checks, pinned toolchains and actions, signed and attested releases with SBOMs.
+description: How Termwire keeps its dependencies and releases trustworthy — license and advisory checks, pinned toolchains and actions, signed and attested releases with SBOMs.
 ---
 
 # Supply chain
@@ -22,7 +22,7 @@ description: How Vaultport keeps its dependencies and releases trustworthy — l
 
 ## Optional downloads at runtime
 
-The only file Vaultport downloads on its own initiative is the [local AI model](/guide/local-ai), and only after you ask for it. Each model is pinned to an immutable Hugging Face commit with its exact size and SHA-256; anything else is rejected. Updating a model is a reviewed code change.
+The only file Termwire downloads on its own initiative is the [local AI model](/guide/local-ai), and only after you ask for it. Each model is pinned to an immutable Hugging Face commit with its exact size and SHA-256; anything else is rejected. Updating a model is a reviewed code change.
 
 ## Releases
 
@@ -32,7 +32,7 @@ Every release is built by GitHub Actions from a tagged commit (`.github/workflow
 | -------------------------------------- | --------------------------------------------------------------------------- |
 | `SHA256SUMS.txt` covering every file   | `sha256sum -c SHA256SUMS.txt --ignore-missing`                              |
 | Keyless Sigstore signature of the sums | `cosign verify-blob SHA256SUMS.txt --bundle SHA256SUMS.txt.sigstore.json …` |
-| GitHub build provenance for every file | `gh attestation verify <file> --repo DavidNiessen/vaultport`                |
+| GitHub build provenance for every file | `gh attestation verify <file> --repo DavidNiessen/termwire`                 |
 | SBOM                                   | `sbom.spdx.json` (SPDX, generated with Syft) attached to the release        |
 
 The full commands are on the [download page](/download#verify-your-download). The desktop self-updater additionally verifies each update's signature against the project's public key before installing it.

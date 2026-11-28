@@ -298,7 +298,7 @@ fn map_response_code(code: u32, rc: ResponseCode) -> Error {
         (TPM_CC_LOAD, marshal::TPM_RC_INTEGRITY | marshal::TPM_RC_SIZE) => Error::KeyNotFound,
         (TPM_CC_CREATE_PRIMARY, marshal::TPM_RC_BAD_AUTH | marshal::TPM_RC_AUTH_FAIL) => {
             Error::Platform(
-                "the TPM owner hierarchy has a password; Vaultport needs an empty owner \
+                "the TPM owner hierarchy has a password; Termwire needs an empty owner \
                  password to derive its storage key"
                     .to_owned(),
             )

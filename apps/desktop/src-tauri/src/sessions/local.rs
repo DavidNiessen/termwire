@@ -272,7 +272,7 @@ fn validate_command(command: &LocalCommand) -> CmdResult<()> {
 }
 
 /// Opens a local terminal that runs `command` (in `cwd`, else the home directory) instead of
-/// the configured shell: `vaultport -e …`, "Open in Vaultport" and scripts opened in Finder.
+/// the configured shell: `termwire -e …`, "Open in Termwire" and scripts opened in Finder.
 /// The tab ends when the program exits.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_command(
@@ -322,7 +322,7 @@ fn spawn_pty(
     cmd.args(&shell.args);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    cmd.env("TERM_PROGRAM", "vaultport");
+    cmd.env("TERM_PROGRAM", "termwire");
     // The profile's variables may override the above; the integration's must win.
     for (k, v) in shell.env.iter().chain(&integration_env) {
         cmd.env(k, v);

@@ -3,9 +3,9 @@
 //! `x-terminal-emulator` and URL handlers call it:
 //!
 //! ```text
-//! vaultport [-e|--command|-x|-- <program> [args…]] [--working-directory <dir>] [--title <t>]
-//! vaultport ssh://user@host:port
-//! vaultport <directory>
+//! termwire [-e|--command|-x|-- <program> [args…]] [--working-directory <dir>] [--title <t>]
+//! termwire ssh://user@host:port
+//! termwire <directory>
 //! ```
 //!
 //! Arguments of a second launch are forwarded to the running app by another process and are
@@ -303,7 +303,7 @@ mod tests {
     use super::*;
 
     fn argv(args: &[&str]) -> Vec<String> {
-        std::iter::once("vaultport")
+        std::iter::once("termwire")
             .chain(args.iter().copied())
             .map(str::to_owned)
             .collect()
@@ -395,7 +395,7 @@ mod tests {
 
     #[test]
     fn an_existing_path_with_spaces_is_not_split() {
-        let dir = std::env::temp_dir().join("vaultport args test dir");
+        let dir = std::env::temp_dir().join("termwire args test dir");
         std::fs::create_dir_all(&dir).expect("create test dir");
         let p = dir.to_string_lossy().into_owned();
         assert_eq!(run(&["-e", &p]), [local(Some(&p), &[], None, None)]);
@@ -476,7 +476,7 @@ mod tests {
             [local(None, &[], Some(&tmp_joined(".")), None)]
         );
         // Files are not run.
-        let file = std::env::temp_dir().join("vaultport-args-test.sh");
+        let file = std::env::temp_dir().join("termwire-args-test.sh");
         std::fs::write(&file, "echo hi").expect("write test file");
         assert!(run(&[&file.to_string_lossy()]).is_empty());
         let _ = std::fs::remove_file(&file);
@@ -537,7 +537,7 @@ mod tests {
     fn forwarded_command_lines_are_limited() {
         let many = vec!["a".to_owned(); MAX_ARGS + 1];
         assert_eq!(check_limits(&many, "/"), Err(ArgError::TooMany));
-        let long = vec!["vaultport".to_owned(), "a".repeat(MAX_ARG_LEN + 1)];
+        let long = vec!["termwire".to_owned(), "a".repeat(MAX_ARG_LEN + 1)];
         assert_eq!(check_limits(&long, "/"), Err(ArgError::TooLong));
         let total = vec!["x".repeat(MAX_ARG_LEN); 9];
         assert_eq!(check_limits(&total, "/"), Err(ArgError::TooLong));

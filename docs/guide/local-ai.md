@@ -5,7 +5,7 @@ description: Optional, fully on-device command generation with a small pinned mo
 
 # Local AI
 
-Vaultport can turn a plain-language request such as _"find the 10 largest files in /var/log"_ into a shell command — using a small language model that runs **entirely on your device**. It is **off by default** and completely optional; every other feature works without it.
+Termwire can turn a plain-language request such as _"find the 10 largest files in /var/log"_ into a shell command — using a small language model that runs **entirely on your device**. It is **off by default** and completely optional; every other feature works without it.
 
 ## Turning it on
 
@@ -35,7 +35,7 @@ In the terminal:
 Or open the terminal side panel (<kbd>Mod</kbd>+<kbd>.</kbd>) and choose **AI**:
 
 1. **Describe what you want to do.** Optionally **use selected terminal text as context**, for example an error message.
-2. **Generate command.** You get one command with a short explanation and a **risk rating** (low, medium, high, critical) from Vaultport's deterministic risk checker.
+2. **Generate command.** You get one command with a short explanation and a **risk rating** (low, medium, high, critical) from Termwire's deterministic risk checker.
 3. **Insert into terminal.** The command is typed at the prompt — never executed. Review it and press <kbd>Enter</kbd> yourself.
 
 The model gets the terminal's context: the operating system of the host (or this computer), the working directory and the last few commands (with [shell integration](/guide/terminal#shell-integration)), and — if you choose — the selected terminal text.

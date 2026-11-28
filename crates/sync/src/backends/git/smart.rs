@@ -287,7 +287,7 @@ impl Advertisement {
             .map(|w| (*w).to_owned())
             .collect();
         if self.caps.iter().any(|c| c.starts_with("agent=")) {
-            out.push(concat!("agent=vaultport/", env!("CARGO_PKG_VERSION")).to_owned());
+            out.push(concat!("agent=termwire/", env!("CARGO_PKG_VERSION")).to_owned());
         }
         out
     }
@@ -820,7 +820,7 @@ mod tests {
         let req = adv.request(&["side-band-64k", "ofs-delta"]);
         assert_eq!(req.len(), 2);
         assert_eq!(req[0], "side-band-64k");
-        assert!(req[1].starts_with("agent=vaultport/"));
+        assert!(req[1].starts_with("agent=termwire/"));
 
         // An empty repository only advertises its capabilities.
         let mut empty = Advertisement::default();
@@ -844,7 +844,7 @@ mod tests {
         let lines = |l: &[&str]| -> Vec<Vec<u8>> {
             l.iter().map(|s| format!("{s}\n").into_bytes()).collect()
         };
-        let r = "refs/heads/vaultport-sync";
+        let r = "refs/heads/termwire-sync";
         assert_eq!(
             parse_report(&lines(&["unpack ok", &format!("ok {r}")]), r).unwrap(),
             None

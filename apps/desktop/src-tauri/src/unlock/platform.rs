@@ -5,7 +5,7 @@
 //!
 //! * Windows — [`hello::HelloDevice`]: a per-vault Windows Hello key (`KeyCredentialManager`,
 //!   RSA-2048, TPM-backed where a TPM exists). The factor is its RSASSA-PKCS1-v1_5/SHA-256
-//!   signature over `"vaultport/vault-unlock/windows-hello/v1|" ‖ challenge`, where
+//!   signature over `"termwire/vault-unlock/windows-hello/v1|" ‖ challenge`, where
 //!   `challenge` is 32 random bytes stored in the slot. PKCS#1 v1.5 signatures are
 //!   deterministic, every signature is verified against the public key recorded at
 //!   enrollment, and the vault crate runs it through HKDF. Nothing that opens the vault is
@@ -116,7 +116,7 @@ mod hello {
     use crate::error::{CmdError, CmdResult};
     use crate::unlock::{DeviceKind, DeviceUnlock, Enrolled, meta_bytes, meta_str};
 
-    const DOMAIN: &[u8] = b"vaultport/vault-unlock/windows-hello/v1|";
+    const DOMAIN: &[u8] = b"termwire/vault-unlock/windows-hello/v1|";
 
     fn message(challenge: &[u8]) -> Vec<u8> {
         [DOMAIN, challenge].concat()

@@ -1,8 +1,8 @@
 {
-  "name": "@vaultport/docs",
+  "name": "@termwire/docs",
   "private": true,
   "version": "0.1.1",
-  "description": "Website and documentation for Vaultport",
+  "description": "Website and documentation for Termwire",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {

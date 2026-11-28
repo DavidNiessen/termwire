@@ -51,7 +51,7 @@ const COLUMNS = [
     <div class="container">
       <div class="top">
         <div class="about">
-          <a :href="withBase('/')" class="brand"><LogoMark :size="32" /> Vaultport</a>
+          <a :href="withBase('/')" class="brand"><LogoMark :size="32" /> Termwire</a>
           <p>
             Secure, serverless SSH for every device. No account, no telemetry, no servers of ours.
           </p>
@@ -70,7 +70,7 @@ const COLUMNS = [
       </div>
     </div>
     <div class="bottom container">
-      <span>© {{ new Date().getFullYear() }} Vaultport contributors · GPL-3.0-or-later</span>
+      <span>© {{ new Date().getFullYear() }} Termwire contributors · GPL-3.0-or-later</span>
       <span>Built in the open. This site sets no cookies and runs no analytics.</span>
     </div>
   </footer>

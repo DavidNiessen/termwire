@@ -273,7 +273,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         const prop = rest.join(';');
         if (prop.startsWith('Cwd=')) cwd = unescape633(prop.slice(4)) || null;
         else if (prop.startsWith('Shell=')) shell = dialectOf(prop.slice(6));
-        else if (prop.startsWith('VaultportCommands=')) {
+        else if (prop.startsWith('TermwireCommands=')) {
           reported = unescape633(prop.slice(18))
             .split(',')
             .filter((n) => n.length > 0);

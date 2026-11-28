@@ -64,7 +64,7 @@ export function useSessions(): SessionActions {
         activate(SFTP_TAB);
       },
       openSerialPicker: () => {
-        window.dispatchEvent(new CustomEvent('vaultport:serial-picker'));
+        window.dispatchEvent(new CustomEvent('termwire:serial-picker'));
       },
     }),
     [openTab, activate],

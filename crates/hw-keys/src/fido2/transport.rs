@@ -44,7 +44,7 @@ pub(crate) const MIN_WEBAUTHN_API_VERSION: u32 = 1;
 /// Why resident keys cannot be loaded without raw HID access.
 pub(crate) const RESIDENT_NEEDS_HID: &str = "loading resident keys from a security key needs raw USB access, which Windows only \
      grants to programs running as administrator; the Windows WebAuthn API cannot list \
-     the keys stored on a security key. Start Vaultport as administrator once to import \
+     the keys stored on a security key. Start Termwire as administrator once to import \
      them, or run `ssh-keygen -K` and import the files";
 
 impl Environment {

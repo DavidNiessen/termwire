@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.niessen.vaultport.mobile
+package dev.niessen.termwire.mobile
 
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice

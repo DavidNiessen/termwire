@@ -9,7 +9,7 @@ This walkthrough takes about five minutes: create a vault, connect to a server, 
 
 ## 1. Create your vault
 
-On first launch Vaultport asks you to **Create your vault**. The vault is the encrypted database that holds all your hosts, keys, passwords, snippets and settings.
+On first launch Termwire asks you to **Create your vault**. The vault is the encrypted database that holds all your hosts, keys, passwords, snippets and settings.
 
 1. Pick a **vault name** (letters, digits, `-` and `_`).
 2. Choose a **master password** of at least 8 characters. A long passphrase is best; the strength meter helps.
@@ -18,10 +18,10 @@ On first launch Vaultport asks you to **Create your vault**. The vault is the en
 You need at least one of the two: a master password, or device unlock. Later, in **Settings → Security**, you can add a short **PIN**, **security keys / passkeys**, **two-factor unlock** (password and security key together) or, if you accept the risk, **auto-unlock** — see [The vault](/concepts/vault#unlocking).
 
 ::: warning There is no password recovery
-Nobody, including the Vaultport developers, can recover a forgotten master password. Keep a second unlock method (Windows Hello / Touch ID, a security key, another synced device) or an [encrypted backup](/guide/sync#encrypted-backups).
+Nobody, including the Termwire developers, can recover a forgotten master password. Keep a second unlock method (Windows Hello / Touch ID, a security key, another synced device) or an [encrypted backup](/guide/sync#encrypted-backups).
 :::
 
-Already use Vaultport on another device? Choose **I already have a vault** to [pair this device](/guide/sync#pair-a-new-device) or restore a `.vaultport` backup.
+Already use Termwire on another device? Choose **I already have a vault** to [pair this device](/guide/sync#pair-a-new-device) or restore a `.termwire` backup.
 
 ## 2. Add a host
 
@@ -50,18 +50,18 @@ ssh://alice@example.com
 
 Double-click the host (or select it and choose **Connect**). A terminal tab opens.
 
-The first time you connect, Vaultport shows the server's **host key fingerprint**. Compare it with the one published by the server administrator (on the server: `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) and choose:
+The first time you connect, Termwire shows the server's **host key fingerprint**. Compare it with the one published by the server administrator (on the server: `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) and choose:
 
 - **Trust and connect**: remember the key in [Known hosts](/guide/known-hosts) and connect.
 - **Connect once**: connect without remembering it.
 - **Disconnect**: abort.
 
-If a known server ever presents a _different_ key, Vaultport blocks the connection with a **Host key changed!** warning. Only replace the key if you can confirm the change with the administrator.
+If a known server ever presents a _different_ key, Termwire blocks the connection with a **Host key changed!** warning. Only replace the key if you can confirm the change with the administrator.
 
 ## 4. Switch to key authentication
 
 1. Go to **Keychain → New key → Generate key**. Ed25519 is preselected and recommended. The private key is generated on your device and stored encrypted in the vault.
-2. Choose **Install on host…** and select your server. Vaultport appends the public key to `~/.ssh/authorized_keys` with safe permissions.
+2. Choose **Install on host…** and select your server. Termwire appends the public key to `~/.ssh/authorized_keys` with safe permissions.
 3. Edit the host and add the key under **Keys**. You can now remove the stored password.
 
 Prefer hardware? Create a **FIDO2 security key** or a **device key** instead — see [SSH keys & hardware keys](/guide/keys).

@@ -14,19 +14,19 @@
       {
         "icon": "website",
         "label": "Website",
-        "url": "https://vaultport.niessen.dev/",
-        "handle": "vaultport.niessen.dev"
+        "url": "https://termwire.niessen.dev/",
+        "handle": "termwire.niessen.dev"
       },
       {
         "icon": "github",
         "label": "GitHub",
-        "url": "https://github.com/DavidNiessen/vaultport",
-        "handle": "DavidNiessen/vaultport"
+        "url": "https://github.com/DavidNiessen/termwire",
+        "handle": "DavidNiessen/termwire"
       }
     ]
   },
   "project": {
-    "repo": "DavidNiessen/vaultport",
+    "repo": "DavidNiessen/termwire",
     "packages": {
       "npm": "",
       "pypi": "",
@@ -54,7 +54,7 @@
           "id": "hero",
           "type": "project-hero",
           "options": {
-            "title": "Vaultport",
+            "title": "Termwire",
             "tagline": "Secure, serverless SSH for every device. Your keys stay yours.",
             "align": "center",
             "version": true,
@@ -100,7 +100,7 @@
           "id": "intro",
           "type": "markdown",
           "options": {
-            "text": "**A secure, serverless SSH, SFTP, Mosh, Telnet and serial client for Windows, macOS, Linux, Android and iOS.** Your hosts, keys and snippets live in an end-to-end encrypted vault on your devices and sync only through storage you control. There are no accounts, no telemetry and no servers run by this project.\n\n[Website & docs](https://vaultport.niessen.dev/) · [Download](https://vaultport.niessen.dev/download) · [llms.txt](https://vaultport.niessen.dev/llms.txt) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)",
+            "text": "**A secure, serverless SSH, SFTP, Mosh, Telnet and serial client for Windows, macOS, Linux, Android and iOS.** Your hosts, keys and snippets live in an end-to-end encrypted vault on your devices and sync only through storage you control. There are no accounts, no telemetry and no servers run by this project.\n\n[Website & docs](https://termwire.niessen.dev/) · [Download](https://termwire.niessen.dev/download) · [llms.txt](https://termwire.niessen.dev/llms.txt) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)",
             "align": "left"
           }
         }
@@ -199,7 +199,7 @@
           "id": "features",
           "type": "features",
           "options": {
-            "label": "why vaultport",
+            "label": "why termwire",
             "columns": "3",
             "style": "cards",
             "numbered": false,
@@ -237,7 +237,7 @@
               {
                 "icon": "claude",
                 "title": "AI agents over MCP",
-                "text": "Claude Code, Cursor or VS Code can manage your servers through Vaultport, with your approval."
+                "text": "Claude Code, Cursor or VS Code can manage your servers through Termwire, with your approval."
               },
               {
                 "icon": "sparkle",
@@ -262,7 +262,7 @@
           "id": "features-table",
           "type": "markdown",
           "options": {
-            "text": "## Features\n\n| Area              | What you get                                                                                                                                                                                                                                                      |\n| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| Connections       | SSH with post-quantum key exchange (`mlkem768x25519-sha256`), jump-host chains, HTTP/SOCKS proxies, agent forwarding with confirmation, env vars, startup snippets, keep-alive and auto-reconnect. Native Mosh (no external binary), Telnet, serial, local shell. |\n| Terminal          | A full terminal app for SSH and local shells: tabs (Ctrl/⌘+T, W, reopen), autocomplete from the commands installed on the machine, git branches and scripts, inline suggestions, syntax highlighting, Warp-style command blocks, Ctrl+R history search, rebindable shortcuts; WebGL, truecolor, themes, split workspaces with broadcast input. |\n| SFTP              | Dual-pane local↔remote and remote↔remote browser, transfer queue with resume, drag and drop, permissions, edit locally and re-upload.                                                                                                                             |\n| Keys & identities | Ed25519/ECDSA/RSA generation and import, OpenSSH certificates, FIDO2 `sk-` keys, non-exportable keys in the Secure Enclave, Windows Hello/TPM and Android Keystore, identities shared across hosts, \"install on host\".                                            |\n| Organisation      | Groups with per-setting inheritance, tags, snippets with `{{variables}}`, port-forwarding rules, known hosts with strict host-key checking, encrypted session logs with replay.                                                                                   |\n| Import            | `~/.ssh/config`, `known_hosts`, CSV, PuTTY, MobaXterm, SecureCRT; AWS, DigitalOcean and Azure inventories (credentials stay on the device).                                                                                                                       |\n| Sync              | End-to-end encrypted, conflict-free sync through a folder (iCloud Drive, Dropbox, Syncthing…), WebDAV, S3-compatible storage or a Git repository over SSH, encrypted `.vaultport` backups, QR pairing.                                                                                        |\n| Local AI          | Optional command generation with a small model that runs fully on the device: Ctrl+\\` or `# what you want` at the prompt, and \"fix with AI\" for failed commands. Suggestions are inserted, never executed.                                                       |\n| AI agents         | Built-in [MCP](https://modelcontextprotocol.io) server: Claude Code, Claude Desktop, Cursor, VS Code or Codex can list hosts, run commands, read and write files, read your open terminals and type into them, and manage tunnels — locally, without seeing credentials, with your approval in the app. |\n| Design            | Native-feeling custom title bar per OS, dark/light themes and colour presets, a see-through default terminal theme over a living background glow, keyboard-first with a command palette, responsive from phone to desktop, English and German.                    |",
+            "text": "## Features\n\n| Area              | What you get                                                                                                                                                                                                                                                      |\n| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| Connections       | SSH with post-quantum key exchange (`mlkem768x25519-sha256`), jump-host chains, HTTP/SOCKS proxies, agent forwarding with confirmation, env vars, startup snippets, keep-alive and auto-reconnect. Native Mosh (no external binary), Telnet, serial, local shell. |\n| Terminal          | A full terminal app for SSH and local shells: tabs (Ctrl/⌘+T, W, reopen), autocomplete from the commands installed on the machine, git branches and scripts, inline suggestions, syntax highlighting, Warp-style command blocks, Ctrl+R history search, rebindable shortcuts; WebGL, truecolor, themes, split workspaces with broadcast input. |\n| SFTP              | Dual-pane local↔remote and remote↔remote browser, transfer queue with resume, drag and drop, permissions, edit locally and re-upload.                                                                                                                             |\n| Keys & identities | Ed25519/ECDSA/RSA generation and import, OpenSSH certificates, FIDO2 `sk-` keys, non-exportable keys in the Secure Enclave, Windows Hello/TPM and Android Keystore, identities shared across hosts, \"install on host\".                                            |\n| Organisation      | Groups with per-setting inheritance, tags, snippets with `{{variables}}`, port-forwarding rules, known hosts with strict host-key checking, encrypted session logs with replay.                                                                                   |\n| Import            | `~/.ssh/config`, `known_hosts`, CSV, PuTTY, MobaXterm, SecureCRT; AWS, DigitalOcean and Azure inventories (credentials stay on the device).                                                                                                                       |\n| Sync              | End-to-end encrypted, conflict-free sync through a folder (iCloud Drive, Dropbox, Syncthing…), WebDAV, S3-compatible storage or a Git repository over SSH, encrypted `.termwire` backups, QR pairing.                                                                                        |\n| Local AI          | Optional command generation with a small model that runs fully on the device: Ctrl+\\` or `# what you want` at the prompt, and \"fix with AI\" for failed commands. Suggestions are inserted, never executed.                                                       |\n| AI agents         | Built-in [MCP](https://modelcontextprotocol.io) server: Claude Code, Claude Desktop, Cursor, VS Code or Codex can list hosts, run commands, read and write files, read your open terminals and type into them, and manage tunnels — locally, without seeing credentials, with your approval in the app. |\n| Design            | Native-feeling custom title bar per OS, dark/light themes and colour presets, a see-through default terminal theme over a living background glow, keyboard-first with a command palette, responsive from phone to desktop, English and German.                    |",
             "align": "left"
           }
         }
@@ -276,7 +276,7 @@
           "id": "security",
           "type": "markdown",
           "options": {
-            "text": "## Security at a glance\n\n- **Secrets never reach the web UI.** Keys and passwords live only in the Rust core and are\n  zeroised after use.\n- **Vault encryption:** XChaCha20-Poly1305 per record. The vault key is wrapped once per\n  unlock method: master password (Argon2id), Windows Hello / Touch ID, PIN, FIDO2 security\n  keys (hmac-secret), password + security key, or opt-in auto-unlock.\n- **Hardened app shell:** Tauri isolation pattern, strict CSP, least-privilege capabilities.\n- **Defaults that refuse weak crypto:** legacy algorithms are opt-in per host.\n- **Sync backends only ever see ciphertext.** Hash chains detect rollback and truncation.\n- **Supply chain:**\n  - every GitHub Action is pinned by SHA; checks with cargo-deny, CodeQL, OpenSSF Scorecard and nightly fuzzing;\n  - releases ship SHA-256 checksums signed with Sigstore, an SPDX SBOM and build provenance.\n\nRead the [security documentation](https://vaultport.niessen.dev/security/) and the\n[threat model](https://vaultport.niessen.dev/security/). Report vulnerabilities as\ndescribed in [SECURITY.md](SECURITY.md).",
+            "text": "## Security at a glance\n\n- **Secrets never reach the web UI.** Keys and passwords live only in the Rust core and are\n  zeroised after use.\n- **Vault encryption:** XChaCha20-Poly1305 per record. The vault key is wrapped once per\n  unlock method: master password (Argon2id), Windows Hello / Touch ID, PIN, FIDO2 security\n  keys (hmac-secret), password + security key, or opt-in auto-unlock.\n- **Hardened app shell:** Tauri isolation pattern, strict CSP, least-privilege capabilities.\n- **Defaults that refuse weak crypto:** legacy algorithms are opt-in per host.\n- **Sync backends only ever see ciphertext.** Hash chains detect rollback and truncation.\n- **Supply chain:**\n  - every GitHub Action is pinned by SHA; checks with cargo-deny, CodeQL, OpenSSF Scorecard and nightly fuzzing;\n  - releases ship SHA-256 checksums signed with Sigstore, an SPDX SBOM and build provenance.\n\nRead the [security documentation](https://termwire.niessen.dev/security/) and the\n[threat model](https://termwire.niessen.dev/security/). Report vulnerabilities as\ndescribed in [SECURITY.md](SECURITY.md).",
             "align": "left"
           }
         }
@@ -290,7 +290,7 @@
           "id": "ai-agents",
           "type": "markdown",
           "options": {
-            "text": "## Use with AI agents\n\nTurn on **Settings → AI agents**, then register Vaultport as an MCP server. For example, with\nClaude Code:\n\n```bash\nclaude mcp add --scope user vaultport -- /path/to/vaultport mcp\n```\n\nThe app shows the exact command or JSON for each supported client. Agents connect through a\nlocal socket that only your user can open. Every action that changes something needs your\napproval, and so does every read unless you relax that. You can restrict agents to selected\nhosts or to read-only tools, and every call is listed in the activity log.",
+            "text": "## Use with AI agents\n\nTurn on **Settings → AI agents**, then register Termwire as an MCP server. For example, with\nClaude Code:\n\n```bash\nclaude mcp add --scope user termwire -- /path/to/termwire mcp\n```\n\nThe app shows the exact command or JSON for each supported client. Agents connect through a\nlocal socket that only your user can open. Every action that changes something needs your\napproval, and so does every read unless you relax that. You can restrict agents to selected\nhosts or to read-only tools, and every call is listed in the activity log.",
             "align": "left"
           }
         }
@@ -389,7 +389,7 @@
           "id": "status",
           "type": "markdown",
           "options": {
-            "text": "## Project status\n\nVaultport is pre-1.0. These parts are not finished yet:\n\n- **Not yet tested on real hardware:**\n  - FIDO2 keys (including through Windows WebAuthn), Secure Enclave, Windows Hello, Android Keystore, TPM 2.0 device keys on Linux and serial devices (including USB serial adapters on Android);\n  - Mosh against a real `mosh-server`;\n  - the mobile builds.\n\nIssues and pull requests are welcome.",
+            "text": "## Project status\n\nTermwire is pre-1.0. These parts are not finished yet:\n\n- **Not yet tested on real hardware:**\n  - FIDO2 keys (including through Windows WebAuthn), Secure Enclave, Windows Hello, Android Keystore, TPM 2.0 device keys on Linux and serial devices (including USB serial adapters on Android);\n  - Mosh against a real `mosh-server`;\n  - the mobile builds.\n\nIssues and pull requests are welcome.",
             "align": "left"
           }
         }
@@ -421,7 +421,7 @@
           "id": "license",
           "type": "markdown",
           "options": {
-            "text": "## License\n\nVaultport is free software under the [GNU General Public License v3.0 or later](LICENSE).\nThird-party licenses are listed in [LICENSES](LICENSES) and in each release's SBOM.",
+            "text": "## License\n\nTermwire is free software under the [GNU General Public License v3.0 or later](LICENSE).\nThird-party licenses are listed in [LICENSES](LICENSES) and in each release's SBOM.",
             "align": "left"
           }
         }

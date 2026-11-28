@@ -1,6 +1,6 @@
 ---
 title: Vault cryptography
-description: Envelope encryption with XChaCha20-Poly1305, key slots (password, two-factor, Windows Hello, Touch ID, PIN, passkeys, auto-unlock), associated data, subkeys and the operation log of the Vaultport vault.
+description: Envelope encryption with XChaCha20-Poly1305, key slots (password, two-factor, Windows Hello, Touch ID, PIN, passkeys, auto-unlock), associated data, subkeys and the operation log of the Termwire vault.
 ---
 
 # Vault cryptography
@@ -42,9 +42,9 @@ Each slot has an id, a kind, a label, a creation time, optional Argon2id paramet
 ```text
 ikm  = Argon2id(password or PIN, slot salt)       kinds with a password
      ‖ factor                                     kinds with a factor
-KEK  = HKDF-SHA256(salt = "vaultport/kek/v2", ikm, info = "<vault id>|<slot id>|<kind>")
+KEK  = HKDF-SHA256(salt = "termwire/kek/v2", ikm, info = "<vault id>|<slot id>|<kind>")
 blob = XChaCha20-Poly1305(KEK, VK,
-       aad = "vaultport/vk-wrap/v2|<vault id>|<slot id>|<kind>|" ‖ hex(SHA-256(json(kdf, meta))))
+       aad = "termwire/vk-wrap/v2|<vault id>|<slot id>|<kind>|" ‖ hex(SHA-256(json(kdf, meta))))
 ```
 
 The AAD authenticates the slot's kind, KDF parameters and metadata (credential ids, PRF inputs, public keys, challenges), so nothing in a slot can be swapped or edited without the unwrap failing. The only unauthenticated field is a PIN slot's failure counter, which is state, not key material.
@@ -66,7 +66,7 @@ Rules enforced by the core:
 
 ### Windows Hello (`device`, Windows)
 
-A per-vault Windows Hello key is created with `KeyCredentialManager` (RSA-2048, in the TPM when one exists). The slot stores the credential name, its public key (`BCRYPT_RSAPUBLIC_BLOB`) and a random 32-byte challenge. The factor is the key's RSASSA-PKCS1-v1_5/SHA-256 signature over `"vaultport/vault-unlock/windows-hello/v1|" ‖ challenge`:
+A per-vault Windows Hello key is created with `KeyCredentialManager` (RSA-2048, in the TPM when one exists). The slot stores the credential name, its public key (`BCRYPT_RSAPUBLIC_BLOB`) and a random 32-byte challenge. The factor is the key's RSASSA-PKCS1-v1_5/SHA-256 signature over `"termwire/vault-unlock/windows-hello/v1|" ‖ challenge`:
 
 - PKCS#1 v1.5 signatures are **deterministic**, so the same challenge always gives the same signature; every signature is verified with Windows CNG against the stored public key before use.
 - Producing the signature needs the TPM-held private key **and** a Windows Hello gesture (face, fingerprint or Hello PIN). Nothing that opens the vault is stored in Credential Manager.
@@ -92,11 +92,11 @@ The KEK combines `Argon2id(PIN)` with a random 32-byte device secret held in the
 
 ### Passkeys and security keys (`passkey`)
 
-A non-resident ES256 credential is registered under the dedicated relying party id `vaultport-vault` (never `ssh:`) with the CTAP2 `hmac-secret` extension. The slot stores the credential id and a random 32-byte PRF input; the factor is `HMAC-SHA-256(CredRandom, SHA-256("WebAuthn PRF" ‖ 0x00 ‖ input))` — the WebAuthn PRF mapping, so the raw HID path and the Windows WebAuthn API give the same output.
+A non-resident ES256 credential is registered under the dedicated relying party id `termwire-vault` (never `ssh:`) with the CTAP2 `hmac-secret` extension. The slot stores the credential id and a random 32-byte PRF input; the factor is `HMAC-SHA-256(CredRandom, SHA-256("WebAuthn PRF" ‖ 0x00 ‖ input))` — the WebAuthn PRF mapping, so the raw HID path and the Windows WebAuthn API give the same output.
 
 - **User verification is always required** (the key's PIN or fingerprint): `hmac-secret` derives a different value with and without UV, so a fixed choice keeps the output stable, and it adds the key's PIN as a factor.
 - Several passkeys can be added. At unlock, every registered credential is offered; the key you touch answers for its own.
-- Transports: on Windows 11 22H2 and later (WebAuthn API v4, which takes PRF inputs) always through `webauthn.dll`, which also reaches NFC/BLE keys and phones and shows its own PIN dialog; elsewhere CTAP2 over USB HID with the PIN typed in Vaultport. Unelevated processes on older Windows builds get a clear error (no PRF in the API, no raw HID access).
+- Transports: on Windows 11 22H2 and later (WebAuthn API v4, which takes PRF inputs) always through `webauthn.dll`, which also reaches NFC/BLE keys and phones and shows its own PIN dialog; elsewhere CTAP2 over USB HID with the PIN typed in Termwire. Unelevated processes on older Windows builds get a clear error (no PRF in the API, no raw HID access).
 - Registration needs two touches: one to create the credential, one to evaluate the PRF.
 
 Threat model: the PRF output never leaves the authenticator without a touch and user verification. Anyone holding the key **and** its PIN can open a copy of the vault file. Losing the key loses this method only.
@@ -109,15 +109,15 @@ Threat model: the PRF output never leaves the authenticator without a touch and 
 
 An opt-in, **no-prompt** device slot: 32 random bytes in the OS key store. Anyone who can use your OS account — and on Windows any program running as you, since Credential Manager entries are readable by the user's processes — can open the vault without a password. It is off by default, and turning it off deletes the key-store entry.
 
-Auto-unlock is used only when Vaultport starts (for the last selected vault) and when you switch to a vault. A vault you lock yourself — or that locks after inactivity or sleep — stays locked until Vaultport restarts or you unlock it with another method; the lock screen never offers auto-unlock.
+Auto-unlock is used only when Termwire starts (for the last selected vault) and when you switch to a vault. A vault you lock yourself — or that locks after inactivity or sleep — stays locked until Termwire restarts or you unlock it with another method; the lock screen never offers auto-unlock.
 
 ### Recovery
 
-Slots are per device, so recovery always goes through something you have elsewhere: the master password, another device of the same vault (pair again), or an encrypted `.vaultport` backup. Keep at least one of them.
+Slots are per device, so recovery always goes through something you have elsewhere: the master password, another device of the same vault (pair again), or an encrypted `.termwire` backup. Keep at least one of them.
 
 ### Format versions
 
-Format version 2 introduced key slots. Version 1 headers (one password wrap, one device wrap, AAD `vaultport/vk-wrap/v1|<method>|<vault id>`) are still read: the password wrap becomes a version 2 password slot (fresh salt) on the first unlock with the password, and the old device wrap — a key in the OS key store opened without a prompt — becomes an **auto-unlock** slot with a new key on its first use. Pairing and encrypted backups keep their own transfer wrap of the VK, unchanged.
+Format version 2 introduced key slots. Version 1 headers (one password wrap, one device wrap, AAD `termwire/vk-wrap/v1|<method>|<vault id>`) are still read: the password wrap becomes a version 2 password slot (fresh salt) on the first unlock with the password, and the old device wrap — a key in the OS key store opened without a prompt — becomes an **auto-unlock** slot with a new key on its first use. Pairing and encrypted backups keep their own transfer wrap of the VK, unchanged.
 
 ## Argon2id parameters
 
@@ -135,8 +135,8 @@ Parameters and the random 16-byte salt are stored in each slot (and authenticate
 Data is stored as an append-only log of **operations** plus materialized **documents**, both encrypted with the VK. Associated data binds every ciphertext to its place:
 
 ```text
-ops:        vaultport/op/v1|<vault id>|<op id>
-documents:  vaultport/doc/v1|<vault id>|<record id>
+ops:        termwire/op/v1|<vault id>|<op id>
+documents:  termwire/doc/v1|<vault id>|<record id>
 ```
 
 A ciphertext copied to another record, another op or another vault fails authentication.
@@ -149,7 +149,7 @@ Passwords, private keys and tokens are separate secret records. They are decrypt
 
 ## Subkeys
 
-Other components never use the VK directly. They derive domain-separated subkeys with HKDF-SHA256 (`info = "vaultport/subkey/v1|<purpose>"` or `"vaultport/sync/<purpose>/v1"`, `salt = vault id`):
+Other components never use the VK directly. They derive domain-separated subkeys with HKDF-SHA256 (`info = "termwire/subkey/v1|<purpose>"` or `"termwire/sync/<purpose>/v1"`, `salt = vault id`):
 
 - **session logs** — see [Session logs](/guide/session-logs),
 - **sync segments** and **exports** — see [Sync protocol](/security/sync).

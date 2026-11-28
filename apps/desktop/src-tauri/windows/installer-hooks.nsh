@@ -6,17 +6,17 @@
 ; /UPDATE and keep the registration. Mirrors src/launch/integration/windows.rs.
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
-    DeleteRegKey HKCU "Software\Classes\Directory\shell\Vaultport"
-    DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\Vaultport"
-    DeleteRegKey HKCU "Software\Classes\Drive\shell\Vaultport"
-    DeleteRegKey HKCU "Software\Classes\Vaultport.ssh"
-    DeleteRegKey HKCU "Software\Vaultport\Capabilities"
-    DeleteRegKey /ifempty HKCU "Software\Vaultport"
-    DeleteRegValue HKCU "Software\RegisteredApplications" "Vaultport"
-    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\vaultport.exe"
+    DeleteRegKey HKCU "Software\Classes\Directory\shell\Termwire"
+    DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\Termwire"
+    DeleteRegKey HKCU "Software\Classes\Drive\shell\Termwire"
+    DeleteRegKey HKCU "Software\Classes\Termwire.ssh"
+    DeleteRegKey HKCU "Software\Termwire\Capabilities"
+    DeleteRegKey /ifempty HKCU "Software\Termwire"
+    DeleteRegValue HKCU "Software\RegisteredApplications" "Termwire"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\termwire.exe"
     ; The ssh scheme itself only if it still opens this installation.
     ReadRegStr $0 HKCU "Software\Classes\ssh\shell\open\command" ""
-    ${If} $0 == '"$INSTDIR\vaultport.exe" "%1"'
+    ${If} $0 == '"$INSTDIR\termwire.exe" "%1"'
       DeleteRegKey HKCU "Software\Classes\ssh"
     ${EndIf}
   ${EndIf}

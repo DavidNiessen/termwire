@@ -4,7 +4,7 @@
 <!-- Merged into the macOS app bundle's Info.plist by the Tauri CLI. -->
 <plist version="1.0">
 <dict>
-	<!-- ssh:// links (Settings → Terminal → Default terminal makes Vaultport their default). -->
+	<!-- ssh:// links (Settings → Terminal → Default terminal makes Termwire their default). -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

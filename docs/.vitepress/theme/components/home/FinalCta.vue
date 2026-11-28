@@ -11,7 +11,7 @@ import GithubIcon from '../chrome/GithubIcon.vue';
 
 const platform = usePlatform();
 const label = computed(() =>
-  platform.value?.os ? `Download for ${OS_LABEL[platform.value.os]}` : 'Download Vaultport',
+  platform.value?.os ? `Download for ${OS_LABEL[platform.value.os]}` : 'Download Termwire',
 );
 
 const box = ref<HTMLElement | null>(null);

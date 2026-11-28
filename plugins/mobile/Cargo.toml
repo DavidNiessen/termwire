@@ -1,6 +1,6 @@
 [package]
-name = "tauri-plugin-vaultport-mobile"
-description = "Native mobile services for Vaultport: secure key storage, background keep-alive, screen privacy and hardware-backed SSH keys"
+name = "tauri-plugin-termwire-mobile"
+description = "Native mobile services for Termwire: secure key storage, background keep-alive, screen privacy and hardware-backed SSH keys"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-links = "tauri-plugin-vaultport-mobile"
+links = "tauri-plugin-termwire-mobile"
 exclude = ["/android/build", "/android/.gradle", "/ios/.build"]
 
 [dependencies]

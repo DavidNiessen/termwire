@@ -5,30 +5,30 @@
 //! Windows' own "Default terminal application" setting is not offered: it only lists packaged
 //! (MSIX) apps that declare the `com.microsoft.windows.terminal.host` app extension with an
 //! out-of-process COM server implementing `ITerminalHandoff3`, whose marshalling proxy ships
-//! inside the Windows Terminal package. Vaultport is installed with NSIS / MSI, not MSIX.
+//! inside the Windows Terminal package. Termwire is installed with NSIS / MSI, not MSIX.
 // Only tests use the generators on other platforms.
 #![cfg_attr(not(windows), allow(dead_code, unused_imports))]
 
 use crate::launch::types::{OsIntegration, OsIntegrationState};
 
 /// Name shown in Default apps and used for our registry keys.
-pub const APP_NAME: &str = "Vaultport";
+pub const APP_NAME: &str = "Termwire";
 /// ProgID `ssh://` links are associated with.
-pub const SSH_PROG_ID: &str = "Vaultport.ssh";
+pub const SSH_PROG_ID: &str = "Termwire.ssh";
 
 const CLASSES: &str = r"Software\Classes";
-const CAPABILITIES: &str = r"Software\Vaultport\Capabilities";
-const VENDOR_KEY: &str = r"Software\Vaultport";
+const CAPABILITIES: &str = r"Software\Termwire\Capabilities";
+const VENDOR_KEY: &str = r"Software\Termwire";
 const REGISTERED_APPS: &str = r"Software\RegisteredApplications";
-const APP_PATHS: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\vaultport.exe";
+const APP_PATHS: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\termwire.exe";
 const SSH_USER_CHOICE: &str =
     r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\ssh\UserChoice";
 
 /// Folder, folder background and drive context menus.
 const MENU_KEYS: [&str; 3] = [
-    r"Software\Classes\Directory\shell\Vaultport",
-    r"Software\Classes\Directory\Background\shell\Vaultport",
-    r"Software\Classes\Drive\shell\Vaultport",
+    r"Software\Classes\Directory\shell\Termwire",
+    r"Software\Classes\Directory\Background\shell\Termwire",
+    r"Software\Classes\Drive\shell\Termwire",
 ];
 
 /// A string value under `HKEY_CURRENT_USER` (`name` empty for the key's default value).
@@ -58,13 +58,13 @@ pub fn open_url_command(exe: &str) -> String {
     format!(r#""{exe}" "%1""#)
 }
 
-/// "Open in Vaultport" on folders, folder backgrounds and drives.
+/// "Open in Termwire" on folders, folder backgrounds and drives.
 pub fn context_menu_values(exe: &str) -> Vec<RegValue> {
     MENU_KEYS
         .iter()
         .flat_map(|key| {
             [
-                value(*key, "", "Open in Vaultport"),
+                value(*key, "", "Open in Termwire"),
                 value(*key, "Icon", format!("\"{exe}\",0")),
                 value(format!(r"{key}\command"), "", open_folder_command(exe)),
             ]
@@ -72,12 +72,12 @@ pub fn context_menu_values(exe: &str) -> Vec<RegValue> {
         .collect()
 }
 
-/// The `Vaultport.ssh` ProgID and the capabilities that list Vaultport in Settings → Apps →
+/// The `Termwire.ssh` ProgID and the capabilities that list Termwire in Settings → Apps →
 /// Default apps. `scheme_key` also registers the `ssh` scheme itself, for when no other app has.
 pub fn ssh_values(exe: &str, scheme_key: bool) -> Vec<RegValue> {
     let prog = format!(r"{CLASSES}\{SSH_PROG_ID}");
     let mut v = vec![
-        value(&prog, "", "SSH link (Vaultport)"),
+        value(&prog, "", "SSH link (Termwire)"),
         value(&prog, "URL Protocol", ""),
         value(format!(r"{prog}\DefaultIcon"), "", format!("\"{exe}\",0")),
         value(
@@ -114,14 +114,14 @@ pub fn ssh_values(exe: &str, scheme_key: bool) -> Vec<RegValue> {
     v
 }
 
-/// `vaultport` in Run (Win+R) and `start vaultport`.
+/// `termwire` in Run (Win+R) and `start termwire`.
 pub fn app_paths_values(exe: &str) -> Vec<RegValue> {
     let dir = exe.rsplit_once('\\').map_or("", |(d, _)| d);
     vec![value(APP_PATHS, "", exe), value(APP_PATHS, "Path", dir)]
 }
 
 /// Keys removed when an integration is switched off (the `ssh` scheme key separately, and
-/// only if it still points at Vaultport).
+/// only if it still points at Termwire).
 pub fn owned_keys(id: OsIntegration) -> Vec<String> {
     match id {
         OsIntegration::ContextMenu => MENU_KEYS.iter().map(|k| (*k).to_owned()).collect(),
@@ -244,7 +244,7 @@ mod os {
                 if let Ok(k) = CURRENT_USER.open(REGISTERED_APPS) {
                     let _ = k.remove_value(APP_NAME);
                 }
-                // `Software\Vaultport` only held the capabilities.
+                // `Software\Termwire` only held the capabilities.
                 if CURRENT_USER
                     .open(VENDOR_KEY)
                     .is_ok_and(|k| k.keys().is_ok_and(|mut i| i.next().is_none()))
@@ -273,16 +273,16 @@ mod os {
 mod tests {
     use super::*;
 
-    const EXE: &str = r"C:\Users\me\AppData\Local\Vaultport\vaultport.exe";
+    const EXE: &str = r"C:\Users\me\AppData\Local\Termwire\termwire.exe";
 
     #[test]
     fn context_menu_opens_the_folder() {
         let v = context_menu_values(EXE);
         assert_eq!(v.len(), 9);
         assert!(v.contains(&value(
-            r"Software\Classes\Directory\Background\shell\Vaultport\command",
+            r"Software\Classes\Directory\Background\shell\Termwire\command",
             "",
-            r#""C:\Users\me\AppData\Local\Vaultport\vaultport.exe" --working-directory "%V\.""#,
+            r#""C:\Users\me\AppData\Local\Termwire\termwire.exe" --working-directory "%V\.""#,
         )));
         assert!(v.iter().all(|r| r.key.starts_with(r"Software\Classes\")));
         // Everything written is removed again.
@@ -297,19 +297,19 @@ mod tests {
     fn ssh_links_register_a_prog_id_and_capabilities() {
         let v = ssh_values(EXE, false);
         assert!(v.contains(&value(
-            r"Software\Classes\Vaultport.ssh\shell\open\command",
+            r"Software\Classes\Termwire.ssh\shell\open\command",
             "",
-            r#""C:\Users\me\AppData\Local\Vaultport\vaultport.exe" "%1""#,
+            r#""C:\Users\me\AppData\Local\Termwire\termwire.exe" "%1""#,
         )));
         assert!(v.contains(&value(
-            r"Software\Vaultport\Capabilities\URLAssociations",
+            r"Software\Termwire\Capabilities\URLAssociations",
             "ssh",
-            "Vaultport.ssh"
+            "Termwire.ssh"
         )));
         assert!(v.contains(&value(
             r"Software\RegisteredApplications",
-            "Vaultport",
-            r"Software\Vaultport\Capabilities"
+            "Termwire",
+            r"Software\Termwire\Capabilities"
         )));
         assert!(!v.iter().any(|r| r.key == r"Software\Classes\ssh"));
         let with_scheme = ssh_values(EXE, true);
@@ -323,7 +323,7 @@ mod tests {
             app_paths_values(EXE),
             [
                 value(APP_PATHS, "", EXE),
-                value(APP_PATHS, "Path", r"C:\Users\me\AppData\Local\Vaultport"),
+                value(APP_PATHS, "Path", r"C:\Users\me\AppData\Local\Termwire"),
             ]
         );
         assert_eq!(owned_keys(OsIntegration::AppPaths), [APP_PATHS]);
@@ -335,7 +335,7 @@ mod tests {
         assert!(is_our_command(&open_url_command(&EXE.to_uppercase()), EXE));
         assert!(!is_our_command(r#""C:\PuTTY\putty.exe" "%1""#, EXE));
         assert!(!is_our_command(
-            r"C:\Users\me\AppData\Local\Vaultport\vaultport.exe %1",
+            r"C:\Users\me\AppData\Local\Termwire\termwire.exe %1",
             EXE
         ));
         assert!(!is_our_command("", EXE));
