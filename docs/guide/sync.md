@@ -1,6 +1,6 @@
 ---
 title: Sync, backup & pairing
-description: Sync your encrypted vault between devices through a folder, WebDAV, S3 or a Git repository you own, pair new devices with a QR code, and make encrypted backups.
+description: Sync your encrypted vault between devices through a folder, WebDAV, S3 or a Git repository you own, pair new devices over the local network with a QR code, and make encrypted backups.
 ---
 
 # Sync, backup & pairing
@@ -54,12 +54,12 @@ Conflict copies made by sync tools and unexpected files are ignored.
 
 ## Pair a new device
 
-Pairing transfers the vault to a new phone, tablet or computer without the vault key ever touching a server.
+Pairing copies the vault to a new phone, tablet or computer **directly over your local network** — no sync storage, account or server is involved. Both devices must be on the same network (the same Wi-Fi or LAN).
 
 **On the device that has the vault:**
 
 1. **Settings → Sync & backup → Pair a device.**
-2. A **QR code** and, separately, an 8-character **pairing code** such as `K7QM-2XPA` appear. They are valid for 10 minutes.
+2. A **QR code** and, separately, an 8-character **pairing code** such as `K7QM-2XPA` appear, with "Waiting for the other device…". They are valid for 10 minutes. Keep the window open: the device only accepts a connection while it is shown.
 
 **On the new device:**
 
@@ -67,10 +67,23 @@ Pairing transfers the vault to a new phone, tablet or computer without the vault
 2. Scan the QR code with the camera and paste the **pairing text**, or copy the text under the QR code across.
 3. Enter the pairing code, a name for the vault on this device and a master password.
 
-The new device receives the vault key and — if you have one — your **first sync target with its credentials**, then joins the sync like any other replica. For a Git target this includes a copy of its key (or identity password) for the first sync, and the server's trusted host keys, so the new device does not have to ask about them.
+The new device connects to the other one, both check the code, and the vault is transferred — both screens show the progress. The new device becomes a full copy (a _replica_) of the same vault with its own master password.
+
+**Keeping the devices in sync afterwards:** if the device that has the vault has a [sync target](#sync-targets), the new device also gets the **first sync target with its credentials** and keeps syncing through it. For a Git target this includes a copy of its key (or identity password) for the first sync, and the server's trusted host keys, so the new device does not have to ask about them. Without a sync target the transfer is a **one-time copy**: changes made afterwards stay on the device where they were made until you add the same sync storage on both devices (they then merge automatically) or pair again.
+
+Data that is marked to stay on its device — for example the credentials of each device's own sync targets — is never transferred, except the sync target credentials described above.
+
+### If the devices cannot reach each other
+
+- Both devices must be on the **same network**. Guest Wi-Fi and some company networks isolate devices from each other ("client isolation"); a phone on mobile data cannot reach a computer at home.
+- **Windows** may ask whether Vaultport may accept connections the first time you pair: allow it on **private networks**. The firewall rule only matters while the pairing window is open — Vaultport does not listen at any other time.
+- **iOS** asks for permission to find devices on the local network; allow it (Settings → Privacy & Security → Local Network → Vaultport).
+- A VPN on either device can route the connection elsewhere; turn it off while pairing.
+
+Copying the pairing text to a device on **another network** does not work. To set up a device elsewhere, add a [sync target](#sync-targets) on both devices, or move an [encrypted backup](#encrypted-backups) across and restore it there.
 
 ::: warning Pair in private
-Someone who sees _both_ the QR code and the pairing code can obtain your vault key. The QR code alone is useless without the code: guessing it costs one Argon2id evaluation (64 MiB) per attempt over 40 bits of randomness. Do not share screenshots or screen recordings of the pairing screen.
+Someone who sees _both_ the QR code and the pairing code, and is on the same network, could pair instead of your device. The QR code alone is useless: it contains no key, and every guess of the code needs a connection to your device, which stops after three wrong codes. Do not share screenshots or screen recordings of the pairing screen. See [device pairing](/security/sync#device-pairing) for the protocol.
 :::
 
 ## Encrypted backups

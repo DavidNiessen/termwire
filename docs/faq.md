@@ -29,6 +29,10 @@ No — nobody can. The vault is end-to-end encrypted and the project has no copy
 
 Your vault is a CRDT: every change is a small encrypted operation, and devices exchange these through storage you own. Because operations merge deterministically, there are no conflicts and no central server is needed. See [Sync, backup & pairing](/guide/sync) and the [sync protocol](/security/sync).
 
+## Do I need sync storage to set up a second device?
+
+No. [Pairing](/guide/sync#pair-a-new-device) copies the vault directly from one device to the other over your local network, end-to-end encrypted and authenticated with a one-time code. Without sync storage this is a one-time copy; to keep both devices up to date afterwards, add the same sync storage on both. Devices on different networks can use sync storage or an [encrypted backup](/guide/sync#encrypted-backups) instead.
+
 ## Can my sync provider read my data?
 
 No. It only stores encrypted segment files. It also cannot forge, reorder or roll back your data unnoticed — Vaultport detects and reports such tampering.

@@ -78,4 +78,4 @@ iPhone and iPad cannot use USB serial adapters: iOS lets apps talk only to acces
 
 ## Getting your vault onto the phone
 
-The quickest way is [pairing](/guide/sync#pair-a-new-device): on your computer open **Settings → Sync & backup → Pair a device**, then on the phone choose **I already have a vault → Pair with another device** and scan the QR code.
+The quickest way is [pairing](/guide/sync#pair-a-new-device): on your computer open **Settings → Sync & backup → Pair a device**, then on the phone choose **I already have a vault → Pair with another device** and scan the QR code. Both devices must be on the same Wi-Fi; the vault is copied directly between them. On iOS, allow Vaultport to find devices on the local network when asked.
