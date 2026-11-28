@@ -16,6 +16,11 @@ tauri = { version = "2", default-features = false }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 
+# USB serial bridge: data crosses the Kotlin boundary as base64 inside JSON.
+[target.'cfg(target_os = "android")'.dependencies]
+base64 = "0.22"
+serde_json = "1"
+
 [build-dependencies]
 tauri-plugin = { version = "2", features = ["build"] }
 

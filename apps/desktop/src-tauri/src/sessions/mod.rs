@@ -13,7 +13,7 @@ mod local;
 mod probe;
 mod record;
 pub mod resolve;
-mod serial;
+pub mod serial;
 mod ssh;
 mod telnet;
 

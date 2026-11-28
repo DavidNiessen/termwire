@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Prerequisite for the connectedDevice foreground service type on Android 14+. -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- USB serial consoles. Optional, so devices without USB host support still install the app;
+         access to each adapter is granted by the user at runtime (UsbManager.requestPermission). -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <application>
         <service

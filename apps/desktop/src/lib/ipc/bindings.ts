@@ -202,7 +202,7 @@ export const commands = {
 	keyExportToHost: (keyId: string, hostId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("key_export_to_host", { keyId, hostId }, options),
 	/**  Uploads a locally edited remote file. */
 	fsUploadEdit: (editId: string, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_upload_edit", { editId, force }, options),
-	/**  Serial ports available on this device. */
+	/**  Serial ports available on this device (attached USB serial adapters on Android). */
 	serialListPorts: (options?: InvokeOptions) => __TAURI_INVOKE<SerialPort_Serialize[]>("serial_list_ports", undefined, options),
 	/**  Agent settings, connected clients and setup snippets. */
 	agentStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AgentStatus_Serialize>("agent_status", undefined, options),
