@@ -72,6 +72,7 @@ import { attachInputHighlight, solidColor, type InputHighlighter } from './input
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
 import { compileRules, highlightKeywords, type Rule } from './highlight';
+import { sanitizePaste, stripControls } from './sanitize';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
@@ -132,6 +133,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const fitRef = useRef<FitAddon | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const sessionRef = useRef<string | null>(null);
+  /** The session's shell integration nonce: command lines the shell reports carry it. */
+  const nonceRef = useRef<string | null>(null);
   const [prompt, setPrompt] = useState<PendingPrompt | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   /** Where the terminal's right-click menu is open. */
@@ -387,6 +390,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
     const blocks = attachBlocks(term, {
       enabled: () => settingsRef.current.commandBlocks,
+      nonce: () => nonceRef.current,
       colors,
       onStarted: () => updateTab(tab.id, { activity: 'running' }),
       onFinished: (b) => blockFinishedRef.current(b),
@@ -682,22 +686,29 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (id) void commands.sessionWrite(id, data).catch(() => undefined);
   }, []);
 
-  /** Replaces the line at the prompt with `text`, and runs it when `run` is set. */
+  /**
+   * Replaces the line at the prompt with `text`, and runs it when `run` is set. Only `run`
+   * sends Enter: control characters in `text` are dropped, and a multi-line command is only
+   * kept as such when it runs (inserted, its lines are joined).
+   */
   const putLine = useCallback(
-    (text: string, run: boolean) => {
+    (raw: string, run: boolean) => {
       const term = termRef.current;
       setOverlay(null);
       setDidYouMean(null);
       term?.focus();
+      const lines = raw.replace(/\r\n?/g, '\n').trim();
+      const text = run ? lines : stripControls(lines.replace(/\s*\n\s*/g, ' '));
       const dialect = dialectRef.current();
       writeSession(clearLineKeys(dialect));
       const type = () => {
         if (text.includes('\n')) {
           // Bracketed paste keeps a multi-line command together.
-          term?.paste(text);
-          if (run) setTimeout(() => writeSession('\r'), 30);
+          term?.paste(sanitizePaste(text));
+          setTimeout(() => writeSession('\r'), 30);
         } else {
-          writeSession(run ? `${text}\r` : text);
+          const line = stripControls(text);
+          writeSession(run ? `${line}\r` : line);
         }
       };
       // cmd clears with a lone Escape: text right after it would read as Alt+key.
@@ -724,7 +735,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         return;
       }
       try {
-        const b = await commands.termIntegrationBootstrap();
+        const sid = sessionRef.current;
+        if (!sid) return;
+        const b = await commands.termIntegrationBootstrap(sid);
         const buf = term.buffer.active;
         const kind = loaderFor(buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? '');
         if (kind === 'cmd') {
@@ -1009,6 +1022,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (!term) return;
     let disposed = false;
     setClosedReason(null);
+    nonceRef.current = null;
     updateTab(tab.id, { status: 'connecting' });
     const events = new Channel<SessionEvent>();
     events.onmessage = (ev) => {
@@ -1049,6 +1063,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }, 400);
             }
           }
+          break;
+        case 'shellNonce':
+          nonceRef.current = ev.nonce || null;
           break;
         case 'banner':
           term.write(`\x1b[2m${ev.message.replace(/\n/g, '\r\n')}\x1b[0m\r\n`);

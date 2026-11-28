@@ -912,20 +912,28 @@ fn chunks(script: &str) -> Vec<String> {
 }
 
 /// The bootstrap for loading shell integration into a running bash, zsh, fish, PowerShell or
-/// cmd.
+/// cmd, in session `session_id`: the scripts carry the session's nonce (sent with echo off),
+/// so the command lines they report are trusted.
 #[tauri::command]
 #[specta::specta]
-pub fn term_integration_bootstrap() -> IntegrationBootstrap {
-    use term_intel::scripts;
+pub fn term_integration_bootstrap(
+    sessions: State<'_, crate::sessions::SessionManager>,
+    session_id: String,
+) -> IntegrationBootstrap {
+    bootstrap(&sessions.nonce(&session_id).unwrap_or_default())
+}
+
+fn bootstrap(nonce: &str) -> IntegrationBootstrap {
+    use term_intel::scripts::{self, Shell, script_with_nonce};
     IntegrationBootstrap {
         start: scripts::posix_loader(),
         powershell_start: scripts::powershell_loader(),
         cmd: scripts::cmd_loader(),
         ready: INTEGRATION_READY.to_owned(),
-        bash: chunks(scripts::BASH),
-        zsh: chunks(scripts::ZSH),
-        fish: chunks(scripts::FISH),
-        powershell: chunks(scripts::POWERSHELL),
+        bash: chunks(&script_with_nonce(Shell::Bash, nonce)),
+        zsh: chunks(&script_with_nonce(Shell::Zsh, nonce)),
+        fish: chunks(&script_with_nonce(Shell::Fish, nonce)),
+        powershell: chunks(&script_with_nonce(Shell::PowerShell, nonce)),
     }
 }
 
@@ -1085,7 +1093,8 @@ mod tests {
     #[test]
     fn bootstrap_round_trips_the_scripts() {
         use base64::Engine as _;
-        let b = term_integration_bootstrap();
+        let nonce = "0123456789abcdef0123456789abcdef";
+        let b = bootstrap(nonce);
         assert!(b.start.starts_with(' '));
         assert!(b.start.ends_with('\r'));
         assert_eq!(b.start.matches('\r').count(), 1);
@@ -1109,8 +1118,13 @@ mod tests {
             let decoded = base64::engine::general_purpose::STANDARD
                 .decode(lines.concat())
                 .unwrap_or_default();
-            assert_eq!(String::from_utf8_lossy(&decoded), script);
+            let decoded = String::from_utf8_lossy(&decoded);
+            // The nonce goes in the script, never in the echoed start line.
+            let (set, rest) = decoded.split_once('\n').unwrap_or_default();
+            assert!(set.contains(term_intel::scripts::ENABLE_VAR) && set.contains(nonce));
+            assert_eq!(rest, script);
         }
+        assert!(!b.start.contains(nonce) && !b.powershell_start.contains(nonce));
     }
 
     #[test]

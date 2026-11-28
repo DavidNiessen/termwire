@@ -56,7 +56,7 @@ async fn run(
         term: plan.term_type.clone(),
         cols: u32::from(cols),
         rows: u32::from(rows),
-        env: shell_env(&plan.env, prefs.shell_integration),
+        env: shell_env(&plan.env, prefs.shell_integration, sink.nonce()),
         agent_forwarding: plan.agent_forwarding,
         command: None,
     };
@@ -73,7 +73,7 @@ async fn run(
     if prefs.autocomplete {
         attach_files(app, id, &conn);
     }
-    let mut rec = Recorder::start(app, plan.host_id, &plan.label, cols, rows);
+    let mut rec = Recorder::start(app, plan.host_id, &plan.label, cols, rows, sink.nonce());
     if let Some(script) = &plan.startup_script {
         let mut s = script.clone();
         if !s.ends_with('\n') {
@@ -149,11 +149,18 @@ fn attach_files(app: &tauri::AppHandle, id: &str, conn: &ssh_engine::Connection)
 }
 
 /// Environment for the shell channel: the host's variables, plus the switch that activates
-/// the shell integration scripts (when the server accepts it, see `AcceptEnv`).
-fn shell_env(host_env: &[(String, String)], shell_integration: bool) -> Vec<(String, String)> {
+/// the shell integration scripts (when the server accepts it, see `AcceptEnv`). Its value is
+/// the session's nonce, which a host's own value cannot replace.
+fn shell_env(
+    host_env: &[(String, String)],
+    shell_integration: bool,
+    nonce: &str,
+) -> Vec<(String, String)> {
     let mut env = host_env.to_vec();
-    if shell_integration && !env.iter().any(|(k, _)| k == ENABLE_VAR) {
-        env.push((ENABLE_VAR.to_owned(), "1".to_owned()));
+    if shell_integration {
+        env.retain(|(k, _)| k != ENABLE_VAR);
+        let value = if nonce.is_empty() { "1" } else { nonce };
+        env.push((ENABLE_VAR.to_owned(), value.to_owned()));
     }
     env
 }
@@ -260,10 +267,14 @@ mod tests {
     #[test]
     fn shell_integration_adds_the_switch_once() {
         let host = vec![("LANG".to_owned(), "C.UTF-8".to_owned())];
-        assert_eq!(shell_env(&host, false), host);
-        let env = shell_env(&host, true);
+        assert_eq!(shell_env(&host, false, "n0nce"), host);
+        let env = shell_env(&host, true, "n0nce");
         assert_eq!(env.len(), 2);
-        assert_eq!(env[1], (ENABLE_VAR.to_owned(), "1".to_owned()));
-        assert_eq!(shell_env(&env, true), env);
+        assert_eq!(env[1], (ENABLE_VAR.to_owned(), "n0nce".to_owned()));
+        assert_eq!(shell_env(&env, true, "n0nce"), env);
+        let mut own = host.clone();
+        own.push((ENABLE_VAR.to_owned(), "1".to_owned()));
+        assert_eq!(shell_env(&own, true, "n0nce"), env);
+        assert_eq!(shell_env(&host, true, "")[1].1, "1");
     }
 }

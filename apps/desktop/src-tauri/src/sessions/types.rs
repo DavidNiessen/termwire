@@ -112,6 +112,11 @@ pub enum SessionEvent {
     Banner {
         message: String,
     },
+    /// Sent first: the nonce the shell integration scripts append to the command lines they
+    /// report (`OSC 633 ; E ; cmd ; nonce`). Command lines without it are not trusted.
+    ShellNonce {
+        nonce: String,
+    },
     #[serde(rename_all = "camelCase")]
     HostKey {
         prompt_id: String,

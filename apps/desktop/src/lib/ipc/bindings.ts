@@ -212,9 +212,10 @@ export const commands = {
 	termContext: (req: TermContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermContext_Serialize>("term_context", { req }, options),
 	/**
 	 *  The bootstrap for loading shell integration into a running bash, zsh, fish, PowerShell or
-	 *  cmd.
+	 *  cmd, in session `session_id`: the scripts carry the session's nonce (sent with echo off),
+	 *  so the command lines they report are trusted.
 	 */
-	termIntegrationBootstrap: (options?: InvokeOptions) => __TAURI_INVOKE<IntegrationBootstrap>("term_integration_bootstrap", undefined, options),
+	termIntegrationBootstrap: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<IntegrationBootstrap>("term_integration_bootstrap", { sessionId }, options),
 	/**  Lists a directory (`None` = home directory). */
 	fsList: (source: FsSource, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FsListing_Serialize>("fs_list", { source, path }, options),
 	/**  Creates a directory. */
@@ -1578,14 +1579,24 @@ export type SessionEvent = SessionEvent_Serialize | SessionEvent_Deserialize;
 /**  Events streamed from the core to a terminal tab. */
 export type SessionEvent_Deserialize = 
 /**  Terminal output, base64 encoded (batched). */
-{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | 
+/**
+ *  Sent first: the nonce the shell integration scripts append to the command lines they
+ *  report (`OSC 633 ; E ; cmd ; nonce`). Command lines without it are not trusted.
+ */
+{ type: "shellNonce"; nonce: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason?: string | null; error: boolean };
 
 /**  Events streamed from the core to a terminal tab. */
 export type SessionEvent_Serialize = 
 /**  Terminal output, base64 encoded (batched). */
-{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | 
+/**
+ *  Sent first: the nonce the shell integration scripts append to the command lines they
+ *  report (`OSC 633 ; E ; cmd ; nonce`). Command lines without it are not trusted.
+ */
+{ type: "shellNonce"; nonce: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason: string | null; error: boolean };
 

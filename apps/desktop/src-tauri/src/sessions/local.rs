@@ -142,6 +142,7 @@ fn with_integration(
     app: &tauri::AppHandle,
     shell: &mut ShellCmd,
     kind: Shell,
+    nonce: &str,
 ) -> Vec<(String, String)> {
     use tauri::Manager;
     let dir = app
@@ -149,7 +150,7 @@ fn with_integration(
         .data_dir
         .join("shell-integration");
     let zdotdir = std::env::var("ZDOTDIR").ok();
-    let launch = term_intel::scripts::local_launch(kind, &dir, zdotdir.as_deref());
+    let launch = term_intel::scripts::local_launch(kind, &dir, zdotdir.as_deref(), nonce);
     let Some(args) = profiles::integrated_args(kind, &shell.args, launch.args) else {
         log::info!(
             "{} starts without shell integration: its arguments replace the shell's startup",
@@ -234,7 +235,7 @@ pub fn spawn(
     if prefs.shell_integration
         && let Some(kind) = kind
     {
-        integration_env = with_integration(app, &mut shell, kind);
+        integration_env = with_integration(app, &mut shell, kind, sink.nonce());
     }
     let label = profile.map_or_else(|| shell.program.clone(), |p| p.name);
     spawn_pty(
@@ -349,7 +350,7 @@ fn spawn_pty(
     let out = sink.clone();
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     // Commands run here go to the history, like those of SSH sessions.
-    let mut rec = super::record::Recorder::history_only(app, label);
+    let mut rec = super::record::Recorder::history_only(app, label, sink.nonce());
     std::thread::spawn(move || {
         let mut buf = [0u8; 16 * 1024];
         // ConPTY asks for the cursor position first and blocks until it is answered.

@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { CompletionItem } from '@/lib/ipc';
 
-import { attachAutocomplete, ghostRest, type Autocomplete, type GhostView } from './controller';
+import {
+  acceptKeys,
+  attachAutocomplete,
+  ghostRest,
+  type Autocomplete,
+  type GhostView,
+} from './controller';
 
 /** Cell size the fake layout uses. */
 const CW = 10;
@@ -98,6 +104,26 @@ describe('ghost text', () => {
     expect(ghosts.at(-1)?.text).toBe('it status');
     ac.noteInput('x');
     expect(ghosts.at(-1)).toBeNull();
+  });
+
+  it('never sends control characters of a suggestion', async () => {
+    const { t, ac, sent } = setup(['ls\r rm -rf ~\x1b[2K\u009b']);
+    await write(t, PROMPT);
+    ac.noteInput('l');
+    await write(t, 'l');
+    await wait(150);
+    const key = new KeyboardEvent('keydown', { key: 'ArrowRight' });
+    expect(ac.handleKey(key)).toBe(true);
+    expect(sent.at(-1)).toBe('s rm -rf ~[2K');
+    const item: CompletionItem = {
+      text: 'a\rb\x07',
+      label: 'a',
+      description: null,
+      kind: 'path',
+      deleteBefore: 1,
+      deleteAfter: 0,
+    };
+    expect(acceptKeys(item)).toBe('\x7fab ');
   });
 
   it('is the rest of the line after the input', () => {

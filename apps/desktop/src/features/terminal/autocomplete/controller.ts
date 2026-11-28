@@ -12,6 +12,7 @@ import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import type { CompletionItem } from '@/lib/ipc';
 
+import { stripControls } from '../sanitize';
 import {
   dialectOf,
   pathOfFileUrl,
@@ -112,10 +113,15 @@ export function continuesWord(item: CompletionItem): boolean {
   return /[/\\=]$/.test(item.text) || (item.kind === 'path' && /[/\\]$/.test(item.label));
 }
 
-/** The keys that accepting `item` types. */
+/** The keys that accepting `item` types (its text never with control characters). */
 export function acceptKeys(item: CompletionItem): string {
   const space = SPACED.has(item.kind) && !continuesWord(item) ? ' ' : '';
-  return '\x7f'.repeat(item.deleteBefore) + '\x1b[3~'.repeat(item.deleteAfter) + item.text + space;
+  return (
+    '\x7f'.repeat(item.deleteBefore) +
+    '\x1b[3~'.repeat(item.deleteAfter) +
+    stripControls(item.text) +
+    space
+  );
 }
 
 /**
@@ -418,7 +424,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     setGhost(null);
     pending = true;
     typedAt = Date.now();
-    deps.send(text);
+    const keys = stripControls(text);
+    if (keys) deps.send(keys);
   };
 
   /** The suggestions computed for exactly the input on screen, if any. */
