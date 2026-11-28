@@ -9,6 +9,8 @@ import {
   History,
   KeyRound,
   Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Server,
   Settings,
@@ -131,9 +133,12 @@ function VaultBadge({
   );
 }
 
-/** Left navigation of the Vault tab: labelled on desktop, icon rail on tablets. */
+/**
+ * Left navigation of the Vault tab: labelled on desktop (collapsible to the icon rail), icon
+ * rail on tablets.
+ */
 export function VaultNav({
-  compact,
+  compact: narrow,
   status,
   onLock,
   onSwitchVault,
@@ -149,6 +154,10 @@ export function VaultNav({
 }) {
   const { t } = useTranslation();
   const { section, setSection } = useApp();
+  const collapsed = useApp((s) => s.navCollapsed);
+  const setCollapsed = useApp((s) => s.setNavCollapsed);
+  // Tablets always get the rail; on desktop it is the user's choice.
+  const compact = narrow || collapsed;
   const counts = useSectionCounts();
   const itemClass = (active: boolean) =>
     cn(
@@ -202,6 +211,26 @@ export function VaultNav({
       {compact ? null : <span className="flex-1 text-left">{t('lock.lockNow')}</span>}
     </button>
   );
+  const toggleLabel = collapsed ? t('nav.expand') : t('nav.collapse');
+  const toggleButton = (
+    <button
+      type="button"
+      onClick={() => setCollapsed(!collapsed)}
+      aria-label={toggleLabel}
+      aria-expanded={!collapsed}
+      className={itemClass(false)}
+    >
+      {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+      {compact ? null : <span className="flex-1 text-left">{toggleLabel}</span>}
+    </button>
+  );
+  const collapseToggle = compact ? (
+    <Tooltip content={toggleLabel} side="right">
+      {toggleButton}
+    </Tooltip>
+  ) : (
+    toggleButton
+  );
   return (
     <nav
       aria-label={t('nav.label')}
@@ -232,6 +261,7 @@ export function VaultNav({
         )}
       >
         {item('settings', <Settings />, t('nav.settings'))}
+        {narrow ? null : collapseToggle}
         {compact ? (
           <Tooltip content={t('lock.lockNow')} side="right">
             {lock}

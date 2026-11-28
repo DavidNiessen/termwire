@@ -452,7 +452,9 @@
     "settings": "Settings",
     "snippets": "Snippets",
     "unlocked": "Unlocked",
-    "vault": "Vault"
+    "vault": "Vault",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar"
   },
   "palette": {
     "actions": "Actions",

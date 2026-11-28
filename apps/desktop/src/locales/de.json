@@ -452,7 +452,9 @@
     "settings": "Einstellungen",
     "snippets": "Snippets",
     "unlocked": "Entsperrt",
-    "vault": "Tresor"
+    "vault": "Tresor",
+    "collapse": "Seitenleiste einklappen",
+    "expand": "Seitenleiste ausklappen"
   },
   "palette": {
     "actions": "Aktionen",
