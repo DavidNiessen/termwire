@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! FIDO2 security keys over USB HID (CTAP2), using the pure-Rust `ctap-hid-fido2` crate on
-//! top of `hidapi` (Linux: hidraw + libudev, macOS: IOKit, Windows: HID API).
+//! FIDO2 security keys: CTAP2 over USB HID, using the pure-Rust `ctap-hid-fido2` crate on
+//! top of `hidapi` (Linux: hidraw + libudev, macOS: IOKit, Windows: HID API), and on
+//! Windows also the Windows WebAuthn API (`webauthn.dll`).
 //!
 //! The protocol mapping follows OpenSSH's `sk-usbhid.c`:
 //!
@@ -15,29 +16,59 @@
 //!   (`CTAP2_ERR_PIN_REQUIRED`, e.g. `alwaysUv`), and for enrollment on authenticators
 //!   that require it. Keys without a PIN but with built-in user verification (biometric
 //!   keys) use the `uv` option instead.
+//! * **Loading resident keys** ([`load_resident_keys`], like `ssh-keygen -K`) uses CTAP
+//!   2.1 credential management (`credMgmt` or the `credentialMgmtPreview` command) with
+//!   the PIN, keeps relying parties whose id starts with `ssh:` (case-insensitive) and
+//!   sets the flags OpenSSH sets: touch required, resident, and verification required for
+//!   `credProtect` level 3 credentials.
 //!
 //! All device I/O is blocking and runs on tokio's blocking pool; operations are serialized
 //! process-wide because authenticators handle one CTAP transaction at a time.
 //!
-//! # Platform access
+//! # Platform access and transport choice
 //!
 //! * Linux: the user needs read/write access to the authenticator's `/dev/hidraw*` node
 //!   (systemd `uaccess` rules or libfido2's `70-u2f.rules`).
-//! * Windows ≥ 10 1903 only lets elevated processes talk to FIDO devices over raw HID;
-//!   unelevated apps must go through the Windows WebAuthn API (`webauthn.dll`), which is
-//!   not implemented here yet. Expect [`Error::NoDevice`] or an open error otherwise.
 //! * macOS: works for non-sandboxed apps; sandboxed apps need the USB device entitlement.
+//! * Windows ≥ 10 1903 only lets elevated processes talk to FIDO devices over raw HID.
+//!   Unelevated processes enroll and sign through the Windows WebAuthn API instead
+//!   ([`Transport::WebAuthn`]); elevated ones use HID and fall back to WebAuthn when HID
+//!   finds no authenticator (NFC, BLE). Without `webauthn.dll` (older Windows) HID is
+//!   used, which works unelevated there. The choice is automatic; an explicit
+//!   [`DeviceSelector::Path`] always means HID.
+//!
+//! # The Windows WebAuthn API
+//!
+//! `webauthn.dll` hashes the client data itself and has no way to pass a precomputed
+//! `clientDataHash` (checked up to API version 9). We pass the SSH message as the client
+//! data, as libfido2's Windows backend and OpenSSH do, so the authenticator signs
+//! `authData || SHA256(message)` and the result is an ordinary `sk-*` signature that any
+//! OpenSSH ≥ 8.2 server accepts, for **both Ed25519 and ECDSA** keys (the authenticator
+//! and Windows must support EdDSA for `ed25519-sk`; YubiKey ≥ 5.2.3 do). Every signature
+//! is verified before use; should Windows ever reject or rewrite non-JSON client data,
+//! ECDSA keys switch (once per process) to real WebAuthn client data JSON and OpenSSH's
+//! `webauthn-sk-ecdsa-sha2-nistp256@openssh.com` signature format (OpenSSH ≥ 8.4
+//! servers), while Ed25519 keys fail with [`Error::Unsupported`] because OpenSSH has no
+//! WebAuthn format for them.
+//!
+//! Differences from HID on that path: Windows shows its own dialogs for the PIN and the
+//! touch (the [`PinProvider`] is only used for the touch banner); `no-touch-required`
+//! cannot be honoured (Windows always asks for a touch, which servers accept); and
+//! resident keys cannot be loaded, because the API has no credential management for
+//! security keys (`WebAuthNGetPlatformCredentialList`, API v4+, lists credentials
+//! Windows itself stores and returns no public keys). [`load_resident_keys`] then fails with a
+//! message asking to run elevated once.
 //!
 //! # Limitations
 //!
 //! * `ctap-hid-fido2` copies the PIN into non-zeroized buffers internally; our copies are
 //!   zeroized.
 //! * There is no cancellation: an operation waiting for a touch ends when the
-//!   authenticator times out (typically 30 s).
-//! * Loading resident keys from the authenticator (`ssh-keygen -K`) is not implemented.
+//!   authenticator times out (typically 30 s; 60 s in the Windows dialog).
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use ctap_hid_fido2::fidokey::credential_management::credential_management_params::CredentialProtectionPolicy;
 use ctap_hid_fido2::fidokey::get_info::InfoOption;
 use ctap_hid_fido2::fidokey::{
     CredentialSupportedKeyType, GetAssertionArgsBuilder, MakeCredentialArgsBuilder,
@@ -53,6 +84,45 @@ use crate::pin::PinProvider;
 use crate::signer::HardwareSigner;
 use crate::sk::{DEFAULT_APPLICATION, SkAlgorithm, SkKey, SkSignature, auth_data_flags, key_flags};
 use crate::task::blocking;
+
+mod cose;
+mod resident;
+mod transport;
+#[cfg(windows)]
+mod webauthn;
+
+pub use resident::ResidentKey;
+pub use transport::Transport;
+use transport::{Environment, Operation};
+
+/// The facts the transport choice depends on, probed now (cheap; `webauthn.dll` is
+/// loaded at most once).
+fn environment() -> Environment {
+    #[cfg(windows)]
+    {
+        Environment {
+            windows: true,
+            elevated: webauthn::is_elevated(),
+            webauthn_api_version: webauthn::api_version(),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Environment {
+            windows: false,
+            elevated: false,
+            webauthn_api_version: None,
+        }
+    }
+}
+
+/// The transport enrollment and signing try first in this process (for display).
+pub fn preferred_transport() -> Transport {
+    transport::plan(environment(), Operation::Sign, &DeviceSelector::Auto)
+        .ok()
+        .and_then(|plan| plan.first().copied())
+        .unwrap_or(Transport::Hid)
+}
 
 /// Serializes all CTAP transactions in this process.
 static DEVICE_LOCK: Mutex<()> = Mutex::new(());
@@ -173,6 +243,8 @@ struct Capabilities {
     client_pin: bool,
     built_in_uv: bool,
     make_cred_uv_not_required: bool,
+    credential_management: bool,
+    credential_management_preview: bool,
 }
 
 fn capabilities(device: &FidoKeyHid) -> Result<Capabilities> {
@@ -188,6 +260,8 @@ fn capabilities(device: &FidoKeyHid) -> Result<Capabilities> {
         client_pin: option(InfoOption::ClientPin.as_ref()),
         built_in_uv: option(InfoOption::Uv.as_ref()),
         make_cred_uv_not_required: option(InfoOption::MakeCredUvNotRqd.as_ref()),
+        credential_management: option(InfoOption::CredMgmt.as_ref()),
+        credential_management_preview: option(InfoOption::CredentialMgmtPreview.as_ref()),
     })
 }
 
@@ -336,7 +410,8 @@ pub struct Enrollment {
 
 /// Creates a new credential on a security key (`ssh-keygen -t *-sk`).
 ///
-/// The user must touch the key; a PIN is requested through `pin` when required.
+/// The user must touch the key; a PIN is requested through `pin` when required (or by
+/// Windows itself on the [`Transport::WebAuthn`] path).
 pub async fn enroll(options: &EnrollOptions, pin: &dyn PinProvider) -> Result<Enrollment> {
     if !options.application.starts_with(DEFAULT_APPLICATION)
         || options.application.len() > 255
@@ -348,7 +423,21 @@ pub async fn enroll(options: &EnrollOptions, pin: &dyn PinProvider) -> Result<En
             "application must start with \"ssh:\" and names must be 1-64 bytes",
         ));
     }
+    let plan = transport::plan(environment(), Operation::Enroll, &options.device)?;
+    for (i, transport) in plan.iter().enumerate() {
+        let result = match transport {
+            Transport::Hid => enroll_hid(options, pin).await,
+            Transport::WebAuthn => enroll_webauthn(options, pin).await,
+        };
+        match result {
+            Err(Error::NoDevice) if i + 1 < plan.len() => {}
+            other => return other,
+        }
+    }
+    Err(Error::NoDevice)
+}
 
+async fn enroll_hid(options: &EnrollOptions, pin: &dyn PinProvider) -> Result<Enrollment> {
     let selector = options.device.clone();
     let (path, caps) = blocking(move || {
         let _guard = device_lock();
@@ -572,10 +661,32 @@ fn get_assertion(
     Ok((assertion.auth_data, assertion.signature))
 }
 
-/// Signs `data` with a security key and returns the complete `sk-*` SSH signature.
+/// Signs `data` with a security key and returns the complete SSH signature: `sk-*`, or
+/// on the WebAuthn fallback described in the module docs
+/// `webauthn-sk-ecdsa-sha2-nistp256@openssh.com`.
 ///
 /// The signature is verified against the key before it is returned.
 pub async fn sign(
+    key: &SkKey,
+    device: &DeviceSelector,
+    pin: &dyn PinProvider,
+    data: &[u8],
+) -> Result<Vec<u8>> {
+    let plan = transport::plan(environment(), Operation::Sign, device)?;
+    for (i, transport) in plan.iter().enumerate() {
+        let result = match transport {
+            Transport::Hid => sign_hid(key, device, pin, data).await,
+            Transport::WebAuthn => sign_webauthn(key, pin, data).await,
+        };
+        match result {
+            Err(Error::NoDevice) if i + 1 < plan.len() => {}
+            other => return other,
+        }
+    }
+    Err(Error::NoDevice)
+}
+
+async fn sign_hid(
     key: &SkKey,
     device: &DeviceSelector,
     pin: &dyn PinProvider,
@@ -622,6 +733,281 @@ pub async fn sign(
     let blob = signature.encode();
     key.verify(data, &blob)?;
     Ok(blob)
+}
+
+/// Set once Windows refused (or altered) the SSH message as client data; ECDSA keys then
+/// sign WebAuthn client data JSON for the rest of the process.
+#[cfg(windows)]
+static WEBAUTHN_JSON_CLIENT_DATA: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(windows)]
+fn webauthn_json_mode() -> bool {
+    WEBAUTHN_JSON_CLIENT_DATA.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(not(windows))]
+const fn webauthn_json_mode() -> bool {
+    false
+}
+
+#[cfg(windows)]
+const ED25519_NEEDS_RAW_CLIENT_DATA: &str = "this version of Windows does not pass SSH data to the security key unchanged, and \
+     OpenSSH has no WebAuthn signature format for Ed25519 keys; use an ECDSA security key, \
+     or run Vaultport as administrator so it can talk to the key directly";
+
+#[cfg(windows)]
+async fn enroll_webauthn(options: &EnrollOptions, pin: &dyn PinProvider) -> Result<Enrollment> {
+    let mut challenge = [0u8; 32];
+    fill_random(&mut challenge)?;
+    let mut user_id = [0u8; 32];
+    fill_random(&mut user_id)?;
+    let application = options.application.clone();
+    let user_name = options.user_name.clone();
+    let algorithm = options.algorithm;
+    let resident = options.resident;
+    let user_verification = options.require_user_verification;
+
+    pin.touch_prompt();
+    let result = blocking(move || {
+        let _guard = device_lock();
+        webauthn::make_credential(&webauthn::MakeCredential {
+            application: &application,
+            user_name: &user_name,
+            user_id: &user_id,
+            challenge: &challenge,
+            algorithm,
+            resident,
+            user_verification,
+        })
+    })
+    .await;
+    pin.touch_done();
+    let made = result?.map_err(|e| e.into_error("enrollment"))?;
+
+    let credential = cose::parse_attested_auth_data(&made.auth_data, &options.application)?;
+    if credential.algorithm != options.algorithm {
+        return Err(Error::malformed(
+            "makeCredential response",
+            "unexpected credential key type",
+        ));
+    }
+    if !made.credential_id.is_empty() && made.credential_id != credential.credential_id {
+        return Err(Error::malformed(
+            "makeCredential response",
+            "credential id mismatch",
+        ));
+    }
+    let key = SkKey::new(
+        options.algorithm,
+        &credential.public_key,
+        options.application.clone(),
+        options.key_flags(),
+        credential.credential_id,
+    )?;
+    Ok(Enrollment {
+        key,
+        attestation: EnrollmentAttestation {
+            format: made.format,
+            authenticator_data: made.auth_data,
+            signature: made.signature,
+            certificates: made.certificates,
+            challenge,
+            aaguid: credential.aaguid.to_vec(),
+        },
+    })
+}
+
+#[cfg(not(windows))]
+#[allow(clippy::unused_async)]
+async fn enroll_webauthn(_options: &EnrollOptions, _pin: &dyn PinProvider) -> Result<Enrollment> {
+    Err(Error::Unsupported(
+        "the WebAuthn API is only used on Windows",
+    ))
+}
+
+/// Outcome of one WebAuthn signing attempt.
+#[cfg(windows)]
+enum WebAuthnAttempt {
+    Signed(Vec<u8>),
+    /// Windows rejected the raw SSH message as client data, or the signature does not
+    /// cover `SHA256(message)`: retry with WebAuthn client data JSON.
+    NeedsJsonClientData,
+}
+
+#[cfg(windows)]
+async fn webauthn_attempt(
+    key: &SkKey,
+    pin: &dyn PinProvider,
+    data: &[u8],
+    json: bool,
+) -> Result<WebAuthnAttempt> {
+    let client_data = if json {
+        crate::sk::client_data_json(data, key.application())?
+    } else {
+        data.to_vec()
+    };
+    let application = key.application().to_owned();
+    let handle = Zeroizing::new(key.key_handle().to_vec());
+    let user_verification = key.requires_user_verification();
+    let request_data = client_data.clone();
+
+    pin.touch_prompt();
+    let result = blocking(move || {
+        let _guard = device_lock();
+        webauthn::get_assertion(&application, &handle, &request_data, user_verification)
+    })
+    .await;
+    pin.touch_done();
+    let assertion = match result? {
+        Ok(assertion) => assertion,
+        Err(e) if !json && transport::is_invalid_request(e.0) => {
+            return Ok(WebAuthnAttempt::NeedsJsonClientData);
+        }
+        Err(e) => return Err(e.into_error("signing")),
+    };
+    if !assertion.credential_id.is_empty() && assertion.credential_id != key.key_handle() {
+        return Err(Error::malformed(
+            "getAssertion response",
+            "wrong credential",
+        ));
+    }
+    let signature = if json {
+        SkSignature::from_webauthn_assertion(
+            key,
+            &assertion.auth_data,
+            &assertion.signature,
+            key.application(),
+            &client_data,
+        )?
+    } else {
+        SkSignature::from_assertion(key, &assertion.auth_data, &assertion.signature)?
+    };
+    let blob = signature.encode();
+    match key.verify(data, &blob) {
+        Ok(_) => Ok(WebAuthnAttempt::Signed(blob)),
+        Err(Error::InvalidSignature) if !json => Ok(WebAuthnAttempt::NeedsJsonClientData),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(windows)]
+async fn sign_webauthn(key: &SkKey, pin: &dyn PinProvider, data: &[u8]) -> Result<Vec<u8>> {
+    let ecdsa = key.algorithm() == SkAlgorithm::EcdsaP256;
+    match webauthn_attempt(key, pin, data, ecdsa && webauthn_json_mode()).await? {
+        WebAuthnAttempt::Signed(blob) => Ok(blob),
+        WebAuthnAttempt::NeedsJsonClientData if ecdsa => {
+            WEBAUTHN_JSON_CLIENT_DATA.store(true, std::sync::atomic::Ordering::Relaxed);
+            match webauthn_attempt(key, pin, data, true).await? {
+                WebAuthnAttempt::Signed(blob) => Ok(blob),
+                WebAuthnAttempt::NeedsJsonClientData => Err(Error::InvalidSignature),
+            }
+        }
+        WebAuthnAttempt::NeedsJsonClientData => {
+            Err(Error::Unsupported(ED25519_NEEDS_RAW_CLIENT_DATA))
+        }
+    }
+}
+
+#[cfg(not(windows))]
+#[allow(clippy::unused_async)]
+async fn sign_webauthn(_key: &SkKey, _pin: &dyn PinProvider, _data: &[u8]) -> Result<Vec<u8>> {
+    Err(Error::Unsupported(
+        "the WebAuthn API is only used on Windows",
+    ))
+}
+
+/// Loads the resident (discoverable) SSH keys stored on a security key, like
+/// `ssh-keygen -K`. Asks for the PIN through `pin` (credential management requires it).
+///
+/// Needs raw HID access; on Windows ≥ 10 1903 that means an elevated process, otherwise
+/// this fails with [`Error::Unsupported`] explaining why. Credentials of other key types
+/// (e.g. RS256) are skipped. Returns an empty list when the key holds no SSH credentials.
+pub async fn load_resident_keys(
+    device: &DeviceSelector,
+    pin: &dyn PinProvider,
+) -> Result<Vec<ResidentKey>> {
+    transport::plan(environment(), Operation::LoadResident, device)?;
+    let selector = device.clone();
+    let (path, caps) = blocking(move || {
+        let _guard = device_lock();
+        let path = resolve_single(&selector)?;
+        let caps = capabilities(&open(&path)?)?;
+        Ok((path, caps))
+    })
+    .await?;
+    if !caps.credential_management && !caps.credential_management_preview {
+        return Err(Error::Unsupported(
+            "this security key cannot list its resident keys (no CTAP 2.1 credential management)",
+        ));
+    }
+    if !caps.client_pin {
+        // Credential management needs a PIN token; keys without a PIN set cannot hold
+        // PIN-protected resident credentials either.
+        return Err(Error::VerificationUnavailable);
+    }
+    let pin = pin.pin().await.ok_or(Error::PinRequired)?;
+    blocking(move || {
+        let _guard = device_lock();
+        enumerate_resident(&path, caps, &pin)
+    })
+    .await
+}
+
+fn enumerate_resident(path: &str, caps: Capabilities, pin: &str) -> Result<Vec<ResidentKey>> {
+    let mut device = open(path)?;
+    // Prefer the CTAP 2.1 command; YubiKey 5 < 5.2.3 only have the preview one.
+    device.use_pre_credential_management = !caps.credential_management;
+    let rps = match device.credential_management_enumerate_rps(Some(pin)) {
+        Ok(rps) => rps,
+        Err(e) => {
+            return match map_ctap_error(&e.to_string()) {
+                Error::KeyNotFound => Ok(Vec::new()),
+                other => Err(other),
+            };
+        }
+    };
+    let mut out = Vec::new();
+    for rp in rps {
+        let rp_id = rp.public_key_credential_rp_entity.id;
+        if !resident::is_ssh_application(&rp_id) {
+            continue;
+        }
+        let credentials =
+            match device.credential_management_enumerate_credentials(Some(pin), &rp.rpid_hash) {
+                Ok(credentials) => credentials,
+                Err(e) => match map_ctap_error(&e.to_string()) {
+                    Error::KeyNotFound => continue,
+                    other => return Err(other),
+                },
+            };
+        for credential in credentials {
+            let algorithm = match credential.public_key.key_type {
+                PublicKeyType::Ed25519 => SkAlgorithm::Ed25519,
+                PublicKeyType::Ecdsa256 => SkAlgorithm::EcdsaP256,
+                PublicKeyType::Unknown => continue,
+            };
+            let cred_protect = match credential.cred_protect {
+                CredentialProtectionPolicy::UserVerificationOptional => 1,
+                CredentialProtectionPolicy::UserVerificationOptionalWithCredentialIdList => 2,
+                CredentialProtectionPolicy::UserVerificationRequired => {
+                    resident::CRED_PROTECT_UV_REQUIRED
+                }
+                CredentialProtectionPolicy::Unknown => 0,
+            };
+            let user = &credential.public_key_credential_user_entity;
+            out.push(resident::resident_key(
+                &rp_id,
+                algorithm,
+                &credential.public_key.der,
+                credential.public_key_credential_descriptor.id.clone(),
+                &user.name,
+                &user.id,
+                cred_protect,
+            )?);
+        }
+    }
+    Ok(out)
 }
 
 /// A [`HardwareSigner`] for a FIDO2 security key.
@@ -671,7 +1057,11 @@ impl HardwareSigner for Fido2Signer {
     }
 
     fn signature_algorithm(&self) -> &'static str {
-        self.key.algorithm().ssh_name()
+        if self.key.algorithm() == SkAlgorithm::EcdsaP256 && webauthn_json_mode() {
+            crate::sk::WEBAUTHN_SK_ECDSA_P256_SIGNATURE
+        } else {
+            self.key.algorithm().ssh_name()
+        }
     }
 
     async fn sign(&self, data: &[u8]) -> Result<Vec<u8>> {

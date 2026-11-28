@@ -30,6 +30,10 @@
 //! (its authenticator data followed by the client data hash). For ECDSA that byte string
 //! is hashed once more with SHA-256 (ES256); Ed25519 signs it directly.
 //!
+//! ECDSA keys may also produce OpenSSH's WebAuthn variant
+//! (`webauthn-sk-ecdsa-sha2-nistp256@openssh.com`, see [`webauthn`]), where the client
+//! data hash is the SHA-256 of a WebAuthn client data JSON that embeds the message.
+//!
 //! [PROTOCOL.u2f]: https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f
 
 use std::fmt;
@@ -44,6 +48,9 @@ use crate::ecdsa::EcdsaP256Signature;
 use crate::error::{Error, Result, fill_random};
 use crate::pubkey::{fingerprint_sha256, openssh_line, p256_uncompressed_point};
 use crate::wire::{Reader, Writer};
+
+pub mod webauthn;
+pub use webauthn::{WEBAUTHN_SK_ECDSA_P256_SIGNATURE, WebAuthnFields, client_data_json};
 
 /// SSH name of FIDO2 Ed25519 keys.
 pub const SK_ED25519_ALGORITHM: &str = "sk-ssh-ed25519@openssh.com";
@@ -461,7 +468,20 @@ impl SkKey {
         if sig.algorithm() != self.algorithm() {
             return Err(Error::InvalidSignature);
         }
-        let signed = signed_data(&self.application, sig.flags, sig.counter, message);
+        let signed = match &sig.webauthn {
+            None => signed_data(&self.application, sig.flags, sig.counter, message).to_vec(),
+            Some(fields) => {
+                webauthn::check(message, sig.flags, fields)?;
+                let client_data_hash: [u8; 32] = Sha256::digest(&fields.client_data).into();
+                signed_bytes(
+                    &self.application,
+                    sig.flags,
+                    sig.counter,
+                    &fields.extensions,
+                    &client_data_hash,
+                )
+            }
+        };
         let ok = match (&self.public, &sig.body) {
             (SkPublic::Ed25519(pk), SkSignatureBody::Ed25519(s)) => {
                 let key = ed25519_dalek::VerifyingKey::from_bytes(pk)
@@ -512,6 +532,24 @@ pub fn signed_data(application: &str, flags: u8, counter: u32, message: &[u8]) -
     out
 }
 
+/// `SHA256(application) || flags || counter || extensions || client_data_hash`, as
+/// assembled by OpenSSH's `ssh_ecdsa_sk_verify` for WebAuthn signatures.
+fn signed_bytes(
+    application: &str,
+    flags: u8,
+    counter: u32,
+    extensions: &[u8],
+    client_data_hash: &[u8; 32],
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(69 + extensions.len());
+    out.extend_from_slice(&Sha256::digest(application.as_bytes()));
+    out.push(flags);
+    out.extend_from_slice(&counter.to_be_bytes());
+    out.extend_from_slice(extensions);
+    out.extend_from_slice(client_data_hash);
+    out
+}
+
 #[derive(Clone, PartialEq, Eq)]
 enum SkSignatureBody {
     Ed25519([u8; 64]),
@@ -524,6 +562,8 @@ pub struct SkSignature {
     body: SkSignatureBody,
     flags: u8,
     counter: u32,
+    /// Present for `webauthn-sk-ecdsa-sha2-nistp256@openssh.com` signatures.
+    webauthn: Option<WebAuthnFields>,
 }
 
 impl fmt::Debug for SkSignature {
@@ -532,6 +572,7 @@ impl fmt::Debug for SkSignature {
             .field("algorithm", &self.algorithm())
             .field("flags", &format_args!("{:#04x}", self.flags))
             .field("counter", &self.counter)
+            .field("webauthn", &self.webauthn.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -543,6 +584,46 @@ impl SkSignature {
     /// credential data and no extensions, and its rpIdHash must match the key's
     /// application). `signature` is DER for ES256 or the raw 64 bytes for EdDSA.
     pub fn from_assertion(key: &SkKey, auth_data: &[u8], signature: &[u8]) -> Result<Self> {
+        Self::from_parts(key, auth_data, signature, None)
+    }
+
+    /// Builds a `webauthn-sk-ecdsa-sha2-nistp256@openssh.com` signature from an assertion
+    /// whose client data hash was `SHA256(client_data)` (see [`client_data_json`]).
+    ///
+    /// Only ECDSA keys have a WebAuthn signature format; Ed25519 keys are rejected with
+    /// [`Error::Unsupported`]. `auth_data` is checked as in [`Self::from_assertion`].
+    pub fn from_webauthn_assertion(
+        key: &SkKey,
+        auth_data: &[u8],
+        signature: &[u8],
+        origin: &str,
+        client_data: &[u8],
+    ) -> Result<Self> {
+        if key.algorithm() != SkAlgorithm::EcdsaP256 {
+            return Err(Error::Unsupported(
+                "OpenSSH has no WebAuthn signature format for Ed25519 security keys",
+            ));
+        }
+        if origin.contains('"') || client_data.len() > webauthn::MAX_CLIENT_DATA_LEN {
+            return Err(Error::malformed(
+                "WebAuthn signature",
+                "invalid origin or client data",
+            ));
+        }
+        let fields = WebAuthnFields {
+            origin: origin.to_owned(),
+            client_data: client_data.to_vec(),
+            extensions: Vec::new(),
+        };
+        Self::from_parts(key, auth_data, signature, Some(fields))
+    }
+
+    fn from_parts(
+        key: &SkKey,
+        auth_data: &[u8],
+        signature: &[u8],
+        webauthn: Option<WebAuthnFields>,
+    ) -> Result<Self> {
         const WHAT: &str = "authenticator data";
         if auth_data.len() < 37 {
             return Err(Error::malformed(WHAT, "too short"));
@@ -581,18 +662,41 @@ impl SkSignature {
             body,
             flags,
             counter,
+            webauthn,
         })
     }
 
-    /// Decodes an SSH `sk-*` signature blob (strict: no trailing data).
+    /// Decodes an SSH `sk-*` signature blob (strict: no trailing data). Also accepts
+    /// `webauthn-sk-ecdsa-sha2-nistp256@openssh.com` signatures.
     pub fn decode(blob: &[u8]) -> Result<Self> {
         const WHAT: &str = "security key signature";
         let mut r = Reader::new(blob, WHAT);
-        let algorithm = SkAlgorithm::from_ssh_name(r.string()?)
-            .ok_or(Error::malformed(WHAT, "unsupported signature algorithm"))?;
+        let name = r.string()?;
+        let is_webauthn = name == WEBAUTHN_SK_ECDSA_P256_SIGNATURE.as_bytes();
+        let algorithm = if is_webauthn {
+            SkAlgorithm::EcdsaP256
+        } else {
+            SkAlgorithm::from_ssh_name(name)
+                .ok_or(Error::malformed(WHAT, "unsupported signature algorithm"))?
+        };
         let inner = r.string()?;
         let flags = r.u8()?;
         let counter = r.u32()?;
+        let webauthn = if is_webauthn {
+            let origin = r.utf8()?.to_owned();
+            let client_data = r.string()?;
+            let extensions = r.string()?;
+            if client_data.len() > webauthn::MAX_CLIENT_DATA_LEN {
+                return Err(Error::malformed(WHAT, "client data too long"));
+            }
+            Some(WebAuthnFields {
+                origin,
+                client_data: client_data.to_vec(),
+                extensions: extensions.to_vec(),
+            })
+        } else {
+            None
+        };
         r.finish()?;
         let body = match algorithm {
             SkAlgorithm::Ed25519 => SkSignatureBody::Ed25519(
@@ -607,19 +711,40 @@ impl SkSignature {
             body,
             flags,
             counter,
+            webauthn,
         })
     }
 
     /// Encodes the complete SSH signature blob.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::new();
-        w.string(self.algorithm().ssh_name().as_bytes());
+        w.string(self.ssh_name().as_bytes());
         match &self.body {
             SkSignatureBody::Ed25519(s) => w.string(s),
             SkSignatureBody::EcdsaP256(s) => w.string(&s.to_ssh_blob()),
         };
         w.u8(self.flags).u32(self.counter);
+        if let Some(fields) = &self.webauthn {
+            w.string(fields.origin.as_bytes())
+                .string(&fields.client_data)
+                .string(&fields.extensions);
+        }
         w.into_vec()
+    }
+
+    /// The SSH signature algorithm name: the key algorithm, or
+    /// [`WEBAUTHN_SK_ECDSA_P256_SIGNATURE`] for WebAuthn signatures.
+    pub const fn ssh_name(&self) -> &'static str {
+        if self.webauthn.is_some() {
+            WEBAUTHN_SK_ECDSA_P256_SIGNATURE
+        } else {
+            self.algorithm().ssh_name()
+        }
+    }
+
+    /// The WebAuthn fields, for `webauthn-sk-ecdsa-sha2-nistp256@openssh.com` signatures.
+    pub const fn webauthn(&self) -> Option<&WebAuthnFields> {
+        self.webauthn.as_ref()
     }
 
     /// The signature algorithm.
