@@ -205,6 +205,12 @@ impl ClientHandler {
                     .await
                 {
                     HostKeyDecision::Reject => Some(HostKeyRejection::Declined),
+                    // A changed key is only ever accepted by replacing the old one.
+                    HostKeyDecision::AcceptOnce
+                        if matches!(status, HostKeyStatus::Changed { .. }) =>
+                    {
+                        Some(HostKeyRejection::Declined)
+                    }
                     HostKeyDecision::AcceptOnce => None,
                     HostKeyDecision::AcceptAndSave => {
                         if !mismatched.is_empty() {

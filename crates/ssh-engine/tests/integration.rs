@@ -324,6 +324,19 @@ async fn changed_host_key_is_reported_and_rejected() {
             previous_fingerprints: vec![other.fingerprint.clone()]
         }
     );
+    // "Accept once" does not let a changed key through.
+    let ui = Arc::new(TestUi::new(HostKeyDecision::AcceptOnce));
+    let err = connect(env.alice_password(), ui.clone(), kh.clone())
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        SshError::HostKeyRejected {
+            reason: HostKeyRejection::Declined,
+            ..
+        }
+    ));
+    assert_eq!(ui.prompts(), 1);
     // Strict: rejected without asking.
     let mut opts = env.alice_password();
     opts.hops[0].host_key_policy = HostKeyPolicy::Strict;

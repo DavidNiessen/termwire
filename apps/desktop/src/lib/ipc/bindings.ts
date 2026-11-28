@@ -810,9 +810,12 @@ export type HostId = string;
 
 /**  Host-key policy for a connection. */
 export type HostKeyPolicy = 
-/**  Ask on first use, reject on change (default). */
+/**
+ *  Ask on first use; refuse a changed key unless the user deliberately replaces the
+ *  trusted one (default).
+ */
 "ask" | 
-/**  Only connect to hosts already in Known Hosts. */
+/**  Only connect to hosts already in Known Hosts with an unchanged key. */
 "strict";
 
 export type HostKeyStatus = "unknown" | "changed" | "revoked";

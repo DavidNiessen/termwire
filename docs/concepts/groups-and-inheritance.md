@@ -41,17 +41,17 @@ The address, label, tags, notes and favorite flag belong to each host.
 
 ## Defaults
 
-| Setting             | Default                                  |
-| ------------------- | ---------------------------------------- |
-| SSH port            | 22                                       |
-| Telnet port         | 23                                       |
-| Keepalive           | 30 seconds                               |
-| Connect timeout     | 15 seconds                               |
-| Post-quantum KEX    | on                                       |
-| Host-key policy     | ask on first use, reject on change       |
-| Terminal type       | `xterm-256color`                         |
-| Theme / font        | Midnight · JetBrains Mono 14             |
-| Mosh server command | `mosh-server new -s -l LANG=en_US.UTF-8` |
+| Setting             | Default                                            |
+| ------------------- | -------------------------------------------------- |
+| SSH port            | 22                                                 |
+| Telnet port         | 23                                                 |
+| Keepalive           | 30 seconds                                         |
+| Connect timeout     | 15 seconds                                         |
+| Post-quantum KEX    | on                                                 |
+| Host-key policy     | ask on first use; on change, replace or disconnect |
+| Terminal type       | `xterm-256color`                                   |
+| Theme / font        | Midnight · JetBrains Mono 14                       |
+| Mosh server command | `mosh-server new -s -l LANG=en_US.UTF-8`           |
 
 ## Tips
 

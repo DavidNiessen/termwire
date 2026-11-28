@@ -15,8 +15,10 @@ For every hop of a connection:
 2. If the presented key — or, for a host certificate, the certified key or the CA key — is listed under **`@revoked`**, the connection fails **without** asking.
 3. A **host certificate** signed by a matching **`@cert-authority`** key is accepted when it is a host certificate, currently valid, its signature verifies, it lists the host among its principals and it carries no critical options.
 4. A plain entry with the same key data → **trusted**.
-5. Plain entries exist but none matches → **changed** (for any key type — see below).
-6. Otherwise → **unknown**: ask the user, or refuse under the _strict_ policy.
+5. Plain entries exist but none matches → **changed** (for any key type — see below): refused under the _strict_ policy; otherwise the user can only **replace** the trusted key or disconnect. An "accept once" answer for a changed key is treated as a rejection.
+6. Otherwise → **unknown**: ask the user (trust and save, connect once, or disconnect), or refuse under the _strict_ policy.
+
+Replacing a changed key removes only the entries that name exactly this host (`host`, `[host]:port` or a hashed name). Entries that also name other hosts or use wildcards are kept, because they vouch for those hosts too, and the new key is saved next to them.
 
 Algorithm negotiation prefers the host-key types already known for a host, so a server that suddenly presents a different type is treated as a changed key rather than a new one.
 

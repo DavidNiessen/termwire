@@ -129,10 +129,11 @@ pub enum Credential {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum HostKeyPolicy {
-    /// Ask on first use, reject on change (default).
+    /// Ask on first use; refuse a changed key unless the user deliberately replaces the
+    /// trusted one (default).
     #[default]
     Ask,
-    /// Only connect to hosts already in Known Hosts.
+    /// Only connect to hosts already in Known Hosts with an unchanged key.
     Strict,
 }
 

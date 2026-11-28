@@ -61,7 +61,10 @@ export function HostKeyDialog({
             <Button variant="ghost" onClick={onReject}>
               {t('hostKey.reject')}
             </Button>
-            <Button onClick={() => onAccept(false)}>{t('hostKey.acceptOnce')}</Button>
+            {/* A changed key is only accepted by deliberately replacing the old one. */}
+            {changed ? null : (
+              <Button onClick={() => onAccept(false)}>{t('hostKey.acceptOnce')}</Button>
+            )}
             <Button variant={changed ? 'danger' : 'primary'} onClick={() => onAccept(true)}>
               {changed ? t('hostKey.replace') : t('hostKey.trust')}
             </Button>

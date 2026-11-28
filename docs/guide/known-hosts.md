@@ -9,12 +9,12 @@ A server proves its identity with its **host key**. Checking that key is what pr
 
 ## The prompts
 
-| Situation                       | What you see                                                                                                       |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| First connection to a server    | **Verify host key** with the key type and SHA-256 fingerprint: _Trust and connect_, _Connect once_ or _Disconnect_ |
-| The key matches a trusted entry | Nothing — you are connected                                                                                        |
-| The server presents another key | **Host key changed!** with the previous and the new fingerprint. You can only _Replace and connect_ deliberately   |
-| The key is marked `@revoked`    | **Revoked host key** — the connection is blocked without asking                                                    |
+| Situation                       | What you see                                                                                                                        |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| First connection to a server    | **Verify host key** with the key type and SHA-256 fingerprint: _Trust and connect_, _Connect once_ or _Disconnect_                  |
+| The key matches a trusted entry | Nothing — you are connected                                                                                                         |
+| The server presents another key | **Host key changed!** with the previous and the new fingerprint: _Replace and connect_ or _Disconnect_ (there is no _Connect once_) |
+| The key is marked `@revoked`    | **Revoked host key** — the connection is blocked without asking                                                                     |
 
 To check a fingerprint, ask the administrator or run on the server:
 
@@ -26,12 +26,14 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 A changed key means either the server was reinstalled or someone is intercepting your connection. Only continue if you can verify the new fingerprint through another channel.
 :::
 
+_Replace and connect_ removes only the entries written for exactly this host (or its hashed name). Entries that also name other hosts (`a,b`) or use wildcards (`*.corp`) stay as they are, since they vouch for those hosts too; the new key is added next to them.
+
 ## Policies
 
 Per host or group (inherited like any other setting):
 
-- **Ask** (default): ask on first use, reject on change.
-- **Strict host key checking**: only connect to hosts already in Known Hosts; unknown hosts are refused instead of asking. Good for automation-like workflows and production groups whose keys you imported in advance.
+- **Ask** (default): ask on first use. A changed key is refused unless you deliberately choose _Replace and connect_, which saves the new key in place of the old one.
+- **Strict host key checking**: only connect to hosts already in Known Hosts; unknown hosts and changed keys are refused instead of asking. Good for automation-like workflows and production groups whose keys you imported in advance.
 
 ## Managing known hosts
 
