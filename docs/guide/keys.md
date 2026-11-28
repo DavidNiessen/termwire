@@ -38,7 +38,20 @@ Security keys such as YubiKeys, SoloKeys or Nitrokeys can hold SSH keys in OpenS
 2. Insert the key and touch it when it blinks; enter its PIN if it has one.
 3. Install the public key on your servers as above.
 
-Every login then requires the physical key (and a touch). The vault only stores the key _handle_; the private key never leaves the token. Enrollment over USB is available in the desktop apps (Windows, macOS, Linux).
+Every login then requires the physical key (and a touch). The vault only stores the key _handle_; the private key never leaves the token. Security keys work in the desktop apps (Windows, macOS, Linux). New keys are Ed25519 (`ed25519-sk`), which needs a reasonably recent key, for example a YubiKey with firmware 5.2.3 or later.
+
+### Importing keys stored on a security key
+
+Keys created as _resident_ keys (for example with `ssh-keygen -t ed25519-sk -O resident`) live on the security key itself. To use them on a new computer, choose **Keychain → New key → Import from security key**, enter the key's PIN and confirm. Vaultport adds every SSH key it finds (like `ssh-keygen -K`). Keys that are already in your vault are skipped. Keys created with `-O verify-required` keep asking for the PIN at every login.
+
+Key files written by `ssh-keygen -t ed25519-sk`, `-t ecdsa-sk` or `ssh-keygen -K` can also be imported with **Import key**. They contain only the key handle, so they still need the security key at every login.
+
+### Windows
+
+Current versions of Windows (10 version 1903 and later) only let programs running as administrator talk to security keys directly. Vaultport therefore uses the Windows security key dialog instead: Windows asks for the touch and, when needed, the PIN in its own window. This works for USB, NFC and Bluetooth security keys, for both Ed25519 and ECDSA keys, and the signatures are the same as OpenSSH's. Two things differ from macOS and Linux:
+
+- Windows always asks for a touch, even for keys created with `no-touch-required`.
+- **Import from security key** needs direct access to the key. Start Vaultport once with **Run as administrator** to import, or run `ssh-keygen -K` and import the key files with **Import key**.
 
 ::: tip Linux
 If no security key is found, make sure your user can access the device's `hidraw` node — see [Installation](/guide/installation#security-keys-and-serial-ports).
