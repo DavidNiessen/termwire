@@ -73,6 +73,16 @@ pub struct PromptLine {
     pub echo: bool,
 }
 
+/// Who wrote an auth prompt's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PromptOrigin {
+    /// Termwire itself (password, key passphrase, security key PIN, agent confirmation).
+    Local,
+    /// The server (keyboard-interactive): shown as the server's text, never as Termwire's.
+    Server,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum HostKeyStatus {
@@ -117,6 +127,7 @@ pub enum SessionEvent {
     Auth {
         prompt_id: String,
         target: String,
+        origin: PromptOrigin,
         name: String,
         instructions: String,
         prompts: Vec<PromptLine>,

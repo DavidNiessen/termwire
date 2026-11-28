@@ -230,6 +230,8 @@ export const commands = {
 	/**
 	 *  Opens a file in the default local application. Remote files are downloaded to a private
 	 *  temp folder and watched; when they change an `sftp://edited` event offers to upload them.
+	 *  Remote files that are not text, source or config files open in a plain text editor
+	 *  (Windows, macOS) or are refused (elsewhere), so a server cannot make this run a program.
 	 */
 	fsEdit: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_edit", { source, path }, options),
 	/**  Downloads a remote file into the Downloads folder (via the transfer queue). */
@@ -1472,6 +1474,13 @@ export type PromptLine = {
 	echo: boolean,
 };
 
+/**  Who wrote an auth prompt's text. */
+export type PromptOrigin = 
+/**  Termwire itself (password, key passphrase, security key PIN, agent confirmation). */
+"local" | 
+/**  The server (keyboard-interactive): shown as the server's text, never as Termwire's. */
+"server";
+
 /**  The user's answer to a prompt. */
 export type PromptResponse = PromptResponse_Serialize | PromptResponse_Deserialize;
 
@@ -1562,14 +1571,14 @@ export type SessionEvent = SessionEvent_Serialize | SessionEvent_Deserialize;
 /**  Events streamed from the core to a terminal tab. */
 export type SessionEvent_Deserialize = 
 /**  Terminal output, base64 encoded (batched). */
-{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason?: string | null; error: boolean };
 
 /**  Events streamed from the core to a terminal tab. */
 export type SessionEvent_Serialize = 
 /**  Terminal output, base64 encoded (batched). */
-{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason: string | null; error: boolean };
 

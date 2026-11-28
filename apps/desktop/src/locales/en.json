@@ -93,6 +93,9 @@
   },
   "auth": {
     "continue": "Continue",
+    "serverNotice": "The server asks for this, not Termwire. Termwire never asks for key passphrases or security key PINs this way.",
+    "serverText": "Text from the server",
+    "serverTitle": "{{target}} asks",
     "title": "Authentication for {{target}}"
   },
   "common": {

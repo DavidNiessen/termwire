@@ -93,6 +93,9 @@
   },
   "auth": {
     "continue": "Weiter",
+    "serverNotice": "Diese Abfrage kommt vom Server, nicht von Termwire. Termwire fragt Passphrasen von Schlüsseln und PINs von Sicherheitsschlüsseln nie so ab.",
+    "serverText": "Text vom Server",
+    "serverTitle": "{{target}} fragt",
     "title": "Anmeldung bei {{target}}"
   },
   "common": {

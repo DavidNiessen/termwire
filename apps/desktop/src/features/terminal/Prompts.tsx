@@ -108,14 +108,21 @@ export function AuthPromptDialog({
 }) {
   const { t } = useTranslation();
   const [answers, setAnswers] = useState<string[]>(() => event.prompts.map(() => ''));
+  // A server's keyboard-interactive text must never pass for Termwire's own prompts (key
+  // passphrase, PIN): fixed title, and its name and instructions only inside a marked box.
+  const fromServer = event.origin === 'server';
   return (
     <Dialog
       open
       onOpenChange={(o) => {
         if (!o) onCancel();
       }}
-      title={event.name || t('auth.title', { target: event.target })}
-      description={event.instructions || undefined}
+      title={
+        fromServer
+          ? t('auth.serverTitle', { target: event.target })
+          : event.name || t('auth.title', { target: event.target })
+      }
+      description={fromServer ? t('auth.serverNotice') : event.instructions || undefined}
       footer={
         <>
           <Button variant="ghost" onClick={onCancel}>
@@ -134,6 +141,15 @@ export function AuthPromptDialog({
           onSubmit(answers);
         }}
       >
+        {fromServer && (event.name || event.instructions) ? (
+          <div className="bg-surface-2 rounded-xl p-3 text-[13px]">
+            <p className="text-muted mb-1 text-[11px]">{t('auth.serverText')}</p>
+            {event.name ? <p className="selectable font-medium break-words">{event.name}</p> : null}
+            {event.instructions ? (
+              <p className="selectable break-words whitespace-pre-wrap">{event.instructions}</p>
+            ) : null}
+          </div>
+        ) : null}
         {event.prompts.map((p, i) => (
           <Field key={`${p.text}-${String(i)}`} label={p.text}>
             {(id) =>
