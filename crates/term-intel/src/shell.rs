@@ -190,7 +190,7 @@ pub(crate) fn parse_osc(
     nonce: Option<&str>,
 ) -> Option<ShellEvent> {
     let (code, rest) = split_once(payload, b';').unwrap_or((payload, &[]));
-    match code {
+    let event = match code {
         b"7" => parse_file_url(rest).map(ShellEvent::Cwd),
         b"133" | b"633" => parse_semantic(rest, code == b"633", pending_command, nonce),
         b"1337" => rest
@@ -208,7 +208,17 @@ pub(crate) fn parse_osc(
                 .or_else(|| if rest == b"4" { Some(&[][..]) } else { None })?,
         ),
         _ => None,
-    }
+    };
+    // Looking at a UNC or device path (`//server/share`, `\\?\…`) on Windows connects to the
+    // server and sends the user's NTLM credentials: such a reported cwd is ignored.
+    event.filter(|e| !matches!(e, ShellEvent::Cwd(p) if is_unc_path(p)))
+}
+
+/// Whether `p` starts with two path separators (`\\server`, `//server`, `\/`, `\\?\`, …).
+#[must_use]
+pub fn is_unc_path(p: &str) -> bool {
+    let b = p.as_bytes();
+    b.len() >= 2 && matches!(b[0], b'\\' | b'/') && matches!(b[1], b'\\' | b'/')
 }
 
 fn parse_semantic(
@@ -580,6 +590,22 @@ mod tests {
     fn windows_file_urls() {
         let ev = feed_all(&[b"\x1b]7;file://pc/C%3A/Users/me\x07"]);
         assert_eq!(ev, [cwd("C:/Users/me")]);
+    }
+
+    #[test]
+    fn unc_working_directories_are_ignored() {
+        for data in [
+            &b"\x1b]7;file:////evil/share\x07"[..],
+            b"\x1b]7;file://h/%2F%2Fevil/share\x07",
+            b"\x1b]7;file://h/%5C%5Cevil\\share\x07",
+            b"\x1b]633;P;Cwd=\\\\\\\\evil\\\\share\x07",
+            b"\x1b]633;P;Cwd=//?/C:/\x07",
+            b"\x1b]1337;CurrentDir=//evil/share\x07",
+            b"\x1b]9;9;\"\\\\evil\\share\"\x07",
+        ] {
+            assert!(feed_all(&[data]).is_empty(), "{data:?}");
+        }
+        assert_eq!(feed_all(&[b"\x1b]7;file://h/srv\x07"]), [cwd("/srv")]);
     }
 
     #[test]
