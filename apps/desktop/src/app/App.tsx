@@ -14,6 +14,7 @@ import { useApp } from '@/stores/app';
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from '../features/settings/security';
 import { LockScreen } from '../features/vault-lock/LockScreen';
 import { Shell } from './Shell';
+import { WindowBar } from './TitleBar';
 
 /** Applies theme, colour preset and platform attributes to the document root. */
 function useDocumentTheme() {
@@ -129,14 +130,23 @@ function Root() {
       {/* Terminals sit on the full glow: the default Pulse terminal theme is see-through. */}
       <Ambient variant={unlocked && !sessionActive ? 'top' : 'full'} />
       <div className={hidden ? 'h-full blur-xl' : 'h-full'}>
-        {!current ? (
-          <div className="flex h-full items-center justify-center">
-            <Spinner />
-          </div>
-        ) : unlocked ? (
+        {current && unlocked ? (
           <Shell status={current} onStatus={onStatus} onLock={lock} />
         ) : (
-          <LockScreen status={current} onChange={onStatus} />
+          // Before unlock there is no Shell, but the window must still be movable and
+          // closable (decorations are off), so the bare title bar is shown.
+          <div className="flex h-full flex-col">
+            <WindowBar />
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {current ? (
+                <LockScreen status={current} onChange={onStatus} />
+              ) : (
+                <div className="flex h-full items-center justify-center">
+                  <Spinner />
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </div>
       <Toaster
