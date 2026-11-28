@@ -69,7 +69,7 @@ import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
-import { clipboardKey, editorKey, macEditingKeys } from './keys';
+import { cellWidth, clipboardKey, editorKey, macEditingKeys } from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 
 /** Where path suggestions can be listed for this tab. */
@@ -513,6 +513,32 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (current?.kind === 'terminal' && current.customTitle) return;
       if (title && settingsRef.current.remoteTitles) updateTab(tab.id, { title });
     });
+    /** The selection is the command at the prompt, made by Ctrl+A. */
+    let inputSelected = false;
+    let selecting = false;
+    term.onSelectionChange(() => {
+      if (!selecting) inputSelected = false;
+    });
+    /** Selects the command being typed, or everything when there is none. */
+    const selectInput = () => {
+      const input = ac.phase() === 'input' ? ac.input() : null;
+      const buf = term.buffer.active;
+      if (!input?.line.trim() || buf.type !== 'normal') {
+        term.selectAll();
+        return;
+      }
+      const cols = term.cols;
+      const cursor = (buf.baseY + buf.cursorY) * cols + buf.cursorX;
+      const start = cursor - cellWidth(input.line.slice(0, input.cursor));
+      if (start < 0) {
+        term.selectAll();
+        return;
+      }
+      selecting = true;
+      term.select(start % cols, Math.floor(start / cols), cellWidth(input.line));
+      selecting = false;
+      inputSelected = true;
+    };
     term.attachCustomKeyEventHandler((e) => {
       if (ac.handleKey(e)) return false;
       if (e.type !== 'keydown') return true;
@@ -561,7 +587,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         default:
           break;
       }
-      if (!apple && settingsRef.current.editorKeys) {
+      // The typed command selected with Ctrl+A acts like selected text in a field: typing
+      // replaces it, Backspace and Delete remove it.
+      if (inputSelected && term.hasSelection() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const printable = e.key.length === 1;
+        if (printable || e.key === 'Backspace' || e.key === 'Delete') {
+          inputSelected = false;
+          term.clearSelection();
+          const clear = clearLineKeys(dialectRef.current());
+          ac.noteInput(clear);
+          send(clear);
+          if (printable) return true;
+          e.preventDefault();
+          return false;
+        }
+      }
+      if (!apple && settingsRef.current.editorShortcuts) {
         const k = editorKey(e, {
           fullScreen: term.buffer.active.type === 'alternate',
           input: ac.phase() === 'input' ? ac.input() : null,
@@ -570,7 +611,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (k) {
           e.preventDefault();
           if ('selectAll' in k) {
-            term.selectAll();
+            selectInput();
           } else if (k.send) {
             ac.noteInput(k.send);
             send(k.send);

@@ -405,3 +405,20 @@ test('offers the local AI once after unlocking', async ({ page, isMobile }) => {
   await page.waitForTimeout(2000);
   await expect(offer).toHaveCount(0);
 });
+
+test('Ctrl+A selects the typed command and typing replaces it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  await page.keyboard.type('uname -a');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('whoami\r');
+  await expect.poll(text).toContain('deploy\n');
+  expect(await text()).not.toContain('Linux router');
+});

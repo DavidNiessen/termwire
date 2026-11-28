@@ -350,7 +350,7 @@ function Terminal() {
         {toggle('optionAsMeta', t('settings.optionAsMeta'))}
         {platform.kind === 'macos' || platform.kind === 'ios'
           ? null
-          : toggle('editorKeys', t('settings.editorKeys'), t('settings.editorKeysHint'))}
+          : toggle('editorShortcuts', t('settings.editorKeys'), t('settings.editorKeysHint'))}
         {toggle('remoteTitles', t('settings.remoteTitles'))}
         {toggle('importHistory', t('settings.importHistory'), t('settings.execChannelsHint'))}
         {toggle('detectOs', t('settings.detectOs'), t('settings.execChannelsHint'))}
