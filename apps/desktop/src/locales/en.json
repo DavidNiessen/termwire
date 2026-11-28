@@ -682,7 +682,9 @@
     "bell": "Bell",
     "bellVisual": "Flash",
     "bellSound": "Sound",
-    "bellNone": "Off"
+    "bellNone": "Off",
+    "search": "Search settings",
+    "searchNone": "No settings match “{{query}}”."
   },
   "sftp": {
     "actions": "Actions",

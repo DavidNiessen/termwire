@@ -447,3 +447,19 @@ test('right-click opens the app menus instead of the browser menu', async ({ pag
   await menu.getByRole('menuitem', { name: 'Find…' }).click();
   await expect(page.getByRole('textbox', { name: 'Search output' })).toBeVisible();
 });
+
+test('searches the settings of every section', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'checked on the desktop layout');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  await search.fill('blinking');
+  await expect(page.getByRole('switch', { name: 'Blinking cursor' })).toBeVisible();
+  await expect(page.getByText('Copy on select')).toBeHidden();
+  await search.fill('recovery');
+  await expect(page.getByRole('button', { name: 'Create recovery codes' })).toBeVisible();
+  await search.fill('no such setting');
+  await expect(page.getByText('No settings match')).toBeVisible();
+  await search.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Appearance' }).first()).toBeVisible();
+});

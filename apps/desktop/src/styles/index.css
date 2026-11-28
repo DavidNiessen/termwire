@@ -331,6 +331,25 @@
     height: 100%;
   }
 
+  /*
+   * Settings search: cards without a matching row (unless their title matches), sections
+   * without such a card, and the "no results" note while there are results, are hidden.
+   * `!important` because these sit in the base layer, below Tailwind's display utilities.
+   */
+  [data-settings-search]
+    [data-settings-card]:not([data-title-match]):not(:has([data-setting]:not([hidden]))),
+  [data-settings-search]
+    [data-settings-group]:not(:has([data-title-match], [data-setting]:not([hidden]))),
+  [data-settings-search]:has([data-title-match], [data-setting]:not([hidden]))
+    [data-settings-empty],
+  /* Notes between the cards of a section say nothing on their own in a result list. */
+  [data-settings-search]
+    [data-settings-group]
+    > :not([data-settings-card]):not(h2):not(:has([data-settings-card])) {
+    /* Utilities (e.g. flex) sit in a later layer: these must win over them. */
+    display: none !important;
+  }
+
   /* WebView2 (Edge) adds its own reveal and clear buttons to inputs; PasswordInput has one. */
   input::-ms-reveal,
   input::-ms-clear {

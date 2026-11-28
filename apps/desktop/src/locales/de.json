@@ -682,7 +682,9 @@
     "bell": "Glocke",
     "bellVisual": "Aufblitzen",
     "bellSound": "Ton",
-    "bellNone": "Aus"
+    "bellNone": "Aus",
+    "search": "Einstellungen durchsuchen",
+    "searchNone": "Keine Einstellung passt zu „{{query}}“."
   },
   "sftp": {
     "actions": "Aktionen",

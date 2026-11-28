@@ -1,7 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
+
+/**
+ * The settings search query (lower case). Inside a provider with a query, a [`Row`] whose label
+ * and description do not contain it is hidden, and a [`Card`] whose title contains it shows all
+ * of its rows; CSS (`[data-settings-search]` in index.css) hides cards and sections left
+ * without a match.
+ */
+const SettingsQuery = createContext('');
+export const SettingsQueryProvider = SettingsQuery.Provider;
+
+function textMatches(query: string, ...parts: ReactNode[]): boolean {
+  return parts.some((p) => typeof p === 'string' && p.toLowerCase().includes(query));
+}
 
 export function Card({
   children,
@@ -14,8 +27,12 @@ export function Card({
   title?: ReactNode;
   actions?: ReactNode;
 }) {
+  const query = useContext(SettingsQuery);
+  const titleMatch = query !== '' && textMatches(query, title);
   return (
     <section
+      data-settings-card
+      data-title-match={titleMatch || undefined}
       className={cn(
         'bg-surface-2 border-border rounded-[var(--radius-card)] border p-5',
         className,
@@ -27,7 +44,7 @@ export function Card({
           {actions}
         </header>
       ) : null}
-      {children}
+      {titleMatch ? <SettingsQuery.Provider value="">{children}</SettingsQuery.Provider> : children}
     </section>
   );
 }
@@ -80,8 +97,14 @@ export function Row({
   description?: ReactNode;
   children: ReactNode;
 }) {
+  const query = useContext(SettingsQuery);
+  const hidden = query !== '' && !textMatches(query, label, description);
   return (
-    <div className="flex min-h-11 items-center justify-between gap-4 py-1.5">
+    <div
+      data-setting
+      hidden={hidden}
+      className="flex min-h-11 items-center justify-between gap-4 py-1.5"
+    >
       <div className="min-w-0">
         <div className="text-[13.5px] font-bold">{label}</div>
         {description ? <div className="text-muted mt-0.5 text-xs">{description}</div> : null}
