@@ -129,7 +129,7 @@ function ThemePreview({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'flex flex-col gap-1.5 rounded-xl p-1.5 text-left ring-2 ring-transparent',
+        'flex flex-col gap-1.5 rounded-xl p-1.5 text-left ring-2 ring-transparent ring-inset',
         active && 'ring-accent',
       )}
     >

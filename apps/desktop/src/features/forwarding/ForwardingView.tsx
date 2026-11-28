@@ -48,7 +48,7 @@ function KindCard({
       data-kind={kind}
       onClick={onClick}
       className={cn(
-        'bg-surface-2 flex flex-col gap-1.5 rounded-xl p-3 text-left ring-2 ring-transparent',
+        'bg-surface-2 flex flex-col gap-1.5 rounded-xl p-3 text-left ring-2 ring-transparent ring-inset',
         active && 'ring-accent',
       )}
     >

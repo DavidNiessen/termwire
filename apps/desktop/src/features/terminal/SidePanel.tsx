@@ -285,7 +285,7 @@ function ThemeList({ tab, hostId }: { tab: TerminalTab | undefined; hostId: stri
               aria-pressed={current === th.id}
               onClick={() => pick(th.id)}
               className={cn(
-                'hover:bg-surface-3 rounded-xl p-1.5 text-left ring-2 ring-transparent disabled:opacity-50',
+                'hover:bg-surface-3 rounded-xl p-1.5 text-left ring-2 ring-transparent ring-inset disabled:opacity-50',
                 current === th.id && 'ring-accent',
               )}
             >
