@@ -59,6 +59,7 @@ import {
 } from '../terminal/themes';
 import { DEFAULT_LOGGING_SETTINGS, type LoggingSettings } from './logging';
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from './security';
+import { UnlockMethods } from './UnlockMethods';
 
 type Section =
   'appearance' | 'terminal' | 'security' | 'sync' | 'ai' | 'agents' | 'shortcuts' | 'about';
@@ -543,16 +544,8 @@ function Security({
             onCheckedChange={(v) => update({ lockOnBackground: v })}
           />
         </Row>
-        <Row label={t('settings.deviceUnlock')} description={t('settings.deviceUnlockHint')}>
-          <Switch
-            label={t('settings.deviceUnlock')}
-            checked={status.hasDeviceKey}
-            onCheckedChange={(v) =>
-              void run(() => commands.vaultSetDeviceUnlock(v), t('settings.saved'))
-            }
-          />
-        </Row>
       </Card>
+      <UnlockMethods status={status} onStatus={onStatus} />
       <Card title={t('settings.sessionLogs')}>
         <Row label={t('settings.recordSessions')} description={t('settings.recordSessionsHint')}>
           <Switch
@@ -562,7 +555,16 @@ function Security({
           />
         </Row>
       </Card>
-      <Card title={status.hasPassword ? t('settings.changePassword') : t('settings.setPassword')}>
+      <Card
+        title={
+          status.methods.password || status.methods.twoFactor
+            ? t('settings.changePassword')
+            : t('settings.setPassword')
+        }
+      >
+        {status.methods.twoFactor ? (
+          <p className="text-muted mb-2 text-xs">{t('unlock.passwordWithTwoFactor')}</p>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('lock.masterPassword')}>
             {(id) => <PasswordInput id={id} value={pw} onChange={(e) => setPw(e.target.value)} />}
@@ -577,7 +579,7 @@ function Security({
         <div className="mt-3 flex gap-2">
           <Button
             variant="primary"
-            disabled={pw.length < 8 || pw !== pw2}
+            disabled={pw.length < 8 || pw !== pw2 || status.methods.twoFactor}
             onClick={() =>
               void run(() => commands.vaultSetPassword(pw), t('settings.passwordChanged')).then(
                 () => {
@@ -589,7 +591,10 @@ function Security({
           >
             {t('common.save')}
           </Button>
-          {status.hasPassword && status.hasDeviceKey ? (
+          {status.methods.password &&
+          (status.methods.device ||
+            status.methods.autoUnlock ||
+            status.methods.passkeys.some((p) => !p.twoFactor)) ? (
             <Button
               variant="ghost"
               className="text-danger"

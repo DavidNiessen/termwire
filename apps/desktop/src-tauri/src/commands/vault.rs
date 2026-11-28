@@ -1,25 +1,55 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Vault lifecycle commands: create, unlock, lock, manage unlock methods.
+//! Vault lifecycle commands: select, create, unlock, lock, and manage the unlock methods
+//! (key slots, see `crate::unlock`).
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
-use crate::keystore;
 use crate::state::{AppState, OpenVault, list_vault_files};
+use crate::unlock::registry::{Startup, may_auto_unlock, startup_decision};
+use crate::unlock::{self, DeviceKind, Inputs, MethodsInfo, Prepared, platform};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::sync::atomic::Ordering;
 use tauri::State;
-use vault::{CreateOptions, KdfParams, SymmetricKey, Vault};
+use uuid::Uuid;
+use vault::{CreateOptions, KdfParams, Slot, SlotKind, SlotSecret, Vault};
 use zeroize::Zeroizing;
+
+/// A vault known on this device.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultEntry {
+    pub name: String,
+    /// Milliseconds since the epoch.
+    pub last_opened: Option<f64>,
+}
+
+/// What this device offers for unlocking.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlockCapabilities {
+    /// What "unlock with this device" uses here.
+    pub device: DeviceKind,
+    /// Whether device unlock can be set up now (e.g. Windows Hello is configured).
+    pub device_available: bool,
+    /// Why passkeys cannot be used here, if they cannot.
+    pub passkey_unavailable: Option<String>,
+    /// The app asks for the security key PIN itself (elsewhere the OS asks).
+    pub passkey_needs_pin: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultStatus {
     /// Names of all vaults on this device.
     pub vaults: Vec<String>,
-    /// Name of the open vault, if any.
+    /// All vaults on this device with registry details.
+    pub entries: Vec<VaultEntry>,
+    /// Name of the selected vault, if any.
     pub active: Option<String>,
     pub locked: bool,
-    pub has_password: bool,
-    pub has_device_key: bool,
+    /// Unlock methods of the selected vault on this device.
+    pub methods: MethodsInfo,
+    pub capabilities: UnlockCapabilities,
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]
@@ -28,8 +58,39 @@ pub struct CreateVaultRequest {
     pub name: String,
     /// Master password. Optional, but strongly recommended.
     pub password: Option<String>,
-    /// Also allow unlocking with a key stored in the system key store.
-    pub remember_on_device: bool,
+    /// Also allow unlocking with Windows Hello / Touch ID / the key store on this device.
+    pub device_unlock: bool,
+}
+
+/// How to unlock.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(tag = "method", rename_all = "camelCase")]
+pub enum UnlockRequest {
+    Password {
+        password: String,
+    },
+    /// Password and security key (two-factor unlock).
+    TwoFactor {
+        password: String,
+        /// Security key PIN, when the app asks for it.
+        pin: Option<String>,
+    },
+    /// Windows Hello, Touch ID or the key store.
+    Device,
+    Pin {
+        pin: String,
+    },
+    Passkey {
+        pin: Option<String>,
+    },
+}
+
+/// An unlock request from the UI, or the internal auto-unlock (never offered on the lock
+/// screen: a vault the user locked stays locked until restart or an explicit unlock).
+#[derive(Debug)]
+enum Method {
+    Ui(UnlockRequest),
+    Auto,
 }
 
 fn kdf() -> CmdResult<KdfParams> {
@@ -41,45 +102,204 @@ fn kdf() -> CmdResult<KdfParams> {
     Ok(p?)
 }
 
-fn status(state: &AppState) -> CmdResult<VaultStatus> {
-    let vaults = list_vault_files(&state.vaults_dir())?;
-    let guard = state.vault.lock();
-    Ok(match guard.as_ref() {
-        Some(open) => {
-            let m = open.vault.unlock_methods();
-            VaultStatus {
-                vaults,
-                active: Some(open.name.clone()),
-                locked: open.vault.is_locked(),
-                has_password: m.password,
-                has_device_key: m.device_key,
-            }
-        }
-        None => VaultStatus {
-            vaults,
-            active: None,
-            locked: true,
-            has_password: false,
-            has_device_key: false,
-        },
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+fn join_err(e: impl std::fmt::Display) -> CmdError {
+    CmdError::internal(e.to_string())
+}
+
+async fn capabilities() -> UnlockCapabilities {
+    let device = platform::device();
+    let passkeys = platform::passkeys();
+    UnlockCapabilities {
+        device: device.kind(),
+        device_available: device.available().await,
+        passkey_unavailable: passkeys.unavailable(),
+        passkey_needs_pin: passkeys.needs_pin(),
+    }
+}
+
+/// Opens the preferred vault (locked) if none is selected, so the lock screen can show its
+/// unlock methods.
+fn ensure_selected(state: &AppState) -> CmdResult<()> {
+    if state.vault.lock().is_some() {
+        return Ok(());
+    }
+    let on_disk = list_vault_files(&state.vaults_dir())?;
+    let Some(name) = state.update_registry(|r| r.preferred(&on_disk))? else {
+        return Ok(());
+    };
+    let vault = Vault::open(state.vault_path(&name)?)?;
+    let mut guard = state.vault.lock();
+    if guard.is_none() {
+        *guard = Some(OpenVault { name, vault });
+    }
+    Ok(())
+}
+
+async fn status(state: &AppState) -> CmdResult<VaultStatus> {
+    ensure_selected(state)?;
+    let names = list_vault_files(&state.vaults_dir())?;
+    let entries = state.update_registry(|r| {
+        r.vaults
+            .iter()
+            .map(|e| VaultEntry {
+                name: e.name.clone(),
+                last_opened: e.last_opened.map(|t| t as f64),
+            })
+            .collect()
+    })?;
+    let (active, locked, methods) = match state.vault.lock().as_ref() {
+        Some(open) => (
+            Some(open.name.clone()),
+            open.vault.is_locked(),
+            MethodsInfo::of(open.vault.slots()),
+        ),
+        None => (None, true, MethodsInfo::default()),
+    };
+    Ok(VaultStatus {
+        vaults: names,
+        entries,
+        active,
+        locked,
+        methods,
+        capabilities: capabilities().await,
     })
+}
+
+/// Records a successful unlock (or a new vault) in the registry.
+pub fn record_opened(state: &AppState, name: &str, id: Uuid) {
+    if let Err(e) = state.update_registry(|r| r.opened(name, id, now_ms())) {
+        tracing::warn!(error = %e, "could not update the vault registry");
+    }
+}
+
+/// Records the currently open vault in the registry (after a restore or pairing).
+pub fn record_current(state: &AppState) {
+    let current = state
+        .vault
+        .lock()
+        .as_ref()
+        .map(|o| (o.name.clone(), o.vault.vault_id()));
+    if let Some((name, id)) = current {
+        record_opened(state, &name, id);
+    }
+}
+
+/// Selects vault `name`: locks and closes the current one (ending its sessions) if it is a
+/// different vault, then opens `name` locked.
+async fn select(app: &tauri::AppHandle, state: &AppState, name: &str) -> CmdResult<()> {
+    let path = state.vault_path(name)?;
+    if state.vault.lock().as_ref().is_some_and(|o| o.name == name) {
+        return Ok(());
+    }
+    if !path.exists() {
+        return Err(CmdError::not_found(format!("no vault named {name}")));
+    }
+    close_current(app, state).await;
+    let vault = Vault::open(&path)?;
+    *state.vault.lock() = Some(OpenVault {
+        name: name.to_owned(),
+        vault,
+    });
+    let name = name.to_owned();
+    state.update_registry(|r| r.select(&name))?;
+    Ok(())
+}
+
+/// Locks the current vault (closing sessions, forwards, connections) and drops it.
+async fn close_current(app: &tauri::AppHandle, state: &AppState) {
+    let unlocked = state
+        .vault
+        .lock()
+        .as_ref()
+        .is_some_and(|o| !o.vault.is_locked());
+    if unlocked {
+        lock_inner(app).await;
+    }
+    *state.vault.lock() = None;
 }
 
 /// Returns the state of all vaults on this device.
 #[tauri::command]
 #[specta::specta]
-pub fn vault_status(state: State<'_, AppState>) -> CmdResult<VaultStatus> {
-    status(&state)
+pub async fn vault_status(state: State<'_, AppState>) -> CmdResult<VaultStatus> {
+    status(&state).await
 }
 
-/// Creates a new vault and opens it.
+/// Runs once per process at startup: opens the last selected vault without a prompt if it
+/// has an auto-unlock slot (and its key is in the key store); otherwise selects it for the
+/// lock screen. Later calls (e.g. after a manual lock and a window reload) only return the
+/// status, so a locked vault stays locked until the app restarts.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_startup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<VaultStatus> {
+    if state.startup_done.swap(true, Ordering::SeqCst) {
+        return status(&state).await;
+    }
+    let on_disk = list_vault_files(&state.vaults_dir())?;
+    let registry = state.update_registry(|r| r.clone())?;
+    let vaults_dir = state.vaults_dir();
+    let decision = startup_decision(
+        &registry,
+        &on_disk,
+        |name| {
+            Vault::open(vaults_dir.join(format!("{name}.vault")))
+                .is_ok_and(|v| v.slot_of(SlotKind::AutoUnlock).is_some())
+        },
+        true,
+    );
+    if let Startup::AutoUnlock(name) = decision
+        && let Err(e) = unlock_with(&app, &state, &name, Method::Auto).await
+    {
+        tracing::warn!(error = %e, "auto-unlock failed; showing the lock screen");
+    }
+    status(&state).await
+}
+
+/// Switches to another vault: locks and closes the current one, then opens `name` — without
+/// a prompt if it has auto-unlock on this device and was not locked by the user since the
+/// app started, otherwise locked (lock screen).
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_select(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> CmdResult<VaultStatus> {
+    select(&app, &state, &name).await?;
+    let has_slot =
+        state.vault.lock().as_ref().is_some_and(|o| {
+            o.vault.is_locked() && o.vault.slot_of(SlotKind::AutoUnlock).is_some()
+        });
+    let locked_by_user = state.locked_by_user.lock().contains(&name);
+    if may_auto_unlock(has_slot, locked_by_user)
+        && let Err(e) = unlock_with(&app, &state, &name, Method::Auto).await
+    {
+        tracing::warn!(error = %e, "auto-unlock failed; showing the lock screen");
+    }
+    status(&state).await
+}
+
+/// Creates a new vault and opens it (locking and closing the current one).
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_create(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     request: CreateVaultRequest,
 ) -> CmdResult<VaultStatus> {
     let path = state.vault_path(&request.name)?;
+    if path.exists() {
+        return Err(CmdError::invalid("a vault with this name already exists"));
+    }
     std::fs::create_dir_all(state.vaults_dir())?;
     let password = request.password.map(Zeroizing::new);
     if password.as_ref().is_some_and(|p| p.chars().count() < 8) {
@@ -87,105 +307,152 @@ pub async fn vault_create(
             "the master password must have at least 8 characters",
         ));
     }
-    if password.is_none() && !request.remember_on_device {
+    if password.is_none() && !request.device_unlock {
         return Err(CmdError::invalid(
             "choose a master password or allow unlocking on this device",
         ));
     }
-    let device_key = if request.remember_on_device {
-        Some(SymmetricKey::generate()?)
+    let device = platform::device();
+    let prepared = if request.device_unlock {
+        Some(unlock::prepare_device(device.as_ref(), &request.name).await?)
     } else {
         None
     };
     let kdf = kdf()?;
-    let dk = device_key.clone();
-    let vault = tauri::async_runtime::spawn_blocking(move || {
+    let meta = prepared.as_ref().map(|p| p.meta.clone());
+    let created = tauri::async_runtime::spawn_blocking(move || {
         Vault::create(
             &path,
             &CreateOptions {
                 password: password.as_ref().map(|p| p.as_bytes()),
-                device_key: dk.as_ref(),
                 kdf,
+                slots: prepared.iter().map(Prepared::as_new).collect(),
             },
         )
     })
     .await
-    .map_err(|e| CmdError::internal(e.to_string()))??;
-    if let Some(dk) = &device_key
-        && let Err(e) = keystore::store_device_key(&vault.vault_id(), dk)
-    {
-        // Roll back: a vault whose only unlock method is lost would be unusable.
-        let path = vault.path().to_path_buf();
-        drop(vault);
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_file(path.with_extension("vault-wal"));
-        let _ = std::fs::remove_file(path.with_extension("vault-shm"));
-        return Err(e);
-    }
+    .map_err(join_err)?;
+    let vault = match created {
+        Ok(v) => v,
+        Err(e) => {
+            // Roll back the Hello / Secure Enclave key or key-store entry.
+            if let Some(meta) = meta {
+                let _ = device.remove(&meta).await;
+            }
+            return Err(e.into());
+        }
+    };
+    close_current(&app, &state).await;
+    let id = vault.vault_id();
     *state.vault.lock() = Some(OpenVault {
-        name: request.name,
+        name: request.name.clone(),
         vault,
     });
-    status(&state)
+    record_opened(&state, &request.name, id);
+    status(&state).await
 }
 
-/// Opens (if needed) and unlocks a vault with the master password or, when `password` is
-/// `None`, with the device key from the system key store.
+/// Gathers a slot's inputs (prompting for Hello / Touch ID / a security key if needed)
+/// without holding the vault lock.
+async fn gather(slots: &[Slot], vault_id: Uuid, method: &Method) -> CmdResult<Inputs> {
+    let ks = platform::key_store();
+    let request = match method {
+        Method::Auto => return unlock::auto_input(slots, ks.as_ref(), vault_id),
+        Method::Ui(r) => r,
+    };
+    match request {
+        UnlockRequest::Password { password } => unlock::password_input(slots, password),
+        UnlockRequest::TwoFactor { password, pin } => {
+            unlock::passkey_input(
+                slots,
+                platform::passkeys().as_ref(),
+                Some(password),
+                pin.as_deref(),
+            )
+            .await
+        }
+        UnlockRequest::Device => unlock::device_input(slots, platform::device().as_ref()).await,
+        UnlockRequest::Pin { pin } => unlock::pin_input(slots, ks.as_ref(), vault_id, pin),
+        UnlockRequest::Passkey { pin } => {
+            unlock::passkey_input(slots, platform::passkeys().as_ref(), None, pin.as_deref()).await
+        }
+    }
+}
+
+async fn unlock_with(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    name: &str,
+    request: Method,
+) -> CmdResult<()> {
+    select(app, state, name).await?;
+    let (slots, vault_id) = {
+        let guard = state.vault.lock();
+        let open = guard
+            .as_ref()
+            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
+        if !open.vault.is_locked() {
+            return Ok(());
+        }
+        (open.vault.slots().to_vec(), open.vault.vault_id())
+    };
+    let inputs = gather(&slots, vault_id, &request).await?;
+    let slot = state.vault.clone();
+    let name2 = name.to_owned();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+        let mut guard = slot.lock();
+        let open = guard
+            .as_mut()
+            .filter(|o| o.name == name2 && o.vault.vault_id() == vault_id)
+            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "another vault was selected"))?;
+        if open.vault.is_locked() {
+            unlock::apply_unlock(&mut open.vault, &inputs, platform::key_store().as_ref())?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(join_err)??;
+    record_opened(state, name, vault_id);
+    state.locked_by_user.lock().remove(name);
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        crate::commands::forwarding::autostart(&app2).await;
+    });
+    Ok(())
+}
+
+/// Opens (selecting it if needed) and unlocks vault `name` with one of its unlock methods.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_unlock(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     name: String,
-    password: Option<String>,
+    request: UnlockRequest,
 ) -> CmdResult<VaultStatus> {
-    let path = state.vault_path(&name)?;
-    let password = password.map(Zeroizing::new);
-    let slot = state.vault.clone();
-    let name2 = name.clone();
-    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
-        let mut guard = slot.lock();
-        let reuse = guard.as_ref().is_some_and(|o| o.name == name2);
-        if !reuse {
-            *guard = Some(OpenVault {
-                name: name2,
-                vault: Vault::open(&path)?,
-            });
-        }
-        let open = guard
-            .as_mut()
-            .ok_or_else(|| CmdError::internal("vault slot empty"))?;
-        if !open.vault.is_locked() {
-            return Ok(());
-        }
-        if let Some(pw) = &password {
-            open.vault.unlock_with_password(pw.as_bytes())?;
-        } else {
-            let key = keystore::load_device_key(&open.vault.vault_id())?.ok_or_else(|| {
-                CmdError::new(
-                    ErrorCode::Authentication,
-                    "no device key is stored for this vault; enter the master password",
-                )
-            })?;
-            open.vault.unlock_with_device_key(&key)?;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| CmdError::internal(e.to_string()))??;
-    let app2 = app.clone();
-    tauri::async_runtime::spawn(async move {
-        crate::commands::forwarding::autostart(&app2).await;
-    });
-    status(&state)
+    unlock_with(&app, &state, &name, Method::Ui(request)).await?;
+    status(&state).await
 }
 
 /// Emitted after the core locks the vault on its own (e.g. when the computer sleeps).
 pub const VAULT_LOCKED: &str = "vault://locked";
 
+/// Locks the open vault because the user asked (or auto-lock / sleep did): like
+/// [`lock_inner`], and the vault will not auto-unlock again until the app restarts or the
+/// user unlocks it.
+pub async fn lock_vault(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let name = state.vault.lock().as_ref().map(|o| o.name.clone());
+    if let Some(name) = name {
+        state.locked_by_user.lock().insert(name);
+    }
+    lock_inner(app).await;
+}
+
 /// Closes sessions, forwards and connections, then locks the open vault and wipes decrypted
 /// data from memory.
-pub async fn lock_vault(app: &tauri::AppHandle) {
+async fn lock_inner(app: &tauri::AppHandle) {
     use tauri::{Emitter as _, Manager};
     app.state::<crate::sessions::SessionManager>().close_all();
     app.state::<crate::commands::forwarding::ForwardManager>()
@@ -213,7 +480,56 @@ pub async fn vault_lock(
     state: State<'_, AppState>,
 ) -> CmdResult<VaultStatus> {
     lock_vault(&app).await;
-    status(&state)
+    status(&state).await
+}
+
+// ----- managing unlock methods ---------------------------------------------------------------
+
+/// Snapshot of the unlocked vault's slots.
+fn unlocked_slots(state: &AppState) -> CmdResult<(Vec<Slot>, Uuid)> {
+    state.with_vault(|v| Ok((v.slots().to_vec(), v.vault_id())))
+}
+
+/// Adds `prepared` under the lock (replacing `replace`), off the async executor.
+async fn add(state: &AppState, prepared: Prepared, replace: Vec<Uuid>) -> CmdResult<()> {
+    let slot = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+        let ks = platform::key_store();
+        let mut guard = slot.lock();
+        let Some(open) = guard.as_mut().filter(|o| !o.vault.is_locked()) else {
+            prepared.discard(ks.as_ref());
+            return Err(CmdError::new(ErrorCode::Locked, "the vault is locked"));
+        };
+        unlock::apply_add(&mut open.vault, &prepared, &replace, ks.as_ref())?;
+        Ok(())
+    })
+    .await
+    .map_err(join_err)?
+}
+
+/// Removes slots under the lock and deletes their device credentials afterwards.
+async fn remove(state: &AppState, ids: Vec<Uuid>) -> CmdResult<()> {
+    let removed = state.with_vault(|v| {
+        let ks = platform::key_store();
+        let mut out = Vec::new();
+        for id in ids {
+            out.push(unlock::apply_remove(v, id, ks.as_ref())?);
+        }
+        Ok(out)
+    })?;
+    let device = platform::device();
+    for s in removed.iter().filter(|s| s.kind == SlotKind::Device) {
+        let _ = device.remove(&s.meta).await;
+    }
+    Ok(())
+}
+
+fn ids_of(slots: &[Slot], kind: SlotKind) -> Vec<Uuid> {
+    slots
+        .iter()
+        .filter(|s| s.kind == kind)
+        .map(|s| s.id)
+        .collect()
 }
 
 /// Sets or changes the master password of the open vault.
@@ -229,6 +545,12 @@ pub async fn vault_set_password(
             "the master password must have at least 8 characters",
         ));
     }
+    let (slots, _) = unlocked_slots(&state)?;
+    if slots.iter().any(|s| s.kind == SlotKind::PasswordPasskey) {
+        return Err(CmdError::invalid(
+            "two-factor unlock is on: turn it off to change the master password, then turn it on again",
+        ));
+    }
     let kdf = kdf()?;
     let slot = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
@@ -240,35 +562,226 @@ pub async fn vault_set_password(
         Ok(())
     })
     .await
-    .map_err(|e| CmdError::internal(e.to_string()))??;
-    status(&state)
+    .map_err(join_err)??;
+    status(&state).await
 }
 
-/// Removes the master password (only allowed when device unlock is enabled).
+/// Removes the master password (only allowed when another unlock method remains).
 #[tauri::command]
 #[specta::specta]
-pub fn vault_remove_password(state: State<'_, AppState>) -> CmdResult<VaultStatus> {
-    state.with_vault(|v| Ok(v.remove_password()?))?;
-    status(&state)
+pub async fn vault_remove_password(state: State<'_, AppState>) -> CmdResult<VaultStatus> {
+    let (slots, _) = unlocked_slots(&state)?;
+    remove(&state, ids_of(&slots, SlotKind::Password)).await?;
+    status(&state).await
 }
 
-/// Enables or disables unlocking with the system key store on this device.
+/// Turns device unlock (Windows Hello, Touch ID, or the key store) on or off.
 #[tauri::command]
 #[specta::specta]
-pub fn vault_set_device_unlock(
+pub async fn vault_set_device_unlock(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> CmdResult<VaultStatus> {
-    state.with_vault(|v| {
-        if enabled {
-            let key = SymmetricKey::generate()?;
-            keystore::store_device_key(&v.vault_id(), &key)?;
-            v.set_device_key(&key)?;
-        } else {
-            v.remove_device_key()?;
-            keystore::delete_device_key(&v.vault_id())?;
+    let (slots, _) = unlocked_slots(&state)?;
+    let existing = ids_of(&slots, SlotKind::Device);
+    if enabled {
+        let name = state
+            .vault
+            .lock()
+            .as_ref()
+            .map(|o| o.name.clone())
+            .unwrap_or_default();
+        let device = platform::device();
+        let prepared = unlock::prepare_device(device.as_ref(), &name).await?;
+        let meta = prepared.meta.clone();
+        if let Err(e) = add(&state, prepared, Vec::new()).await {
+            let _ = device.remove(&meta).await;
+            return Err(e);
         }
-        Ok(())
-    })?;
-    status(&state)
+        // A re-enrollment replaces the previous device slot.
+        if !existing.is_empty() {
+            remove(&state, existing).await?;
+        }
+    } else {
+        remove(&state, existing).await?;
+    }
+    status(&state).await
+}
+
+/// Sets or changes (`Some`) or removes (`None`) the PIN of this device.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_set_pin(
+    state: State<'_, AppState>,
+    pin: Option<String>,
+) -> CmdResult<VaultStatus> {
+    let (slots, vault_id) = unlocked_slots(&state)?;
+    let existing = ids_of(&slots, SlotKind::Pin);
+    match pin.map(Zeroizing::new) {
+        Some(pin) => {
+            let old: Vec<Slot> = slots
+                .iter()
+                .filter(|s| s.kind == SlotKind::Pin)
+                .cloned()
+                .collect();
+            let prepared = tauri::async_runtime::spawn_blocking(move || {
+                unlock::prepare_pin(platform::key_store().as_ref(), vault_id, &pin)
+            })
+            .await
+            .map_err(join_err)??;
+            add(&state, prepared, existing).await?;
+            // The replaced slot's device secret is no longer needed.
+            let ks = platform::key_store();
+            for s in old {
+                if let Ok(a) = unlock::meta_str(&s.meta, "account") {
+                    let _ = ks.delete(a);
+                }
+            }
+        }
+        None => remove(&state, existing).await?,
+    }
+    status(&state).await
+}
+
+/// Registers a passkey / security key that unlocks the vault on its own.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_add_passkey(
+    state: State<'_, AppState>,
+    label: String,
+    pin: Option<String>,
+) -> CmdResult<VaultStatus> {
+    unlocked_slots(&state)?;
+    let label = if label.trim().is_empty() {
+        "Security key".to_owned()
+    } else {
+        label.trim().to_owned()
+    };
+    let pin = pin.map(Zeroizing::new);
+    let prepared = unlock::prepare_passkey(
+        platform::passkeys().as_ref(),
+        &label,
+        pin.as_deref().map(String::as_str),
+        None,
+    )
+    .await?;
+    add(&state, prepared, Vec::new()).await?;
+    status(&state).await
+}
+
+/// Removes one unlock method by slot id (passkeys, two-factor keys, ...).
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_remove_unlock_method(
+    state: State<'_, AppState>,
+    id: String,
+) -> CmdResult<VaultStatus> {
+    let id = Uuid::parse_str(&id).map_err(|_| CmdError::invalid("bad unlock method id"))?;
+    remove(&state, vec![id]).await?;
+    status(&state).await
+}
+
+/// Two-factor unlock (master password **and** a security key).
+///
+/// * `enabled`: registers a security key and replaces the password-only slot by a combined
+///   one (or adds another key when two-factor unlock is already on). The password is
+///   checked against the password-only slot when there is one.
+/// * not `enabled`: replaces every combined slot by a password-only slot with `password`.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_set_two_factor(
+    state: State<'_, AppState>,
+    enabled: bool,
+    password: String,
+    label: String,
+    pin: Option<String>,
+) -> CmdResult<VaultStatus> {
+    let password = Zeroizing::new(password);
+    if password.chars().count() < 8 {
+        return Err(CmdError::invalid(
+            "the master password must have at least 8 characters",
+        ));
+    }
+    let (slots, _) = unlocked_slots(&state)?;
+    let password_only = ids_of(&slots, SlotKind::Password);
+    let combined = ids_of(&slots, SlotKind::PasswordPasskey);
+    let kdf = kdf()?;
+    if enabled {
+        if let Some(id) = password_only.first() {
+            let id = *id;
+            let pw = password.clone();
+            let slot = state.vault.clone();
+            tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+                let guard = slot.lock();
+                let open = guard
+                    .as_ref()
+                    .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
+                open.vault
+                    .verify_slot(id, &SlotSecret::password(pw.as_bytes()))
+                    .map_err(|_| {
+                        CmdError::new(ErrorCode::Authentication, "the master password is wrong")
+                    })
+            })
+            .await
+            .map_err(join_err)??;
+        } else if combined.is_empty() {
+            return Err(CmdError::invalid(
+                "set a master password first: two-factor unlock combines it with a security key",
+            ));
+        }
+        let label = if label.trim().is_empty() {
+            "Security key".to_owned()
+        } else {
+            label.trim().to_owned()
+        };
+        let pin = pin.map(Zeroizing::new);
+        let prepared = unlock::prepare_passkey(
+            platform::passkeys().as_ref(),
+            &label,
+            pin.as_deref().map(String::as_str),
+            Some((&password, kdf)),
+        )
+        .await?;
+        add(&state, prepared, password_only).await?;
+    } else {
+        if combined.is_empty() {
+            return status(&state).await;
+        }
+        let prepared = Prepared {
+            kind: SlotKind::Password,
+            label: String::new(),
+            meta: serde_json::Value::Null,
+            kdf: Some(kdf),
+            password: Some(Zeroizing::new(password.as_bytes().to_vec())),
+            factor: None,
+            account: None,
+        };
+        add(&state, prepared, combined).await?;
+    }
+    status(&state).await
+}
+
+/// Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). Off
+/// deletes the key-store entry.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_set_auto_unlock(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> CmdResult<VaultStatus> {
+    let (slots, vault_id) = unlocked_slots(&state)?;
+    let existing = ids_of(&slots, SlotKind::AutoUnlock);
+    if enabled {
+        if existing.is_empty() {
+            let prepared = tauri::async_runtime::spawn_blocking(move || {
+                unlock::prepare_auto_unlock(platform::key_store().as_ref(), vault_id)
+            })
+            .await
+            .map_err(join_err)??;
+            add(&state, prepared, Vec::new()).await?;
+        }
+    } else {
+        remove(&state, existing).await?;
+    }
+    status(&state).await
 }

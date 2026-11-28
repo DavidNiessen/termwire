@@ -26,6 +26,7 @@ mod sessions;
 mod sleep;
 mod state;
 mod sync_git;
+mod unlock;
 
 use commands::{
     agent as agent_cmd, ai, complete, data, entities, files, forwarding, keys, logs, platform,
@@ -41,12 +42,19 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             platform::platform_info,
             vault_cmd::vault_status,
+            vault_cmd::vault_startup,
+            vault_cmd::vault_select,
             vault_cmd::vault_create,
             vault_cmd::vault_unlock,
             vault_cmd::vault_lock,
             vault_cmd::vault_set_password,
             vault_cmd::vault_remove_password,
             vault_cmd::vault_set_device_unlock,
+            vault_cmd::vault_set_pin,
+            vault_cmd::vault_add_passkey,
+            vault_cmd::vault_remove_unlock_method,
+            vault_cmd::vault_set_two_factor,
+            vault_cmd::vault_set_auto_unlock,
             entities::list_hosts,
             entities::save_host,
             entities::delete_host,

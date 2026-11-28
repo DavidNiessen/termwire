@@ -1,56 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Access to the operating system's secret store.
+//! Access to the operating system's secret store, for small random secrets of the vault's
+//! key slots (see `unlock.rs`): the PIN slot's device secret, the auto-unlock key, and on
+//! Linux and mobile the device unlock key.
 //!
-//! The device key that wraps a vault key is stored in:
 //! * macOS / iOS: Keychain (`kSecClassGenericPassword`, this-device-only on iOS)
-//! * Windows: Credential Manager (DPAPI-protected)
+//! * Windows: Credential Manager (DPAPI-protected; readable by every program of the user)
 //! * Linux: Secret Service (GNOME Keyring, KWallet) over D-Bus
 //! * Android: Android Keystore through the native secure-store plugin
+//!
+//! Values are stored base64 encoded.
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use vault::SymmetricKey;
 use zeroize::Zeroizing;
 
 #[cfg(not(target_os = "android"))]
 const SERVICE: &str = "dev.niessen.vaultport";
 
-fn account(vault_id: &uuid::Uuid) -> String {
-    format!("vault-device-key:{vault_id}")
+fn decode(s: &str) -> CmdResult<Zeroizing<Vec<u8>>> {
+    Ok(Zeroizing::new(STANDARD.decode(s.as_bytes()).map_err(
+        |_| CmdError::internal("corrupt entry in the system key store"),
+    )?))
 }
 
-/// Stores a device key for a vault.
+/// Stores `secret` under `account`.
 #[cfg(not(target_os = "android"))]
-pub fn store_device_key(vault_id: &uuid::Uuid, key: &SymmetricKey) -> CmdResult<()> {
-    let entry = keyring::Entry::new(SERVICE, &account(vault_id)).map_err(map_err)?;
-    let encoded = Zeroizing::new(STANDARD.encode(key.as_bytes()));
+pub fn set(account: &str, secret: &[u8]) -> CmdResult<()> {
+    let entry = keyring::Entry::new(SERVICE, account).map_err(map_err)?;
+    let encoded = Zeroizing::new(STANDARD.encode(secret));
     entry.set_password(&encoded).map_err(map_err)
 }
 
-/// Loads the device key for a vault, if one was stored.
+/// Loads the secret stored under `account`, if any.
 #[cfg(not(target_os = "android"))]
-pub fn load_device_key(vault_id: &uuid::Uuid) -> CmdResult<Option<SymmetricKey>> {
-    let entry = keyring::Entry::new(SERVICE, &account(vault_id)).map_err(map_err)?;
+pub fn get(account: &str) -> CmdResult<Option<Zeroizing<Vec<u8>>>> {
+    let entry = keyring::Entry::new(SERVICE, account).map_err(map_err)?;
     match entry.get_password() {
-        Ok(s) => {
-            let s = Zeroizing::new(s);
-            let bytes = Zeroizing::new(
-                STANDARD
-                    .decode(s.as_bytes())
-                    .map_err(|_| CmdError::internal("corrupt device key in key store"))?,
-            );
-            Ok(Some(SymmetricKey::from_slice(&bytes)?))
-        }
+        Ok(s) => decode(&Zeroizing::new(s)).map(Some),
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => Err(map_err(e)),
     }
 }
 
-/// Removes the device key for a vault.
+/// Removes the secret stored under `account` (missing entries are fine).
 #[cfg(not(target_os = "android"))]
-pub fn delete_device_key(vault_id: &uuid::Uuid) -> CmdResult<()> {
-    let entry = keyring::Entry::new(SERVICE, &account(vault_id)).map_err(map_err)?;
+pub fn delete(account: &str) -> CmdResult<()> {
+    let entry = keyring::Entry::new(SERVICE, account).map_err(map_err)?;
     match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(map_err(e)),
@@ -65,8 +61,8 @@ fn map_err(e: keyring::Error) -> CmdError {
     )
 }
 
-// Android: the device key is stored by the native plugin, wrapped by an AES-256-GCM key that
-// lives in the Android Keystore (StrongBox when available).
+// Android: secrets are stored by the native plugin, wrapped by an AES-256-GCM key that lives
+// in the Android Keystore (StrongBox when available).
 #[cfg(target_os = "android")]
 fn services() -> CmdResult<&'static tauri_plugin_vaultport_mobile::MobileServices<tauri::Wry>> {
     use tauri_plugin_vaultport_mobile::MobileServicesExt as _;
@@ -83,37 +79,44 @@ fn map_native(e: tauri_plugin_vaultport_mobile::Error) -> CmdError {
     )
 }
 
-/// Stores a device key for a vault.
+/// Stores `secret` under `account`.
 #[cfg(target_os = "android")]
-pub fn store_device_key(vault_id: &uuid::Uuid, key: &SymmetricKey) -> CmdResult<()> {
-    let encoded = Zeroizing::new(STANDARD.encode(key.as_bytes()));
+pub fn set(account: &str, secret: &[u8]) -> CmdResult<()> {
+    let encoded = Zeroizing::new(STANDARD.encode(secret));
     services()?
-        .secure_set(&account(vault_id), &encoded)
+        .secure_set(account, &encoded)
         .map_err(map_native)
 }
 
-/// Loads the device key for a vault, if one was stored.
+/// Loads the secret stored under `account`, if any.
 #[cfg(target_os = "android")]
-pub fn load_device_key(vault_id: &uuid::Uuid) -> CmdResult<Option<SymmetricKey>> {
-    let Some(s) = services()?
-        .secure_get(&account(vault_id))
-        .map_err(map_native)?
-    else {
+pub fn get(account: &str) -> CmdResult<Option<Zeroizing<Vec<u8>>>> {
+    let Some(s) = services()?.secure_get(account).map_err(map_native)? else {
         return Ok(None);
     };
-    let s = Zeroizing::new(s);
-    let bytes = Zeroizing::new(
-        STANDARD
-            .decode(s.as_bytes())
-            .map_err(|_| CmdError::internal("corrupt device key in key store"))?,
-    );
-    Ok(Some(SymmetricKey::from_slice(&bytes)?))
+    decode(&Zeroizing::new(s)).map(Some)
 }
 
-/// Removes the device key for a vault.
+/// Removes the secret stored under `account`.
 #[cfg(target_os = "android")]
-pub fn delete_device_key(vault_id: &uuid::Uuid) -> CmdResult<()> {
-    services()?
-        .secure_delete(&account(vault_id))
-        .map_err(map_native)
+pub fn delete(account: &str) -> CmdResult<()> {
+    services()?.secure_delete(account).map_err(map_native)
+}
+
+/// The OS key store as a [`crate::unlock::KeyStore`].
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OsKeyStore;
+
+impl crate::unlock::KeyStore for OsKeyStore {
+    fn get(&self, account: &str) -> CmdResult<Option<Zeroizing<Vec<u8>>>> {
+        get(account)
+    }
+
+    fn set(&self, account: &str, secret: &[u8]) -> CmdResult<()> {
+        set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> CmdResult<()> {
+        delete(account)
+    }
 }

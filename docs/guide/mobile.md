@@ -33,7 +33,7 @@ On phones, a key bar sits above the on-screen keyboard with the keys that touch 
 - **Screen privacy:** on Android the app window is marked secure (`FLAG_SECURE`), so screenshots and screen recordings show nothing and the app switcher shows a blank preview. On iOS and iPadOS the app covers itself with a blur when it leaves the foreground, so the app switcher does not show your terminal.
 - The vault's Argon2id parameters are tuned for phones (64 MiB) so unlocking stays quick.
 
-**Unlock with this device** works on both platforms: on iOS and iPadOS the unlock key is kept in the Keychain with "this device only" access; on Android it is encrypted with an AES-256-GCM key inside the Android Keystore (StrongBox when available). See [The vault](/concepts/vault#unlocking).
+**Unlock with this device** works on both platforms: on iOS and iPadOS the unlock key is kept in the Keychain with "this device only" access; on Android it is encrypted with an AES-256-GCM key inside the Android Keystore (StrongBox when available). Unlike Windows Hello and Touch ID on desktop, it is not bound to a biometric prompt. A **PIN** and opt-in **auto-unlock** are available too; security keys and passkeys are desktop-only for now. See [The vault](/concepts/vault#unlocking).
 
 ## Staying connected in the background
 

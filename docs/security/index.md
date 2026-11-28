@@ -23,18 +23,19 @@ Vaultport handles private keys, passwords and access to production infrastructur
 
 ## Threats considered
 
-| Adversary                                              | Mitigation                                                                                                                                                      |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Someone with a copy of your vault file or backup       | XChaCha20-Poly1305 encryption, Argon2id (256 MiB desktop / 64 MiB mobile) against offline guessing                                                              |
-| Your sync storage provider or anyone with access to it | Ciphertext only; per-device hash chains detect forged, reordered, rolled-back or dropped data — see [Sync protocol](/security/sync)                             |
-| A network attacker (man-in-the-middle)                 | Host-key verification on every hop, `@revoked` and CA support, strict KEX (Terrapin mitigation) — see [Host-key policy](/security/host-keys)                    |
-| A future quantum adversary recording traffic           | `mlkem768x25519-sha256` hybrid key exchange preferred by default                                                                                                |
-| A malicious or compromised SSH server                  | Read-only in-process agent, validated SFTP file names, no symlink following on delete, OSC 52 clipboard writes need consent                                     |
-| A compromised dependency in the web UI                 | Secrets never reach the UI; Tauri isolation pattern, strict CSP, frozen prototypes, least-privilege capabilities — see [App isolation](/security/app-isolation) |
-| Malicious import files                                 | Size limits, bounded nesting, panic-free parsers, validation of every entity                                                                                    |
-| Prompt injection into an AI agent via server output    | Agents never see secrets; every change needs approval in the app, read-only mode and host scope, audit log — see [below](#ai-agents-over-mcp)                   |
-| Prompt injection into the local AI                     | Remote text framed as data, grammar-constrained output, validation, never auto-executed                                                                         |
-| A tampered download                                    | SHA-256 checksums, Sigstore signatures, build-provenance attestations, SBOM — see [Supply chain](/security/supply-chain)                                        |
+| Adversary                                              | Mitigation                                                                                                                                                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Someone with a copy of your vault file or backup       | XChaCha20-Poly1305 encryption, Argon2id (256 MiB desktop / 64 MiB mobile) against offline guessing; optional two-factor unlock (password + security key) — see [key slots](/security/vault-crypto#key-slots) |
+| Other programs or people using your OS account         | Windows Hello / Touch ID unlock bound to TPM / Secure Enclave keys; PIN attempts limited by the app; auto-unlock is opt-in and documented as unprotected — see [key slots](/security/vault-crypto#key-slots) |
+| Your sync storage provider or anyone with access to it | Ciphertext only; per-device hash chains detect forged, reordered, rolled-back or dropped data — see [Sync protocol](/security/sync)                                                                          |
+| A network attacker (man-in-the-middle)                 | Host-key verification on every hop, `@revoked` and CA support, strict KEX (Terrapin mitigation) — see [Host-key policy](/security/host-keys)                                                                 |
+| A future quantum adversary recording traffic           | `mlkem768x25519-sha256` hybrid key exchange preferred by default                                                                                                                                             |
+| A malicious or compromised SSH server                  | Read-only in-process agent, validated SFTP file names, no symlink following on delete, OSC 52 clipboard writes need consent                                                                                  |
+| A compromised dependency in the web UI                 | Secrets never reach the UI; Tauri isolation pattern, strict CSP, frozen prototypes, least-privilege capabilities — see [App isolation](/security/app-isolation)                                              |
+| Malicious import files                                 | Size limits, bounded nesting, panic-free parsers, validation of every entity                                                                                                                                 |
+| Prompt injection into an AI agent via server output    | Agents never see secrets; every change needs approval in the app, read-only mode and host scope, audit log — see [below](#ai-agents-over-mcp)                                                                |
+| Prompt injection into the local AI                     | Remote text framed as data, grammar-constrained output, validation, never auto-executed                                                                                                                      |
+| A tampered download                                    | SHA-256 checksums, Sigstore signatures, build-provenance attestations, SBOM — see [Supply chain](/security/supply-chain)                                                                                     |
 
 ## AI agents over MCP
 

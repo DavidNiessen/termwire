@@ -60,7 +60,7 @@ Hosts, groups, identities, keys, snippets, port-forward rules, known hosts, clou
 
 ### `vault`
 
-Envelope encryption (XChaCha20-Poly1305, Argon2id key wrapping, OS key-store device keys), a per-field last-writer-wins CRDT ordered by hybrid logical clocks, stored as an op log plus materialized documents in SQLite. Secrets are separate records decrypted on demand. See [Vault cryptography](/security/vault-crypto).
+Envelope encryption (XChaCha20-Poly1305, key slots: Argon2id password and PIN wraps, device, passkey and two-factor wraps), a per-field last-writer-wins CRDT ordered by hybrid logical clocks, stored as an op log plus materialized documents in SQLite. Secrets are separate records decrypted on demand. See [Vault cryptography](/security/vault-crypto).
 
 ### `ssh-engine`
 
@@ -119,7 +119,7 @@ A small, dependency-light [Model Context Protocol](https://modelcontextprotocol.
 - **Commands** for vault lifecycle, entities, sessions, files, forwarding, keys, logs, import, cloud, sync, AI and updates. TypeScript bindings are generated with `tauri-specta`.
 - A **session manager** runs SSH, Mosh, Telnet, serial and local PTY sessions and streams their events to the UI.
 - A **connection pool** shares SSH connections between SFTP panes and port forwards.
-- The **key store** module keeps device unlock keys in Keychain, Credential Manager or Secret Service, and on Android through the mobile plugin.
+- The **unlock** module turns Windows Hello, Touch ID, PINs, security keys (hmac-secret) and the OS key store into vault key slots, and keeps the registry of vaults on the device; the **key store** module keeps PIN device secrets, auto-unlock keys and (Linux, mobile) device unlock keys in Keychain, Credential Manager or Secret Service, and on Android through the mobile plugin.
 - The **mobile plugin** (`plugins/mobile`, Kotlin and Swift) provides the Android Keystore secure store and hardware keys, the Android keep-alive foreground service and screen privacy. It exposes no commands to the web UI.
 - The **agent** module serves AI agents over the Model Context Protocol (see [AI agents](/guide/ai-agents)); `vaultport mcp` is the stdio relay that MCP clients start.
 - **Recorders** write session logs and collect command history.

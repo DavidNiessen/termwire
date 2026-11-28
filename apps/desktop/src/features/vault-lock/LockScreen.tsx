@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** First-run vault creation and unlock screen. */
-import { CloudOff, Fingerprint, KeyRound, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
-import { useState, type SubmitEvent } from 'react';
+import {
+  CloudOff,
+  Fingerprint,
+  Hash,
+  KeyRound,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+  Usb,
+} from 'lucide-react';
+import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Logo } from '@/components/Logo';
 import { Button } from '@/components/ui/button';
 import { Select, Switch } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
-import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
-import { usePlatform } from '@/lib/platform';
+import { commands, errorMessage, type UnlockRequest, type VaultStatus } from '@/lib/ipc';
+
+import { availableMethods, deviceLabelKey, type LockMethod } from './methods';
 
 /** Rough password strength estimate (0-4) for user feedback only. */
 export function passwordStrength(pw: string): number {
@@ -169,7 +179,19 @@ function RestoreOrPair({
   );
 }
 
-export function LockScreen({
+/** The pre-unlock screens a caller can open directly (e.g. from the vault switcher). */
+export type LockScreenStart = 'create' | 'restore' | 'pair';
+
+const methodIcon: Record<LockMethod, ReactNode> = {
+  device: <Fingerprint className="size-4" />,
+  pin: <Hash className="size-4" />,
+  passkey: <Usb className="size-4" />,
+  twoFactor: <ShieldCheck className="size-4" />,
+  password: <KeyRound className="size-4" />,
+};
+
+/** Unlocks the selected vault with the methods it has on this device. */
+function UnlockForm({
   status,
   onChange,
 }: {
@@ -177,35 +199,254 @@ export function LockScreen({
   onChange: (s: VaultStatus) => void;
 }) {
   const { t } = useTranslation();
-  const platform = usePlatform();
-  const creating = status.vaults.length === 0;
-  const [mode, setMode] = useState<'unlock' | 'create'>(creating ? 'create' : 'unlock');
-  const [extra, setExtra] = useState<'restore' | 'pair' | null>(null);
-  const [name, setName] = useState(status.active ?? status.vaults[0] ?? 'personal');
+  const methods = availableMethods(status.methods);
+  const caps = status.capabilities;
+  const name = status.active ?? status.vaults[0] ?? '';
+  const [chosen, setChosen] = useState<LockMethod | null>(null);
+  const method = chosen && methods.includes(chosen) ? chosen : (methods[0] ?? null);
   const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [remember, setRemember] = useState(true);
+  const [pin, setPin] = useState('');
+  const [keyPin, setKeyPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const label = (m: LockMethod) =>
+    m === 'device'
+      ? t('unlock.unlockWith', { method: t(deviceLabelKey(caps.device)) })
+      : t(`unlock.method.${m}`);
+
+  const unlock = async (request: UnlockRequest) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await commands.vaultUnlock(name, request);
+      setPassword('');
+      setPin('');
+      setKeyPin('');
+      onChange(next);
+    } catch (err) {
+      setError(errorMessage(err));
+      // A wiped PIN or a used attempt changes what the screen offers.
+      await commands.vaultStatus().then(onChange, () => undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const select = async (next: string) => {
+    setError(null);
+    setChosen(null);
+    try {
+      onChange(await commands.vaultSelect(next));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  const submit = (e: SubmitEvent) => {
+    e.preventDefault();
+    if (busy || !method) return;
+    const keyPinOrNull = caps.passkeyNeedsPin && keyPin ? keyPin : null;
+    switch (method) {
+      case 'device':
+        void unlock({ method: 'device' });
+        break;
+      case 'pin':
+        void unlock({ method: 'pin', pin });
+        break;
+      case 'passkey':
+        void unlock({ method: 'passkey', pin: keyPinOrNull });
+        break;
+      case 'twoFactor':
+        void unlock({ method: 'twoFactor', password, pin: keyPinOrNull });
+        break;
+      case 'password':
+        void unlock({ method: 'password', password });
+        break;
+    }
+  };
+
+  const attemptsHint =
+    status.methods.pin && status.methods.pinAttemptsLeft < 5
+      ? t('unlock.pinAttemptsLeft', { count: status.methods.pinAttemptsLeft })
+      : undefined;
+
+  const keyPinField =
+    caps.passkeyNeedsPin && (method === 'passkey' || method === 'twoFactor') ? (
+      <Field label={t('unlock.keyPin')} hint={t('unlock.keyPinHint')}>
+        {(id) => (
+          <PasswordInput id={id} value={keyPin} onChange={(e) => setKeyPin(e.target.value)} />
+        )}
+      </Field>
+    ) : null;
+
+  const canSubmit =
+    method === 'password' || method === 'twoFactor'
+      ? password.length > 0
+      : method === 'pin'
+        ? pin.length >= 4
+        : method !== null;
+
+  return (
+    <form onSubmit={submit} className={panel}>
+      <div className="flex items-center gap-3">
+        <span className="bg-accent-soft text-accent-text flex size-10 items-center justify-center rounded-full">
+          <Lock className="size-[18px]" />
+        </span>
+        <div>
+          <h2 className="text-[18px] leading-tight font-extrabold tracking-tight">
+            {t('lock.unlockTitle')}
+          </h2>
+          <p className="text-accent-text mt-0.5 font-mono text-[12px]">{name}</p>
+        </div>
+      </div>
+
+      {status.vaults.length > 1 ? (
+        <Field label={t('lock.vault')}>
+          {(id) => (
+            <Select id={id} value={name} onChange={(e) => void select(e.target.value)}>
+              {status.vaults.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      ) : null}
+
+      {method === null ? (
+        <p className="text-muted text-[13px]" role="alert">
+          {error ?? t('unlock.noMethods')}
+        </p>
+      ) : null}
+
+      {method === 'password' || method === 'twoFactor' ? (
+        <Field
+          label={t('lock.masterPassword')}
+          error={error}
+          hint={method === 'twoFactor' ? t('unlock.twoFactorHint') : undefined}
+        >
+          {(id) => (
+            <PasswordInput
+              id={id}
+              autoFocus
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-invalid={Boolean(error)}
+            />
+          )}
+        </Field>
+      ) : null}
+
+      {method === 'pin' ? (
+        <Field
+          label={t('unlock.pin')}
+          error={error ? [error, attemptsHint].filter(Boolean).join(' · ') : undefined}
+          hint={attemptsHint}
+        >
+          {(id) => (
+            <PasswordInput
+              id={id}
+              autoFocus
+              inputMode="numeric"
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              aria-invalid={Boolean(error)}
+            />
+          )}
+        </Field>
+      ) : null}
+
+      {keyPinField}
+
+      {(method === 'device' || method === 'passkey') && error ? (
+        <p className="text-danger text-xs" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {method !== null ? (
+        <Button
+          type="submit"
+          variant="accent"
+          size="lg"
+          loading={busy}
+          disabled={!canSubmit}
+          autoFocus={method === 'device' || method === 'passkey'}
+        >
+          {methodIcon[method]}
+          {method === 'password' || method === 'pin' ? t('lock.unlock') : label(method)}
+        </Button>
+      ) : null}
+
+      {busy && (method === 'passkey' || method === 'twoFactor') ? (
+        <p className="text-muted text-center text-xs" role="status">
+          {t('unlock.touchKey')}
+        </p>
+      ) : null}
+
+      {methods.length > 1 ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-subtle text-xs font-bold">{t('unlock.otherMethods')}</span>
+          <div className="flex flex-wrap gap-1.5">
+            {methods
+              .filter((m) => m !== method)
+              .map((m) => (
+                <Button
+                  key={m}
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setChosen(m);
+                    setError(null);
+                  }}
+                >
+                  {methodIcon[m]}
+                  {m === 'device' ? t(deviceLabelKey(caps.device)) : t(`unlock.short.${m}`)}
+                </Button>
+              ))}
+          </div>
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+/** Creates a new vault: master password and/or device unlock. */
+function CreateForm({
+  status,
+  onChange,
+}: {
+  status: VaultStatus;
+  onChange: (s: VaultStatus) => void;
+}) {
+  const { t } = useTranslation();
+  const caps = status.capabilities;
+  const [name, setName] = useState(status.vaults.length === 0 ? 'personal' : '');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [device, setDevice] = useState(caps.deviceAvailable);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const strength = passwordStrength(password);
+  const taken = status.vaults.includes(name);
   const canCreate =
     /^[A-Za-z0-9_-]{1,64}$/.test(name) &&
-    (password.length === 0 ? remember : password.length >= 8 && password === confirm);
+    !taken &&
+    (password.length === 0 ? device : password.length >= 8 && password === confirm);
 
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const next =
-        mode === 'create'
-          ? await commands.vaultCreate({
-              name,
-              password: password || null,
-              rememberOnDevice: remember,
-            })
-          : await commands.vaultUnlock(name, password);
+      const next = await commands.vaultCreate({
+        name,
+        password: password || null,
+        deviceUnlock: device,
+      });
       setPassword('');
       setConfirm('');
       onChange(next);
@@ -216,17 +457,100 @@ export function LockScreen({
     }
   };
 
-  const unlockWithDevice = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      onChange(await commands.vaultUnlock(name, null));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const deviceName = t(deviceLabelKey(caps.device));
+  return (
+    <form onSubmit={(e) => void submit(e)} className={panel}>
+      <div className="flex items-center gap-3">
+        <span className="bg-accent-soft text-accent-text flex size-10 items-center justify-center rounded-full">
+          <ShieldCheck className="size-[18px]" />
+        </span>
+        <h2 className="text-[18px] leading-tight font-extrabold tracking-tight">
+          {t('lock.createTitle')}
+        </h2>
+      </div>
+      <p className="text-muted text-[13px]">{t('lock.createDescription')}</p>
+      <Field
+        label={t('lock.vaultName')}
+        hint={t('lock.vaultNameHint')}
+        error={taken ? t('vaults.nameTaken') : undefined}
+      >
+        {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}
+      </Field>
+      <Field label={t('lock.masterPassword')} error={error} hint={t('lock.passwordHint')}>
+        {(id) => (
+          <PasswordInput
+            id={id}
+            autoFocus
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-invalid={Boolean(error)}
+          />
+        )}
+      </Field>
+      {password.length > 0 ? (
+        <>
+          <div className="flex gap-1" aria-label={t('lock.strength', { score: strength })}>
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className={`h-1 flex-1 rounded-full ${i < strength ? (strength < 2 ? 'bg-danger' : strength < 3 ? 'bg-warning' : 'bg-success') : 'bg-surface-4'}`}
+              />
+            ))}
+          </div>
+          <Field
+            label={t('lock.confirmPassword')}
+            error={confirm && confirm !== password ? t('lock.mismatch') : undefined}
+          >
+            {(id) => (
+              <PasswordInput id={id} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            )}
+          </Field>
+        </>
+      ) : null}
+      <div className="flex items-start justify-between gap-3">
+        <span>
+          <span className="block text-[13px]">
+            {t('unlock.unlockWith', { method: deviceName })}
+          </span>
+          <span className="text-subtle block text-xs">
+            {caps.deviceAvailable
+              ? t(`unlock.deviceHint.${caps.device}`)
+              : t('unlock.deviceUnavailable', { method: deviceName })}
+          </span>
+        </span>
+        <Switch
+          checked={device}
+          disabled={!caps.deviceAvailable}
+          onCheckedChange={setDevice}
+          label={t('unlock.unlockWith', { method: deviceName })}
+        />
+      </div>
+      <Button type="submit" variant="accent" size="lg" loading={busy} disabled={!canCreate}>
+        <KeyRound className="size-4" />
+        {t('lock.create')}
+      </Button>
+    </form>
+  );
+}
+
+export function LockScreen({
+  status,
+  onChange,
+  start,
+}: {
+  status: VaultStatus;
+  onChange: (s: VaultStatus) => void;
+  /** Open the create, restore or pairing screen first. */
+  start?: LockScreenStart | null;
+}) {
+  const { t } = useTranslation();
+  const creating = status.vaults.length === 0;
+  const [mode, setMode] = useState<'unlock' | 'create'>(
+    creating || start === 'create' ? 'create' : 'unlock',
+  );
+  const [extra, setExtra] = useState<'restore' | 'pair' | null>(
+    start === 'restore' || start === 'pair' ? start : null,
+  );
 
   return (
     <div className="safe-top safe-bottom relative flex min-h-full items-center justify-center overflow-y-auto px-4 py-10">
@@ -238,132 +562,18 @@ export function LockScreen({
         <div>
           {extra ? (
             <RestoreOrPair mode={extra} onDone={onChange} onBack={() => setExtra(null)} />
+          ) : mode === 'create' ? (
+            <CreateForm status={status} onChange={onChange} />
           ) : (
-            <form onSubmit={(e) => void submit(e)} className={panel}>
-              <div className="flex items-center gap-3">
-                <span className="bg-accent-soft text-accent-text flex size-10 items-center justify-center rounded-full">
-                  {mode === 'create' ? (
-                    <ShieldCheck className="size-[18px]" />
-                  ) : (
-                    <Lock className="size-[18px]" />
-                  )}
-                </span>
-                <div>
-                  <h2 className="text-[18px] leading-tight font-extrabold tracking-tight">
-                    {mode === 'create' ? t('lock.createTitle') : t('lock.unlockTitle')}
-                  </h2>
-                  {mode === 'unlock' ? (
-                    <p className="text-accent-text mt-0.5 font-mono text-[12px]">{name}</p>
-                  ) : null}
-                </div>
-              </div>
-              {mode === 'create' ? (
-                <p className="text-muted text-[13px]">{t('lock.createDescription')}</p>
-              ) : null}
-
-              {mode === 'unlock' && status.vaults.length > 1 ? (
-                <Field label={t('lock.vault')}>
-                  {(id) => (
-                    <Select id={id} value={name} onChange={(e) => setName(e.target.value)}>
-                      {status.vaults.map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                </Field>
-              ) : null}
-              {mode === 'create' ? (
-                <Field label={t('lock.vaultName')} hint={t('lock.vaultNameHint')}>
-                  {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}
-                </Field>
-              ) : null}
-
-              <Field
-                label={t('lock.masterPassword')}
-                error={error}
-                hint={mode === 'create' ? t('lock.passwordHint') : undefined}
-              >
-                {(id) => (
-                  <PasswordInput
-                    id={id}
-                    autoFocus
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    aria-invalid={Boolean(error)}
-                  />
-                )}
-              </Field>
-
-              {mode === 'create' && password.length > 0 ? (
-                <>
-                  <div className="flex gap-1" aria-label={t('lock.strength', { score: strength })}>
-                    {[0, 1, 2, 3].map((i) => (
-                      <div
-                        key={i}
-                        className={`h-1 flex-1 rounded-full ${i < strength ? (strength < 2 ? 'bg-danger' : strength < 3 ? 'bg-warning' : 'bg-success') : 'bg-surface-4'}`}
-                      />
-                    ))}
-                  </div>
-                  <Field
-                    label={t('lock.confirmPassword')}
-                    error={confirm && confirm !== password ? t('lock.mismatch') : undefined}
-                  >
-                    {(id) => (
-                      <PasswordInput
-                        id={id}
-                        value={confirm}
-                        onChange={(e) => setConfirm(e.target.value)}
-                      />
-                    )}
-                  </Field>
-                </>
-              ) : null}
-
-              {mode === 'create' ? (
-                <div className="flex items-start justify-between gap-3">
-                  <span>
-                    <span className="block text-[13px]">{t('lock.rememberDevice')}</span>
-                    <span className="text-subtle block text-xs">
-                      {t('lock.rememberDeviceHint', { store: platformStore(platform.kind) })}
-                    </span>
-                  </span>
-                  <Switch
-                    checked={remember}
-                    onCheckedChange={setRemember}
-                    label={t('lock.rememberDevice')}
-                  />
-                </div>
-              ) : null}
-
-              <Button
-                type="submit"
-                variant="accent"
-                size="lg"
-                loading={busy}
-                disabled={mode === 'create' ? !canCreate : password.length === 0}
-              >
-                <KeyRound className="size-4" />
-                {mode === 'create' ? t('lock.create') : t('lock.unlock')}
-              </Button>
-
-              {mode === 'unlock' && status.hasDeviceKey ? (
-                <Button variant="ghost" onClick={() => void unlockWithDevice()} disabled={busy}>
-                  <Fingerprint className="size-4" />
-                  {t('lock.unlockWithDevice', { store: platformStore(platform.kind) })}
-                </Button>
-              ) : null}
-            </form>
+            <UnlockForm status={status} onChange={onChange} />
           )}
           <div className="mt-5 text-center">
             <button
               type="button"
               className="text-accent-text text-[13.5px] font-bold hover:underline"
               onClick={() => {
+                setExtra(null);
                 setMode(mode === 'create' ? 'unlock' : 'create');
-                setError(null);
-                if (mode === 'unlock') setName('');
               }}
               hidden={creating}
             >
@@ -396,18 +606,4 @@ export function LockScreen({
       </div>
     </div>
   );
-}
-
-function platformStore(kind: string): string {
-  switch (kind) {
-    case 'macos':
-    case 'ios':
-      return 'Keychain';
-    case 'windows':
-      return 'Windows Credential Manager';
-    case 'android':
-      return 'Android Keystore';
-    default:
-      return 'Secret Service';
-  }
 }

@@ -13,21 +13,51 @@ export const commands = {
 	platformInfo: (options?: InvokeOptions) => __TAURI_INVOKE<PlatformInfo_Serialize>("platform_info", undefined, options),
 	/**  Returns the state of all vaults on this device. */
 	vaultStatus: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_status", undefined, options),
-	/**  Creates a new vault and opens it. */
-	vaultCreate: (request: CreateVaultRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_create", { request }, options),
 	/**
-	 *  Opens (if needed) and unlocks a vault with the master password or, when `password` is
-	 *  `None`, with the device key from the system key store.
+	 *  Runs once per process at startup: opens the last selected vault without a prompt if it
+	 *  has an auto-unlock slot (and its key is in the key store); otherwise selects it for the
+	 *  lock screen. Later calls (e.g. after a manual lock and a window reload) only return the
+	 *  status, so a locked vault stays locked until the app restarts.
 	 */
-	vaultUnlock: (name: string, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_unlock", { name, password }, options),
+	vaultStartup: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_startup", undefined, options),
+	/**
+	 *  Switches to another vault: locks and closes the current one, then opens `name` — without
+	 *  a prompt if it has auto-unlock on this device and was not locked by the user since the
+	 *  app started, otherwise locked (lock screen).
+	 */
+	vaultSelect: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_select", { name }, options),
+	/**  Creates a new vault and opens it (locking and closing the current one). */
+	vaultCreate: (request: CreateVaultRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_create", { request }, options),
+	/**  Opens (selecting it if needed) and unlocks vault `name` with one of its unlock methods. */
+	vaultUnlock: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_unlock", { name, request }, options),
 	/**  Locks the open vault and wipes decrypted data from memory. */
 	vaultLock: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", undefined, options),
 	/**  Sets or changes the master password of the open vault. */
 	vaultSetPassword: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_password", { password }, options),
-	/**  Removes the master password (only allowed when device unlock is enabled). */
+	/**  Removes the master password (only allowed when another unlock method remains). */
 	vaultRemovePassword: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_password", undefined, options),
-	/**  Enables or disables unlocking with the system key store on this device. */
+	/**  Turns device unlock (Windows Hello, Touch ID, or the key store) on or off. */
 	vaultSetDeviceUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_device_unlock", { enabled }, options),
+	/**  Sets or changes (`Some`) or removes (`None`) the PIN of this device. */
+	vaultSetPin: (pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_pin", { pin }, options),
+	/**  Registers a passkey / security key that unlocks the vault on its own. */
+	vaultAddPasskey: (label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_add_passkey", { label, pin }, options),
+	/**  Removes one unlock method by slot id (passkeys, two-factor keys, ...). */
+	vaultRemoveUnlockMethod: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_unlock_method", { id }, options),
+	/**
+	 *  Two-factor unlock (master password **and** a security key).
+	 * 
+	 *  * `enabled`: registers a security key and replaces the password-only slot by a combined
+	 *    one (or adds another key when two-factor unlock is already on). The password is
+	 *    checked against the password-only slot when there is one.
+	 *  * not `enabled`: replaces every combined slot by a password-only slot with `password`.
+	 */
+	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin }, options),
+	/**
+	 *  Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). Off
+	 *  deletes the key-store entry.
+	 */
+	vaultSetAutoUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled }, options),
 	listHosts: (options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize[]>("list_hosts", undefined, options),
 	saveHost: (entity: Host_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize>("save_host", { entity }, options),
 	/**  Deletes a host together with its inline secrets and port-forwarding rules. */
@@ -500,16 +530,16 @@ export type CreateVaultRequest_Deserialize = {
 	name: string,
 	/**  Master password. Optional, but strongly recommended. */
 	password?: string | null,
-	/**  Also allow unlocking with a key stored in the system key store. */
-	rememberOnDevice: boolean,
+	/**  Also allow unlocking with Windows Hello / Touch ID / the key store on this device. */
+	deviceUnlock: boolean,
 };
 
 export type CreateVaultRequest_Serialize = {
 	name: string,
 	/**  Master password. Optional, but strongly recommended. */
 	password: string | null,
-	/**  Also allow unlocking with a key stored in the system key store. */
-	rememberOnDevice: boolean,
+	/**  Also allow unlocking with Windows Hello / Touch ID / the key store on this device. */
+	deviceUnlock: boolean,
 };
 
 /**  How the client authenticates against an SSH server. */
@@ -528,6 +558,15 @@ export type Credential_Serialize =
 { type: "identity"; id: IdentityId } | 
 /**  Inline credentials. */
 { type: "inline"; username: string | null; password: SecretRef | null; keys: KeyId[] };
+
+/**  What "unlock with this device" means on this platform. */
+export type DeviceKind = 
+/**  Windows Hello (face, fingerprint or Hello PIN), bound to a TPM-backed key. */
+"windowsHello" | 
+/**  Touch ID or the Mac password, bound to a Secure Enclave key. */
+"touchId" | 
+/**  A key in the OS key store (Linux Secret Service, iOS Keychain, Android Keystore). */
+"keyStore";
 
 /**  An environment variable sent on connect (`SendEnv`). The server must `AcceptEnv` it. */
 export type EnvVar = {
@@ -1001,6 +1040,20 @@ export type LogInfo_Serialize = {
 	deviceName: string,
 };
 
+/**  The unlock methods of a vault on this device. */
+export type MethodsInfo = {
+	/**  Password alone. */
+	password: boolean,
+	/**  Password + security key. */
+	twoFactor: boolean,
+	device: boolean,
+	pin: boolean,
+	/**  Wrong PINs left before PIN unlock is removed. */
+	pinAttemptsLeft: number,
+	passkeys: PasskeyInfo[],
+	autoUnlock: boolean,
+};
+
 /**  Mosh settings (layered on top of SSH, which is used for bootstrap). */
 export type MoshConfig = MoshConfig_Serialize | MoshConfig_Deserialize;
 
@@ -1043,6 +1096,15 @@ export type PairingInfo = {
 	qrSvg: string,
 	payload: string,
 	code: string,
+};
+
+/**  A configured passkey. */
+export type PasskeyInfo = {
+	id: string,
+	label: string,
+	createdAt: number | null,
+	/**  Part of two-factor unlock (password + this key). */
+	twoFactor: boolean,
 };
 
 /**  Where path suggestions come from. */
@@ -1553,6 +1615,54 @@ export type Transfer_Serialize = {
 	error: string | null,
 };
 
+/**  What this device offers for unlocking. */
+export type UnlockCapabilities = UnlockCapabilities_Serialize | UnlockCapabilities_Deserialize;
+
+/**  What this device offers for unlocking. */
+export type UnlockCapabilities_Deserialize = {
+	/**  What "unlock with this device" uses here. */
+	device: DeviceKind,
+	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
+	deviceAvailable: boolean,
+	/**  Why passkeys cannot be used here, if they cannot. */
+	passkeyUnavailable?: string | null,
+	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */
+	passkeyNeedsPin: boolean,
+};
+
+/**  What this device offers for unlocking. */
+export type UnlockCapabilities_Serialize = {
+	/**  What "unlock with this device" uses here. */
+	device: DeviceKind,
+	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
+	deviceAvailable: boolean,
+	/**  Why passkeys cannot be used here, if they cannot. */
+	passkeyUnavailable: string | null,
+	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */
+	passkeyNeedsPin: boolean,
+};
+
+/**  How to unlock. */
+export type UnlockRequest = UnlockRequest_Serialize | UnlockRequest_Deserialize;
+
+/**  How to unlock. */
+export type UnlockRequest_Deserialize = { method: "password"; password: string } | 
+/**  Password and security key (two-factor unlock). */
+{ method: "twoFactor"; password: string; 
+/**  Security key PIN, when the app asks for it. */
+pin?: string | null } | 
+/**  Windows Hello, Touch ID or the key store. */
+{ method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin?: string | null };
+
+/**  How to unlock. */
+export type UnlockRequest_Serialize = { method: "password"; password: string } | 
+/**  Password and security key (two-factor unlock). */
+{ method: "twoFactor"; password: string; 
+/**  Security key PIN, when the app asks for it. */
+pin: string | null } | 
+/**  Windows Hello, Touch ID or the key store. */
+{ method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin: string | null };
+
 export type UpdateInfo = UpdateInfo_Serialize | UpdateInfo_Deserialize;
 
 export type UpdateInfo_Deserialize = {
@@ -1565,26 +1675,49 @@ export type UpdateInfo_Serialize = {
 	notes: string | null,
 };
 
+/**  A vault known on this device. */
+export type VaultEntry = VaultEntry_Serialize | VaultEntry_Deserialize;
+
+/**  A vault known on this device. */
+export type VaultEntry_Deserialize = {
+	name: string,
+	/**  Milliseconds since the epoch. */
+	lastOpened?: number | null,
+};
+
+/**  A vault known on this device. */
+export type VaultEntry_Serialize = {
+	name: string,
+	/**  Milliseconds since the epoch. */
+	lastOpened: number | null,
+};
+
 export type VaultStatus = VaultStatus_Serialize | VaultStatus_Deserialize;
 
 export type VaultStatus_Deserialize = {
 	/**  Names of all vaults on this device. */
 	vaults: string[],
-	/**  Name of the open vault, if any. */
+	/**  All vaults on this device with registry details. */
+	entries: VaultEntry_Deserialize[],
+	/**  Name of the selected vault, if any. */
 	active?: string | null,
 	locked: boolean,
-	hasPassword: boolean,
-	hasDeviceKey: boolean,
+	/**  Unlock methods of the selected vault on this device. */
+	methods: MethodsInfo,
+	capabilities: UnlockCapabilities_Deserialize,
 };
 
 export type VaultStatus_Serialize = {
 	/**  Names of all vaults on this device. */
 	vaults: string[],
-	/**  Name of the open vault, if any. */
+	/**  All vaults on this device with registry details. */
+	entries: VaultEntry_Serialize[],
+	/**  Name of the selected vault, if any. */
 	active: string | null,
 	locked: boolean,
-	hasPassword: boolean,
-	hasDeviceKey: boolean,
+	/**  Unlock methods of the selected vault on this device. */
+	methods: MethodsInfo,
+	capabilities: UnlockCapabilities_Serialize,
 };
 
 /**  Identifier of a [`crate::WorkspaceTemplate`]. */

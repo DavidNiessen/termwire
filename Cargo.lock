@@ -8910,6 +8910,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tauri-specta",
  "telnet-proto",
+ "tempfile",
  "term-intel",
  "thiserror 2.0.21",
  "tokio",
