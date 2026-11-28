@@ -33,6 +33,12 @@ export function editDistance(a: string, b: string, max = 3): number {
  * The installed command closest to `typo`, or `null` if none is close enough (one edit for
  * short names, two for names of five letters or more).
  */
+/** Whether `a` and `b` are made of the same letters, ignoring order and case. */
+function sameLetters(a: string, b: string): boolean {
+  const sorted = (s: string) => Array.from(s.toLowerCase()).sort().join('');
+  return a.length === b.length && sorted(a) === sorted(b);
+}
+
 export function closestCommand(typo: string, known: Iterable<string>): string | null {
   if (typo.length < 2 || /[/\s]/.test(typo)) return null;
   const max = typo.length >= 5 ? 2 : 1;
@@ -42,9 +48,12 @@ export function closestCommand(typo: string, known: Iterable<string>): string | 
     if (k === typo || Math.abs(k.length - typo.length) > max) continue;
     const dist = editDistance(typo, k, max);
     if (dist > max) continue;
-    // Same first letter and same length break ties.
+    // Same letters (a swap, `gti` → `git`), same first letter and same length break ties.
     const score =
-      dist * 10 + (k.startsWith(typo.charAt(0)) ? 0 : 3) + Math.abs(k.length - typo.length);
+      dist * 10 +
+      (sameLetters(typo, k) ? 0 : 2) +
+      (k.startsWith(typo.charAt(0)) ? 0 : 3) +
+      Math.abs(k.length - typo.length);
     if (score < bestScore || (score === bestScore && best !== null && k < best)) {
       best = k;
       bestScore = score;

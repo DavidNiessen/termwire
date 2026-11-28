@@ -38,23 +38,51 @@ Security keys such as YubiKeys, SoloKeys or Nitrokeys can hold SSH keys in OpenS
 2. Insert the key and touch it when it blinks; enter its PIN if it has one.
 3. Install the public key on your servers as above.
 
-Every login then requires the physical key (and a touch). The vault only stores the key _handle_; the private key never leaves the token. Enrollment over USB is available in the desktop apps (Windows, macOS, Linux).
+Every login then requires the physical key (and a touch). The vault only stores the key _handle_; the private key never leaves the token. Security keys work in the desktop apps (Windows, macOS, Linux). New keys are Ed25519 (`ed25519-sk`), which needs a reasonably recent key, for example a YubiKey with firmware 5.2.3 or later.
+
+### Importing keys stored on a security key
+
+Keys created as _resident_ keys (for example with `ssh-keygen -t ed25519-sk -O resident`) live on the security key itself. To use them on a new computer, choose **Keychain → New key → Import from security key**, enter the key's PIN and confirm. Vaultport adds every SSH key it finds (like `ssh-keygen -K`). Keys that are already in your vault are skipped. Keys created with `-O verify-required` keep asking for the PIN at every login.
+
+Key files written by `ssh-keygen -t ed25519-sk`, `-t ecdsa-sk` or `ssh-keygen -K` can also be imported with **Import key**. They contain only the key handle, so they still need the security key at every login.
+
+### Windows
+
+Current versions of Windows (10 version 1903 and later) only let programs running as administrator talk to security keys directly. Vaultport therefore uses the Windows security key dialog instead: Windows asks for the touch and, when needed, the PIN in its own window. This works for USB, NFC and Bluetooth security keys, for both Ed25519 and ECDSA keys, and the signatures are the same as OpenSSH's. Two things differ from macOS and Linux:
+
+- Windows always asks for a touch, even for keys created with `no-touch-required`.
+- **Import from security key** needs direct access to the key. Start Vaultport once with **Run as administrator** to import, or run `ssh-keygen -K` and import the key files with **Import key**.
 
 ::: tip Linux
 If no security key is found, make sure your user can access the device's `hidraw` node — see [Installation](/guide/installation#security-keys-and-serial-ports).
 :::
 
-## Biometric device keys
+## Device keys
 
-A **biometric device key** is created inside your device's secure hardware and can never be exported or copied — not even into the vault:
+A **device key** is created inside your device's secure hardware and can never be exported or copied — not even into the vault:
 
 | Platform   | Backend                                     | Key type                            |
 | ---------- | ------------------------------------------- | ----------------------------------- |
 | macOS, iOS | Secure Enclave                              | ECDSA P-256 (`ecdsa-sha2-nistp256`) |
 | Windows    | Windows Hello                               | RSA-2048 (`rsa-sha2-256`)           |
 | Android    | Android Keystore (StrongBox when available) | ECDSA P-256 (`ecdsa-sha2-nistp256`) |
+| Linux      | TPM 2.0                                     | ECDSA P-256 (`ecdsa-sha2-nistp256`) |
 
-Every signature asks for Touch ID, Face ID, Windows Hello or, on Android, the system biometric prompt (strong biometrics only). Because such a key is bound to one device, register a separate device key per computer or phone, or combine it with another key on your servers. On Android the key is invalidated when you enroll a new fingerprint or face, so you would then need to create and install a new one. Linux has no supported backend (TPM 2.0 is not implemented).
+Every signature asks for Touch ID, Face ID, Windows Hello or, on Android, the system biometric prompt (strong biometrics only). On Linux there is no prompt (see below). Because such a key is bound to one device, register a separate device key per computer or phone, or combine it with another key on your servers. On Android the key is invalidated when you enroll a new fingerprint or face, so you would then need to create and install a new one.
+
+### Linux: TPM 2.0 device keys
+
+On Linux, **Keychain → New key → Device key** makes a P-256 key inside the computer's TPM 2.0 chip (or the firmware TPM, such as AMD fTPM or Intel PTT). Vaultport talks to the kernel's TPM device directly, so you do not need `tpm2-tools` or `tpm2-abrmd`. You need:
+
+- a TPM 2.0 that is enabled in the firmware settings, so that `/dev/tpmrm0` exists (Vaultport falls back to `/dev/tpm0` if the kernel has no resource manager);
+- read and write access to that device, usually by joining the `tss` group — see [Installation](/guide/installation#tpm-device-keys);
+- a TPM owner hierarchy without an owner password, which is the default on Linux.
+
+The private key never leaves the TPM. The vault stores only the key's public part and a copy of the private part that is encrypted by the TPM itself; only the same TPM can load it. That copy is useless on any other computer, and also on this one after the TPM is cleared (for example by a firmware "Clear TPM" or after some firmware updates). Back up with a second key on your servers.
+
+::: warning No confirmation on each use
+A TPM has no fingerprint reader or confirmation button, so unlike the other device keys, a TPM key signs **without asking you**. It protects against the key being copied off the machine, not against software on the machine using it: any program running as your user that can open the TPM device and read the unlocked vault can log in with it. If you want a confirmation for every login, use a FIDO2 security key instead.
+:::
 
 ::: info Android support is new
 Android Keystore keys have not yet been verified on many devices. Keep a second way to log in to your servers until you have confirmed the key works on your phone.

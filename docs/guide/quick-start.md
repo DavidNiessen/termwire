@@ -64,7 +64,7 @@ If a known server ever presents a _different_ key, Vaultport blocks the connecti
 2. Choose **Install on host…** and select your server. Vaultport appends the public key to `~/.ssh/authorized_keys` with safe permissions.
 3. Edit the host and add the key under **Keys**. You can now remove the stored password.
 
-Prefer hardware? Create a **FIDO2 security key** or a **biometric device key** instead — see [SSH keys & hardware keys](/guide/keys).
+Prefer hardware? Create a **FIDO2 security key** or a **device key** instead — see [SSH keys & hardware keys](/guide/keys).
 
 ## 5. Keep going
 

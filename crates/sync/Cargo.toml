@@ -9,12 +9,18 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Entry points for the cargo-fuzz targets in `fuzz/` (`sync::fuzzing`); not an API.
+fuzzing = []
+
 [dependencies]
 vault = { path = "../vault" }
 cloud-inventory = { path = "../cloud-inventory" }
 async-trait = "0.1"
 base64 = "0.22"
 gix = { version = "0.90", default-features = false, features = ["sha1"] }
+# Indexing received packs (the same version gix uses; `streaming-input` adds the writer).
+gix-pack = { version = "0.77", default-features = false, features = ["sha1", "streaming-input"] }
 hex = "0.4"
 hkdf = "0.12"
 percent-encoding = "2"
@@ -32,8 +38,11 @@ zeroize = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 core-model = { path = "../core-model" }
+# End-to-end Git over SSH tests (in-process SSH server running `git upload-pack`).
+ssh-engine = { path = "../ssh-engine" }
+russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process"] }
 wiremock = "0.6"
 
 [lints]

@@ -10,6 +10,7 @@ on:
     paths:
       - apps/**
       - crates/**
+      - plugins/**
       - Cargo.lock
       - pnpm-lock.yaml
       - .github/workflows/build.yml
@@ -80,9 +81,17 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - run: |
           sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
-          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          ndk="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          # Same NDK settings for llama.cpp (local AI) as in the release workflow.
+          {
+            echo "NDK_HOME=$ndk"
+            echo "ANDROID_NDK=$ndk"
+            echo "ANDROID_NDK_ROOT=$ndk"
+            echo "ANDROID_API_LEVEL=26"
+          } >> "$GITHUB_ENV"
           rustup show active-toolchain || rustup toolchain install
           rustup target add aarch64-linux-android x86_64-linux-android
+          sudo apt-get update && sudo apt-get install -y cmake clang
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: build-android
@@ -95,7 +104,7 @@ jobs:
       - working-directory: apps/desktop
         run: |
           if [ ! -d src-tauri/gen/android ]; then pnpm tauri android init --ci; fi
-          pnpm tauri android build --debug --apk --target aarch64 --target x86_64 -- --no-default-features
+          pnpm tauri android build --debug --apk --target aarch64 --target x86_64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-debug-apk

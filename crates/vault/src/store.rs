@@ -160,6 +160,10 @@ fn restrict_permissions(path: &Path) -> Result<(), VaultError> {
 }
 
 #[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "same signature as the Unix version"
+)]
 fn restrict_permissions(_path: &Path) -> Result<(), VaultError> {
     Ok(())
 }

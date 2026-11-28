@@ -177,6 +177,12 @@ pub(crate) fn parse_osc(
             .strip_prefix(b"CurrentDir=")
             .filter(|p| !p.is_empty())
             .map(|p| ShellEvent::Cwd(String::from_utf8_lossy(p).into_owned())),
+        // ConEmu / Windows Terminal: `OSC 9 ; 9 ; "C:\dir"` (cmd prompts emit it).
+        b"9" if rest.starts_with(b"9;") => {
+            let p = String::from_utf8_lossy(&rest[2..]);
+            let p = p.trim().trim_matches('"');
+            (!p.is_empty()).then(|| ShellEvent::Cwd(p.to_owned()))
+        }
         b"9" => parse_progress(
             rest.strip_prefix(b"4;")
                 .or_else(|| if rest == b"4" { Some(&[][..]) } else { None })?,
@@ -274,7 +280,13 @@ fn parse_file_url(url: &[u8]) -> Option<String> {
         None if url.first() == Some(&b'/') => url,
         None => return None,
     };
-    Some(percent_decode(path))
+    let path = percent_decode(path);
+    // `file://host/C:/Users/me` is the Windows path `C:/Users/me`.
+    let b = path.as_bytes();
+    if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+        return Some(path[1..].to_owned());
+    }
+    Some(path)
 }
 
 /// Decodes `%HH` escapes (invalid escapes are kept literally), then UTF-8 (lossy).
@@ -478,6 +490,18 @@ mod tests {
                 command: Some("ls -la".into())
             }]
         );
+    }
+
+    #[test]
+    fn windows_file_urls() {
+        let ev = feed_all(&[b"\x1b]7;file://pc/C%3A/Users/me\x07"]);
+        assert_eq!(ev, [cwd("C:/Users/me")]);
+    }
+
+    #[test]
+    fn conemu_cwd() {
+        let ev = feed_all(&[b"\x1b]9;9;C:\\Users\\me\x1b\\", b"\x1b]9;9;\"D:\\x y\"\x07"]);
+        assert_eq!(ev, [cwd(r"C:\Users\me"), cwd(r"D:\x y")]);
     }
 
     #[test]

@@ -19,6 +19,8 @@ import type {
   PortForwardRule,
   Snippet,
   SnippetPackage,
+  SyncSummary,
+  SyncTarget,
   VaultStatus,
   WorkspaceTemplate,
   HostConfig,
@@ -47,6 +49,7 @@ interface MockDb {
   workspaces: Map<string, WorkspaceTemplate>;
   settings: Map<string, unknown>;
   secrets: Map<string, string>;
+  syncTargets: Map<string, SyncTarget>;
 }
 
 const uuid = (n: number) => `0190f0e0-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -64,6 +67,7 @@ function seed(): MockDb {
     workspaces: new Map(),
     settings: new Map(),
     secrets: new Map(),
+    syncTargets: new Map(),
   };
   const now = Date.now();
   const cfg = (): HostConfig => emptyConfig();
@@ -340,6 +344,35 @@ const handlers: Record<string, Handler> = {
   list_keys: keys.list,
   save_key_meta: keys.save,
   delete_key_meta: keys.remove,
+  // Simulates one resident ed25519-sk key on the security key.
+  key_import_fido2_resident: (a) => {
+    const id = uuid(310);
+    if (db.keys.has(id)) return { imported: 0, skipped: 1 };
+    const now = Date.now();
+    db.keys.set(id, {
+      id,
+      label: a.label as string,
+      algorithm: 'skEd25519',
+      publicKey:
+        'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAINSoElFleH+nN83FoLqqepJjN+y7Gs5lrn7qXjBqQZyuAAAABHNzaDo= security-key',
+      fingerprint: 'SHA256:mock-resident-security-key',
+      storage: {
+        type: 'fido2',
+        secret: uuid(311),
+        application: 'ssh:',
+        require_pin: false,
+        require_presence: true,
+      },
+      encrypted: false,
+      bits: null,
+      passphrase: null,
+      certificate: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    emit('key');
+    return { imported: 1, skipped: 0 };
+  },
   list_snippets: snippets.list,
   save_snippet: snippets.save,
   delete_snippet: snippets.remove,
@@ -371,16 +404,38 @@ const handlers: Record<string, Handler> = {
   list_logs: () => [],
   forward_status: () => [],
   transfer_list: () => [],
-  sync_list_targets: () => [],
+  sync_list_targets: () => [...db.syncTargets.values()],
+  sync_add_target: (a) => {
+    const target = {
+      id: crypto.randomUUID(),
+      label: a.label as string,
+      config: a.config,
+      secret: null,
+      lastSyncAt: null,
+      lastError: null,
+    } as SyncTarget;
+    db.syncTargets.set(target.id, target);
+    return target;
+  },
+  sync_remove_target: (a) => db.syncTargets.delete(a.id as string),
+  sync_now: (a): SyncSummary => {
+    const target = db.syncTargets.get(a.id as string);
+    if (target) target.lastSyncAt = Date.now();
+    return { uploaded: 0, applied: 0, issues: [] };
+  },
   history_list: () => MOCK_HISTORY.map((command, i) => ({ command, count: 12 - i * 3 })),
   term_complete: mockTermComplete,
   term_context: () => ({ gitHead: 'main' }),
   term_commands: () => ({ names: MOCK_COMMAND_NAMES, complete: true }),
   term_integration_bootstrap: () => ({
     start: ' true\r',
+    powershellStart: ' $null\r',
+    cmd: ' rem\r',
     ready: 'VaultportReady',
     bash: [],
     zsh: [],
+    fish: [],
+    powershell: [],
   }),
   ai_generate_command: (a) => ({
     command: `find . -type f -size +100M  # ${String(a.prompt).slice(0, 40)}`,

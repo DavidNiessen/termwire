@@ -19,6 +19,9 @@ mosh-proto = { path = "../crates/mosh-proto" }
 vault = { path = "../crates/vault" }
 term-intel = { path = "../crates/term-intel" }
 session-log = { path = "../crates/session-log" }
+sync = { path = "../crates/sync", features = ["fuzzing"] }
+# Without the default `fido2-hid` feature: the parsers need no HID stack (hidapi, libudev).
+hw-keys = { path = "../crates/hw-keys", default-features = false, features = ["fuzzing"] }
 serde_json = "1"
 uuid = "1"
 
@@ -99,6 +102,34 @@ bench = false
 [[bin]]
 name = "command_blocks"
 path = "fuzz_targets/command_blocks.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_protocol"
+path = "fuzz_targets/git_protocol.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_pack"
+path = "fuzz_targets/git_pack.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido2_auth_data"
+path = "fuzz_targets/fido2_auth_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tpm_response"
+path = "fuzz_targets/tpm_response.rs"
 test = false
 doc = false
 bench = false

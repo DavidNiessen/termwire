@@ -64,6 +64,7 @@ class SignArgs {
 class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     private val keystore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
     private val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val usbSerial by lazy { UsbSerialManager(activity) }
 
     // ----- secure store (AES-256-GCM key in the Android Keystore) -----------------------------
 
@@ -245,6 +246,26 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("signing failed: ${e.message}")
         }
     }
+
+    // ----- USB serial adapters (USB host API, drivers in UsbSerialDrivers.kt) -----------------
+
+    @Command
+    fun usbSerialList(invoke: Invoke) = usbSerial.list(invoke)
+
+    @Command
+    fun usbSerialOpen(invoke: Invoke) = usbSerial.open(invoke)
+
+    @Command
+    fun usbSerialWrite(invoke: Invoke) = usbSerial.write(invoke)
+
+    @Command
+    fun usbSerialBreak(invoke: Invoke) = usbSerial.sendBreak(invoke)
+
+    @Command
+    fun usbSerialSetLines(invoke: Invoke) = usbSerial.setLines(invoke)
+
+    @Command
+    fun usbSerialClose(invoke: Invoke) = usbSerial.close(invoke)
 
     @Command
     fun hardwareKeyDelete(invoke: Invoke) {

@@ -20,10 +20,24 @@ import { Badge, Select } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { Card } from '@/components/ui/misc';
 import { Dialog } from '@/components/ui/overlay';
-import { commands, errorMessage, type SyncTargetConfig } from '@/lib/ipc';
+import { commands, errorMessage, type Credential, type SyncTargetConfig } from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
+import { usePlatform } from '@/lib/platform';
+import { useIdentities, useKeys } from '@/lib/queries';
 
 type Kind = SyncTargetConfig['type'];
+
+/** Dedicated branch for sync data, so the user's own branches are never written. */
+const GIT_BRANCH = 'vaultport-sync';
+
+/** `identity:<id>` / `key:<id>` from the authentication picker; empty for the SSH agent. */
+function gitCredential(choice: string): Credential | null {
+  const [kind, id] = choice.split(':');
+  if (!id) return null;
+  return kind === 'identity'
+    ? { type: 'identity', id }
+    : { type: 'inline', username: null, password: null, keys: [id] };
+}
 
 function AddTargetDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
@@ -37,7 +51,12 @@ function AddTargetDialog({ onClose }: { onClose: () => void }) {
   const [bucket, setBucket] = useState('');
   const [region, setRegion] = useState('us-east-1');
   const [prefix, setPrefix] = useState('vaultport');
+  const [branch, setBranch] = useState(GIT_BRANCH);
+  const [auth, setAuth] = useState('');
   const [busy, setBusy] = useState(false);
+  const identities = useIdentities().data ?? EMPTY;
+  const keys = useKeys().data ?? EMPTY;
+  const mobile = usePlatform().mobile;
 
   const build = (): SyncTargetConfig => {
     switch (kind) {
@@ -48,7 +67,12 @@ function AddTargetDialog({ onClose }: { onClose: () => void }) {
       case 's3':
         return { type: 's3', endpoint: url || null, bucket, region, prefix, accessKeyId: user };
       case 'git':
-        return { type: 'git', remote: url, branch: 'main' };
+        return {
+          type: 'git',
+          remote: url.trim(),
+          branch: branch.trim() || GIT_BRANCH,
+          credential: gitCredential(auth),
+        };
     }
   };
 
@@ -118,6 +142,7 @@ function AddTargetDialog({ onClose }: { onClose: () => void }) {
             label={
               kind === 'git' ? t('sync.gitRemote') : kind === 's3' ? t('sync.endpoint') : 'URL'
             }
+            hint={kind === 'git' ? t('sync.gitRemoteHint') : undefined}
           >
             {(id) => (
               <Input
@@ -147,6 +172,48 @@ function AddTargetDialog({ onClose }: { onClose: () => void }) {
               {(id) => <Input id={id} value={prefix} onChange={(e) => setPrefix(e.target.value)} />}
             </Field>
           </div>
+        ) : null}
+        {kind === 'git' ? (
+          <>
+            <Field label={t('sync.gitAuth')} hint={t('sync.gitAuthHint')}>
+              {(id) => (
+                <Select id={id} value={auth} onChange={(e) => setAuth(e.target.value)}>
+                  <option value="">
+                    {mobile ? t('sync.gitAuthNone') : t('sync.gitAuthAgent')}
+                  </option>
+                  {identities.length > 0 ? (
+                    <optgroup label={t('sync.gitIdentities')}>
+                      {identities.map((i) => (
+                        <option key={i.id} value={`identity:${i.id}`}>
+                          {i.label} ({i.username})
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                  {keys.length > 0 ? (
+                    <optgroup label={t('sync.gitKeys')}>
+                      {keys.map((k) => (
+                        <option key={k.id} value={`key:${k.id}`}>
+                          {k.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                </Select>
+              )}
+            </Field>
+            <Field label={t('sync.gitBranch')} hint={t('sync.gitBranchHint')}>
+              {(id) => (
+                <Input
+                  id={id}
+                  value={branch}
+                  placeholder={GIT_BRANCH}
+                  onChange={(e) => setBranch(e.target.value)}
+                />
+              )}
+            </Field>
+            <p className="text-subtle text-xs">{t('sync.gitHostKeyNote')}</p>
+          </>
         ) : null}
         {kind === 'webdav' || kind === 's3' ? (
           <div className="grid grid-cols-2 gap-2">
@@ -251,11 +318,15 @@ function PairingDialog({ onClose }: { onClose: () => void }) {
     >
       {pairing.data ? (
         <div className="flex flex-col items-center gap-4">
-          <img
-            alt={t('sync.pairQr')}
-            className="size-56 rounded-xl bg-white p-3"
-            src={`data:image/svg+xml;base64,${btoa(pairing.data.qrSvg)}`}
-          />
+          {pairing.data.qrSvg ? (
+            <img
+              alt={t('sync.pairQr')}
+              className="size-56 rounded-xl bg-white p-3"
+              src={`data:image/svg+xml;base64,${btoa(pairing.data.qrSvg)}`}
+            />
+          ) : (
+            <p className="text-muted text-center text-[13px]">{t('sync.pairNoQr')}</p>
+          )}
           <div className="text-center">
             <p className="text-muted text-xs">{t('sync.pairCode')}</p>
             <p className="selectable font-mono text-2xl tracking-[0.3em]">{pairing.data.code}</p>

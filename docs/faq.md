@@ -39,7 +39,7 @@ Yes, through the **synced folder** target: choose a folder that the provider's a
 
 ## Is Git sync supported?
 
-The sync engine includes a Git backend, but the Git-over-SSH transport is not connected in the app yet. Use a folder, WebDAV or S3 target for now.
+Yes. Add a **Git repository over SSH** target (for example `git@github.com:me/vault.git`), choose the key to sign in with — on GitHub a deploy key with write access — and press **Sync now**. Vaultport speaks Git over its own SSH connection, so it also works on phones, and it only writes the dedicated `vaultport-sync` branch. See [Git over SSH](/guide/sync#git-over-ssh).
 
 ## Does it support post-quantum cryptography?
 
@@ -47,7 +47,9 @@ Yes. The hybrid `mlkem768x25519-sha256` key exchange (the OpenSSH 9.9+ default) 
 
 ## Can I use my YubiKey?
 
-Yes. FIDO2 security keys work as `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com` keys (servers need OpenSSH 8.4+). Enrollment is available in the desktop apps. See [SSH keys & hardware keys](/guide/keys).
+Yes, in the desktop apps on Windows, macOS and Linux. FIDO2 security keys work as `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com` keys (servers need OpenSSH 8.4+). Vaultport creates Ed25519 keys, which need YubiKey firmware 5.2.3 or later. Older YubiKeys only support ECDSA: create the key with `ssh-keygen -t ecdsa-sk` and import the file, or import it as a resident key. You can also import resident keys already stored on the YubiKey.
+
+On Windows, Vaultport uses the Windows security key dialog, so Windows asks for the touch and PIN itself, and no administrator rights are needed. Importing resident keys from the YubiKey is the exception: it needs Vaultport to run as administrator once. See [SSH keys & hardware keys](/guide/keys#windows).
 
 ## Does Vaultport use my existing `~/.ssh/config` and keys?
 

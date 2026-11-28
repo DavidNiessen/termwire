@@ -76,17 +76,33 @@ impl EngineOptions {
 }
 
 /// Whether this build contains the inference backend.
+///
+/// The backend is compiled in with the `llama` feature, except on 32-bit Android (armv7, x86),
+/// where llama.cpp is not built: those devices rarely have the memory for a model, and the
+/// `llama-cpp-2` dependency is declared for 64-bit Android ABIs only.
 pub const fn is_available() -> bool {
-    cfg!(feature = "llama")
+    cfg!(all(
+        feature = "llama",
+        not(all(target_os = "android", target_pointer_width = "32"))
+    ))
 }
 
-#[cfg(feature = "llama")]
+#[cfg(all(
+    feature = "llama",
+    not(all(target_os = "android", target_pointer_width = "32"))
+))]
 pub use llama::Engine;
 
-#[cfg(not(feature = "llama"))]
+#[cfg(not(all(
+    feature = "llama",
+    not(all(target_os = "android", target_pointer_width = "32"))
+)))]
 pub use stub::Engine;
 
-#[cfg(not(feature = "llama"))]
+#[cfg(not(all(
+    feature = "llama",
+    not(all(target_os = "android", target_pointer_width = "32"))
+)))]
 mod stub {
     use super::{
         CancellationToken, EngineOptions, Error, GenerateRequest, Path, PathBuf, Result, Snippet,
@@ -137,7 +153,10 @@ mod stub {
     }
 }
 
-#[cfg(feature = "llama")]
+#[cfg(all(
+    feature = "llama",
+    not(all(target_os = "android", target_pointer_width = "32"))
+))]
 mod llama {
     use std::num::NonZeroU32;
     use std::sync::{OnceLock, mpsc};

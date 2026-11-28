@@ -118,7 +118,8 @@ Rules:
 - \"command\" is a single line: one command or one pipeline (|, &&, || are fine). No newlines, \
 no comments, no prompt characters like $, no markdown, no explanations.
 - Prefer POSIX shell syntax and standard tools that exist on the target OS; use the given shell's \
-syntax if it is not POSIX (e.g. fish).
+syntax if it is not POSIX (e.g. fish). For powershell use PowerShell cmdlets and syntax \
+(Get-ChildItem, Select-String, $env:NAME); for cmd use cmd.exe built-ins and Windows tools.
 - Prefer safe, non-destructive, read-only variants. If the request is ambiguous and could destroy \
 data, choose the safest interpretation and use safe flags (e.g. rm -i, mv -i, cp -i, --dry-run, \
 listing before deleting). Never use sudo unless the user asks for it.

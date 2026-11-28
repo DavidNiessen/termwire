@@ -50,23 +50,31 @@ The Android Keystore integration, the keep-alive service and screen privacy are 
 
 ## Keys on mobile
 
-- Create a **biometric device key**: on iPhone and iPad it lives in the Secure Enclave and every login asks for Face ID or Touch ID; on Android it is a P-256 key in the Android Keystore (StrongBox when available) and every login shows the system biometric prompt. See [SSH keys & hardware keys](/guide/keys#biometric-device-keys).
+- Create a **device key**: on iPhone and iPad it lives in the Secure Enclave and every login asks for Face ID or Touch ID; on Android it is a P-256 key in the Android Keystore (StrongBox when available) and every login shows the system biometric prompt. See [SSH keys & hardware keys](/guide/keys#device-keys).
 - FIDO2 security-key enrollment over USB is a desktop feature.
 - Regular Ed25519/ECDSA/RSA keys from the vault work everywhere, including keys created on another device and [synced](/guide/sync).
 
 ## What differs from desktop
 
-| Feature                  | Phones & tablets                                                                                |
-| ------------------------ | ----------------------------------------------------------------------------------------------- |
-| Local terminal           | Not available (there is no local shell to run)                                                  |
-| Serial consoles          | Desktop only                                                                                    |
-| System SSH agent         | Desktop only                                                                                    |
-| Self-update              | Install new APK/IPA versions instead                                                            |
-| Edit-and-upload watching | Desktop only                                                                                    |
-| Local AI                 | iOS and iPadOS use the smaller model; release builds for Android are currently built without it |
-| AI agents (MCP)          | Desktop only                                                                                    |
+| Feature                  | Phones & tablets                                                  |
+| ------------------------ | ----------------------------------------------------------------- |
+| Local terminal           | Not available (there is no local shell to run)                    |
+| Serial consoles          | Android with a USB serial adapter; not possible on iOS and iPadOS |
+| System SSH agent         | Desktop only                                                      |
+| Self-update              | Install new APK/IPA versions instead                              |
+| Edit-and-upload watching | Desktop only                                                      |
+| Local AI                 | Uses the smaller model; not available on 32-bit Android devices   |
+| AI agents (MCP)          | Desktop only                                                      |
 
 Everything else — SSH, SFTP, Mosh, Telnet, port forwarding, workspaces, snippets, sync and pairing, session logs and cloud inventory — works the same.
+
+## Serial consoles on Android
+
+Plug a USB-to-serial adapter, or a device with a USB console port, into the phone or tablet (most phones need a USB-C or USB OTG adapter), then open **Hosts → Serial**. Attached adapters appear in the port list by their USB device name, for example `/dev/bus/usb/001/002`. When you connect, Android asks whether Vaultport may use the adapter; it asks again after the adapter has been unplugged.
+
+Vaultport has its own drivers for USB CDC-ACM devices and for FTDI, Silicon Labs CP210x, WCH CH340/CH341 and Prolific PL2303 adapters, so no other app is needed. See [Serial consoles](/guide/serial#android) for the details.
+
+iPhone and iPad cannot use USB serial adapters: iOS lets apps talk only to accessories certified for Apple's MFi program, and serial adapters are not among them.
 
 ## Getting your vault onto the phone
 

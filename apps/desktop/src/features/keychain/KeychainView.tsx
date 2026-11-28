@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Copy,
   Cpu,
+  Download,
   FileKey,
   KeyRound,
   Plus,
@@ -484,6 +485,23 @@ export function KeychainView() {
                     void commands
                       .keyEnrollFido2('Security key')
                       .then(() => toast.success(t('keychain.generated')))
+                      .catch((e: unknown) => toast.error(errorMessage(e))),
+                },
+                {
+                  label: t('keychain.importFido2'),
+                  icon: <Download />,
+                  onSelect: () =>
+                    void commands
+                      .keyImportFido2Resident(t('keychain.securityKeyLabel'))
+                      .then(({ imported, skipped }) => {
+                        if (imported > 0) {
+                          toast.success(t('keychain.importedFido2', { count: imported }));
+                        } else if (skipped > 0) {
+                          toast.info(t('keychain.importFido2AlreadyPresent', { count: skipped }));
+                        } else {
+                          toast.info(t('keychain.importFido2None'));
+                        }
+                      })
                       .catch((e: unknown) => toast.error(errorMessage(e))),
                 },
                 {

@@ -18,9 +18,11 @@ export interface TermContextView {
   last: { exit: number | null; ms: number | null } | null;
 }
 
-/** `/home/me/src` → `~/src` (also `/Users/me` and `/root`). */
+/** `/home/me/src` → `~/src` (also `/Users/me`, `/root` and Windows' `C:\Users\me`). */
 export function shortenHome(path: string): string {
-  return path.replace(/^(\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/|$)/, '~');
+  return path
+    .replace(/^(\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/|$)/, '~')
+    .replace(/^[A-Za-z]:[\\/]Users[\\/][^\\/]+(?=[\\/]|$)/i, '~');
 }
 
 export function ContextBar({ view }: { view: TermContextView | null }) {

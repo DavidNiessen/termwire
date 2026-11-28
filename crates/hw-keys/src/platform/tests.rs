@@ -233,9 +233,13 @@ async fn unsupported_backend_reports_unsupported() {
         backend.public_key("x").await,
         Err(Error::Unsupported(_))
     ));
+    assert!(matches!(
+        backend.check_available().await,
+        Err(Error::Unsupported(_))
+    ));
 
     #[cfg(target_os = "linux")]
-    assert!(!default_backend().is_available().await);
+    assert_eq!(default_backend().name(), "TPM 2.0");
 }
 
 #[test]

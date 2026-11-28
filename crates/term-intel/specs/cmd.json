@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "commands": [
+    {"name": "cd", "aliases": ["chdir"], "desc": "Change the current directory", "args": ["directory"], "opts": [
+      {"name": "/d", "desc": "Also change the drive"}
+    ]},
+    {"name": "pushd", "desc": "Change directory and remember the current one", "args": ["directory"]},
+    {"name": "popd", "desc": "Go back to the directory remembered by pushd"},
+    {"name": "dir", "desc": "List files and directories", "args": ["path..."], "opts": [
+      {"name": "/a", "desc": "Include hidden and system files"},
+      {"name": "/b", "desc": "Bare format: names only"},
+      {"name": "/s", "desc": "Include subdirectories"},
+      {"name": "/w", "desc": "Wide list"},
+      {"name": "/o", "desc": "Sort order, e.g. /o:-d", "arg": "text"},
+      {"name": "/q", "desc": "Show file owners"}
+    ]},
+    {"name": "type", "desc": "Print the content of files", "args": ["file..."]},
+    {"name": "copy", "desc": "Copy files", "args": ["path", "path"], "opts": [
+      {"name": "/y", "desc": "Overwrite without asking"},
+      {"name": "/-y", "desc": "Ask before overwriting"},
+      {"name": "/v", "desc": "Verify the copies"}
+    ]},
+    {"name": "xcopy", "desc": "Copy files and directory trees", "args": ["path", "path"], "opts": [
+      {"name": "/s", "desc": "Copy subdirectories that are not empty"},
+      {"name": "/e", "desc": "Copy all subdirectories"},
+      {"name": "/i", "desc": "Treat the destination as a directory"},
+      {"name": "/y", "desc": "Overwrite without asking"},
+      {"name": "/h", "desc": "Include hidden and system files"}
+    ]},
+    {"name": "robocopy", "desc": "Robust copy of directory trees", "args": ["directory", "directory", "text..."], "opts": [
+      {"name": "/e", "desc": "Copy all subdirectories"},
+      {"name": "/mir", "desc": "Mirror the source (deletes extra files)"},
+      {"name": "/z", "desc": "Restartable mode"},
+      {"name": "/mt", "desc": "Copy with several threads, e.g. /mt:8", "arg": "text"}
+    ]},
+    {"name": "move", "desc": "Move or rename files", "args": ["path", "path"], "opts": [
+      {"name": "/y", "desc": "Overwrite without asking"}
+    ]},
+    {"name": "ren", "aliases": ["rename"], "desc": "Rename a file", "args": ["path", "text"]},
+    {"name": "del", "aliases": ["erase"], "desc": "Delete files", "args": ["file..."], "opts": [
+      {"name": "/p", "desc": "Ask before each file"},
+      {"name": "/f", "desc": "Also delete read-only files"},
+      {"name": "/s", "desc": "Delete from all subdirectories"},
+      {"name": "/q", "desc": "Do not ask for wildcards"}
+    ]},
+    {"name": "rd", "aliases": ["rmdir"], "desc": "Remove a directory", "args": ["directory..."], "opts": [
+      {"name": "/s", "desc": "Remove the directory and its content"},
+      {"name": "/q", "desc": "Do not ask"}
+    ]},
+    {"name": "md", "aliases": ["mkdir"], "desc": "Create a directory", "args": ["directory..."]},
+    {"name": "start", "desc": "Start a program, file or URL in a new window", "args": ["path"], "opts": [
+      {"name": "/wait", "desc": "Wait until it exits"},
+      {"name": "/b", "desc": "No new window"},
+      {"name": "/d", "desc": "Directory to start in", "arg": "directory"},
+      {"name": "/min", "desc": "Start minimized"}
+    ]},
+    {"name": "where", "desc": "Find programs on PATH", "args": ["text..."]},
+    {"name": "tree", "desc": "Show the directory structure", "args": ["directory"], "opts": [
+      {"name": "/f", "desc": "Include files"},
+      {"name": "/a", "desc": "Use ASCII characters"}
+    ]},
+    {"name": "set", "desc": "Show or set environment variables"},
+    {"name": "echo", "desc": "Print a message"},
+    {"name": "cls", "desc": "Clear the screen"},
+    {"name": "ver", "desc": "Show the Windows version"},
+    {"name": "tasklist", "desc": "List running processes"},
+    {"name": "taskkill", "desc": "Stop processes", "opts": [
+      {"name": "/im", "desc": "Image name, e.g. notepad.exe", "arg": "text"},
+      {"name": "/pid", "desc": "Process id", "arg": "process"},
+      {"name": "/f", "desc": "Force"},
+      {"name": "/t", "desc": "Also child processes"}
+    ]}
+  ]
+}

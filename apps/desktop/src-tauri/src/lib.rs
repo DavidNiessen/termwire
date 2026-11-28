@@ -25,6 +25,7 @@ mod sessions;
 #[cfg(desktop)]
 mod sleep;
 mod state;
+mod sync_git;
 
 use commands::{
     agent as agent_cmd, ai, complete, data, entities, files, forwarding, keys, logs, platform,
@@ -87,6 +88,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             keys::key_import,
             keys::read_key_file,
             keys::key_enroll_fido2,
+            keys::key_import_fido2_resident,
             keys::key_create_hardware,
             data::default_ssh_config_path,
             data::import_file,

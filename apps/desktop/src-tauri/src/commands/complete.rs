@@ -268,6 +268,29 @@ pub enum PathSource {
     Remote,
 }
 
+/// The shell a terminal runs, as far as quoting goes (from its shell integration marks).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ShellDialect {
+    /// bash, zsh, fish and other Unix shells.
+    #[default]
+    Posix,
+    /// Windows PowerShell or PowerShell 7.
+    PowerShell,
+    /// The Windows command prompt.
+    Cmd,
+}
+
+impl From<ShellDialect> for term_intel::Dialect {
+    fn from(d: ShellDialect) -> Self {
+        match d {
+            ShellDialect::Posix => Self::Posix,
+            ShellDialect::PowerShell => Self::PowerShell,
+            ShellDialect::Cmd => Self::Cmd,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CompleteRequest {
@@ -282,6 +305,9 @@ pub struct CompleteRequest {
     /// The terminal session, so remote files are read on its own connection.
     #[serde(default)]
     pub session_id: Option<String>,
+    /// The quoting rules of the shell (POSIX when unknown).
+    #[serde(default)]
+    pub shell: Option<ShellDialect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -364,6 +390,91 @@ fn to_list(line: &str, cursor: usize, completion: Completion) -> CompletionList 
         })
         .collect();
     CompletionList { items }
+}
+
+/// Whether `p` is an absolute Windows path: `C:\\…`, `C:/…` or a UNC path `\\\\server\\…`.
+fn is_windows_absolute(p: &str) -> bool {
+    let b = p.as_bytes();
+    (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
+        || p.starts_with("\\\\")
+}
+
+/// [`resolve_dir`] for PowerShell and cmd: drive and UNC paths, `\\dir` on the drive of the
+/// working directory, `~\\` (PowerShell) and paths relative to the working directory.
+fn resolve_windows_dir(dir: &str, cwd: Option<&str>, home: Option<&str>) -> Option<String> {
+    let join = |base: &str, rest: &str| {
+        let base = base.trim_end_matches(['\\', '/']);
+        if rest.is_empty() {
+            format!("{base}\\")
+        } else {
+            format!("{base}\\{rest}")
+        }
+    };
+    if is_windows_absolute(dir) {
+        return Some(dir.to_owned());
+    }
+    let cwd = cwd.filter(|c| is_windows_absolute(c));
+    if dir.starts_with(['\\', '/']) {
+        // The root of the current drive.
+        let drive = cwd?.get(..2).filter(|d| d.ends_with(':'))?;
+        return Some(format!("{drive}{dir}"));
+    }
+    if dir == "~" || dir.starts_with("~\\") || dir.starts_with("~/") {
+        return home.map(|h| join(h, dir[1..].trim_start_matches(['\\', '/'])));
+    }
+    if dir.starts_with('~') {
+        return None;
+    }
+    cwd.map(|c| join(c, dir))
+}
+
+/// An MSYS / Git Bash path such as `/c/Users/me` as the Windows path `C:/Users/me`; other
+/// paths are returned unchanged.
+fn msys_to_windows(p: &str) -> String {
+    let b = p.as_bytes();
+    if b.len() >= 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && (b.len() == 2 || b[2] == b'/')
+    {
+        let rest = p.get(2..).unwrap_or_default();
+        return format!(
+            "{}:{}",
+            (b[1] as char).to_ascii_uppercase(),
+            if rest.is_empty() { "/" } else { rest }
+        );
+    }
+    p.to_owned()
+}
+
+/// Lists a local directory for completion. Unlike the file browser's listing this reads only
+/// what the directory listing itself reports (no extra `stat` per entry, except to see where a
+/// link points), skips entries it cannot read and, on Windows, entries that are both hidden and
+/// system files (the `My Documents`-style junctions in a user profile).
+fn list_local(dir: &str) -> Option<Vec<PathEntry>> {
+    let rd = std::fs::read_dir(dir).ok()?;
+    let mut out = Vec::new();
+    for de in rd.flatten().take(MAX_ENTRIES) {
+        let Ok(name) = de.file_name().into_string() else {
+            continue;
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt as _;
+            const HIDDEN_SYSTEM: u32 = 0x2 | 0x4;
+            if de
+                .metadata()
+                .is_ok_and(|m| m.file_attributes() & HIDDEN_SYSTEM == HIDDEN_SYSTEM)
+            {
+                continue;
+            }
+        }
+        let Ok(ft) = de.file_type() else { continue };
+        let is_dir = if ft.is_symlink() {
+            std::fs::metadata(de.path()).is_ok_and(|m| m.is_dir())
+        } else {
+            ft.is_dir()
+        };
+        out.push(PathEntry { name, is_dir });
+    }
+    Some(out)
 }
 
 /// The directory to list for `dir` as typed (see [`term_intel::NeedsPaths::dir`]), or `None`
@@ -478,6 +589,8 @@ pub async fn term_complete(
         .and_then(|h| uuid::Uuid::parse_str(h).ok())
         .map(core_model::HostId);
     let mut completer = completions.completer(&state, host_id)?;
+    let dialect: term_intel::Dialect = req.shell.unwrap_or_default().into();
+    completer.set_dialect(dialect);
     let machine = machine(
         &completions,
         &files,
@@ -503,14 +616,42 @@ pub async fn term_complete(
         && let Some(m) = &machine
     {
         let fs = m.fs.clone();
+        let local = m.local;
         let listed = tokio::time::timeout(LIST_TIMEOUT, async {
             let home = if needs.dir.starts_with('~') {
                 fs.home().await.ok()
             } else {
                 None
             };
-            let dir = resolve_dir(&needs.dir, req.cwd.as_deref(), home.as_deref())?;
-            fs.list(&dir).await.ok()
+            let dir = if dialect.is_windows() {
+                resolve_windows_dir(&needs.dir, req.cwd.as_deref(), home.as_deref())?
+            } else if local && cfg!(windows) {
+                // A POSIX shell on Windows (Git Bash, MSYS2): `/c/Users` is `C:/Users`.
+                let cwd = req.cwd.as_deref().map(msys_to_windows);
+                resolve_windows_dir(
+                    &msys_to_windows(&needs.dir),
+                    cwd.as_deref(),
+                    home.as_deref(),
+                )?
+            } else {
+                resolve_dir(&needs.dir, req.cwd.as_deref(), home.as_deref())?
+            };
+            if local {
+                return tokio::task::spawn_blocking(move || list_local(&dir))
+                    .await
+                    .ok()
+                    .flatten();
+            }
+            let entries = fs.list(&dir).await.ok()?;
+            Some(
+                entries
+                    .into_iter()
+                    .map(|e| PathEntry {
+                        is_dir: matches!(e.kind, sftp_engine::EntryKind::Dir),
+                        name: e.name,
+                    })
+                    .collect::<Vec<_>>(),
+            )
         })
         .await
         .ok()
@@ -518,14 +659,8 @@ pub async fn term_complete(
         if let Some(entries) = listed {
             let entries: Vec<PathEntry> = entries
                 .into_iter()
-                .filter(|e| {
-                    !needs.directories_only || matches!(e.kind, sftp_engine::EntryKind::Dir)
-                })
+                .filter(|e| !needs.directories_only || e.is_dir)
                 .take(MAX_ENTRIES)
-                .map(|e| PathEntry {
-                    is_dir: matches!(e.kind, sftp_engine::EntryKind::Dir),
-                    name: e.name,
-                })
                 .collect();
             let path = std::mem::take(&mut completion.command_path);
             completion = completer.complete_with_entries(&line, cursor, now, &needs.dir, &entries);
@@ -673,28 +808,39 @@ pub async fn term_context(
     Ok(TermContext { git_head })
 }
 
-/// Marker the bootstrap line prints (as `OSC 633 ; P ; VaultportReady=<shell>`) once the
-/// remote shell is ready to read the script without echoing it.
-pub const INTEGRATION_READY: &str = "VaultportReady";
+/// Marker the loaders print (as `OSC 633 ; P ; VaultportReady=<shell>`) once the remote shell
+/// is ready to read the script without echoing it.
+pub const INTEGRATION_READY: &str = term_intel::scripts::READY;
 /// Base64 characters per line sent to the remote shell (well below the 1024-byte line limit
 /// of a terminal in canonical mode on macOS).
 const BOOTSTRAP_CHUNK: usize = 512;
 
 /// How to load shell integration into a shell that is already running (e.g. over SSH),
-/// without editing its dotfiles: the UI types [`Self::start`]; the shell turns echo off,
-/// reports which shell it is and reads lines until a lone `.`; the UI then sends the chunks
-/// for that shell, which are decoded and evaluated.
+/// without editing its dotfiles: the UI types [`Self::start`] (or, at a PowerShell prompt,
+/// [`Self::powershell_start`]); the shell turns echo off, reports which shell it is and reads
+/// lines until a lone `.`; the UI then sends the chunks for that shell, which are decoded and
+/// evaluated. cmd has no script: the UI types [`Self::cmd`], which adds the marks to its
+/// prompt.
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct IntegrationBootstrap {
-    /// The line to type first (starts with a space so most shells keep it out of history).
+    /// The line to type into bash, zsh or fish (starts with a space so most shells keep it out
+    /// of history).
     pub start: String,
+    /// The line to type into PowerShell.
+    pub powershell_start: String,
+    /// The line to type into cmd.exe.
+    pub cmd: String,
     /// The marker reported back, see [`INTEGRATION_READY`].
     pub ready: String,
     /// Base64 lines of the bash script.
     pub bash: Vec<String>,
     /// Base64 lines of the zsh script.
     pub zsh: Vec<String>,
+    /// Base64 lines of the fish script.
+    pub fish: Vec<String>,
+    /// Base64 lines of the PowerShell script.
+    pub powershell: Vec<String>,
 }
 
 fn chunks(script: &str) -> Vec<String> {
@@ -706,24 +852,21 @@ fn chunks(script: &str) -> Vec<String> {
         .collect()
 }
 
-/// The bootstrap for loading shell integration into a running bash or zsh.
+/// The bootstrap for loading shell integration into a running bash, zsh, fish, PowerShell or
+/// cmd.
 #[tauri::command]
 #[specta::specta]
 pub fn term_integration_bootstrap() -> IntegrationBootstrap {
-    let start = format!(
-        " stty -echo 2>/dev/null; printf '\\033]633;P;{INTEGRATION_READY}=%s\\007' \
-         \"${{ZSH_VERSION:+zsh}}${{BASH_VERSION:+bash}}\"; __vp=; \
-         while IFS= read -r __vp_l && [ \"$__vp_l\" != . ]; do __vp=\"$__vp$__vp_l\"; done; \
-         stty echo 2>/dev/null; export {var}=1; \
-         eval \"$(printf %s \"$__vp\" | base64 -d 2>/dev/null || printf %s \"$__vp\" | base64 -D)\"; \
-         unset __vp __vp_l\r",
-        var = term_intel::scripts::ENABLE_VAR,
-    );
+    use term_intel::scripts;
     IntegrationBootstrap {
-        start,
+        start: scripts::posix_loader(),
+        powershell_start: scripts::powershell_loader(),
+        cmd: scripts::cmd_loader(),
         ready: INTEGRATION_READY.to_owned(),
-        bash: chunks(term_intel::scripts::BASH),
-        zsh: chunks(term_intel::scripts::ZSH),
+        bash: chunks(scripts::BASH),
+        zsh: chunks(scripts::ZSH),
+        fish: chunks(scripts::FISH),
+        powershell: chunks(scripts::POWERSHELL),
     }
 }
 
@@ -815,6 +958,52 @@ mod tests {
     }
 
     #[test]
+    fn windows_directories_resolve() {
+        let cwd = Some(r"C:\Users\me");
+        let home = Some(r"C:\Users\me");
+        let r = |d: &str| resolve_windows_dir(d, cwd, home);
+        assert_eq!(r("").as_deref(), Some(r"C:\Users\me\"));
+        assert_eq!(r(r"src\").as_deref(), Some(r"C:\Users\me\src\"));
+        assert_eq!(r(r"..\").as_deref(), Some(r"C:\Users\me\..\"));
+        assert_eq!(r(r"D:\x\").as_deref(), Some(r"D:\x\"));
+        assert_eq!(r("D:/x/").as_deref(), Some("D:/x/"));
+        assert_eq!(r(r"\Windows\").as_deref(), Some(r"C:\Windows\"));
+        assert_eq!(r(r"\\srv\share\").as_deref(), Some(r"\\srv\share\"));
+        assert_eq!(r(r"~\").as_deref(), Some(r"C:\Users\me\"));
+        assert_eq!(r(r"~\Desktop\").as_deref(), Some(r"C:\Users\me\Desktop\"));
+        assert_eq!(resolve_windows_dir("src\\", None, None), None);
+        assert_eq!(resolve_windows_dir("src\\", Some("/home/u"), None), None);
+    }
+
+    #[test]
+    fn msys_paths_map_to_drives() {
+        assert_eq!(msys_to_windows("/c/Users/me"), "C:/Users/me");
+        assert_eq!(msys_to_windows("/d"), "D:/");
+        assert_eq!(msys_to_windows("/usr/bin"), "/usr/bin");
+        assert_eq!(msys_to_windows("src/"), "src/");
+        assert_eq!(
+            resolve_windows_dir("src/", Some(&msys_to_windows("/c/Users/me")), None).as_deref(),
+            Some(r"C:/Users/me\src/")
+        );
+    }
+
+    #[test]
+    fn local_listing_reports_directories() {
+        let dir = std::env::temp_dir().join(format!("vp-list-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap_or_default();
+        std::fs::write(dir.join("file.txt"), "x").unwrap_or_default();
+        let mut entries = list_local(&dir.to_string_lossy()).unwrap_or_default();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        let got: Vec<(&str, bool)> = entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.is_dir))
+            .collect();
+        assert_eq!(got, [("file.txt", false), ("sub", true)]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(list_local(&dir.to_string_lossy()).is_none());
+    }
+
+    #[test]
     fn bootstrap_round_trips_the_scripts() {
         use base64::Engine as _;
         let b = term_integration_bootstrap();
@@ -823,9 +1012,19 @@ mod tests {
         assert_eq!(b.start.matches('\r').count(), 1);
         assert!(!b.start.contains('\n'));
         assert!(b.start.contains("VaultportReady=%s"));
+        assert!(b.powershell_start.starts_with(' ') && b.powershell_start.ends_with('\r'));
+        assert!(b.powershell_start.contains("VaultportReady=powershell"));
+        assert!(b.cmd.starts_with(" if defined PROMPT (prompt ") && b.cmd.ends_with('\r'));
+        for start in [&b.start, &b.powershell_start, &b.cmd] {
+            assert_eq!(start.matches('\r').count(), 1);
+            assert!(!start.contains('\n'));
+            assert!(start.len() < 1024, "fits a terminal line");
+        }
         for (lines, script) in [
             (&b.bash, term_intel::scripts::BASH),
             (&b.zsh, term_intel::scripts::ZSH),
+            (&b.fish, term_intel::scripts::FISH),
+            (&b.powershell, term_intel::scripts::POWERSHELL),
         ] {
             assert!(lines.iter().all(|l| l.len() <= BOOTSTRAP_CHUNK && l != "."));
             let decoded = base64::engine::general_purpose::STANDARD

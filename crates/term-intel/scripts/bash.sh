@@ -7,6 +7,8 @@ if [[ $- == *i* && -n ${VAULTPORT_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; th
   __sshc_first=1
   __sshc_osc7() {
     local LC_ALL=C s=$PWD out= c i
+    # Git Bash may report C:/Users/…: the path of a file URL starts with a slash.
+    [[ $s == /* ]] || s=/$s
     for ((i = 0; i < ${#s}; i++)); do
       c=${s:i:1}
       case $c in

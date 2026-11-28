@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Platform-bound keys: non-exportable keys in the device's secure hardware, unlocked by
-//! biometrics for every signature.
+//! biometrics for every signature (except on Linux, see below).
 //!
 //! | Platform      | Backend                         | Key / signature                     |
 //! | ------------- | ------------------------------- | ----------------------------------- |
 //! | macOS, iOS    | [`SecureEnclaveBackend`]        | P-256 / `ecdsa-sha2-nistp256`       |
 //! | Windows       | [`WindowsHelloBackend`]         | RSA-2048 / `rsa-sha2-256` (see below) |
 //! | Android       | [`BridgeBackend`] (app plugin)  | P-256 / `ecdsa-sha2-nistp256`       |
-//! | Linux, others | [`UnsupportedBackend`]          | —                                   |
+//! | Linux         | `TpmBackend` (TPM 2.0)          | P-256 / `ecdsa-sha2-nistp256`       |
+//! | others        | [`UnsupportedBackend`]          | —                                   |
 //!
 //! **Windows:** Windows Hello's `KeyCredentialManager` only creates RSA-2048 keys (TPM
 //! backed where a TPM exists) and signs with RSASSA-PKCS1-v1_5/SHA-256, so these keys are
@@ -16,8 +17,10 @@
 //! Crypto Provider" P-256 key would give ECDSA, but its UI policy only offers a
 //! consent/password prompt, not Hello biometrics, so it was not chosen.
 //!
-//! **Linux:** TPM2-backed keys are out of scope; [`default_backend`] returns
-//! [`UnsupportedBackend`].
+//! **Linux:** `TpmBackend` creates the key in the TPM 2.0 through the kernel device
+//! (`/dev/tpmrm0`, pure Rust, no `libtss2`) and stores the TPM-wrapped private blob in the
+//! `platform_ref`. A TPM has no user-presence prompt, so these keys sign without asking:
+//! they are bound to the machine, not to a user gesture. See the `tpm` module docs.
 //!
 //! [`PlatformSigner`] wraps any backend as a [`HardwareSigner`]: it converts the
 //! backend's DER / P1363 / PKCS#1 output to an SSH signature and verifies ECDSA
@@ -47,6 +50,14 @@ pub use apple::SecureEnclaveBackend;
 mod windows;
 #[cfg(windows)]
 pub use self::windows::WindowsHelloBackend;
+
+// Compiled in tests and for fuzzing on every OS: the TPM protocol and backend logic are
+// tested against canned responses; only the device transport is Linux specific.
+#[cfg(any(target_os = "linux", test, feature = "fuzzing"))]
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+pub(crate) mod tpm;
+#[cfg(target_os = "linux")]
+pub use tpm::TpmBackend;
 
 /// Who may use the key, checked by the OS before every signature.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -100,6 +111,18 @@ pub trait PlatformKeyBackend: Send + Sync + fmt::Debug {
 
     /// Whether keys can be created here (hardware present, biometrics enrolled, ...).
     async fn is_available(&self) -> bool;
+
+    /// Like [`is_available`](Self::is_available), but explains what is missing, e.g. no
+    /// TPM versus no permission to open it. The default only reports a generic reason.
+    async fn check_available(&self) -> Result<()> {
+        if self.is_available().await {
+            Ok(())
+        } else {
+            Err(Error::Unsupported(
+                "this device has no supported secure hardware for SSH keys",
+            ))
+        }
+    }
 
     /// Creates a new non-exportable key. May prompt the user.
     async fn create(&self, label: &str, policy: AccessPolicy) -> Result<PlatformKeyInfo>;
@@ -176,10 +199,20 @@ pub fn default_backend() -> Arc<dyn PlatformKeyBackend> {
             "Android Keystore keys are provided by the app's bridge",
         ))
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", windows, target_os = "android")))]
+    #[cfg(target_os = "linux")]
+    {
+        Arc::new(TpmBackend::new())
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        windows,
+        target_os = "android",
+        target_os = "linux"
+    )))]
     {
         Arc::new(UnsupportedBackend::new(
-            "hardware-bound keys are not supported on this platform (TPM2 is not implemented)",
+            "hardware-bound keys are not supported on this platform",
         ))
     }
 }

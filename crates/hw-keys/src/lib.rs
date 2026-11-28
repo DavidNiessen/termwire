@@ -6,12 +6,12 @@
 //!
 //! * **FIDO2 security keys** in OpenSSH's `sk-ssh-ed25519@openssh.com` and
 //!   `sk-ecdsa-sha2-nistp256@openssh.com` formats ([`sk`]), compatible with OpenSSH ≥ 8.4.
-//!   On desktop targets the `fido2-hid` feature talks CTAP2 over USB HID
-//!   ([`fido2`]): enrollment, signing, and export to an OpenSSH private key file.
+//!   On desktop targets the `fido2-hid` feature talks CTAP2 over USB HID, and on Windows
+//!   also through the Windows WebAuthn API ([`fido2`]): enrollment, signing, loading
+//!   resident keys, and export to an OpenSSH private key file.
 //! * **Platform-bound keys** ([`platform`]): non-exportable keys gated by biometrics in the
 //!   Secure Enclave (macOS/iOS), Windows Hello, or Android Keystore (through an app-provided
-//!   bridge). Linux has no backend (TPM2 is out of scope) and reports
-//!   [`Error::Unsupported`].
+//!   bridge), and machine-bound keys in a TPM 2.0 on Linux (no per-signature user prompt).
 //!
 //! Format conversions ([`ecdsa`], [`pubkey`], [`sk`]) are pure Rust, strict, never panic on
 //! untrusted input and are tested on every platform.
@@ -24,8 +24,19 @@
 //!   against the public key before it is returned, so a misbehaving device cannot make us
 //!   send garbage (or a signature by a different key) to a server.
 
-#![forbid(unsafe_code)]
+// `unsafe_code` is denied workspace-wide; the only exception is the Windows WebAuthn
+// FFI in `fido2/webauthn.rs`, which allows it locally.
 
+// Authenticator data / COSE key parsing for the FIDO2 WebAuthn backend; pure Rust, so it
+// is also compiled for the fuzz targets without the HID stack.
+#[cfg(any(
+    all(
+        feature = "fido2-hid",
+        not(any(target_os = "android", target_os = "ios"))
+    ),
+    feature = "fuzzing"
+))]
+mod cose;
 pub mod ecdsa;
 mod error;
 #[cfg(all(
@@ -33,6 +44,9 @@ mod error;
     not(any(target_os = "android", target_os = "ios"))
 ))]
 pub mod fido2;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 mod pin;
 pub mod platform;
 pub mod pubkey;

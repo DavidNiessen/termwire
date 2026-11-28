@@ -12,6 +12,8 @@ on:
       - crates/vault/**
       - crates/term-intel/**
       - crates/session-log/**
+      - crates/sync/**
+      - crates/hw-keys/**
   workflow_dispatch:
     inputs:
       seconds:
@@ -40,6 +42,10 @@ jobs:
           - session_log_reader
           - term_generators
           - command_blocks
+          - git_protocol
+          - git_pack
+          - fido2_auth_data
+          - tpm_response
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install nightly --profile minimal

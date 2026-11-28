@@ -10,8 +10,46 @@
 //!
 //! [`command_context`] finds the simple command and the word being completed at the cursor;
 //! [`parse_commands`] splits a full line into simple commands for analysis.
+//!
+//! Windows shells quote differently, so the lexer follows a [`Dialect`]: in PowerShell and
+//! cmd a backslash is an ordinary character (it separates directories), PowerShell escapes
+//! with a backtick and doubles a quote inside single quotes, and cmd escapes with `^`, only
+//! knows double quotes and has no comments.
 
 use std::ops::Range;
+
+/// The quoting rules of the shell a command line is typed into.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Dialect {
+    /// bash, zsh, fish, sh and other Unix shells.
+    #[default]
+    Posix,
+    /// Windows PowerShell and PowerShell 7 (`pwsh`).
+    PowerShell,
+    /// The Windows command prompt (`cmd.exe`).
+    Cmd,
+}
+
+impl Dialect {
+    /// Whether this is a Windows shell (backslash paths, case-insensitive names).
+    #[must_use]
+    pub const fn is_windows(self) -> bool {
+        matches!(self, Self::PowerShell | Self::Cmd)
+    }
+
+    /// The character that escapes the next one.
+    #[must_use]
+    pub const fn escape(self) -> u8 {
+        match self {
+            Self::Posix => b'\\',
+            Self::PowerShell => b'`',
+            Self::Cmd => b'^',
+        }
+    }
+}
 
 /// Kind of a token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,11 +101,18 @@ pub struct Token {
 /// Tokenizes `input`. Linear time; never fails.
 #[must_use]
 pub fn tokenize(input: &str) -> Vec<Token> {
+    tokenize_with(input, Dialect::Posix)
+}
+
+/// Tokenizes `input` with the quoting rules of `dialect`. Linear time; never fails.
+#[must_use]
+pub fn tokenize_with(input: &str, dialect: Dialect) -> Vec<Token> {
     Lexer {
         s: input.as_bytes(),
         input,
         i: 0,
         out: Vec::new(),
+        dialect,
     }
     .run()
 }
@@ -77,6 +122,7 @@ struct Lexer<'a> {
     input: &'a str,
     i: usize,
     out: Vec<Token>,
+    dialect: Dialect,
 }
 
 impl Lexer<'_> {
@@ -101,7 +147,7 @@ impl Lexer<'_> {
             match b {
                 b' ' | b'\t' | b'\r' => self.i += 1,
                 b'\n' => self.op(TokenKind::Semi, 1),
-                b'#' => {
+                b'#' if self.dialect != Dialect::Cmd => {
                     while self.peek(0).is_some_and(|c| c != b'\n') {
                         self.i += 1;
                     }
@@ -172,7 +218,7 @@ impl Lexer<'_> {
                     }
                     break;
                 }
-                b'\\' => {
+                c if c == self.dialect.escape() => {
                     quoted = true;
                     match self.peek(1) {
                         Some(b'\n') => self.i += 2,
@@ -187,7 +233,14 @@ impl Lexer<'_> {
                         }
                     }
                 }
-                b'\'' => {
+                b'\'' if self.dialect == Dialect::PowerShell => {
+                    quoted = true;
+                    self.i += 1;
+                    if !self.ps_single_quoted(&mut text) {
+                        open_quote = Some('\'');
+                    }
+                }
+                b'\'' if self.dialect == Dialect::Posix => {
                     quoted = true;
                     self.i += 1;
                     if let Some(p) = self.s[self.i..].iter().position(|&c| c == b'\'') {
@@ -199,6 +252,19 @@ impl Lexer<'_> {
                         open_quote = Some('\'');
                     }
                 }
+                // cmd: no escapes inside double quotes.
+                b'"' if self.dialect == Dialect::Cmd => {
+                    quoted = true;
+                    self.i += 1;
+                    if let Some(p) = self.s[self.i..].iter().position(|&c| c == b'"') {
+                        text.extend_from_slice(&self.s[self.i..self.i + p]);
+                        self.i += p + 1;
+                    } else {
+                        text.extend_from_slice(&self.s[self.i..]);
+                        self.i = self.s.len();
+                        open_quote = Some('"');
+                    }
+                }
                 b'"' => {
                     quoted = true;
                     self.i += 1;
@@ -206,20 +272,22 @@ impl Lexer<'_> {
                         open_quote = Some('"');
                     }
                 }
-                b'$' if self.peek(1) == Some(b'\'') => {
+                b'$' if self.dialect == Dialect::Posix && self.peek(1) == Some(b'\'') => {
                     quoted = true;
                     self.i += 2;
                     if !self.ansi_c_quoted(&mut text) {
                         open_quote = Some('\'');
                     }
                 }
-                b'$' if matches!(self.peek(1), Some(b'(' | b'{')) => {
+                b'$' if self.dialect != Dialect::Cmd
+                    && matches!(self.peek(1), Some(b'(' | b'{')) =>
+                {
                     let from = self.i;
                     self.i += 1;
                     self.balanced();
                     text.extend_from_slice(&self.s[from..self.i]);
                 }
-                b'`' => {
+                b'`' if self.dialect == Dialect::Posix => {
                     let from = self.i;
                     self.i += 1;
                     if let Some(p) = self.s[self.i..].iter().position(|&c| c == b'`') {
@@ -249,11 +317,15 @@ impl Lexer<'_> {
     fn double_quoted(&mut self, text: &mut Vec<u8>) -> bool {
         while let Some(b) = self.peek(0) {
             match b {
+                b'"' if self.dialect == Dialect::PowerShell && self.peek(1) == Some(b'"') => {
+                    text.push(b'"');
+                    self.i += 2;
+                }
                 b'"' => {
                     self.i += 1;
                     return true;
                 }
-                b'\\' => match self.peek(1) {
+                b'\\' if self.dialect == Dialect::Posix => match self.peek(1) {
                     Some(c @ (b'"' | b'\\' | b'$' | b'`')) => {
                         text.push(c);
                         self.i += 2;
@@ -264,6 +336,16 @@ impl Lexer<'_> {
                         self.i += 1;
                     }
                 },
+                // PowerShell: a backtick escapes the next character, `""` is a quote.
+                b'`' if self.dialect == Dialect::PowerShell => {
+                    if let Some(c) = self.peek(1) {
+                        let end = (self.i + 1 + utf8_len(c)).min(self.s.len());
+                        text.extend_from_slice(&self.s[self.i + 1..end]);
+                        self.i = end;
+                    } else {
+                        self.i += 1;
+                    }
+                }
                 b'$' if matches!(self.peek(1), Some(b'(' | b'{')) => {
                     let from = self.i;
                     self.i += 1;
@@ -275,6 +357,24 @@ impl Lexer<'_> {
                     self.i += 1;
                 }
             }
+        }
+        false
+    }
+
+    /// Inside PowerShell's `'…'` (`''` is a quote); returns false if unterminated.
+    fn ps_single_quoted(&mut self, text: &mut Vec<u8>) -> bool {
+        while let Some(b) = self.peek(0) {
+            if b == b'\'' {
+                if self.peek(1) == Some(b'\'') {
+                    text.push(b'\'');
+                    self.i += 2;
+                    continue;
+                }
+                self.i += 1;
+                return true;
+            }
+            text.push(b);
+            self.i += 1;
         }
         false
     }
@@ -327,7 +427,7 @@ impl Lexer<'_> {
                         return;
                     }
                 }
-                b'\\' => self.i += 1,
+                c if c == self.dialect.escape() => self.i += 1,
                 b'\'' => {
                     if let Some(p) = self.s[self.i + 1..].iter().position(|&c| c == b'\'') {
                         self.i += p + 1;
@@ -378,18 +478,26 @@ pub struct CommandContext {
     pub after_redirect: bool,
     /// Byte offset where the simple command starts.
     pub command_start: usize,
+    /// The quoting rules the line was read with.
+    pub dialect: Dialect,
 }
 
 /// Finds the simple command and the word being completed at `cursor` (a byte offset, clamped
 /// to the input and to a char boundary). Only text before the cursor is considered.
 #[must_use]
 pub fn command_context(line: &str, cursor: usize) -> CommandContext {
+    command_context_with(line, cursor, Dialect::Posix)
+}
+
+/// [`command_context`] with the quoting rules of `dialect`.
+#[must_use]
+pub fn command_context_with(line: &str, cursor: usize, dialect: Dialect) -> CommandContext {
     let mut cursor = cursor.min(line.len());
     while !line.is_char_boundary(cursor) {
         cursor -= 1;
     }
     let before = &line[..cursor];
-    let tokens = tokenize(before);
+    let tokens = tokenize_with(before, dialect);
     let seg_start = tokens
         .iter()
         .rposition(|t| t.kind.is_separator())
@@ -405,6 +513,7 @@ pub fn command_context(line: &str, cursor: usize) -> CommandContext {
 
     let mut ctx = CommandContext {
         command_start,
+        dialect,
         replace: cursor..cursor,
         ..CommandContext::default()
     };
@@ -509,6 +618,40 @@ mod tests {
 
     fn kinds(s: &str) -> Vec<(TokenKind, String)> {
         tokenize(s).into_iter().map(|t| (t.kind, t.text)).collect()
+    }
+
+    #[test]
+    fn windows_dialects_keep_backslashes() {
+        let words = |s: &str, d: Dialect| -> Vec<String> {
+            tokenize_with(s, d).into_iter().map(|t| t.text).collect()
+        };
+        assert_eq!(
+            words(r"cd C:\Users\me", Dialect::PowerShell),
+            ["cd", r"C:\Users\me"]
+        );
+        assert_eq!(
+            words(r"cd C:\Users\me", Dialect::Cmd),
+            ["cd", r"C:\Users\me"]
+        );
+        assert_eq!(
+            words(r"cd C:\Users\me", Dialect::Posix),
+            ["cd", "C:Usersme"]
+        );
+        // PowerShell: backtick escapes, '' inside single quotes, "" inside double quotes.
+        assert_eq!(
+            words(r#"echo a` b 'it''s' "say ""hi""""#, Dialect::PowerShell),
+            ["echo", "a b", "it's", r#"say "hi""#]
+        );
+        // cmd: `^` escapes, `'` and `#` are ordinary.
+        assert_eq!(
+            words("echo a^&b it's #x", Dialect::Cmd),
+            ["echo", "a&b", "it's", "#x"]
+        );
+        let line = r"cd 'C:\Program Files\";
+        let c = command_context_with(line, line.len(), Dialect::PowerShell);
+        assert_eq!(c.current, r"C:\Program Files\");
+        assert_eq!(c.open_quote, Some('\''));
+        assert_eq!(c.dialect, Dialect::PowerShell);
     }
 
     #[test]

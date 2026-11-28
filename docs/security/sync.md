@@ -5,7 +5,7 @@ description: How Vaultport replicates the vault through untrusted user-owned sto
 
 # Sync protocol
 
-The `sync` crate replicates a vault through **storage the user owns** — a synced folder, WebDAV, an S3-compatible bucket, or (in the engine) a Git branch. The storage is treated as **untrusted**: it may read, delete, replay or modify anything it stores.
+The `sync` crate replicates a vault through **storage the user owns** — a synced folder, WebDAV, an S3-compatible bucket, or a Git branch. The storage is treated as **untrusted**: it may read, delete, replay or modify anything it stores.
 
 ## Layers
 
@@ -53,12 +53,12 @@ Compaction first syncs, then writes a snapshot containing all ops this device ha
 
 ## Backends
 
-| Backend | Notes                                                                                                                                                                   |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Folder  | Atomic writes (temporary file, flush, rename); create-only writes via hard links; sync-tool conflict copies are skipped                                                 |
-| WebDAV  | `PROPFIND`, conditional `PUT` (`If-None-Match` / `If-Match`), Basic authentication over rustls, redirects not followed                                                  |
-| S3      | AWS Signature V4, any S3-compatible endpoint over HTTPS, conditional writes                                                                                             |
-| Git     | Pure Rust (`gix`), one branch (`refs/heads/vaultport-sync`), set-of-files three-way merge that is always conflict-free; the SSH transport is not wired into the app yet |
+| Backend | Notes                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Folder  | Atomic writes (temporary file, flush, rename); create-only writes via hard links; sync-tool conflict copies are skipped                                                                                                                                                                                                                                         |
+| WebDAV  | `PROPFIND`, conditional `PUT` (`If-None-Match` / `If-Match`), Basic authentication over rustls, redirects not followed                                                                                                                                                                                                                                          |
+| S3      | AWS Signature V4, any S3-compatible endpoint over HTTPS, conditional writes                                                                                                                                                                                                                                                                                     |
+| Git     | Pure Rust (`gix`), one branch (`refs/heads/vaultport-sync`), set-of-files three-way merge that is always conflict-free. Smart protocol v0 over an exec channel of the app's SSH engine (same authentication and host-key verification as host connections); pushes are compare-and-swap on the old branch value, so a concurrent push is detected and re-merged |
 
 ## Encrypted export (`.vaultport`)
 

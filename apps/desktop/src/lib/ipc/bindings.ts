@@ -87,6 +87,12 @@ export const commands = {
 	/**  Enrolls a FIDO2 security key (touch and, if configured, PIN on the device). */
 	keyEnrollFido2: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_enroll_fido2", { label }, options),
 	/**
+	 *  Imports the resident SSH keys stored on a FIDO2 security key, like `ssh-keygen -K`.
+	 *  Asks for the security key PIN through the usual prompt; keys already in the vault (same
+	 *  fingerprint) are skipped. `label` names keys created with the default application.
+	 */
+	keyImportFido2Resident: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<ResidentImport>("key_import_fido2_resident", { label }, options),
+	/**
 	 *  Creates a non-exportable key in the device's secure hardware (Secure Enclave, Windows
 	 *  Hello / TPM, Android Keystore).
 	 */
@@ -139,7 +145,10 @@ export const commands = {
 	termCommands: (req: KnownCommandsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<KnownCommands>("term_commands", { req }, options),
 	/**  Context for the terminal's status bar, read from the machine the shell runs on. */
 	termContext: (req: TermContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermContext_Serialize>("term_context", { req }, options),
-	/**  The bootstrap for loading shell integration into a running bash or zsh. */
+	/**
+	 *  The bootstrap for loading shell integration into a running bash, zsh, fish, PowerShell or
+	 *  cmd.
+	 */
 	termIntegrationBootstrap: (options?: InvokeOptions) => __TAURI_INVOKE<IntegrationBootstrap>("term_integration_bootstrap", undefined, options),
 	/**  Lists a directory (`None` = home directory). */
 	fsList: (source: FsSource, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FsListing_Serialize>("fs_list", { source, path }, options),
@@ -202,7 +211,7 @@ export const commands = {
 	keyExportToHost: (keyId: string, hostId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("key_export_to_host", { keyId, hostId }, options),
 	/**  Uploads a locally edited remote file. */
 	fsUploadEdit: (editId: string, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_upload_edit", { editId, force }, options),
-	/**  Serial ports available on this device. */
+	/**  Serial ports available on this device (attached USB serial adapters on Android). */
 	serialListPorts: (options?: InvokeOptions) => __TAURI_INVOKE<SerialPort_Serialize[]>("serial_list_ports", undefined, options),
 	/**  Agent settings, connected clients and setup snippets. */
 	agentStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AgentStatus_Serialize>("agent_status", undefined, options),
@@ -426,6 +435,8 @@ export type CompleteRequest_Deserialize = {
 	paths: PathSource,
 	/**  The terminal session, so remote files are read on its own connection. */
 	sessionId?: string | null,
+	/**  The quoting rules of the shell (POSIX when unknown). */
+	shell?: ShellDialect | null,
 };
 
 export type CompleteRequest_Serialize = {
@@ -439,6 +450,8 @@ export type CompleteRequest_Serialize = {
 	paths: PathSource,
 	/**  The terminal session, so remote files are read on its own connection. */
 	sessionId: string | null,
+	/**  The quoting rules of the shell (POSIX when unknown). */
+	shell: ShellDialect | null,
 };
 
 export type CompletionItem = CompletionItem_Serialize | CompletionItem_Deserialize;
@@ -777,19 +790,32 @@ export type ImportSummary = {
 
 /**
  *  How to load shell integration into a shell that is already running (e.g. over SSH),
- *  without editing its dotfiles: the UI types [`Self::start`]; the shell turns echo off,
- *  reports which shell it is and reads lines until a lone `.`; the UI then sends the chunks
- *  for that shell, which are decoded and evaluated.
+ *  without editing its dotfiles: the UI types [`Self::start`] (or, at a PowerShell prompt,
+ *  [`Self::powershell_start`]); the shell turns echo off, reports which shell it is and reads
+ *  lines until a lone `.`; the UI then sends the chunks for that shell, which are decoded and
+ *  evaluated. cmd has no script: the UI types [`Self::cmd`], which adds the marks to its
+ *  prompt.
  */
 export type IntegrationBootstrap = {
-	/**  The line to type first (starts with a space so most shells keep it out of history). */
+	/**
+	 *  The line to type into bash, zsh or fish (starts with a space so most shells keep it out
+	 *  of history).
+	 */
 	start: string,
+	/**  The line to type into PowerShell. */
+	powershellStart: string,
+	/**  The line to type into cmd.exe. */
+	cmd: string,
 	/**  The marker reported back, see [`INTEGRATION_READY`]. */
 	ready: string,
 	/**  Base64 lines of the bash script. */
 	bash: string[],
 	/**  Base64 lines of the zsh script. */
 	zsh: string[],
+	/**  Base64 lines of the fish script. */
+	fish: string[],
+	/**  Base64 lines of the PowerShell script. */
+	powershell: string[],
 };
 
 /**  Identifier of a [`crate::CloudIntegration`]. */
@@ -1013,6 +1039,7 @@ export type OsKind = "unknown" | "linux" | "ubuntu" | "debian" | "fedora" | "rhe
 export type PackageId = string;
 
 export type PairingInfo = {
+	/**  Empty when the offer is too large for a QR code (use `payload` instead). */
 	qrSvg: string,
 	payload: string,
 	code: string,
@@ -1137,6 +1164,14 @@ export type ProxyConfig_Serialize = {
 /**  HTTP / SOCKS proxy kinds. SOCKS4 is intentionally unsupported (no auth, no IPv6, no DNS). */
 export type ProxyKind = "http" | "socks5";
 
+/**  Outcome of [`key_import_fido2_resident`]. */
+export type ResidentImport = {
+	/**  Keys added to the vault. */
+	imported: number,
+	/**  SSH keys on the security key that were already in the vault. */
+	skipped: number,
+};
+
 /**  The effective configuration of a host after inheritance, plus provenance information. */
 export type ResolvedConfig = ResolvedConfig_Serialize | ResolvedConfig_Deserialize;
 
@@ -1246,6 +1281,15 @@ export type SftpConfig_Serialize = {
 	showHidden: boolean | null,
 	followSymlinks: boolean | null,
 };
+
+/**  The shell a terminal runs, as far as quoting goes (from its shell integration marks). */
+export type ShellDialect = 
+/**  bash, zsh, fish and other Unix shells. */
+"posix" | 
+/**  Windows PowerShell or PowerShell 7. */
+"powerShell" | 
+/**  The Windows command prompt. */
+"cmd";
 
 /**  A named shell script. */
 export type Snippet = Snippet_Serialize | Snippet_Deserialize;
@@ -1363,10 +1407,28 @@ export type SyncTarget = SyncTarget_Serialize | SyncTarget_Deserialize;
 export type SyncTargetConfig = SyncTargetConfig_Serialize | SyncTargetConfig_Deserialize;
 
 /**  Non-secret configuration of a sync target. */
-export type SyncTargetConfig_Deserialize = { type: "folder"; path: string } | { type: "webdav"; url: string; username: string } | { type: "s3"; endpoint?: string | null; bucket: string; region: string; prefix: string; accessKeyId: string } | { type: "git"; remote: string; branch: string };
+export type SyncTargetConfig_Deserialize = { type: "folder"; path: string } | { type: "webdav"; url: string; username: string } | { type: "s3"; endpoint?: string | null; bucket: string; region: string; prefix: string; accessKeyId: string } | { type: "git"; 
+/**  SSH remote: `git@github.com:me/vault.git` or `ssh://user@host:port/path.git`. */
+remote: string; 
+/**
+ *  Branch holding the sync data; a dedicated branch so the user's own branches are
+ *  never written.
+ */
+branch?: string; 
+/**  Vault identity or key to authenticate with (`None`: the system SSH agent). */
+credential?: Credential_Deserialize | null };
 
 /**  Non-secret configuration of a sync target. */
-export type SyncTargetConfig_Serialize = { type: "folder"; path: string } | { type: "webdav"; url: string; username: string } | { type: "s3"; endpoint: string | null; bucket: string; region: string; prefix: string; accessKeyId: string } | { type: "git"; remote: string; branch: string };
+export type SyncTargetConfig_Serialize = { type: "folder"; path: string } | { type: "webdav"; url: string; username: string } | { type: "s3"; endpoint: string | null; bucket: string; region: string; prefix: string; accessKeyId: string } | { type: "git"; 
+/**  SSH remote: `git@github.com:me/vault.git` or `ssh://user@host:port/path.git`. */
+remote: string; 
+/**
+ *  Branch holding the sync data; a dedicated branch so the user's own branches are
+ *  never written.
+ */
+branch: string; 
+/**  Vault identity or key to authenticate with (`None`: the system SSH agent). */
+credential: Credential_Serialize | null };
 
 export type SyncTarget_Deserialize = {
 	id: string,
