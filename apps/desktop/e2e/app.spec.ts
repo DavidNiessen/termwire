@@ -239,7 +239,10 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await expect(page.getByRole('button', { name: /Maximized/ })).toHaveCount(0);
 
   // A pane moves to a tab of its own from its menu…
-  await page.getByRole('button', { name: /^Pane actions for (Local|Bash)$/ }).first().click();
+  await page
+    .getByRole('button', { name: /^Pane actions for (Local|Bash)$/ })
+    .first()
+    .click();
   await page.getByRole('menuitem', { name: 'Move to new tab' }).click();
   await expect(tabs.getByRole('tab')).toHaveCount(4);
   await expect(closeButtons).toHaveCount(0);
