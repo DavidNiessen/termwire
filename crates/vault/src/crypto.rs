@@ -26,9 +26,10 @@ pub fn random_bytes(buf: &mut [u8]) -> Result<(), VaultError> {
     getrandom::fill(buf).map_err(|e| VaultError::Crypto(format!("os rng failure: {e}")))
 }
 
-/// A 256-bit symmetric key that is wiped from memory on drop.
+/// A 256-bit symmetric key that is wiped from memory on drop. The bytes live on the heap, so
+/// moving a key does not leave copies of it behind.
 #[derive(Clone)]
-pub struct SymmetricKey(Zeroizing<[u8; KEY_LEN]>);
+pub struct SymmetricKey(Box<Zeroizing<[u8; KEY_LEN]>>);
 
 impl std::fmt::Debug for SymmetricKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -37,25 +38,32 @@ impl std::fmt::Debug for SymmetricKey {
 }
 
 impl SymmetricKey {
+    /// An all-zero key to fill in place (see [`Self::as_mut_bytes`]).
+    pub(crate) fn zeroed() -> Self {
+        Self(Box::new(Zeroizing::new([0u8; KEY_LEN])))
+    }
+
     /// Generates a fresh random key.
     pub fn generate() -> Result<Self, VaultError> {
-        let mut k = Zeroizing::new([0u8; KEY_LEN]);
-        random_bytes(k.as_mut())?;
-        Ok(Self(k))
+        let mut k = Self::zeroed();
+        random_bytes(k.as_mut_bytes())?;
+        Ok(k)
     }
 
     /// Wraps existing key bytes.
     #[must_use]
     pub fn from_bytes(bytes: [u8; KEY_LEN]) -> Self {
-        Self(Zeroizing::new(bytes))
+        Self(Box::new(Zeroizing::new(bytes)))
     }
 
     /// Builds a key from a slice, failing if the length is wrong.
     pub fn from_slice(bytes: &[u8]) -> Result<Self, VaultError> {
-        let arr: [u8; KEY_LEN] = bytes
-            .try_into()
-            .map_err(|_| VaultError::Crypto("invalid key length".into()))?;
-        Ok(Self::from_bytes(arr))
+        if bytes.len() != KEY_LEN {
+            return Err(VaultError::Crypto("invalid key length".into()));
+        }
+        let mut k = Self::zeroed();
+        k.as_mut_bytes().copy_from_slice(bytes);
+        Ok(k)
     }
 
     #[must_use]
@@ -63,8 +71,12 @@ impl SymmetricKey {
         &self.0
     }
 
+    pub(crate) fn as_mut_bytes(&mut self) -> &mut [u8; KEY_LEN] {
+        &mut self.0
+    }
+
     fn cipher(&self) -> XChaCha20Poly1305 {
-        XChaCha20Poly1305::new(self.0.as_ref().into())
+        XChaCha20Poly1305::new(self.as_bytes().into())
     }
 
     /// Encrypts `plaintext`, authenticating `aad`.
@@ -202,11 +214,11 @@ impl KdfParams {
         )
         .map_err(|e| VaultError::Crypto(format!("argon2 params: {e}")))?;
         let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-        let mut out = Zeroizing::new([0u8; KEY_LEN]);
+        let mut key = SymmetricKey::zeroed();
         argon
-            .hash_password_into(password, &salt, out.as_mut())
+            .hash_password_into(password, &salt, key.as_mut_bytes())
             .map_err(|e| VaultError::Crypto(format!("argon2: {e}")))?;
-        Ok(SymmetricKey(out))
+        Ok(key)
     }
 }
 
@@ -246,6 +258,17 @@ mod tests {
             k.open(b"aad", &blob[..10]),
             Err(VaultError::Corrupt(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn keys_from_slices() -> Result<(), VaultError> {
+        let k = SymmetricKey::generate()?;
+        assert_ne!(k.as_bytes(), &[0u8; KEY_LEN]);
+        let copy = SymmetricKey::from_slice(k.as_bytes())?;
+        assert_eq!(copy.as_bytes(), k.as_bytes());
+        assert!(SymmetricKey::from_slice(&[1u8; KEY_LEN - 1]).is_err());
+        assert!(SymmetricKey::from_slice(&[1u8; KEY_LEN + 1]).is_err());
         Ok(())
     }
 

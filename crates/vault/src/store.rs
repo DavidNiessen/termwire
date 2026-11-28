@@ -821,13 +821,13 @@ impl Vault {
         let vk = &self.unlocked()?.key;
         let hk =
             hkdf::Hkdf::<sha2::Sha256>::new(Some(self.header.vault_id.as_bytes()), vk.as_bytes());
-        let mut out = zeroize::Zeroizing::new([0u8; crate::crypto::KEY_LEN]);
+        let mut subkey = SymmetricKey::zeroed();
         hk.expand(
             format!("termwire/subkey/v1|{purpose}").as_bytes(),
-            out.as_mut(),
+            subkey.as_mut_bytes(),
         )
         .map_err(|_| VaultError::Crypto("hkdf expand".into()))?;
-        Ok(SymmetricKey::from_bytes(*out))
+        Ok(subkey)
     }
 
     /// Exports the vault key wrapped with `transfer_key` for device pairing and backups.

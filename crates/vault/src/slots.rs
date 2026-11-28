@@ -281,13 +281,13 @@ fn derive_kek(
         ikm.extend_from_slice(f);
     }
     let hk = hkdf::Hkdf::<Sha256>::new(Some(b"termwire/kek/v2"), &ikm);
-    let mut out = Zeroizing::new([0u8; KEY_LEN]);
+    let mut kek = SymmetricKey::zeroed();
     hk.expand(
         format!("{vault_id}|{slot_id}|{}", kind.as_str()).as_bytes(),
-        out.as_mut(),
+        kek.as_mut_bytes(),
     )
     .map_err(|_| VaultError::Crypto("hkdf expand".into()))?;
-    Ok(SymmetricKey::from_bytes(*out))
+    Ok(kek)
 }
 
 /// The AAD of a slot. `v3` also binds the label and the creation time; slots sealed by older
