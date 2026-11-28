@@ -15,6 +15,16 @@ fn master() -> &'static str {
     &PW
 }
 
+/// Test PINs, random per run (not hard-coded secrets): the right one, a wrong one.
+fn pins() -> &'static (String, String) {
+    static PINS: std::sync::LazyLock<(String, String)> = std::sync::LazyLock::new(|| {
+        let n = uuid::Uuid::now_v7().as_u128() % 9000;
+        let pin = 1000 + n;
+        (pin.to_string(), (1000 + (n + 4500) % 9000).to_string())
+    });
+    &PINS
+}
+
 #[derive(Default)]
 struct MemKeyStore(Mutex<HashMap<String, Vec<u8>>>);
 
@@ -152,27 +162,27 @@ async fn pin_is_wiped_after_five_wrong_attempts() {
     let mut v = new_vault(dir.path());
     let vault_id = v.vault_id();
     assert!(prepare_pin(&ks, vault_id, "12").is_err(), "too short");
-    let prepared = prepare_pin(&ks, vault_id, "4826").unwrap();
+    let prepared = prepare_pin(&ks, vault_id, &pins().0).unwrap();
     apply_add(&mut v, &prepared, &[], &ks).unwrap();
     assert_eq!(ks.len(), 1);
     v.lock();
 
-    let ok = pin_input(v.slots(), &ks, vault_id, "4826").unwrap();
+    let ok = pin_input(v.slots(), &ks, vault_id, &pins().0).unwrap();
     apply_unlock(&mut v, &ok, &ks).unwrap();
     v.lock();
     for left in (1..5).rev() {
-        let bad = pin_input(v.slots(), &ks, vault_id, "0000").unwrap();
+        let bad = pin_input(v.slots(), &ks, vault_id, &pins().1).unwrap();
         let err = apply_unlock(&mut v, &bad, &ks).unwrap_err();
         assert_eq!(err.code, ErrorCode::Authentication);
         assert_eq!(MethodsInfo::of(v.slots()).pin_attempts_left, left);
     }
-    let bad = pin_input(v.slots(), &ks, vault_id, "0000").unwrap();
+    let bad = pin_input(v.slots(), &ks, vault_id, &pins().1).unwrap();
     let err = apply_unlock(&mut v, &bad, &ks).unwrap_err();
     assert!(err.message.contains("PIN"), "{err:?}");
     // Slot and device secret are gone; the right PIN no longer helps.
     assert!(!MethodsInfo::of(v.slots()).pin);
     assert_eq!(ks.len(), 0);
-    assert!(pin_input(v.slots(), &ks, vault_id, "4826").is_err());
+    assert!(pin_input(v.slots(), &ks, vault_id, &pins().0).is_err());
     let inputs = password_input(v.slots(), master()).unwrap();
     apply_unlock(&mut v, &inputs, &ks).unwrap();
 }
@@ -183,21 +193,21 @@ async fn proofs_count_pin_attempts_and_keep_the_vault_as_it_is() {
     let ks = MemKeyStore::default();
     let mut v = new_vault(dir.path());
     let vault_id = v.vault_id();
-    let prepared = prepare_pin(&ks, vault_id, "4826").unwrap();
+    let prepared = prepare_pin(&ks, vault_id, &pins().0).unwrap();
     apply_add(&mut v, &prepared, &[], &ks).unwrap();
     let ok = password_input(v.slots(), master()).unwrap();
     apply_proof(&mut v, &ok, &ks).unwrap();
     assert!(!v.is_locked());
-    let bad = password_input(v.slots(), "not the password").unwrap();
+    let bad = password_input(v.slots(), &uuid::Uuid::now_v7().simple().to_string()).unwrap();
     assert_eq!(
         apply_proof(&mut v, &bad, &ks).unwrap_err().code,
         ErrorCode::Authentication
     );
     for _ in 1..vault::MAX_PIN_ATTEMPTS {
-        let bad = pin_input(v.slots(), &ks, vault_id, "0000").unwrap();
+        let bad = pin_input(v.slots(), &ks, vault_id, &pins().1).unwrap();
         apply_proof(&mut v, &bad, &ks).unwrap_err();
     }
-    let bad = pin_input(v.slots(), &ks, vault_id, "0000").unwrap();
+    let bad = pin_input(v.slots(), &ks, vault_id, &pins().1).unwrap();
     let err = apply_proof(&mut v, &bad, &ks).unwrap_err();
     assert!(err.message.contains("PIN"), "{err:?}");
     // The wiped PIN's device secret is gone; the vault stays unlocked.

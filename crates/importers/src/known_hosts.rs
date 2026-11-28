@@ -258,7 +258,11 @@ mod tests {
 
     #[test]
     fn entries_trusting_unnamed_hosts_are_skipped() {
-        let hashed = hash_host(&[3u8; 20], "h.example");
+        // A random salt per run (not a hard-coded HMAC key).
+        let seed = std::collections::hash_map::RandomState::new();
+        let salt: [u8; 20] =
+            std::array::from_fn(|i| std::hash::BuildHasher::hash_one(&seed, i).to_le_bytes()[0]);
+        let hashed = hash_host(&salt, "h.example");
         let input = format!(
             "* ssh-ed25519 {GITHUB_ED25519}\n\
              *.com ssh-ed25519 {GITHUB_ED25519}\n\

@@ -419,6 +419,12 @@ mod tests {
         KdfParams::insecure_for_tests()
     }
 
+    // Test passwords, random per run (not hard-coded credentials).
+    static PW: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| Uuid::new_v4().simple().to_string());
+    static OTHER_PW: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| Uuid::new_v4().simple().to_string());
+
     #[test]
     fn every_kind_roundtrips_and_rejects_wrong_inputs() {
         let vk = SymmetricKey::generate().unwrap();
@@ -428,13 +434,13 @@ mod tests {
         let cases: [(SlotKind, SlotSecret<'_>, SlotSecret<'_>); 6] = [
             (
                 SlotKind::Password,
-                SlotSecret::password(b"pw"),
-                SlotSecret::password(b"px"),
+                SlotSecret::password(PW.as_bytes()),
+                SlotSecret::password(OTHER_PW.as_bytes()),
             ),
             (
                 SlotKind::PasswordPasskey,
-                SlotSecret::both(b"pw", &factor),
-                SlotSecret::both(b"pw", &other),
+                SlotSecret::both(PW.as_bytes(), &factor),
+                SlotSecret::both(PW.as_bytes(), &other),
             ),
             (
                 SlotKind::Device,
@@ -502,13 +508,14 @@ mod tests {
     fn slots_sealed_with_the_v2_aad_still_open() {
         let vk = SymmetricKey::generate().unwrap();
         let vault_id = Uuid::new_v4();
-        let mut slot = Slot::seal(&vk, vault_id, &NewSlot::password(b"pw", kdf()), 5).unwrap();
+        let mut slot =
+            Slot::seal(&vk, vault_id, &NewSlot::password(PW.as_bytes(), kdf()), 5).unwrap();
         let kek = derive_kek(
             vault_id,
             slot.id,
             slot.kind,
             slot.kdf.as_ref(),
-            &SlotSecret::password(b"pw"),
+            &SlotSecret::password(PW.as_bytes()),
         )
         .unwrap();
         // The AAD as earlier versions computed it.
@@ -520,12 +527,18 @@ mod tests {
         );
         let blob = kek.seal(aad.as_bytes(), vk.as_bytes()).unwrap();
         slot.blob = B64.encode(blob);
-        let opened = slot.open(vault_id, &SlotSecret::password(b"pw")).unwrap();
+        let opened = slot
+            .open(vault_id, &SlotSecret::password(PW.as_bytes()))
+            .unwrap();
         assert_eq!(opened.as_bytes(), vk.as_bytes());
         // Their label is not bound.
         slot.label = "renamed".into();
-        slot.open(vault_id, &SlotSecret::password(b"pw")).unwrap();
-        assert!(slot.open(vault_id, &SlotSecret::password(b"px")).is_err());
+        slot.open(vault_id, &SlotSecret::password(PW.as_bytes()))
+            .unwrap();
+        assert!(
+            slot.open(vault_id, &SlotSecret::password(OTHER_PW.as_bytes()))
+                .is_err()
+        );
     }
 
     #[test]
@@ -538,11 +551,11 @@ mod tests {
             label: String::new(),
             meta: Value::Null,
             kdf: Some(kdf()),
-            secret: SlotSecret::both(b"pw", &factor),
+            secret: SlotSecret::both(PW.as_bytes(), &factor),
         };
         let slot = Slot::seal(&vk, vault_id, &new, 0).unwrap();
         assert!(matches!(
-            slot.open(vault_id, &SlotSecret::password(b"pw")),
+            slot.open(vault_id, &SlotSecret::password(PW.as_bytes())),
             Err(VaultError::Invalid(_))
         ));
         assert!(matches!(
@@ -599,7 +612,7 @@ mod tests {
             check_remaining(&[]),
             Err(VaultError::LastUnlockMethod)
         ));
-        let pw = Slot::seal(&vk, id, &NewSlot::password(b"pw", kdf()), 0).unwrap();
+        let pw = Slot::seal(&vk, id, &NewSlot::password(PW.as_bytes(), kdf()), 0).unwrap();
         check_remaining(&[pin, pw]).unwrap();
     }
 }

@@ -319,7 +319,7 @@ mod tests {
                 params.check_strength(),
                 Err(VaultError::Corrupt(_))
             ));
-            assert!(params.derive(b"x").is_err());
+            assert!(params.derive(uuid::Uuid::new_v4().as_bytes()).is_err());
         }
         Ok(())
     }
