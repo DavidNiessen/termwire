@@ -222,7 +222,10 @@ export const commands = {
 	logDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("log_delete", { id }, options),
 	/**  Decrypts a log for replay in a read-only terminal tab. */
 	logRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LogContent>("log_read", { id }, options),
-	/**  Exports a decrypted `.cast` file next to the user's downloads. */
+	/**
+	 *  Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
+	 *  to `exports` in the app data directory; never a shared temporary directory).
+	 */
 	logExport: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("log_export", { id }, options),
 	/**  Recently used commands for a host (from shell integration), most frequent first. */
 	historyList: (hostId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryItem[]>("history_list", { hostId, limit }, options),
