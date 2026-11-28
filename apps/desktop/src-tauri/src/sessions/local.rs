@@ -2,7 +2,7 @@
 //! Local shell sessions through a pseudo terminal (ConPTY on Windows).
 
 use super::profiles::{self, ProfilesPrefs, TerminalProfile};
-use super::{EventSink, Input, SessionPhase};
+use super::{EventSink, Input, LocalCommand, SessionPhase};
 use crate::error::{CmdError, CmdResult};
 use crate::prefs::TerminalPrefs;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
@@ -220,18 +220,9 @@ pub fn spawn(
     profile_id: Option<String>,
     cols: u16,
     rows: u16,
-    mut input: mpsc::UnboundedReceiver<Input>,
+    input: mpsc::UnboundedReceiver<Input>,
     sink: EventSink,
 ) -> CmdResult<()> {
-    let pty = native_pty_system();
-    let pair = pty
-        .openpty(PtySize {
-            rows: rows.max(1),
-            cols: cols.max(1),
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .map_err(|e| CmdError::internal(format!("could not open a pseudo terminal: {e}")))?;
     let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
     let profile = load_profile(app, profile_id.as_deref());
     let mut shell = shell_for(profile.as_ref(), cwd.as_deref(), system_shell_env());
@@ -245,6 +236,78 @@ pub fn spawn(
     {
         integration_env = with_integration(app, &mut shell, kind);
     }
+    let label = profile.map_or_else(|| shell.program.clone(), |p| p.name);
+    spawn_pty(app, id, shell, integration_env, &label, cols, rows, input, sink)
+}
+
+/// Checks a program to run in a local terminal before it is started.
+fn validate_command(command: &LocalCommand) -> CmdResult<()> {
+    let bad = |s: &str| s.contains('\0');
+    if command.program.trim().is_empty() || bad(&command.program) {
+        return Err(CmdError::invalid(
+            "the program to run is missing or invalid",
+        ));
+    }
+    if command.args.iter().any(|a| bad(a)) {
+        return Err(CmdError::invalid("an argument of the program is invalid"));
+    }
+    if command
+        .env
+        .iter()
+        .any(|(k, v)| k.is_empty() || k.contains('=') || bad(k) || bad(v))
+    {
+        return Err(CmdError::invalid("an environment variable is invalid"));
+    }
+    Ok(())
+}
+
+/// Opens a local terminal that runs `command` (in `cwd`, else the home directory) instead of
+/// the configured shell: `vaultport -e …`, "Open in Vaultport" and scripts opened in Finder.
+/// The tab ends when the program exits.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_command(
+    app: &tauri::AppHandle,
+    id: String,
+    command: LocalCommand,
+    cwd: Option<String>,
+    cols: u16,
+    rows: u16,
+    input: mpsc::UnboundedReceiver<Input>,
+    sink: EventSink,
+) -> CmdResult<()> {
+    validate_command(&command)?;
+    let label = command.program.clone();
+    let shell = ShellCmd {
+        program: command.program,
+        args: command.args,
+        env: command.env,
+        cwd,
+    };
+    spawn_pty(app, id, shell, Vec::new(), &label, cols, rows, input, sink)
+}
+
+/// Starts `shell` in a new pseudo terminal and wires it to the session.
+#[allow(clippy::too_many_arguments)]
+fn spawn_pty(
+    app: &tauri::AppHandle,
+    id: String,
+    shell: ShellCmd,
+    integration_env: Vec<(String, String)>,
+    label: &str,
+    cols: u16,
+    rows: u16,
+    mut input: mpsc::UnboundedReceiver<Input>,
+    sink: EventSink,
+) -> CmdResult<()> {
+    let pty = native_pty_system();
+    let pair = pty
+        .openpty(PtySize {
+            rows: rows.max(1),
+            cols: cols.max(1),
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|e| CmdError::internal(format!("could not open a pseudo terminal: {e}")))?;
     let mut cmd = CommandBuilder::new(&shell.program);
     cmd.args(&shell.args);
     cmd.env("TERM", "xterm-256color");
@@ -276,9 +339,6 @@ pub fn spawn(
     let out = sink.clone();
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     // Commands run here go to the history, like those of SSH sessions.
-    let label = profile
-        .as_ref()
-        .map_or(shell.program.as_str(), |p| p.name.as_str());
     let mut rec = super::record::Recorder::history_only(app, label);
     std::thread::spawn(move || {
         let mut buf = [0u8; 16 * 1024];
@@ -359,6 +419,37 @@ mod startup_tests {
         // Anything else is left for the terminal, which answers queries itself.
         assert_eq!(answer_startup_query(b"hello \x1b[6n", &tx), None);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn commands_are_checked_before_they_run() {
+        let ok = LocalCommand {
+            program: "htop".into(),
+            args: vec!["-d".into(), "10".into()],
+            env: vec![("LANG".into(), "C".into())],
+        };
+        assert!(validate_command(&ok).is_ok());
+        for bad in [
+            LocalCommand::default(),
+            LocalCommand {
+                program: "  ".into(),
+                ..ok.clone()
+            },
+            LocalCommand {
+                args: vec!["a\0b".into()],
+                ..ok.clone()
+            },
+            LocalCommand {
+                env: vec![("A=B".into(), "c".into())],
+                ..ok.clone()
+            },
+            LocalCommand {
+                env: vec![(String::new(), "c".into())],
+                ..ok.clone()
+            },
+        ] {
+            assert!(validate_command(&bad).is_err(), "{bad:?}");
+        }
     }
 }
 

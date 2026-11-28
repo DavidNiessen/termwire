@@ -8965,6 +8965,7 @@ dependencies = [
  "uuid",
  "vault",
  "window-vibrancy",
+ "windows-registry",
  "zeroize",
 ]
 

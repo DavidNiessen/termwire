@@ -34,6 +34,7 @@ import { useApp, type ThemePref } from '@/stores/app';
 
 import { AgentSettingsCard } from '../agents/AgentSettings';
 import { AiSettingsCard } from '../ai/AiSettingsCard';
+import { DefaultTerminalCard } from '../launch/DefaultTerminalCard';
 import {
   SHORTCUTS,
   SHORTCUTS_DOC,
@@ -918,6 +919,7 @@ export function SettingsView({
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
             {section === 'appearance' && <Appearance />}
             {section === 'terminal' && <Terminal />}
+            {section === 'terminal' && <DefaultTerminalCard />}
             {section === 'security' && <Security status={status} onStatus={onStatus} />}
             {section === 'sync' && <SyncSettings />}
             {section === 'ai' && <AiSettingsCard />}

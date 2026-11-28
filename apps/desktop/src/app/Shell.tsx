@@ -23,6 +23,7 @@ import { GroupInspector } from '../features/hosts/GroupInspector';
 import { HostInspector } from '../features/hosts/HostInspector';
 import { HostsView } from '../features/hosts/HostsView';
 import { ImportDialog } from '../features/import/ImportDialog';
+import { useLaunchRequests } from '../features/launch/launch';
 import { KeychainView } from '../features/keychain/KeychainView';
 import { KnownHostsView } from '../features/known-hosts/KnownHostsView';
 import { LogViewer } from '../features/logs/LogViewer';
@@ -625,5 +626,6 @@ export function Shell(props: ShellProps) {
   useShortcuts(props.onLock);
   useTabRestore();
   useProfileSetup(platform.localTerminal);
+  useLaunchRequests();
   return bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />;
 }

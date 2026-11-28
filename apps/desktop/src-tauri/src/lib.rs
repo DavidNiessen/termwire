@@ -18,6 +18,7 @@ pub mod agent;
 mod commands;
 mod error;
 mod keystore;
+mod launch;
 mod mobile;
 mod net;
 mod prefs;
@@ -29,8 +30,9 @@ mod sync_git;
 mod unlock;
 
 use commands::{
-    agent as agent_cmd, ai, complete, data, entities, files, forwarding, keys, logs, platform,
-    sessions as session_cmd, sync as sync_cmd, update, vault as vault_cmd,
+    agent as agent_cmd, ai, complete, data, entities, files, forwarding, keys,
+    launch as launch_cmd, logs, platform, sessions as session_cmd, sync as sync_cmd, update,
+    vault as vault_cmd,
 };
 use state::AppState;
 use tauri::Manager;
@@ -156,6 +158,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             agent_cmd::agent_audit_log,
             agent_cmd::agent_rotate_token,
             agent_cmd::agent_disconnect_all,
+            launch_cmd::launch_take_pending,
+            launch_cmd::default_terminal_status,
+            launch_cmd::default_terminal_set,
+            launch_cmd::default_terminal_open_settings,
         ])
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()
@@ -216,7 +222,9 @@ pub fn run() {
     #[cfg(desktop)]
     {
         app = app
-            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+                // A second launch (`vaultport -e htop`, an ssh:// link): open its tabs here.
+                launch::handle_args(app, &args, &cwd);
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.unminimize();
                     let _ = w.set_focus();
@@ -268,13 +276,29 @@ pub fn run() {
         agent::start(app.handle());
         #[cfg(desktop)]
         {
+            app.manage(launch::LaunchQueue::default());
+            let argv: Vec<String> = std::env::args_os()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let cwd = std::env::current_dir()
+                .map(|d| d.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            launch::handle_args(app.handle(), &argv, &cwd);
             configure_window(app);
             sleep::start(app.handle());
         }
         Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("error while running vaultport");
+    .build(tauri::generate_context!())
+    .expect("error while building vaultport")
+    .run(|app, event| {
+        // Finder files and folders, and ssh:// links, arrive as Apple events on macOS.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &event {
+            launch::handle_opened(app, urls);
+        }
+        let _ = (app, event);
+    });
 }
 
 #[cfg(test)]

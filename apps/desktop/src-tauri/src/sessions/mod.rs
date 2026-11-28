@@ -283,9 +283,17 @@ pub fn spawn(
     let (cols, rows) = (request.cols, request.rows);
     match request.target {
         #[cfg(desktop)]
-        SessionTarget::Local { cwd, profile_id } => {
-            local::spawn(app, id, cwd, profile_id, cols, rows, input, sink)
-        }
+        SessionTarget::Local {
+            cwd,
+            profile_id,
+            command: None,
+        } => local::spawn(app, id, cwd, profile_id, cols, rows, input, sink),
+        #[cfg(desktop)]
+        SessionTarget::Local {
+            cwd,
+            command: Some(command),
+            ..
+        } => local::spawn_command(app, id, command, cwd, cols, rows, input, sink),
         #[cfg(mobile)]
         SessionTarget::Local { .. } => Err(CmdError::new(
             ErrorCode::Unsupported,

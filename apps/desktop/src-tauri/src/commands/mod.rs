@@ -8,6 +8,7 @@ pub mod entities;
 pub mod files;
 pub mod forwarding;
 pub mod keys;
+pub mod launch;
 pub mod logs;
 pub mod platform;
 pub mod sessions;

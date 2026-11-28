@@ -31,6 +31,11 @@ import type {
   MethodsInfo,
   UnlockRequest,
 } from './index';
+import type {
+  DefaultTerminalStatus_Serialize as DefaultTerminalStatus,
+  LaunchRequest_Serialize as LaunchRequest,
+  OsIntegration,
+} from './bindings';
 import { emptyConfig } from './index';
 import {
   MOCK_COMMAND_NAMES,
@@ -758,6 +763,13 @@ const handlers: Record<string, Handler> = {
   agent_audit_log: () => [...agent.audit],
   agent_rotate_token: () => agentStatus(),
   agent_disconnect_all: () => null,
+  launch_take_pending: () => (vault.locked ? [] : launchQueue.splice(0)),
+  default_terminal_status: () => defaultTerminalStatus(),
+  default_terminal_set: (a) => {
+    integrations.set(a.integration as OsIntegration, Boolean(a.enabled));
+    return defaultTerminalStatus();
+  },
+  default_terminal_open_settings: () => null,
   get_settings: (a) => db.settings.get(a.name as string) ?? null,
   save_settings: (a) => {
     db.settings.set(a.name as string, a.value);
@@ -810,6 +822,40 @@ function agentStatus() {
   };
 }
 
+/** Tabs "other programs" asked for (see `__mockLaunch`). */
+const launchQueue: LaunchRequest[] = [];
+const integrations = new Map<OsIntegration, boolean>();
+
+function defaultTerminalStatus(): DefaultTerminalStatus {
+  const kind = platform().kind;
+  const ids: OsIntegration[] =
+    kind === 'windows'
+      ? ['contextMenu', 'sshLinks', 'appPaths']
+      : kind === 'macos'
+        ? ['sshLinks', 'scriptFiles']
+        : kind === 'linux'
+          ? ['defaultTerminal', 'sshLinks']
+          : [];
+  return {
+    integrations: ids.map((id) => {
+      const enabled = integrations.get(id) ?? false;
+      // Pretend another app is still the Windows default for ssh:// links.
+      return {
+        id,
+        enabled,
+        isDefault: kind === 'windows' && id === 'sshLinks' && enabled ? false : null,
+      };
+    }),
+    hasOsSettings: kind === 'windows',
+  };
+}
+
+/** Simulates `vaultport -e …` or an ssh:// link (dev and end-to-end tests). */
+function mockLaunch(req: LaunchRequest): void {
+  launchQueue.push(req);
+  void tauriEmit('launch://request', null);
+}
+
 /** Simulates an agent asking for approval (dev and end-to-end tests). */
 function mockAgentRequest(details = 'systemctl restart nginx'): string {
   const req: AgentApprovalRequest = {
@@ -841,6 +887,7 @@ export function installMockIpc(): void {
     mockAgentRequest;
   (window as unknown as { __mockPairingPeer: typeof mockPairingPeer }).__mockPairingPeer =
     mockPairingPeer;
+  (window as unknown as { __mockLaunch: typeof mockLaunch }).__mockLaunch = mockLaunch;
   mockIPC(
     (cmd, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;

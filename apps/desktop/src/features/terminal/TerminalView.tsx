@@ -917,7 +917,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       tab.protocol === 'serial' && tab.serial
         ? ({ type: 'serial', ...tab.serial } as const)
         : tab.protocol === 'local'
-          ? ({ type: 'local', cwd: tab.cwd ?? null, profileId: tab.profileId ?? null } as const)
+          ? ({
+              type: 'local',
+              cwd: tab.cwd ?? null,
+              profileId: tab.profileId ?? null,
+              command: tab.command ? { ...tab.command, env: [] } : null,
+            } as const)
           : tab.hostId
             ? ({ type: 'host', hostId: tab.hostId } as const)
             : ({
