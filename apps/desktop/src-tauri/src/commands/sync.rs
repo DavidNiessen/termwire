@@ -497,29 +497,41 @@ pub async fn sync_now(
     Ok(summary)
 }
 
-/// Exports the vault to an encrypted `.termwire` file.
+/// Exports the vault to an encrypted `.termwire` file. The destination is chosen in the
+/// native save dialog, never by the UI; returns `false` when the user cancels.
 #[tauri::command]
 #[specta::specta]
 pub async fn sync_export_file(
+    window: tauri::Window,
     state: State<'_, AppState>,
-    path: String,
     passphrase: String,
-) -> CmdResult<()> {
+    title: String,
+) -> CmdResult<bool> {
     let passphrase = Zeroizing::new(passphrase);
     if passphrase.chars().count() < 8 {
         return Err(CmdError::invalid(
             "the passphrase must have at least 8 characters",
         ));
     }
+    let Some(path) = crate::commands::data::pick_save_path(
+        &window,
+        &title,
+        "vault.termwire",
+        ("Termwire vault", &["termwire"]),
+    )
+    .await
+    else {
+        return Ok(false);
+    };
     let slot = state.vault.clone();
-    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
         let guard = slot.lock();
         let open = guard
             .as_ref()
             .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
         let bytes = sync::export_file(&open.vault, passphrase.as_bytes()).map_err(map_sync)?;
         std::fs::write(&path, bytes)?;
-        Ok(())
+        Ok(true)
     })
     .await
     .map_err(|e| CmdError::internal(e.to_string()))?

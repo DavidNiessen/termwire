@@ -190,8 +190,11 @@ export const commands = {
 	syncRemoveTarget: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_remove_target", { id }, options),
 	/**  Runs a sync with one target. */
 	syncNow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<SyncSummary>("sync_now", { id }, options),
-	/**  Exports the vault to an encrypted `.termwire` file. */
-	syncExportFile: (path: string, passphrase: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_export_file", { path, passphrase }, options),
+	/**
+	 *  Exports the vault to an encrypted `.termwire` file. The destination is chosen in the
+	 *  native save dialog, never by the UI; returns `false` when the user cancels.
+	 */
+	syncExportFile: (passphrase: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("sync_export_file", { passphrase, title }, options),
 	/**
 	 *  Restores an encrypted `.termwire` file as a new local vault named `name`, protected by
 	 *  the same passphrase as the file (it can be changed afterwards).

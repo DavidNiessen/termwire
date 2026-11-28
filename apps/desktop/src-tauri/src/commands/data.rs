@@ -112,6 +112,23 @@ pub(crate) async fn pick_open_path(window: &tauri::Window, title: &str) -> Optio
     rx.await.ok().flatten().and_then(|p| p.into_path().ok())
 }
 
+/// Asks for a destination in the native save dialog (see [`pick_open_path`]).
+pub(crate) async fn pick_save_path(
+    window: &tauri::Window,
+    title: &str,
+    file_name: &str,
+    filter: (&str, &[&str]),
+) -> Option<PathBuf> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    file_dialog(window, title)
+        .set_file_name(file_name)
+        .add_filter(filter.0, filter.1)
+        .save_file(move |p| {
+            let _ = tx.send(p);
+        });
+    rx.await.ok().flatten().and_then(|p| p.into_path().ok())
+}
+
 fn file_dialog(
     window: &tauri::Window,
     title: &str,
