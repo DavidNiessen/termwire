@@ -456,6 +456,15 @@
 .terminal-host .xterm-viewport {
   background-color: transparent !important;
 }
+/*
+ * The overview ruler (failed commands, search matches) is placed at the corner of `.xterm`,
+ * the scrollbar inside its padding: line the ruler up with the scrollbar it marks, or its
+ * edge runs down the middle of the slider.
+ */
+.terminal-host .xterm-decoration-overview-ruler {
+  top: 8px;
+  right: 4px;
+}
 
 /*
  * Command blocks (features/terminal/blocks.ts): decorations drawn over the terminal cells.
