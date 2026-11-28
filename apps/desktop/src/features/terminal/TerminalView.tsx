@@ -409,16 +409,39 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (data.startsWith('P;Cwd=')) scheduleContext();
       return false;
     });
+    /** Pixels the sticky command header covers at the top of the terminal (`h-7`). */
+    const STICKY_HEIGHT = 28;
+    /** Whether the cursor is on one of the rows the sticky header would cover. */
+    const cursorUnderSticky = () => {
+      const buf = term.buffer.active;
+      const row = buf.baseY + buf.cursorY - buf.viewportY;
+      const screen = term.element?.querySelector('.xterm-screen');
+      const cell = screen && term.rows ? screen.clientHeight / term.rows : 0;
+      const covered = cell > 0 ? Math.ceil(STICKY_HEIGHT / cell) : 2;
+      return row >= 0 && row < covered;
+    };
     const updateSticky = () => {
-      const b = settingsRef.current.commandBlocks ? blocks.stickyAt() : null;
+      const b =
+        settingsRef.current.commandBlocks && !cursorUnderSticky() ? blocks.stickyAt() : null;
       setSticky((cur) =>
         b ? (cur?.id === b.id ? cur : { id: b.id, command: b.command }) : cur ? null : cur,
       );
     };
+    // Re-checked after every write, not only while scrolled back: clearing the screen
+    // (`clear`, `cls`, Ctrl+L) puts the prompt on the top row without scrolling, and the header
+    // must not cover the line being typed.
+    let stickyFrame = 0;
+    const scheduleSticky = () => {
+      if (stickyFrame) return;
+      stickyFrame = requestAnimationFrame(() => {
+        stickyFrame = 0;
+        updateSticky();
+      });
+    };
     term.onScroll(updateSticky);
-    term.onWriteParsed(() => {
-      if (term.buffer.active.viewportY !== term.buffer.active.baseY) updateSticky();
-    });
+    term.onWriteParsed(scheduleSticky);
+    term.onCursorMove(scheduleSticky);
+    term.onResize(scheduleSticky);
 
     term.onData((data) => {
       setDidYouMean(null);
@@ -540,6 +563,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     requestAnimationFrame(() => fit.fit());
     return () => {
       ro.disconnect();
+      cancelAnimationFrame(stickyFrame);
       highlighter.dispose();
       blocks.dispose();
       blocksRef.current = null;
