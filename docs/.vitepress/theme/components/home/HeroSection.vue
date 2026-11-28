@@ -2,10 +2,11 @@
 <script setup lang="ts">
 /**
  * Hero: WebGL aurora, a headline whose last line a key decrypts once, a download button for the
- * visitor's platform, and the real app as a layered scene. The screenshot is split into depth
- * layers (window, side panel, a snippet card) with status chips pinned to the parts they talk
- * about; the whole scene tilts towards the pointer, so every layer moves by its own depth while
- * staying anchored to the same spot of the app.
+ * visitor's platform, and the real app as a layered scene. Parts of the screenshot (the tab bar,
+ * the snippet search and each snippet card) are lifted into their own depth layers, with status
+ * chips pinned to the parts they talk about. The scene leans back while it scrolls into view and
+ * tilts towards the pointer, so every layer moves by its own depth while staying anchored to the
+ * same spot of the app; a soft glare follows the pointer across the glass.
  */
 import {
   ArrowRight,
@@ -32,38 +33,56 @@ const downloadLabel = computed(() => {
 });
 
 const SHOT = '/screens/terminal.webp';
+const W = 2000;
+const H = 1250;
+
+/** A region of the screenshot in pixels, as percentages of the image. */
+function rect(x: number, y: number, w: number, h: number) {
+  return {
+    left: `${(x / W) * 100}%`,
+    top: `${(y / H) * 100}%`,
+    width: `${(w / W) * 100}%`,
+    height: `${(h / H) * 100}%`,
+  };
+}
 
 /**
- * Regions of the 2000×1250 screenshot lifted into their own layer, in fractions of the image.
- * The background is sized and positioned so the slice shows exactly the pixels underneath it.
+ * The same region as a slice of the screenshot: the background is sized and positioned so the
+ * slice shows exactly the pixels underneath it.
  */
 function slice(x: number, y: number, w: number, h: number) {
   return {
-    left: `${x * 100}%`,
-    top: `${y * 100}%`,
-    width: `${w * 100}%`,
-    height: `${h * 100}%`,
+    ...rect(x, y, w, h),
     backgroundImage: `url(${withBase(SHOT)})`,
-    backgroundSize: `${100 / w}% ${100 / h}%`,
-    backgroundPosition: `${w < 1 ? (x / (1 - w)) * 100 : 0}% ${h < 1 ? (y / (1 - h)) * 100 : 0}%`,
+    backgroundSize: `${(W / w) * 100}% ${(H / h) * 100}%`,
+    backgroundPosition: `${w < W ? (x / (W - w)) * 100 : 0}% ${h < H ? (y / (H - h)) * 100 : 0}%`,
   };
 }
-const layers = [
-  { cls: 'panel', style: slice(1557 / 2000, 66 / 1250, 443 / 2000, 1184 / 1250) },
-  { cls: 'tabs', style: slice(0, 0, 1, 66 / 1250) },
-  { cls: 'card', style: slice(1573 / 2000, 200 / 1250, 410 / 2000, 153 / 1250) },
-];
 
 /**
- * Plain fills under each lifted slice, so when the scene tilts the layer below shows a shadowy
- * gap instead of a second copy of the slice.
+ * Lifted parts of the app, nearest last. Each one leaves a hole in the window painted in the
+ * side panel's own colour, so tilting reveals a soft recess rather than a black gap or a
+ * second copy of the slice.
  */
-function hole(x: number, y: number, w: number, h: number) {
-  return { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` };
-}
-const holes = [
-  { cls: 'hole-panel', style: hole(1557 / 2000, 66 / 1250, 443 / 2000, 1184 / 1250) },
-  { cls: 'hole-card', style: hole(1573 / 2000, 200 / 1250, 410 / 2000, 153 / 1250) },
+const lifted = [
+  { key: 'search', x: 1573, y: 133, w: 411, h: 56, z: 22 },
+  { key: 'card-1', x: 1573, y: 200, w: 411, h: 154, z: 64 },
+  { key: 'card-2', x: 1573, y: 364, w: 411, h: 131, z: 48 },
+  { key: 'card-3', x: 1573, y: 506, w: 411, h: 131, z: 34 },
+];
+const holes = lifted
+  .filter((l) => l.key !== 'search')
+  .map((l) => ({ key: l.key, style: rect(l.x, l.y, l.w, l.h) }));
+const layers = [
+  { key: 'tabs', cls: 'tabs', style: { ...slice(0, 0, W, 66), transform: 'translateZ(40px)' } },
+  ...lifted.map((l) => ({
+    key: l.key,
+    cls: l.key === 'search' ? 'field' : 'card',
+    style: {
+      ...slice(l.x, l.y, l.w, l.h),
+      transform: `translateZ(${l.z}px)`,
+    },
+  })),
 ];
 
 /** Chips pinned to the part of the app they describe, at increasing depth. */
@@ -74,28 +93,100 @@ const chips = [
   { icon: Waypoints, title: 'Synced via Syncthing', sub: 'ciphertext only', cls: 'c4' },
 ];
 
-/* Pointer tilt: the scene leans towards the pointer; depth does the parallax. */
-const tilt = ref({ x: 0, y: 0 });
+/*
+ * Motion. Two inputs feed one transform: how far the stage is from its resting place in the
+ * viewport (it leans back and sits a little smaller until it scrolls up), and the pointer (the
+ * scene turns towards it). Both are eased towards their targets every frame, so the scene glides
+ * instead of snapping, and the loop stops as soon as it settles.
+ */
+const wrap = ref<HTMLElement | null>(null);
+const motion = ref({ rx: 0, ry: 0, lean: 0, gx: 50, gy: 30, glare: 0 });
+const target = { x: 0, y: 0, lean: 0, active: false };
+const current = { x: 0, y: 0, lean: 0, glare: 0 };
 let frame = 0;
-function onPointer(e: PointerEvent) {
-  if (e.pointerType !== 'mouse' || frame) return;
-  const { clientX, clientY } = e;
-  frame = requestAnimationFrame(() => {
-    frame = 0;
-    tilt.value = {
-      x: clientX / window.innerWidth - 0.5,
-      y: clientY / window.innerHeight - 0.5,
-    };
-  });
+
+function measureLean() {
+  const el = wrap.value;
+  if (!el) return;
+  const vh = window.innerHeight;
+  const top = el.getBoundingClientRect().top;
+  // Fully leaned while the stage's top is low in the viewport, flat once it nears the top.
+  target.lean = Math.min(1, Math.max(0, (top - vh * 0.1) / (vh * 0.6)));
 }
-const sceneStyle = computed(() => ({
-  transform: `rotateX(${(-tilt.value.y * 7).toFixed(2)}deg) rotateY(${(tilt.value.x * 9).toFixed(2)}deg)`,
-}));
+
+function tick() {
+  frame = 0;
+  const k = 0.12;
+  current.x += (target.x - current.x) * k;
+  current.y += (target.y - current.y) * k;
+  current.lean += (target.lean - current.lean) * k;
+  current.glare += ((target.active ? 1 : 0) - current.glare) * k;
+  motion.value = {
+    rx: -current.y * 8 + current.lean * 14,
+    ry: current.x * 10,
+    lean: current.lean,
+    gx: 50 + current.x * 90,
+    gy: 30 + current.y * 90,
+    glare: current.glare,
+  };
+  const settled =
+    Math.abs(target.x - current.x) < 0.001 &&
+    Math.abs(target.y - current.y) < 0.001 &&
+    Math.abs(target.lean - current.lean) < 0.001 &&
+    Math.abs((target.active ? 1 : 0) - current.glare) < 0.005;
+  if (!settled) frame = requestAnimationFrame(tick);
+}
+const kick = () => {
+  if (!frame) frame = requestAnimationFrame(tick);
+};
+
+function onPointer(e: PointerEvent) {
+  if (e.pointerType !== 'mouse') return;
+  target.x = e.clientX / window.innerWidth - 0.5;
+  target.y = e.clientY / window.innerHeight - 0.5;
+  target.active = true;
+  kick();
+}
+function onLeave() {
+  target.x = 0;
+  target.y = 0;
+  target.active = false;
+  kick();
+}
+function onScroll() {
+  measureLean();
+  kick();
+}
+
+const sceneStyle = computed(() => {
+  const m = motion.value;
+  return {
+    transform:
+      `translateY(${(m.lean * 28).toFixed(1)}px) rotateX(${m.rx.toFixed(2)}deg) ` +
+      `rotateY(${m.ry.toFixed(2)}deg) scale(${(1 - m.lean * 0.06).toFixed(3)})`,
+    '--gx': `${m.gx.toFixed(1)}%`,
+    '--gy': `${m.gy.toFixed(1)}%`,
+    '--glare': m.glare.toFixed(3),
+  };
+});
+
 onMounted(() => {
-  if (!prefersReducedMotion()) window.addEventListener('pointermove', onPointer, { passive: true });
+  if (prefersReducedMotion()) return;
+  measureLean();
+  current.lean = target.lean;
+  tick();
+  window.addEventListener('pointermove', onPointer, { passive: true });
+  document.documentElement.addEventListener('pointerleave', onLeave);
+  window.addEventListener('blur', onLeave);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
 });
 onBeforeUnmount(() => {
   window.removeEventListener('pointermove', onPointer);
+  document.documentElement.removeEventListener('pointerleave', onLeave);
+  window.removeEventListener('blur', onLeave);
+  window.removeEventListener('scroll', onScroll);
+  window.removeEventListener('resize', onScroll);
   cancelAnimationFrame(frame);
 });
 
@@ -141,7 +232,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
       </p>
     </div>
 
-    <div class="stage-wrap">
+    <div ref="wrap" class="stage-wrap">
       <div class="scene">
         <div class="stage" :style="sceneStyle">
           <div class="halo" aria-hidden="true" />
@@ -153,22 +244,16 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
               height="1250"
               fetchpriority="high"
             />
-            <div
-              v-for="h in holes"
-              :key="h.cls"
-              class="hole"
-              :class="h.cls"
-              :style="h.style"
-              aria-hidden="true"
-            />
+            <div v-for="h in holes" :key="h.key" class="hole" :style="h.style" aria-hidden="true" />
             <div
               v-for="l in layers"
-              :key="l.cls"
+              :key="l.key"
               class="layer"
               :class="l.cls"
               :style="l.style"
               aria-hidden="true"
             />
+            <div class="glare" aria-hidden="true" />
           </div>
           <div v-for="c in chips" :key="c.title" class="chip" :class="c.cls" aria-hidden="true">
             <span class="chip-icon"><component :is="c.icon" :size="16" /></span>
@@ -278,11 +363,13 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
 }
 .scene {
   perspective: 2200px;
+  perspective-origin: 50% 20%;
 }
 .stage {
   position: relative;
   transform-style: preserve-3d;
-  transition: transform 0.9s var(--ease-out);
+  transform-origin: 50% 100%;
+  will-change: transform;
 }
 .halo {
   position: absolute;
@@ -314,41 +401,54 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   border-radius: 14px;
   background: #0d0c12;
 }
-/* Slices of the same screenshot, lifted off the window, each over a plain fill. */
+/*
+ * Where a part was lifted, the window keeps a recess in the side panel's colour (sampled from
+ * the screenshot), lightly inset so the depth reads without a hard black edge.
+ */
+.hole,
+.card,
+.field {
+  /* The app's card radius at the screenshot's displayed scale. */
+  border-radius: clamp(3px, 0.6vw, 7px);
+}
 .hole {
   position: absolute;
-  background: rgb(9 10 14);
-  pointer-events: none;
-}
-.hole-panel {
-  border-bottom-right-radius: 14px;
+  background: rgb(9 10 16);
+  box-shadow: inset 0 2px 10px rgb(0 0 0 / 0.45);
   transform: translateZ(1px);
-}
-.hole-card {
-  border-radius: 12px;
-  transform: translateZ(29px);
+  pointer-events: none;
 }
 .layer {
   position: absolute;
   background-repeat: no-repeat;
   pointer-events: none;
 }
-.panel {
-  border-bottom-right-radius: 14px;
-  box-shadow: -18px 0 40px -12px rgb(0 0 0 / 0.55);
-  transform: translateZ(28px);
-}
 .tabs {
   border-radius: 14px 14px 0 0;
   box-shadow: 0 14px 30px -14px rgb(0 0 0 / 0.6);
-  transform: translateZ(44px);
+}
+.field {
+  box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.6);
 }
 .card {
-  border-radius: 12px;
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 0.08),
-    0 24px 48px -12px rgb(0 0 0 / 0.6);
-  transform: translateZ(70px);
+    0 18px 40px -14px rgb(0 0 0 / 0.7);
+}
+/* A soft highlight that follows the pointer across the glass, above the window, below the chips. */
+.glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    40% 55% at var(--gx, 50%) var(--gy, 30%),
+    rgb(255 255 255 / 0.09),
+    transparent 70%
+  );
+  opacity: var(--glare, 0);
+  transform: translateZ(80px);
+  mix-blend-mode: screen;
 }
 
 .chip {
@@ -405,8 +505,9 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   transform: translateZ(110px);
 }
 .c4 {
+  /* below the prompt, where the session's history would sync from */
   left: 6%;
-  bottom: 9%;
+  top: 66%;
   transform: translateZ(80px);
 }
 .c3 .chip-icon {
@@ -430,9 +531,6 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   }
   .tabs {
     border-radius: 10px 10px 0 0;
-  }
-  .panel {
-    border-bottom-right-radius: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
