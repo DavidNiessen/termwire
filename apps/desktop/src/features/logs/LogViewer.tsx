@@ -14,6 +14,7 @@ import { commands, errorMessage } from '@/lib/ipc';
 import { useColorScheme } from '@/lib/platform';
 import { useApp, type LogTab } from '@/stores/app';
 
+import { linkHandler } from '../terminal/links';
 import { findTheme } from '../terminal/themes';
 
 export function LogViewer({ tab }: { tab: LogTab }) {
@@ -39,6 +40,8 @@ export function LogViewer({ tab }: { tab: LogTab }) {
       fontSize: 13,
       scrollback: 100_000,
       convertEol: false,
+      // OSC 8 links in the recording open like the terminal's, never through window.open.
+      linkHandler,
     });
     const fit = new FitAddon();
     const search = new SearchAddon();

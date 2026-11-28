@@ -5,7 +5,6 @@
  */
 import { Channel } from '@tauri-apps/api/core';
 import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
@@ -72,6 +71,7 @@ import { attachInputHighlight, solidColor, type InputHighlighter } from './input
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
 import { compileRules, highlightKeywords, type Rule } from './highlight';
+import { confirmAndOpen, linkHandler } from './links';
 import { isMultiLine, sanitizePaste, stripControls, visibleControls } from './sanitize';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
@@ -251,12 +251,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         ? { windowsPty: conPty(platform.windowsBuild) }
         : {}),
       theme: themeColors(themeId, scheme, preset),
-      linkHandler: {
-        activate: (_e, uri) => {
-          void confirmAndOpen(uri);
-        },
-        allowNonHttpProtocols: false,
-      },
+      linkHandler,
     });
     const fit = new FitAddon();
     const search = new SearchAddon();
@@ -1593,22 +1588,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       ) : null}
     </div>
   );
-}
-
-async function confirmAndOpen(uri: string): Promise<void> {
-  let url: URL;
-  try {
-    url = new URL(uri);
-  } catch {
-    return;
-  }
-  if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) return;
-  const ok = await askConfirm({
-    title: i18n.t('terminal.openLinkTitle'),
-    description: url.href,
-    confirm: i18n.t('terminal.openLink'),
-  });
-  if (ok) await openUrl(url.href);
 }
 
 /**
