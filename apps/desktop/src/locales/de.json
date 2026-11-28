@@ -572,6 +572,8 @@
     "minutes_other": "{{count}} Minuten",
     "never": "Nie",
     "optionAsMeta": "Wahltaste als Meta-Taste verwenden",
+    "editorKeys": "Tastenkürzel wie im Texteditor",
+    "editorKeysHint": "Strg+A wählt alles aus, Strg+Rücktaste und Strg+Entf löschen ein Wort, Strg+←/→ springen wortweise. Vollbildprogramme wie vim oder tmux bekommen diese Tasten weiterhin.",
     "osc52": "Zwischenablage-Schreiben durch Server (OSC 52)",
     "osc52Hint": "Erlaubt Programmen wie tmux und vim, in deine Zwischenablage zu kopieren",
     "passwordChanged": "Master-Passwort geändert",

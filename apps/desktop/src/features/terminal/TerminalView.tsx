@@ -52,6 +52,7 @@ import { closestCommand, fixCommandLine, isNotFound } from './didYouMean';
 import {
   clearLineKeys,
   guessWindowsDialect,
+  isWindowsDialect,
   KnownCommands,
   unescape633,
   type ShellDialect,
@@ -66,7 +67,7 @@ import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
-import { clipboardKey, macEditingKeys } from './keys';
+import { clipboardKey, editorKey, macEditingKeys } from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 
 /** Where path suggestions can be listed for this tab. */
@@ -529,6 +530,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           return false;
         default:
           break;
+      }
+      if (!apple && settingsRef.current.editorKeys) {
+        const k = editorKey(e, {
+          fullScreen: term.buffer.active.type === 'alternate',
+          input: ac.phase() === 'input' ? ac.input() : null,
+          posix: !isWindowsDialect(dialectRef.current()),
+        });
+        if (k) {
+          e.preventDefault();
+          if ('selectAll' in k) {
+            term.selectAll();
+          } else if (k.send) {
+            ac.noteInput(k.send);
+            send(k.send);
+          }
+          return false;
+        }
       }
       const seq = apple ? macEditingKeys(e) : null;
       if (seq) {

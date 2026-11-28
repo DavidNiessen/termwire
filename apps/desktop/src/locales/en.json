@@ -572,6 +572,8 @@
     "minutes_other": "{{count}} minutes",
     "never": "Never",
     "optionAsMeta": "Use Option as Meta key",
+    "editorKeys": "Text-editor shortcuts",
+    "editorKeysHint": "Ctrl+A selects all, Ctrl+Backspace and Ctrl+Delete delete a word, Ctrl+←/→ move by word. Full-screen programs such as vim or tmux still get these keys.",
     "osc52": "Remote clipboard writes (OSC 52)",
     "osc52Hint": "Lets programs like tmux and vim copy to your clipboard",
     "passwordChanged": "Master password changed",
