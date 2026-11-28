@@ -115,13 +115,22 @@ impl Header {
 }
 
 /// Options for creating a vault: an optional master password plus any other slots.
-#[derive(Debug)]
 pub struct CreateOptions<'a> {
     pub password: Option<&'a [u8]>,
     /// Argon2id parameters for the password slot.
     pub kdf: KdfParams,
     /// Further slots (device, passkey, ...). At least one slot must result.
     pub slots: Vec<NewSlot<'a>>,
+}
+
+impl std::fmt::Debug for CreateOptions<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateOptions")
+            .field("password", &self.password.map(|_| "<redacted>"))
+            .field("kdf", &self.kdf)
+            .field("slots", &self.slots)
+            .finish()
+    }
 }
 
 impl<'a> CreateOptions<'a> {

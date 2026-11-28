@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use tauri::State;
 use uuid::Uuid;
 use vault::{CreateOptions, KdfParams, Slot, SlotKind, SlotSecret, Vault};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize as _, Zeroizing};
 
 /// A vault known on this device.
 #[derive(Debug, Clone, Serialize, Type)]
@@ -54,7 +54,7 @@ pub struct VaultStatus {
     pub capabilities: UnlockCapabilities,
 }
 
-#[derive(Debug, Clone, Deserialize, Type)]
+#[derive(Clone, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateVaultRequest {
     pub name: String,
@@ -64,8 +64,24 @@ pub struct CreateVaultRequest {
     pub device_unlock: bool,
 }
 
+impl std::fmt::Debug for CreateVaultRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateVaultRequest")
+            .field("name", &self.name)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("device_unlock", &self.device_unlock)
+            .finish()
+    }
+}
+
+impl Drop for CreateVaultRequest {
+    fn drop(&mut self) {
+        self.password.zeroize();
+    }
+}
+
 /// How to unlock.
-#[derive(Debug, Clone, Deserialize, Type)]
+#[derive(Clone, Deserialize, Type)]
 #[serde(tag = "method", rename_all = "camelCase")]
 pub enum UnlockRequest {
     Password {
@@ -89,6 +105,38 @@ pub enum UnlockRequest {
     RecoveryCode {
         code: String,
     },
+}
+
+impl std::fmt::Debug for UnlockRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The method only: every field is a secret.
+        let method = match self {
+            Self::Password { .. } => "Password",
+            Self::TwoFactor { .. } => "TwoFactor",
+            Self::Device => "Device",
+            Self::Pin { .. } => "Pin",
+            Self::Passkey { .. } => "Passkey",
+            Self::RecoveryCode { .. } => "RecoveryCode",
+        };
+        write!(f, "UnlockRequest::{method}(<redacted>)")
+    }
+}
+
+// Wipes the secrets when the request is dropped.
+impl Drop for UnlockRequest {
+    fn drop(&mut self) {
+        match self {
+            Self::Password { password } => password.zeroize(),
+            Self::TwoFactor { password, pin } => {
+                password.zeroize();
+                pin.zeroize();
+            }
+            Self::Pin { pin } => pin.zeroize(),
+            Self::Passkey { pin } => pin.zeroize(),
+            Self::RecoveryCode { code } => code.zeroize(),
+            Self::Device => {}
+        }
+    }
 }
 
 /// An unlock request from the UI, or the internal auto-unlock (never offered on the lock
@@ -320,14 +368,14 @@ pub async fn vault_select(
 pub async fn vault_create(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-    request: CreateVaultRequest,
+    mut request: CreateVaultRequest,
 ) -> CmdResult<VaultStatus> {
+    let password = request.password.take().map(Zeroizing::new);
     let path = state.vault_path(&request.name)?;
     if path.exists() {
         return Err(CmdError::invalid("a vault with this name already exists"));
     }
     create_vaults_dir(&state.vaults_dir())?;
-    let password = request.password.map(Zeroizing::new);
     if password.as_ref().is_some_and(|p| p.chars().count() < 8) {
         return Err(CmdError::invalid(
             "the master password must have at least 8 characters",
@@ -502,11 +550,10 @@ pub async fn vault_unlock(
     name: String,
     request: UnlockRequest,
 ) -> CmdResult<VaultStatus> {
-    match request {
-        UnlockRequest::RecoveryCode { code } => {
-            unlock_with_recovery_code(&app, &state, &name, &code).await?;
-        }
-        request => unlock_with(&app, &state, &name, Method::Ui(request)).await?,
+    if let UnlockRequest::RecoveryCode { code } = &request {
+        unlock_with_recovery_code(&app, &state, &name, code).await?;
+    } else {
+        unlock_with(&app, &state, &name, Method::Ui(request)).await?;
     }
     status(&state).await
 }
@@ -849,9 +896,10 @@ pub async fn vault_set_pin(
     state: State<'_, AppState>,
     pin: Option<String>,
 ) -> CmdResult<VaultStatus> {
+    let pin = pin.map(Zeroizing::new);
     let (slots, vault_id) = unlocked_slots(&state)?;
     let existing = ids_of(&slots, SlotKind::Pin);
-    match pin.map(Zeroizing::new) {
+    match pin {
         Some(pin) => {
             let old: Vec<Slot> = slots
                 .iter()
@@ -885,13 +933,13 @@ pub async fn vault_add_passkey(
     label: String,
     pin: Option<String>,
 ) -> CmdResult<VaultStatus> {
+    let pin = pin.map(Zeroizing::new);
     unlocked_slots(&state)?;
     let label = if label.trim().is_empty() {
         "Security key".to_owned()
     } else {
         label.trim().to_owned()
     };
-    let pin = pin.map(Zeroizing::new);
     let prepared = unlock::prepare_passkey(
         platform::passkeys().as_ref(),
         &label,
@@ -1041,6 +1089,7 @@ pub async fn vault_set_two_factor(
     pin: Option<String>,
 ) -> CmdResult<VaultStatus> {
     let password = Zeroizing::new(password);
+    let pin = pin.map(Zeroizing::new);
     if password.chars().count() < 8 {
         return Err(CmdError::invalid(
             "the master password must have at least 8 characters",
@@ -1078,7 +1127,6 @@ pub async fn vault_set_two_factor(
         } else {
             label.trim().to_owned()
         };
-        let pin = pin.map(Zeroizing::new);
         let prepared = unlock::prepare_passkey(
             platform::passkeys().as_ref(),
             &label,
@@ -1149,6 +1197,41 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         super::create_vaults_dir(&dir).unwrap();
         assert_eq!(mode(), 0o700);
+    }
+
+    #[test]
+    fn requests_do_not_print_secrets() {
+        use super::{CreateVaultRequest, Method, UnlockRequest};
+        let secret = uuid::Uuid::new_v4().to_string();
+        let requests = [
+            UnlockRequest::Password {
+                password: secret.clone(),
+            },
+            UnlockRequest::TwoFactor {
+                password: secret.clone(),
+                pin: Some(secret.clone()),
+            },
+            UnlockRequest::Pin {
+                pin: secret.clone(),
+            },
+            UnlockRequest::RecoveryCode {
+                code: secret.clone(),
+            },
+        ];
+        for r in requests {
+            let printed = format!("{:?}", Method::Ui(r));
+            assert!(!printed.contains(&secret), "{printed}");
+        }
+        let create = CreateVaultRequest {
+            name: "work".into(),
+            password: Some(secret.clone()),
+            device_unlock: false,
+        };
+        let printed = format!("{create:?}");
+        assert!(
+            printed.contains("work") && !printed.contains(&secret),
+            "{printed}"
+        );
     }
 
     #[test]

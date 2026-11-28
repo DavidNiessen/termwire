@@ -92,6 +92,18 @@ fn vault_files_are_private() {
 }
 
 #[test]
+fn create_options_do_not_print_the_password() {
+    let pw = random_password();
+    let printed = format!("{:?}", opts(pw.as_bytes()));
+    assert!(!printed.contains(&pw), "{printed}");
+    // Not as bytes either.
+    assert!(
+        !printed.contains(&format!("{:?}", pw.as_bytes())),
+        "{printed}"
+    );
+}
+
+#[test]
 fn validation_is_enforced() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = Vault::create(dir.path().join("v.db"), &opts(b"pw")).unwrap();
