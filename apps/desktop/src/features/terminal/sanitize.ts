@@ -27,3 +27,24 @@ export function stripControls(text: string): string {
 export function sanitizePaste(text: string): string {
   return text.replace(PASTE_MARKS, '').replace(CONTROLS_BUT_LINES, '');
 }
+
+/** Whether pasting `text` puts more than one line at the prompt (a final newline counts). */
+export function isMultiLine(text: string): boolean {
+  return /[\r\n]/.test(text);
+}
+
+/**
+ * `text` with control characters made visible (`^C`, `^[`, `\t`, `\x9b`; a line break is
+ * kept), at most `max` characters, for previews outside the terminal.
+ */
+export function visibleControls(text: string, max = 600): string {
+  const shown = text.replace(/\r\n?/g, '\n').replace(CONTROLS, (c) => {
+    const code = c.charCodeAt(0);
+    if (c === '\n') return '\n';
+    if (c === '\t') return '\\t';
+    if (code < 0x20) return `^${String.fromCharCode(code + 0x40)}`;
+    if (code === 0x7f) return '^?';
+    return `\\x${code.toString(16)}`;
+  });
+  return shown.length > max ? `${shown.slice(0, max)}…` : shown;
+}

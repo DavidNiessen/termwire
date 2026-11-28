@@ -72,7 +72,7 @@ import { attachInputHighlight, solidColor, type InputHighlighter } from './input
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
 import { compileRules, highlightKeywords, type Rule } from './highlight';
-import { sanitizePaste, stripControls } from './sanitize';
+import { isMultiLine, sanitizePaste, stripControls, visibleControls } from './sanitize';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
@@ -301,11 +301,28 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       };
       if (policy === 'allow') write();
       else
+        // Shows what would be copied, control characters made visible, so nothing that
+        // would run when pasted hides in it.
         toast(t('terminal.osc52Request', { count: text.length }), {
+          description: (
+            <span className="block max-h-24 overflow-hidden font-mono text-[12px] break-all whitespace-pre-wrap">
+              {visibleControls(text, 200)}
+            </span>
+          ),
           action: { label: t('common.allow'), onClick: write },
         });
       return true;
     });
+
+    // The browser's paste event (Ctrl+Shift+V, ⌘V, middle click) goes through safePaste:
+    // caught on the way down, before xterm's own handlers on its textarea and element.
+    const onPaste = (e: ClipboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (text) void safePaste(term, text);
+    };
+    el.addEventListener('paste', onPaste, true);
 
     // A pane of a workspace becomes the focused pane when its terminal gets focus.
     term.textarea?.addEventListener('focus', () => {
@@ -595,7 +612,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           term.clearSelection();
           return false;
         case 'paste':
-          // Not typed as ^V: the browser's paste event follows, and xterm pastes it (with
+          // Not typed as ^V: the browser's paste event follows, and safePaste pastes it (with
           // bracketed paste when the program asked for it), as ⌘V does on macOS.
           return false;
         default:
@@ -666,6 +683,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     requestAnimationFrame(() => fit.fit());
     return () => {
       ro.disconnect();
+      el.removeEventListener('paste', onPaste, true);
       cancelAnimationFrame(stickyFrame);
       highlighter.dispose();
       blocks.dispose();
@@ -940,7 +958,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       case 'paste':
         void readText()
           .then((text) => {
-            if (text) term.paste(text);
+            if (text) void safePaste(term, text);
           })
           .catch(() => undefined);
         return true;
@@ -1310,7 +1328,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (settingsRef.current.rightClickPaste) {
             void readText()
               .then((text) => {
-                if (text) termRef.current?.paste(text);
+                if (text && termRef.current) void safePaste(termRef.current, text);
               })
               .catch(() => undefined);
             return;
@@ -1346,7 +1364,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               onSelect: () =>
                 void readText()
                   .then((text) => {
-                    if (text) termRef.current?.paste(text);
+                    if (text && termRef.current) void safePaste(termRef.current, text);
                   })
                   .catch(() => undefined),
             },
@@ -1591,4 +1609,33 @@ async function confirmAndOpen(uri: string): Promise<void> {
     confirm: i18n.t('terminal.openLink'),
   });
   if (ok) await openUrl(url.href);
+}
+
+/**
+ * Pastes `raw` (from the clipboard) into `term`, the only way text is pasted: without
+ * bracketed paste marks and control characters (see `sanitizePaste`), and, when the program
+ * does not use bracketed paste (so every line break runs what is before it), only after the
+ * user saw the lines and confirmed.
+ */
+async function safePaste(term: Terminal, raw: string): Promise<void> {
+  const text = sanitizePaste(raw);
+  if (!text) return;
+  if (isMultiLine(text) && !term.modes.bracketedPasteMode) {
+    const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').length;
+    const ok = await askConfirm({
+      title: i18n.t('terminal.pasteLines.title', { count: lines }),
+      description: (
+        <>
+          {i18n.t('terminal.pasteLines.description')}
+          <span className="bg-text/[0.06] text-text mt-2 block max-h-48 overflow-auto rounded-lg p-2 font-mono text-[12px] whitespace-pre">
+            {visibleControls(text)}
+          </span>
+        </>
+      ),
+      confirm: i18n.t('terminal.pasteLines.confirm'),
+    });
+    term.focus();
+    if (!ok) return;
+  }
+  term.paste(text);
 }

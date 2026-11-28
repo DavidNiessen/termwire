@@ -976,6 +976,12 @@
     "next": "Next match",
     "noHistory": "No command history yet",
     "osc52Request": "A remote program wants to copy {{count}} characters to your clipboard",
+    "pasteLines": {
+      "title_one": "Paste {{count}} line?",
+      "title_other": "Paste {{count}} lines?",
+      "description": "The program does not use bracketed paste: every line break runs the line before it.",
+      "confirm": "Paste"
+    },
     "previous": "Previous match",
     "reconnect": "Reconnect",
     "search": "Search output",

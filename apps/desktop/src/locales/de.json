@@ -976,6 +976,12 @@
     "next": "Nächster Treffer",
     "noHistory": "Noch kein Befehlsverlauf",
     "osc52Request": "Ein Programm auf dem Server möchte {{count}} Zeichen in deine Zwischenablage kopieren",
+    "pasteLines": {
+      "title_one": "{{count}} Zeile einfügen?",
+      "title_other": "{{count}} Zeilen einfügen?",
+      "description": "Das Programm nutzt kein Bracketed Paste: Jeder Zeilenumbruch führt die Zeile davor aus.",
+      "confirm": "Einfügen"
+    },
     "previous": "Vorheriger Treffer",
     "reconnect": "Neu verbinden",
     "search": "Ausgabe durchsuchen",
