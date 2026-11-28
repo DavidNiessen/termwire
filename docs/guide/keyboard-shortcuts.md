@@ -41,19 +41,19 @@ The pinned Vault and SFTP tabs count as tabs 1 and 2. **New terminal tab** opens
 
 ## Terminal
 
-| Action                        | Windows / Linux                                              | macOS                                                   |
-| ----------------------------- | ------------------------------------------------------------ | ------------------------------------------------------- |
-| Search command history        | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                 | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
-| Show suggestions              | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                             | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
-| Ask AI for a command          | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                             | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
-| Command editor                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
-| Previous / next command       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
-| Copy last output              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
-| Search in terminal            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
-| Clear terminal                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
-| Larger / smaller / reset text | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>   | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
-| Copy selection                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>                | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
-| Paste                         | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>                | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
+| Action                        | Windows / Linux                                                             | macOS                                                   |
+| ----------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Search command history        | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
+| Show suggestions              | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                                            | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
+| Ask AI for a command          | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                            | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
+| Command editor                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
+| Previous / next command       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
+| Copy last output              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
+| Search in terminal            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                               | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
+| Clear terminal                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
+| Larger / smaller / reset text | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                  | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
+| Copy selection                | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
+| Paste                         | <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
 
 While typing a command:
 
@@ -67,7 +67,7 @@ While typing a command:
 
 macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (start / end of line), <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (previous / next word), <kbd>⌘</kbd>+<kbd>⌫</kbd> (delete to the start of the line) and <kbd>⌥</kbd>+<kbd>⌫</kbd> (delete a word).
 
-Plain <kbd>Ctrl</kbd>+<kbd>C</kbd> is always sent to the remote program (to interrupt it), which is why copying uses <kbd>Shift</kbd> outside macOS. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
+Outside macOS, <kbd>Ctrl</kbd>+<kbd>C</kbd> works as in Windows Terminal: with text selected it copies it and clears the selection, so the next <kbd>Ctrl</kbd>+<kbd>C</kbd> goes to the program again (to interrupt it); without a selection it always goes to the program. On macOS <kbd>⌃</kbd>+<kbd>C</kbd> always interrupts. Pasting with <kbd>Ctrl</kbd>+<kbd>V</kbd> uses bracketed paste when the program supports it, so a pasted multi-line command does not run line by line. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
 
 ## Workspaces
 
