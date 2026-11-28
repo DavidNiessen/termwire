@@ -1,0 +1,582 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The command line of a terminal emulator, as file managers, `xdg-terminal-exec`,
+//! `x-terminal-emulator` and URL handlers call it:
+//!
+//! ```text
+//! vaultport [-e|--command|-x|-- <program> [args…]] [--working-directory <dir>] [--title <t>]
+//! vaultport ssh://user@host:port
+//! vaultport <directory>
+//! ```
+//!
+//! Arguments of a second launch are forwarded to the running app by another process and are
+//! untrusted: everything is length-limited, and `ssh://` URLs only ever connect.
+
+use super::ssh_url;
+use super::types::LaunchRequest;
+use std::path::{Path, PathBuf};
+
+/// Most arguments accepted (including the program name).
+pub const MAX_ARGS: usize = 256;
+/// Longest single argument, in bytes.
+pub const MAX_ARG_LEN: usize = 8 * 1024;
+/// Longest command line, in bytes.
+pub const MAX_TOTAL_LEN: usize = 64 * 1024;
+/// Longest working directory, in bytes.
+pub const MAX_PATH_LEN: usize = 4096;
+/// Longest tab title, in characters.
+const MAX_TITLE_CHARS: usize = 256;
+
+/// Why a command line was rejected.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ArgError {
+    #[error("too many arguments")]
+    TooMany,
+    #[error("an argument is too long")]
+    TooLong,
+    #[error("an argument contains a NUL character")]
+    Nul,
+    #[error("{0} needs a value")]
+    MissingValue(&'static str),
+    #[error("unterminated quote in the command")]
+    Quote,
+    #[error("{0}")]
+    SshUrl(String),
+}
+
+/// Checks the size of a command line before anything else looks at it.
+pub fn check_limits(argv: &[String], cwd: &str) -> Result<(), ArgError> {
+    if argv.len() > MAX_ARGS {
+        return Err(ArgError::TooMany);
+    }
+    let mut total = cwd.len();
+    for a in argv {
+        if a.len() > MAX_ARG_LEN {
+            return Err(ArgError::TooLong);
+        }
+        if a.contains('\0') {
+            return Err(ArgError::Nul);
+        }
+        total += a.len();
+    }
+    if total > MAX_TOTAL_LEN || cwd.len() > MAX_PATH_LEN {
+        return Err(ArgError::TooLong);
+    }
+    if cwd.contains('\0') {
+        return Err(ArgError::Nul);
+    }
+    Ok(())
+}
+
+/// Parses a full command line (`argv[0]` is the program itself). Relative paths are resolved
+/// against `cwd`, the directory the command was run in.
+pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError> {
+    check_limits(argv, cwd)?;
+    let base = Path::new(cwd);
+    let mut out = Vec::new();
+    let mut command: Option<Vec<String>> = None;
+    let mut dir: Option<PathBuf> = None;
+    let mut title: Option<String> = None;
+    let mut wants_local = false;
+    let mut it = argv.iter().skip(1);
+    while let Some(arg) = it.next() {
+        let a = arg.as_str();
+        if let Some(v) = a.strip_prefix("--working-directory=") {
+            dir = Some(resolve(base, v));
+            wants_local = true;
+        } else if let Some(v) = a.strip_prefix("--title=") {
+            title = Some(v.to_owned());
+            wants_local = true;
+        } else if let Some(v) = a.strip_prefix("--command=") {
+            // gnome-terminal style: the whole command in one string.
+            command = Some(split(v, cfg!(windows))?);
+        } else {
+            match a {
+                // Everything after these is the command.
+                "-e" | "--command" | "-x" | "--execute" | "--" => {
+                    let rest: Vec<String> = it.by_ref().cloned().collect();
+                    if rest.is_empty() {
+                        return Err(ArgError::MissingValue("-e"));
+                    }
+                    command = Some(command_words(rest)?);
+                }
+                "--working-directory" | "--workdir" => {
+                    let v = it
+                        .next()
+                        .ok_or(ArgError::MissingValue("--working-directory"))?;
+                    dir = Some(resolve(base, v));
+                    wants_local = true;
+                }
+                "--title" | "-T" => {
+                    title = Some(it.next().ok_or(ArgError::MissingValue("--title"))?.clone());
+                    wants_local = true;
+                }
+                s if ssh_url::is_ssh_url(s) => {
+                    out.push(ssh_url::parse(s).map_err(ArgError::SshUrl)?);
+                }
+                // macOS adds a process serial number when Finder starts an app.
+                s if s.starts_with("-psn_") => {}
+                s if s.starts_with('-') => log::debug!("ignoring unknown option {s}"),
+                s => {
+                    let path = resolve(base, &file_url_path(s).unwrap_or_else(|| s.to_owned()));
+                    if path.is_dir() {
+                        dir.get_or_insert(path);
+                        wants_local = true;
+                    } else {
+                        log::debug!("ignoring argument {s}: not a directory");
+                    }
+                }
+            }
+        }
+    }
+    if command.is_some() || wants_local {
+        let (program, args) = match command {
+            Some(words) => {
+                let mut words = words.into_iter();
+                (words.next(), words.collect())
+            }
+            None => (None, Vec::new()),
+        };
+        out.insert(
+            0,
+            LaunchRequest::Local {
+                program,
+                args,
+                cwd: dir
+                    .filter(|d| d.is_dir())
+                    .map(|d| d.to_string_lossy().into_owned()),
+                title: title.as_deref().and_then(clean_title),
+                confirm: false,
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// `-e` takes the command as separate words (`-e vim file`) or, as many `x-terminal-emulator`
+/// callers pass it, as one string (`-e "vim file"`). A single word with spaces is split, unless
+/// it names an existing file (`-e "/opt/My Tools/run"`).
+fn command_words(rest: Vec<String>) -> Result<Vec<String>, ArgError> {
+    match rest.as_slice() {
+        [one] if one.trim().contains(char::is_whitespace) && !Path::new(one).exists() => {
+            let words = split(one, cfg!(windows))?;
+            if words.is_empty() {
+                return Err(ArgError::MissingValue("-e"));
+            }
+            Ok(words)
+        }
+        [one] if one.trim().is_empty() => Err(ArgError::MissingValue("-e")),
+        _ => Ok(rest),
+    }
+}
+
+/// Splits a command string into words without running a shell: POSIX quoting (`'…'`, `"…"`,
+/// backslash escapes), or on Windows only double quotes, as backslashes are path separators.
+pub fn split(s: &str, windows: bool) -> Result<Vec<String>, ArgError> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_word = false;
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' if !windows => {
+                in_word = true;
+                loop {
+                    match chars.next() {
+                        Some('\'') => break,
+                        Some(x) => cur.push(x),
+                        None => return Err(ArgError::Quote),
+                    }
+                }
+            }
+            '"' => {
+                in_word = true;
+                loop {
+                    match chars.next() {
+                        Some('"') => break,
+                        Some('\\') if !windows => match chars.next() {
+                            Some(x @ ('"' | '\\' | '$' | '`')) => cur.push(x),
+                            Some(x) => {
+                                cur.push('\\');
+                                cur.push(x);
+                            }
+                            None => return Err(ArgError::Quote),
+                        },
+                        Some('\\') if chars.peek() == Some(&'"') => {
+                            cur.push('"');
+                            chars.next();
+                        }
+                        Some(x) => cur.push(x),
+                        None => return Err(ArgError::Quote),
+                    }
+                }
+            }
+            '\\' if !windows => {
+                in_word = true;
+                if let Some(x) = chars.next() {
+                    cur.push(x);
+                }
+            }
+            '\\' if chars.peek() == Some(&'"') => {
+                in_word = true;
+                cur.push('"');
+                chars.next();
+            }
+            c if c.is_whitespace() => {
+                if in_word {
+                    out.push(std::mem::take(&mut cur));
+                    in_word = false;
+                }
+            }
+            c => {
+                in_word = true;
+                cur.push(c);
+            }
+        }
+    }
+    if in_word {
+        out.push(cur);
+    }
+    Ok(out)
+}
+
+/// `p` made absolute against `base`, without `.` components (Explorer passes `C:\dir\.` so a
+/// trailing backslash cannot escape the closing quote).
+fn resolve(base: &Path, p: &str) -> PathBuf {
+    let path = Path::new(p);
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    };
+    path.components().collect()
+}
+
+/// The local path of a `file://` URL (`%U` in desktop entries may pass directories so).
+fn file_url_path(s: &str) -> Option<String> {
+    let rest = s
+        .get(..7)
+        .filter(|p| p.eq_ignore_ascii_case("file://"))
+        .map(|_| &s[7..])?;
+    // Only local files: `file:///path` or `file://localhost/path`.
+    let path = rest
+        .strip_prefix("localhost")
+        .unwrap_or(rest)
+        .strip_prefix('/')?;
+    let decoded = percent_decode_lossless(path)?;
+    if cfg!(windows) {
+        // `file:///C:/Users` → `C:/Users`.
+        Some(decoded)
+    } else {
+        Some(format!("/{decoded}"))
+    }
+}
+
+fn percent_decode_lossless(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            out.push(u8::from_str_radix(s.get(i + 1..i + 3)?, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok().filter(|p| !p.contains('\0'))
+}
+
+/// A tab title without control characters, at most [`MAX_TITLE_CHARS`] long.
+fn clean_title(t: &str) -> Option<String> {
+    let t: String = t
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_TITLE_CHARS)
+        .collect();
+    let t = t.trim();
+    (!t.is_empty()).then(|| t.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn argv(args: &[&str]) -> Vec<String> {
+        std::iter::once("vaultport")
+            .chain(args.iter().copied())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The temporary directory, normalized like parsed paths.
+    fn tmp() -> String {
+        tmp_joined(".")
+    }
+
+    fn run(args: &[&str]) -> Vec<LaunchRequest> {
+        parse(&argv(args), &tmp()).unwrap_or_else(|e| panic!("{args:?}: {e}"))
+    }
+
+    fn local(
+        program: Option<&str>,
+        args: &[&str],
+        cwd: Option<&str>,
+        title: Option<&str>,
+    ) -> LaunchRequest {
+        LaunchRequest::Local {
+            program: program.map(Into::into),
+            args: args.iter().map(|a| (*a).to_owned()).collect(),
+            cwd: cwd.map(Into::into),
+            title: title.map(Into::into),
+            confirm: false,
+        }
+    }
+
+    #[test]
+    fn no_arguments_open_nothing() {
+        assert!(run(&[]).is_empty());
+        assert!(run(&["-psn_0_12345"]).is_empty());
+        assert!(run(&["--unknown-flag"]).is_empty());
+    }
+
+    #[test]
+    fn dash_e_takes_the_rest_as_words() {
+        assert_eq!(
+            run(&["-e", "vim", "a b.txt"]),
+            [local(Some("vim"), &["a b.txt"], None, None)]
+        );
+        assert_eq!(
+            run(&["--command", "htop"]),
+            [local(Some("htop"), &[], None, None)]
+        );
+        assert_eq!(
+            run(&["-x", "ls", "-la", "--title", "x"]),
+            [local(Some("ls"), &["-la", "--title", "x"], None, None)]
+        );
+        assert_eq!(
+            run(&["--", "top", "-d", "1"]),
+            [local(Some("top"), &["-d", "1"], None, None)]
+        );
+    }
+
+    #[test]
+    fn dash_e_splits_a_single_command_string() {
+        assert_eq!(
+            run(&["-e", "vim '/tmp/my file' +10"]),
+            if cfg!(windows) {
+                [local(
+                    Some("vim"),
+                    &["'/tmp/my", "file'", "+10"],
+                    None,
+                    None,
+                )]
+            } else {
+                [local(Some("vim"), &["/tmp/my file", "+10"], None, None)]
+            }
+        );
+        assert_eq!(
+            run(&["--command=ssh -p 22 \"my host\""]),
+            [local(Some("ssh"), &["-p", "22", "my host"], None, None)]
+        );
+        assert_eq!(
+            parse(&argv(&["-e", "vim \"oops"]), &tmp()),
+            Err(ArgError::Quote)
+        );
+        assert_eq!(
+            parse(&argv(&["-e"]), &tmp()),
+            Err(ArgError::MissingValue("-e"))
+        );
+        assert_eq!(
+            parse(&argv(&["-e", "  "]), &tmp()),
+            Err(ArgError::MissingValue("-e"))
+        );
+    }
+
+    #[test]
+    fn an_existing_path_with_spaces_is_not_split() {
+        let dir = std::env::temp_dir().join("vaultport args test dir");
+        std::fs::create_dir_all(&dir).expect("create test dir");
+        let p = dir.to_string_lossy().into_owned();
+        assert_eq!(run(&["-e", &p]), [local(Some(&p), &[], None, None)]);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn working_directory_and_title() {
+        let t = tmp();
+        let want = local(None, &[], Some(&t), Some("Build"));
+        assert_eq!(
+            run(&["--working-directory", &t, "--title", "Build"]),
+            vec![want.clone()]
+        );
+        assert_eq!(
+            run(&[&format!("--working-directory={t}"), "--title=Build"]),
+            vec![want.clone()]
+        );
+        assert_eq!(run(&["-T", "Build", &t]), [want]);
+        // xdg-terminal-exec: options first, then the command.
+        assert_eq!(
+            run(&[
+                "--working-directory=.",
+                "--title=Logs",
+                "-e",
+                "tail",
+                "-f",
+                "x.log"
+            ]),
+            [local(
+                Some("tail"),
+                &["-f", "x.log"],
+                Some(&tmp_joined(".")),
+                Some("Logs")
+            )]
+        );
+        // A directory that does not exist is dropped; the tab still opens.
+        assert_eq!(
+            run(&["--working-directory", "/definitely/not/here"]),
+            [local(None, &[], None, None)]
+        );
+        assert_eq!(
+            parse(&argv(&["--working-directory"]), &tmp()),
+            Err(ArgError::MissingValue("--working-directory"))
+        );
+        assert_eq!(
+            parse(&argv(&["--title"]), &tmp()),
+            Err(ArgError::MissingValue("--title"))
+        );
+    }
+
+    fn tmp_joined(p: &str) -> String {
+        std::env::temp_dir()
+            .join(p)
+            .components()
+            .collect::<PathBuf>()
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[test]
+    fn titles_are_cleaned() {
+        assert_eq!(
+            clean_title("  a\u{1b}]0;evil\u{7}b  "),
+            Some("a]0;evilb".into())
+        );
+        assert_eq!(clean_title("\n\t"), None);
+        assert_eq!(clean_title(&"x".repeat(1000)).map(|t| t.len()), Some(256));
+    }
+
+    #[test]
+    fn a_bare_directory_opens_a_shell_there() {
+        let t = tmp();
+        assert_eq!(run(&[&t]), [local(None, &[], Some(&t), None)]);
+        // Relative to where the command ran.
+        assert_eq!(
+            run(&["."]),
+            [local(None, &[], Some(&tmp_joined(".")), None)]
+        );
+        // Files are not run.
+        let file = std::env::temp_dir().join("vaultport-args-test.sh");
+        std::fs::write(&file, "echo hi").expect("write test file");
+        assert!(run(&[&file.to_string_lossy()]).is_empty());
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn file_urls_name_directories() {
+        let t = std::env::temp_dir();
+        let url = if cfg!(windows) {
+            format!(
+                "file:///{}",
+                t.to_string_lossy().replace('\\', "/").replace(' ', "%20")
+            )
+        } else {
+            format!("file://{}", t.to_string_lossy().replace(' ', "%20"))
+        };
+        let reqs = run(&[&url]);
+        assert_eq!(reqs.len(), 1, "{url}");
+        assert!(matches!(
+            &reqs[0],
+            LaunchRequest::Local {
+                cwd: Some(_),
+                program: None,
+                ..
+            }
+        ));
+        assert_eq!(file_url_path("file://otherhost/x"), None);
+        assert_eq!(file_url_path("file:///a%00b"), None);
+        assert_eq!(file_url_path("http://x"), None);
+    }
+
+    #[test]
+    fn ssh_urls_connect_and_nothing_more() {
+        assert_eq!(
+            run(&["ssh://me@example.com:2222/whoami"]),
+            [LaunchRequest::Ssh {
+                host: "example.com".into(),
+                port: Some(2222),
+                username: Some("me".into()),
+            }]
+        );
+        assert!(matches!(
+            parse(&argv(&["ssh://bad host"]), &tmp()),
+            Err(ArgError::SshUrl(_))
+        ));
+        // A URL after -e is part of the command, run locally (that is what -e means).
+        assert_eq!(
+            run(&["-e", "ssh", "ssh://host"]),
+            [local(Some("ssh"), &["ssh://host"], None, None)]
+        );
+        // Both at once: the local tab first.
+        let both = run(&["--title", "t", "ssh://h"]);
+        assert_eq!(both.len(), 2);
+        assert!(matches!(both[0], LaunchRequest::Local { .. }));
+    }
+
+    #[test]
+    fn forwarded_command_lines_are_limited() {
+        let many = vec!["a".to_owned(); MAX_ARGS + 1];
+        assert_eq!(check_limits(&many, "/"), Err(ArgError::TooMany));
+        let long = vec!["vaultport".to_owned(), "a".repeat(MAX_ARG_LEN + 1)];
+        assert_eq!(check_limits(&long, "/"), Err(ArgError::TooLong));
+        let total = vec!["x".repeat(MAX_ARG_LEN); 9];
+        assert_eq!(check_limits(&total, "/"), Err(ArgError::TooLong));
+        assert_eq!(check_limits(&["a\0b".to_owned()], "/"), Err(ArgError::Nul));
+        assert_eq!(
+            check_limits(&[], &"d".repeat(MAX_PATH_LEN + 1)),
+            Err(ArgError::TooLong)
+        );
+        assert_eq!(check_limits(&[], "/\0"), Err(ArgError::Nul));
+        assert_eq!(check_limits(&argv(&["-e", "ls"]), "/"), Ok(()));
+        assert_eq!(parse(&many, "/"), Err(ArgError::TooMany));
+    }
+
+    #[test]
+    fn splits_posix_and_windows_command_strings() {
+        assert_eq!(
+            split(r#"a 'b c' "d \"e\" \$f \x" g\ h"#, false),
+            Ok(vec![
+                "a".into(),
+                "b c".into(),
+                r#"d "e" $f \x"#.into(),
+                "g h".into()
+            ])
+        );
+        assert_eq!(
+            split(r#"C:\Tools\x.exe "C:\Program Files\y" a\"b"#, true),
+            Ok(vec![
+                r"C:\Tools\x.exe".into(),
+                r"C:\Program Files\y".into(),
+                r#"a"b"#.into()
+            ])
+        );
+        assert_eq!(
+            split(r#""say \"hi\"""#, true),
+            Ok(vec![r#"say "hi""#.into()])
+        );
+        assert_eq!(split("  ", false), Ok(vec![]));
+        assert_eq!(split("'open", false), Err(ArgError::Quote));
+        assert_eq!(split("\"open", true), Err(ArgError::Quote));
+        assert_eq!(split("''", false), Ok(vec![String::new()]));
+    }
+}

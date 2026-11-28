@@ -23,6 +23,9 @@ pub enum SessionTarget {
         /// is an existing directory; the home directory is used otherwise.
         #[serde(default)]
         cwd: Option<String>,
+        /// Runs this program instead of the configured shell (`vaultport -e …`).
+        #[serde(default)]
+        command: Option<LocalCommand>,
     },
     /// A serial port.
     #[serde(rename_all = "camelCase")]
@@ -34,6 +37,18 @@ pub enum SessionTarget {
         parity: String,
         flow_control: String,
     },
+}
+
+/// A program for a local terminal to run in place of the shell.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalCommand {
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Extra environment variables.
+    #[serde(default)]
+    pub env: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]

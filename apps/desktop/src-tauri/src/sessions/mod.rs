@@ -270,7 +270,14 @@ pub fn spawn(
     let (cols, rows) = (request.cols, request.rows);
     match request.target {
         #[cfg(desktop)]
-        SessionTarget::Local { cwd } => local::spawn(app, id, cwd, cols, rows, input, sink),
+        SessionTarget::Local { cwd, command: None } => {
+            local::spawn(app, id, cwd, cols, rows, input, sink)
+        }
+        #[cfg(desktop)]
+        SessionTarget::Local {
+            cwd,
+            command: Some(command),
+        } => local::spawn_command(app, id, command, cwd, cols, rows, input, sink),
         #[cfg(mobile)]
         SessionTarget::Local { .. } => Err(CmdError::new(
             ErrorCode::Unsupported,

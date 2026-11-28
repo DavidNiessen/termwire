@@ -225,6 +225,17 @@ export const commands = {
 	agentRotateToken: (options?: InvokeOptions) => __TAURI_INVOKE<AgentStatus_Serialize>("agent_rotate_token", undefined, options),
 	/**  Disconnects every agent without changing settings. */
 	agentDisconnectAll: (options?: InvokeOptions) => __TAURI_INVOKE<void>("agent_disconnect_all", undefined, options),
+	/**
+	 *  Takes the tabs other programs asked for (command line, second launch, `ssh://` links).
+	 *  Returns nothing while the vault is locked: the requests wait for the unlock.
+	 */
+	launchTakePending: (options?: InvokeOptions) => __TAURI_INVOKE<LaunchRequest_Serialize[]>("launch_take_pending", undefined, options),
+	/**  Which OS integrations are in place (empty on mobile). */
+	defaultTerminalStatus: (options?: InvokeOptions) => __TAURI_INVOKE<DefaultTerminalStatus_Serialize>("default_terminal_status", undefined, options),
+	/**  Switches an OS integration on or off and returns the new state. */
+	defaultTerminalSet: (integration: OsIntegration, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DefaultTerminalStatus_Serialize>("default_terminal_set", { integration, enabled }, options),
+	/**  Opens the OS page where the user picks Vaultport as the default (Windows: Default apps). */
+	defaultTerminalOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("default_terminal_open_settings", undefined, options),
 };
 
 /* Types */
@@ -528,6 +539,25 @@ export type Credential_Serialize =
 { type: "identity"; id: IdentityId } | 
 /**  Inline credentials. */
 { type: "inline"; username: string | null; password: SecretRef | null; keys: KeyId[] };
+
+/**  What the "Default terminal" settings show. */
+export type DefaultTerminalStatus = DefaultTerminalStatus_Serialize | DefaultTerminalStatus_Deserialize;
+
+/**  What the "Default terminal" settings show. */
+export type DefaultTerminalStatus_Deserialize = {
+	/**  Integrations this OS supports, in display order. Empty on mobile. */
+	integrations: OsIntegrationState_Deserialize[],
+	/**  The OS has a settings page where the user finishes the choice (Windows: Default apps). */
+	hasOsSettings: boolean,
+};
+
+/**  What the "Default terminal" settings show. */
+export type DefaultTerminalStatus_Serialize = {
+	/**  Integrations this OS supports, in display order. Empty on mobile. */
+	integrations: OsIntegrationState_Serialize[],
+	/**  The OS has a settings page where the user finishes the choice (Windows: Default apps). */
+	hasOsSettings: boolean,
+};
 
 /**  An environment variable sent on connect (`SendEnv`). The server must `AcceptEnv` it. */
 export type EnvVar = {
@@ -961,6 +991,69 @@ export type KnownHost_Serialize = {
 	addedAt: number | null,
 };
 
+/**
+ *  A tab another program asked for: from the command line (`vaultport -e htop`), a second
+ *  launch forwarded to the running app, an `ssh://` link, or a file opened in Finder.
+ */
+export type LaunchRequest = LaunchRequest_Serialize | LaunchRequest_Deserialize;
+
+/**
+ *  A tab another program asked for: from the command line (`vaultport -e htop`), a second
+ *  launch forwarded to the running app, an `ssh://` link, or a file opened in Finder.
+ */
+export type LaunchRequest_Deserialize = 
+/**  A local terminal: the configured shell, or `program` with `args` when given. */
+{ type: "local"; program?: string | null; args: string[]; 
+/**  Directory to start in (absolute, existed when the request was made). */
+cwd?: string | null; 
+/**  Tab title (`--title`). */
+title?: string | null; 
+/**  Ask before running `program`: it is a script downloaded from the internet. */
+confirm: boolean } | 
+/**
+ *  An SSH connection from an `ssh://` URL: a saved host with this address, else a quick
+ *  connection. Nothing from the URL is ever run on the server.
+ */
+{ type: "ssh"; host: string; port?: number | null; username?: string | null };
+
+/**
+ *  A tab another program asked for: from the command line (`vaultport -e htop`), a second
+ *  launch forwarded to the running app, an `ssh://` link, or a file opened in Finder.
+ */
+export type LaunchRequest_Serialize = 
+/**  A local terminal: the configured shell, or `program` with `args` when given. */
+{ type: "local"; program: string | null; args: string[]; 
+/**  Directory to start in (absolute, existed when the request was made). */
+cwd: string | null; 
+/**  Tab title (`--title`). */
+title: string | null; 
+/**  Ask before running `program`: it is a script downloaded from the internet. */
+confirm: boolean } | 
+/**
+ *  An SSH connection from an `ssh://` URL: a saved host with this address, else a quick
+ *  connection. Nothing from the URL is ever run on the server.
+ */
+{ type: "ssh"; host: string; port: number | null; username: string | null };
+
+/**  A program for a local terminal to run in place of the shell. */
+export type LocalCommand = LocalCommand_Serialize | LocalCommand_Deserialize;
+
+/**  A program for a local terminal to run in place of the shell. */
+export type LocalCommand_Deserialize = {
+	program: string,
+	args?: string[],
+	/**  Extra environment variables. */
+	env?: ([string, string])[],
+};
+
+/**  A program for a local terminal to run in place of the shell. */
+export type LocalCommand_Serialize = {
+	program: string,
+	args: string[],
+	/**  Extra environment variables. */
+	env: ([string, string])[],
+};
+
 export type LogContent = {
 	cols: number,
 	rows: number,
@@ -1030,6 +1123,46 @@ export type OpenSessionRequest_Serialize = {
 	target: SessionTarget_Serialize,
 	cols: number,
 	rows: number,
+};
+
+/**  One way of making Vaultport the app the OS opens for terminals. */
+export type OsIntegration = 
+/**  Linux: first choice of `xdg-terminal-exec` (`~/.config/xdg-terminals.list`). */
+"defaultTerminal" | 
+/**  `ssh://` links open in Vaultport. */
+"sshLinks" | 
+/**  Windows: "Open in Vaultport" in the Explorer context menu of folders. */
+"contextMenu" | 
+/**  Windows: `vaultport` in Run (Win+R) and `start vaultport` (App Paths). */
+"appPaths" | 
+/**  macOS: `.command`, `.tool` and `.sh` files open in Vaultport. */
+"scriptFiles";
+
+/**  State of one integration. */
+export type OsIntegrationState = OsIntegrationState_Serialize | OsIntegrationState_Deserialize;
+
+/**  State of one integration. */
+export type OsIntegrationState_Deserialize = {
+	id: OsIntegration,
+	/**  Vaultport's registration is in place. */
+	enabled: boolean,
+	/**
+	 *  Whether the OS actually picks Vaultport, when that can be told apart from `enabled`
+	 *  (e.g. another app was chosen as the default for `ssh://` in the OS settings).
+	 */
+	isDefault?: boolean | null,
+};
+
+/**  State of one integration. */
+export type OsIntegrationState_Serialize = {
+	id: OsIntegration,
+	/**  Vaultport's registration is in place. */
+	enabled: boolean,
+	/**
+	 *  Whether the OS actually picks Vaultport, when that can be told apart from `enabled`
+	 *  (e.g. another app was chosen as the default for `ssh://` in the OS settings).
+	 */
+	isDefault: boolean | null,
 };
 
 /**  Detected (or user-chosen) operating system, used for the host icon. */
@@ -1245,7 +1378,9 @@ export type SessionTarget_Deserialize =
  *  Directory to start in (e.g. that of the tab it was opened from). Ignored unless it
  *  is an existing directory; the home directory is used otherwise.
  */
-cwd?: string | null } | 
+cwd?: string | null; 
+/**  Runs this program instead of the configured shell (`vaultport -e …`). */
+command?: LocalCommand_Deserialize | null } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 
@@ -1261,7 +1396,9 @@ export type SessionTarget_Serialize =
  *  Directory to start in (e.g. that of the tab it was opened from). Ignored unless it
  *  is an existing directory; the home directory is used otherwise.
  */
-cwd: string | null } | 
+cwd: string | null; 
+/**  Runs this program instead of the configured shell (`vaultport -e …`). */
+command: LocalCommand_Serialize | null } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 

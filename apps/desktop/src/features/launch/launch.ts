@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Tabs other programs ask for: `vaultport -e htop`, a folder's "Open in Vaultport", an
+ * `ssh://` link, a script opened in Finder. The core queues them and hands them over only
+ * while the vault is unlocked (this hook runs inside the unlocked shell), so they wait for the
+ * unlock and always open in front of the user.
+ */
+import { listen } from '@tauri-apps/api/event';
+import { useEffect } from 'react';
+
+import { commands, isTauri, newId, type Host, type Identity } from '@/lib/ipc';
+import type { LaunchRequest_Serialize as LaunchRequest } from '@/lib/ipc/bindings';
+import i18n from '@/lib/i18n';
+import { useApp } from '@/stores/app';
+
+import { protocolFor } from '../terminal/sessions';
+
+export const LAUNCH_EVENT = 'launch://request';
+
+type SshRequest = Extract<LaunchRequest, { type: 'ssh' }>;
+type LocalRequest = Extract<LaunchRequest, { type: 'local' }>;
+
+/** A saved host as an `ssh://` link is compared against. */
+export interface HostCandidate {
+  id: string;
+  address: string;
+  /** Effective SSH port (after group inheritance). */
+  port: number;
+  /** Effective user name, if one is configured. */
+  username: string | null;
+  lastConnectedAt: number | null;
+}
+
+function normalizeHost(h: string): string {
+  return h
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+    .toLowerCase();
+}
+
+/**
+ * The saved host an `ssh://user@host:port` link means: same address and port and, when the
+ * link names a user, the same user. The most recently used one wins; `null` means quick connect.
+ */
+export function pickHost(
+  candidates: HostCandidate[],
+  req: { host: string; port: number | null; username: string | null },
+): string | null {
+  const host = normalizeHost(req.host);
+  const port = req.port ?? 22;
+  const matches = candidates.filter(
+    (c) =>
+      normalizeHost(c.address) === host &&
+      c.port === port &&
+      (req.username === null || c.username === req.username),
+  );
+  matches.sort((a, b) => (b.lastConnectedAt ?? 0) - (a.lastConnectedAt ?? 0));
+  return matches[0]?.id ?? null;
+}
+
+/** The tab title for a local request: its `--title`, else the program's file name. */
+export function localTitle(req: Pick<LocalRequest, 'program' | 'title'>): string {
+  if (req.title) return req.title;
+  if (!req.program) return 'Local';
+  const base = req.program.split(/[\\/]/).pop() ?? req.program;
+  return base.replace(/\.exe$/i, '') || 'Local';
+}
+
+async function candidates(host: string): Promise<{ hosts: Host[]; list: HostCandidate[] }> {
+  const hosts = (await commands.listHosts()).filter(
+    (h) => normalizeHost(h.address) === normalizeHost(host) && protocolFor(h) !== 'telnet',
+  );
+  if (hosts.length === 0) return { hosts, list: [] };
+  let identities: Identity[] = [];
+  try {
+    identities = await commands.listIdentities();
+  } catch {
+    // Without identities only inline user names are compared.
+  }
+  const list = await Promise.all(
+    hosts.map(async (h): Promise<HostCandidate> => {
+      const resolved = await commands.resolveHost(h.id).catch(() => null);
+      const ssh = resolved?.config.ssh ?? h.config.ssh;
+      const cred = ssh.credential;
+      const username =
+        cred?.type === 'inline'
+          ? cred.username
+          : cred?.type === 'identity'
+            ? (identities.find((i) => i.id === cred.id)?.username ?? null)
+            : null;
+      return {
+        id: h.id,
+        address: h.address,
+        port: ssh.port ?? 22,
+        username,
+        lastConnectedAt: h.lastConnectedAt,
+      };
+    }),
+  );
+  return { hosts, list };
+}
+
+async function openSsh(req: SshRequest): Promise<void> {
+  const { hosts, list } = await candidates(req.host);
+  const id = pickHost(list, req);
+  const host = hosts.find((h) => h.id === id);
+  const { openTab } = useApp.getState();
+  if (host) {
+    openTab({
+      id: newId(),
+      kind: 'terminal',
+      title: host.label || host.address,
+      hostId: host.id,
+      protocol: protocolFor(host),
+      sessionId: null,
+      status: 'connecting',
+      unread: false,
+    });
+    return;
+  }
+  // Not saved: a quick connection, with the usual host key check.
+  openTab({
+    id: newId(),
+    kind: 'terminal',
+    title: `${req.username ? `${req.username}@` : ''}${req.host}`,
+    hostId: null,
+    protocol: 'ssh',
+    sessionId: null,
+    status: 'connecting',
+    unread: false,
+    quick: { host: req.host, port: req.port, username: req.username },
+  });
+}
+
+async function confirmRun(program: string): Promise<boolean> {
+  const message = i18n.t('launch.confirmScript', { program });
+  if (isTauri()) {
+    const { ask } = await import('@tauri-apps/plugin-dialog');
+    return ask(message, { kind: 'warning' });
+  }
+  return window.confirm(message);
+}
+
+async function openLocal(req: LocalRequest): Promise<void> {
+  if (req.program && req.confirm && !(await confirmRun(req.program))) return;
+  useApp.getState().openTab({
+    id: newId(),
+    kind: 'terminal',
+    title: localTitle(req),
+    customTitle: req.title ? true : undefined,
+    hostId: null,
+    protocol: 'local',
+    sessionId: null,
+    status: 'connecting',
+    unread: false,
+    cwd: req.cwd ?? undefined,
+    command: req.program ? { program: req.program, args: req.args } : undefined,
+  });
+}
+
+/** Opens the tab for one request. */
+export function handleLaunchRequest(req: LaunchRequest): Promise<void> {
+  return req.type === 'ssh' ? openSsh(req) : openLocal(req);
+}
+
+/** Opens queued requests now and whenever new ones arrive (while the vault is unlocked). */
+export function useLaunchRequests(): void {
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    // One at a time, so tabs open in the order they were asked for.
+    let chain = Promise.resolve();
+    const drain = () => {
+      chain = chain
+        .then(() => commands.launchTakePending())
+        .then(async (reqs) => {
+          // Taken requests are gone from the queue: open them even if this hook unmounted
+          // meanwhile (tabs live in the global store).
+          for (const r of reqs) {
+            await handleLaunchRequest(r).catch((e: unknown) => {
+              console.warn('could not open a requested tab', e);
+            });
+          }
+        })
+        .catch(() => undefined);
+    };
+    drain();
+    void listen(LAUNCH_EVENT, drain).then((u) => {
+      if (cancelled) u();
+      else unlisten = u;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Local shell sessions through a pseudo terminal (ConPTY on Windows).
 
-use super::{EventSink, Input, SessionPhase};
+use super::{EventSink, Input, LocalCommand, SessionPhase};
 use crate::error::{CmdError, CmdResult};
 use crate::prefs::TerminalPrefs;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
@@ -145,6 +145,71 @@ pub fn spawn(
     cwd: Option<String>,
     cols: u16,
     rows: u16,
+    input: mpsc::UnboundedReceiver<Input>,
+    sink: EventSink,
+) -> CmdResult<()> {
+    let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
+    let mut shell = shell_cmd(&prefs.local_shell, system_shell_env());
+    let mut extra_env = Vec::new();
+    if prefs.shell_integration {
+        extra_env = with_integration(app, &mut shell);
+    }
+    spawn_pty(app, id, shell, extra_env, cwd, cols, rows, input, sink)
+}
+
+/// Checks a program to run in a local terminal before it is started.
+fn validate_command(command: &LocalCommand) -> CmdResult<()> {
+    let bad = |s: &str| s.contains('\0');
+    if command.program.trim().is_empty() || bad(&command.program) {
+        return Err(CmdError::invalid(
+            "the program to run is missing or invalid",
+        ));
+    }
+    if command.args.iter().any(|a| bad(a)) {
+        return Err(CmdError::invalid("an argument of the program is invalid"));
+    }
+    if command
+        .env
+        .iter()
+        .any(|(k, v)| k.is_empty() || k.contains('=') || bad(k) || bad(v))
+    {
+        return Err(CmdError::invalid("an environment variable is invalid"));
+    }
+    Ok(())
+}
+
+/// Opens a local terminal that runs `command` (in `cwd`, else the home directory) instead of
+/// the configured shell: `vaultport -e …`, "Open in Vaultport" and scripts opened in Finder.
+/// The tab ends when the program exits.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_command(
+    app: &tauri::AppHandle,
+    id: String,
+    command: LocalCommand,
+    cwd: Option<String>,
+    cols: u16,
+    rows: u16,
+    input: mpsc::UnboundedReceiver<Input>,
+    sink: EventSink,
+) -> CmdResult<()> {
+    validate_command(&command)?;
+    let shell = ShellCmd {
+        program: command.program,
+        args: command.args,
+    };
+    spawn_pty(app, id, shell, command.env, cwd, cols, rows, input, sink)
+}
+
+/// Starts `shell` in a new pseudo terminal and wires it to the session.
+#[allow(clippy::too_many_arguments)]
+fn spawn_pty(
+    app: &tauri::AppHandle,
+    id: String,
+    shell: ShellCmd,
+    extra_env: Vec<(String, String)>,
+    cwd: Option<String>,
+    cols: u16,
+    rows: u16,
     mut input: mpsc::UnboundedReceiver<Input>,
     sink: EventSink,
 ) -> CmdResult<()> {
@@ -157,12 +222,6 @@ pub fn spawn(
             pixel_height: 0,
         })
         .map_err(|e| CmdError::internal(format!("could not open a pseudo terminal: {e}")))?;
-    let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
-    let mut shell = shell_cmd(&prefs.local_shell, system_shell_env());
-    let mut extra_env = Vec::new();
-    if prefs.shell_integration {
-        extra_env = with_integration(app, &mut shell);
-    }
     let mut cmd = CommandBuilder::new(&shell.program);
     cmd.args(&shell.args);
     for (k, v) in extra_env {
@@ -273,6 +332,37 @@ mod startup_tests {
         // Anything else is left for the terminal, which answers queries itself.
         assert_eq!(answer_startup_query(b"hello \x1b[6n", &tx), None);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn commands_are_checked_before_they_run() {
+        let ok = LocalCommand {
+            program: "htop".into(),
+            args: vec!["-d".into(), "10".into()],
+            env: vec![("LANG".into(), "C".into())],
+        };
+        assert!(validate_command(&ok).is_ok());
+        for bad in [
+            LocalCommand::default(),
+            LocalCommand {
+                program: "  ".into(),
+                ..ok.clone()
+            },
+            LocalCommand {
+                args: vec!["a\0b".into()],
+                ..ok.clone()
+            },
+            LocalCommand {
+                env: vec![("A=B".into(), "c".into())],
+                ..ok.clone()
+            },
+            LocalCommand {
+                env: vec![(String::new(), "c".into())],
+                ..ok.clone()
+            },
+        ] {
+            assert!(validate_command(&bad).is_err(), "{bad:?}");
+        }
     }
 }
 
