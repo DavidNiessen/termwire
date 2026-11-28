@@ -20,7 +20,10 @@
     "core:window:allow-internal-toggle-maximize",
     "core:webview:allow-internal-toggle-devtools",
     "os:default",
-    "opener:allow-open-url",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }]
+    },
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-message",

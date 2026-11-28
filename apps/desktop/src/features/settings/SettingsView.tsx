@@ -846,13 +846,21 @@ function About() {
         ) : null}
         <Button
           variant="ghost"
-          onClick={() => void openUrl('https://github.com/DavidNiessen/vaultport')}
+          onClick={() =>
+            void openUrl('https://github.com/DavidNiessen/vaultport').catch((e: unknown) =>
+              toast.error(errorMessage(e)),
+            )
+          }
         >
           {t('settings.sourceCode')}
         </Button>
         <Button
           variant="ghost"
-          onClick={() => void openUrl('https://github.com/DavidNiessen/vaultport/security/policy')}
+          onClick={() =>
+            void openUrl('https://github.com/DavidNiessen/vaultport/security/policy').catch(
+              (e: unknown) => toast.error(errorMessage(e)),
+            )
+          }
         >
           {t('settings.securityPolicy')}
         </Button>
