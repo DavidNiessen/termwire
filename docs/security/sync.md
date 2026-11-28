@@ -1,6 +1,6 @@
 ---
 title: Sync protocol
-description: How Vaultport replicates the vault through untrusted user-owned storage with encrypted segment files, per-device hash chains, integrity issues, compaction, export, and device pairing over the local network.
+description: How Termwire replicates the vault through untrusted user-owned storage with encrypted segment files, per-device hash chains, integrity issues, compaction, export, and device pairing over the local network.
 ---
 
 # Sync protocol
@@ -23,7 +23,7 @@ Every device numbers its segments 1, 2, 3 … on a backend. A **delta** segment 
 
 ```text
 file  = "SSHSEG01" ‖ XChaCha20-Poly1305(segment key, aad, json(body))
-aad   = "vaultport/segment/v1|<vault id>|<device>|<counter>|<delta|snapshot>"
+aad   = "termwire/segment/v1|<vault id>|<device>|<counter>|<delta|snapshot>"
 body  = { vault, device, counter, kind, prev = SHA-256(previous file of this device), ops, covers? }
 ```
 
@@ -53,19 +53,19 @@ Compaction first syncs, then writes a snapshot containing all ops this device ha
 
 ## Backends
 
-| Backend | Notes                                                                                                                                                                                                                                                                                                                                                           |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Folder  | Atomic writes (temporary file, flush, rename); create-only writes via hard links; sync-tool conflict copies are skipped                                                                                                                                                                                                                                         |
-| WebDAV  | `PROPFIND`, conditional `PUT` (`If-None-Match` / `If-Match`), Basic authentication over rustls, redirects not followed                                                                                                                                                                                                                                          |
-| S3      | AWS Signature V4, any S3-compatible endpoint over HTTPS, conditional writes                                                                                                                                                                                                                                                                                     |
-| Git     | Pure Rust (`gix`), one branch (`refs/heads/vaultport-sync`), set-of-files three-way merge that is always conflict-free. Smart protocol v0 over an exec channel of the app's SSH engine (same authentication and host-key verification as host connections); pushes are compare-and-swap on the old branch value, so a concurrent push is detected and re-merged |
+| Backend | Notes                                                                                                                                                                                                                                                                                                                                                          |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Folder  | Atomic writes (temporary file, flush, rename); create-only writes via hard links; sync-tool conflict copies are skipped                                                                                                                                                                                                                                        |
+| WebDAV  | `PROPFIND`, conditional `PUT` (`If-None-Match` / `If-Match`), Basic authentication over rustls, redirects not followed                                                                                                                                                                                                                                         |
+| S3      | AWS Signature V4, any S3-compatible endpoint over HTTPS, conditional writes                                                                                                                                                                                                                                                                                    |
+| Git     | Pure Rust (`gix`), one branch (`refs/heads/termwire-sync`), set-of-files three-way merge that is always conflict-free. Smart protocol v0 over an exec channel of the app's SSH engine (same authentication and host-key verification as host connections); pushes are compare-and-swap on the old branch value, so a concurrent push is detected and re-merged |
 
-## Encrypted export (`.vaultport`)
+## Encrypted export (`.termwire`)
 
 ```text
 "VAULTPRT" ‖ version u16 ‖ header length u32 ‖ header JSON ‖ payload
 header  = { vaultId, kdf: { memoryKib, iterations, parallelism, salt }, createdAt, opCount, wrappedKey }
-payload = XChaCha20-Poly1305(export key, "vaultport/export/v1|" ‖ SHA-256(header), json([SealedOp]))
+payload = XChaCha20-Poly1305(export key, "termwire/export/v1|" ‖ SHA-256(header), json([SealedOp]))
 ```
 
 `wrappedKey` is the vault key wrapped with `Argon2id(passphrase)`. Any change to the header or payload is detected. Because the payload contains the vault's own sealed ops, an imported file is the same CRDT replica and can keep syncing with the original devices.
@@ -78,7 +78,7 @@ Pairing copies the vault from the device that has it (the **offering device**, A
 
 A binds a TCP listener on a random port on its LAN addresses (private IPv4 first, then IPv6 unique-local and global; loopback, link-local and container/VM adapters are left out; at most six) **only while the pairing screen is open**: it closes after one successful transfer, after 10 minutes, after three wrong codes, or when the screen is closed. A shows:
 
-- a **QR payload** (also available as copyable pairing text): `vaultport-pair:2:` ‖ base64url(JSON `{ version, vaultId, nonce, expiresAt, port, addrs }`). It contains **no key material**.
+- a **QR payload** (also available as copyable pairing text): `termwire-pair:2:` ‖ base64url(JSON `{ version, vaultId, nonce, expiresAt, port, addrs }`). It contains **no key material**.
 - separately, an 8-character **pairing code** (40 bits of OS randomness, e.g. `K7QM-2XPA`).
 
 ### Handshake
@@ -86,14 +86,14 @@ A binds a TCP listener on a random port on its LAN addresses (private IPv4 first
 B connects to all advertised addresses at once and uses the first that answers (trying the next if a connection turns out not to be A). Every frame is `u32 length ‖ body`.
 
 ```text
-binding = SHA-256("vaultport/pairing/v2/offer" ‖ version ‖ vault id ‖ nonce ‖ expiry ‖ port ‖ addresses)
-pw      = HKDF-SHA256(salt = binding, ikm = code, info = "vaultport/pairing/v2/password")
+binding = SHA-256("termwire/pairing/v2/offer" ‖ version ‖ vault id ‖ nonce ‖ expiry ‖ port ‖ addresses)
+pw      = HKDF-SHA256(salt = binding, ikm = code, info = "termwire/pairing/v2/password")
 
 B → A  "VPPAIR" ‖ 0x02 ‖ nonce ‖ SPAKE2(pw) message
 A → B  0x00 ‖ SPAKE2(pw) message ‖ confirm_A            (0x01: unknown or expired offer)
 B → A  confirm_B
 
-th      = SHA-256("vaultport/pairing/v2/transcript" ‖ binding ‖ hello ‖ A's message)
+th      = SHA-256("termwire/pairing/v2/transcript" ‖ binding ‖ hello ‖ A's message)
 keys    = HKDF-SHA256(salt = th, ikm = SPAKE2 key) → confirm_A, confirm_B, key A→B, key B→A
 ```
 
@@ -110,7 +110,7 @@ A → B  DONE
 B → A  ACK
 ```
 
-The ops are the vault's own sealed operations — the same format as sync segments and `.vaultport` exports, still encrypted with the vault key — so B becomes a replica of the same vault (same vault id, its own device id) that can sync with A through any target later. Only syncable operations are sent: data marked device-local (device-local secrets and settings, such as each device's sync targets and their credentials) never leaves A, except the sync target secret the app includes explicitly.
+The ops are the vault's own sealed operations — the same format as sync segments and `.termwire` exports, still encrypted with the vault key — so B becomes a replica of the same vault (same vault id, its own device id) that can sync with A through any target later. Only syncable operations are sent: data marked device-local (device-local secrets and settings, such as each device's sync targets and their credentials) never leaves A, except the sync target secret the app includes explicitly.
 
 B treats everything as untrusted, also after authentication: frames are at most 1 MiB, the manifest at most 256 KiB and the transfer at most 256 MiB (10 million ops), checked before allocating; the vault id must match the QR payload; byte and op counts must match the manifest exactly; duplicate ops are refused; the data counts only after `DONE`. Building the replica authenticates every op with the vault key, and nothing is stored if any check fails.
 

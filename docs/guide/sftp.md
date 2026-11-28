@@ -46,11 +46,11 @@ The target is highlighted while you drag, and the label next to the pointer show
 
 ### From your file manager
 
-Drag files and folders from Windows Explorer, Finder or your Linux file manager onto a pane, or onto one of its folders, to upload them there. Folders are uploaded with everything in them, through the same transfer queue. Dragging files out of Vaultport into your file manager is not supported yet; use **Download** or the local pane instead. This is a desktop feature; phones and tablets have no drag-in from other apps.
+Drag files and folders from Windows Explorer, Finder or your Linux file manager onto a pane, or onto one of its folders, to upload them there. Folders are uploaded with everything in them, through the same transfer queue. Dragging files out of Termwire into your file manager is not supported yet; use **Download** or the local pane instead. This is a desktop feature; phones and tablets have no drag-in from other apps.
 
 ### Name conflicts
 
-If entries with the same names already exist in the target folder, Vaultport lists them and asks whether to **Keep both** (the new copy is named `name (1).ext`), **Overwrite** (files are replaced, folders merged) or **Skip** them. Moves offer only **Keep both** and **Skip**; they never replace anything.
+If entries with the same names already exist in the target folder, Termwire lists them and asks whether to **Keep both** (the new copy is named `name (1).ext`), **Overwrite** (files are replaced, folders merged) or **Skip** them. Moves offer only **Keep both** and **Skip**; they never replace anything.
 
 ## Transfers
 
@@ -64,7 +64,7 @@ Drag files between the panes — or select them and choose **Upload to …** / *
 
 ## Edit locally
 
-**Edit locally** downloads a remote file into a private temporary folder (mode `0700`, files `0600`) and opens it with your default application. When you save, Vaultport notices the change and offers to upload it.
+**Edit locally** downloads a remote file into a private temporary folder (mode `0700`, files `0600`) and opens it with your default application. When you save, Termwire notices the change and offers to upload it.
 
 - The upload **refuses to overwrite** the remote file if it changed on the server since you opened it, so you do not clobber someone else's edit.
 - Remote permissions are preserved, and the upload uses the same part-file-and-rename approach.

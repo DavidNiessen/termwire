@@ -81,7 +81,7 @@ async function mockPairingPeer(wrong = false): Promise<void> {
 async function mockAcceptPairing(a: Record<string, unknown>): Promise<null> {
   const channel = a.events as PairingChannel;
   const payload = String(a.payload).trim();
-  if (!payload.startsWith('vaultport-pair:2:')) {
+  if (!payload.startsWith('termwire-pair:2:')) {
     throw { code: 'invalid', message: 'not a pairing code' };
   }
   await sleep(400);
@@ -688,7 +688,7 @@ const handlers: Record<string, Handler> = {
     return {
       id,
       qrSvg: MOCK_QR,
-      payload: 'vaultport-pair:2:eyJ2ZXJzaW9uIjoyLCJtb2NrIjp0cnVlfQ',
+      payload: 'termwire-pair:2:eyJ2ZXJzaW9uIjoyLCJtb2NrIjp0cnVlfQ',
       code: 'K7QM-2XPA',
       addresses: ['192.168.1.20:52814', '[fd12::20]:52814'],
       target: target?.label ?? null,
@@ -712,7 +712,7 @@ const handlers: Record<string, Handler> = {
     start: ' true\r',
     powershellStart: ' $null\r',
     cmd: ' rem\r',
-    ready: 'VaultportReady',
+    ready: 'TermwireReady',
     bash: [],
     zsh: [],
     fish: [],
@@ -791,12 +791,8 @@ const agent = {
 };
 
 function agentStatus() {
-  const command = '/usr/bin/vaultport';
-  const desktop = JSON.stringify(
-    { mcpServers: { vaultport: { command, args: ['mcp'] } } },
-    null,
-    2,
-  );
+  const command = '/usr/bin/termwire';
+  const desktop = JSON.stringify({ mcpServers: { termwire: { command, args: ['mcp'] } } }, null, 2);
   return {
     supported: true,
     settings: agent.settings,
@@ -809,7 +805,7 @@ function agentStatus() {
         client: 'claude-code',
         kind: 'shell',
         location: null,
-        text: `claude mcp add --scope user vaultport -- ${command} mcp`,
+        text: `claude mcp add --scope user termwire -- ${command} mcp`,
       },
       {
         client: 'claude-desktop',
@@ -850,7 +846,7 @@ function defaultTerminalStatus(): DefaultTerminalStatus {
   };
 }
 
-/** Simulates `vaultport -e …` or an ssh:// link (dev and end-to-end tests). */
+/** Simulates `termwire -e …` or an ssh:// link (dev and end-to-end tests). */
 function mockLaunch(req: LaunchRequest): void {
   launchQueue.push(req);
   void tauriEmit('launch://request', null);

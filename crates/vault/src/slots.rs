@@ -7,10 +7,10 @@
 //! ```text
 //! ikm = Argon2id(password or PIN, slot salt)        (kinds with a KDF)
 //!     ‖ factor                                      (kinds with a factor)
-//! KEK = HKDF-SHA256(salt = "vaultport/kek/v2", ikm,
+//! KEK = HKDF-SHA256(salt = "termwire/kek/v2", ikm,
 //!                   info = "<vault id>|<slot id>|<kind>")
 //! blob = XChaCha20-Poly1305(KEK, VK,
-//!        aad = "vaultport/vk-wrap/v2|<vault id>|<slot id>|<kind>|" ‖ hex(SHA-256(kdf, meta)))
+//!        aad = "termwire/vk-wrap/v2|<vault id>|<slot id>|<kind>|" ‖ hex(SHA-256(kdf, meta)))
 //! ```
 //!
 //! | Kind               | Password input        | Factor                                       |
@@ -269,7 +269,7 @@ fn derive_kek(
     if let Some(f) = secret.factor {
         ikm.extend_from_slice(f);
     }
-    let hk = hkdf::Hkdf::<Sha256>::new(Some(b"vaultport/kek/v2"), &ikm);
+    let hk = hkdf::Hkdf::<Sha256>::new(Some(b"termwire/kek/v2"), &ikm);
     let mut out = Zeroizing::new([0u8; KEY_LEN]);
     hk.expand(
         format!("{vault_id}|{slot_id}|{}", kind.as_str()).as_bytes(),
@@ -289,7 +289,7 @@ fn slot_aad(
     let bound = serde_json::to_vec(&(kdf, meta))?;
     let digest = hex::encode(Sha256::digest(&bound));
     Ok(format!(
-        "vaultport/vk-wrap/v2|{vault_id}|{slot_id}|{}|{digest}",
+        "termwire/vk-wrap/v2|{vault_id}|{slot_id}|{}|{digest}",
         kind.as_str()
     )
     .into_bytes())
@@ -297,7 +297,7 @@ fn slot_aad(
 
 /// The AAD of format-version-1 wraps (also used for pairing and backup transfer wraps).
 pub(crate) fn legacy_aad(method: &str, vault_id: Uuid) -> String {
-    format!("vaultport/vk-wrap/v1|{method}|{vault_id}")
+    format!("termwire/vk-wrap/v1|{method}|{vault_id}")
 }
 
 impl Slot {

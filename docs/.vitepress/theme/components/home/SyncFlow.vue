@@ -61,8 +61,8 @@ const DEVICES = [
         <h2 class="h-section" v-reveal="80">Your devices talk through your storage.</h2>
         <p class="lede" v-reveal="160">
           Changes are sealed on the device before they leave it. Your storage only ever holds
-          ciphertext, and hash chains catch rollbacks and missing pieces. There is no Vaultport
-          cloud to breach — or to shut down.
+          ciphertext, and hash chains catch rollbacks and missing pieces. There is no Termwire cloud
+          to breach — or to shut down.
         </p>
       </div>
 
@@ -149,9 +149,9 @@ const DEVICES = [
             <span class="storage-note mono">sees ciphertext only</span>
           </div>
 
-          <div class="nocloud" aria-label="No Vaultport servers">
+          <div class="nocloud" aria-label="No Termwire servers">
             <Cloud :size="20" />
-            <span>Vaultport servers</span>
+            <span>Termwire servers</span>
             <b class="mono">none</b>
           </div>
         </div>

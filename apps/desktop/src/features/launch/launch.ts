@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Tabs other programs ask for: `vaultport -e htop`, a folder's "Open in Vaultport", an
+ * Tabs other programs ask for: `termwire -e htop`, a folder's "Open in Termwire", an
  * `ssh://` link, a script opened in Finder. The core queues them and hands them over only
  * while the vault is unlocked (this hook runs inside the unlocked shell), so they wait for the
  * unlock and always open in front of the user.

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
-/** One quiet, slowly scrolling line of what Vaultport speaks and supports. */
+/** One quiet, slowly scrolling line of what Termwire speaks and supports. */
 const ITEMS = [
   'SSH',
   'SFTP',

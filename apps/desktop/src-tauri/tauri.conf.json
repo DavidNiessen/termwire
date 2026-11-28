@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Vaultport",
-  "mainBinaryName": "vaultport",
+  "productName": "Termwire",
+  "mainBinaryName": "termwire",
   "version": "../package.json",
-  "identifier": "dev.niessen.vaultport",
+  "identifier": "dev.niessen.termwire",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -15,7 +15,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Vaultport",
+        "title": "Termwire",
         "width": 1280,
         "height": 820,
         "minWidth": 360,
@@ -76,7 +76,7 @@
     "copyright": "Copyright \u00a9 2026 David Niessen and contributors. GPL-3.0-or-later.",
     "license": "GPL-3.0-or-later",
     "licenseFile": "../../../LICENSE",
-    "homepage": "https://github.com/DavidNiessen/vaultport",
+    "homepage": "https://github.com/DavidNiessen/termwire",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -89,11 +89,11 @@
       "deb": {
         "section": "net",
         "depends": [],
-        "desktopTemplate": "linux/vaultport.desktop"
+        "desktopTemplate": "linux/termwire.desktop"
       },
       "rpm": {
         "release": "1",
-        "desktopTemplate": "linux/vaultport.desktop"
+        "desktopTemplate": "linux/termwire.desktop"
       },
       "appimage": {
         "bundleMediaFramework": false
@@ -128,7 +128,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/DavidNiessen/vaultport/releases/latest/download/latest.json"
+        "https://github.com/DavidNiessen/termwire/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE1MTRCNThGRjJFMzg3MTAKUldRUWgrUHlqN1VVcFh2S0NUR1dMK250SHJRQkZzbU9haHhkSVJpQ094UmhEemtia2I5QVVXRE8K",
       "windows": {

@@ -56,7 +56,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --filter @vaultport/docs
+        run: pnpm install --frozen-lockfile --filter @termwire/docs
 
       - name: Configure Pages
         id: pages
@@ -67,11 +67,11 @@ jobs:
         env:
           # Follows the Pages configuration, so a custom domain works without code changes.
           DOCS_BASE: ${{ steps.pages.outcome == 'success' && format('{0}/', steps.pages.outputs.base_path) || '/' }}
-          DOCS_ORIGIN: ${{ steps.pages.outputs.origin || 'https://vaultport.niessen.dev' }}
-        run: pnpm --filter @vaultport/docs build
+          DOCS_ORIGIN: ${{ steps.pages.outputs.origin || 'https://termwire.niessen.dev' }}
+        run: pnpm --filter @termwire/docs build
 
       - name: Type-check theme
-        run: pnpm --filter @vaultport/docs typecheck
+        run: pnpm --filter @termwire/docs typecheck
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'

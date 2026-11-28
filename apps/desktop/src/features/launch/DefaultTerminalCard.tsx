@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Settings → Terminal → Default terminal: register Vaultport with the OS, as far as it allows. */
+/** Settings → Terminal → Default terminal: register Termwire with the OS, as far as it allows. */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useState } from 'react';
@@ -16,7 +16,7 @@ import type {
 } from '@/lib/ipc/bindings';
 import { usePlatform } from '@/lib/platform';
 
-const GUIDE_URL = 'https://vaultport.niessen.dev/guide/default-terminal';
+const GUIDE_URL = 'https://termwire.niessen.dev/guide/default-terminal';
 
 const KEY = ['defaultTerminal'] as const;
 

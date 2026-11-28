@@ -4,14 +4,14 @@ import { defineConfig, type HeadConfig } from 'vitepress';
 import { generateAiFiles } from './llms';
 import { DESCRIPTION, NAME, REPO_URL, TAGLINE } from './site';
 
-/** Served at the root of the custom domain; override with DOCS_BASE (e.g. `/vaultport/` without one). */
+/** Served at the root of the custom domain; override with DOCS_BASE (e.g. `/termwire/` without one). */
 function normalizeBase(value: string): string {
   const trimmed = value.trim().replace(/^\/+|\/+$/g, '');
   return trimmed ? `/${trimmed}/` : '/';
 }
 
 const base = normalizeBase(process.env.DOCS_BASE ?? '/');
-const origin = (process.env.DOCS_ORIGIN ?? 'https://vaultport.niessen.dev').replace(/\/+$/, '');
+const origin = (process.env.DOCS_ORIGIN ?? 'https://termwire.niessen.dev').replace(/\/+$/, '');
 const siteUrl = `${origin}${base}`;
 const ogImage = `${siteUrl}og.png`;
 

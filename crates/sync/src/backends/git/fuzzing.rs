@@ -13,7 +13,7 @@ use std::task::{Context, Poll, Waker};
 /// decompress to, far below libFuzzer's malloc limit.
 const FUZZ_ALLOC_LIMIT: usize = 16 << 20;
 /// The branch the push report is checked for.
-const REFNAME: &str = "refs/heads/vaultport-sync";
+const REFNAME: &str = "refs/heads/termwire-sync";
 
 /// Runs a future over in-memory I/O to completion. Such I/O never waits, so a few polls
 /// suffice; `None` would mean it waited (and is ignored rather than reported).

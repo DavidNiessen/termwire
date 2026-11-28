@@ -76,7 +76,7 @@ const CHAPTERS: Chapter[] = [
     id: 'agents',
     kicker: 'AI agents',
     title: 'AI agents, on a short leash.',
-    text: 'Vaultport speaks MCP. Claude Code, Cursor, VS Code or Codex can work on your hosts — but every action waits for your approval, and they never see a credential.',
+    text: 'Termwire speaks MCP. Claude Code, Cursor, VS Code or Codex can work on your hosts — but every action waits for your approval, and they never see a credential.',
     points: [
       'Off by default',
       'Per-action approval, read-only mode',

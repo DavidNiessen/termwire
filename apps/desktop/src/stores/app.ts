@@ -58,7 +58,7 @@ export interface TerminalTab {
   cwd?: string | undefined;
   /** Terminal profile of a local shell (missing: the default profile). */
   profileId?: string | undefined;
-  /** Program a local terminal runs instead of the shell (`vaultport -e …`). */
+  /** Program a local terminal runs instead of the shell (`termwire -e …`). */
   command?: { program: string; args: string[] } | undefined;
   /** The user renamed the tab: remote programs may no longer change its title. */
   customTitle?: boolean | undefined;
@@ -410,7 +410,7 @@ export const useApp = create<AppState>()(
       setNewTabOpen: (newTabOpen) => set({ newTabOpen }),
     }),
     {
-      name: 'vaultport:ui',
+      name: 'termwire:ui',
       version: 2,
       // Version 1 stored a free accent colour; colour presets replaced it.
       migrate: (persisted) => {

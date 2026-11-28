@@ -405,7 +405,7 @@ fn s3_backend(server: &MockServer, secret: &str) -> S3Backend {
             endpoint: server.uri(),
             region: "us-east-1".into(),
             bucket: BUCKET.into(),
-            prefix: "vaultport/".into(),
+            prefix: "termwire/".into(),
             addressing: Addressing::Path,
             conditional_writes: true,
         },
@@ -437,7 +437,7 @@ async fn s3_backend_operations() {
             .lock()
             .unwrap()
             .objects
-            .contains_key("vaultport/v/s/0.seg")
+            .contains_key("termwire/v/s/0.seg")
     );
     let list = b.list("v/").await.unwrap();
     assert_eq!(list.len(), 5);

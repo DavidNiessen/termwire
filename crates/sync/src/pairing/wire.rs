@@ -58,9 +58,9 @@ pub(crate) const MSG_ABORT: u8 = 5;
 pub(crate) const ABORT_UNAVAILABLE: u8 = 1;
 pub(crate) const ABORT_INTERNAL: u8 = 2;
 
-const ID_JOINER: &[u8] = b"vaultport/pairing/v2/joiner";
-const ID_OFFERER: &[u8] = b"vaultport/pairing/v2/offerer";
-const FRAME_AAD: &[u8] = b"vaultport/pairing/v2/frame";
+const ID_JOINER: &[u8] = b"termwire/pairing/v2/joiner";
+const ID_OFFERER: &[u8] = b"termwire/pairing/v2/offerer";
+const FRAME_AAD: &[u8] = b"termwire/pairing/v2/frame";
 
 fn bad(what: &str) -> SyncError {
     SyncError::Format(format!("pairing: {what}"))
@@ -178,7 +178,7 @@ impl Reply {
 fn spake_password(code: &str, binding: &[u8; 32]) -> Password {
     let hk = Hkdf::<Sha256>::new(Some(binding), code.as_bytes());
     let mut pw = Zeroizing::new([0u8; 32]);
-    hk.expand(b"vaultport/pairing/v2/password", pw.as_mut())
+    hk.expand(b"termwire/pairing/v2/password", pw.as_mut())
         .expect("32-byte HKDF output is always valid");
     Password::new(pw.as_slice())
 }
@@ -198,7 +198,7 @@ fn session_keys(
     offerer_spake: &[u8; SPAKE_MSG_LEN],
 ) -> SessionKeys {
     let mut th = Sha256::new();
-    th.update(b"vaultport/pairing/v2/transcript");
+    th.update(b"termwire/pairing/v2/transcript");
     th.update(binding);
     th.update(hello.encode());
     th.update(offerer_spake);
@@ -211,10 +211,10 @@ fn session_keys(
         out
     };
     SessionKeys {
-        confirm_offerer: expand(b"vaultport/pairing/v2/confirm/offerer"),
-        confirm_joiner: expand(b"vaultport/pairing/v2/confirm/joiner"),
-        offerer_to_joiner: expand(b"vaultport/pairing/v2/key/offerer-to-joiner"),
-        joiner_to_offerer: expand(b"vaultport/pairing/v2/key/joiner-to-offerer"),
+        confirm_offerer: expand(b"termwire/pairing/v2/confirm/offerer"),
+        confirm_joiner: expand(b"termwire/pairing/v2/confirm/joiner"),
+        offerer_to_joiner: expand(b"termwire/pairing/v2/key/offerer-to-joiner"),
+        joiner_to_offerer: expand(b"termwire/pairing/v2/key/joiner-to-offerer"),
     }
 }
 

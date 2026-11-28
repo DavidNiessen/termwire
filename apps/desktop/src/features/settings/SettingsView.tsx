@@ -803,7 +803,7 @@ function About() {
       <div className="flex items-center gap-4">
         <Logo className="size-14" />
         <div>
-          <div className="text-[15px] font-semibold">Vaultport</div>
+          <div className="text-[15px] font-semibold">Termwire</div>
           <div className="text-muted text-[13px]">
             {t('settings.version', { version: platform.version })} · {platform.kind} {platform.arch}
           </div>
@@ -837,7 +837,7 @@ function About() {
         <Button
           variant="ghost"
           onClick={() =>
-            void openUrl('https://github.com/DavidNiessen/vaultport').catch((e: unknown) =>
+            void openUrl('https://github.com/DavidNiessen/termwire').catch((e: unknown) =>
               toast.error(errorMessage(e)),
             )
           }
@@ -847,7 +847,7 @@ function About() {
         <Button
           variant="ghost"
           onClick={() =>
-            void openUrl('https://github.com/DavidNiessen/vaultport/security/policy').catch(
+            void openUrl('https://github.com/DavidNiessen/termwire/security/policy').catch(
               (e: unknown) => toast.error(errorMessage(e)),
             )
           }

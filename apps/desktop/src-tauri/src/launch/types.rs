@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-/// A tab another program asked for: from the command line (`vaultport -e htop`), a second
+/// A tab another program asked for: from the command line (`termwire -e htop`), a second
 /// launch forwarded to the running app, an `ssh://` link, or a file opened in Finder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -29,19 +29,19 @@ pub enum LaunchRequest {
     },
 }
 
-/// One way of making Vaultport the app the OS opens for terminals.
+/// One way of making Termwire the app the OS opens for terminals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum OsIntegration {
     /// Linux: first choice of `xdg-terminal-exec` (`~/.config/xdg-terminals.list`).
     DefaultTerminal,
-    /// `ssh://` links open in Vaultport.
+    /// `ssh://` links open in Termwire.
     SshLinks,
-    /// Windows: "Open in Vaultport" in the Explorer context menu of folders.
+    /// Windows: "Open in Termwire" in the Explorer context menu of folders.
     ContextMenu,
-    /// Windows: `vaultport` in Run (Win+R) and `start vaultport` (App Paths).
+    /// Windows: `termwire` in Run (Win+R) and `start termwire` (App Paths).
     AppPaths,
-    /// macOS: `.command`, `.tool` and `.sh` files open in Vaultport.
+    /// macOS: `.command`, `.tool` and `.sh` files open in Termwire.
     ScriptFiles,
 }
 
@@ -50,9 +50,9 @@ pub enum OsIntegration {
 #[serde(rename_all = "camelCase")]
 pub struct OsIntegrationState {
     pub id: OsIntegration,
-    /// Vaultport's registration is in place.
+    /// Termwire's registration is in place.
     pub enabled: bool,
-    /// Whether the OS actually picks Vaultport, when that can be told apart from `enabled`
+    /// Whether the OS actually picks Termwire, when that can be told apart from `enabled`
     /// (e.g. another app was chosen as the default for `ssh://` in the OS settings).
     pub is_default: Option<bool>,
 }

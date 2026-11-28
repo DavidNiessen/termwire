@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The local socket (Unix) / named pipe (Windows) that `vaultport mcp` relays to.
+//! The local socket (Unix) / named pipe (Windows) that `termwire mcp` relays to.
 
 use std::io;
 use std::sync::Arc;
@@ -108,8 +108,8 @@ where
     let mut epoch = state.epoch.subscribe();
     let handler = Arc::new(tools::AgentHandler::new(app, state.clone()));
     let info = mcp_server::ServerInfo {
-        name: "vaultport".into(),
-        title: "Vaultport".into(),
+        name: "termwire".into(),
+        title: "Termwire".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         instructions: Some(tools::INSTRUCTIONS.into()),
     };

@@ -1,11 +1,11 @@
 ---
 title: The terminal
-description: Vaultport's terminal for SSH and local shells — tabs, autocomplete with commands installed on the machine, inline suggestions, syntax highlighting, command blocks, history search, the command editor and on-device AI.
+description: Termwire's terminal for SSH and local shells — tabs, autocomplete with commands installed on the machine, inline suggestions, syntax highlighting, command blocks, history search, the command editor and on-device AI.
 ---
 
 # The terminal
 
-Vaultport is a full terminal app, for SSH, Mosh, Telnet and serial sessions as well as local shells. The features on this page work the same over SSH and on your own computer: what they need from the remote machine is read over the session's own connection, and nothing is ever run on the server for them.
+Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as well as local shells. The features on this page work the same over SSH and on your own computer: what they need from the remote machine is read over the session's own connection, and nothing is ever run on the server for them.
 
 ## Tabs
 
@@ -39,20 +39,20 @@ On Windows and Linux, <kbd>Ctrl</kbd>+<kbd>W</kbd> (delete word) and <kbd>Ctrl</
 
 ## Terminal profiles
 
-On desktop, a local terminal tab starts one of your **terminal profiles** — a program with its arguments, an optional start directory and environment variables. The first time you unlock on a computer, Vaultport looks for the installed shells and adds a profile for each:
+On desktop, a local terminal tab starts one of your **terminal profiles** — a program with its arguments, an optional start directory and environment variables. The first time you unlock on a computer, Termwire looks for the installed shells and adds a profile for each:
 
 - **Windows:** Windows PowerShell, PowerShell 7 (`pwsh` on `PATH` or in its usual install folders), Command Prompt, Git Bash (Git for Windows' `bin\bash.exe`, as a login shell), every installed WSL distribution (started with `wsl.exe -d <name>` in its Linux home directory) and, when Visual Studio or its Build Tools are installed, the Developer Command Prompt and Developer PowerShell.
 - **macOS and Linux:** your login shell (`$SHELL`) and the other shells listed in `/etc/shells` (zsh, bash, fish, …), each as a login shell.
 
 Manage them in **Settings → Terminal → Terminal profiles**: add your own (any program, e.g. `nu` or `ssh.exe jumphost`), edit, reorder or hide profiles, choose the **default profile**, and run **Detect shells** again after installing a new one (it only adds profiles; your changes to existing ones stay). **New tab opens** chooses what <kbd>Mod</kbd>+<kbd>T</kbd> starts: the **last used profile** (the default, remembered across restarts) or always the **default profile**. Profiles name programs on this computer, so they are stored in this device's vault only and never synced.
 
-[Shell integration](#shell-integration) works per profile, recognised from the program: PowerShell (5.1 and 7), cmd, bash (Git Bash included), zsh and fish load it at start. A profile whose arguments already run a script or command (e.g. `bash -c …` or `pwsh -File …`) starts without it; a PowerShell `-Command` (like Developer PowerShell's) is kept and the integration runs after it. WSL shells run inside Linux, so Vaultport types the loader at the first prompt instead, as it does over SSH, and completes paths in the distribution (`/mnt/c/…` and `\\wsl.localhost\<name>\…`). The [local AI](/guide/local-ai) is told which shell the tab's profile runs.
+[Shell integration](#shell-integration) works per profile, recognised from the program: PowerShell (5.1 and 7), cmd, bash (Git Bash included), zsh and fish load it at start. A profile whose arguments already run a script or command (e.g. `bash -c …` or `pwsh -File …`) starts without it; a PowerShell `-Command` (like Developer PowerShell's) is kept and the integration runs after it. WSL shells run inside Linux, so Termwire types the loader at the first prompt instead, as it does over SSH, and completes paths in the distribution (`/mnt/c/…` and `\\wsl.localhost\<name>\…`). The [local AI](/guide/local-ai) is told which shell the tab's profile runs.
 
 ## Autocomplete
 
-Suggestions appear at the cursor while you type at the prompt. They come from Vaultport's deterministic completion engine (no AI):
+Suggestions appear at the cursor while you type at the prompt. They come from Termwire's deterministic completion engine (no AI):
 
-- **Commands installed on the machine.** Vaultport lists the directories on `PATH` — plus the usual places such as `/usr/local/bin`, Homebrew, `~/.local/bin`, `~/.cargo/bin` — and knows the shell builtins. On a server it does this over an SFTP channel of your SSH connection, in the background, once every few minutes.
+- **Commands installed on the machine.** Termwire lists the directories on `PATH` — plus the usual places such as `/usr/local/bin`, Homebrew, `~/.local/bin`, `~/.cargo/bin` — and knows the shell builtins. On a server it does this over an SFTP channel of your SSH connection, in the background, once every few minutes.
 - **Subcommands, options and values** of about 300 tools: `git`, `docker` and `docker compose`, `kubectl`, `systemctl`, `npm`/`pnpm`/`yarn`/`bun`, `cargo`, `go`, `gh`, `aws`, `terraform`, `brew`, macOS tools such as `defaults`, `launchctl` and `diskutil`, and many more. Typos are forgiven: `git chkout` finds `checkout`, `--fwl` finds `--force-with-lease`.
 - **Files and folders** in the shell's working directory, on your computer or on the server.
 - **Values from the machine**: git branches, tags and remotes of the repository you are in; `npm run` scripts, `make` and `just` targets; users and groups; SSH hosts from `~/.ssh/config`, `known_hosts`, `/etc/hosts` and your saved hosts; systemd units, init scripts and launchd jobs; network interfaces; signals; environment variables after `$`.
@@ -83,11 +83,11 @@ With [shell integration](#shell-integration), every command and its output form 
 - **click the badge** to copy the command, its output or both, run it again, let the [local AI](/guide/local-ai) suggest a fix, or copy a ready-made prompt for your [AI agent](/guide/ai-agents);
 - <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> (<kbd>⌘</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> on macOS) jumps between commands, and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> copies the output of the last one;
 - while you scroll through long output, the command it belongs to stays visible at the top — click it to jump there;
-- when a command that ran 10 seconds or longer finishes while you are in another tab or app, Vaultport tells you, with a link back to the tab. Change the threshold (or turn it off with `0`) in **Settings → Terminal → Command blocks**.
+- when a command that ran 10 seconds or longer finishes while you are in another tab or app, Termwire tells you, with a link back to the tab. Change the threshold (or turn it off with `0`) in **Settings → Terminal → Command blocks**.
 
 ## Mistyped commands
 
-When a command fails because it does not exist, Vaultport offers the closest installed command — `gti status` → `git status` — with **Run** and **Edit** buttons. The rest of the line is kept.
+When a command fails because it does not exist, Termwire offers the closest installed command — `gti status` → `git status` — with **Run** and **Edit** buttons. The rest of the line is kept.
 
 ## Context bar
 
@@ -115,12 +115,12 @@ The model gets the terminal's operating system, working directory and recent com
 
 Command blocks, exit codes, the working directory for new tabs and the best suggestions need **shell integration**: a few lines of shell script that mark where prompts, commands and output start (OSC 133 / 633) and report the working directory (OSC 7). It is on by default (**Settings → Terminal → Command blocks**).
 
-- **Local shells** (bash, zsh, fish, PowerShell and cmd, whichever [terminal profile](#terminal-profiles) starts them) load it automatically, without changing your dotfiles; WSL shells get it typed in at the first prompt. cmd has no script: Vaultport adds the marks to its `PROMPT`, which gives the working directory and prompt marks, but cmd reports neither command lines nor exit codes, so it has no command blocks.
-- **SSH sessions**: open the command palette and choose **Enable command blocks in this session**, or set **Shell integration over SSH** to **Automatic**. Vaultport then types a one-line loader that turns echo off, asks the shell which one it is (the same line works in bash, zsh and fish), reads the script for that shell and evaluates it in the running shell. At a PowerShell prompt (`PS …>`, Windows PowerShell or `pwsh` on any system) it types a PowerShell loader instead, and at a cmd prompt (`C:\…>`) it adds the marks to the prompt with `prompt`. PowerShell is recognised by that default prompt; with a prompt of your own, load the script from your profile (below). Nothing on the server is changed and the next login starts clean, although PowerShell keeps the loader line in its history. To have it permanently, source (in PowerShell, dot-source from `$PROFILE`) the [script for your shell](https://github.com/DavidNiessen/vaultport/tree/main/crates/term-intel/scripts) from your remote dotfile; it only activates when `VAULTPORT_SHELL_INTEGRATION` is set, which Vaultport sends with every SSH session.
+- **Local shells** (bash, zsh, fish, PowerShell and cmd, whichever [terminal profile](#terminal-profiles) starts them) load it automatically, without changing your dotfiles; WSL shells get it typed in at the first prompt. cmd has no script: Termwire adds the marks to its `PROMPT`, which gives the working directory and prompt marks, but cmd reports neither command lines nor exit codes, so it has no command blocks.
+- **SSH sessions**: open the command palette and choose **Enable command blocks in this session**, or set **Shell integration over SSH** to **Automatic**. Termwire then types a one-line loader that turns echo off, asks the shell which one it is (the same line works in bash, zsh and fish), reads the script for that shell and evaluates it in the running shell. At a PowerShell prompt (`PS …>`, Windows PowerShell or `pwsh` on any system) it types a PowerShell loader instead, and at a cmd prompt (`C:\…>`) it adds the marks to the prompt with `prompt`. PowerShell is recognised by that default prompt; with a prompt of your own, load the script from your profile (below). Nothing on the server is changed and the next login starts clean, although PowerShell keeps the loader line in its history. To have it permanently, source (in PowerShell, dot-source from `$PROFILE`) the [script for your shell](https://github.com/DavidNiessen/termwire/tree/main/crates/term-intel/scripts) from your remote dotfile; it only activates when `TERMWIRE_SHELL_INTEGRATION` is set, which Termwire sends with every SSH session.
 
 ## Default terminal
 
-On desktop, other programs can open Vaultport like any terminal: `vaultport -e htop`, `vaultport --working-directory ~/src`, `vaultport ssh://me@server`, a second launch that opens a tab in the running app, "Open in Vaultport" for folders on Windows, `xdg-terminal-exec` on Linux and shell scripts on macOS. Turn these on in **Settings → Terminal → Default terminal**; [Default terminal](/guide/default-terminal) describes each OS, including why Windows' own "Default terminal application" list cannot show Vaultport.
+On desktop, other programs can open Termwire like any terminal: `termwire -e htop`, `termwire --working-directory ~/src`, `termwire ssh://me@server`, a second launch that opens a tab in the running app, "Open in Termwire" for folders on Windows, `xdg-terminal-exec` on Linux and shell scripts on macOS. Turn these on in **Settings → Terminal → Default terminal**; [Default terminal](/guide/default-terminal) describes each OS, including why Windows' own "Default terminal application" list cannot show Termwire.
 
 ## More
 

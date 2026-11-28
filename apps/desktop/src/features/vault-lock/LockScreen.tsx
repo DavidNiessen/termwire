@@ -45,7 +45,7 @@ function Brand() {
   return (
     <div className="mb-8 flex flex-col items-center text-center lg:items-start lg:text-left">
       <Logo className="mb-6 size-14" />
-      <h1 className="font-display text-[44px] leading-none uppercase sm:text-[52px]">vaultport</h1>
+      <h1 className="font-display text-[44px] leading-none uppercase sm:text-[52px]">termwire</h1>
       <p className="text-muted mt-3 text-[15px] font-semibold">{t('lock.tagline')}</p>
     </div>
   );
@@ -113,7 +113,7 @@ function RestoreOrPair({
       if (mode === 'restore') {
         const { open } = await import('@tauri-apps/plugin-dialog');
         const path = await open({
-          filters: [{ name: 'Vaultport vault', extensions: ['vaultport'] }],
+          filters: [{ name: 'Termwire vault', extensions: ['termwire'] }],
         });
         if (typeof path !== 'string') return;
         await commands.syncImportFile(path, secret, name);
@@ -156,7 +156,7 @@ function RestoreOrPair({
                 id={id}
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
-                placeholder="vaultport-pair:2:…"
+                placeholder="termwire-pair:2:…"
               />
             )}
           </Field>

@@ -580,7 +580,7 @@ impl Vault {
     /// Derives a purpose-specific 256-bit subkey from the vault key with HKDF-SHA256
     /// (e.g. `"session-log"`). Subkeys never decrypt vault records.
     pub fn derive_subkey(&self, purpose: &str) -> Result<SymmetricKey, VaultError> {
-        if purpose.is_empty() || purpose.starts_with("vaultport/") {
+        if purpose.is_empty() || purpose.starts_with("termwire/") {
             return Err(VaultError::Invalid("invalid subkey purpose".into()));
         }
         let vk = &self.unlocked()?.key;
@@ -588,7 +588,7 @@ impl Vault {
             hkdf::Hkdf::<sha2::Sha256>::new(Some(self.header.vault_id.as_bytes()), vk.as_bytes());
         let mut out = zeroize::Zeroizing::new([0u8; crate::crypto::KEY_LEN]);
         hk.expand(
-            format!("vaultport/subkey/v1|{purpose}").as_bytes(),
+            format!("termwire/subkey/v1|{purpose}").as_bytes(),
             out.as_mut(),
         )
         .map_err(|_| VaultError::Crypto("hkdf expand".into()))?;
@@ -974,11 +974,11 @@ fn read_doc_raw(
 }
 
 fn doc_aad(vault_id: Uuid, record: &str) -> String {
-    format!("vaultport/doc/v1|{vault_id}|{record}")
+    format!("termwire/doc/v1|{vault_id}|{record}")
 }
 
 fn op_aad(vault_id: Uuid, op: Uuid) -> String {
-    format!("vaultport/op/v1|{vault_id}|{op}")
+    format!("termwire/op/v1|{vault_id}|{op}")
 }
 
 /// Unwraps a vault key exported with [`Vault::export_wrapped_key`] (used during pairing).

@@ -3,17 +3,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "tauri-plugin-vaultport-mobile",
+    name: "tauri-plugin-termwire-mobile",
     platforms: [.iOS(.v16)],
     products: [
-        .library(name: "tauri-plugin-vaultport-mobile", type: .static, targets: ["VaultportMobile"])
+        .library(name: "tauri-plugin-termwire-mobile", type: .static, targets: ["TermwireMobile"])
     ],
     dependencies: [
         .package(name: "Tauri", path: "../.tauri/tauri-api")
     ],
     targets: [
         .target(
-            name: "VaultportMobile",
+            name: "TermwireMobile",
             dependencies: [.byName(name: "Tauri")],
             path: "Sources"
         )

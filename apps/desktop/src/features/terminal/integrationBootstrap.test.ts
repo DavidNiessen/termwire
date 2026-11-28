@@ -12,7 +12,7 @@ const b: IntegrationBootstrap = {
   start: ' posix\r',
   powershellStart: ' ps\r',
   cmd: ' cmd\r',
-  ready: 'VaultportReady',
+  ready: 'TermwireReady',
   bash: ['YmFzaA=='],
   zsh: ['enNo'],
   fish: ['ZmlzaA=='],

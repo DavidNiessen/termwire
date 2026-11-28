@@ -317,7 +317,7 @@ pub async fn key_enroll_fido2(
     {
         let pin = crate::net::ui_pin(crate::net::Asker::Global(app.clone()));
         let options = hw_keys::fido2::EnrollOptions {
-            user_name: "vaultport".into(),
+            user_name: "termwire".into(),
             ..hw_keys::fido2::EnrollOptions::default()
         };
         let enrollment = hw_keys::fido2::enroll(&options, pin.as_ref())
@@ -373,7 +373,7 @@ fn resident_label(application: &str, user_name: &str, fallback: &str) -> String 
         base
     };
     let user = user_name.trim();
-    let label = if user.is_empty() || user == "openssh" || user == "vaultport" {
+    let label = if user.is_empty() || user == "openssh" || user == "termwire" {
         base.to_owned()
     } else {
         format!("{base} ({user})")
@@ -574,7 +574,7 @@ mod tests {
         );
         assert_eq!(label("ssh:work", "openssh", "Security key"), "work");
         assert_eq!(label("SSH:Prod", "bob", "Security key"), "Prod (bob)");
-        assert_eq!(label("ssh:  ", "vaultport", ""), "Security key");
+        assert_eq!(label("ssh:  ", "termwire", ""), "Security key");
         assert_eq!(label("ssh:é", &"u".repeat(300), "k").chars().count(), 128);
     }
 

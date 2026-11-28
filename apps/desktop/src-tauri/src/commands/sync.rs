@@ -490,7 +490,7 @@ pub async fn sync_now(
     Ok(summary)
 }
 
-/// Exports the vault to an encrypted `.vaultport` file.
+/// Exports the vault to an encrypted `.termwire` file.
 #[tauri::command]
 #[specta::specta]
 pub async fn sync_export_file(
@@ -532,7 +532,7 @@ fn ensure_no_unlocked_vault(state: &AppState) -> CmdResult<()> {
     Ok(())
 }
 
-/// Restores an encrypted `.vaultport` file as a new local vault named `name`, protected by
+/// Restores an encrypted `.termwire` file as a new local vault named `name`, protected by
 /// the same passphrase as the file (it can be changed afterwards).
 #[tauri::command]
 #[specta::specta]

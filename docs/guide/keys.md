@@ -18,7 +18,7 @@ Keys live in the **Keychain** section of the vault. Hosts and identities referen
 | ECDSA P-384 | Same, larger curve                                        |
 | RSA 4096    | For legacy systems that do not accept the others          |
 
-The private key is generated on your device and stored encrypted in the vault. You may add a passphrase; Vaultport can remember it in the vault or ask on each use.
+The private key is generated on your device and stored encrypted in the vault. You may add a passphrase; Termwire can remember it in the vault or ask on each use.
 
 ## Import a key
 
@@ -28,7 +28,7 @@ Importing an `ssh_config` with `IdentityFile` lines imports those keys too — s
 
 ## Install a public key on a server
 
-Select a key and choose **Install on host…**. Vaultport connects to the saved host and appends the public key to `~/.ssh/authorized_keys`, creating the file with safe permissions if needed. If the key is already there, nothing changes. **Copy public key** puts the OpenSSH public key on the clipboard for anything else.
+Select a key and choose **Install on host…**. Termwire connects to the saved host and appends the public key to `~/.ssh/authorized_keys`, creating the file with safe permissions if needed. If the key is already there, nothing changes. **Copy public key** puts the OpenSSH public key on the clipboard for anything else.
 
 ## FIDO2 security keys
 
@@ -42,16 +42,16 @@ Every login then requires the physical key (and a touch). The vault only stores 
 
 ### Importing keys stored on a security key
 
-Keys created as _resident_ keys (for example with `ssh-keygen -t ed25519-sk -O resident`) live on the security key itself. To use them on a new computer, choose **Keychain → New key → Import from security key**, enter the key's PIN and confirm. Vaultport adds every SSH key it finds (like `ssh-keygen -K`). Keys that are already in your vault are skipped. Keys created with `-O verify-required` keep asking for the PIN at every login.
+Keys created as _resident_ keys (for example with `ssh-keygen -t ed25519-sk -O resident`) live on the security key itself. To use them on a new computer, choose **Keychain → New key → Import from security key**, enter the key's PIN and confirm. Termwire adds every SSH key it finds (like `ssh-keygen -K`). Keys that are already in your vault are skipped. Keys created with `-O verify-required` keep asking for the PIN at every login.
 
 Key files written by `ssh-keygen -t ed25519-sk`, `-t ecdsa-sk` or `ssh-keygen -K` can also be imported with **Import key**. They contain only the key handle, so they still need the security key at every login.
 
 ### Windows
 
-Current versions of Windows (10 version 1903 and later) only let programs running as administrator talk to security keys directly. Vaultport therefore uses the Windows security key dialog instead: Windows asks for the touch and, when needed, the PIN in its own window. This works for USB, NFC and Bluetooth security keys, for both Ed25519 and ECDSA keys, and the signatures are the same as OpenSSH's. Two things differ from macOS and Linux:
+Current versions of Windows (10 version 1903 and later) only let programs running as administrator talk to security keys directly. Termwire therefore uses the Windows security key dialog instead: Windows asks for the touch and, when needed, the PIN in its own window. This works for USB, NFC and Bluetooth security keys, for both Ed25519 and ECDSA keys, and the signatures are the same as OpenSSH's. Two things differ from macOS and Linux:
 
 - Windows always asks for a touch, even for keys created with `no-touch-required`.
-- **Import from security key** needs direct access to the key. Start Vaultport once with **Run as administrator** to import, or run `ssh-keygen -K` and import the key files with **Import key**.
+- **Import from security key** needs direct access to the key. Start Termwire once with **Run as administrator** to import, or run `ssh-keygen -K` and import the key files with **Import key**.
 
 ::: tip Linux
 If no security key is found, make sure your user can access the device's `hidraw` node — see [Installation](/guide/installation#security-keys-and-serial-ports).
@@ -72,9 +72,9 @@ Every signature asks for Touch ID, Face ID, Windows Hello or, on Android, the sy
 
 ### Linux: TPM 2.0 device keys
 
-On Linux, **Keychain → New key → Device key** makes a P-256 key inside the computer's TPM 2.0 chip (or the firmware TPM, such as AMD fTPM or Intel PTT). Vaultport talks to the kernel's TPM device directly, so you do not need `tpm2-tools` or `tpm2-abrmd`. You need:
+On Linux, **Keychain → New key → Device key** makes a P-256 key inside the computer's TPM 2.0 chip (or the firmware TPM, such as AMD fTPM or Intel PTT). Termwire talks to the kernel's TPM device directly, so you do not need `tpm2-tools` or `tpm2-abrmd`. You need:
 
-- a TPM 2.0 that is enabled in the firmware settings, so that `/dev/tpmrm0` exists (Vaultport falls back to `/dev/tpm0` if the kernel has no resource manager);
+- a TPM 2.0 that is enabled in the firmware settings, so that `/dev/tpmrm0` exists (Termwire falls back to `/dev/tpm0` if the kernel has no resource manager);
 - read and write access to that device, usually by joining the `tss` group — see [Installation](/guide/installation#tpm-device-keys);
 - a TPM owner hierarchy without an owner password, which is the default on Linux.
 
@@ -90,10 +90,10 @@ Android Keystore keys have not yet been verified on many devices. Keep a second 
 
 ## How hardware signatures are checked
 
-Before a signature from a security key or the platform key store is sent to a server, Vaultport verifies it against the key's public key, so a misbehaving device can never make it send a wrong signature. PINs are held in memory that is wiped after use.
+Before a signature from a security key or the platform key store is sent to a server, Termwire verifies it against the key's public key, so a misbehaving device can never make it send a wrong signature. PINs are held in memory that is wiped after use.
 
 ## Agent forwarding
 
-When agent forwarding is enabled for a host, Vaultport serves a **read-only, in-process agent** to that server. It can list and use only the keys configured for that host, it cannot add, remove or export keys, and each signature request can require your confirmation. SHA-1 `ssh-rsa` signatures are refused unless legacy algorithms are enabled. Only enable agent forwarding for servers you trust.
+When agent forwarding is enabled for a host, Termwire serves a **read-only, in-process agent** to that server. It can list and use only the keys configured for that host, it cannot add, remove or export keys, and each signature request can require your confirmation. SHA-1 `ssh-rsa` signatures are refused unless legacy algorithms are enabled. Only enable agent forwarding for servers you trust.
 
 When no keys are configured for a host, the desktop apps can also use your **system SSH agent** — see [authentication order](/concepts/identities-and-keychain#authentication-order).

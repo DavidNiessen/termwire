@@ -38,7 +38,7 @@
 //!
 //! A sealed frame is `ChaCha20-Poly1305(key_dir, nonce = 0⁴ ‖ counter_u64_be, aad, type ‖ body)`
 //! with one key and one frame counter per direction; A may send `ABORT ‖ reason` instead.
-//! The ops are the vault's own [`vault::SealedOp`]s, as in sync segments and `.vaultport`
+//! The ops are the vault's own [`vault::SealedOp`]s, as in sync segments and `.termwire`
 //! exports (still encrypted with the vault key), and only syncable ones: operations of
 //! device-local data (`put_secret(.., true)`, device-local settings such as this device's
 //! sync targets and credentials) are never sent. The only device-local secret that
@@ -46,9 +46,9 @@
 //!
 //! # Cryptography
 //!
-//! * `binding = SHA-256("vaultport/pairing/v2/offer" ‖ version ‖ vault id ‖ nonce ‖ expiry
+//! * `binding = SHA-256("termwire/pairing/v2/offer" ‖ version ‖ vault id ‖ nonce ‖ expiry
 //!   ‖ port ‖ addresses)` covers everything in the QR payload.
-//! * `pw = HKDF-SHA256(salt = binding, ikm = normalized code, "vaultport/pairing/v2/password")`
+//! * `pw = HKDF-SHA256(salt = binding, ikm = normalized code, "termwire/pairing/v2/password")`
 //!   is the SPAKE2 password (Ed25519 group, RustCrypto `spake2`; B is side A, A is side B,
 //!   with fixed role identities).
 //! * From the SPAKE2 key `K` and `th = SHA-256(label ‖ binding ‖ hello ‖ A's message)`:
@@ -107,9 +107,9 @@ use zeroize::{Zeroize, Zeroizing};
 /// Lifetime of a pairing offer.
 pub const PAIRING_TTL_MS: i64 = 10 * 60 * 1000;
 /// Prefix of the QR code string.
-pub const QR_PREFIX: &str = "vaultport-pair:2:";
+pub const QR_PREFIX: &str = "termwire-pair:2:";
 /// Prefix of offers from earlier versions (pairing through sync storage).
-const LEGACY_QR_PREFIX: &str = "vaultport-pair:1:";
+const LEGACY_QR_PREFIX: &str = "termwire-pair:1:";
 /// Payload version.
 pub const PAIRING_VERSION: u32 = 2;
 /// Wrong codes accepted before the offerer stops listening.
@@ -151,7 +151,7 @@ impl PairingPayload {
         let s = s.trim();
         if s.starts_with(LEGACY_QR_PREFIX) {
             return Err(SyncError::Format(
-                "this pairing code is from an older version of Vaultport; update both devices"
+                "this pairing code is from an older version of Termwire; update both devices"
                     .into(),
             ));
         }
@@ -195,7 +195,7 @@ impl PairingPayload {
     /// Hash over every field, mixed into the handshake.
     fn binding(&self) -> Result<[u8; 32], SyncError> {
         let mut h = Sha256::new();
-        h.update(b"vaultport/pairing/v2/offer");
+        h.update(b"termwire/pairing/v2/offer");
         h.update(self.version.to_be_bytes());
         h.update(self.vault_id.as_bytes());
         h.update(self.nonce_bytes()?);

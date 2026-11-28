@@ -234,7 +234,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               activate(VAULT_TAB);
               setSection('hosts');
               select(null);
-              window.dispatchEvent(new CustomEvent('vaultport:new-host'));
+              window.dispatchEvent(new CustomEvent('termwire:new-host'));
             })}
             {platform.localTerminal
               ? action(

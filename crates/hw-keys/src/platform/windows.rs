@@ -112,11 +112,7 @@ fn create_blocking(label: &str) -> Result<PlatformKeyInfo> {
     }
     let mut suffix = [0u8; 8];
     fill_random(&mut suffix)?;
-    let name = format!(
-        "vaultport {} {}",
-        sanitize_label(label),
-        hex::encode(suffix)
-    );
+    let name = format!("termwire {} {}", sanitize_label(label), hex::encode(suffix));
     let result = KeyCredentialManager::RequestCreateAsync(
         &HSTRING::from(name.as_str()),
         KeyCredentialCreationOption::FailIfExists,
@@ -305,7 +301,7 @@ mod tests {
     // `DATA`, generated with .NET's `RSA.SignData`.
     const BLOB: &str = "UlNBMQAIAAADAAAAAAEAAAAAAAAAAAAAAQABtX0+7dbZW8FTkzAmUj4TCssvrJf5ajKwYl8eknxE8b/WR+oahNm30KG08M1fI3OaJfKnfyqr95CVIxGqFg/qQrY/Rj6H/PBPFX9fZ8DwAjy/p9eR7bLq1IgUACqsZ8f1R5IHh4qt/WhiNdjFIcSpZWKT41eb6ZchSehKOFsI6b7XHg3x1Uxe7hzGP22Ido7J5Mbxl/p2iHBYk/Z9i8lP2EEMpD6H5VwKGNRjZmDG+9304Iu5dHXd71cJDGz+2RQ62ZQM7aOm8/05hr5EJcP5Gf73J0QoTK9E5CfLPKkWj0QEypMaYk1zCxF11xHOu2UhtJVudnTFFYzYlw7uUlQKGQ==";
     const SIG: &str = "XGqt7CGs0EYR+sZqeCOoEVBRgZE+L/kuVhHjFTwKR/PVlDGgW95keoDFa0jxjYFZegzLXvIBCnNPPssa4hgrr3eff7oaFhUIoHcx2d2VKtYOEc9f9m+ukgloOdOurWetvnpbt5W5F/LuVAMTyo/qHgqKaQy5b3wxV8QrCLg99NjqoNLrWVHYXGunGQRbN95EYwbmfdlUvk26QryxcHsZXA4z2xqepyU4eJ7MXY1/VIoUpVh9GqnsKKwtP5/rpc/FHZFKnQVP3mLQgXdEYpO/Rmwx6zJr04MA5volvMjpajt5tn1tmoyVCd8Z54rNcFVH4NYm49HCpFlFZExtBtG3hA==";
-    const DATA: &[u8] = b"vaultport/vault-unlock/windows-hello/v1 test";
+    const DATA: &[u8] = b"termwire/vault-unlock/windows-hello/v1 test";
 
     #[test]
     fn verifies_pkcs1_signatures_with_cng() {

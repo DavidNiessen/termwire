@@ -833,14 +833,14 @@ async fn availability_checks_family_and_curve() {
 /// sudo swtpm chardev --vtpm-proxy --tpm2 --tpmstate dir=/tmp/swtpm --flags startup-clear
 /// # prints e.g. "New TPM device: /dev/tpm1 (major/minor = 253/1)"
 /// sudo chmod a+rw /dev/tpmrm1
-/// VAULTPORT_TPM_DEVICE=/dev/tpmrm1 cargo test -p hw-keys --no-default-features --lib \
+/// TERMWIRE_TPM_DEVICE=/dev/tpmrm1 cargo test -p hw-keys --no-default-features --lib \
 ///     real_tpm -- --ignored
 /// ```
 #[cfg(target_os = "linux")]
 #[tokio::test]
 #[ignore = "needs a TPM 2.0 device"]
 async fn real_tpm_roundtrip() {
-    let backend = match std::env::var_os("VAULTPORT_TPM_DEVICE") {
+    let backend = match std::env::var_os("TERMWIRE_TPM_DEVICE") {
         Some(path) => TpmBackend::with_device(std::path::PathBuf::from(path)),
         None => TpmBackend::new(),
     };
@@ -851,12 +851,12 @@ async fn real_tpm_roundtrip() {
         .unwrap();
     for _ in 0..2 {
         // PlatformSigner verifies every signature against the public key.
-        let blob = signer.sign(b"vaultport tpm test").await.unwrap();
+        let blob = signer.sign(b"termwire tpm test").await.unwrap();
         let sig = ssh_key::Signature::try_from(blob.as_slice()).unwrap();
         signer
             .public_key()
             .key_data()
-            .verify(b"vaultport tpm test", &sig)
+            .verify(b"termwire tpm test", &sig)
             .unwrap();
     }
     assert_eq!(

@@ -32,8 +32,8 @@ export function SerialDialog() {
 
   useEffect(() => {
     const on = () => setOpen(true);
-    window.addEventListener('vaultport:serial-picker', on);
-    return () => window.removeEventListener('vaultport:serial-picker', on);
+    window.addEventListener('termwire:serial-picker', on);
+    return () => window.removeEventListener('termwire:serial-picker', on);
   }, []);
 
   const connect = () => {

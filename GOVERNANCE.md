@@ -1,6 +1,6 @@
 # Governance
 
-Vaultport is an independent open-source project licensed under GPL-3.0-or-later.
+Termwire is an independent open-source project licensed under GPL-3.0-or-later.
 
 ## Roles
 

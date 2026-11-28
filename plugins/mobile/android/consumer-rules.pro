@@ -1,1 +1,1 @@
--keep class dev.niessen.vaultport.mobile.** { *; }
+-keep class dev.niessen.termwire.mobile.** { *; }

@@ -13,7 +13,7 @@
 
     <application>
         <service
-            android:name="dev.niessen.vaultport.mobile.KeepAliveService"
+            android:name="dev.niessen.termwire.mobile.KeepAliveService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
     </application>

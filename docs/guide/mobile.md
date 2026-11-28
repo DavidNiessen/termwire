@@ -1,11 +1,11 @@
 ---
 title: Phones & tablets
-description: Using Vaultport on iPhone, iPad and Android — the phone and tablet layouts, the terminal key bar, locking, and what differs from desktop.
+description: Using Termwire on iPhone, iPad and Android — the phone and tablet layouts, the terminal key bar, locking, and what differs from desktop.
 ---
 
 # Phones & tablets
 
-Vaultport on iOS, iPadOS and Android is the same app with the same Rust core and the same vault format as on desktop. The interface adapts to the screen size.
+Termwire on iOS, iPadOS and Android is the same app with the same Rust core and the same vault format as on desktop. The interface adapts to the screen size.
 
 ## Layouts
 
@@ -39,13 +39,13 @@ On phones, a key bar sits above the on-screen keyboard with the keys that touch 
 
 Mobile systems suspend apps in the background, which drops network connections. To keep sessions and tunnels alive:
 
-- **Android:** while at least one session or port forward is open, Vaultport runs a foreground service with a persistent notification ("1 connection is open"). Tapping it returns to the app; it disappears when the last connection closes. On Android 13 and newer, allow notifications for the service to be shown.
+- **Android:** while at least one session or port forward is open, Termwire runs a foreground service with a persistent notification ("1 connection is open"). Tapping it returns to the app; it disappears when the last connection closes. On Android 13 and newer, allow notifications for the service to be shown.
 - **iOS and iPadOS:** the app asks the system for extra background time when it leaves the foreground. iOS still suspends it after a short while, so long-running work is best done in a [Mosh](/guide/mosh) session, which survives suspension and network changes.
 
 This only helps when **Lock when the app is in the background** is turned off — locking closes all sessions. Decide per device which matters more to you.
 
 ::: info New on mobile
-The Android Keystore integration, the keep-alive service and screen privacy are new and have not yet been tested on many real devices. Please [report problems](https://github.com/DavidNiessen/vaultport/issues) with your device model and OS version.
+The Android Keystore integration, the keep-alive service and screen privacy are new and have not yet been tested on many real devices. Please [report problems](https://github.com/DavidNiessen/termwire/issues) with your device model and OS version.
 :::
 
 ## Keys on mobile
@@ -70,12 +70,12 @@ Everything else — SSH, SFTP, Mosh, Telnet, port forwarding, workspaces, snippe
 
 ## Serial consoles on Android
 
-Plug a USB-to-serial adapter, or a device with a USB console port, into the phone or tablet (most phones need a USB-C or USB OTG adapter), then open **Hosts → Serial**. Attached adapters appear in the port list by their USB device name, for example `/dev/bus/usb/001/002`. When you connect, Android asks whether Vaultport may use the adapter; it asks again after the adapter has been unplugged.
+Plug a USB-to-serial adapter, or a device with a USB console port, into the phone or tablet (most phones need a USB-C or USB OTG adapter), then open **Hosts → Serial**. Attached adapters appear in the port list by their USB device name, for example `/dev/bus/usb/001/002`. When you connect, Android asks whether Termwire may use the adapter; it asks again after the adapter has been unplugged.
 
-Vaultport has its own drivers for USB CDC-ACM devices and for FTDI, Silicon Labs CP210x, WCH CH340/CH341 and Prolific PL2303 adapters, so no other app is needed. See [Serial consoles](/guide/serial#android) for the details.
+Termwire has its own drivers for USB CDC-ACM devices and for FTDI, Silicon Labs CP210x, WCH CH340/CH341 and Prolific PL2303 adapters, so no other app is needed. See [Serial consoles](/guide/serial#android) for the details.
 
 iPhone and iPad cannot use USB serial adapters: iOS lets apps talk only to accessories certified for Apple's MFi program, and serial adapters are not among them.
 
 ## Getting your vault onto the phone
 
-The quickest way is [pairing](/guide/sync#pair-a-new-device): on your computer open **Settings → Sync & backup → Pair a device**, then on the phone choose **I already have a vault → Pair with another device** and scan the QR code. Both devices must be on the same Wi-Fi; the vault is copied directly between them. On iOS, allow Vaultport to find devices on the local network when asked.
+The quickest way is [pairing](/guide/sync#pair-a-new-device): on your computer open **Settings → Sync & backup → Pair a device**, then on the phone choose **I already have a vault → Pair with another device** and scan the QR code. Both devices must be on the same Wi-Fi; the vault is copied directly between them. On iOS, allow Termwire to find devices on the local network when asked.

@@ -20,9 +20,9 @@ use crate::error::{CmdError, ErrorCode};
 use crate::state::AppState;
 
 /// Usage notes sent to the model in `initialize`.
-pub const INSTRUCTIONS: &str = "Vaultport gives you access to the servers saved in the user's \
-Vaultport vault. Start with list_hosts and refer to hosts by their id or label. Credentials \
-never leave Vaultport: connections are opened by the app with the user's saved keys. Actions \
+pub const INSTRUCTIONS: &str = "Termwire gives you access to the servers saved in the user's \
+Termwire vault. Start with list_hosts and refer to hosts by their id or label. Credentials \
+never leave Termwire: connections are opened by the app with the user's saved keys. Actions \
 may require the user's approval in the app, so calls can take a while; if a call is denied, do \
 not retry it unchanged — ask the user. Commands run non-interactively (no TTY): avoid pagers and \
 prompts (use flags like -y, --no-pager), and prefer read-only inspection before changing \
@@ -63,7 +63,7 @@ const DEFS: &[Def] = &[
     Def {
         name: "list_hosts",
         title: "List hosts",
-        description: "Lists the SSH hosts the user saved in Vaultport (id, label, address, port, \
+        description: "Lists the SSH hosts the user saved in Termwire (id, label, address, port, \
                       username, group, tags, OS). Never includes credentials.",
         changes: false,
         destructive: false,
@@ -243,7 +243,7 @@ const DEFS: &[Def] = &[
     Def {
         name: "list_terminals",
         title: "List open terminals",
-        description: "Lists the terminal tabs the user has open in Vaultport (SSH, local shell, \
+        description: "Lists the terminal tabs the user has open in Termwire (SSH, local shell, \
                       serial) with their working directory and the last command and its exit \
                       status. Use read_terminal to see their output.",
         changes: false,
@@ -254,7 +254,7 @@ const DEFS: &[Def] = &[
         name: "read_terminal",
         title: "Read terminal output",
         description: "Reads what happened in one of the user's open terminals: the most recent \
-                      commands with their output and exit status (when the shell has Vaultport's \
+                      commands with their output and exit status (when the shell has Termwire's \
                       shell integration), or else the last lines of output. Use it to see what \
                       the user is looking at, e.g. to explain an error.",
         changes: false,
@@ -295,7 +295,7 @@ const DEFS: &[Def] = &[
     Def {
         name: "open_terminal",
         title: "Open terminal",
-        description: "Opens an interactive terminal tab for the user in Vaultport. You cannot \
+        description: "Opens an interactive terminal tab for the user in Termwire. You cannot \
                       read or type into it; use it to hand over to the user.",
         changes: true,
         destructive: false,
@@ -409,7 +409,7 @@ enum Encoding {
 fn cmd_err(e: &CmdError) -> String {
     match e.code {
         ErrorCode::Locked | ErrorCode::NoVault => {
-            "The Vaultport vault is locked. Ask the user to unlock Vaultport, then try again."
+            "The Termwire vault is locked. Ask the user to unlock Termwire, then try again."
                 .to_owned()
         }
         _ => e.message.clone(),
@@ -1189,7 +1189,7 @@ impl AgentHandler {
                     return Ok(json!({
                         "ran": true,
                         "finished": null,
-                        "note": "This shell has no shell integration, so Vaultport cannot tell when the command ends. This is the output so far.",
+                        "note": "This shell has no shell integration, so Termwire cannot tell when the command ends. This is the output so far.",
                         "output": shorten(&tail, MAX_TERMINAL_OUTPUT).0,
                     }));
                 }
@@ -1299,7 +1299,7 @@ impl mcp_server::Handler for AgentHandler {
             return ToolResult::error("agent access was turned off by the user");
         }
         if settings.read_only && def.changes {
-            return ToolResult::error("Vaultport only allows read-only tools for agents");
+            return ToolResult::error("Termwire only allows read-only tools for agents");
         }
         let mut entry = AuditEntry {
             id: uuid::Uuid::now_v7().to_string(),
@@ -1364,7 +1364,7 @@ impl mcp_server::Handler for AgentHandler {
                 entry.outcome = AuditOutcome::Denied;
                 self.state.record(&self.app, entry);
                 return ToolResult::error(
-                    "The user denied this action in Vaultport. Do not retry it unchanged.",
+                    "The user denied this action in Termwire. Do not retry it unchanged.",
                 );
             }
         }

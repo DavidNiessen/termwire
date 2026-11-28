@@ -1,8 +1,8 @@
 {
   "agents": {
     "title": "KI-Agenten",
-    "description": "Erlaube KI-Werkzeugen wie Claude Code, Claude Desktop, Cursor oder VS Code, über Vaultport mit deinen Servern zu arbeiten – per Model Context Protocol (MCP). Alles bleibt auf diesem Gerät: Agenten verbinden sich lokal, sehen nie deine Passwörter oder Schlüssel, und du bestätigst, was sie tun.",
-    "desktopOnly": "KI-Agenten verbinden sich mit Vaultport auf deinem Computer. Aktiviere dies in der Desktop-App.",
+    "description": "Erlaube KI-Werkzeugen wie Claude Code, Claude Desktop, Cursor oder VS Code, über Termwire mit deinen Servern zu arbeiten – per Model Context Protocol (MCP). Alles bleibt auf diesem Gerät: Agenten verbinden sich lokal, sehen nie deine Passwörter oder Schlüssel, und du bestätigst, was sie tun.",
+    "desktopOnly": "KI-Agenten verbinden sich mit Termwire auf deinem Computer. Aktiviere dies in der Desktop-App.",
     "enable": "KI-Agenten erlauben",
     "enableHint": "Aus: kein Agent kann sich verbinden",
     "listening": "An: Agenten auf diesem Computer können sich verbinden",
@@ -15,7 +15,7 @@
     "selectedHosts": "Ausgewählte",
     "noHosts": "Noch keine Hosts gespeichert.",
     "setup": "Client verbinden",
-    "setupHint": "vaultport arbeitet als MCP-Server: Füge ihn einmal zu deinem KI-Werkzeug hinzu. Das Werkzeug startet ihn bei Bedarf; Vaultport öffnet sich, falls es nicht läuft.",
+    "setupHint": "termwire arbeitet als MCP-Server: Füge ihn einmal zu deinem KI-Werkzeug hinzu. Das Werkzeug startet ihn bei Bedarf; Termwire öffnet sich, falls es nicht läuft.",
     "addTo": "In {{file}} eintragen:",
     "runInTerminal": "Im Terminal ausführen:",
     "connected": "Verbundene Agenten",
@@ -34,7 +34,7 @@
     },
     "approval": {
       "title": "{{client}} möchte handeln",
-      "description": "Ein mit Vaultport verbundener KI-Agent bittet um Erlaubnis.",
+      "description": "Ein mit Termwire verbundener KI-Agent bittet um Erlaubnis.",
       "on": "auf {{host}}",
       "changes": "Nimmt Änderungen vor",
       "deny": "Ablehnen",
@@ -108,19 +108,19 @@
   },
   "defaultTerminal": {
     "appPaths": "Über „Ausführen“ starten",
-    "appPathsHint": "vaultport in „Ausführen“ (Win+R) eingeben oder in einem Terminal mit start vaultport starten.",
+    "appPathsHint": "termwire in „Ausführen“ (Win+R) eingeben oder in einem Terminal mit start termwire starten.",
     "confirmScript": "{{program}} ausführen? Die Datei wurde aus dem Internet geladen.",
-    "contextMenu": "„In Vaultport öffnen“ für Ordner",
+    "contextMenu": "„In Termwire öffnen“ für Ordner",
     "contextMenuHint": "Fügt den Eintrag zum Explorer-Menü von Ordnern und Laufwerken hinzu. Unter Windows 11 steht er unter „Weitere Optionen anzeigen“.",
-    "defaultTerminal": "Vaultport als Standard-Terminal verwenden",
+    "defaultTerminal": "Termwire als Standard-Terminal verwenden",
     "defaultTerminalHint": "Erste Wahl in ~/.config/xdg-terminals.list, die xdg-terminal-exec und darauf aufbauende Desktops nutzen.",
     "failed": "Die Einstellung konnte nicht geändert werden: {{error}}",
-    "introLinux": "Dateimanager, Starter und ssh://-Links können Vaultport wie jedes Terminal öffnen. Die Änderungen gelten nur für deinen Benutzer.",
-    "introMacos": "macOS kennt kein systemweites Standard-Terminal. Vaultport kann ssh://-Links und Shell-Skripte vom Terminal übernehmen.",
-    "introWindows": "Ordner, Links und „Ausführen“ öffnen Vaultport. Alles wird nur für deinen Benutzer eingetragen und beim Ausschalten wieder entfernt.",
+    "introLinux": "Dateimanager, Starter und ssh://-Links können Termwire wie jedes Terminal öffnen. Die Änderungen gelten nur für deinen Benutzer.",
+    "introMacos": "macOS kennt kein systemweites Standard-Terminal. Termwire kann ssh://-Links und Shell-Skripte vom Terminal übernehmen.",
+    "introWindows": "Ordner, Links und „Ausführen“ öffnen Termwire. Alles wird nur für deinen Benutzer eingetragen und beim Ausschalten wieder entfernt.",
     "learnMore": "So funktioniert es",
     "linuxNote": "Debian und Ubuntu haben zusätzlich x-terminal-emulator, das nur root mit update-alternatives ändern kann; die Anleitung zeigt, wie.",
-    "macosNote": "Tipp: Zieh einen Ordner auf Vaultport im Dock, um dort einen Tab zu öffnen.",
+    "macosNote": "Tipp: Zieh einen Ordner auf Termwire im Dock, um dort einen Tab zu öffnen.",
     "notDefault": "In den Windows-Einstellungen ist für ssh://-Links noch eine andere App gewählt.",
     "openSettings": "Standard-Apps öffnen",
     "scriptFiles": "Shell-Skripte öffnen",
@@ -128,7 +128,7 @@
     "sshLinks": "ssh://-Links öffnen",
     "sshLinksHint": "Ein Link öffnet den gespeicherten Host mit dieser Adresse oder eine Schnellverbindung mit der üblichen Host-Key-Prüfung. Aus einem Link wird nichts ausgeführt.",
     "title": "Standard-Terminal",
-    "windowsNote": "Die Windows-Einstellung „Standardterminalanwendung“ listet nur Windows Terminal und andere als MSIX-Paket installierte Apps, deshalb kann Vaultport dort nicht erscheinen."
+    "windowsNote": "Die Windows-Einstellung „Standardterminalanwendung“ listet nur Windows Terminal und andere als MSIX-Paket installierte Apps, deshalb kann Termwire dort nicht erscheinen."
   },
   "forwarding": {
     "active_one": "Aktiv · {{count}} Verbindung",
@@ -386,12 +386,12 @@
     "pairLost": "Die Verbindung zum anderen Gerät wurde unterbrochen. Lass beide Geräte eingeschaltet im selben Netzwerk und versuche es erneut.",
     "pairReceiving": "Tresor wird empfangen… {{percent}} %",
     "pairSaving": "Tresor wird auf diesem Gerät gespeichert…",
-    "pairUnreachable": "Das andere Gerät ist nicht erreichbar. Achte darauf, dass beide Geräte im selben Netzwerk sind, das Kopplungsfenster dort noch geöffnet ist und keine Firewall Vaultport blockiert. Den Kopplungstext in ein anderes Netzwerk zu kopieren, funktioniert nicht: Um ein Gerät woanders einzurichten, nutze stattdessen einen Sync-Speicher oder stelle ein verschlüsseltes Backup wieder her.",
+    "pairUnreachable": "Das andere Gerät ist nicht erreichbar. Achte darauf, dass beide Geräte im selben Netzwerk sind, das Kopplungsfenster dort noch geöffnet ist und keine Firewall Termwire blockiert. Den Kopplungstext in ein anderes Netzwerk zu kopieren, funktioniert nicht: Um ein Gerät woanders einzurichten, nutze stattdessen einen Sync-Speicher oder stelle ein verschlüsseltes Backup wieder her.",
     "pairWrongCode": "Der Kopplungscode ist falsch. Prüfe ihn und versuche es erneut – nach drei falschen Codes beendet das andere Gerät das Koppeln.",
     "pairTitle": "Mit anderem Gerät koppeln",
     "passwordHint": "Mindestens 8 Zeichen. Eine lange Passphrase ist am besten.",
     "restore": "Aus Backup wiederherstellen",
-    "restoreDescription": "Wähle eine .vaultport-Datei. Sie wird zu einem neuen Tresor auf diesem Gerät, geschützt durch die Backup-Passphrase.",
+    "restoreDescription": "Wähle eine .termwire-Datei. Sie wird zu einem neuen Tresor auf diesem Gerät, geschützt durch die Backup-Passphrase.",
     "restoreTitle": "Verschlüsseltes Backup wiederherstellen",
     "serverless": "Kein Konto. Keine Cloud. Keine Telemetrie. Deine Daten verlassen deine Geräte nur, wenn du Sync zu deinem eigenen Speicher einrichtest.",
     "strength": "Passwortstärke {{score}} von 4",
@@ -404,7 +404,7 @@
     "promiseEncryptedTitle": "Verschlüsselt auf deinem Gerät",
     "promiseEncrypted": "Hosts, Schlüssel und Passwörter werden mit XChaCha20-Poly1305 unter deinem Master-Passwort versiegelt.",
     "promiseServerlessTitle": "Kein Konto, keine Server",
-    "promiseServerless": "Keine Registrierung und keine Telemetrie. Vaultport spricht nie mit einem Server von uns.",
+    "promiseServerless": "Keine Registrierung und keine Telemetrie. Termwire spricht nie mit einem Server von uns.",
     "promiseSyncTitle": "Synchronisation nach deinen Regeln",
     "promiseSync": "Halte Geräte über Speicher, den du schon besitzt, auf dem gleichen Stand – Ende-zu-Ende-verschlüsselt."
   },
@@ -877,7 +877,7 @@
     "pairDone_other": "Gekoppelt. Das neue Gerät hat {{count}} Änderungen erhalten.",
     "pairExpires": "10 Minuten gültig",
     "pairFailed": "Koppeln fehlgeschlagen: {{message}}",
-    "pairFirewall": "Dein Tresor wird direkt und verschlüsselt über das lokale Netzwerk übertragen. Vaultport wartet nur, solange dieses Fenster geöffnet ist; fragt deine Firewall nach, erlaube es für private Netzwerke.",
+    "pairFirewall": "Dein Tresor wird direkt und verschlüsselt über das lokale Netzwerk übertragen. Termwire wartet nur, solange dieses Fenster geöffnet ist; fragt deine Firewall nach, erlaube es für private Netzwerke.",
     "pairListening": "Erreichbar unter {{addresses}}",
     "pairNoQr": "Dieses Angebot ist zu groß für einen QR-Code. Kopiere stattdessen den Kopplungstext unten auf das neue Gerät.",
     "pairOneTime": "Einmalige Kopie: Dieses Gerät hat keinen Sync-Speicher, spätere Änderungen bleiben also auf dem Gerät, auf dem du sie machst. Damit beide Geräte synchron bleiben, richte auf beiden denselben Sync-Speicher ein.",
@@ -999,8 +999,8 @@
       "noBlocks": "Noch keine abgeschlossenen Befehle. Befehlsblöcke brauchen die Shell-Integration.",
       "copied": "Kopiert",
       "jumpToCommand": "Zum Befehl springen",
-      "agentPrompt": "Nutze in Vaultport read_terminal für das Terminal „{{title}}“ (ID {{id}}) und erkläre, warum `{{command}}` fehlgeschlagen ist und wie man es behebt.",
-      "agentPromptCopied": "Prompt kopiert: füge ihn in Claude Code, Cursor oder einen anderen mit Vaultport verbundenen Agenten ein"
+      "agentPrompt": "Nutze in Termwire read_terminal für das Terminal „{{title}}“ (ID {{id}}) und erkläre, warum `{{command}}` fehlgeschlagen ist und wie man es behebt.",
+      "agentPromptCopied": "Prompt kopiert: füge ihn in Claude Code, Cursor oder einen anderen mit Termwire verbundenen Agenten ein"
     },
     "integration": {
       "already": "Die Shell-Integration ist in dieser Sitzung bereits aktiv",
@@ -1130,9 +1130,9 @@
     "passwordWithTwoFactor": "Die Zwei-Faktor-Entsperrung ist an. Um das Master-Passwort zu ändern, schalte sie aus, ändere das Passwort und schalte sie wieder ein.",
     "autoUnlockTitle": "Automatisch entsperren",
     "autoUnlock": "Auf diesem Gerät automatisch entsperren",
-    "autoUnlockHint": "Standardmäßig aus. Öffnet diesen Tresor beim Start von Vaultport, ohne nach etwas zu fragen.",
-    "autoUnlockWarning": "Wer dieses Benutzerkonto auf diesem Gerät nutzen kann, kann den Tresor ohne Passwort öffnen. Nachdem du den Tresor gesperrt hast, bleibt er bis zum Neustart von Vaultport gesperrt.",
-    "autoUnlockWarningWindows": "Wer dieses Windows-Konto nutzen kann, und jedes Programm, das unter deinem Konto läuft, kann den Tresor ohne Passwort öffnen: Der Schlüssel liegt in der Anmeldeinformationsverwaltung. Nachdem du den Tresor gesperrt hast, bleibt er bis zum Neustart von Vaultport gesperrt."
+    "autoUnlockHint": "Standardmäßig aus. Öffnet diesen Tresor beim Start von Termwire, ohne nach etwas zu fragen.",
+    "autoUnlockWarning": "Wer dieses Benutzerkonto auf diesem Gerät nutzen kann, kann den Tresor ohne Passwort öffnen. Nachdem du den Tresor gesperrt hast, bleibt er bis zum Neustart von Termwire gesperrt.",
+    "autoUnlockWarningWindows": "Wer dieses Windows-Konto nutzen kann, und jedes Programm, das unter deinem Konto läuft, kann den Tresor ohne Passwort öffnen: Der Schlüssel liegt in der Anmeldeinformationsverwaltung. Nachdem du den Tresor gesperrt hast, bleibt er bis zum Neustart von Termwire gesperrt."
   },
   "vaults": {
     "create": "Tresor erstellen",

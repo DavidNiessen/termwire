@@ -1,5 +1,5 @@
 [package]
-name = "vaultport"
+name = "termwire"
 description = "A secure, serverless, cross-platform SSH, SFTP, Mosh and Telnet client"
 version.workspace = true
 edition.workspace = true
@@ -8,10 +8,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish.workspace = true
-default-run = "vaultport"
+default-run = "termwire"
 
 [lib]
-name = "vaultport_lib"
+name = "termwire_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -55,7 +55,7 @@ zeroize = "1"
 base64 = "0.22"
 getrandom = "0.3"
 parking_lot = "0.12"
-tauri-plugin-vaultport-mobile = { path = "../../../plugins/mobile" }
+tauri-plugin-termwire-mobile = { path = "../../../plugins/mobile" }
 mcp-server = { path = "../../../crates/mcp-server" }
 dirs = "6"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }

@@ -754,7 +754,7 @@ const fn webauthn_json_mode() -> bool {
 #[cfg(windows)]
 const ED25519_NEEDS_RAW_CLIENT_DATA: &str = "this version of Windows does not pass SSH data to the security key unchanged, and \
      OpenSSH has no WebAuthn signature format for Ed25519 keys; use an ECDSA security key, \
-     or run Vaultport as administrator so it can talk to the key directly";
+     or run Termwire as administrator so it can talk to the key directly";
 
 #[cfg(windows)]
 async fn enroll_webauthn(options: &EnrollOptions, pin: &dyn PinProvider) -> Result<Enrollment> {

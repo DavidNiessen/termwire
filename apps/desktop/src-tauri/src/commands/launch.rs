@@ -76,7 +76,7 @@ pub async fn default_terminal_set(
     }
 }
 
-/// Opens the OS page where the user picks Vaultport as the default (Windows: Default apps).
+/// Opens the OS page where the user picks Termwire as the default (Windows: Default apps).
 #[tauri::command]
 #[specta::specta]
 pub fn default_terminal_open_settings(app: tauri::AppHandle) -> CmdResult<()> {

@@ -833,7 +833,7 @@ pub async fn term_context(
     Ok(TermContext { git_head })
 }
 
-/// Marker the loaders print (as `OSC 633 ; P ; VaultportReady=<shell>`) once the remote shell
+/// Marker the loaders print (as `OSC 633 ; P ; TermwireReady=<shell>`) once the remote shell
 /// is ready to read the script without echoing it.
 pub const INTEGRATION_READY: &str = term_intel::scripts::READY;
 /// Base64 characters per line sent to the remote shell (well below the 1024-byte line limit
@@ -1056,9 +1056,9 @@ mod tests {
         assert!(b.start.ends_with('\r'));
         assert_eq!(b.start.matches('\r').count(), 1);
         assert!(!b.start.contains('\n'));
-        assert!(b.start.contains("VaultportReady=%s"));
+        assert!(b.start.contains("TermwireReady=%s"));
         assert!(b.powershell_start.starts_with(' ') && b.powershell_start.ends_with('\r'));
-        assert!(b.powershell_start.contains("VaultportReady=powershell"));
+        assert!(b.powershell_start.contains("TermwireReady=powershell"));
         assert!(b.cmd.starts_with(" if defined PROMPT (prompt ") && b.cmd.ends_with('\r'));
         for start in [&b.start, &b.powershell_start, &b.cmd] {
             assert_eq!(start.matches('\r').count(), 1);

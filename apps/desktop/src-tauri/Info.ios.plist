@@ -6,6 +6,6 @@
   <!-- Device pairing connects directly to (or accepts a connection from) the other device
        on the local network; iOS asks the user for permission with this text. -->
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Vaultport connects directly to your other device on the local network to pair it and copy your encrypted vault.</string>
+  <string>Termwire connects directly to your other device on the local network to pair it and copy your encrypted vault.</string>
 </dict>
 </plist>
