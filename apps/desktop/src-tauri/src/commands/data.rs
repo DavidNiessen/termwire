@@ -102,6 +102,32 @@ pub(crate) fn read_limited(path: &Path) -> CmdResult<Vec<u8>> {
     read_bounded(path, MAX_FILE)
 }
 
+/// Asks for a file to open in the native dialog, so the path comes from the user and never
+/// from the UI. `None` when cancelled.
+pub(crate) async fn pick_open_path(window: &tauri::Window, title: &str) -> Option<PathBuf> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    file_dialog(window, title).pick_file(move |p| {
+        let _ = tx.send(p);
+    });
+    rx.await.ok().flatten().and_then(|p| p.into_path().ok())
+}
+
+fn file_dialog(
+    window: &tauri::Window,
+    title: &str,
+) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    use tauri_plugin_dialog::DialogExt as _;
+    let title: String = title
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect();
+    let builder = window.dialog().file().set_title(title);
+    #[cfg(desktop)]
+    let builder = builder.set_parent(window);
+    builder
+}
+
 fn ssh_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))

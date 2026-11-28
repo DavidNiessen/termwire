@@ -322,6 +322,7 @@
     "certificate": "Certificate",
     "certificateOptional": "OpenSSH certificate (optional)",
     "chooseFile": "Choose file…",
+    "chosenFile": "Key file: {{name}}",
     "copyPublic": "Copy public key",
     "editIdentity": "Edit identity",
     "emptyIdentities": "No identities",

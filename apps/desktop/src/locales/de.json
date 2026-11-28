@@ -322,6 +322,7 @@
     "certificate": "Zertifikat",
     "certificateOptional": "OpenSSH-Zertifikat (optional)",
     "chooseFile": "Datei wählen …",
+    "chosenFile": "Schlüsseldatei: {{name}}",
     "copyPublic": "Öffentlichen Schlüssel kopieren",
     "editIdentity": "Identität bearbeiten",
     "emptyIdentities": "Keine Identitäten",

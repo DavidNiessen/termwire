@@ -146,8 +146,18 @@ export const commands = {
 	keyGenerate: (request: GenerateKeyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_generate", { request }, options),
 	/**  Imports a private key (OpenSSH, PEM or PuTTY). */
 	keyImport: (request: ImportKeyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_import", { request }, options),
-	/**  Reads a key file chosen by the user (max 64 KiB). */
-	readKeyFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_key_file", { path }, options),
+	/**
+	 *  Lets the user choose a private key file in the native dialog and reads it. `None` when
+	 *  cancelled. Import it with [`key_import_picked`].
+	 */
+	keyPickFile: (title: string, options?: InvokeOptions) => __TAURI_INVOKE<PickedKeyFile | null>("key_pick_file", { title }, options),
+	/**
+	 *  Imports the key file chosen with [`key_pick_file`]. On an error (e.g. a wrong passphrase)
+	 *  the file stays chosen, so the import can be retried.
+	 */
+	keyImportPicked: (request: ImportOptions_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_import_picked", { request }, options),
+	/**  Forgets the key file chosen with [`key_pick_file`]. */
+	keyDiscardPicked: (options?: InvokeOptions) => __TAURI_INVOKE<void>("key_discard_picked", undefined, options),
 	/**  Enrolls a FIDO2 security key (touch and, if configured, PIN on the device). */
 	keyEnrollFido2: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_enroll_fido2", { label }, options),
 	/**
@@ -920,6 +930,25 @@ export type ImportKeyRequest_Serialize = {
 	savePassphrase: boolean,
 };
 
+/**  Options for importing a key file picked with [`key_pick_file`]. */
+export type ImportOptions = ImportOptions_Serialize | ImportOptions_Deserialize;
+
+/**  Options for importing a key file picked with [`key_pick_file`]. */
+export type ImportOptions_Deserialize = {
+	label: string,
+	passphrase?: string | null,
+	certificate?: string | null,
+	savePassphrase: boolean,
+};
+
+/**  Options for importing a key file picked with [`key_pick_file`]. */
+export type ImportOptions_Serialize = {
+	label: string,
+	passphrase: string | null,
+	certificate: string | null,
+	savePassphrase: boolean,
+};
+
 export type ImportSummary = {
 	hosts: number,
 	groups: number,
@@ -1374,6 +1403,15 @@ export type PathSource =
 "local" | 
 /**  The saved host, through an SFTP session that is already open. */
 "remote";
+
+/**
+ *  A key file chosen with [`key_pick_file`]. Only its name and whether it is encrypted reach
+ *  the UI; the contents stay in the core until imported or discarded.
+ */
+export type PickedKeyFile = {
+	name: string,
+	encrypted: boolean,
+};
 
 export type PlatformInfo = PlatformInfo_Serialize | PlatformInfo_Deserialize;
 
