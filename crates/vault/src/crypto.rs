@@ -113,6 +113,11 @@ impl SymmetricKey {
     }
 }
 
+/// Upper bounds for Argon2id parameters read from a file (1 GiB, 16 passes, 8 lanes).
+const MAX_KDF_MEMORY_KIB: u32 = 1024 * 1024;
+const MAX_KDF_ITERATIONS: u32 = 16;
+const MAX_KDF_PARALLELISM: u32 = 8;
+
 /// Argon2id parameters, stored alongside password-wrapped keys.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -165,14 +170,18 @@ impl KdfParams {
         })
     }
 
-    /// Rejects parameters that are too weak to be accepted from a (possibly attacker-modified)
-    /// header. Test parameters are allowed only in debug builds.
+    /// Rejects parameters that are too weak, or too costly to run before the password is even
+    /// checked, to be accepted from a (possibly attacker-modified) header or export. Test
+    /// parameters are allowed only in debug builds.
     pub fn check_strength(&self) -> Result<(), VaultError> {
         let min_mem = if cfg!(debug_assertions) { 8 } else { 19 * 1024 };
         if self.memory_kib < min_mem || self.iterations < 1 || self.parallelism < 1 {
             return Err(VaultError::Corrupt("KDF parameters below minimum".into()));
         }
-        if self.memory_kib > 4 * 1024 * 1024 || self.iterations > 64 || self.parallelism > 16 {
+        if self.memory_kib > MAX_KDF_MEMORY_KIB
+            || self.iterations > MAX_KDF_ITERATIONS
+            || self.parallelism > MAX_KDF_PARALLELISM
+        {
             return Err(VaultError::Corrupt("KDF parameters above maximum".into()));
         }
         Ok(())
@@ -260,6 +269,35 @@ mod tests {
         let mut weak = p.clone();
         weak.memory_kib = 1;
         assert!(weak.derive(b"x").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn kdf_bounds() -> Result<(), VaultError> {
+        // The parameters Termwire uses itself (master password, PIN, exports) are accepted.
+        for (m, t, p) in [
+            (256 * 1024, 3, 1),
+            (64 * 1024, 3, 1),
+            (512 * 1024, 4, 1),
+            (128 * 1024, 4, 1),
+        ] {
+            KdfParams::with_cost(m, t, p)?.check_strength()?;
+        }
+        KdfParams::with_cost(MAX_KDF_MEMORY_KIB, MAX_KDF_ITERATIONS, MAX_KDF_PARALLELISM)?
+            .check_strength()?;
+        for (m, t, p) in [
+            (MAX_KDF_MEMORY_KIB + 1, 3, 1),
+            (64 * 1024, MAX_KDF_ITERATIONS + 1, 1),
+            (64 * 1024, 3, MAX_KDF_PARALLELISM + 1),
+            (64 * 1024, 0, 1),
+        ] {
+            let params = KdfParams::with_cost(m, t, p)?;
+            assert!(matches!(
+                params.check_strength(),
+                Err(VaultError::Corrupt(_))
+            ));
+            assert!(params.derive(b"x").is_err());
+        }
         Ok(())
     }
 }
