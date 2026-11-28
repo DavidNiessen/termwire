@@ -19,6 +19,7 @@ import {
   NewPasswordScreen,
   type LockScreenStart,
 } from '../features/vault-lock/LockScreen';
+import { useBlockBrowserShortcuts } from './browserKeys';
 import { Shell } from './Shell';
 import { WindowBar } from './TitleBar';
 
@@ -132,6 +133,7 @@ function Root() {
     },
     [onStatus],
   );
+  useBlockBrowserShortcuts();
   useAutoLock(unlocked, lock);
 
   // The core locks the vault by itself when the computer wakes from sleep.
