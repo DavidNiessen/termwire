@@ -196,6 +196,9 @@ impl Completion {
         let kind_desc = self.expected.map(|k| format!("{k:?}").to_lowercase());
         for v in values.into_iter().take(MAX_ENTRIES) {
             let v = v.as_ref();
+            if has_control(v) {
+                continue;
+            }
             if let Some(bonus) = prefix_bonus(&self.current, v) {
                 self.suggestions.push(Suggestion {
                     text: quote_word(self.dialect, self.open_quote, v, false),
@@ -219,7 +222,7 @@ impl Completion {
     ) {
         for (v, d) in values.into_iter().take(MAX_ENTRIES) {
             let v = v.as_ref();
-            if v == self.current {
+            if v == self.current || has_control(v) {
                 continue;
             }
             if let Some(bonus) = match_bonus(&self.current, v) {
@@ -362,7 +365,9 @@ impl Completer {
     pub fn set_commands(&mut self, commands: impl IntoIterator<Item = KnownCommand>) {
         let mut list: Vec<KnownCommand> = commands
             .into_iter()
-            .filter(|c| !c.name.is_empty() && !c.name.contains(['/', ' ', '\n']))
+            .filter(|c| {
+                !c.name.is_empty() && !c.name.contains('/') && !has_space_or_control(&c.name)
+            })
             .take(MAX_ENTRIES)
             .collect();
         list.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1115,6 +1120,7 @@ fn path_suggestions(
             || e.name == ".."
             || e.name.contains('/')
             || (windows && e.name.contains('\\'))
+            || has_control(&e.name)
         {
             continue;
         }
@@ -1158,10 +1164,29 @@ fn is_drive(s: &str) -> bool {
     b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
 }
 
+/// Whether `s` has a control character (C0, DEL or C1): file names, generator output and
+/// remote command names with one are not offered, since inserting them would send keys
+/// (Enter, Ctrl+C, escape sequences) to the shell.
+fn has_control(s: &str) -> bool {
+    s.chars().any(char::is_control)
+}
+
+fn has_space_or_control(s: &str) -> bool {
+    s.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 /// Quotes `value` for insertion, continuing an open quote if there is one. Directories keep
 /// the quote open so the user can continue typing the path (POSIX shells; PowerShell and cmd
-/// close it, since an unterminated quote there waits for more lines on Enter).
+/// close it, since an unterminated quote there waits for more lines on Enter). Control
+/// characters are dropped: the text is typed into the shell.
 fn quote_word(dialect: Dialect, open: Option<char>, value: &str, keep_open: bool) -> String {
+    let stripped: String;
+    let value = if has_control(value) {
+        stripped = value.chars().filter(|c| !c.is_control()).collect();
+        stripped.as_str()
+    } else {
+        value
+    };
     match dialect {
         Dialect::Posix => {}
         Dialect::PowerShell => return ps_quote(open, value),
@@ -1829,6 +1854,41 @@ mod tests {
         assert_eq!(quote_word(p, None, "~/a b", false), "~/a\\ b");
         assert_eq!(quote_word(p, Some('"'), "a$b", false), "\"a\\$b\"");
         assert_eq!(quote_word(p, Some('\''), "it's", false), "'it'\\''s'");
+    }
+
+    #[test]
+    fn control_characters_are_never_inserted() {
+        for d in [Dialect::Posix, Dialect::PowerShell, Dialect::Cmd] {
+            for open in [None, Some('\''), Some('"')] {
+                let q = quote_word(d, open, "a\rb\x1b[2K\u{9b}c\x07", false);
+                assert!(!q.chars().any(char::is_control), "{d:?} {open:?} {q:?}");
+                assert!(q.contains("ab") && q.contains("2Kc"), "{q:?}");
+            }
+        }
+        let comp = Completer::new();
+        let entries = [
+            PathEntry {
+                name: "evil\rrm -rf ~".into(),
+                is_dir: false,
+            },
+            PathEntry {
+                name: "evil\x1b]0;x\x07".into(),
+                is_dir: true,
+            },
+            PathEntry {
+                name: "even".into(),
+                is_dir: false,
+            },
+        ];
+        let c = comp.complete_with_entries("cat ev", 6, NOW, "", &entries);
+        assert_eq!(texts(&c), ["even"]);
+        let mut c = comp.complete("git checkout ", 13, NOW);
+        c.suggestions.clear();
+        c.add_values(["main\r", "dev"]);
+        c.add_described([("fix\x1b[A", None::<&str>), ("feat", Some("branch"))]);
+        let mut t = texts(&c);
+        t.sort_unstable();
+        assert_eq!(t, ["dev", "feat"]);
     }
 
     #[test]
