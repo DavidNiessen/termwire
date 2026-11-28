@@ -32,7 +32,7 @@ export interface TerminalSettings {
   commandBlocks: boolean;
   /** Tell when a command that ran at least this many seconds finishes in the background. */
   notifyAfterSeconds: number;
-  /** Load shell integration into SSH sessions automatically (bash and zsh). */
+  /** Load shell integration into SSH sessions automatically (bash, zsh, fish, PowerShell, cmd). */
   sshIntegration: 'off' | 'auto';
   /** `# what you want` at the prompt asks the local AI (when it is on). */
   aiHashPrompt: boolean;

@@ -9,6 +9,8 @@
  */
 import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
+import { pathOfFileUrl, pathOfOsc9 } from './shellDialect';
+
 /** Blocks kept (older ones are dropped with their decorations). */
 const MAX_BLOCKS = 500;
 
@@ -240,7 +242,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         break;
       case 'P': {
         const prop = rest.join(';');
-        if (vscode && prop.startsWith('Cwd=')) cwd = prop.slice(4) || null;
+        if (vscode && prop.startsWith('Cwd=')) cwd = unescapeCommand(prop.slice(4)) || null;
         break;
       }
     }
@@ -250,12 +252,15 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
   disposables.push(term.parser.registerOscHandler(633, (d) => onMark(d, true)));
   disposables.push(
     term.parser.registerOscHandler(7, (data) => {
-      try {
-        const url = new URL(data);
-        if (url.protocol === 'file:') cwd = decodeURIComponent(url.pathname) || null;
-      } catch {
-        // ignore
-      }
+      const p = pathOfFileUrl(data);
+      if (p) cwd = p;
+      return false;
+    }),
+  );
+  disposables.push(
+    term.parser.registerOscHandler(9, (data) => {
+      const p = pathOfOsc9(data);
+      if (p) cwd = p;
       return false;
     }),
   );

@@ -31,7 +31,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { commands, errorMessage, isTauri, type PathSource, type SessionEvent } from '@/lib/ipc';
-import { useBreakpoint, useColorScheme } from '@/lib/platform';
+import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
 import { useHosts, useSettings } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
 
@@ -49,7 +49,15 @@ import { attachBlocks, blockText, formatDuration, type Block, type BlockTracker 
 import { Composer } from './Composer';
 import { ContextBar, type TermContextView } from './ContextBar';
 import { closestCommand, fixCommandLine, isNotFound } from './didYouMean';
+import {
+  clearLineKeys,
+  guessWindowsDialect,
+  KnownCommands,
+  unescape633,
+  type ShellDialect,
+} from './shellDialect';
 import { HistorySearch } from './HistorySearch';
+import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
@@ -67,9 +75,6 @@ function pathSource(tab: TerminalTab): PathSource {
   if (tab.protocol === 'ssh' || tab.protocol === 'mosh') return 'remote';
   return 'none';
 }
-
-/** Keys that clear the line being edited (end of line, then kill to its start). */
-const CLEAR_LINE = '\x05\x15';
 
 type Overlay =
   | { kind: 'history'; query: string; session: string[] }
@@ -137,7 +142,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const blocksRef = useRef<BlockTracker | null>(null);
   const highlightRef = useRef<InputHighlighter | null>(null);
   /** Commands that exist on the machine (null: not known yet). */
-  const knownRef = useRef<Set<string> | null>(null);
+  const knownRef = useRef<KnownCommands | null>(null);
+  /** Commands the shell itself reported (PowerShell aliases and functions). */
+  const reportedRef = useRef<string[]>([]);
+  /** The shell's quoting rules (from its integration marks, else guessed). */
+  const dialectRef = useRef<() => ShellDialect>(() => 'posix');
+  const platform = usePlatform();
+  const windowsRef = useRef(false);
+  useEffect(() => {
+    windowsRef.current = platform.kind === 'windows';
+  }, [platform.kind]);
   /** Resolves when the shell answers the integration bootstrap. */
   const readyRef = useRef<((shell: string) => void) | null>(null);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
@@ -297,7 +311,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       enabled: () => settingsRef.current.autocomplete && !broadcastPanes(),
       mode: () => settingsRef.current.suggestMode,
       ghost: () => settingsRef.current.ghostText,
-      request: async (input, cwd) =>
+      request: async (input, cwd, shell) =>
         (
           await commands.termComplete({
             hostId: tab.hostId ?? null,
@@ -306,6 +320,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             cursor: input.cursor,
             cwd,
             paths: pathSource(tab),
+            shell: shell ?? dialectRef.current(),
           })
         ).items,
       send,
@@ -314,6 +329,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       root: () => rootRef.current,
     });
     acRef.current = ac;
+    // The shell, as its integration names it. A local Windows terminal without integration is
+    // told apart by its prompt (`PS C:\…>` or `C:\…>`); everything else is a POSIX shell (SSH
+    // sessions from Windows included).
+    dialectRef.current = () => {
+      const named = ac.shell();
+      if (named) return named;
+      if (tab.protocol !== 'local' || !windowsRef.current) return 'posix';
+      const buf = term.buffer.active;
+      return guessWindowsDialect(
+        buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? '',
+      );
+    };
 
     const colors = () => {
       const th = term.options.theme ?? {};
@@ -338,11 +365,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const highlighter = attachInputHighlight(term, {
       enabled: () => settingsRef.current.syntaxHighlight,
       ac,
-      known: (name) => knownRef.current?.has(name) ?? null,
+      known: (name) => knownRef.current?.has(name, dialectRef.current()) ?? null,
+      dialect: () => dialectRef.current(),
     });
     highlightRef.current = highlighter;
     // The answer to the shell integration bootstrap, and freezing colours of a line that runs.
     term.parser.registerOscHandler(633, (data) => {
+      const reported = 'P;VaultportCommands=';
+      if (data.startsWith(reported)) {
+        reportedRef.current = unescape633(data.slice(reported.length))
+          .split(',')
+          .filter((n) => n.length > 0);
+        for (const n of reportedRef.current) knownRef.current?.add(n);
+        return false;
+      }
       const ready = 'P;VaultportReady=';
       if (data.startsWith(ready)) {
         readyRef.current?.(data.slice(ready.length));
@@ -438,7 +474,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         const line = ac.phase() === 'input' ? (ac.input()?.line.trim() ?? '') : '';
         if (/^#\s*\S/.test(line)) {
           e.preventDefault();
-          send(CLEAR_LINE);
+          send(clearLineKeys(dialectRef.current()));
           setOverlay({
             kind: 'ai',
             request: { mode: 'ask', prompt: line.replace(/^#\s*/, '') },
@@ -522,19 +558,28 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       setOverlay(null);
       setDidYouMean(null);
       term?.focus();
-      writeSession(CLEAR_LINE);
-      if (text.includes('\n')) {
-        // Bracketed paste keeps a multi-line command together.
-        term?.paste(text);
-        if (run) setTimeout(() => writeSession('\r'), 30);
-      } else {
-        writeSession(run ? `${text}\r` : text);
-      }
+      const dialect = dialectRef.current();
+      writeSession(clearLineKeys(dialect));
+      const type = () => {
+        if (text.includes('\n')) {
+          // Bracketed paste keeps a multi-line command together.
+          term?.paste(text);
+          if (run) setTimeout(() => writeSession('\r'), 30);
+        } else {
+          writeSession(run ? `${text}\r` : text);
+        }
+      };
+      // cmd clears with a lone Escape: text right after it would read as Alt+key.
+      if (dialect === 'cmd') setTimeout(type, 60);
+      else type();
     },
     [writeSession],
   );
 
-  /** Loads shell integration into the running bash or zsh (see `term_integration_bootstrap`). */
+  /**
+   * Loads shell integration into the running bash, zsh, fish, PowerShell or cmd (see
+   * `term_integration_bootstrap`).
+   */
   const installIntegration = useCallback(
     async (quiet: boolean) => {
       if (blocksRef.current?.active()) {
@@ -549,6 +594,26 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       try {
         const b = await commands.termIntegrationBootstrap();
+        const buf = term.buffer.active;
+        const kind = loaderFor(buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? '');
+        if (kind === 'cmd') {
+          // cmd has no script: the loader adds the marks to its prompt, which names the shell.
+          writeSession(b.cmd);
+          const named = await new Promise<boolean>((resolve) => {
+            const started = Date.now();
+            const poll = setInterval(() => {
+              const ok = acRef.current?.shell() === 'cmd';
+              if (ok || Date.now() - started > 4000) {
+                clearInterval(poll);
+                resolve(ok);
+              }
+            }, 100);
+          });
+          if (quiet) return;
+          if (named) toast.success(t('terminal.integration.enabled', { shell: 'cmd' }));
+          else toast.error(t('terminal.integration.noAnswer'));
+          return;
+        }
         const shell = await new Promise<string | null>((resolve) => {
           readyRef.current = resolve;
           setTimeout(() => {
@@ -557,7 +622,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               resolve(null);
             }
           }, 6000);
-          writeSession(b.start);
+          writeSession(loaderLine(b, kind));
         });
         if (shell === null) {
           // If the shell reads the loader late, it would wait (with echo off) for a lone `.`:
@@ -566,7 +631,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (!quiet) toast.error(t('terminal.integration.noAnswer'));
           return;
         }
-        const lines = shell === 'bash' ? b.bash : shell === 'zsh' ? b.zsh : [];
+        const lines = scriptLines(b, shell);
         writeSession(`${lines.map((l) => `${l}\n`).join('')}.\n`);
         if (lines.length === 0) {
           if (!quiet) toast.error(t('terminal.integration.unsupported'));
@@ -586,7 +651,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         .termCommands({ hostId: tab.hostId ?? null, sessionId: id, paths: pathSource(tab) })
         .catch(() => null);
       if (res?.complete) {
-        const set = new Set(res.names);
+        const set = new KnownCommands(res.names);
+        for (const n of reportedRef.current) set.add(n);
         // Commands the user ran before are known too (aliases and functions included).
         const history = await commands.historyList(tab.hostId ?? null, 500).catch(() => []);
         for (const h of history) {
@@ -645,9 +711,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const first = b.command.trim().split(/\s+/)[0];
     if (first && b.exit === 0) knownRef.current?.add(first);
     const known = knownRef.current;
-    if (first && known && !known.has(first)) {
+    if (first && known?.has(first, dialectRef.current()) === false) {
       const output = blocksRef.current?.outputOf(b) ?? '';
-      const fixed = isNotFound(b.exit, output) ? closestCommand(first, known) : null;
+      const fixed = isNotFound(b.exit, output) ? closestCommand(first, known.names()) : null;
       setDidYouMean(fixed ? fixCommandLine(b.command.trim(), fixed) : null);
     } else setDidYouMean(null);
     const secs = settingsRef.current.notifyAfterSeconds;

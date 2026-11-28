@@ -84,6 +84,21 @@ impl Recorder {
         }
     }
 
+    /// Records only the commands that run (for history and autocomplete), never a session
+    /// log: used for local terminals, which session logging does not cover.
+    pub fn history_only(app: &AppHandle, label: &str) -> Self {
+        Self {
+            app: app.clone(),
+            host_id: None,
+            host_label: label.to_owned(),
+            writer: None,
+            id: LogId::new(),
+            started_at: now_ms(),
+            parser: ShellIntegrationParser::new(),
+            history: Vec::new(),
+        }
+    }
+
     /// Feeds terminal output.
     pub fn output(&mut self, data: &[u8]) {
         if let Some(w) = self.writer.as_mut() {

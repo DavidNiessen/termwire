@@ -378,9 +378,13 @@ const handlers: Record<string, Handler> = {
   term_commands: () => ({ names: MOCK_COMMAND_NAMES, complete: true }),
   term_integration_bootstrap: () => ({
     start: ' true\r',
+    powershellStart: ' $null\r',
+    cmd: ' rem\r',
     ready: 'VaultportReady',
     bash: [],
     zsh: [],
+    fish: [],
+    powershell: [],
   }),
   ai_generate_command: (a) => ({
     command: `find . -type f -size +100M  # ${String(a.prompt).slice(0, 40)}`,

@@ -495,7 +495,7 @@
     "securityPolicy": "Sicherheitsrichtlinie",
     "setPassword": "Master-Passwort festlegen",
     "shellIntegration": "Shell-Integration",
-    "shellIntegrationHint": "Befehlsblöcke, Exit-Codes, das Arbeitsverzeichnis für neue Tabs und bessere Vorschläge. Wird in lokales bash, zsh und fish automatisch geladen; per SSH über „Befehlsblöcke in dieser Sitzung aktivieren“ in der Befehlspalette oder die Option unten.",
+    "shellIntegrationHint": "Befehlsblöcke, Exit-Codes, das Arbeitsverzeichnis für neue Tabs und bessere Vorschläge. Wird in lokales bash, zsh, fish, PowerShell und cmd automatisch geladen; per SSH über „Befehlsblöcke in dieser Sitzung aktivieren“ in der Befehlspalette oder die Option unten.",
     "shortcuts": "Tastenkürzel",
     "sourceCode": "Quellcode",
     "storedEncrypted": "Einstellungen werden verschlüsselt in deinem Tresor gespeichert.",
@@ -550,7 +550,7 @@
     "notifyAfterHint": "Wenn ein Befehl, der mindestens so lange lief, fertig wird, während du woanders bist. 0 schaltet es aus.",
     "seconds": "Sekunden",
     "sshIntegration": "Shell-Integration über SSH",
-    "sshIntegrationHint": "Lädt sie nach der Anmeldung in bash und zsh, ohne Dateien auf dem Server zu ändern. Die einzeilige Ladeanweisung ist im Terminal sichtbar.",
+    "sshIntegrationHint": "Lädt sie nach der Anmeldung in bash, zsh, fish, PowerShell oder cmd, ohne Dateien auf dem Server zu ändern. Die einzeilige Ladeanweisung ist im Terminal sichtbar.",
     "sshIntegrationOff": "Auf Anfrage (Befehlspalette)",
     "sshIntegrationAuto": "Automatisch",
     "aiHashPrompt": "KI mit # fragen",
@@ -846,8 +846,8 @@
     },
     "integration": {
       "already": "Die Shell-Integration ist in dieser Sitzung bereits aktiv",
-      "noAnswer": "Die Shell hat nicht geantwortet. Die Shell-Integration funktioniert mit bash und zsh an einer Eingabeaufforderung.",
-      "unsupported": "Diese Shell wird noch nicht unterstützt (bash und zsh schon)",
+      "noAnswer": "Die Shell hat nicht geantwortet. Die Shell-Integration funktioniert mit bash, zsh, fish, PowerShell und cmd an einer Eingabeaufforderung.",
+      "unsupported": "Diese Shell wird nicht unterstützt (bash, zsh, fish, PowerShell und cmd schon)",
       "enabled": "Befehlsblöcke sind für diese {{shell}}-Sitzung aktiv",
       "notAtPrompt": "Führe das an einer Shell-Eingabeaufforderung aus, wenn kein Befehl läuft."
     },

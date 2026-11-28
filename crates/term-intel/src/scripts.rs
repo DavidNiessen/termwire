@@ -25,40 +25,82 @@ pub const ZSH: &str = include_str!("../scripts/zsh.zsh");
 /// Integration script for fish 3.1+ (wraps `fish_prompt`, uses `fish_preexec` /
 /// `fish_postexec` events).
 pub const FISH: &str = include_str!("../scripts/fish.fish");
+/// Integration script for Windows PowerShell 5.1 and PowerShell 7 (wraps `prompt` and
+/// PSReadLine's `PSConsoleHostReadLine`; emits `OSC 633` marks, `Cwd`, `Shell` and, once, the
+/// session's aliases and functions as `VaultportCommands`).
+pub const POWERSHELL: &str = include_str!("../scripts/powershell.ps1");
 
 /// Shells with an integration script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[allow(clippy::enum_variant_names)] // `PowerShell` is the shell's name.
 pub enum Shell {
     Bash,
     Zsh,
     Fish,
+    /// `powershell.exe` or `pwsh`.
+    PowerShell,
+    /// `cmd.exe`: no script; integration comes from the `PROMPT` variable (see
+    /// [`cmd_prompt`]).
+    Cmd,
 }
 
 impl Shell {
-    /// Guesses the shell from a login shell path or name such as `/usr/bin/zsh` or `-bash`.
+    /// Guesses the shell from a login shell path or name such as `/usr/bin/zsh`, `-bash` or
+    /// `C:\\Windows\\System32\\cmd.exe`.
     #[must_use]
     pub fn from_path(path: &str) -> Option<Self> {
         let name = path
-            .rsplit('/')
+            .trim()
+            .trim_matches('"')
+            .rsplit(['/', '\\'])
             .next()
             .unwrap_or(path)
-            .trim_start_matches('-');
+            .trim_start_matches('-')
+            .to_ascii_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name);
         match name {
             "bash" => Some(Self::Bash),
             "zsh" => Some(Self::Zsh),
             "fish" => Some(Self::Fish),
+            "powershell" | "pwsh" => Some(Self::PowerShell),
+            "cmd" => Some(Self::Cmd),
             _ => None,
         }
     }
 
-    /// The integration script for this shell.
+    /// The integration script for this shell (cmd has none: see [`cmd_prompt`]).
     #[must_use]
     pub const fn script(self) -> &'static str {
         match self {
             Self::Bash => BASH,
             Self::Zsh => ZSH,
             Self::Fish => FISH,
+            Self::PowerShell => POWERSHELL,
+            Self::Cmd => "",
+        }
+    }
+
+    /// The quoting rules of this shell, for completion and highlighting.
+    #[must_use]
+    pub const fn dialect(self) -> crate::tokenize::Dialect {
+        use crate::tokenize::Dialect;
+        match self {
+            Self::Bash | Self::Zsh | Self::Fish => Dialect::Posix,
+            Self::PowerShell => Dialect::PowerShell,
+            Self::Cmd => Dialect::Cmd,
+        }
+    }
+
+    /// The name the app uses for this shell (`bash`, `powershell`, `cmd`, …).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Bash => "bash",
+            Self::Zsh => "zsh",
+            Self::Fish => "fish",
+            Self::PowerShell => "powershell",
+            Self::Cmd => "cmd",
         }
     }
 }
@@ -77,6 +119,99 @@ pub struct LocalLaunch {
 /// Quotes `s` for POSIX shells (bash, zsh).
 fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// Quotes `s` for PowerShell (single quotes, a quote inside doubled).
+fn ps_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// A `PROMPT` for cmd.exe that emits shell integration marks around `user` (the user's own
+/// `PROMPT`, default `$P$G`): `OSC 633 ; A`, the shell name, the working directory as
+/// `OSC 9 ; 9` (cmd's `$P` cannot be escaped for `OSC 633 ; P`), the prompt and `OSC 633 ; B`.
+/// cmd reports neither the command line nor exit statuses, so there are no command blocks.
+#[must_use]
+pub fn cmd_prompt(user: Option<&str>) -> String {
+    let user = user
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .unwrap_or("$P$G");
+    // Do not wrap twice (a cmd started from a cmd tab inherits PROMPT).
+    if user.contains("633;A") {
+        return user.to_owned();
+    }
+    format!("$e]633;A$e\\$e]633;P;Shell=cmd$e\\$e]9;9;$P$e\\{user}$e]633;B$e\\")
+}
+
+/// Marker the remote loaders print (as `OSC 633 ; P ; VaultportReady=<shell>`) once the shell
+/// reads the script without echoing it.
+pub const READY: &str = "VaultportReady";
+
+/// The bash and zsh part of [`posix_loader`]: turn echo off, report the shell, read base64
+/// lines until a lone `.`, turn echo on, decode and evaluate them. No single quotes and no
+/// `\\` or `\'` (it is hidden from fish inside a single-quoted string).
+const POSIX_LOADER: &str = "stty -echo 2>/dev/null; \
+printf \"\\033]633;P;READY=%s\\007\" \"${ZSH_VERSION:+zsh}${BASH_VERSION:+bash}\"; __vp=; \
+while IFS= read -r __vp_l && [ \"$__vp_l\" != . ]; do __vp=\"$__vp$__vp_l\"; done; \
+stty echo 2>/dev/null; export ENABLE=1; \
+eval \"$(printf %s \"$__vp\" | base64 -d 2>/dev/null || printf %s \"$__vp\" | base64 -D)\"; \
+unset __vp __vp_l";
+
+/// The fish part of [`posix_loader`]: `sh` reads the lines with echo off (fish's own `read`
+/// would echo them) and prints the decoded script for `source`. No single quotes (it is hidden
+/// from bash and zsh inside a single-quoted string).
+const FISH_LOADER: &str = "set -gx ENABLE 1; sh -c \"stty -echo 2>/dev/null; \
+printf \\\"\\033]633;P;READY=fish\\007\\\" >/dev/tty; v=; \
+while IFS= read -r l && [ \\\"\\$l\\\" != . ]; do v=\\$v\\$l; done; stty echo 2>/dev/null; \
+printf %s \\\"\\$v\\\" | base64 -d 2>/dev/null || printf %s \\\"\\$v\\\" | base64 -D\" | source";
+
+/// The line that loads shell integration into a running bash, zsh or fish (e.g. over SSH)
+/// without changing files: the shell reports itself with [`READY`] and reads base64 lines of
+/// its script until a lone `.`.
+///
+/// One line serves all three shells, which quote differently: in `test '\' ; B ; test ' ; F
+/// # '`, bash and zsh read `'\'` as a backslash, run `B` and take ` ; F # ` as a string; fish
+/// reads `\'` inside single quotes as a quote, so `' ; B ; test '` is its string, then it runs
+/// `F` and ignores the rest as a comment (zsh has no comments at an interactive prompt by
+/// default). The line starts with a space so most shells keep it out of their history.
+#[must_use]
+pub fn posix_loader() -> String {
+    let posix = POSIX_LOADER
+        .replace("READY", READY)
+        .replace("ENABLE", ENABLE_VAR);
+    let fish = FISH_LOADER
+        .replace("READY", READY)
+        .replace("ENABLE", ENABLE_VAR);
+    format!(" test '\\' ; {posix} ; test ' ; {fish} # '\r")
+}
+
+/// The line that loads shell integration into a running PowerShell (Windows PowerShell 5.1 or
+/// PowerShell 7 on any system, e.g. over SSH), like [`posix_loader`]: it reports
+/// `powershell`, reads the base64 lines key by key without echo, then runs the script.
+#[must_use]
+pub fn powershell_loader() -> String {
+    format!(
+        " $__vpb = New-Object Text.StringBuilder; $__vpl = ''; \
+         [Console]::Write(\"$([char]27)]633;P;{READY}=powershell$([char]7)\"); \
+         while ($true) {{ $__vpk = [Console]::ReadKey($true).KeyChar; \
+         if ($__vpk -eq [char]13 -or $__vpk -eq [char]10) {{ if ($__vpl -eq '.') {{ break }}; \
+         [void]$__vpb.Append($__vpl); $__vpl = '' }} else {{ $__vpl += $__vpk }} }}; \
+         $env:{ENABLE_VAR} = '1'; \
+         . ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(\
+         [Convert]::FromBase64String($__vpb.ToString())))); \
+         Remove-Variable __vpb, __vpl, __vpk -ErrorAction Ignore\r"
+    )
+}
+
+/// The line that adds shell integration marks to the prompt of a running cmd.exe (see
+/// [`cmd_prompt`]), keeping its `PROMPT`.
+#[must_use]
+pub fn cmd_loader() -> String {
+    format!(
+        " if defined PROMPT (prompt {}) else prompt {}\r",
+        cmd_prompt(Some("%PROMPT%")),
+        cmd_prompt(None)
+    )
 }
 
 /// Quotes `s` for fish.
@@ -160,6 +295,26 @@ pub fn local_launch(shell: Shell, dir: &Path, user_zdotdir: Option<&str>) -> Loc
                 format!("source {}", fish_quote(&script("fish.fish"))),
             ]
         }
+        Shell::PowerShell => {
+            files.push((path("powershell.ps1"), POWERSHELL.to_owned()));
+            // Read and run the script rather than dot-sourcing the file, so the execution
+            // policy (scripts are disabled by default on Windows) does not block it. It runs
+            // after the user's profile.
+            vec![
+                "-NoLogo".to_owned(),
+                "-NoExit".to_owned(),
+                "-Command".to_owned(),
+                format!(
+                    ". ([scriptblock]::Create([IO.File]::ReadAllText({})))",
+                    ps_quote(&script("powershell.ps1"))
+                ),
+            ]
+        }
+        Shell::Cmd => {
+            let user = std::env::var("PROMPT").ok();
+            env.push(("PROMPT".to_owned(), cmd_prompt(user.as_deref())));
+            Vec::new()
+        }
     };
     LocalLaunch { args, env, files }
 }
@@ -168,6 +323,39 @@ pub fn local_launch(shell: Shell, dir: &Path, user_zdotdir: Option<&str>) -> Loc
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn windows_shells() {
+        assert_eq!(
+            Shell::from_path(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
+            Some(Shell::PowerShell)
+        );
+        assert_eq!(Shell::from_path("pwsh"), Some(Shell::PowerShell));
+        assert_eq!(
+            Shell::from_path(r"C:\WINDOWS\system32\CMD.EXE"),
+            Some(Shell::Cmd)
+        );
+        assert_eq!(
+            Shell::from_path(r#""C:\Program Files\Git\bin\bash.exe""#),
+            Some(Shell::Bash)
+        );
+        let s = POWERSHELL;
+        assert!(s.starts_with("# SPDX-License-Identifier: GPL-3.0-or-later\n"));
+        assert!(s.contains(ENABLE_VAR));
+        assert!(s.contains("633;A") && s.contains("633;B") && s.contains("633;E"));
+        let l = local_launch(Shell::PowerShell, Path::new(r"C:\Users\o'b\vp"), None);
+        assert_eq!(l.args[..3], ["-NoLogo", "-NoExit", "-Command"]);
+        assert!(l.args[3].contains("ReadAllText('"));
+        assert!(l.args[3].contains("o''b"));
+        assert_eq!(l.files.len(), 1);
+        assert_eq!(
+            cmd_prompt(None),
+            r"$e]633;A$e\$e]633;P;Shell=cmd$e\$e]9;9;$P$e\$P$G$e]633;B$e\"
+        );
+        assert!(cmd_prompt(Some("$T $P$G")).contains(r"$e\$T $P$G$e]633;B"));
+        let wrapped = cmd_prompt(None);
+        assert_eq!(cmd_prompt(Some(&wrapped)), wrapped);
+    }
 
     #[test]
     fn scripts_are_guarded_and_licensed() {
@@ -463,6 +651,227 @@ mod tests {
                 "{bin}: {}",
                 String::from_utf8_lossy(&out.stderr)
             );
+        }
+    }
+
+    /// `line` as a shell sees it outside single quotes, each closed string replaced by `Q`:
+    /// POSIX shells take everything up to the next `'` literally; fish also reads `\'` and `\\`
+    /// as escapes there, and stops at a comment.
+    fn unquoted(line: &str, fish: bool) -> String {
+        let mut out = String::new();
+        let mut chars = line.chars().peekable();
+        let mut quoted = false;
+        while let Some(c) = chars.next() {
+            if quoted {
+                if fish && c == '\\' && matches!(chars.peek(), Some('\'' | '\\')) {
+                    chars.next();
+                } else if c == '\'' {
+                    quoted = false;
+                    out.push('Q');
+                }
+                continue;
+            }
+            match c {
+                '\\' => {
+                    out.push(c);
+                    out.extend(chars.next());
+                }
+                '\'' => quoted = true,
+                '#' if fish && out.ends_with(' ') => return out,
+                _ => out.push(c),
+            }
+        }
+        assert!(!quoted, "unterminated quote in {line:?}");
+        out
+    }
+
+    #[test]
+    fn posix_loader_runs_one_part_per_shell() {
+        let posix = POSIX_LOADER
+            .replace("READY", READY)
+            .replace("ENABLE", ENABLE_VAR);
+        let fish = FISH_LOADER
+            .replace("READY", READY)
+            .replace("ENABLE", ENABLE_VAR);
+        assert!(!posix.contains('\'') && !fish.contains('\''));
+        assert!(posix.contains("VaultportReady=%s") && fish.contains("VaultportReady=fish"));
+        let line = posix_loader();
+        assert!(line.starts_with(' ') && line.ends_with('\r'));
+        assert_eq!(line.matches(['\r', '\n']).count(), 1);
+        assert!(line.len() < 1024, "fits a terminal line in canonical mode");
+        // bash and zsh run the POSIX part and pass the fish part to `test` as a string.
+        assert_eq!(
+            unquoted(&line, false),
+            format!(" test Q ; {posix} ; test Q\r")
+        );
+        // fish passes the POSIX part to `test` and runs its own; the rest is a comment.
+        assert_eq!(unquoted(&line, true), format!(" test Q ; {fish} "));
+    }
+
+    fn base64(data: &[u8]) -> String {
+        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut s = String::new();
+        for c in data.chunks(3) {
+            let n = c
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+            for i in 0..4 {
+                s.push(if i <= c.len() {
+                    char::from(A[(n >> (18 - 6 * i)) as usize & 63])
+                } else {
+                    '='
+                });
+            }
+        }
+        s
+    }
+
+    /// Types the loader into an interactive bash, answers with the script and checks that the
+    /// shell reported itself and loaded it; zsh and fish (which read piped input ahead) only
+    /// parse the line.
+    #[test]
+    fn posix_loader_loads_the_script() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        assert_eq!(base64(b"Man"), "TWFu");
+        assert_eq!(base64(b"Ma"), "TWE=");
+        let line = posix_loader();
+        for bin in ["zsh", "fish"] {
+            if usable(bin) {
+                let out = Command::new(bin)
+                    .args(["-n", "-c", line.trim_end()])
+                    .stdin(Stdio::null())
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "{bin}: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+        }
+        if bash_version().is_none_or(|v| v < (4, 4)) {
+            return;
+        }
+        let mut input = line.replace('\r', "\n");
+        for c in base64(BASH.as_bytes()).as_bytes().chunks(512) {
+            input.push_str(std::str::from_utf8(c).unwrap());
+            input.push('\n');
+        }
+        input.push_str(".\necho si=$__sshc_si v=$VAULTPORT_SHELL_INTEGRATION\nexit\n");
+        let tmp = std::env::temp_dir().join(format!("sshc-loader-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let out = Command::new("bash")
+            .args(["--norc", "--noprofile", "-i"])
+            .env_remove(ENABLE_VAR)
+            .env("HOME", &tmp)
+            .env("HISTFILE", tmp.join("history"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .and_then(|mut c| {
+                c.stdin.take().unwrap().write_all(input.as_bytes())?;
+                c.wait_with_output()
+            });
+        let _ = std::fs::remove_dir_all(&tmp);
+        let Ok(out) = out else { return };
+        let all = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            all.contains("\x1b]633;P;VaultportReady=bash\x07"),
+            "{all:?}"
+        );
+        assert!(all.contains("si=1 v=1"), "{all:?}");
+        assert!(
+            !all.contains("not found") && !all.contains("syntax error"),
+            "{all:?}"
+        );
+    }
+
+    /// Parses the PowerShell loader with an installed PowerShell, if any (it reads keys from a
+    /// console, so it cannot run here).
+    #[test]
+    fn powershell_loader_parses() {
+        use std::process::{Command, Stdio};
+        let line = powershell_loader();
+        assert!(line.starts_with(' ') && line.ends_with('\r'));
+        assert_eq!(line.matches(['\r', '\n']).count(), 1);
+        assert!(line.contains("VaultportReady=powershell"));
+        let check = "$t = $null; $e = $null; \
+            [void][System.Management.Automation.Language.Parser]::ParseInput($env:VP_LOADER, \
+            [ref]$t, [ref]$e); if ($e.Count) { $e | ForEach-Object { $_.ToString() }; exit 1 }";
+        for bin in ["pwsh", "powershell"] {
+            let Ok(out) = Command::new(bin)
+                .args([
+                    "-NoLogo",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    check,
+                ])
+                .env("VP_LOADER", line.trim_end())
+                .stdin(Stdio::null())
+                .output()
+            else {
+                continue;
+            };
+            assert!(
+                out.status.success(),
+                "{bin}: {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+
+    /// Types the cmd loader into cmd.exe, with and without a `PROMPT` of the user's.
+    #[cfg(windows)]
+    #[test]
+    fn cmd_loader_marks_the_prompt() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let line = cmd_loader();
+        assert!(line.starts_with(' ') && line.ends_with('\r'));
+        assert_eq!(line.matches(['\r', '\n']).count(), 1);
+        for user in [Some("$P$G"), Some("[$P]$G"), None] {
+            let mut cmd = Command::new("cmd");
+            cmd.args(["/d", "/q", "/k"]);
+            match user {
+                Some(p) => cmd.env("PROMPT", p),
+                None => cmd.env_remove("PROMPT"),
+            };
+            let Ok(out) = cmd
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .and_then(|mut c| {
+                    let input = format!("{line}\nexit\r\n");
+                    c.stdin.take().unwrap().write_all(input.as_bytes())?;
+                    c.wait_with_output()
+                })
+            else {
+                return;
+            };
+            let all = String::from_utf8_lossy(&out.stdout);
+            assert!(all.contains("\x1b]633;A\x1b\\"), "{user:?}: {all:?}");
+            assert!(
+                all.contains("\x1b]633;P;Shell=cmd\x1b\\"),
+                "{user:?}: {all:?}"
+            );
+            assert!(all.contains("\x1b]9;9;"), "{user:?}: {all:?}");
+            assert!(all.contains(">\x1b]633;B\x1b\\"), "{user:?}: {all:?}");
+            if user == Some("[$P]$G") {
+                assert!(
+                    all.contains("\x1b\\[") && all.contains("]>\x1b]633;B"),
+                    "{all:?}"
+                );
+            }
         }
     }
 }

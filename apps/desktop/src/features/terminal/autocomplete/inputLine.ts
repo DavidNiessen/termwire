@@ -78,6 +78,9 @@ export function readInput(buf: BufferLike, mark: InputMark | null): InputLine | 
       const i = window.indexOf(p);
       if (i >= 0 && (end < 0 || i + p.length < end)) end = i + p.length;
     }
+    // cmd.exe: `C:\Users\me>` with the input right after the `>`.
+    const cmd = /^[A-Za-z]:\\[^>]*>/.exec(window);
+    if (cmd && (end < 0 || cmd[0].length < end)) end = cmd[0].length;
     if (end < 0) return null;
     before = before.slice(end);
   }

@@ -24,7 +24,7 @@
 
 use crate::history::{HistoryIndex, fuzzy_quality};
 use crate::spec::{ArgKind, CommandSpec, OptionSpec, SpecSet};
-use crate::tokenize::{CommandContext, command_context};
+use crate::tokenize::{CommandContext, Dialect, command_context_with};
 use core_model::{Snippet, SnippetId};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -145,6 +145,8 @@ pub struct Completion {
     #[serde(skip)]
     open_quote: Option<char>,
     #[serde(skip)]
+    dialect: Dialect,
+    #[serde(skip)]
     limit: usize,
 }
 
@@ -157,7 +159,7 @@ impl Completion {
             let v = v.as_ref();
             if let Some(bonus) = prefix_bonus(&self.current, v) {
                 self.suggestions.push(Suggestion {
-                    text: quote_word(self.open_quote, v, false),
+                    text: quote_word(self.dialect, self.open_quote, v, false),
                     replace: self.replace.clone(),
                     label: v.to_owned(),
                     description: kind_desc.clone(),
@@ -183,7 +185,7 @@ impl Completion {
             }
             if let Some(bonus) = match_bonus(&self.current, v) {
                 self.suggestions.push(Suggestion {
-                    text: quote_word(self.open_quote, v, false),
+                    text: quote_word(self.dialect, self.open_quote, v, false),
                     replace: self.replace.clone(),
                     label: v.to_owned(),
                     description: d.map(|d| d.as_ref().to_owned()),
@@ -226,6 +228,8 @@ pub struct Completer {
     commands: Vec<KnownCommand>,
     /// Environment variables for `$NAME` completion.
     env: Vec<crate::generators::Value>,
+    /// Quoting rules and conventions of the shell.
+    dialect: Dialect,
     limit: usize,
 }
 
@@ -245,8 +249,26 @@ impl Completer {
             snippets: Vec::new(),
             commands: Vec::new(),
             env: crate::generators::env_values(std::iter::empty()),
+            dialect: Dialect::Posix,
             limit: DEFAULT_LIMIT,
         }
+    }
+
+    /// Sets the shell the line is typed into. PowerShell and cmd read backslashes as
+    /// directory separators, match command names without regard to case and use their own
+    /// built-in specs (e.g. `ls` is `Get-ChildItem` in PowerShell), unless specs were set
+    /// with [`Self::with_specs`].
+    pub fn set_dialect(&mut self, dialect: Dialect) {
+        self.dialect = dialect;
+        if let Cow::Borrowed(_) = self.specs {
+            self.specs = Cow::Borrowed(SpecSet::for_dialect(dialect));
+        }
+    }
+
+    /// The shell set with [`Self::set_dialect`].
+    #[must_use]
+    pub const fn dialect(&self) -> Dialect {
+        self.dialect
     }
 
     /// Replaces the command specs.
@@ -341,7 +363,7 @@ impl Completer {
         now: i64,
         paths: &mut dyn PathProvider,
     ) -> Completion {
-        let ctx = command_context(line, cursor);
+        let ctx = command_context_with(line, cursor, self.dialect);
         let cursor = ctx.replace.end;
         let mut out = Completion {
             suggestions: Vec::new(),
@@ -351,6 +373,7 @@ impl Completer {
             needs_paths: None,
             command_path: Vec::new(),
             open_quote: ctx.open_quote,
+            dialect: self.dialect,
             limit: self.limit,
         };
         let segment = &line[ctx.command_start.min(cursor)..cursor];
@@ -471,9 +494,9 @@ impl Completer {
             path_suggestions(ctx, false, paths, out);
             return;
         }
-        match resolve(&self.specs, &ctx.words) {
+        match resolve(&self.specs, &ctx.words, ctx.dialect) {
             Position::CommandName => {
-                if cur.contains('/') {
+                if cur.contains('/') || (ctx.dialect.is_windows() && cur.contains('\\')) {
                     out.expected = Some(ArgKind::Path);
                     path_suggestions(ctx, false, paths, out);
                 } else {
@@ -512,7 +535,7 @@ impl Completer {
                         .binary_search_by(|c| c.name.as_str().cmp(name))
                         .is_err();
                 out.suggestions.push(Suggestion {
-                    text: quote_word(ctx.open_quote, name, false),
+                    text: quote_word(ctx.dialect, ctx.open_quote, name, false),
                     replace: ctx.replace.clone(),
                     label: name.to_owned(),
                     description: Some(spec.description.clone()),
@@ -528,7 +551,7 @@ impl Completer {
             }
             if let Some(bonus) = match_bonus(cur, &c.name) {
                 out.suggestions.push(Suggestion {
-                    text: quote_word(ctx.open_quote, &c.name, false),
+                    text: quote_word(ctx.dialect, ctx.open_quote, &c.name, false),
                     replace: ctx.replace.clone(),
                     label: c.name.clone(),
                     description: c.description.clone(),
@@ -550,6 +573,11 @@ impl Completer {
         let Some(raw) = line.get(ctx.replace.clone()) else {
             return false;
         };
+        match ctx.dialect {
+            Dialect::Posix => {}
+            Dialect::PowerShell => return self.ps_env_suggestions(raw, ctx, out),
+            Dialect::Cmd => return self.cmd_env_suggestions(raw, ctx, out),
+        }
         let Some(dollar) = raw.rfind('$') else {
             return false;
         };
@@ -597,6 +625,72 @@ impl Completer {
         true
     }
 
+    /// PowerShell: `$env:NAME`.
+    fn ps_env_suggestions(&self, raw: &str, ctx: &CommandContext, out: &mut Completion) -> bool {
+        let lower = raw.to_ascii_lowercase();
+        let Some(at) = lower.rfind("$env:") else {
+            return false;
+        };
+        let name = &raw[at + 5..];
+        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return false;
+        }
+        let start = ctx.replace.start + at + 5;
+        self.push_env(name, start..ctx.replace.end, "$env:", "", out);
+        true
+    }
+
+    /// cmd: `%NAME%`.
+    fn cmd_env_suggestions(&self, raw: &str, ctx: &CommandContext, out: &mut Completion) -> bool {
+        // An odd number of `%` means a variable reference is open.
+        if raw.matches('%').count().is_multiple_of(2) {
+            return false;
+        }
+        let Some(at) = raw.rfind('%') else {
+            return false;
+        };
+        let name = &raw[at + 1..];
+        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return false;
+        }
+        let start = ctx.replace.start + at + 1;
+        self.push_env(name, start..ctx.replace.end, "%", "%", out);
+        true
+    }
+
+    fn push_env(
+        &self,
+        name: &str,
+        replace: Range<usize>,
+        prefix: &str,
+        suffix: &str,
+        out: &mut Completion,
+    ) {
+        for v in &self.env {
+            if v.value.eq_ignore_ascii_case(name)
+                || !v
+                    .value
+                    .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+            {
+                continue;
+            }
+            let Some(bonus) = match_bonus(name, &v.value) else {
+                continue;
+            };
+            out.suggestions.push(Suggestion {
+                text: format!("{}{suffix}", v.value),
+                replace: replace.clone(),
+                label: format!("{prefix}{}{suffix}", v.value),
+                description: v.description.clone(),
+                kind: SuggestionKind::Value,
+                score: SCORE_VALUE + bonus,
+                snippet_id: None,
+            });
+        }
+        out.replace = replace;
+        name.clone_into(&mut out.current);
+    }
+
     fn in_spec(
         &self,
         line: &str,
@@ -625,7 +719,7 @@ impl Completer {
             && cur.starts_with("--")
             && let Some((name, value)) = cur.split_once('=')
         {
-            if let Some(opt) = find_option(&r.chain, name)
+            if let Some(opt) = find_option(&r.chain, name, ctx.dialect)
                 && let Some(arg) = &opt.arg
             {
                 out.expected = Some(arg.kind);
@@ -646,7 +740,7 @@ impl Completer {
             return;
         }
 
-        if cur.starts_with('-') && !r.options_ended {
+        if is_option(cur, ctx.dialect) && !r.options_ended {
             option_suggestions(ctx, r, out);
             return;
         }
@@ -664,7 +758,7 @@ impl Completer {
                     });
                 if let Some((name, bonus)) = hit {
                     out.suggestions.push(Suggestion {
-                        text: quote_word(ctx.open_quote, name, false),
+                        text: quote_word(ctx.dialect, ctx.open_quote, name, false),
                         replace: ctx.replace.clone(),
                         label: name.clone(),
                         description: Some(sub.description.clone()),
@@ -742,7 +836,7 @@ fn values(ctx: &CommandContext, vals: &[String], replace: Range<usize>, out: &mu
     for v in vals {
         if let Some(bonus) = match_bonus(&ctx.current, v) {
             out.suggestions.push(Suggestion {
-                text: quote_word(ctx.open_quote, v, false),
+                text: quote_word(ctx.dialect, ctx.open_quote, v, false),
                 replace: replace.clone(),
                 label: v.clone(),
                 description: None,
@@ -805,9 +899,35 @@ fn path_suggestions(
     out: &mut Completion,
 ) {
     let cur = ctx.current.as_str();
-    let (dir, partial) = match cur.rfind('/') {
+    let windows = ctx.dialect.is_windows();
+    let split = if windows {
+        cur.rfind(['/', '\\'])
+    } else {
+        cur.rfind('/')
+    };
+    let (dir, partial) = match split {
         Some(i) => (&cur[..=i], &cur[i + 1..]),
+        // `C:` alone is the current directory of drive C; complete it as its root.
+        None if windows && is_drive(cur) => {
+            out.needs_paths = None;
+            out.suggestions.push(Suggestion {
+                text: quote_word(ctx.dialect, ctx.open_quote, &format!("{cur}\\"), true),
+                replace: ctx.replace.clone(),
+                label: format!("{cur}\\"),
+                description: None,
+                kind: SuggestionKind::Path,
+                score: SCORE_PATH,
+                snippet_id: None,
+            });
+            return;
+        }
         None => ("", cur),
+    };
+    // Windows: keep the separator the user types (backslash unless they use slashes).
+    let sep = if windows && !dir.ends_with('/') {
+        '\\'
+    } else {
+        '/'
     };
     let Some(entries) = paths.list_dir(dir) else {
         out.needs_paths = Some(NeedsPaths {
@@ -818,7 +938,12 @@ fn path_suggestions(
     };
     let show_hidden = partial.starts_with('.');
     for e in entries.iter().take(MAX_ENTRIES) {
-        if e.name.is_empty() || e.name == "." || e.name == ".." || e.name.contains('/') {
+        if e.name.is_empty()
+            || e.name == "."
+            || e.name == ".."
+            || e.name.contains('/')
+            || (windows && e.name.contains('\\'))
+        {
             continue;
         }
         if directories_only && !e.is_dir {
@@ -832,13 +957,13 @@ fn path_suggestions(
         };
         let mut value = format!("{dir}{}", e.name);
         if e.is_dir {
-            value.push('/');
+            value.push(sep);
         }
         out.suggestions.push(Suggestion {
-            text: quote_word(ctx.open_quote, &value, e.is_dir),
+            text: quote_word(ctx.dialect, ctx.open_quote, &value, e.is_dir),
             replace: ctx.replace.clone(),
             label: if e.is_dir {
-                format!("{}/", e.name)
+                format!("{}{sep}", e.name)
             } else {
                 e.name.clone()
             },
@@ -850,9 +975,26 @@ fn path_suggestions(
     }
 }
 
+/// Whether a word is an option: `-x`, and in cmd also `/x`.
+fn is_option(word: &str, dialect: Dialect) -> bool {
+    word.starts_with('-') || (dialect == Dialect::Cmd && word.starts_with('/'))
+}
+
+/// Whether `s` is a drive letter with its colon, like `C:`.
+fn is_drive(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
 /// Quotes `value` for insertion, continuing an open quote if there is one. Directories keep
-/// the quote open so the user can continue typing the path.
-fn quote_word(open: Option<char>, value: &str, keep_open: bool) -> String {
+/// the quote open so the user can continue typing the path (POSIX shells; PowerShell and cmd
+/// close it, since an unterminated quote there waits for more lines on Enter).
+fn quote_word(dialect: Dialect, open: Option<char>, value: &str, keep_open: bool) -> String {
+    match dialect {
+        Dialect::Posix => {}
+        Dialect::PowerShell => return ps_quote(open, value),
+        Dialect::Cmd => return cmd_quote(open, value),
+    }
     match open {
         Some('\'') => {
             let mut s = format!("'{}", value.replace('\'', "'\\''"));
@@ -912,6 +1054,68 @@ fn quote_word(open: Option<char>, value: &str, keep_open: bool) -> String {
     }
 }
 
+/// PowerShell: single quotes (a quote inside doubled) when the word needs any; `~` at the
+/// start stays outside so it still means the home directory.
+fn ps_quote(open: Option<char>, value: &str) -> String {
+    let special = |c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '\'' | '"'
+                    | '`'
+                    | '$'
+                    | '&'
+                    | '|'
+                    | ';'
+                    | '<'
+                    | '>'
+                    | '('
+                    | ')'
+                    | '{'
+                    | '}'
+                    | '@'
+                    | '#'
+                    | ','
+                    | '['
+                    | ']'
+                    | '\u{2018}'
+                    | '\u{2019}'
+            )
+    };
+    let single = |v: &str| format!("'{}'", v.replace('\'', "''"));
+    match open {
+        Some('"') => {
+            let mut s = String::from("\"");
+            for c in value.chars() {
+                if matches!(c, '"' | '`' | '$') {
+                    s.push('`');
+                }
+                s.push(c);
+            }
+            s.push('"');
+            s
+        }
+        Some(_) => single(value),
+        None if value.chars().any(special) => match value.strip_prefix('~') {
+            Some(rest) if rest.starts_with(['\\', '/']) => format!("~{}", single(rest)),
+            _ => single(value),
+        },
+        None => value.to_owned(),
+    }
+}
+
+/// cmd: double quotes around the word when it needs them.
+fn cmd_quote(open: Option<char>, value: &str) -> String {
+    let special = |c: char| {
+        c.is_whitespace() || matches!(c, '&' | '|' | '<' | '>' | '^' | '(' | ')' | ',' | ';' | '=')
+    };
+    if open.is_some() || value.chars().any(special) {
+        format!("\"{}\"", value.replace('"', ""))
+    } else {
+        value.to_owned()
+    }
+}
+
 /// Deduplicates by (text, range), sorts best first and truncates.
 fn finalize(v: &mut Vec<Suggestion>, limit: usize) {
     v.sort_by(|a, b| {
@@ -947,8 +1151,37 @@ enum Position<'s> {
     InSpec(Resolved<'s>),
 }
 
-fn find_option<'s>(chain: &[&'s CommandSpec], word: &str) -> Option<&'s OptionSpec> {
-    chain.iter().rev().find_map(|c| c.option(word))
+fn find_option<'s>(
+    chain: &[&'s CommandSpec],
+    word: &str,
+    dialect: Dialect,
+) -> Option<&'s OptionSpec> {
+    chain.iter().rev().find_map(|c| {
+        c.option(word).or_else(|| {
+            // PowerShell parameters ignore case.
+            (dialect == Dialect::PowerShell).then(|| {
+                c.options
+                    .iter()
+                    .find(|o| o.names.iter().any(|n| n.eq_ignore_ascii_case(word)))
+            })?
+        })
+    })
+}
+
+/// The command name of a command word: its file name, and on Windows without the
+/// extension that makes it a program (`C:\\Git\\git.exe` is `git`).
+fn command_name(word: &str, dialect: Dialect) -> &str {
+    if !dialect.is_windows() {
+        return word.rsplit('/').next().unwrap_or(word);
+    }
+    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    let lower = base.to_ascii_lowercase();
+    for ext in [".exe", ".cmd", ".bat", ".com", ".ps1"] {
+        if lower.ends_with(ext) && base.len() > ext.len() {
+            return &base[..base.len() - ext.len()];
+        }
+    }
+    base
 }
 
 fn is_assignment(w: &str) -> bool {
@@ -959,7 +1192,7 @@ fn is_assignment(w: &str) -> bool {
     })
 }
 
-fn resolve<'s>(specs: &'s SpecSet, words: &[String]) -> Position<'s> {
+fn resolve<'s>(specs: &'s SpecSet, words: &[String], dialect: Dialect) -> Position<'s> {
     let mut words = words;
     loop {
         while words.first().is_some_and(|w| is_assignment(w)) {
@@ -968,8 +1201,13 @@ fn resolve<'s>(specs: &'s SpecSet, words: &[String]) -> Position<'s> {
         let Some(first) = words.first() else {
             return Position::CommandName;
         };
-        let name = first.rsplit('/').next().unwrap_or(first);
-        let Some(spec) = specs.get(name) else {
+        let name = command_name(first, dialect);
+        let spec = if dialect.is_windows() {
+            specs.get_ignore_case(name)
+        } else {
+            specs.get(name)
+        };
+        let Some(spec) = spec else {
             return Position::Unknown(name.to_owned());
         };
         let mut r = Resolved {
@@ -989,9 +1227,9 @@ fn resolve<'s>(specs: &'s SpecSet, words: &[String]) -> Position<'s> {
                 i += 1;
                 continue;
             }
-            if !r.options_ended && w.len() > 1 && w.starts_with('-') {
+            if !r.options_ended && w.len() > 1 && is_option(w, dialect) {
                 let name = w.split('=').next().unwrap_or(w);
-                if let Some(opt) = find_option(&r.chain, name) {
+                if let Some(opt) = find_option(&r.chain, name, dialect) {
                     r.used.push(opt.names[0].as_str());
                     if opt.arg.is_some() && !w.contains('=') {
                         if i + 1 < words.len() {
@@ -1172,6 +1410,135 @@ mod tests {
         assert_eq!(texts(&c), ["/etc/hosts"]);
     }
 
+    /// A Windows disk: `C:\Users\me` is the working directory.
+    struct WinFs;
+    impl PathProvider for WinFs {
+        fn list_dir(&mut self, dir: &str) -> Option<Vec<PathEntry>> {
+            let e = |n: &str, d: bool| PathEntry {
+                name: n.into(),
+                is_dir: d,
+            };
+            match dir {
+                "" => Some(vec![
+                    e("Documents", true),
+                    e("Downloads", true),
+                    e("My Projects", true),
+                    e("notes.txt", false),
+                ]),
+                r"Documents\" | r"documents\" => {
+                    Some(vec![e("Projects", true), e("cv.pdf", false)])
+                }
+                r"C:\" => Some(vec![e("Program Files", true), e("Windows", true)]),
+                "C:/" => Some(vec![e("Windows", true)]),
+                _ => None,
+            }
+        }
+    }
+
+    fn ps() -> Completer {
+        let mut c = Completer::new();
+        c.set_dialect(Dialect::PowerShell);
+        c
+    }
+
+    #[test]
+    fn powershell_cd_completes_directories_with_backslashes() {
+        let comp = ps();
+        let c = comp.complete_with("cd Doc", 6, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"Documents\"]);
+        assert_eq!(labels(&c), [r"Documents\"]);
+        // Windows names ignore case.
+        let c = comp.complete_with("cd doc", 6, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"Documents\"]);
+        // A backslash separates directories; it is not an escape.
+        let c = comp.complete_with(r"cd Documents\Pr", 15, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"Documents\Projects\"]);
+        assert_eq!(c.suggestions[0].replace, 3..15);
+        let c = comp.complete(r"cd Documents\Pr", 15, NOW);
+        assert_eq!(c.needs_paths.unwrap().dir, r"Documents\");
+        // Absolute paths and the separator the user types.
+        let c = comp.complete_with(r"Set-Location C:\W", 17, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"C:\Windows\"]);
+        let c = comp.complete_with("cd C:/W", 7, NOW, &mut WinFs);
+        assert_eq!(texts(&c), ["C:/Windows/"]);
+        // Only directories for cd.
+        let c = comp.complete_with("cd n", 4, NOW, &mut WinFs);
+        assert!(c.suggestions.is_empty());
+        // A bare drive gets its root.
+        let c = comp.complete_with("cd C:", 5, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"C:\"]);
+    }
+
+    #[test]
+    fn powershell_quotes_with_single_quotes() {
+        let comp = ps();
+        let c = comp.complete_with("cd My", 5, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"'My Projects\'"]);
+        let c = comp.complete_with("cd 'My", 6, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"'My Projects\'"]);
+        assert_eq!(c.suggestions[0].replace, 3..6);
+        let c = comp.complete_with(r"cd C:\Pro", 9, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"'C:\Program Files\'"]);
+        // A closed quote in the middle of the word is read through.
+        let line = r"cd 'C:\Program Files\'x";
+        let c = comp.complete(line, line.len(), NOW);
+        assert_eq!(c.needs_paths.unwrap().dir, r"C:\Program Files\");
+        assert_eq!(ps_quote(None, "it's"), "'it''s'");
+        assert_eq!(ps_quote(None, r"~\a b"), r"~'\a b'");
+        assert_eq!(cmd_quote(None, "a b"), "\"a b\"");
+    }
+
+    #[test]
+    fn powershell_aliases_use_cmdlet_specs() {
+        let comp = ps();
+        let c = comp.complete("ls -Rec", 7, NOW);
+        assert_eq!(labels(&c), ["-Recurse"]);
+        let c = comp.complete("Get-ChildItem -rec", 18, NOW);
+        assert_eq!(labels(&c), ["-Recurse"]);
+        let c = comp.complete("get-chi", 7, NOW);
+        assert!(labels(&c).contains(&"Get-ChildItem"));
+        // Parameters are case-insensitive, so `-path` takes a value.
+        let c = comp.complete_with("gci -path Doc", 13, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"Documents\"]);
+        // Programs keep their specs, called with or without `.exe`.
+        let c = comp.complete("git.exe chec", 12, NOW);
+        assert!(labels(&c).contains(&"checkout"));
+        let line = r"C:\Tools\Git.EXE chec";
+        let c = comp.complete(line, line.len(), NOW);
+        assert!(labels(&c).contains(&"checkout"));
+    }
+
+    #[test]
+    fn windows_environment_variables() {
+        let mut comp = ps();
+        comp.set_environment([("USERPROFILE", None), ("PATH", None)]);
+        let c = comp.complete("echo $env:USER", 14, NOW);
+        assert_eq!(texts(&c), ["USERPROFILE"]);
+        assert_eq!(c.suggestions[0].replace, 10..14);
+        assert_eq!(labels(&c), ["$env:USERPROFILE"]);
+        comp.set_dialect(Dialect::Cmd);
+        let c = comp.complete("echo %USER", 10, NOW);
+        assert_eq!(texts(&c), ["USERPROFILE%"]);
+        let c = comp.complete("echo %USERPROFILE% x", 20, NOW);
+        assert!(
+            c.suggestions
+                .iter()
+                .all(|s| s.kind != SuggestionKind::Value)
+        );
+    }
+
+    #[test]
+    fn cmd_switches_and_quotes() {
+        let mut comp = Completer::new();
+        comp.set_dialect(Dialect::Cmd);
+        let c = comp.complete("dir /", 5, NOW);
+        assert!(labels(&c).contains(&"/s"));
+        let c = comp.complete_with("cd My", 5, NOW, &mut WinFs);
+        assert_eq!(texts(&c), ["\"My Projects\\\""]);
+        let c = comp.complete_with("cd Doc", 6, NOW, &mut WinFs);
+        assert_eq!(texts(&c), [r"Documents\"]);
+    }
+
     #[test]
     fn paths_are_quoted_and_hidden_files_filtered() {
         let comp = Completer::new();
@@ -1189,9 +1556,10 @@ mod tests {
         assert_eq!(texts(&c), ["README.md"]);
         let c = comp.complete_with("frobnicate sc", 13, NOW, &mut Fs);
         assert_eq!(texts(&c), ["scripts/"]);
-        assert_eq!(quote_word(None, "~/a b", false), "~/a\\ b");
-        assert_eq!(quote_word(Some('"'), "a$b", false), "\"a\\$b\"");
-        assert_eq!(quote_word(Some('\''), "it's", false), "'it'\\''s'");
+        let p = Dialect::Posix;
+        assert_eq!(quote_word(p, None, "~/a b", false), "~/a\\ b");
+        assert_eq!(quote_word(p, Some('"'), "a$b", false), "\"a\\$b\"");
+        assert_eq!(quote_word(p, Some('\''), "it's", false), "'it'\\''s'");
     }
 
     #[test]

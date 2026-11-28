@@ -49,9 +49,10 @@ fn shell_cmd(configured: &str, system_root: Option<String>) -> ShellCmd {
             args: Vec::new(),
         };
     }
-    let program = system_root
-        .map(|root| format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"))
-        .unwrap_or_else(|| "powershell.exe".into());
+    let program = system_root.map_or_else(
+        || "powershell.exe".into(),
+        |root| format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
+    );
     ShellCmd {
         program,
         args: vec!["-NoLogo".to_owned()],
@@ -69,7 +70,20 @@ fn system_shell_env() -> Option<String> {
     }
 }
 
-/// Loads the shell integration script into bash, zsh or fish (Settings → Terminal → Shell
+/// The name of the shell a new local terminal runs (`powershell`, `cmd`, `zsh`, …), for the
+/// AI's context.
+pub fn shell_name(app: &tauri::AppHandle) -> Option<String> {
+    let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
+    let program = shell_cmd(&prefs.local_shell, system_shell_env()).program;
+    if let Some(shell) = term_intel::scripts::Shell::from_path(&program) {
+        return Some(shell.name().to_owned());
+    }
+    let base = program.rsplit(['/', '\\']).next().unwrap_or(&program);
+    let base = base.strip_suffix(".exe").unwrap_or(base);
+    (!base.is_empty()).then(|| base.to_owned())
+}
+
+/// Loads the shell integration script into bash, zsh, fish, PowerShell or cmd (Settings → Terminal → Shell
 /// integration) by rewriting the arguments and returning extra environment variables. Other
 /// shells, and failures to write the startup files, leave the command unchanged.
 fn with_integration(app: &tauri::AppHandle, shell: &mut ShellCmd) -> Vec<(String, String)> {
@@ -109,6 +123,20 @@ fn start_dir(requested: Option<&str>) -> Option<std::ffi::OsString> {
         return Some(dir.into());
     }
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+}
+
+/// The cursor position query (`ESC [ 6 n`) ConPTY sends before anything else.
+const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+
+/// Answers ConPTY's startup cursor position query itself, at the top left of a new screen.
+/// ConPTY waits for the answer before the shell can print anything, and the terminal in the
+/// UI may not be listening yet when the query arrives (e.g. a tab restored on start), which
+/// would leave the tab blank for good. Returns the output without the query, or `None` when
+/// `first` (the session's first output) does not start with one.
+fn answer_startup_query(first: &[u8], reply: &mpsc::UnboundedSender<Vec<u8>>) -> Option<Vec<u8>> {
+    let rest = first.strip_prefix(CURSOR_QUERY)?;
+    let _ = reply.send(b"\x1b[1;1R".to_vec());
+    Some(rest.to_vec())
 }
 
 pub fn spawn(
@@ -163,14 +191,30 @@ pub fn spawn(
 
     // Blocking reader thread → sink.
     let out = sink.clone();
+    let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    // Commands run here go to the history, like those of SSH sessions.
+    let mut rec = super::record::Recorder::history_only(app, &shell.program);
     std::thread::spawn(move || {
         let mut buf = [0u8; 16 * 1024];
+        // ConPTY asks for the cursor position first and blocks until it is answered.
+        let mut handshake = cfg!(windows);
         loop {
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
-                Ok(n) => out.output(&buf[..n]),
+                Ok(n) => {
+                    let data = if std::mem::take(&mut handshake)
+                        && let Some(rest) = answer_startup_query(&buf[..n], &reply_tx)
+                    {
+                        rest
+                    } else {
+                        buf[..n].to_vec()
+                    };
+                    rec.output(&data);
+                    out.output(&data);
+                }
             }
         }
+        rec.finish();
     });
 
     let app = app.clone();
@@ -183,6 +227,11 @@ pub fn spawn(
         });
         loop {
             tokio::select! {
+                Some(reply) = reply_rx.recv() => {
+                    if writer.write_all(&reply).and_then(|()| writer.flush()).is_err() {
+                        break;
+                    }
+                }
                 msg = input.recv() => match msg {
                     Some(Input::Data(d)) => {
                         if writer.write_all(&d).and_then(|()| writer.flush()).is_err() {
@@ -209,6 +258,22 @@ pub fn spawn(
         super::finish(&app, &id);
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    #[test]
+    fn conpty_cursor_query_is_answered_and_hidden() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let rest = answer_startup_query(b"\x1b[6n\x1b[?9001hPS> ", &tx);
+        assert_eq!(rest.as_deref(), Some(&b"\x1b[?9001hPS> "[..]));
+        assert_eq!(rx.try_recv().ok().as_deref(), Some(&b"\x1b[1;1R"[..]));
+        // Anything else is left for the terminal, which answers queries itself.
+        assert_eq!(answer_startup_query(b"hello \x1b[6n", &tx), None);
+        assert!(rx.try_recv().is_err());
+    }
 }
 
 #[cfg(all(test, not(windows)))]

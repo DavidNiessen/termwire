@@ -12,12 +12,25 @@ import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import type { CompletionItem } from '@/lib/ipc';
 
+import {
+  dialectOf,
+  pathOfFileUrl,
+  pathOfOsc9,
+  unescape633,
+  type ShellDialect,
+} from '../shellDialect';
 import { readInput, wordBefore, type InputLine } from './inputLine';
 
 /** Rows shown at most. */
 export const MAX_ITEMS = 8;
 /** Wait after the echo before asking, so fast typing sends one request. */
 const DEBOUNCE_MS = 60;
+/**
+ * How long after a key press screen updates still count as its echo. A shell can echo well
+ * after the key (PowerShell through ConPTY, a slow SSH link) and in several writes, so the
+ * line is read again on each of them rather than only on the first.
+ */
+const ECHO_WINDOW_MS = 1500;
 /** Popup row height in px, for deciding whether it fits below the cursor. */
 const ROW_PX = 30;
 /** Extra height of the details footer. */
@@ -49,7 +62,11 @@ export interface AutocompleteDeps {
   enabled: () => boolean;
   mode: () => SuggestMode;
   ghost: () => boolean;
-  request: (input: InputLine, cwd: string | null) => Promise<CompletionItem[]>;
+  request: (
+    input: InputLine,
+    cwd: string | null,
+    shell: ShellDialect | null,
+  ) => Promise<CompletionItem[]>;
   send: (data: string) => void;
   onView: (view: PopupView | null) => void;
   onGhost: (ghost: GhostView | null) => void;
@@ -69,8 +86,12 @@ export interface Autocomplete {
   /** Opens the list for the current input (Ctrl+Space). */
   open: () => void;
   close: () => void;
-  /** The shell's working directory, from OSC 7 / OSC 633 P. */
+  /** The shell's working directory, from OSC 7 / OSC 633 P / OSC 9;9. */
   cwd: () => string | null;
+  /** The shell, when its integration names it (`OSC 633 ; P ; Shell=…`). */
+  shell: () => ShellDialect | null;
+  /** Command names the shell reported (PowerShell aliases and functions). */
+  reportedCommands: () => string[];
   /** Where the shell is (`unknown` without shell integration). */
   phase: () => Phase;
   /** The command line being typed, or `null` when none can be read. */
@@ -83,10 +104,17 @@ export interface Autocomplete {
 /** Kinds after which a space separates the next word. */
 const SPACED = new Set(['command', 'subcommand', 'option', 'value', 'path']);
 
+/**
+ * Whether accepting `item` leaves a word the user continues typing: a directory (also one
+ * closed in quotes, as PowerShell and cmd suggest them) or an `--option=`.
+ */
+export function continuesWord(item: CompletionItem): boolean {
+  return /[/\\=]$/.test(item.text) || (item.kind === 'path' && /[/\\]$/.test(item.label));
+}
+
 /** The keys that accepting `item` types. */
 export function acceptKeys(item: CompletionItem): string {
-  const open = /[/=]$/.test(item.text);
-  const space = SPACED.has(item.kind) && !open ? ' ' : '';
+  const space = SPACED.has(item.kind) && !continuesWord(item) ? ' ' : '';
   return '\x7f'.repeat(item.deleteBefore) + '\x1b[3~'.repeat(item.deleteAfter) + item.text + space;
 }
 
@@ -126,6 +154,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   let marker: IMarker | null = null;
   let markCol = 0;
   let cwd: string | null = null;
+  let shell: ShellDialect | null = null;
+  let reported: string[] = [];
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let seq = 0;
@@ -137,6 +167,10 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   let wantOpen = false;
   /** The ghost text must move to the cursor after the next write. */
   let reposition = false;
+  /** When the user last typed (see `ECHO_WINDOW_MS`). */
+  let typedAt = 0;
+  /** The input the last request was made for (`line` + cursor), to skip repeats. */
+  let asked: string | null = null;
   const disposables: IDisposable[] = [];
 
   const setView = (v: PopupView | null) => {
@@ -159,6 +193,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     timer = null;
     wantOpen = false;
     ready = null;
+    asked = null;
     if (view) setView(null);
     setGhost(null);
   };
@@ -168,6 +203,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     switch (code) {
       case 'A':
         phase = 'prompt';
+        // Shells that name themselves do so after every A (another shell may run now).
+        shell = null;
         marker?.dispose();
         marker = null;
         close();
@@ -187,7 +224,13 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         break;
       case 'P': {
         const prop = rest.join(';');
-        if (prop.startsWith('Cwd=')) cwd = prop.slice(4) || null;
+        if (prop.startsWith('Cwd=')) cwd = unescape633(prop.slice(4)) || null;
+        else if (prop.startsWith('Shell=')) shell = dialectOf(prop.slice(6));
+        else if (prop.startsWith('VaultportCommands=')) {
+          reported = unescape633(prop.slice(18))
+            .split(',')
+            .filter((n) => n.length > 0);
+        }
         break;
       }
     }
@@ -197,12 +240,15 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   disposables.push(term.parser.registerOscHandler(633, shellMark));
   disposables.push(
     term.parser.registerOscHandler(7, (data) => {
-      try {
-        const url = new URL(data);
-        if (url.protocol === 'file:') cwd = decodeURIComponent(url.pathname) || null;
-      } catch {
-        // Not a URL: ignore.
-      }
+      const p = pathOfFileUrl(data);
+      if (p) cwd = p;
+      return false;
+    }),
+  );
+  disposables.push(
+    term.parser.registerOscHandler(9, (data) => {
+      const p = pathOfOsc9(data);
+      if (p) cwd = p;
       return false;
     }),
   );
@@ -270,10 +316,14 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       close();
       return;
     }
+    // Echoes that did not change the line (cursor blinks, a redraw) need no new answer.
+    const key = `${input.cursor}\0${input.line}`;
+    if (key === asked && !wantOpen) return;
+    asked = key;
     const mine = ++seq;
     let items: CompletionItem[];
     try {
-      items = await deps.request(input, cwd);
+      items = await deps.request(input, cwd, shell);
     } catch {
       items = [];
     }
@@ -300,7 +350,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         ghost = null;
         setGhost(g);
       }
-      if (!pending) return;
+      if (!pending && Date.now() - typedAt > ECHO_WINDOW_MS) return;
       pending = false;
       schedule();
     }),
@@ -315,13 +365,16 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     if (!item) return;
     close();
     const keys = acceptKeys(item);
-    pending = /[/=]$/.test(item.text);
+    pending = continuesWord(item);
+    // Only a directory or `--opt=` reopens the list; other accepted words end it.
+    typedAt = pending ? Date.now() : 0;
     deps.send(keys);
   };
 
   const acceptGhost = (text: string) => {
     setGhost(null);
     pending = true;
+    typedAt = Date.now();
     deps.send(text);
   };
 
@@ -337,6 +390,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       if (!deps.enabled()) return;
       if (isTyping(data)) {
         pending = true;
+        typedAt = Date.now();
         // The ghost stays only while the typed text continues it.
         if (ghost && data.length === 1 && data !== '\x7f' && ghost.startsWith(data)) {
           // Moved to the new cursor cell once the shell has echoed the key.
@@ -350,6 +404,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         }
       } else {
         pending = false;
+        typedAt = 0;
         close();
       }
     },
@@ -422,6 +477,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     },
     close,
     cwd: () => cwd,
+    shell: () => shell,
+    reportedCommands: () => reported,
     phase: () => phase,
     input: currentInput,
     inputMark: () =>

@@ -135,20 +135,35 @@ async fn list_commands(fs: Arc<dyn FileSystem>, local: bool) -> Option<Vec<Known
     }
     let mut out: Vec<KnownCommand> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    // Windows file names ignore case: `git.exe` and `Git.cmd` are one command.
+    let key = |n: &str| {
+        if windows {
+            n.to_ascii_lowercase()
+        } else {
+            n.to_owned()
+        }
+    };
     for (dir, entries) in listings {
         for e in entries.into_iter().flatten() {
             if let Some(name) = command_name(&e.name, e.kind, e.permissions, windows)
-                && seen.insert(name.clone())
+                && seen.insert(key(&name))
             {
+                let sep = if windows { '\\' } else { '/' };
+                let dir = dir.trim_end_matches(['/', '\\']);
                 out.push(KnownCommand {
                     name,
-                    description: Some(format!("{dir}/{}", e.name)),
+                    description: Some(format!("{dir}{sep}{}", e.name)),
                 });
             }
         }
     }
-    for (name, desc) in generators::BUILTINS {
-        if seen.insert((*name).to_owned()) {
+    let builtins = if windows {
+        generators::WINDOWS_BUILTINS
+    } else {
+        generators::BUILTINS
+    };
+    for (name, desc) in builtins {
+        if seen.insert(key(name)) {
             out.push(KnownCommand {
                 name: (*name).to_owned(),
                 description: Some(format!("shell builtin · {desc}")),

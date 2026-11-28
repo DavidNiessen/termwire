@@ -9,7 +9,7 @@
 pub mod types;
 
 #[cfg(desktop)]
-mod local;
+pub(crate) mod local;
 mod probe;
 mod record;
 pub mod resolve;

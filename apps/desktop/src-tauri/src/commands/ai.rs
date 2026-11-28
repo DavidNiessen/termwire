@@ -211,9 +211,7 @@ fn session_context(app: &tauri::AppHandle, session_id: Option<&str>) -> CommandC
     }
     if info.kind == "local" {
         ctx.os = Some(std::env::consts::OS.replace("macos", "macOS"));
-        ctx.shell = std::env::var("SHELL")
-            .ok()
-            .and_then(|s| s.rsplit('/').next().map(str::to_owned));
+        ctx.shell = crate::sessions::local::shell_name(app);
     } else if let Some(host) = info.host_id.as_deref().and_then(|h| {
         app.state::<crate::state::AppState>()
             .with_vault(|v| Ok(v.get::<core_model::Host>(h)?))
