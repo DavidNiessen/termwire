@@ -17,11 +17,43 @@ pub fn validate_name(name: &str) -> Result<(), FsError> {
         || name.contains('/')
         || name.contains('\\')
         || name.contains('\0')
-        || name.chars().any(char::is_control);
+        || name.chars().any(|c| c.is_control() || is_format_char(c));
     if bad {
         return Err(FsError::UnsafePath(name.to_owned()));
     }
     Ok(())
+}
+
+/// Unicode format characters (general category `Cf`): bidi overrides and isolates could
+/// make `evil\u{202E}txt.exe` display as `evilexe.txt`, and invisible ones hide parts of a
+/// name. The zero-width (non-)joiners stay allowed: emoji and some scripts need them and they
+/// cannot reorder text.
+fn is_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{061C}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
+            | '\u{180E}'
+            | '\u{200B}'
+            | '\u{200E}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
+    )
 }
 
 /// Additional restrictions for names written to the local file system.
@@ -125,6 +157,11 @@ mod tests {
             "dir\\file",
             "nul\0byte",
             "line\nbreak",
+            "evil\u{202E}txt.exe",
+            "a\u{2066}b",
+            "rtl\u{200F}mark",
+            "zero\u{200B}width",
+            "bom\u{FEFF}",
         ] {
             assert!(safe_local_join(base, evil).is_err(), "{evil:?} accepted");
             assert!(
@@ -140,6 +177,10 @@ mod tests {
             safe_local_join(base, "a b.txt").expect("ok"),
             base.join("a b.txt")
         );
+        // Emoji sequences (zero-width joiner) and non-Latin names are fine.
+        for ok in ["\u{1F468}\u{200D}\u{1F469}.png", "файл.txt", "ملف.txt"] {
+            assert!(remote_join("/srv", ok).is_ok(), "{ok:?} rejected");
+        }
     }
 
     #[test]

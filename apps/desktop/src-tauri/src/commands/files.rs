@@ -429,8 +429,98 @@ pub async fn fs_remove(
     Ok(())
 }
 
+/// Extensions of remote files handed to the default application: text, source and config
+/// files (and images/PDFs) whose usual handlers do not run them. Anything else goes to a
+/// plain text editor or is refused (see [`remote_opener`]).
+const DEFAULT_HANDLER_EXTENSIONS: &str = "txt text md markdown rst adoc org log csv tsv json \
+    jsonc json5 ndjson yaml yml toml ini cfg conf cnf env properties xml xsd diff patch sql tf \
+    tfvars hcl nix lock service socket timer mount c h cc cpp cxx hpp hh rs go java kt kts swift \
+    cs ts tsx jsx css scss sass less vue svelte lua r dart scala ex exs erl hs ml zig proto \
+    graphql gradle cmake mk tex bib png jpg jpeg gif webp bmp pdf";
+
+/// Scripts and markup the Linux desktop opens in an editor or browser, but Windows or macOS
+/// may run (`.js` with Windows Script Host, `.py` with the Python launcher, ...).
+#[cfg(target_os = "linux")]
+const LINUX_TEXT_EXTENSIONS: &str =
+    "sh bash zsh fish py pl pm rb php js mjs cjs ps1 psm1 html htm svg";
+
+/// How the local copy of a remote file is opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Opener {
+    /// The system's default application for the type.
+    Default,
+    /// A plain text editor (Notepad, `open -t`), which never runs the file.
+    PlainText,
+}
+
+/// Picks how to open a remote file named `name`, or `None` when it must not be opened. The
+/// server chooses the name, so `deploy.bat`, `x.hta` or `y.desktop` must never reach a
+/// handler that runs them.
+fn remote_opener(name: &str) -> Option<Opener> {
+    // `.bashrc`, `Makefile`: no extension.
+    let ext = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => ext.to_ascii_lowercase(),
+        _ => return Some(Opener::Default),
+    };
+    if DEFAULT_HANDLER_EXTENSIONS
+        .split_whitespace()
+        .any(|e| e == ext)
+    {
+        return Some(Opener::Default);
+    }
+    #[cfg(target_os = "linux")]
+    if LINUX_TEXT_EXTENSIONS.split_whitespace().any(|e| e == ext) {
+        return Some(Opener::Default);
+    }
+    cfg!(any(windows, target_os = "macos")).then_some(Opener::PlainText)
+}
+
+/// Opens the local copy of a remote file with `opener`.
+fn open_remote_copy(app: &AppHandle, local: &str, opener: Opener) -> CmdResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    if opener == Opener::Default {
+        return app
+            .opener()
+            .open_path(local, None::<&str>)
+            .map_err(|e| CmdError::internal(e.to_string()));
+    }
+    #[cfg(windows)]
+    let mut cmd = {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        let mut c = std::process::Command::new(
+            std::path::Path::new(&root)
+                .join("System32")
+                .join("notepad.exe"),
+        );
+        c.arg(local);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("/usr/bin/open");
+        c.arg("-t").arg("--").arg(local);
+        c
+    };
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        cmd.spawn()
+            .map(drop)
+            .map_err(|e| CmdError::internal(e.to_string()))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = local;
+        Err(CmdError::new(
+            ErrorCode::Unsupported,
+            "no plain text editor",
+        ))
+    }
+}
+
 /// Opens a file in the default local application. Remote files are downloaded to a private
 /// temp folder and watched; when they change an `sftp://edited` event offers to upload them.
+/// Remote files that are not text, source or config files open in a plain text editor
+/// (Windows, macOS) or are refused (elsewhere), so a server cannot make this run a program.
 #[tauri::command]
 #[specta::specta]
 pub async fn fs_edit(
@@ -440,9 +530,23 @@ pub async fn fs_edit(
     path: String,
 ) -> CmdResult<()> {
     use tauri_plugin_opener::OpenerExt;
-    let local = match &source {
-        FsSource::Local => path.clone(),
+    let (local, opener) = match &source {
+        FsSource::Local => {
+            return app
+                .opener()
+                .open_path(path, None::<&str>)
+                .map_err(|e| CmdError::internal(e.to_string()));
+        }
         FsSource::Remote { .. } => {
+            let file_name = sftp_engine::path::remote_file_name(&path).unwrap_or_default();
+            let opener = remote_opener(&file_name).ok_or_else(|| {
+                CmdError::new(
+                    ErrorCode::Unsupported,
+                    format!(
+                        "{file_name} is not a text file. Download it to open it with another app."
+                    ),
+                )
+            })?;
             let fs = files.fs(&app, &source).await?;
             let session = EditSession::open(fs, &path).await.map_err(map_fs)?;
             let local = session.local_path().to_string_lossy().into_owned();
@@ -475,12 +579,10 @@ pub async fn fs_edit(
                     }
                 }
             });
-            local
+            (local, opener)
         }
     };
-    app.opener()
-        .open_path(local, None::<&str>)
-        .map_err(|e| CmdError::internal(e.to_string()))
+    open_remote_copy(&app, &local, opener)
 }
 
 /// Uploads a locally edited remote file.
@@ -636,5 +738,32 @@ mod tests {
         assert_eq!(mode_string(0o755, FileKind::Dir), "drwxr-xr-x");
         assert_eq!(mode_string(0o640, FileKind::File), "-rw-r-----");
         assert_eq!(mode_string(0o777, FileKind::Symlink), "lrwxrwxrwx");
+    }
+
+    #[test]
+    fn remote_files_never_reach_a_handler_that_runs_them() {
+        for name in ["notes.txt", "app.CONF", "main.rs", ".bashrc", "Makefile"] {
+            assert_eq!(remote_opener(name), Some(Opener::Default), "{name}");
+        }
+        let fallback = cfg!(any(windows, target_os = "macos")).then_some(Opener::PlainText);
+        for name in [
+            "deploy.bat",
+            "x.hta",
+            "y.lnk",
+            "z.scr",
+            "run.command",
+            "app.desktop",
+            "a.exe",
+            "b.jar",
+            "c.vbs",
+            "Tool.app",
+            "notes.txt.cmd",
+        ] {
+            assert_eq!(remote_opener(name), fallback, "{name}");
+        }
+        #[cfg(target_os = "linux")]
+        assert_eq!(remote_opener("build.sh"), Some(Opener::Default));
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(remote_opener("build.py"), fallback);
     }
 }
