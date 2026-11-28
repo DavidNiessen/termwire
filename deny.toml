@@ -1,6 +1,6 @@
 # cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
 [graph]
-all-features = false
+all-features = true
 no-default-features = false
 
 [advisories]
@@ -33,6 +33,8 @@ allow = [
   "CDLA-Permissive-2.0",
   "OpenSSL",
   "bzip2-1.0.6",
+  # libfuzzer-sys (fuzz workspace only).
+  "NCSA",
 ]
 
 [[licenses.clarify]]
