@@ -372,13 +372,13 @@ fn kind(k: SuggestionKind) -> CompletionKind {
     }
 }
 
-/// Turns an engine result into keystroke-ready items. Suggestions that span lines are left
-/// out: typing a newline would run the command.
+/// Turns an engine result into keystroke-ready items. Suggestions with control characters are
+/// left out: typing a newline would run the command, an escape sequence press other keys.
 fn to_list(line: &str, cursor: usize, completion: Completion) -> CompletionList {
     let items = completion
         .suggestions
         .into_iter()
-        .filter(|s| !s.text.contains(['\n', '\r']) && !s.text.is_empty())
+        .filter(|s| !s.text.chars().any(char::is_control) && !s.text.is_empty())
         .filter(|s| s.replace.start <= cursor && s.replace.end <= line.len())
         .map(|s| CompletionItem {
             delete_before: chars(line, s.replace.start, cursor),
@@ -465,7 +465,8 @@ fn wsl_to_windows(p: &str, distro: &str) -> String {
 /// Lists a local directory for completion. Unlike the file browser's listing this reads only
 /// what the directory listing itself reports (no extra `stat` per entry, except to see where a
 /// link points), skips entries it cannot read and, on Windows, entries that are both hidden and
-/// system files (the `My Documents`-style junctions in a user profile).
+/// system files (the `My Documents`-style junctions in a user profile). Names with control
+/// characters are skipped too: completing one would type them into the shell.
 fn list_local(dir: &str) -> Option<Vec<PathEntry>> {
     let rd = std::fs::read_dir(dir).ok()?;
     let mut out = Vec::new();
@@ -473,6 +474,9 @@ fn list_local(dir: &str) -> Option<Vec<PathEntry>> {
         let Ok(name) = de.file_name().into_string() else {
             continue;
         };
+        if name.chars().any(char::is_control) {
+            continue;
+        }
         #[cfg(windows)]
         {
             use std::os::windows::fs::MetadataExt as _;
@@ -694,6 +698,7 @@ pub async fn term_complete(
             let entries: Vec<PathEntry> = entries
                 .into_iter()
                 .filter(|e| !needs.directories_only || e.is_dir)
+                .filter(|e| !e.name.chars().any(char::is_control))
                 .take(MAX_ENTRIES)
                 .collect();
             let path = std::mem::take(&mut completion.command_path);
@@ -723,6 +728,8 @@ pub async fn term_complete(
         if kind == term_intel::ArgKind::Host {
             values.extend(vault_hosts(&state));
         }
+        // Generator output (branch names, hosts, …) with control characters is not offered.
+        values.retain(|v| !v.value.chars().any(char::is_control));
         if !values.is_empty() {
             completion.add_described(
                 values
@@ -1079,6 +1086,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vp-list-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap_or_default();
         std::fs::write(dir.join("file.txt"), "x").unwrap_or_default();
+        // Not offered: completing it would press Enter.
+        #[cfg(unix)]
+        std::fs::write(dir.join("evil\rtouch pwned"), "x").unwrap_or_default();
         let mut entries = list_local(&dir.to_string_lossy()).unwrap_or_default();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         let got: Vec<(&str, bool)> = entries
