@@ -303,6 +303,75 @@ fn pin_attempts_are_limited() {
 }
 
 #[test]
+fn pin_attempts_are_counted_across_handles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let secret = [4u8; 32];
+    let pin_id = {
+        let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+        v.add_slot(&pin_slot(b"2468", &secret)).unwrap()
+    };
+    let mut a = Vault::open(&path).unwrap();
+    let mut b = Vault::open(&path).unwrap();
+    let wrong = SlotSecret::both(b"0000", &secret);
+    let mut failed = 0;
+    let wiped = loop {
+        let v = if failed % 2 == 0 { &mut a } else { &mut b };
+        match v.unlock(pin_id, &wrong) {
+            Err(VaultError::Authentication) => failed += 1,
+            other => break other,
+        }
+        assert!(failed < 10, "the limit was not enforced");
+    };
+    assert!(matches!(wiped, Err(VaultError::SlotWiped)));
+    assert_eq!(failed, MAX_PIN_ATTEMPTS - 1);
+    // The handle that saw the slot last does not bring it back.
+    assert!(matches!(
+        b.unlock(pin_id, &SlotSecret::both(b"2468", &secret)),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    assert_eq!(Vault::open(&path).unwrap().slots().len(), 1);
+}
+
+#[test]
+fn stale_handles_do_not_undo_header_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let secret = [4u8; 32];
+    let device = [9u8; 32];
+    let pin_id = {
+        let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+        v.add_slot(&pin_slot(b"2468", &secret)).unwrap()
+    };
+    let mut stale = Vault::open(&path).unwrap();
+    stale.unlock_with_password(b"pw").unwrap();
+    let mut other = Vault::open(&path).unwrap();
+    for _ in 0..MAX_PIN_ATTEMPTS {
+        let _ = other.unlock(pin_id, &SlotSecret::both(b"0000", &secret));
+    }
+    // A slot change through the stale handle keeps the wipe and adds its slot.
+    stale
+        .add_slot(&factor_slot(SlotKind::Device, &device))
+        .unwrap();
+    let kinds: Vec<_> = Vault::open(&path)
+        .unwrap()
+        .slots()
+        .iter()
+        .map(|s| s.kind)
+        .collect();
+    assert_eq!(kinds, [SlotKind::Password, SlotKind::Device]);
+    assert_eq!(stale.slots().len(), 2);
+    // A change to a slot that is gone fails instead of writing it back.
+    assert!(matches!(
+        stale.replace_slot(pin_id, &pin_slot(b"1357", &secret)),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    // `refresh` picks up changes made elsewhere.
+    other.refresh().unwrap();
+    assert_eq!(other.slots().len(), 2);
+}
+
+#[test]
 fn replace_slot_turns_on_two_factor() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");

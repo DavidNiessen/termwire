@@ -536,7 +536,14 @@ pub async fn vault_delete(
         Ok::<_, CmdError>((check, logs, targets))
     })
     .await
-    .map_err(join_err)??;
+    .map_err(join_err)?
+    .inspect_err(|_| {
+        // A failed proof counts against the open handle's PIN limit too (it is stored in
+        // the file): show the current count.
+        if let Some(open) = state.vault.lock().as_mut().filter(|o| o.name == name) {
+            let _ = open.vault.refresh();
+        }
+    })?;
     // The slots as they are now (a PIN that was just reset, a re-keyed legacy slot).
     let slots = check.slots().to_vec();
     drop(check);
