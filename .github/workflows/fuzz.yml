@@ -22,7 +22,7 @@ on:
 
 env:
   # Pinned so a fuzz run builds with a known compiler; bump it deliberately.
-  NIGHTLY: nightly-2026-11-01
+  NIGHTLY: nightly-2026-11-28
 
 permissions:
   contents: read
