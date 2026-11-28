@@ -580,6 +580,7 @@ const handlers: Record<string, Handler> = {
       passkeys: vault.methods.passkeys.filter((p) => !p.twoFactor),
     });
   },
+  vault_save_recovery_codes: () => null,
   vault_new_recovery_codes: () => {
     requireUnlocked();
     const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';

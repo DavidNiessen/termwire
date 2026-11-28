@@ -1177,7 +1177,9 @@
     "recoveryCopy": "Codes kopieren",
     "recoveryCopied": "Wiederherstellungscodes kopiert",
     "recoverySaved": "Ich habe diese Codes sicher aufbewahrt",
-    "recoveryRemoveTitle": "Wiederherstellungscodes entfernen?"
+    "recoveryRemoveTitle": "Wiederherstellungscodes entfernen?",
+    "recoverySave": "Als Datei speichern",
+    "recoveryFileSaved": "Wiederherstellungscodes gespeichert"
   },
   "vaults": {
     "create": "Tresor erstellen",

@@ -778,6 +778,53 @@ pub async fn vault_new_recovery_codes(state: State<'_, AppState>) -> CmdResult<V
     .map_err(join_err)?
 }
 
+/// Saves recovery codes the user was just shown to a text file at `path` (chosen in the save
+/// dialog). Only well-formed codes are accepted and the file holds nothing else, so this
+/// cannot be used to write arbitrary content.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_save_recovery_codes(
+    state: State<'_, AppState>,
+    path: String,
+    codes: Vec<String>,
+) -> CmdResult<()> {
+    let name = state
+        .vault
+        .lock()
+        .as_ref()
+        .filter(|o| !o.vault.is_locked())
+        .map(|o| o.name.clone())
+        .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+    if codes.is_empty()
+        || codes.len() > vault::RECOVERY_CODE_COUNT
+        || codes
+            .iter()
+            .any(|c| vault::recovery::normalize_code(c).is_none())
+    {
+        return Err(CmdError::invalid("not a set of recovery codes"));
+    }
+    if !std::path::Path::new(&path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+    {
+        return Err(CmdError::invalid("recovery codes are saved as a .txt file"));
+    }
+    use std::fmt::Write as _;
+    let mut text = format!(
+        "Termwire recovery codes for the vault \"{name}\"\n\n\
+         Each code opens the vault once, without the master password or a security key.\n\
+         Keep this file somewhere safe and offline, or print it and delete it.\n\n"
+    );
+    for (i, c) in codes.iter().enumerate() {
+        let _ = writeln!(text, "{:>2}. {c}", i + 1);
+    }
+    let text = Zeroizing::new(text);
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, text.as_bytes()))
+        .await
+        .map_err(join_err)??;
+    Ok(())
+}
+
 /// Removes every recovery code of the open vault.
 #[tauri::command]
 #[specta::specta]

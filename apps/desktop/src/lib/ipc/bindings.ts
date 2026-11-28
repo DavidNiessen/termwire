@@ -61,6 +61,12 @@ export const commands = {
 	/**  Removes every recovery code of the open vault. */
 	vaultRemoveRecoveryCodes: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_recovery_codes", undefined, options),
 	/**
+	 *  Saves recovery codes the user was just shown to a text file at `path` (chosen in the save
+	 *  dialog). Only well-formed codes are accepted and the file holds nothing else, so this
+	 *  cannot be used to write arbitrary content.
+	 */
+	vaultSaveRecoveryCodes: (path: string, codes: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("vault_save_recovery_codes", { path, codes }, options),
+	/**
 	 *  Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). Off
 	 *  deletes the key-store entry.
 	 */

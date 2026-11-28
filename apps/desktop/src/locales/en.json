@@ -1177,7 +1177,9 @@
     "recoveryCopy": "Copy codes",
     "recoveryCopied": "Recovery codes copied",
     "recoverySaved": "I have saved these codes somewhere safe",
-    "recoveryRemoveTitle": "Remove recovery codes?"
+    "recoveryRemoveTitle": "Remove recovery codes?",
+    "recoverySave": "Save as file",
+    "recoveryFileSaved": "Recovery codes saved"
   },
   "vaults": {
     "create": "Create vault",

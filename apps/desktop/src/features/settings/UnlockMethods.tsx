@@ -7,6 +7,7 @@
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
   Copy,
+  Download,
   Fingerprint,
   Hash,
   LifeBuoy,
@@ -408,6 +409,21 @@ function RecoveryCodes({
     }
   };
 
+  const saveCodes = async (list: string[]) => {
+    try {
+      const { save } = await import('@tauri-apps/plugin-dialog');
+      const path = await save({
+        defaultPath: `termwire-recovery-codes-${status.active ?? 'vault'}.txt`,
+        filters: [{ name: 'Text', extensions: ['txt'] }],
+      });
+      if (!path) return;
+      await commands.vaultSaveRecoveryCodes(path, list);
+      toast.success(t('unlock.recoveryFileSaved'));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
   return (
     <Card title={t('unlock.recoveryTitle')}>
       <p className="text-muted text-[13px]">{t('unlock.recoveryHint')}</p>
@@ -464,6 +480,10 @@ function RecoveryCodes({
               >
                 <Copy className="size-4" />
                 {t('unlock.recoveryCopy')}
+              </Button>
+              <Button variant="secondary" onClick={() => void saveCodes(codes)}>
+                <Download className="size-4" />
+                {t('unlock.recoverySave')}
               </Button>
               <Button variant="primary" disabled={!saved} onClick={() => setCodes(null)}>
                 {t('common.done')}
