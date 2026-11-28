@@ -44,10 +44,11 @@ ikm  = Argon2id(password or PIN, slot salt)       kinds with a password
      ‖ factor                                     kinds with a factor
 KEK  = HKDF-SHA256(salt = "termwire/kek/v2", ikm, info = "<vault id>|<slot id>|<kind>")
 blob = XChaCha20-Poly1305(KEK, VK,
-       aad = "termwire/vk-wrap/v2|<vault id>|<slot id>|<kind>|" ‖ hex(SHA-256(json(kdf, meta))))
+       aad = "termwire/vk-wrap/v3|<vault id>|<slot id>|<kind>|"
+             ‖ hex(SHA-256(json(kdf, meta, label, created at))))
 ```
 
-The AAD authenticates the slot's kind, KDF parameters and metadata (credential ids, PRF inputs, public keys, challenges), so nothing in a slot can be swapped or edited without the unwrap failing. The only unauthenticated field is a PIN slot's failure counter, which is state, not key material.
+The AAD authenticates the slot's kind, KDF parameters, metadata (credential ids, PRF inputs, public keys, challenges), label and creation time, so none of them can be swapped or edited without the unwrap failing. Slots sealed by earlier versions use `termwire/vk-wrap/v2|…` with `hex(SHA-256(json(kdf, meta)))`, which leaves their label and creation time unauthenticated; they keep working, and a changed slot (new password, PIN or key) is sealed with the new AAD. Older versions of Termwire cannot open slots sealed with the new AAD. A PIN slot's failure counter is not authenticated: it is state, not key material.
 
 | Kind               | Password input  | Factor                                                                       | Where it can be set up                |
 | ------------------ | --------------- | ---------------------------------------------------------------------------- | ------------------------------------- |
@@ -63,7 +64,18 @@ Rules enforced by the core:
 
 - At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, and a recovery code when it is used, so they never count. Neither does auto-unlock: alone, the vault would depend on one key-store entry that every program of the user can read, and be lost with it. You cannot remove the last other method, and a vault cannot be created with only these.
 - Slot changes need the unlocked vault (the VK). Removing a slot also deletes its key-store entry and its Windows Hello or Secure Enclave key.
+- Setting or changing the master password, turning on auto-unlock and creating recovery codes also need **fresh proof** that you can open the vault (any of its unlock methods; a recovery code is used up), like deleting the vault. An unlocked vault left alone does not let someone at the keyboard add their own way in. Right after unlocking with a recovery code, the code counts as that proof for the new master password.
+- Header changes run in one SQLite write transaction that re-reads the stored header, so two handles of the same file (the app and the delete dialog's check, for example) neither lose nor undo each other's changes.
 - With two-factor unlock on, the password-only slot is **replaced** by a `password-passkey` slot, so the password alone no longer opens the vault. Several security keys can be added for two-factor unlock (each its own combined slot).
+
+### What the header does not protect
+
+The AAD binds each slot on its own. The header as a whole — the list of slots and their failure counters — is plain JSON without a MAC, so someone who can **write** the vault file can:
+
+- delete slots, or reset a PIN slot's failure counter (with that much access they can usually also copy the file and the PIN's device secret and guess offline, see [PIN](#pin-pin)),
+- put back an **older copy** of a slot, for example a password slot from a backup of the file: the old password then opens the vault again, and so does a removed security key or a used recovery code. Removing a method or changing the password therefore protects only against people who never had a copy of the file with the old slot.
+
+The VK itself never changes. Changing the password or removing a method re-wraps the VK but does not re-encrypt the data, so anyone who ever held the VK (an old slot and its secret, a former paired device, an export and its passphrase) can decrypt this vault's data — also data written later, if they get the file or the sync storage. There is no header MAC and no key rotation yet. If an unlock method or a copy of the file may be compromised, treat the secrets in the vault as exposed: change them, and start a new vault (restoring a backup or pairing keeps the old vault key).
 
 ### Windows Hello (`device`, Windows)
 
@@ -88,7 +100,7 @@ A random 32-byte key in the OS key store: the Secret Service on Linux (GNOME Key
 
 The KEK combines `Argon2id(PIN)` with a random 32-byte device secret held in the OS key store (on Windows in Credential Manager: binding the PIN to Windows Hello would turn every PIN entry into a Hello prompt). PINs have at least 4 characters; digits and letters are allowed.
 
-- The **attempt limit is enforced by the app**: the failure counter is written to the header _before_ each attempt (so killing the app mid-attempt does not save a guess), reset on success, and the 5th wrong PIN deletes the slot and its device secret.
+- The **attempt limit is enforced by the app**: the failure counter is raised in the vault file in one write transaction _before_ each attempt (so killing the app mid-attempt does not save a guess, and every handle of the file counts against the same limit), reset on success, and the 5th wrong PIN deletes the slot and its device secret.
 - That limit protects against someone at the keyboard. Someone with full access to your user account can copy the vault file **and** the device secret before trying, and then guess offline. Against that, only Argon2id helps: PINs use 512 MiB and 4 passes on desktop (128 MiB on phones), roughly a second per guess on a fast CPU — a 4-digit PIN falls within hours, a 6-character alphanumeric PIN takes far longer. Use a longer PIN, or no PIN, if that matters to you.
 
 ### Passkeys and security keys (`passkey`)
@@ -135,7 +147,7 @@ Format version 2 introduced key slots. Version 1 headers (one password wrap, one
 | PIN, desktop             | 512 MiB | 4          | 1           |
 | PIN, phones              | 128 MiB | 4          | 1           |
 
-Parameters and the random 16-byte salt are stored in each slot (and authenticated with it). When a vault is opened, parameters read from the file are checked against hard bounds (at least 19 MiB, at most 4 GiB of memory, 1–64 iterations, 1–16 lanes), so an attacker who modifies the file cannot downgrade the KDF to make guessing cheap — or upgrade it to exhaust memory.
+Parameters and the random 16-byte salt are stored in each slot (and authenticated with it). Before Argon2id runs, parameters read from a file (a slot, a `.termwire` export) are checked against hard bounds (at least 19 MiB and at most 1 GiB of memory, 1–16 iterations, 1–8 lanes), so an attacker who modifies the file cannot downgrade the KDF to make guessing cheap — or upgrade it to exhaust memory and time before the password is even checked.
 
 ## Records, ops and associated data
 
@@ -148,7 +160,7 @@ documents:  termwire/doc/v1|<vault id>|<record id>
 
 A ciphertext copied to another record, another op or another vault fails authentication.
 
-The CRDT is a per-field last-writer-wins document: every leaf path (for example `/config/ssh/port`) is a register ordered by a hybrid logical clock `(wall ms, counter, device)`, and record deletion is a tombstone. Applying the same set of operations in any order yields the same documents.
+The CRDT is a per-field last-writer-wins document: every leaf path (for example `/config/ssh/port`) is a register ordered by a hybrid logical clock `(wall ms, counter, device)`, and record deletion is a tombstone. Applying the same set of operations in any order yields the same documents. Operations from another device dated more than a day ahead of this device's clock are rejected — sync reports the segment and tries it again later — so a device with a wrong (or hostile) clock cannot win every later conflict.
 
 ## Secrets
 
@@ -167,7 +179,7 @@ Subkeys cannot decrypt vault records.
 
 ## What is not encrypted
 
-The vault is an SQLite file. Its schema, the vault id, the key slots (their kinds, KDF parameters, public metadata such as passkey credential ids, and wrapped keys), the number of records and their record identifiers (an entity kind and a random UUID, such as `host:…`) are visible to someone who has the file. Labels, addresses, usernames, settings and all secrets are encrypted.
+The vault is an SQLite file (with its `-wal` and `-shm` side files, which hold recent writes until SQLite folds them into the file). On Linux and macOS all of them, and the folder that holds the vaults, are readable only by your user (modes `0600` and `0700`). Its schema, the vault id, the key slots (their kinds, KDF parameters, public metadata such as passkey credential ids, and wrapped keys), the number of records and their record identifiers (an entity kind and a random UUID, such as `host:…`) are visible to someone who has the file. Labels, addresses, usernames, settings and all secrets are encrypted.
 
 ## Locking
 

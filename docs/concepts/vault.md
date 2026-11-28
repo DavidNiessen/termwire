@@ -33,6 +33,8 @@ The lock screen shows the methods set up for the selected vault on this device, 
 
 At least one method other than the PIN, auto-unlock and recovery codes always remains. Unlock methods belong to this device's copy of the vault: removing the master password here does not change your other devices. Losing every method on a device is recoverable only with a recovery code, the master password on another device, another paired device, or an encrypted backup — see [Backups](#backups).
 
+Changing the master password, turning on auto-unlock and creating recovery codes ask you first to confirm with one of the vault's unlock methods (a recovery code is used up), as deleting the vault does: someone at an unlocked, unattended computer cannot add their own way in. Recovery codes are saved through the system save dialog, which asks before it replaces a file.
+
 What each method protects against, and how, is in [Vault cryptography](/security/vault-crypto#key-slots).
 
 ::: info Android
