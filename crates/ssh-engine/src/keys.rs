@@ -127,6 +127,9 @@ pub fn decode_private_key(text: &str, passphrase: Option<&str>) -> Result<Privat
                     "PuTTY key format version {version}"
                 )));
             }
+            // `from_ppk` takes the passphrase as an owned `String` and keeps it in its own
+            // container (dropped without zeroizing): there is no way to pass a `Zeroizing`
+            // one, so this is the only copy we make.
             PrivateKey::from_ppk(text, passphrase.map(ToOwned::to_owned)).map_err(|e| {
                 if encrypted {
                     KeyError::WrongPassphrase

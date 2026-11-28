@@ -417,8 +417,10 @@ async fn keyboard_interactive(
                         ))
                         .await;
                     match answer {
-                        Some(a) if a.len() == prompts.len() => {
-                            a.iter().map(|s| s.as_str().to_owned()).collect()
+                        // russh takes plain `String`s: move each answer's buffer into it
+                        // instead of copying, so no second copy outlives the zeroizing one.
+                        Some(mut a) if a.len() == prompts.len() => {
+                            a.iter_mut().map(|s| std::mem::take(&mut **s)).collect()
                         }
                         // Cancelled: answer with empty strings so the server fails this round.
                         _ => {
