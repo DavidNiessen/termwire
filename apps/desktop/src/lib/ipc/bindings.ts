@@ -1355,6 +1355,11 @@ export type PlatformInfo_Deserialize = {
 	nativeDecorations: boolean,
 	/**  Whether this build can open local terminals (not available in sandboxed builds / mobile). */
 	localTerminal: boolean,
+	/**
+	 *  Windows: the OS build (e.g. 22631). Local terminals run through its ConPTY, whose
+	 *  behaviour on resize the terminal emulator has to match.
+	 */
+	windowsBuild?: number | null,
 };
 
 export type PlatformInfo_Serialize = {
@@ -1368,6 +1373,11 @@ export type PlatformInfo_Serialize = {
 	nativeDecorations: boolean,
 	/**  Whether this build can open local terminals (not available in sandboxed builds / mobile). */
 	localTerminal: boolean,
+	/**
+	 *  Windows: the OS build (e.g. 22631). Local terminals run through its ConPTY, whose
+	 *  behaviour on resize the terminal emulator has to match.
+	 */
+	windowsBuild: number | null,
 };
 
 export type PlatformKind = "macos" | "windows" | "linux" | "ios" | "android";

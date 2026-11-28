@@ -382,6 +382,7 @@ function platform(): PlatformInfo {
     decorationLayout: params.get('layout'),
     nativeDecorations: mobile,
     localTerminal: !mobile,
+    windowsBuild: kind === 'windows' ? 22631 : null,
   };
 }
 

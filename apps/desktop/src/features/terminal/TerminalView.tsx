@@ -11,7 +11,7 @@ import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { Terminal } from '@xterm/xterm';
+import { Terminal, type IWindowsPty } from '@xterm/xterm';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpToLine,
@@ -109,6 +109,11 @@ function decodeBase64(b64: string): Uint8Array {
   return out;
 }
 
+/** xterm's description of the system ConPTY that local Windows terminals run through. */
+function conPty(build: number | null | undefined): IWindowsPty {
+  return build ? { backend: 'conpty', buildNumber: build } : { backend: 'conpty' };
+}
+
 export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolean }) {
   const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -157,6 +162,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   useEffect(() => {
     windowsRef.current = platform.kind === 'windows';
   }, [platform.kind]);
+  // A local terminal on Windows runs through the system's ConPTY: xterm must resize the way it
+  // does (no pulling scrollback into view; reflow only on builds whose ConPTY reflows),
+  // otherwise their cursor rows drift apart and the cursor jumps away from the prompt.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term || tab.protocol !== 'local' || platform.kind !== 'windows') return;
+    term.options.windowsPty = conPty(platform.windowsBuild);
+  }, [tab.protocol, platform.kind, platform.windowsBuild]);
   /** Resolves when the shell answers the integration bootstrap. */
   const readyRef = useRef<((shell: string) => void) | null>(null);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
@@ -219,6 +232,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       macOptionIsMeta: settingsRef.current.optionAsMeta,
       rightClickSelectsWord: false,
       overviewRuler: { width: 8 },
+      ...(tab.protocol === 'local' && platform.kind === 'windows'
+        ? { windowsPty: conPty(platform.windowsBuild) }
+        : {}),
       theme: themeColors(themeId, scheme, preset),
       linkHandler: {
         activate: (_e, uri) => {
@@ -812,13 +828,39 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const term = termRef.current;
     if (!term) return false;
     const atPrompt = term.buffer.active.type === 'normal' && acRef.current?.phase() !== 'running';
+    /**
+     * Clears the screen and the scrollback. A local Windows terminal runs through ConPTY,
+     * which keeps its own copy of the screen and places the cursor absolutely: clearing only
+     * here (which moves the prompt line to the top) would make the cursor jump back down to
+     * where ConPTY has it. There the shell is asked to clear instead, or, while a program
+     * runs, the screen is erased without moving the cursor.
+     */
+    const clearScreen = (t: typeof term) => {
+      if (tab.protocol !== 'local' || !windowsRef.current) {
+        t.clear();
+        return;
+      }
+      const ac = acRef.current;
+      if (t.buffer.active.type === 'normal' && ac?.phase() === 'input') {
+        if (dialectRef.current() === 'cmd') {
+          // cmd has no key for it: clear the line, run cls, then type the line again.
+          writeSession(`${clearLineKeys('cmd')}cls\r${ac.input()?.line ?? ''}`);
+        } else {
+          // PSReadLine, readline, zsh and fish clear the screen on Ctrl+L and keep the line.
+          writeSession('\x0c');
+        }
+        t.write('\x1b[3J');
+        return;
+      }
+      t.write('\x1b[2J\x1b[3J');
+    };
     switch (action) {
       case 'search':
         setSearchOpen(true);
         return true;
       case 'clear':
-        term.clear();
         acRef.current?.close();
+        clearScreen(term);
         return true;
       case 'zoomIn':
         setZoom((z) => z + 1);

@@ -12,6 +12,7 @@ const FALLBACK: PlatformInfo = {
   decorationLayout: null,
   nativeDecorations: false,
   localTerminal: false,
+  windowsBuild: null,
 };
 
 export function usePlatform(): PlatformInfo {

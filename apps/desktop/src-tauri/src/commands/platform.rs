@@ -27,6 +27,9 @@ pub struct PlatformInfo {
     pub native_decorations: bool,
     /// Whether this build can open local terminals (not available in sandboxed builds / mobile).
     pub local_terminal: bool,
+    /// Windows: the OS build (e.g. 22631). Local terminals run through its ConPTY, whose
+    /// behaviour on resize the terminal emulator has to match.
+    pub windows_build: Option<u32>,
 }
 
 const fn kind() -> PlatformKind {
@@ -61,6 +64,23 @@ const fn decoration_layout() -> Option<String> {
     None
 }
 
+#[cfg(windows)]
+fn windows_build() -> Option<u32> {
+    windows_registry::LOCAL_MACHINE
+        .open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .ok()?
+        .get_string("CurrentBuildNumber")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+#[cfg(not(windows))]
+const fn windows_build() -> Option<u32> {
+    None
+}
+
 /// Returns information about the platform the app is running on.
 #[tauri::command]
 #[specta::specta]
@@ -75,5 +95,6 @@ pub fn platform_info() -> PlatformInfo {
         decoration_layout: decoration_layout(),
         native_decorations: std::env::var_os("TERMWIRE_NATIVE_DECORATIONS").is_some() || mobile,
         local_terminal: !mobile,
+        windows_build: windows_build(),
     }
 }
