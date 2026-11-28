@@ -626,7 +626,22 @@ pub fn detect_windows(env: &dyn DetectEnv, wsl_list: Option<&[u8]>) -> Vec<Termi
         has_powershell.then_some(powershell.as_str()),
         &cmd,
     ));
+    show_only(&mut out, |p| p.id == "windows-powershell" || p.id == "cmd");
     out
+}
+
+/// Keeps the profiles `keep` picks in the new-tab menus and hides the rest (they stay listed
+/// in Settings, one click from being shown). With none picked, the first one stays visible so
+/// a new tab always has a shell.
+fn show_only(profiles: &mut [TerminalProfile], keep: impl Fn(&TerminalProfile) -> bool) {
+    for p in profiles.iter_mut() {
+        p.hidden = !keep(p);
+    }
+    if profiles.iter().all(|p| p.hidden)
+        && let Some(first) = profiles.first_mut()
+    {
+        first.hidden = false;
+    }
 }
 
 /// macOS and Linux: the login shell (`$SHELL`), then the other shells in `/etc/shells` that
@@ -682,6 +697,8 @@ pub fn detect_unix(env: &dyn DetectEnv) -> Vec<TerminalProfile> {
             &["-l"],
         ));
     }
+    // Only the login shell (found first) is offered in the new-tab menus.
+    show_only(&mut out, |_| false);
     out
 }
 
@@ -808,6 +825,25 @@ mod tests {
         assert_eq!(wsl.shell(), None);
         assert_eq!(wsl.shell_name(), None);
         assert_eq!(wsl.os_name().as_deref(), Some("Linux (WSL Ubuntu-22.04)"));
+        // Only Windows PowerShell and Command Prompt are in the new-tab menus at first.
+        let shown: Vec<&str> = p
+            .iter()
+            .filter(|p| !p.hidden)
+            .map(|p| p.id.as_str())
+            .collect();
+        assert_eq!(shown, ["windows-powershell", "cmd"]);
+    }
+
+    #[test]
+    fn something_stays_visible() {
+        // Neither Windows PowerShell nor cmd: the first shell found is shown.
+        let env = FakeEnv::default()
+            .var("SystemRoot", r"C:\WINDOWS")
+            .var("ProgramFiles", r"C:\Program Files")
+            .file(r"C:\Program Files\PowerShell\7\pwsh.exe");
+        let p = detect_windows(&env, None);
+        assert_eq!(ids(&p), ["pwsh"]);
+        assert!(!p[0].hidden);
     }
 
     #[test]
@@ -888,6 +924,11 @@ mod tests {
         assert_eq!(p[0].program, "/usr/bin/zsh");
         assert_eq!(p[0].name, "Zsh");
         assert!(p.iter().all(|p| p.args == ["-l"]));
+        // Only the login shell is in the new-tab menus at first.
+        assert_eq!(
+            p.iter().map(|p| p.hidden).collect::<Vec<_>>(),
+            [false, true, true]
+        );
         // Nothing found: /bin/sh.
         let p = detect_unix(&FakeEnv::default().file("/bin/sh"));
         assert_eq!(ids(&p), ["shell-sh"]);
