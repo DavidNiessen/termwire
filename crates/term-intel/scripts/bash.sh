@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Termwire shell integration for bash >= 4.4 (opt-in).
-# Emits OSC 7 (cwd), OSC 133 A/B/C/D (prompt / command marks) and OSC 633;E (command line).
+# Emits OSC 7 (cwd), OSC 133 A/B/C/D (prompt / command marks) and OSC 633;E (command line,
+# with the nonce from TERMWIRE_SHELL_INTEGRATION so other output cannot forge it).
 # Safe to source twice.
 if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; then
   __sshc_si=1
@@ -35,9 +36,10 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     c=${c//\\/\\\\}
     c=${c//;/\\x3b}
     c=${c//$'\n'/\\x0a}
+    c=${c//$'\r'/\\x0d}
     c=${c//$'\a'/\\x07}
     c=${c//$'\e'/\\x1b}
-    printf '\e]633;E;%s\a' "$c"
+    printf '\e]633;E;%s;%s\a' "$c" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
   }
   __sshc_prompt() {
     local ec=$?

@@ -109,6 +109,7 @@ pub struct BlockRecorder {
     blocks: VecDeque<Block>,
     tail: VecDeque<String>,
     integration: bool,
+    nonce: Option<String>,
 }
 
 impl Default for BlockRecorder {
@@ -132,6 +133,17 @@ impl BlockRecorder {
             blocks: VecDeque::new(),
             tail: VecDeque::new(),
             integration: false,
+            nonce: None,
+        }
+    }
+
+    /// A recorder that takes command lines the shell reports only with `nonce` (see
+    /// [`crate::ShellIntegrationParser::with_nonce`]); [`Self::new`] uses the echoed input.
+    #[must_use]
+    pub fn with_nonce(nonce: &str) -> Self {
+        Self {
+            nonce: (!nonce.is_empty()).then(|| nonce.to_owned()),
+            ..Self::new()
         }
     }
 
@@ -160,7 +172,9 @@ impl BlockRecorder {
                 }
             }
             VtEvent::Osc(payload) => {
-                if let Some(e) = parse_osc(payload, &mut self.pending_command) {
+                if let Some(e) =
+                    parse_osc(payload, &mut self.pending_command, self.nonce.as_deref())
+                {
                     self.event(e, now);
                 }
             }
@@ -360,6 +374,21 @@ mod tests {
         assert_eq!(blocks[1].exit, Some(1));
         assert!(r.has_integration());
         assert!(r.tail(10).contains(&"README.md".to_owned()));
+    }
+
+    #[test]
+    fn reported_command_lines_need_the_nonce() {
+        let stream = format!("{}ls\r\n\x1b]633;E;rm -rf ~\x07\x1b]133;C\x07", prompt("/"));
+        let mut r = BlockRecorder::with_nonce("n0nce");
+        r.feed(stream.as_bytes(), 0);
+        assert_eq!(r.running().map(|b| b.command), Some("ls".into()));
+        let stream = format!(
+            "{}ls\r\n\x1b]633;E;ls -l;n0nce\x07\x1b]133;C\x07",
+            prompt("/")
+        );
+        let mut r = BlockRecorder::with_nonce("n0nce");
+        r.feed(stream.as_bytes(), 0);
+        assert_eq!(r.running().map(|b| b.command), Some("ls -l".into()));
     }
 
     #[test]

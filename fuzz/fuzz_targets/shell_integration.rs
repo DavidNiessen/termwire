@@ -3,7 +3,7 @@
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let mut p = term_intel::shell::ShellIntegrationParser::new();
+    let mut p = term_intel::shell::ShellIntegrationParser::with_nonce("nonce");
     for chunk in data.chunks(7) {
         let _ = p.feed(chunk);
     }

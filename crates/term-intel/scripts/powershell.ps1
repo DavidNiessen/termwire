@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Termwire shell integration for Windows PowerShell 5.1 and PowerShell 7 (opt-in).
-# Emits OSC 633 A/B/C/D (prompt and command marks), E (command line) and P (Cwd, Shell and,
-# once, the aliases and functions the session knows). Safe to load twice.
+# Emits OSC 633 A/B/C/D (prompt and command marks), E (command line, with the nonce from
+# TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell and, once, the aliases and functions the
+# session knows). Safe to load twice.
 if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
   $Global:__VpSi = $true
   $Global:__VpHist = -1
@@ -49,7 +50,8 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     function Global:PSConsoleHostReadLine {
       $line = (& $Global:__VpReadLine) -join ''
       $Global:__VpExit = $global:LASTEXITCODE
-      [Console]::Write("$([char]27)]633;E;$(__VpEsc $line)$([char]7)$([char]27)]633;C$([char]7)")
+      $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+      [Console]::Write("$([char]27)]633;E;$(__VpEsc $line);$n$([char]7)$([char]27)]633;C$([char]7)")
       $line
     }
   }

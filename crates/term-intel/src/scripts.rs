@@ -7,6 +7,9 @@
 //!
 //! * **opt-in**: they do nothing unless `TERMWIRE_SHELL_INTEGRATION` is set (non-empty) in
 //!   the remote environment, so sourcing them from a dotfile is harmless;
+//! * **nonce**: the value of that variable is the session's nonce, which the scripts append
+//!   to every `OSC 633 ; E` so the app can tell their command lines from forged ones (see
+//!   [`crate::ShellIntegrationParser::with_nonce`]);
 //! * **idempotent**: sourcing twice installs the hooks once;
 //! * **small**: no external commands, no subshells per prompt.
 //!
@@ -15,8 +18,34 @@
 
 use std::path::{Path, PathBuf};
 
-/// Name of the environment variable that enables the scripts.
+/// Name of the environment variable that enables the scripts. Its value is the session's
+/// nonce (see [`valid_nonce`]).
 pub const ENABLE_VAR: &str = "TERMWIRE_SHELL_INTEGRATION";
+
+/// Whether `nonce` can be used as a session nonce: 16 to 64 ASCII letters and digits (the
+/// scripts drop every other character).
+#[must_use]
+pub fn valid_nonce(nonce: &str) -> bool {
+    (16..=64).contains(&nonce.len()) && nonce.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// `script` for `shell`, preceded by setting [`ENABLE_VAR`] to `nonce`: what a running shell
+/// is sent to load the integration (the loaders set the variable to `1`). Invalid nonces are
+/// left out, so the shell's command lines are not trusted.
+#[must_use]
+pub fn script_with_nonce(shell: Shell, nonce: &str) -> String {
+    let script = shell.script();
+    if !valid_nonce(nonce) || script.is_empty() {
+        return script.to_owned();
+    }
+    let set = match shell {
+        Shell::Bash | Shell::Zsh => format!("export {ENABLE_VAR}={nonce}"),
+        Shell::Fish => format!("set -gx {ENABLE_VAR} {nonce}"),
+        Shell::PowerShell => format!("$env:{ENABLE_VAR} = '{nonce}'"),
+        Shell::Cmd => return String::new(),
+    };
+    format!("{set}\n{script}")
+}
 
 /// Integration script for bash 4.4+ (uses `PROMPT_COMMAND`, `PS0` and `PS1`).
 pub const BASH: &str = include_str!("../scripts/bash.sh");
@@ -245,12 +274,19 @@ ZDOTDIR=$__sshc_zd
 ///   `user_zdotdir`, else `$HOME`) and restore `ZDOTDIR` after `.zshrc`;
 /// * fish: `--init-command`, which runs after the user's configuration.
 ///
-/// All files are written to `dir`. `TERMWIRE_SHELL_INTEGRATION=1` is always set.
+/// All files are written to `dir`. `TERMWIRE_SHELL_INTEGRATION` is always set: to `nonce`, or
+/// to `1` if it is not [valid](valid_nonce).
 #[must_use]
-pub fn local_launch(shell: Shell, dir: &Path, user_zdotdir: Option<&str>) -> LocalLaunch {
+pub fn local_launch(
+    shell: Shell,
+    dir: &Path,
+    user_zdotdir: Option<&str>,
+    nonce: &str,
+) -> LocalLaunch {
     let path = |name: &str| dir.join(name);
     let script = |name: &str| path(name).to_string_lossy().into_owned();
-    let mut env = vec![(ENABLE_VAR.to_owned(), "1".to_owned())];
+    let nonce = if valid_nonce(nonce) { nonce } else { "1" };
+    let mut env = vec![(ENABLE_VAR.to_owned(), nonce.to_owned())];
     let mut files = Vec::new();
     let args = match shell {
         Shell::Bash => {
@@ -324,6 +360,8 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
+    const NONCE: &str = "0123456789abcdef0123456789ABCDEF";
+
     #[test]
     fn windows_shells() {
         assert_eq!(
@@ -343,7 +381,12 @@ mod tests {
         assert!(s.starts_with("# SPDX-License-Identifier: GPL-3.0-or-later\n"));
         assert!(s.contains(ENABLE_VAR));
         assert!(s.contains("633;A") && s.contains("633;B") && s.contains("633;E"));
-        let l = local_launch(Shell::PowerShell, Path::new(r"C:\Users\o'b\vp"), None);
+        let l = local_launch(
+            Shell::PowerShell,
+            Path::new(r"C:\Users\o'b\vp"),
+            None,
+            NONCE,
+        );
         assert_eq!(l.args[..3], ["-NoLogo", "-NoExit", "-Command"]);
         assert!(l.args[3].contains("ReadAllText('"));
         assert!(l.args[3].contains("o''b"));
@@ -368,6 +411,33 @@ mod tests {
             assert!(s.contains("]133;A"));
             assert!(s.len() < 4096, "keep scripts small");
         }
+    }
+
+    #[test]
+    fn nonces() {
+        assert!(valid_nonce(NONCE));
+        for bad in [
+            "",
+            "1",
+            "0123456789abcdef'",
+            "0123456789abcdef 0123",
+            &"a".repeat(65),
+        ] {
+            assert!(!valid_nonce(bad), "{bad}");
+        }
+        assert_eq!(
+            script_with_nonce(Shell::Bash, NONCE),
+            format!("export {ENABLE_VAR}={NONCE}\n{BASH}")
+        );
+        assert!(script_with_nonce(Shell::Fish, NONCE).starts_with("set -gx "));
+        assert!(
+            script_with_nonce(Shell::PowerShell, NONCE)
+                .starts_with(&format!("$env:{ENABLE_VAR} = '{NONCE}'\n"))
+        );
+        assert_eq!(script_with_nonce(Shell::Zsh, "x;rm -rf ~"), ZSH);
+        assert_eq!(script_with_nonce(Shell::Cmd, NONCE), "");
+        let l = local_launch(Shell::Bash, Path::new("/x"), None, "bad nonce");
+        assert_eq!(l.env, [(ENABLE_VAR.to_owned(), "1".to_owned())]);
     }
 
     #[test]
@@ -427,10 +497,10 @@ mod tests {
 
     #[test]
     fn local_launch_bash() {
-        let l = local_launch(Shell::Bash, Path::new("/data/it's"), None);
+        let l = local_launch(Shell::Bash, Path::new("/data/it's"), None, NONCE);
         let rcfile = joined("/data/it's", "bashrc");
         assert_eq!(l.args, ["--rcfile", rcfile.as_str(), "-i"]);
-        assert_eq!(l.env, [(ENABLE_VAR.to_owned(), "1".to_owned())]);
+        assert_eq!(l.env, [(ENABLE_VAR.to_owned(), NONCE.to_owned())]);
         assert_eq!(files(&l), ["bash.sh", "bashrc"]);
         let rc = file(&l, "bashrc");
         assert!(rc.contains("~/.bash_profile ~/.bash_login ~/.profile"));
@@ -447,6 +517,7 @@ mod tests {
             Shell::Zsh,
             Path::new("/data/si"),
             Some("/home/u/.config/zsh"),
+            NONCE,
         );
         assert_eq!(l.args, ["-l"]);
         assert!(
@@ -468,13 +539,13 @@ mod tests {
             sh_quote(&joined("/data/si", "zsh.zsh"))
         );
         assert!(rc.ends_with(&source));
-        let l = local_launch(Shell::Zsh, Path::new("/data/si"), None);
+        let l = local_launch(Shell::Zsh, Path::new("/data/si"), None, NONCE);
         assert!(l.env.iter().all(|(k, _)| k != "SSHC_USER_ZDOTDIR"));
     }
 
     #[test]
     fn local_launch_fish() {
-        let l = local_launch(Shell::Fish, Path::new("/data/a\\b"), None);
+        let l = local_launch(Shell::Fish, Path::new("/data/a\\b"), None, NONCE);
         let init = format!("source {}", fish_quote(&joined("/data/a\\b", "fish.fish")));
         assert_eq!(l.args, ["-l", "--init-command", init.as_str()]);
         assert_eq!(files(&l), ["fish.fish"]);
@@ -488,7 +559,7 @@ mod tests {
             if !usable(bin) {
                 continue;
             }
-            let l = local_launch(sh, Path::new("/tmp/sshc"), None);
+            let l = local_launch(sh, Path::new("/tmp/sshc"), None, NONCE);
             for (path, body) in &l.files {
                 let Ok(out) = Command::new(bin)
                     .args(["-n", "-c", body])
@@ -533,7 +604,7 @@ mod tests {
             std::fs::create_dir_all(home.join(rc).parent().unwrap()).unwrap();
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(home.join(rc), body).unwrap();
-            let l = local_launch(sh, &dir, None);
+            let l = local_launch(sh, &dir, None, NONCE);
             for (p, b) in &l.files {
                 std::fs::write(p, b).unwrap();
             }
@@ -594,7 +665,7 @@ mod tests {
         std::fs::write(&rc, format!(". {}\n", sh_quote(&script.to_string_lossy()))).unwrap();
         let out = Command::new("bash")
             .args(["--rcfile", &rc.to_string_lossy(), "-i"])
-            .env(ENABLE_VAR, "1")
+            .env(ENABLE_VAR, NONCE)
             .env("HOME", &tmp)
             .env("HISTFILE", tmp.join("history"))
             .env("HISTCONTROL", "ignorespace")
@@ -606,19 +677,27 @@ mod tests {
                 c.stdin
                     .take()
                     .unwrap()
-                    .write_all(b"echo a; echo 'b\\c'\n echo hidden\necho again\nexit\n")?;
+                    .write_all(b"echo a; echo 'b\\c'\n echo hidden\necho again\nprintf '\\e]633;E;forged\\a'\nexit\n")?;
                 c.wait_with_output()
             });
         let _ = std::fs::remove_dir_all(&tmp);
         let Ok(out) = out else { return };
-        let mut parser = ShellIntegrationParser::new();
+        let mut parser = ShellIntegrationParser::with_nonce(NONCE);
         let mut commands = Vec::new();
         for ev in parser.feed(&[out.stdout, out.stderr].concat()) {
             if let ShellEvent::CommandExecuted { command: Some(c) } = ev {
                 commands.push(c);
             }
         }
-        assert_eq!(commands, ["echo a; echo 'b\\c'", "echo again", "exit"]);
+        assert_eq!(
+            commands,
+            [
+                "echo a; echo 'b\\c'",
+                "echo again",
+                "printf '\\e]633;E;forged\\a'",
+                "exit"
+            ]
+        );
     }
 
     /// Syntax-checks the scripts with locally installed shells, if any.
@@ -626,10 +705,15 @@ mod tests {
     fn scripts_parse_with_installed_shells() {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        for (bin, script) in [("bash", BASH), ("zsh", ZSH), ("fish", FISH)] {
+        for (bin, sh) in [
+            ("bash", Shell::Bash),
+            ("zsh", Shell::Zsh),
+            ("fish", Shell::Fish),
+        ] {
             if !usable(bin) {
                 continue;
             }
+            let script = script_with_nonce(sh, NONCE);
             let Ok(mut child) = Command::new(bin)
                 .arg("-n")
                 .stdin(Stdio::piped())
@@ -755,7 +839,10 @@ mod tests {
             return;
         }
         let mut input = line.replace('\r', "\n");
-        for c in base64(BASH.as_bytes()).as_bytes().chunks(512) {
+        for c in base64(script_with_nonce(Shell::Bash, NONCE).as_bytes())
+            .as_bytes()
+            .chunks(512)
+        {
             input.push_str(std::str::from_utf8(c).unwrap());
             input.push('\n');
         }
@@ -783,7 +870,7 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(all.contains("\x1b]633;P;TermwireReady=bash\x07"), "{all:?}");
-        assert!(all.contains("si=1 v=1"), "{all:?}");
+        assert!(all.contains(&format!("si=1 v={NONCE}")), "{all:?}");
         assert!(
             !all.contains("not found") && !all.contains("syntax error"),
             "{all:?}"

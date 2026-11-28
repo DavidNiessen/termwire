@@ -7,7 +7,7 @@ fuzz_target!(|data: &[u8]| {
     let Some((&split, rest)) = data.split_first() else {
         return;
     };
-    let mut r = term_intel::BlockRecorder::new();
+    let mut r = term_intel::BlockRecorder::with_nonce("nonce");
     for (i, chunk) in rest.chunks(usize::from(split.max(1))).enumerate() {
         r.feed(chunk, i as i64);
     }

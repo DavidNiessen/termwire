@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Termwire shell integration for fish >= 3.1 (opt-in).
-# Emits OSC 7 (cwd) and, on fish 3 (fish 4 marks prompts natively), OSC 133 A/B/C/D and
-# OSC 633 E (command line). Safe to source twice.
+# Emits OSC 7 (cwd), OSC 633 E (command line, with the nonce from TERMWIRE_SHELL_INTEGRATION
+# so other output cannot forge it) and, on fish 3 (fish 4 marks prompts natively), OSC 133
+# A/B/C/D. Safe to source twice.
 if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q __sshc_si
     set -g __sshc_si 1
     function __sshc_osc7
@@ -10,11 +11,18 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
     function __sshc_restore_status
         return $argv[1]
     end
-    if not string match -qr '^[4-9]' -- $version
-        function __sshc_preexec --on-event fish_preexec
-            set -l c (string replace -a -- '\\' '\\\\' $argv[1] | string replace -a -- ';' '\\x3b')
-            printf '\e]633;E;%s\a\e]133;C\a' (string join -- '\\x0a' $c)
+    function __sshc_preexec --on-event fish_preexec
+        # Backslash doubled; `;`, BEL, ESC, CR and BS as \xHH, newlines joined as \x0a.
+        set -l c (string replace -a -- '\\' '\\\\' $argv[1] | string replace -a -- ';' '\\x3b' | \
+            string replace -a -- \a '\\x07' | string replace -a -- \e '\\x1b' | \
+            string replace -a -- \r '\\x0d' | string replace -a -- \b '\\x08')
+        set -l n (string replace -ra -- '[^A-Za-z0-9]' '' "$TERMWIRE_SHELL_INTEGRATION")
+        printf '\e]633;E;%s;%s\a' (string join -- '\\x0a' $c) "$n"
+        if not string match -qr '^[4-9]' -- $version
+            printf '\e]133;C\a'
         end
+    end
+    if not string match -qr '^[4-9]' -- $version
         function __sshc_postexec --on-event fish_postexec
             printf '\e]133;D;%s\a' $status
         end
