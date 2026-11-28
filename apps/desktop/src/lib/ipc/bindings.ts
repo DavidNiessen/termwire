@@ -61,6 +61,20 @@ export const commands = {
 	/**  Removes every recovery code of the open vault. */
 	vaultRemoveRecoveryCodes: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_recovery_codes", undefined, options),
 	/**
+	 *  Saves recovery codes the user was just shown to a text file at `path` (chosen in the save
+	 *  dialog). Only well-formed codes are accepted and the file holds nothing else, so this
+	 *  cannot be used to write arbitrary content.
+	 */
+	vaultSaveRecoveryCodes: (path: string, codes: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("vault_save_recovery_codes", { path, codes }, options),
+	/**
+	 *  Deletes vault `name` from this device, after the user proves with `request` that they can
+	 *  open it (any of its unlock methods; a recovery code is used up, like the vault). The proof
+	 *  runs on a separate handle of the file, so a wrong answer leaves the open vault as it is.
+	 *  Its key-store entries, Windows Hello / Secure Enclave keys, session logs and local Git
+	 *  sync copies go with it. Other devices keep their copies of the vault.
+	 */
+	vaultDelete: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_delete", { name, request }, options),
+	/**
 	 *  Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). Off
 	 *  deletes the key-store entry.
 	 */
@@ -1355,6 +1369,11 @@ export type PlatformInfo_Deserialize = {
 	nativeDecorations: boolean,
 	/**  Whether this build can open local terminals (not available in sandboxed builds / mobile). */
 	localTerminal: boolean,
+	/**
+	 *  Windows: the OS build (e.g. 22631). Local terminals run through its ConPTY, whose
+	 *  behaviour on resize the terminal emulator has to match.
+	 */
+	windowsBuild?: number | null,
 };
 
 export type PlatformInfo_Serialize = {
@@ -1368,6 +1387,11 @@ export type PlatformInfo_Serialize = {
 	nativeDecorations: boolean,
 	/**  Whether this build can open local terminals (not available in sandboxed builds / mobile). */
 	localTerminal: boolean,
+	/**
+	 *  Windows: the OS build (e.g. 22631). Local terminals run through its ConPTY, whose
+	 *  behaviour on resize the terminal emulator has to match.
+	 */
+	windowsBuild: number | null,
 };
 
 export type PlatformKind = "macos" | "windows" | "linux" | "ios" | "android";

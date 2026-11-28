@@ -136,7 +136,12 @@ function seed(): MockDb {
     forwards: new Map(),
     knownHosts: new Map(),
     workspaces: new Map(),
-    settings: new Map(),
+    // The offer to install the local AI is answered, except with `?aiOffer` (its own test).
+    settings: new Map(
+      new URLSearchParams(window.location.search).has('aiOffer')
+        ? []
+        : [['ai', { enabled: false, useSelection: true, offerDismissed: true }]],
+    ),
     secrets: new Map(),
     syncTargets: new Map(),
   };
@@ -382,6 +387,7 @@ function platform(): PlatformInfo {
     decorationLayout: params.get('layout'),
     nativeDecorations: mobile,
     localTerminal: !mobile,
+    windowsBuild: kind === 'windows' ? 22631 : null,
   };
 }
 
@@ -568,6 +574,34 @@ const handlers: Record<string, Handler> = {
     return vaultState({ active: name, locked: false });
   },
   vault_lock: () => vaultState({ locked: true, needsNewPassword: false }),
+  vault_delete: (a) => {
+    const name = a.name as string;
+    const req = a.request as UnlockRequest;
+    const m = methodsByVault.get(name) ?? NO_METHODS;
+    const ok =
+      req.method === 'password'
+        ? m.password && req.password === 'password'
+        : req.method === 'twoFactor'
+          ? m.twoFactor && req.password === 'password'
+          : req.method === 'recoveryCode'
+            ? (mockRecovery.get(name) ?? []).includes(normalizeCode(req.code))
+            : req.method === 'pin'
+              ? m.pin && req.pin === mockPins.get(name)
+              : req.method === 'device'
+                ? m.device
+                : m.passkeys.some((p) => !p.twoFactor);
+    if (!ok) wrongPassword();
+    methodsByVault.delete(name);
+    mockRecovery.delete(name);
+    mockPins.delete(name);
+    const vaults = vault.vaults.filter((v) => v !== name);
+    return vaultState({
+      vaults,
+      active: vaults[0] ?? null,
+      locked: true,
+      needsNewPassword: false,
+    });
+  },
   vault_set_password: () => {
     const recovering = vault.needsNewPassword;
     vaultState({ needsNewPassword: false });
@@ -579,6 +613,7 @@ const handlers: Record<string, Handler> = {
       passkeys: vault.methods.passkeys.filter((p) => !p.twoFactor),
     });
   },
+  vault_save_recovery_codes: () => null,
   vault_new_recovery_codes: () => {
     requireUnlocked();
     const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -789,6 +824,7 @@ const handlers: Record<string, Handler> = {
     explanation: 'The branch has no upstream yet; set it while pushing.',
     risk: 'low',
   }),
+  ai_install: () => null,
   ai_status: () => ({
     state: 'notInstalled',
     modelName: 'Qwen2.5-Coder-1.5B-Instruct (Q4_K_M)',

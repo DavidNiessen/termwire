@@ -114,7 +114,7 @@ const RIGHT = '\x1b[C';
 
 /**
  * Text-editor keys (Settings → Terminal → Text-editor shortcuts), outside macOS: Ctrl+A selects
- * everything on screen (then Ctrl+C copies it), Ctrl+Backspace and Ctrl+Delete delete a word,
+ * the command being typed (everything on screen when there is none; then Ctrl+C copies it), Ctrl+Backspace and Ctrl+Delete delete a word,
  * Ctrl+←/→ move by word. With the line at the prompt known, the word keys become plain
  * Backspace, Delete and arrow presses, which every shell (cmd and PowerShell too) understands;
  * otherwise POSIX line editors get their own word bindings. Full-screen programs (vim, tmux,
@@ -167,4 +167,25 @@ export function editorKey(
     default:
       return null;
   }
+}
+
+/** Terminal cells `s` takes: wide (CJK, emoji) characters two, combining marks none. */
+export function cellWidth(s: string): number {
+  let n = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (/\p{M}/u.test(ch) || c === 0x200d) continue;
+    const wide =
+      (c >= 0x1100 && c <= 0x115f) ||
+      (c >= 0x2e80 && c <= 0xa4cf) ||
+      (c >= 0xac00 && c <= 0xd7a3) ||
+      (c >= 0xf900 && c <= 0xfaff) ||
+      (c >= 0xfe30 && c <= 0xfe4f) ||
+      (c >= 0xff00 && c <= 0xff60) ||
+      (c >= 0xffe0 && c <= 0xffe6) ||
+      (c >= 0x1f300 && c <= 0x1faff) ||
+      (c >= 0x20000 && c <= 0x3fffd);
+    n += wide ? 2 : 1;
+  }
+  return n;
 }

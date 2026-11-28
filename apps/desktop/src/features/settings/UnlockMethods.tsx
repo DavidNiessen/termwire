@@ -7,6 +7,7 @@
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
   Copy,
+  Download,
   Fingerprint,
   Hash,
   LifeBuoy,
@@ -20,6 +21,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { askConfirm } from '@/components/ask';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
@@ -27,6 +29,7 @@ import { Card, Row } from '@/components/ui/misc';
 import { Dialog } from '@/components/ui/overlay';
 import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
 
+import { DeleteVaultDialog } from '../vault-lock/DeleteVaultDialog';
 import { deviceLabelKey } from '../vault-lock/methods';
 
 type Run = (fn: () => Promise<VaultStatus>, ok: string) => Promise<boolean>;
@@ -86,6 +89,7 @@ export function UnlockMethods({
   const [keyPin, setKeyPin] = useState('');
   const [tfPassword, setTfPassword] = useState('');
   const [tfPassword2, setTfPassword2] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const passkeys = m.passkeys.filter((p) => !p.twoFactor);
   const twoFactorKeys = m.passkeys.filter((p) => p.twoFactor);
   const pinOk = pin.length >= 4 && pin === pin2;
@@ -346,6 +350,22 @@ export function UnlockMethods({
 
       <RecoveryCodes status={status} onStatus={onStatus} />
 
+      <Card title={t('vaults.deleteCard')}>
+        <Row label={t('vaults.deleteMenu')} description={t('vaults.deleteCardHint')}>
+          <Button variant="ghost" className="text-danger" onClick={() => setDeleting(true)}>
+            <Trash2 className="size-4" />
+            {t('vaults.delete')}
+          </Button>
+        </Row>
+        {deleting ? (
+          <DeleteVaultDialog
+            status={status}
+            onStatus={onStatus}
+            onClose={() => setDeleting(false)}
+          />
+        ) : null}
+      </Card>
+
       <Card title={t('unlock.autoUnlockTitle')}>
         <Row label={t('unlock.autoUnlock')} description={t('unlock.autoUnlockHint')}>
           <Switch
@@ -388,11 +408,35 @@ function RecoveryCodes({
   const count = status.methods.recoveryCodes;
 
   const create = async () => {
-    if (count > 0 && !window.confirm(t('unlock.recoveryReplaceConfirm'))) return;
+    if (
+      count > 0 &&
+      !(await askConfirm({
+        title: t('unlock.recoveryRenew'),
+        description: t('unlock.recoveryReplaceConfirm'),
+        confirm: t('unlock.recoveryRenew'),
+        danger: true,
+      }))
+    )
+      return;
     try {
       setSaved(false);
       setCodes(await commands.vaultNewRecoveryCodes());
       onStatus(await commands.vaultStatus());
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  const saveCodes = async (list: string[]) => {
+    try {
+      const { save } = await import('@tauri-apps/plugin-dialog');
+      const path = await save({
+        defaultPath: `termwire-recovery-codes-${status.active ?? 'vault'}.txt`,
+        filters: [{ name: 'Text', extensions: ['txt'] }],
+      });
+      if (!path) return;
+      await commands.vaultSaveRecoveryCodes(path, list);
+      toast.success(t('unlock.recoveryFileSaved'));
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -412,10 +456,20 @@ function RecoveryCodes({
               variant="ghost"
               className="text-danger"
               disabled={busy}
-              onClick={() => {
-                if (window.confirm(t('unlock.recoveryRemoveConfirm')))
-                  void run(() => commands.vaultRemoveRecoveryCodes(), t('unlock.recoveryRemoved'));
-              }}
+              onClick={() =>
+                void askConfirm({
+                  title: t('unlock.recoveryRemoveTitle'),
+                  description: t('unlock.recoveryRemoveConfirm'),
+                  confirm: t('unlock.recoveryRemove'),
+                  danger: true,
+                }).then((ok) => {
+                  if (ok)
+                    void run(
+                      () => commands.vaultRemoveRecoveryCodes(),
+                      t('unlock.recoveryRemoved'),
+                    );
+                })
+              }
             >
               {t('unlock.recoveryRemove')}
             </Button>
@@ -444,6 +498,10 @@ function RecoveryCodes({
               >
                 <Copy className="size-4" />
                 {t('unlock.recoveryCopy')}
+              </Button>
+              <Button variant="secondary" onClick={() => void saveCodes(codes)}>
+                <Download className="size-4" />
+                {t('unlock.recoverySave')}
               </Button>
               <Button variant="primary" disabled={!saved} onClick={() => setCodes(null)}>
                 {t('common.done')}

@@ -11,25 +11,33 @@ import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { Terminal } from '@xterm/xterm';
+import { Terminal, type IWindowsPty } from '@xterm/xterm';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpToLine,
   ChevronDown,
-  Lightbulb,
   ChevronUp,
+  ClipboardPaste,
+  Copy,
+  Eraser,
+  Lightbulb,
   Loader2,
   RotateCw,
+  Search,
+  TextSelect,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { askConfirm } from '@/components/ask';
+import { PointMenu } from '@/components/ui/overlay';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
+import i18n from '@/lib/i18n';
 import { commands, errorMessage, isTauri, type PathSource, type SessionEvent } from '@/lib/ipc';
 import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
 import { useHosts, useSettings } from '@/lib/queries';
@@ -67,7 +75,7 @@ import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
-import { clipboardKey, editorKey, macEditingKeys } from './keys';
+import { cellWidth, clipboardKey, editorKey, macEditingKeys } from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 
 /** Where path suggestions can be listed for this tab. */
@@ -109,6 +117,11 @@ function decodeBase64(b64: string): Uint8Array {
   return out;
 }
 
+/** xterm's description of the system ConPTY that local Windows terminals run through. */
+function conPty(build: number | null | undefined): IWindowsPty {
+  return build ? { backend: 'conpty', buildNumber: build } : { backend: 'conpty' };
+}
+
 export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolean }) {
   const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -121,6 +134,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const sessionRef = useRef<string | null>(null);
   const [prompt, setPrompt] = useState<PendingPrompt | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** Where the terminal's right-click menu is open. */
+  const [termMenu, setTermMenu] = useState<{ x: number; y: number; selection: boolean } | null>(
+    null,
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [searchOpts, setSearchOpts] = useState({
     caseSensitive: false,
@@ -157,6 +174,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   useEffect(() => {
     windowsRef.current = platform.kind === 'windows';
   }, [platform.kind]);
+  // A local terminal on Windows runs through the system's ConPTY: xterm must resize the way it
+  // does (no pulling scrollback into view; reflow only on builds whose ConPTY reflows),
+  // otherwise their cursor rows drift apart and the cursor jumps away from the prompt.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term || tab.protocol !== 'local' || platform.kind !== 'windows') return;
+    term.options.windowsPty = conPty(platform.windowsBuild);
+  }, [tab.protocol, platform.kind, platform.windowsBuild]);
   /** Resolves when the shell answers the integration bootstrap. */
   const readyRef = useRef<((shell: string) => void) | null>(null);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
@@ -219,6 +244,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       macOptionIsMeta: settingsRef.current.optionAsMeta,
       rightClickSelectsWord: false,
       overviewRuler: { width: 8 },
+      ...(tab.protocol === 'local' && platform.kind === 'windows'
+        ? { windowsPty: conPty(platform.windowsBuild) }
+        : {}),
       theme: themeColors(themeId, scheme, preset),
       linkHandler: {
         activate: (_e, uri) => {
@@ -495,6 +523,32 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (current?.kind === 'terminal' && current.customTitle) return;
       if (title && settingsRef.current.remoteTitles) updateTab(tab.id, { title });
     });
+    /** The selection is the command at the prompt, made by Ctrl+A. */
+    let inputSelected = false;
+    let selecting = false;
+    term.onSelectionChange(() => {
+      if (!selecting) inputSelected = false;
+    });
+    /** Selects the command being typed, or everything when there is none. */
+    const selectInput = () => {
+      const input = ac.phase() === 'input' ? ac.input() : null;
+      const buf = term.buffer.active;
+      if (!input?.line.trim() || buf.type !== 'normal') {
+        term.selectAll();
+        return;
+      }
+      const cols = term.cols;
+      const cursor = (buf.baseY + buf.cursorY) * cols + buf.cursorX;
+      const start = cursor - cellWidth(input.line.slice(0, input.cursor));
+      if (start < 0) {
+        term.selectAll();
+        return;
+      }
+      selecting = true;
+      term.select(start % cols, Math.floor(start / cols), cellWidth(input.line));
+      selecting = false;
+      inputSelected = true;
+    };
     term.attachCustomKeyEventHandler((e) => {
       if (ac.handleKey(e)) return false;
       if (e.type !== 'keydown') return true;
@@ -543,7 +597,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         default:
           break;
       }
-      if (!apple && settingsRef.current.editorKeys) {
+      // The typed command selected with Ctrl+A acts like selected text in a field: typing
+      // replaces it, Backspace and Delete remove it.
+      if (inputSelected && term.hasSelection() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const printable = e.key.length === 1;
+        if (printable || e.key === 'Backspace' || e.key === 'Delete') {
+          inputSelected = false;
+          term.clearSelection();
+          const clear = clearLineKeys(dialectRef.current());
+          ac.noteInput(clear);
+          send(clear);
+          if (printable) return true;
+          e.preventDefault();
+          return false;
+        }
+      }
+      if (!apple && settingsRef.current.editorShortcuts) {
         const k = editorKey(e, {
           fullScreen: term.buffer.active.type === 'alternate',
           input: ac.phase() === 'input' ? ac.input() : null,
@@ -552,7 +621,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (k) {
           e.preventDefault();
           if ('selectAll' in k) {
-            term.selectAll();
+            selectInput();
           } else if (k.send) {
             ac.noteInput(k.send);
             send(k.send);
@@ -812,13 +881,39 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const term = termRef.current;
     if (!term) return false;
     const atPrompt = term.buffer.active.type === 'normal' && acRef.current?.phase() !== 'running';
+    /**
+     * Clears the screen and the scrollback. A local Windows terminal runs through ConPTY,
+     * which keeps its own copy of the screen and places the cursor absolutely: clearing only
+     * here (which moves the prompt line to the top) would make the cursor jump back down to
+     * where ConPTY has it. There the shell is asked to clear instead, or, while a program
+     * runs, the screen is erased without moving the cursor.
+     */
+    const clearScreen = (t: typeof term) => {
+      if (tab.protocol !== 'local' || !windowsRef.current) {
+        t.clear();
+        return;
+      }
+      const ac = acRef.current;
+      if (t.buffer.active.type === 'normal' && ac?.phase() === 'input') {
+        if (dialectRef.current() === 'cmd') {
+          // cmd has no key for it: clear the line, run cls, then type the line again.
+          writeSession(`${clearLineKeys('cmd')}cls\r${ac.input()?.line ?? ''}`);
+        } else {
+          // PSReadLine, readline, zsh and fish clear the screen on Ctrl+L and keep the line.
+          writeSession('\x0c');
+        }
+        t.write('\x1b[3J');
+        return;
+      }
+      t.write('\x1b[2J\x1b[3J');
+    };
     switch (action) {
       case 'search':
         setSearchOpen(true);
         return true;
       case 'clear':
-        term.clear();
         acRef.current?.close();
+        clearScreen(term);
         return true;
       case 'zoomIn':
         setZoom((z) => z + 1);
@@ -1194,16 +1289,69 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         ref={containerRef}
         className="terminal-host min-h-0 flex-1"
         onContextMenu={(e) => {
-          if (!settingsRef.current.rightClickPaste) return;
           e.preventDefault();
-          void navigator.clipboard
-            .readText()
-            .then((text) => {
-              if (text) termRef.current?.paste(text);
-            })
-            .catch(() => undefined);
+          if (settingsRef.current.rightClickPaste) {
+            void readText()
+              .then((text) => {
+                if (text) termRef.current?.paste(text);
+              })
+              .catch(() => undefined);
+            return;
+          }
+          setTermMenu({
+            x: e.clientX,
+            y: e.clientY,
+            selection: termRef.current?.hasSelection() ?? false,
+          });
         }}
       />
+      {termMenu ? (
+        <PointMenu
+          x={termMenu.x}
+          y={termMenu.y}
+          onClose={() => {
+            setTermMenu(null);
+            termRef.current?.focus();
+          }}
+          items={[
+            {
+              label: t('menu.copy'),
+              icon: <Copy />,
+              disabled: !termMenu.selection,
+              onSelect: () => {
+                const term = termRef.current;
+                if (term) void writeText(term.getSelection());
+              },
+            },
+            {
+              label: t('menu.paste'),
+              icon: <ClipboardPaste />,
+              onSelect: () =>
+                void readText()
+                  .then((text) => {
+                    if (text) termRef.current?.paste(text);
+                  })
+                  .catch(() => undefined),
+            },
+            {
+              label: t('menu.selectAll'),
+              icon: <TextSelect />,
+              onSelect: () => termRef.current?.selectAll(),
+            },
+            { separator: true },
+            {
+              label: t('menu.find'),
+              icon: <Search />,
+              onSelect: () => runActionRef.current('search'),
+            },
+            {
+              label: t('menu.clear'),
+              icon: <Eraser />,
+              onSelect: () => runActionRef.current('clear'),
+            },
+          ]}
+        />
+      ) : null}
 
       {bellFlash ? (
         <div
@@ -1420,12 +1568,10 @@ async function confirmAndOpen(uri: string): Promise<void> {
     return;
   }
   if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) return;
-  const { ask } = await import('@tauri-apps/plugin-dialog');
-  const ok = isTauri()
-    ? await ask(`Open this link in your browser?\n\n${url.href}`, {
-        title: 'Open link',
-        kind: 'warning',
-      })
-    : window.confirm(`Open ${url.href}?`);
+  const ok = await askConfirm({
+    title: i18n.t('terminal.openLinkTitle'),
+    description: url.href,
+    confirm: i18n.t('terminal.openLink'),
+  });
   if (ok) await openUrl(url.href);
 }

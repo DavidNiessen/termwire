@@ -1,0 +1,74 @@
+name: Model mirror
+
+# Publishes the local AI model files as assets of the GitHub release `models-v1`, which the app
+# downloads them from first (Hugging Face is the fallback). Run it once by hand, and again only
+# when the pinned models in crates/local-ai/src/catalog.rs change (then with a new tag there
+# and here). The files are fetched from the pinned Hugging Face revisions, checked against the
+# pinned size and SHA-256 and published unmodified, next to their Apache-2.0 license and a
+# notice. A unit test checks that this file names every pinned revision, file and digest.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish models-v1
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TAG: models-v1
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the pinned files
+        run: |
+          set -euo pipefail
+          mkdir -p dist && cd dist
+          # repo, revision, file, size, SHA-256: the same values as the catalog.
+          while read -r repo rev file size sha; do
+            curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
+              -o "$file" "https://huggingface.co/$repo/resolve/$rev/$file"
+            test "$(stat -c %s "$file")" = "$size"
+            echo "$sha  $file" | sha256sum --check --strict
+            curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
+              -o "LICENSE-${file%.gguf}.txt" "https://huggingface.co/$repo/resolve/$rev/LICENSE"
+            echo "- \`$file\` ($size bytes, SHA-256 \`$sha\`): https://huggingface.co/$repo/tree/$rev" >> sources.md
+          done <<'EOF'
+          Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF f86cb2c1fa58255f8052cc32aeede1b7482d4361 qwen2.5-coder-1.5b-instruct-q4_k_m.gguf 1117320768 cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046
+          Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF ebb2015119c907b064c512bf053e945850b5875f qwen2.5-coder-0.5b-instruct-q4_k_m.gguf 491400064 1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32
+          EOF
+
+      - name: Write the notice
+        run: |
+          set -euo pipefail
+          cd dist
+          {
+            echo "# Local AI models for Termwire"
+            echo
+            echo "Qwen2.5-Coder by the Qwen team, Alibaba Cloud, in the official GGUF builds,"
+            echo "redistributed unmodified under the Apache License 2.0 (see the LICENSE files)."
+            echo "Termwire downloads these files for its on-device command suggestions and checks"
+            echo "each against its pinned size and SHA-256."
+            echo
+            echo "Sources:"
+            echo
+            cat sources.md
+          } > NOTICE.md
+          rm sources.md
+          sha256sum *.gguf > SHA256SUMS
+
+      - name: Publish the release
+        run: |
+          set -euo pipefail
+          cd dist
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" --clobber ./*
+          else
+            # Never "latest": the app's updater reads the latest release.
+            gh release create "$TAG" --title "Local AI models" --notes-file NOTICE.md \
+              --latest=false ./*
+          fi

@@ -34,6 +34,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/controls';
@@ -329,8 +330,13 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
           .fsEdit(toFsSource(source), e.path)
           .catch((err: unknown) => toast.error(errorMessage(err)));
 
-  const rename = (e: FileEntry) => {
-    const n = window.prompt(t('sftp.newName'), e.name);
+  const rename = async (e: FileEntry) => {
+    const n = await askText({
+      title: t('sftp.rename'),
+      label: t('sftp.newName'),
+      initial: e.name,
+      confirm: t('sftp.rename'),
+    });
     if (n && n !== e.name)
       void act(() => commands.fsRename(toFsSource(source), e.path, joinPath(path, n)));
   };
@@ -360,19 +366,25 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
             },
           ]
         : []),
-      ...(one ? [{ label: t('sftp.rename'), icon: <Pencil />, onSelect: () => rename(one) }] : []),
+      ...(one
+        ? [{ label: t('sftp.rename'), icon: <Pencil />, onSelect: () => void rename(one) }]
+        : []),
       {
         label: t('sftp.permissions'),
         onSelect: () => {
-          const m = window.prompt(
-            t('sftp.permissionsPrompt'),
-            ((targets[0]?.mode ?? 0o644) & 0o7777).toString(8),
-          );
-          if (m && /^[0-7]{3,4}$/.test(m))
-            void act(async () => {
-              for (const x of targets)
-                await commands.fsChmod(toFsSource(source), x.path, parseInt(m, 8));
-            });
+          void askText({
+            title: t('sftp.permissionsTitle'),
+            label: t('sftp.permissionsPrompt'),
+            initial: ((targets[0]?.mode ?? 0o644) & 0o7777).toString(8),
+            confirm: t('common.save'),
+          }).then((m) => {
+            const mode = m?.trim();
+            if (mode && /^[0-7]{3,4}$/.test(mode))
+              void act(async () => {
+                for (const x of targets)
+                  await commands.fsChmod(toFsSource(source), x.path, parseInt(mode, 8));
+              });
+          });
         },
       },
       { separator: true },
@@ -544,7 +556,7 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
       case 'F2':
         if (focused) {
           ev.preventDefault();
-          rename(focused);
+          void rename(focused);
         }
         return;
       case ' ':
@@ -639,8 +651,13 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
               label: t('sftp.newFolder'),
               icon: <FolderPlus />,
               onSelect: () => {
-                const n = window.prompt(t('sftp.folderName'));
-                if (n) void act(() => commands.fsMkdir(toFsSource(source), joinPath(path, n)));
+                void askText({
+                  title: t('sftp.newFolder'),
+                  label: t('sftp.folderName'),
+                  confirm: t('sftp.create'),
+                }).then((n) => {
+                  if (n) void act(() => commands.fsMkdir(toFsSource(source), joinPath(path, n)));
+                });
               },
             },
             {

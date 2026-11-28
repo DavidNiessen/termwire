@@ -49,11 +49,11 @@ AI is never used for autocomplete. Completion is a separate, deterministic engin
 ## Privacy
 
 - **No data leaves the device for inference.** Prompts, terminal context and generated commands stay in memory; they are not logged or stored.
-- The **only network traffic** is the one-time download you start: anonymous HTTPS requests to Hugging Face and its CDN, with a generic user agent, no cookies, no tokens and no telemetry.
+- The **only network traffic** is the one-time download you start: anonymous HTTPS requests to the project's GitHub release `models-v1` (and, if that fails, to Hugging Face and its CDN), with a generic user agent, no cookies, no tokens and no telemetry.
 
 ## Security
 
-- Each model file is pinned to an immutable Hugging Face commit, with its exact size and SHA-256; a file that does not match is rejected. Downloads are HTTPS-only to an allow-list of hosts, re-checked on every redirect, and can be resumed.
+- Each model file is pinned to an immutable Hugging Face commit, with its exact size and SHA-256; a file that does not match is rejected, whichever source it came from. The GitHub release carries the same files unmodified, with their Apache-2.0 license and a notice crediting the Qwen team. Downloads are HTTPS-only to an allow-list of hosts, re-checked on every redirect, and can be resumed.
 - Model output is constrained by a grammar to a fixed JSON shape and validated: control characters, NUL bytes, bidirectional-override characters, multiple lines in single-command mode and oversized output are rejected.
 - Text that comes from the remote host is treated as untrusted data — sanitized, size-capped and clearly framed as data in the prompt — to blunt prompt-injection attempts.
 

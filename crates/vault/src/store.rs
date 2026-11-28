@@ -8,7 +8,8 @@ use crate::entity::{Entity, SECRET_KIND, SETTINGS_KIND};
 use crate::error::VaultError;
 use crate::hlc::{Clock, DeviceId, Hlc};
 use crate::slots::{
-    MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret, check_remaining, legacy_aad,
+    MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret, check_change, check_remaining,
+    legacy_aad,
 };
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -534,7 +535,7 @@ impl Vault {
             .position(|s| s.id == slot_id)
             .ok_or(VaultError::NoSuchUnlockMethod)?;
         header.slots[pos] = slot;
-        check_remaining(&header.slots)?;
+        check_change(&self.header.slots, &header.slots)?;
         self.write_header(header)?;
         Ok(id)
     }
@@ -545,7 +546,7 @@ impl Vault {
         let removed = self.header.slot(slot_id)?.clone();
         let mut header = self.header.clone();
         header.slots.retain(|s| s.id != slot_id);
-        check_remaining(&header.slots)?;
+        check_change(&self.header.slots, &header.slots)?;
         self.write_header(header)?;
         Ok(removed)
     }

@@ -9,13 +9,16 @@ import {
   History,
   KeyRound,
   Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Server,
   Settings,
   Smartphone,
+  Trash2,
   Vault,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Logo } from '@/components/Logo';
@@ -26,6 +29,7 @@ import { useForwards, useHosts, useKeys, useKnownHosts, useSnippets } from '@/li
 import type { VaultStatus } from '@/lib/ipc';
 import { useApp, type VaultSection } from '@/stores/app';
 
+import { DeleteVaultDialog } from '../features/vault-lock/DeleteVaultDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 
 export const SECTIONS: { id: VaultSection; icon: ReactNode; key: string }[] = [
@@ -57,14 +61,17 @@ function VaultBadge({
   onLock,
   onSwitchVault,
   onVaultFlow,
+  onStatus,
 }: {
   status: VaultStatus;
   compact: boolean;
   onLock: () => void;
   onSwitchVault: (name: string) => void;
   onVaultFlow: (start: LockScreenStart) => void;
+  onStatus: (s: VaultStatus) => void;
 }) {
   const { t } = useTranslation();
+  const [deleting, setDeleting] = useState(false);
   const name = status.active ?? '';
   const items: MenuItemDef[] = [
     ...status.vaults.map((v) => ({
@@ -85,6 +92,7 @@ function VaultBadge({
     { label: t('lock.pairDevice'), icon: <Smartphone />, onSelect: () => onVaultFlow('pair') },
     { separator: true },
     { label: t('lock.lockNow'), icon: <Lock />, onSelect: onLock },
+    { label: t('vaults.deleteMenu'), icon: <Trash2 />, onSelect: () => setDeleting(true) },
   ];
   const trigger = compact ? (
     <button
@@ -115,25 +123,41 @@ function VaultBadge({
       <ChevronsUpDown className="text-subtle size-4 shrink-0" />
     </button>
   );
-  return <DropdownMenu trigger={trigger} items={items} align="start" />;
+  return (
+    <>
+      <DropdownMenu trigger={trigger} items={items} align="start" />
+      {deleting ? (
+        <DeleteVaultDialog status={status} onStatus={onStatus} onClose={() => setDeleting(false)} />
+      ) : null}
+    </>
+  );
 }
 
-/** Left navigation of the Vault tab: labelled on desktop, icon rail on tablets. */
+/**
+ * Left navigation of the Vault tab: labelled on desktop (collapsible to the icon rail), icon
+ * rail on tablets.
+ */
 export function VaultNav({
-  compact,
+  compact: narrow,
   status,
   onLock,
   onSwitchVault,
   onVaultFlow,
+  onStatus,
 }: {
   compact: boolean;
   status: VaultStatus;
   onLock: () => void;
   onSwitchVault: (name: string) => void;
   onVaultFlow: (start: LockScreenStart) => void;
+  onStatus: (s: VaultStatus) => void;
 }) {
   const { t } = useTranslation();
   const { section, setSection } = useApp();
+  const collapsed = useApp((s) => s.navCollapsed);
+  const setCollapsed = useApp((s) => s.setNavCollapsed);
+  // Tablets always get the rail; on desktop it is the user's choice.
+  const compact = narrow || collapsed;
   const counts = useSectionCounts();
   const itemClass = (active: boolean) =>
     cn(
@@ -187,6 +211,26 @@ export function VaultNav({
       {compact ? null : <span className="flex-1 text-left">{t('lock.lockNow')}</span>}
     </button>
   );
+  const toggleLabel = collapsed ? t('nav.expand') : t('nav.collapse');
+  const toggleButton = (
+    <button
+      type="button"
+      onClick={() => setCollapsed(!collapsed)}
+      aria-label={toggleLabel}
+      aria-expanded={!collapsed}
+      className={itemClass(false)}
+    >
+      {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+      {compact ? null : <span className="flex-1 text-left">{toggleLabel}</span>}
+    </button>
+  );
+  const collapseToggle = compact ? (
+    <Tooltip content={toggleLabel} side="right">
+      {toggleButton}
+    </Tooltip>
+  ) : (
+    toggleButton
+  );
   return (
     <nav
       aria-label={t('nav.label')}
@@ -201,6 +245,7 @@ export function VaultNav({
         onLock={onLock}
         onSwitchVault={onSwitchVault}
         onVaultFlow={onVaultFlow}
+        onStatus={onStatus}
       />
       {!compact ? (
         <div className="text-subtle mb-1 px-3 text-[11px] font-extrabold tracking-[0.1em] uppercase">
@@ -216,6 +261,7 @@ export function VaultNav({
         )}
       >
         {item('settings', <Settings />, t('nav.settings'))}
+        {narrow ? null : collapseToggle}
         {compact ? (
           <Tooltip content={t('lock.lockNow')} side="right">
             {lock}

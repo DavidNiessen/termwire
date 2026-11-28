@@ -99,11 +99,13 @@ impl SlotKind {
         }
     }
 
-    /// Whether this kind can be the only slot of a vault. A PIN slot deletes itself after
-    /// too many wrong PINs and a recovery code when it is used, so they never may.
+    /// Whether this kind can be the only way into a vault. A PIN slot deletes itself after
+    /// too many wrong PINs and a recovery code when it is used. Auto-unlock is a convenience
+    /// on top of a real method: alone, the vault would hang on one key-store entry that any
+    /// program of the user can read, and be lost with it.
     #[must_use]
     pub const fn can_stand_alone(self) -> bool {
-        !matches!(self, Self::Pin | Self::RecoveryCode)
+        !matches!(self, Self::Pin | Self::RecoveryCode | Self::AutoUnlock)
     }
 }
 
@@ -377,14 +379,24 @@ impl Slot {
     }
 }
 
-/// Checks that `slots` still let the user in: at least one slot that does not delete
-/// itself (see [`SlotKind::can_stand_alone`]).
+/// Checks that `slots` still let the user in: at least one slot that can stand alone (see
+/// [`SlotKind::can_stand_alone`]).
 pub(crate) fn check_remaining(slots: &[Slot]) -> Result<(), VaultError> {
     if slots.iter().any(|s| s.kind.can_stand_alone()) {
         Ok(())
     } else {
         Err(VaultError::LastUnlockMethod)
     }
+}
+
+/// Checks a change from `before` to `after`: it may not remove the last slot that can stand
+/// alone. A vault that has none already (a format version 1 vault with only its device wrap,
+/// now an auto-unlock slot) can still re-key that slot.
+pub(crate) fn check_change(before: &[Slot], after: &[Slot]) -> Result<(), VaultError> {
+    if check_remaining(before).is_err() {
+        return Ok(());
+    }
+    check_remaining(after)
 }
 
 #[cfg(test)]

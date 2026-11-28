@@ -15,7 +15,7 @@ export interface TerminalSettings {
    * Windows and Linux: Ctrl+A selects everything, Ctrl+Backspace / Ctrl+Delete delete a word
    * and Ctrl+←/→ move by word, as in a text field.
    */
-  editorKeys: boolean;
+  editorShortcuts: boolean;
   highlightKeywords: boolean;
   autoReconnect: boolean;
   remoteTitles: boolean;
@@ -68,7 +68,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   copyOnSelect: false,
   rightClickPaste: false,
   optionAsMeta: true,
-  editorKeys: false,
+  editorShortcuts: true,
   highlightKeywords: true,
   autoReconnect: true,
   remoteTitles: true,

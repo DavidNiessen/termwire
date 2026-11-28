@@ -371,3 +371,95 @@ test('recovers a vault with a single-use recovery code', async ({ page, isMobile
     'used already',
   );
 });
+
+test('deletes a vault only after the user proves they can open it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the vault switcher is in the desktop sidebar');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Vault personal: switch vault' }).click();
+  await page.getByRole('menuitem', { name: 'Delete this vault…' }).click();
+  const dialog = page.getByRole('dialog', { name: /Delete the vault/ });
+  const confirm = dialog.getByRole('button', { name: 'Delete vault' });
+  await dialog.getByLabel('Type personal to confirm').fill('personal');
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel('Master password', { exact: true }).fill('wrong');
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('wrong password');
+  await dialog.getByLabel('Master password', { exact: true }).fill('password');
+  await confirm.click();
+  await expect(page.getByRole('heading', { name: 'Create your vault' })).toBeVisible();
+});
+
+test('offers the local AI once after unlocking', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'local terminals and the local AI are desktop features');
+  await page.goto('/?platform=linux&aiOffer');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  const offer = page.getByRole('dialog', { name: 'Set up the local AI?' });
+  await expect(offer).toBeVisible();
+  await offer.getByRole('button', { name: 'No thanks' }).click();
+  await expect(offer).toHaveCount(0);
+  // Declined: not asked again after locking and unlocking.
+  await page.getByRole('button', { name: 'Lock vault' }).first().click();
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.waitForTimeout(2000);
+  await expect(offer).toHaveCount(0);
+});
+
+test('Ctrl+A selects the typed command and typing replaces it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  await page.keyboard.type('uname -a');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('whoami\r');
+  await expect.poll(text).toContain('deploy\n');
+  expect(await text()).not.toContain('Linux router');
+});
+
+test('right-click opens the app menus instead of the browser menu', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'right-click is a desktop gesture');
+  await unlock(page);
+  const omnibox = page.getByLabel('Find a host or type ssh user@hostname…');
+  await omnibox.fill('nginx');
+  await omnibox.selectText();
+  await omnibox.click({ button: 'right' });
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeEnabled();
+  await menu.getByRole('menuitem', { name: 'Cut' }).click();
+  await expect(omnibox).toHaveValue('');
+
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  await page.locator('.terminal-host').click({ button: 'right' });
+  await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: 'Find…' }).click();
+  await expect(page.getByRole('textbox', { name: 'Search output' })).toBeVisible();
+});
+
+test('searches the settings of every section', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'checked on the desktop layout');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  await search.fill('blinking');
+  await expect(page.getByRole('switch', { name: 'Blinking cursor' })).toBeVisible();
+  await expect(page.getByText('Copy on select')).toBeHidden();
+  await search.fill('recovery');
+  await expect(page.getByRole('button', { name: 'Create recovery codes' })).toBeVisible();
+  await search.fill('no such setting');
+  await expect(page.getByText('No settings match')).toBeVisible();
+  await search.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Appearance' }).first()).toBeVisible();
+});

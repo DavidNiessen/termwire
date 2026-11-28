@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -50,7 +51,14 @@ export function LogsView() {
   );
   const refresh = () => qc.invalidateQueries({ queryKey: ['logs'] });
   const bookmark = async (id: string, bookmarked: boolean) => {
-    const comment = bookmarked ? window.prompt(t('logs.commentPrompt')) : null;
+    const comment = bookmarked
+      ? await askText({
+          title: t('logs.bookmarkTitle'),
+          label: t('logs.commentPrompt'),
+          confirm: t('common.save'),
+          allowEmpty: true,
+        })
+      : null;
     await commands
       .logBookmark(id, bookmarked, comment)
       .catch((e: unknown) => toast.error(errorMessage(e)));

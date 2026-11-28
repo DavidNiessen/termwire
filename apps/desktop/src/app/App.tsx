@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 
 import { Ambient } from '@/components/Ambient';
+import { AppContextMenu } from '@/components/AppContextMenu';
+import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
@@ -17,6 +19,7 @@ import {
   NewPasswordScreen,
   type LockScreenStart,
 } from '../features/vault-lock/LockScreen';
+import { useBlockBrowserShortcuts } from './browserKeys';
 import { Shell } from './Shell';
 import { WindowBar } from './TitleBar';
 
@@ -130,6 +133,7 @@ function Root() {
     },
     [onStatus],
   );
+  useBlockBrowserShortcuts();
   useAutoLock(unlocked, lock);
 
   // The core locks the vault by itself when the computer wakes from sleep.
@@ -200,6 +204,8 @@ function Root() {
           </div>
         )}
       </div>
+      <AskHost />
+      <AppContextMenu />
       <Toaster
         theme={scheme}
         position="bottom-right"

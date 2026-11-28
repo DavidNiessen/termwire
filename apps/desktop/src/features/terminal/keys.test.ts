@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { clipboardKey, editorKey, nextWordStart, prevWordStart } from './keys';
+import { cellWidth, clipboardKey, editorKey, nextWordStart, prevWordStart } from './keys';
 
 const key = (
   k: string,
@@ -97,5 +97,14 @@ describe('text-editor keys', () => {
     // cmd and PowerShell keep their own handling of the key.
     expect(editorKey(press('Backspace', { ctrl: true }), ctx(null, 0, false))).toBeNull();
     expect(editorKey(press('Backspace', { ctrl: true, alt: true }), ctx(null))).toBeNull();
+  });
+});
+
+describe('cell width', () => {
+  it('counts wide characters twice and combining marks not at all', () => {
+    expect(cellWidth('ls -la')).toBe(6);
+    expect(cellWidth('echo 日本')).toBe(9);
+    expect(cellWidth('e\u0301')).toBe(1);
+    expect(cellWidth('🚀')).toBe(2);
   });
 });

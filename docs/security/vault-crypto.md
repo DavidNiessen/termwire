@@ -61,7 +61,7 @@ The AAD authenticates the slot's kind, KDF parameters and metadata (credential i
 
 Rules enforced by the core:
 
-- At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, and a recovery code when it is used, so they never count: you cannot remove the last other method, and a vault cannot be created with only a PIN.
+- At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, and a recovery code when it is used, so they never count. Neither does auto-unlock: alone, the vault would depend on one key-store entry that every program of the user can read, and be lost with it. You cannot remove the last other method, and a vault cannot be created with only these.
 - Slot changes need the unlocked vault (the VK). Removing a slot also deletes its key-store entry and its Windows Hello or Secure Enclave key.
 - With two-factor unlock on, the password-only slot is **replaced** by a `password-passkey` slot, so the password alone no longer opens the vault. Several security keys can be added for two-factor unlock (each its own combined slot).
 

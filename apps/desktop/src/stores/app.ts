@@ -139,6 +139,8 @@ interface AppState {
   activeTab: string;
   paletteOpen: boolean;
   sidePanelOpen: boolean;
+  /** The Vault tab's left navigation is collapsed to its icon rail (desktop). */
+  navCollapsed: boolean;
   newTabOpen: boolean;
   /** Recently closed terminal tabs, newest last. */
   closedTabs: TerminalTab[];
@@ -196,6 +198,7 @@ interface AppState {
   moveTab: (from: number, to: number) => void;
   setPaletteOpen: (o: boolean) => void;
   setSidePanelOpen: (o: boolean) => void;
+  setNavCollapsed: (collapsed: boolean) => void;
   setNewTabOpen: (o: boolean) => void;
 }
 
@@ -214,6 +217,7 @@ export const useApp = create<AppState>()(
       activeTab: VAULT_TAB,
       paletteOpen: false,
       sidePanelOpen: false,
+      navCollapsed: false,
       newTabOpen: false,
       closedTabs: [],
       renaming: null,
@@ -407,6 +411,7 @@ export const useApp = create<AppState>()(
         }),
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
       setSidePanelOpen: (sidePanelOpen) => set({ sidePanelOpen }),
+      setNavCollapsed: (navCollapsed) => set({ navCollapsed }),
       setNewTabOpen: (newTabOpen) => set({ newTabOpen }),
     }),
     {
@@ -428,6 +433,7 @@ export const useApp = create<AppState>()(
         animatedBackground: s.animatedBackground,
         hostView: s.hostView,
         section: s.section,
+        navCollapsed: s.navCollapsed,
       }),
     },
   ),

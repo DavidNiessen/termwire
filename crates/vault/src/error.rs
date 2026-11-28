@@ -11,7 +11,9 @@ pub enum VaultError {
     Authentication,
     #[error("no unlock method of this kind is configured")]
     NoSuchUnlockMethod,
-    #[error("the vault must keep at least one unlock method")]
+    #[error(
+        "the vault must keep at least one unlock method besides a PIN, auto-unlock and recovery codes"
+    )]
     LastUnlockMethod,
     #[error("too many wrong PINs: PIN unlock was removed, use another unlock method")]
     SlotWiped,

@@ -31,7 +31,7 @@ The lock screen shows the methods set up for the selected vault on this device, 
 | Auto-unlock on this device    | Off by default. Opens the vault without any prompt at startup. **Anyone who can use your OS account — on Windows any program running as you — can open the vault without a password.**                                       |
 | Recovery codes                | Eight single-use codes from **Settings → Security**. Each opens the vault once without the password or a security key, for when you forget the one or lose the other; then you set a new master password. Keep them offline. |
 
-At least one method other than the PIN and recovery codes always remains. Losing every method on a device is recoverable only with a recovery code, the master password on another device, another paired device, or an encrypted backup — see [Backups](#backups).
+At least one method other than the PIN, auto-unlock and recovery codes always remains. Unlock methods belong to this device's copy of the vault: removing the master password here does not change your other devices. Losing every method on a device is recoverable only with a recovery code, the master password on another device, another paired device, or an encrypted backup — see [Backups](#backups).
 
 What each method protects against, and how, is in [Vault cryptography](/security/vault-crypto#key-slots).
 
@@ -42,6 +42,8 @@ On Android, the device key is encrypted with an AES-256-GCM key that is generate
 ## Several vaults
 
 Click the vault card at the top of the sidebar to open the **vault switcher**: it lists the vaults on this device, switches between them, and offers **Create vault**, **Restore from backup**, **Pair with another device** and **Lock vault**. Switching locks and closes the current vault first — its sessions, port forwards and connections end, and nothing of it stays in memory or on screen — then shows the other vault's lock screen, or opens it directly if it has auto-unlock and you have not locked it since Termwire started. Termwire remembers the last selected vault and shows it first when it starts.
+
+**Delete this vault…** in the vault switcher (also **Settings → Security → Delete vault**) removes the open vault from this device: its file, its session logs, its local Git sync copies, and its keys in the system key store, Windows Hello and the Secure Enclave. You type the vault's name and confirm with one of its unlock methods (the master password, a security key, Windows Hello, the PIN or a recovery code); Termwire checks it before anything is deleted. Other devices that have the vault keep their copy, and so does your sync storage.
 
 ## Locking
 

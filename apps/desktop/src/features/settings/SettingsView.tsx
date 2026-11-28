@@ -12,6 +12,7 @@ import {
   Palette,
   Plus,
   RotateCcw,
+  Search,
   Shield,
   SquareTerminal,
   X,
@@ -24,7 +25,7 @@ import { Logo } from '@/components/Logo';
 import { Button } from '@/components/ui/button';
 import { Kbd, Segmented, Select, Switch } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
-import { Card, PageHeader, Row } from '@/components/ui/misc';
+import { Card, PageHeader, Row, SettingsQueryProvider } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
 import { formatShortcut, useBreakpoint, usePlatform } from '@/lib/platform';
@@ -129,7 +130,7 @@ function ThemePreview({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'flex flex-col gap-1.5 rounded-xl p-1.5 text-left ring-2 ring-transparent',
+        'flex flex-col gap-1.5 rounded-xl p-1.5 text-left ring-2 ring-transparent ring-inset',
         active && 'ring-accent',
       )}
     >
@@ -350,7 +351,7 @@ function Terminal() {
         {toggle('optionAsMeta', t('settings.optionAsMeta'))}
         {platform.kind === 'macos' || platform.kind === 'ios'
           ? null
-          : toggle('editorKeys', t('settings.editorKeys'), t('settings.editorKeysHint'))}
+          : toggle('editorShortcuts', t('settings.editorKeys'), t('settings.editorKeysHint'))}
         {toggle('remoteTitles', t('settings.remoteTitles'))}
         {toggle('importHistory', t('settings.importHistory'), t('settings.execChannelsHint'))}
         {toggle('detectOs', t('settings.detectOs'), t('settings.execChannelsHint'))}
@@ -872,6 +873,8 @@ export function SettingsView({
   const { t } = useTranslation();
   const bp = useBreakpoint();
   const [section, setSection] = useState<Section>('appearance');
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
   const items: { id: Section; icon: ReactNode; label: string }[] = [
     { id: 'appearance', icon: <Palette />, label: t('settings.appearance') },
     { id: 'terminal', icon: <SquareTerminal />, label: t('settings.terminal') },
@@ -882,6 +885,31 @@ export function SettingsView({
     { id: 'shortcuts', icon: <Keyboard />, label: t('settings.shortcuts') },
     { id: 'about', icon: <Info />, label: t('settings.about') },
   ];
+  const sectionContent = (id: Section) => {
+    switch (id) {
+      case 'appearance':
+        return <Appearance />;
+      case 'terminal':
+        return (
+          <>
+            <Terminal />
+            <DefaultTerminalCard />
+          </>
+        );
+      case 'security':
+        return <Security status={status} onStatus={onStatus} />;
+      case 'sync':
+        return <SyncSettings />;
+      case 'ai':
+        return <AiSettingsCard />;
+      case 'agents':
+        return <AgentSettingsCard />;
+      case 'shortcuts':
+        return <Shortcuts />;
+      case 'about':
+        return <About />;
+    }
+  };
   return (
     <div className="flex h-full min-h-0 flex-col">
       {bp === 'phone' ? null : (
@@ -900,15 +928,32 @@ export function SettingsView({
               : 'flex w-56 shrink-0 flex-col gap-1 pt-6 pr-2 pl-4 sm:pl-6',
           )}
         >
+          <div className={cn('relative', bp === 'phone' ? 'w-44 shrink-0' : 'mb-2')}>
+            <Search className="text-subtle pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
+            <Input
+              type="search"
+              aria-label={t('settings.search')}
+              placeholder={t('settings.search')}
+              className="h-9 rounded-full pl-8 text-[13px]"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setQuery('');
+              }}
+            />
+          </div>
           {items.map((i) => (
             <button
               key={i.id}
               type="button"
-              aria-current={section === i.id ? 'page' : undefined}
-              onClick={() => setSection(i.id)}
+              aria-current={!q && section === i.id ? 'page' : undefined}
+              onClick={() => {
+                setQuery('');
+                setSection(i.id);
+              }}
               className={cn(
                 'flex h-9 shrink-0 items-center gap-2.5 rounded-full px-3.5 text-[13.5px] font-bold transition-colors duration-150 [&>svg]:size-4',
-                section === i.id
+                !q && section === i.id
                   ? 'bg-text/[0.08] text-text [&>svg]:text-accent-text'
                   : 'text-muted hover:bg-text/[0.05] hover:text-text',
               )}
@@ -920,15 +965,27 @@ export function SettingsView({
         </nav>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-6 pb-8 sm:px-8">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
-            {section === 'appearance' && <Appearance />}
-            {section === 'terminal' && <Terminal />}
-            {section === 'terminal' && <DefaultTerminalCard />}
-            {section === 'security' && <Security status={status} onStatus={onStatus} />}
-            {section === 'sync' && <SyncSettings />}
-            {section === 'ai' && <AiSettingsCard />}
-            {section === 'agents' && <AgentSettingsCard />}
-            {section === 'shortcuts' && <Shortcuts />}
-            {section === 'about' && <About />}
+            {q ? (
+              // Searching: every section, each row and card filtered (see SettingsQueryProvider).
+              <SettingsQueryProvider value={q}>
+                <div data-settings-search className="flex flex-col gap-3">
+                  {items.map((i) => (
+                    <div key={i.id} data-settings-group className="flex flex-col gap-3">
+                      <h2 className="text-muted flex items-center gap-2 pt-2 text-xs font-extrabold tracking-[0.08em] uppercase [&>svg]:size-3.5">
+                        {i.icon}
+                        {i.label}
+                      </h2>
+                      {sectionContent(i.id)}
+                    </div>
+                  ))}
+                  <p data-settings-empty className="text-muted py-8 text-center text-[13px]">
+                    {t('settings.searchNone', { query: query.trim() })}
+                  </p>
+                </div>
+              </SettingsQueryProvider>
+            ) : (
+              sectionContent(section)
+            )}
             <p className="text-subtle flex items-center gap-1.5 pt-2 text-xs">
               <Monitor className="size-3.5" />
               {t('settings.storedEncrypted')}

@@ -81,7 +81,15 @@
       "ready": "Ready"
     },
     "title": "Local AI",
-    "useSelection": "Use selected terminal text as context"
+    "useSelection": "Use selected terminal text as context",
+    "offerTitle": "Set up the local AI?",
+    "offerDescription": "Termwire can turn plain-language requests into shell commands with a small model that runs on this device.",
+    "offerPointAsk": "Type # and what you want at a prompt, or use the AI tab of the side panel.",
+    "offerPointPrivate": "Downloaded once, then it works offline. Nothing you type leaves your computer.",
+    "offerPointLater": "You can turn it on or off any time in Settings → Local AI.",
+    "offerInstall": "Install",
+    "offerDecline": "No thanks",
+    "offerInstalling": "Downloading the local AI model…"
   },
   "auth": {
     "continue": "Continue",
@@ -106,7 +114,8 @@
     "remove": "Remove",
     "save": "Save",
     "search": "Search",
-    "showPassword": "Show password"
+    "showPassword": "Show password",
+    "ok": "OK"
   },
   "defaultTerminal": {
     "appPaths": "Start from Run",
@@ -130,7 +139,9 @@
     "sshLinks": "Handle ssh:// links",
     "sshLinksHint": "A link opens the saved host with that address, or a quick connection with the usual host key check. Nothing in a link is run.",
     "title": "Default terminal",
-    "windowsNote": "Windows’ own “Default terminal application” setting only lists Windows Terminal and other apps installed as MSIX packages, so Termwire cannot appear there."
+    "windowsNote": "Windows’ own “Default terminal application” setting only lists Windows Terminal and other apps installed as MSIX packages, so Termwire cannot appear there.",
+    "confirmScriptTitle": "Run a downloaded program?",
+    "run": "Run"
   },
   "forwarding": {
     "active_one": "Active · {{count}} connection",
@@ -425,7 +436,8 @@
     "savedOnly": "Bookmarked",
     "search": "Search logs",
     "searchIn": "Search in log",
-    "unbookmark": "Remove bookmark"
+    "unbookmark": "Remove bookmark",
+    "bookmarkTitle": "Bookmark this log"
   },
   "nav": {
     "connections": "Connections",
@@ -440,7 +452,9 @@
     "settings": "Settings",
     "snippets": "Snippets",
     "unlocked": "Unlocked",
-    "vault": "Vault"
+    "vault": "Vault",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar"
   },
   "palette": {
     "actions": "Actions",
@@ -573,7 +587,7 @@
     "never": "Never",
     "optionAsMeta": "Use Option as Meta key",
     "editorKeys": "Text-editor shortcuts",
-    "editorKeysHint": "Ctrl+A selects all, Ctrl+Backspace and Ctrl+Delete delete a word, Ctrl+←/→ move by word. Full-screen programs such as vim or tmux still get these keys.",
+    "editorKeysHint": "Ctrl+A selects the command you are typing (typing replaces it, Backspace deletes it), Ctrl+Backspace and Ctrl+Delete delete a word, Ctrl+←/→ move by word. Full-screen programs such as vim or tmux still get these keys.",
     "osc52": "Remote clipboard writes (OSC 52)",
     "osc52Hint": "Lets programs like tmux and vim copy to your clipboard",
     "passwordChanged": "Master password changed",
@@ -668,7 +682,9 @@
     "bell": "Bell",
     "bellVisual": "Flash",
     "bellSound": "Sound",
-    "bellNone": "Off"
+    "bellNone": "Off",
+    "search": "Search settings",
+    "searchNone": "No settings match “{{query}}”."
   },
   "sftp": {
     "actions": "Actions",
@@ -748,7 +764,9 @@
     },
     "upload": "Upload",
     "uploadTo": "Upload to {{name}}",
-    "uploaded": "{{name}} uploaded"
+    "uploaded": "{{name}} uploaded",
+    "permissionsTitle": "Permissions",
+    "create": "Create"
   },
   "shortcuts": {
     "broadcast": "Toggle broadcast",
@@ -926,7 +944,8 @@
       "failed": "A command failed",
       "bell": "The bell rang"
     },
-    "confirmClose": "A command is still running here. Close it anyway? The command will be stopped."
+    "confirmClose": "A command is still running here. Close it anyway? The command will be stopped.",
+    "confirmCloseTitle": "Close this tab?"
   },
   "terminal": {
     "autocomplete": {
@@ -1027,7 +1046,9 @@
     "searchNone": "No results",
     "searchCase": "Match case",
     "searchWord": "Whole word",
-    "searchRegex": "Regular expression"
+    "searchRegex": "Regular expression",
+    "openLinkTitle": "Open this link in your browser?",
+    "openLink": "Open link"
   },
   "window": {
     "close": "Close",
@@ -1110,7 +1131,7 @@
     "noMethods": "No unlock method for this vault is set up on this device. Restore a backup or pair with another device.",
     "twoFactorHint": "You will confirm with your security key next.",
     "deviceHint": {
-      "windowsHello": "Face, fingerprint or Windows Hello PIN. The unlock key is bound to a Windows Hello key in this PC's TPM; nothing in Credential Manager opens the vault.",
+      "windowsHello": "Face, fingerprint or Windows Hello PIN. The unlock key is bound to a Windows Hello key in this PC's TPM; nothing in Credential Manager opens the vault. Turning it on asks twice, once to create the key and once to confirm it; unlocking asks once.",
       "touchId": "Touch ID or your Mac password. The unlock key is sealed by a key in the Secure Enclave.",
       "keyStore": "Keeps an unlock key in the system key store of this device."
     },
@@ -1167,12 +1188,34 @@
     "recoveryDialogHint": "Each code opens this vault once, without the password or a security key. They are shown only now: save them before you close this.",
     "recoveryCopy": "Copy codes",
     "recoveryCopied": "Recovery codes copied",
-    "recoverySaved": "I have saved these codes somewhere safe"
+    "recoverySaved": "I have saved these codes somewhere safe",
+    "recoveryRemoveTitle": "Remove recovery codes?",
+    "recoverySave": "Save as file",
+    "recoveryFileSaved": "Recovery codes saved"
   },
   "vaults": {
     "create": "Create vault",
     "locked": "Locked",
     "nameTaken": "A vault with this name already exists",
-    "switcher": "Vault {{name}}: switch vault"
+    "switcher": "Vault {{name}}: switch vault",
+    "deleteMenu": "Delete this vault…",
+    "delete": "Delete vault",
+    "deleteTitle": "Delete the vault “{{name}}”?",
+    "deleteDescription": "Its hosts, keys, identities, snippets, settings and session logs are deleted from this device. Other devices that have this vault keep their copy. This cannot be undone.",
+    "deleteTypeName": "Type {{name}} to confirm",
+    "deleteProve": "Confirm it is you with",
+    "deleteRecoveryHint": "The code is used up, like the vault.",
+    "deletePrompted": "You will be asked to confirm when you press Delete vault.",
+    "deleted": "The vault “{{name}}” was deleted from this device",
+    "deleteCard": "Delete vault",
+    "deleteCardHint": "Removes this vault and everything in it from this device, after you confirm with one of its unlock methods."
+  },
+  "menu": {
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "selectAll": "Select all",
+    "find": "Find…",
+    "clear": "Clear terminal"
   }
 }

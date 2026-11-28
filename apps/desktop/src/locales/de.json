@@ -81,7 +81,15 @@
       "ready": "Bereit"
     },
     "title": "Lokale KI",
-    "useSelection": "Markierten Terminaltext als Kontext verwenden"
+    "useSelection": "Markierten Terminaltext als Kontext verwenden",
+    "offerTitle": "Lokale KI einrichten?",
+    "offerDescription": "Termwire kann Anfragen in normaler Sprache mit einem kleinen Modell, das auf diesem Gerät läuft, in Shell-Befehle umwandeln.",
+    "offerPointAsk": "Tippe # und was du möchtest am Prompt, oder nutze den KI-Tab der Seitenleiste.",
+    "offerPointPrivate": "Einmal heruntergeladen, danach funktioniert sie offline. Nichts, was du tippst, verlässt deinen Computer.",
+    "offerPointLater": "Du kannst sie jederzeit unter Einstellungen → Lokale KI ein- oder ausschalten.",
+    "offerInstall": "Installieren",
+    "offerDecline": "Nein danke",
+    "offerInstalling": "Das lokale KI-Modell wird heruntergeladen…"
   },
   "auth": {
     "continue": "Weiter",
@@ -106,7 +114,8 @@
     "remove": "Entfernen",
     "save": "Speichern",
     "search": "Suchen",
-    "showPassword": "Passwort anzeigen"
+    "showPassword": "Passwort anzeigen",
+    "ok": "OK"
   },
   "defaultTerminal": {
     "appPaths": "Über „Ausführen“ starten",
@@ -130,7 +139,9 @@
     "sshLinks": "ssh://-Links öffnen",
     "sshLinksHint": "Ein Link öffnet den gespeicherten Host mit dieser Adresse oder eine Schnellverbindung mit der üblichen Host-Key-Prüfung. Aus einem Link wird nichts ausgeführt.",
     "title": "Standard-Terminal",
-    "windowsNote": "Die Windows-Einstellung „Standardterminalanwendung“ listet nur Windows Terminal und andere als MSIX-Paket installierte Apps, deshalb kann Termwire dort nicht erscheinen."
+    "windowsNote": "Die Windows-Einstellung „Standardterminalanwendung“ listet nur Windows Terminal und andere als MSIX-Paket installierte Apps, deshalb kann Termwire dort nicht erscheinen.",
+    "confirmScriptTitle": "Heruntergeladenes Programm ausführen?",
+    "run": "Ausführen"
   },
   "forwarding": {
     "active_one": "Aktiv · {{count}} Verbindung",
@@ -425,7 +436,8 @@
     "savedOnly": "Markiert",
     "search": "Protokolle durchsuchen",
     "searchIn": "Im Protokoll suchen",
-    "unbookmark": "Markierung entfernen"
+    "unbookmark": "Markierung entfernen",
+    "bookmarkTitle": "Dieses Protokoll merken"
   },
   "nav": {
     "connections": "Verbindungen",
@@ -440,7 +452,9 @@
     "settings": "Einstellungen",
     "snippets": "Snippets",
     "unlocked": "Entsperrt",
-    "vault": "Tresor"
+    "vault": "Tresor",
+    "collapse": "Seitenleiste einklappen",
+    "expand": "Seitenleiste ausklappen"
   },
   "palette": {
     "actions": "Aktionen",
@@ -573,7 +587,7 @@
     "never": "Nie",
     "optionAsMeta": "Wahltaste als Meta-Taste verwenden",
     "editorKeys": "Tastenkürzel wie im Texteditor",
-    "editorKeysHint": "Strg+A wählt alles aus, Strg+Rücktaste und Strg+Entf löschen ein Wort, Strg+←/→ springen wortweise. Vollbildprogramme wie vim oder tmux bekommen diese Tasten weiterhin.",
+    "editorKeysHint": "Strg+A markiert den Befehl, den du tippst (Tippen ersetzt ihn, Rücktaste löscht ihn), Strg+Rücktaste und Strg+Entf löschen ein Wort, Strg+←/→ springen wortweise. Vollbildprogramme wie vim oder tmux bekommen diese Tasten weiterhin.",
     "osc52": "Zwischenablage-Schreiben durch Server (OSC 52)",
     "osc52Hint": "Erlaubt Programmen wie tmux und vim, in deine Zwischenablage zu kopieren",
     "passwordChanged": "Master-Passwort geändert",
@@ -668,7 +682,9 @@
     "bell": "Glocke",
     "bellVisual": "Aufblitzen",
     "bellSound": "Ton",
-    "bellNone": "Aus"
+    "bellNone": "Aus",
+    "search": "Einstellungen durchsuchen",
+    "searchNone": "Keine Einstellung passt zu „{{query}}“."
   },
   "sftp": {
     "actions": "Aktionen",
@@ -748,7 +764,9 @@
     },
     "upload": "Hochladen",
     "uploadTo": "Auf {{name}} hochladen",
-    "uploaded": "{{name}} hochgeladen"
+    "uploaded": "{{name}} hochgeladen",
+    "permissionsTitle": "Berechtigungen",
+    "create": "Erstellen"
   },
   "shortcuts": {
     "broadcast": "Broadcast ein/aus",
@@ -926,7 +944,8 @@
       "failed": "Ein Befehl ist fehlgeschlagen",
       "bell": "Die Glocke hat geläutet"
     },
-    "confirmClose": "Hier läuft noch ein Befehl. Trotzdem schließen? Der Befehl wird beendet."
+    "confirmClose": "Hier läuft noch ein Befehl. Trotzdem schließen? Der Befehl wird beendet.",
+    "confirmCloseTitle": "Diesen Tab schließen?"
   },
   "terminal": {
     "autocomplete": {
@@ -1027,7 +1046,9 @@
     "searchNone": "Keine Treffer",
     "searchCase": "Groß-/Kleinschreibung",
     "searchWord": "Ganzes Wort",
-    "searchRegex": "Regulärer Ausdruck"
+    "searchRegex": "Regulärer Ausdruck",
+    "openLinkTitle": "Diesen Link im Browser öffnen?",
+    "openLink": "Link öffnen"
   },
   "window": {
     "close": "Schließen",
@@ -1110,7 +1131,7 @@
     "noMethods": "Für diesen Tresor ist auf diesem Gerät keine Entsperrmethode eingerichtet. Stelle ein Backup wieder her oder kopple ein anderes Gerät.",
     "twoFactorHint": "Danach bestätigst du mit deinem Sicherheitsschlüssel.",
     "deviceHint": {
-      "windowsHello": "Gesicht, Fingerabdruck oder Windows-Hello-PIN. Der Entsperrschlüssel ist an einen Windows-Hello-Schlüssel im TPM dieses PCs gebunden; nichts in der Anmeldeinformationsverwaltung öffnet den Tresor.",
+      "windowsHello": "Gesicht, Fingerabdruck oder Windows-Hello-PIN. Der Entsperrschlüssel ist an einen Windows-Hello-Schlüssel im TPM dieses PCs gebunden; nichts in der Anmeldeinformationsverwaltung öffnet den Tresor. Beim Einschalten fragt Windows zweimal, einmal zum Erstellen des Schlüssels und einmal zur Bestätigung; beim Entsperren nur einmal.",
       "touchId": "Touch ID oder dein Mac-Passwort. Der Entsperrschlüssel ist mit einem Schlüssel in der Secure Enclave versiegelt.",
       "keyStore": "Bewahrt einen Entsperrschlüssel im System-Schlüsselspeicher dieses Geräts auf."
     },
@@ -1167,12 +1188,34 @@
     "recoveryDialogHint": "Jeder Code öffnet diesen Tresor einmal, ohne Passwort oder Sicherheitsschlüssel. Sie werden nur jetzt angezeigt: Speichere sie, bevor du dieses Fenster schließt.",
     "recoveryCopy": "Codes kopieren",
     "recoveryCopied": "Wiederherstellungscodes kopiert",
-    "recoverySaved": "Ich habe diese Codes sicher aufbewahrt"
+    "recoverySaved": "Ich habe diese Codes sicher aufbewahrt",
+    "recoveryRemoveTitle": "Wiederherstellungscodes entfernen?",
+    "recoverySave": "Als Datei speichern",
+    "recoveryFileSaved": "Wiederherstellungscodes gespeichert"
   },
   "vaults": {
     "create": "Tresor erstellen",
     "locked": "Gesperrt",
     "nameTaken": "Es gibt bereits einen Tresor mit diesem Namen",
-    "switcher": "Tresor {{name}}: Tresor wechseln"
+    "switcher": "Tresor {{name}}: Tresor wechseln",
+    "deleteMenu": "Diesen Tresor löschen…",
+    "delete": "Tresor löschen",
+    "deleteTitle": "Den Tresor „{{name}}“ löschen?",
+    "deleteDescription": "Seine Hosts, Schlüssel, Identitäten, Snippets, Einstellungen und Sitzungsprotokolle werden von diesem Gerät gelöscht. Andere Geräte mit diesem Tresor behalten ihre Kopie. Das lässt sich nicht rückgängig machen.",
+    "deleteTypeName": "Gib {{name}} zur Bestätigung ein",
+    "deleteProve": "Bestätige, dass du es bist, mit",
+    "deleteRecoveryHint": "Der Code wird verbraucht, wie der Tresor.",
+    "deletePrompted": "Du wirst beim Klick auf „Tresor löschen“ zur Bestätigung aufgefordert.",
+    "deleted": "Der Tresor „{{name}}“ wurde von diesem Gerät gelöscht",
+    "deleteCard": "Tresor löschen",
+    "deleteCardHint": "Entfernt diesen Tresor mit allem Inhalt von diesem Gerät, nachdem du mit einer seiner Entsperrmethoden bestätigt hast."
+  },
+  "menu": {
+    "cut": "Ausschneiden",
+    "copy": "Kopieren",
+    "paste": "Einfügen",
+    "selectAll": "Alles auswählen",
+    "find": "Suchen…",
+    "clear": "Terminal leeren"
   }
 }

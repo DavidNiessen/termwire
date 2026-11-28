@@ -191,12 +191,18 @@ impl ModelManager {
         })
     }
 
-    fn spec(&self, model: &ModelEntry) -> DownloadSpec {
-        let mut spec = DownloadSpec::from(model);
-        if let Some(url) = &self.url_override {
-            spec.url.clone_from(url);
-        }
-        spec
+    /// What to download, from each source in order (the GitHub release, then Hugging Face).
+    fn specs(&self, model: &ModelEntry) -> Vec<DownloadSpec> {
+        let urls = match &self.url_override {
+            Some(url) => vec![url.clone()],
+            None => model.urls().to_vec(),
+        };
+        urls.into_iter()
+            .map(|url| DownloadSpec {
+                url,
+                ..DownloadSpec::from(model)
+            })
+            .collect()
     }
 
     /// Downloads and verifies `model`. Resumes an earlier partial download. Returns the path of
@@ -223,20 +229,29 @@ impl ModelManager {
         )?;
         let path = self.model_path(model);
         let state = &self.state;
-        let result = self
-            .downloader
-            .download(
-                &self.spec(model),
-                &path,
-                |p| {
-                    lock(state)
-                        .transient
-                        .insert(model.id, Transient::Downloading(p));
-                    on_progress(p);
-                },
-                cancel,
-            )
-            .await;
+        // Every source is checked against the same pinned size and SHA-256, so trying the next
+        // one after a failure (unreachable, missing, wrong file) is safe; a partial file of the
+        // same bytes is resumed.
+        let mut result = Err(Error::InvalidRequest("no download source"));
+        for spec in self.specs(model) {
+            result = self
+                .downloader
+                .download(
+                    &spec,
+                    &path,
+                    |p| {
+                        lock(state)
+                            .transient
+                            .insert(model.id, Transient::Downloading(p));
+                        on_progress(p);
+                    },
+                    cancel,
+                )
+                .await;
+            if result.is_ok() || matches!(result, Err(Error::Cancelled)) {
+                break;
+            }
+        }
         match result {
             Ok(()) => {
                 guard.finish(None);

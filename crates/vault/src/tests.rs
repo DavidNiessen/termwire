@@ -20,6 +20,11 @@ fn factor_slot(kind: SlotKind, factor: &[u8]) -> NewSlot<'_> {
     }
 }
 
+/// A master password for a test, random per run (not a hard-coded secret).
+fn random_password() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
 fn pin_slot<'a>(pin: &'a [u8], secret: &'a [u8]) -> NewSlot<'a> {
     NewSlot {
         kind: SlotKind::Pin,
@@ -147,12 +152,43 @@ fn create_needs_a_standalone_slot() {
 }
 
 #[test]
+fn auto_unlock_is_never_the_only_way_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let pw = random_password();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(pw.as_bytes())).unwrap();
+    v.add_slot(&factor_slot(SlotKind::AutoUnlock, &[1u8; 32]))
+        .unwrap();
+    // Auto-unlock alone would hang the vault on one key-store entry.
+    assert!(matches!(
+        v.remove_password(),
+        Err(VaultError::LastUnlockMethod)
+    ));
+    // With a real method besides it, the password may go.
+    v.add_slot(&factor_slot(SlotKind::Device, &[2u8; 32]))
+        .unwrap();
+    v.remove_password().unwrap();
+    let device = v.slot_of(SlotKind::Device).unwrap().id;
+    assert!(matches!(
+        v.remove_slot(device),
+        Err(VaultError::LastUnlockMethod)
+    ));
+    // Nor can a vault be created with auto-unlock only.
+    let only_auto = CreateOptions {
+        password: None,
+        kdf: KdfParams::insecure_for_tests(),
+        slots: vec![factor_slot(SlotKind::AutoUnlock, &[3u8; 32])],
+    };
+    assert!(Vault::create(dir.path().join("w.db"), &only_auto).is_err());
+}
+
+#[test]
 fn recovery_codes_work_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");
     let host = Host::new("web", "10.0.0.1");
+    let forgotten = random_password();
     let codes = {
-        let mut v = Vault::create(&path, &opts(b"forgotten")).unwrap();
+        let mut v = Vault::create(&path, &opts(forgotten.as_bytes())).unwrap();
         v.put(&host).unwrap();
         let first = v.new_recovery_codes().unwrap();
         // A new set replaces the old one.
@@ -197,8 +233,11 @@ fn recovery_codes_work_once() {
     ));
     v.unlock_with_recovery_code(&codes[0]).unwrap();
     // A new master password; the codes never are the last way in.
-    v.set_password(b"remembered", KdfParams::insecure_for_tests())
-        .unwrap();
+    v.set_password(
+        random_password().as_bytes(),
+        KdfParams::insecure_for_tests(),
+    )
+    .unwrap();
     assert!(matches!(
         v.remove_password(),
         Err(VaultError::LastUnlockMethod)
