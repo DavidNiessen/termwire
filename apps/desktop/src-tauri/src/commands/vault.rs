@@ -856,16 +856,19 @@ pub async fn vault_remove_password(state: State<'_, AppState>) -> CmdResult<Vaul
     status(&state).await
 }
 
-/// Turns device unlock (Windows Hello, Touch ID, or the key store) on or off.
+/// Turns device unlock (Windows Hello, Touch ID, or the key store) on or off. On (also a
+/// re-enrollment) needs `proof` that the user can open the vault.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_set_device_unlock(
     state: State<'_, AppState>,
     enabled: bool,
+    proof: Option<UnlockRequest>,
 ) -> CmdResult<VaultStatus> {
     let (slots, _) = unlocked_slots(&state)?;
     let existing = ids_of(&slots, SlotKind::Device);
     if enabled {
+        prove(&state, proof).await?;
         let name = state
             .vault
             .lock()
@@ -889,18 +892,23 @@ pub async fn vault_set_device_unlock(
     status(&state).await
 }
 
-/// Sets or changes (`Some`) or removes (`None`) the PIN of this device.
+/// Sets or changes (`Some`, after `proof` that the user can open the vault) or removes
+/// (`None`) the PIN of this device.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_set_pin(
     state: State<'_, AppState>,
     pin: Option<String>,
+    proof: Option<UnlockRequest>,
 ) -> CmdResult<VaultStatus> {
     let pin = pin.map(Zeroizing::new);
     let (slots, vault_id) = unlocked_slots(&state)?;
     let existing = ids_of(&slots, SlotKind::Pin);
     match pin {
         Some(pin) => {
+            // Before the proof, so a bad PIN does not use up a recovery code.
+            unlock::check_pin(&pin)?;
+            prove(&state, proof).await?;
             let old: Vec<Slot> = slots
                 .iter()
                 .filter(|s| s.kind == SlotKind::Pin)
@@ -925,16 +933,18 @@ pub async fn vault_set_pin(
     status(&state).await
 }
 
-/// Registers a passkey / security key that unlocks the vault on its own.
+/// Registers a passkey / security key that unlocks the vault on its own, after `proof` that
+/// the user can open the vault. `pin` is the security key's PIN, where the app asks for it.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_add_passkey(
     state: State<'_, AppState>,
     label: String,
     pin: Option<String>,
+    proof: UnlockRequest,
 ) -> CmdResult<VaultStatus> {
     let pin = pin.map(Zeroizing::new);
-    unlocked_slots(&state)?;
+    prove(&state, Some(proof)).await?;
     let label = if label.trim().is_empty() {
         "Security key".to_owned()
     } else {

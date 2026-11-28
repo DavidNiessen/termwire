@@ -379,6 +379,33 @@ test('recovers a vault with a single-use recovery code', async ({ page, isMobile
   );
 });
 
+test('asks for proof before adding a PIN or a security key', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the settings layout differs on phones');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Security', exact: true }).click();
+  await page.getByLabel('PIN', { exact: true }).fill('2468');
+  await page.getByLabel('Confirm PIN', { exact: true }).fill('2468');
+  await page.getByRole('button', { name: 'Set PIN' }).click();
+  const proof = page.getByRole('dialog', { name: 'Set PIN' });
+  await proof.getByLabel('Master password').fill('nope');
+  await proof.getByRole('button', { name: 'Set PIN' }).click();
+  await expect(proof.getByRole('alert')).toContainText('wrong password');
+  await proof.getByLabel('Master password').fill('password');
+  await proof.getByRole('button', { name: 'Set PIN' }).click();
+  await expect(proof).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Change PIN' })).toBeVisible();
+
+  // The new PIN is one of the methods that can prove it is you.
+  await page.getByRole('button', { name: 'Add security key' }).click();
+  const key = page.getByRole('dialog', { name: 'Add security key' });
+  await key.getByLabel('Confirm it is you with').selectOption({ label: 'PIN' });
+  await key.getByLabel('PIN', { exact: true }).fill('2468');
+  await key.getByRole('button', { name: 'Add security key' }).click();
+  await expect(key).toHaveCount(0);
+  await expect(page.getByText('Security key added')).toBeVisible();
+});
+
 test('deletes a vault only after the user proves they can open it', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the vault switcher is in the desktop sidebar');
   await unlock(page);

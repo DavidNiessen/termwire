@@ -39,12 +39,21 @@ export const commands = {
 	vaultSetPassword: (password: string, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_password", { password, proof }, options),
 	/**  Removes the master password (only allowed when another unlock method remains). */
 	vaultRemovePassword: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_password", undefined, options),
-	/**  Turns device unlock (Windows Hello, Touch ID, or the key store) on or off. */
-	vaultSetDeviceUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_device_unlock", { enabled }, options),
-	/**  Sets or changes (`Some`) or removes (`None`) the PIN of this device. */
-	vaultSetPin: (pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_pin", { pin }, options),
-	/**  Registers a passkey / security key that unlocks the vault on its own. */
-	vaultAddPasskey: (label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_add_passkey", { label, pin }, options),
+	/**
+	 *  Turns device unlock (Windows Hello, Touch ID, or the key store) on or off. On (also a
+	 *  re-enrollment) needs `proof` that the user can open the vault.
+	 */
+	vaultSetDeviceUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_device_unlock", { enabled, proof }, options),
+	/**
+	 *  Sets or changes (`Some`, after `proof` that the user can open the vault) or removes
+	 *  (`None`) the PIN of this device.
+	 */
+	vaultSetPin: (pin: string | null, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_pin", { pin, proof }, options),
+	/**
+	 *  Registers a passkey / security key that unlocks the vault on its own, after `proof` that
+	 *  the user can open the vault. `pin` is the security key's PIN, where the app asks for it.
+	 */
+	vaultAddPasskey: (label: string, pin: string | null, proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_add_passkey", { label, pin, proof }, options),
 	/**  Removes one unlock method by slot id (passkeys, two-factor keys, ...). */
 	vaultRemoveUnlockMethod: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_unlock_method", { id }, options),
 	/**

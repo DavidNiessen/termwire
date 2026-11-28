@@ -646,16 +646,21 @@ const handlers: Record<string, Handler> = {
     return setMethods({ recoveryCodes: 0 });
   },
   vault_remove_password: () => setMethods({ password: false }),
-  vault_set_device_unlock: (a) => setMethods({ device: Boolean(a.enabled) }),
+  vault_set_device_unlock: (a) => {
+    if (a.enabled) checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
+    return setMethods({ device: Boolean(a.enabled) });
+  },
   vault_set_pin: (a) => {
     const pin = a.pin as string | null;
     if (pin !== null && pin.length < 4)
       throw { code: 'invalid', message: 'the PIN must have 4 to 64 characters' };
+    if (pin !== null) checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     if (pin === null) mockPins.delete(vault.active ?? '');
     else mockPins.set(vault.active ?? '', pin);
     return setMethods({ pin: pin !== null, pinAttemptsLeft: pin === null ? 0 : 5 });
   },
   vault_add_passkey: (a) => {
+    checkProof(vault.active ?? '', a.proof as UnlockRequest);
     mockKeyCounter += 1;
     const passkeys = [
       ...vault.methods.passkeys,
