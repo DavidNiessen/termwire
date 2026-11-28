@@ -115,6 +115,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             files::fs_list,
             files::fs_mkdir,
             files::fs_rename,
+            files::fs_move,
             files::fs_chmod,
             files::fs_remove,
             files::fs_edit,

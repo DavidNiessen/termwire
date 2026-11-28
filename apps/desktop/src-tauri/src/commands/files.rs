@@ -7,8 +7,8 @@ use crate::net::ConnectionPool;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sftp_engine::{
-    ConflictPolicy, EditSession, Entry, EntryKind, FileSystem, Local, Remote, TransferEvent,
-    TransferOptions, TransferQueue, TransferRequest,
+    ConflictPolicy, EditSession, Entry, EntryKind, FileSystem, Local, MoveConflict, Remote,
+    TransferEvent, TransferOptions, TransferQueue, TransferRequest, move_into,
 };
 use specta::Type;
 use std::collections::HashMap;
@@ -311,6 +311,54 @@ pub async fn fs_rename(
         .rename(&from, &to)
         .await
         .map_err(map_fs)
+}
+
+/// Result of [`fs_move`].
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FsMoveResult {
+    /// Number of entries moved.
+    pub moved: u32,
+    /// Sources left in place (already in the folder, or a skipped name conflict).
+    pub skipped: Vec<String>,
+    /// `path: error` for every source that could not be moved.
+    pub failed: Vec<String>,
+}
+
+/// Moves `paths` into directory `to_dir` on one file system (drag and drop within a pane).
+/// `conflict` is `"keepBoth"` (rename to `name (1)`) or anything else to skip existing names.
+/// Refuses, before moving anything, to move a folder into itself or one of its subfolders.
+#[tauri::command]
+#[specta::specta]
+pub async fn fs_move(
+    app: AppHandle,
+    files: State<'_, FilesState>,
+    source: FsSource,
+    paths: Vec<String>,
+    to_dir: String,
+    conflict: String,
+) -> CmdResult<FsMoveResult> {
+    let fs = files.fs(&app, &source).await?;
+    let policy = if conflict == "keepBoth" {
+        MoveConflict::KeepBoth
+    } else {
+        MoveConflict::Skip
+    };
+    let report = move_into(&*fs, &paths, &to_dir, policy)
+        .await
+        .map_err(|e| match e {
+            sftp_engine::FsError::Unsupported(m) => CmdError::invalid(m),
+            e => map_fs(e),
+        })?;
+    Ok(FsMoveResult {
+        moved: u32::try_from(report.moved.len()).unwrap_or(u32::MAX),
+        skipped: report.skipped,
+        failed: report
+            .failed
+            .into_iter()
+            .map(|(p, e)| format!("{p}: {e}"))
+            .collect(),
+    })
 }
 
 /// Changes Unix permissions.
