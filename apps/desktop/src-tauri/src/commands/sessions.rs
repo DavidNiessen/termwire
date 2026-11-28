@@ -107,11 +107,15 @@ pub struct SerialPort {
     pub description: Option<String>,
 }
 
-/// Serial ports available on this device.
+// Async so that it never runs on the main thread: on Android, listing calls into the native
+// plugin, which itself needs the main thread.
+/// Serial ports available on this device (attached USB serial adapters on Android).
 #[tauri::command]
 #[specta::specta]
-pub fn serial_list_ports() -> CmdResult<Vec<SerialPort>> {
-    let ports = serial_io::list_ports().map_err(|e| CmdError::internal(e.to_string()))?;
+pub async fn serial_list_ports(app: AppHandle) -> CmdResult<Vec<SerialPort>> {
+    let ports = sessions::serial::list_ports(&app)
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))?;
     Ok(ports
         .into_iter()
         .map(|p| SerialPort {

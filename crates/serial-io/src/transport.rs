@@ -2,9 +2,8 @@
 //! The byte transport underneath a [`Session`](crate::Session).
 //!
 //! Native serial ports implement it in this crate. On Android the app implements it on top
-//! of its USB serial Kotlin plugin (e.g. `usb-serial-for-android`): incoming bytes are
-//! pushed from the plugin into a channel that `read` drains, and the other methods invoke
-//! plugin commands.
+//! of the USB serial drivers in its Kotlin plugin: incoming bytes are pushed from the plugin
+//! into a channel that `read` drains, and the other methods invoke plugin commands.
 
 use std::io;
 use std::time::Duration;
