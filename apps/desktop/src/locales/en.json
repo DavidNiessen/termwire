@@ -315,7 +315,7 @@
     "keys": "Keys",
     "label": "Label",
     "newFido2": "FIDO2 security key",
-    "newHardware": "Biometric device key",
+    "newHardware": "Device key (secure hardware)",
     "newIdentity": "New identity",
     "newKey": "New key",
     "passphrase": "Passphrase",

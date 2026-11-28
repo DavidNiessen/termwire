@@ -49,9 +49,10 @@ fn shell_cmd(configured: &str, system_root: Option<String>) -> ShellCmd {
             args: Vec::new(),
         };
     }
-    let program = system_root
-        .map(|root| format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"))
-        .unwrap_or_else(|| "powershell.exe".into());
+    let program = system_root.map_or_else(
+        || "powershell.exe".into(),
+        |root| format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
+    );
     ShellCmd {
         program,
         args: vec!["-NoLogo".to_owned()],

@@ -11,11 +11,11 @@ The **Keychain** section of the vault holds two kinds of credentials that hosts 
 
 A key entry stores the key's metadata (label, algorithm, public key, fingerprint, optional OpenSSH certificate) and, depending on its type, the private half:
 
-| Type                 | Where the private key lives                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Ed25519, ECDSA, RSA  | Encrypted in the vault (optionally also passphrase-protected)                                                                                          |
-| FIDO2 security key   | On the hardware token; the vault only keeps the key handle                                                                                             |
-| Biometric device key | In the Secure Enclave (macOS, iOS), Windows Hello, the Android Keystore or, without a biometric prompt, the TPM 2.0 on Linux; it can never be exported |
+| Type                | Where the private key lives                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ed25519, ECDSA, RSA | Encrypted in the vault (optionally also passphrase-protected)                                                                                          |
+| FIDO2 security key  | On the hardware token; the vault only keeps the key handle                                                                                             |
+| Device key          | In the Secure Enclave (macOS, iOS), Windows Hello, the Android Keystore or, without a biometric prompt, the TPM 2.0 on Linux; it can never be exported |
 
 Keys can be generated on the device, imported (OpenSSH, PEM PKCS#1/PKCS#8 and PuTTY formats), or enrolled on hardware. See [SSH keys & hardware keys](/guide/keys).
 

@@ -50,7 +50,7 @@ The Android Keystore integration, the keep-alive service and screen privacy are 
 
 ## Keys on mobile
 
-- Create a **biometric device key**: on iPhone and iPad it lives in the Secure Enclave and every login asks for Face ID or Touch ID; on Android it is a P-256 key in the Android Keystore (StrongBox when available) and every login shows the system biometric prompt. See [SSH keys & hardware keys](/guide/keys#biometric-device-keys).
+- Create a **device key**: on iPhone and iPad it lives in the Secure Enclave and every login asks for Face ID or Touch ID; on Android it is a P-256 key in the Android Keystore (StrongBox when available) and every login shows the system biometric prompt. See [SSH keys & hardware keys](/guide/keys#device-keys).
 - FIDO2 security-key enrollment over USB is a desktop feature.
 - Regular Ed25519/ECDSA/RSA keys from the vault work everywhere, including keys created on another device and [synced](/guide/sync).
 

@@ -57,9 +57,9 @@ Current versions of Windows (10 version 1903 and later) only let programs runnin
 If no security key is found, make sure your user can access the device's `hidraw` node — see [Installation](/guide/installation#security-keys-and-serial-ports).
 :::
 
-## Biometric device keys
+## Device keys
 
-A **biometric device key** is created inside your device's secure hardware and can never be exported or copied — not even into the vault:
+A **device key** is created inside your device's secure hardware and can never be exported or copied — not even into the vault:
 
 | Platform   | Backend                                     | Key type                            |
 | ---------- | ------------------------------------------- | ----------------------------------- |
@@ -72,7 +72,7 @@ Every signature asks for Touch ID, Face ID, Windows Hello or, on Android, the sy
 
 ### Linux: TPM 2.0 device keys
 
-On Linux, **Keychain → New key → Biometric device key** makes a P-256 key inside the computer's TPM 2.0 chip (or the firmware TPM, such as AMD fTPM or Intel PTT). Vaultport talks to the kernel's TPM device directly, so you do not need `tpm2-tools` or `tpm2-abrmd`. You need:
+On Linux, **Keychain → New key → Device key** makes a P-256 key inside the computer's TPM 2.0 chip (or the firmware TPM, such as AMD fTPM or Intel PTT). Vaultport talks to the kernel's TPM device directly, so you do not need `tpm2-tools` or `tpm2-abrmd`. You need:
 
 - a TPM 2.0 that is enabled in the firmware settings, so that `/dev/tpmrm0` exists (Vaultport falls back to `/dev/tpm0` if the kernel has no resource manager);
 - read and write access to that device, usually by joining the `tss` group — see [Installation](/guide/installation#tpm-device-keys);

@@ -205,6 +205,10 @@ impl EditSession {
     }
 }
 
+#[cfg_attr(
+    not(unix),
+    expect(clippy::unused_async, reason = "awaits only on Unix")
+)]
 async fn restrict(path: &Path, mode: u32) -> Result<(), FsError> {
     #[cfg(unix)]
     {
