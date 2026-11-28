@@ -42,6 +42,42 @@ const SCORE_VALUE: f64 = 870.0;
 const SCORE_SUBCOMMAND: f64 = 860.0;
 const SCORE_OPTION: f64 = 840.0;
 const SCORE_COMMAND: f64 = 800.0;
+/// Spec'd commands that exist on one operating system only (macOS tools, Windows package
+/// managers): left out entirely, rather than ranked lower, where they are known to be missing.
+const ONE_OS_ONLY: &[&str] = &[
+    "caffeinate",
+    "choco",
+    "codesign",
+    "defaults",
+    "diskutil",
+    "ditto",
+    "hdiutil",
+    "launchctl",
+    "mas",
+    "mdfind",
+    "mdls",
+    "mdutil",
+    "networksetup",
+    "osascript",
+    "pbcopy",
+    "pbpaste",
+    "plutil",
+    "pmset",
+    "port",
+    "say",
+    "scoop",
+    "scutil",
+    "security",
+    "softwareupdate",
+    "spctl",
+    "sw_vers",
+    "tccutil",
+    "winget",
+    "xcode-select",
+    "xcodebuild",
+    "xcrun",
+];
+
 /// Bonus for a command name typed in full: it ranks first (above every history match) so the
 /// list still names it and shows what it does.
 const EXACT_BONUS: f64 = 60.0;
@@ -229,6 +265,8 @@ pub struct Completer {
     snippets: Vec<SnippetEntry>,
     /// Commands found on the machine (sorted by name, no duplicates).
     commands: Vec<KnownCommand>,
+    /// Their names in lower case, as Windows shells compare them.
+    command_keys: std::collections::HashSet<String>,
     /// Environment variables for `$NAME` completion.
     env: Vec<crate::generators::Value>,
     /// Quoting rules and conventions of the shell.
@@ -251,6 +289,7 @@ impl Completer {
             history: HistoryIndex::new(),
             snippets: Vec::new(),
             commands: Vec::new(),
+            command_keys: std::collections::HashSet::new(),
             env: crate::generators::env_values(std::iter::empty()),
             dialect: Dialect::Posix,
             limit: DEFAULT_LIMIT,
@@ -328,6 +367,7 @@ impl Completer {
             .collect();
         list.sort_by(|a, b| a.name.cmp(&b.name));
         list.dedup_by(|a, b| a.name == b.name);
+        self.command_keys = list.iter().map(|c| c.name.to_ascii_lowercase()).collect();
         self.commands = list;
     }
 
@@ -335,6 +375,27 @@ impl Completer {
     #[must_use]
     pub fn commands(&self) -> &[KnownCommand] {
         &self.commands
+    }
+
+    /// The commands the history starts with (aliases and functions included), leaving out
+    /// those of other shells (see the history suggestions).
+    #[must_use]
+    pub fn history_commands(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .history
+            .items()
+            .iter()
+            .filter_map(|item| {
+                item.command
+                    .split_whitespace()
+                    .find(|w| self.dialect.is_windows() || !is_assignment(w))
+            })
+            .filter(|w| !self.foreign(w))
+            .map(str::to_owned)
+            .collect();
+        out.sort();
+        out.dedup();
+        out
     }
 
     /// Sets the environment variables offered after `$` (name, value). Common variables are
@@ -435,12 +496,24 @@ impl Completer {
         } else {
             self.history.prefix_matches(segment, now, self.limit)
         };
+        let foreign = |cmd: &str| {
+            let word = cmd
+                .split_whitespace()
+                .find(|w| self.dialect.is_windows() || !is_assignment(w))
+                .unwrap_or_default();
+            self.foreign(word)
+        };
         let found = prefix.len();
         for (item, s) in prefix {
-            push(&item.command, band(s, 600.0, 250.0));
+            if !foreign(&item.command) {
+                push(&item.command, band(s, 600.0, 250.0));
+            }
         }
         if found < self.limit && (segment.len() >= 2 || segment.is_empty()) {
             for (item, s) in self.history.fuzzy_matches(segment, now, self.limit) {
+                if foreign(&item.command) {
+                    continue;
+                }
                 if item.command != segment && !item.command.starts_with(segment) {
                     push(&item.command, band(s, 350.0, 100.0));
                 } else if segment.is_empty() {
@@ -531,6 +604,18 @@ impl Completer {
         let mut named: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for (name, spec) in self.specs.names() {
             named.insert(name);
+            let on_machine = self.on_machine(name);
+            // PowerShell and cmd sets are built on the POSIX specs: those commands exist on
+            // Windows only once installed (git, ssh, curl), so they need to be found first.
+            if ctx.dialect.is_windows()
+                && !SpecSet::native_to(ctx.dialect, name)
+                && on_machine != Some(true)
+            {
+                continue;
+            }
+            if on_machine == Some(false) && ONE_OS_ONLY.contains(&name) {
+                continue;
+            }
             let bonus = if exact(name) {
                 Some(EXACT_BONUS)
             } else {
@@ -538,11 +623,7 @@ impl Completer {
             };
             if let Some(bonus) = bonus {
                 // A spec'd command that is known to be missing on this machine ranks lower.
-                let missing = !self.commands.is_empty()
-                    && self
-                        .commands
-                        .binary_search_by(|c| c.name.as_str().cmp(name))
-                        .is_err();
+                let missing = on_machine == Some(false);
                 out.suggestions.push(Suggestion {
                     text: quote_word(ctx.dialect, ctx.open_quote, name, false),
                     replace: ctx.replace.clone(),
@@ -554,21 +635,31 @@ impl Completer {
                 });
             }
         }
-        for c in &self.commands {
-            if named.contains(c.name.as_str()) {
+        let builtins = crate::generators::shell_builtins(ctx.dialect)
+            .iter()
+            .filter(|(n, _)| !self.has_command(n))
+            .map(|(n, d)| ((*n).to_owned(), Some(format!("shell builtin · {d}"))));
+        let machine = self
+            .commands
+            .iter()
+            .map(|c| (c.name.clone(), c.description.clone()));
+        for (name, description) in machine.chain(builtins) {
+            if named.contains(name.as_str())
+                || (ctx.dialect.is_windows() && named.iter().any(|n| n.eq_ignore_ascii_case(&name)))
+            {
                 continue;
             }
-            let bonus = if exact(&c.name) {
+            let bonus = if exact(&name) {
                 Some(EXACT_BONUS)
             } else {
-                match_bonus(cur, &c.name)
+                match_bonus(cur, &name)
             };
             if let Some(bonus) = bonus {
                 out.suggestions.push(Suggestion {
-                    text: quote_word(ctx.dialect, ctx.open_quote, &c.name, false),
+                    text: quote_word(ctx.dialect, ctx.open_quote, &name, false),
                     replace: ctx.replace.clone(),
-                    label: c.name.clone(),
-                    description: c.description.clone(),
+                    label: name,
+                    description,
                     kind: SuggestionKind::Command,
                     // Below spec'd commands, which come with subcommands and options.
                     score: SCORE_COMMAND - 1.0 + bonus,
@@ -576,6 +667,62 @@ impl Completer {
                 });
             }
         }
+    }
+
+    /// Whether a command of the machine is called `name` (compared as the shell does).
+    fn has_command(&self, name: &str) -> bool {
+        if self.dialect.is_windows() {
+            self.command_keys.contains(&name.to_ascii_lowercase())
+        } else {
+            self.commands
+                .binary_search_by(|c| c.name.as_str().cmp(name))
+                .is_ok()
+        }
+    }
+
+    /// Whether `name` exists in this shell on this machine: a shell builtin or a command found
+    /// on it. `None` when the machine's commands are not known.
+    fn on_machine(&self, name: &str) -> Option<bool> {
+        let builtin = crate::generators::shell_builtins(self.dialect)
+            .iter()
+            .any(|(n, _)| {
+                *n == name || (self.dialect.is_windows() && n.eq_ignore_ascii_case(name))
+            });
+        if builtin {
+            return Some(true);
+        }
+        if self.commands.is_empty() {
+            return None;
+        }
+        Some(self.has_command(name))
+    }
+
+    /// Whether a history entry starting with `word` belongs to another shell: its command is
+    /// one every user of that shell knows (`pwd` and `ls` from bash, `Get-ChildItem` from
+    /// PowerShell, `dir` from cmd, …) and it does not exist here. Local terminals share their
+    /// history, so a cmd tab would otherwise offer what was typed in PowerShell or WSL.
+    /// Commands nobody knows (the user's own aliases and functions) are kept.
+    fn foreign(&self, word: &str) -> bool {
+        if word.is_empty() || word.contains(['/', '\\', '$', '%', '.']) {
+            return false;
+        }
+        if self.on_machine(word) != Some(false) {
+            return false;
+        }
+        let in_list =
+            |list: &[(&str, &str)]| list.iter().any(|(n, _)| n.eq_ignore_ascii_case(word));
+        let windows = in_list(crate::generators::CMD_BUILTINS)
+            || in_list(crate::generators::POWERSHELL_BUILTINS)
+            || SpecSet::native_to(Dialect::Cmd, word)
+            || SpecSet::native_to(Dialect::PowerShell, word);
+        if !self.dialect.is_windows() {
+            // A POSIX tool may live outside the directories searched (nvm, conda): only what
+            // exists in Windows shells alone is taken for foreign.
+            return windows
+                && !in_list(crate::generators::BUILTINS)
+                && SpecSet::builtin().get(word).is_none();
+        }
+        windows || in_list(crate::generators::BUILTINS) || SpecSet::builtin().get(word).is_some()
     }
 
     /// `$NAME` / `${NAME` at the cursor: suggests environment variables. Returns whether the
@@ -1550,6 +1697,103 @@ mod tests {
                 .iter()
                 .all(|s| s.kind != SuggestionKind::Value)
         );
+    }
+
+    fn known(names: &[&str]) -> Vec<KnownCommand> {
+        names
+            .iter()
+            .map(|n| KnownCommand {
+                name: (*n).to_owned(),
+                description: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cmd_offers_only_what_cmd_has() {
+        let mut comp = Completer::new();
+        comp.set_dialect(Dialect::Cmd);
+        comp.set_commands(known(&["git", "where", "notepad"]));
+        // `pwd` is bash's and PowerShell's, not cmd's.
+        let c = comp.complete("pw", 2, NOW);
+        assert!(!labels(&c).contains(&"pwd"), "{:?}", labels(&c));
+        // POSIX specs only once installed: git is, grep is not.
+        assert!(labels(&comp.complete("gi", 2, NOW)).contains(&"git"));
+        assert!(!labels(&comp.complete("gre", 3, NOW)).contains(&"grep"));
+        // cmd's own commands and builtins.
+        let c = comp.complete("cl", 2, NOW);
+        assert_eq!(labels(&c).first(), Some(&"cls"), "{:?}", labels(&c));
+        assert!(labels(&comp.complete("tasklis", 7, NOW)).contains(&"tasklist"));
+        assert!(!labels(&comp.complete("Get-Chi", 7, NOW)).contains(&"Get-ChildItem"));
+    }
+
+    #[test]
+    fn powershell_has_its_aliases() {
+        let mut comp = ps();
+        comp.set_commands(known(&["git"]));
+        assert!(labels(&comp.complete("pw", 2, NOW)).contains(&"pwd"));
+        assert!(labels(&comp.complete("Get-Chi", 7, NOW)).contains(&"Get-ChildItem"));
+        assert!(!labels(&comp.complete("systemc", 7, NOW)).contains(&"systemctl"));
+    }
+
+    #[test]
+    fn other_systems_tools_are_left_out() {
+        let mut comp = Completer::new();
+        comp.set_commands(known(&["ls", "pkill"]));
+        // On Linux: no pbcopy, but pgrep (not found, may be elsewhere) still ranks lower.
+        let c = comp.complete("p", 1, NOW);
+        assert!(!labels(&c).contains(&"pbcopy"), "{:?}", labels(&c));
+        assert!(labels(&comp.complete("pgr", 3, NOW)).contains(&"pgrep"));
+        // Commands unknown: everything is offered.
+        assert!(labels(&Completer::new().complete("pbc", 3, NOW)).contains(&"pbcopy"));
+    }
+
+    #[test]
+    fn history_of_other_shells_is_left_out() {
+        let mut comp = Completer::new();
+        comp.set_dialect(Dialect::Cmd);
+        comp.set_commands(known(&["git"]));
+        for (cmd, t) in [
+            ("pwd", 10),
+            ("ls -la", 9),
+            ("Get-ChildItem", 8),
+            ("git status", 7),
+            ("dir /s", 6),
+            ("myalias run", 5),
+        ] {
+            comp.history_mut().record(cmd, Some(NOW - t));
+        }
+        let all = |c: &Completer| {
+            labels(&c.complete("", 0, NOW))
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let got = all(&comp);
+        assert!(got.contains(&"git status".to_owned()), "{got:?}");
+        assert!(got.contains(&"dir /s".to_owned()), "{got:?}");
+        assert!(got.contains(&"myalias run".to_owned()), "{got:?}");
+        for gone in ["pwd", "ls -la", "Get-ChildItem"] {
+            assert!(!got.contains(&gone.to_owned()), "{gone} in {got:?}");
+        }
+        // PowerShell has all of them (pwd, ls and dir are its aliases).
+        comp.set_dialect(Dialect::PowerShell);
+        let got = all(&comp);
+        for kept in ["pwd", "ls -la", "Get-ChildItem", "dir /s"] {
+            assert!(got.contains(&kept.to_owned()), "{kept} not in {got:?}");
+        }
+        // A POSIX shell leaves out what only Windows shells have, and keeps POSIX tools it
+        // did not find (they may live outside the searched directories, like nvm's npm).
+        comp.set_dialect(Dialect::Posix);
+        comp.history_mut().record("npm test", Some(NOW - 1));
+        let got = all(&comp);
+        assert!(!got.contains(&"Get-ChildItem".to_owned()), "{got:?}");
+        assert!(got.contains(&"npm test".to_owned()), "{got:?}");
+        assert!(got.contains(&"ls -la".to_owned()), "{got:?}");
+        // Without a list of the machine's commands, nothing is left out.
+        comp.set_commands(Vec::new());
+        comp.set_dialect(Dialect::Cmd);
+        assert!(all(&comp).contains(&"pwd".to_owned()));
     }
 
     #[test]

@@ -52,13 +52,14 @@ import { closestCommand, fixCommandLine, isNotFound } from './didYouMean';
 import {
   clearLineKeys,
   guessWindowsDialect,
+  isWindowsDialect,
   KnownCommands,
   unescape633,
   type ShellDialect,
 } from './shellDialect';
 import { HistorySearch } from './HistorySearch';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
-import { needsIntegrationLoader } from './profiles';
+import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
@@ -66,7 +67,7 @@ import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
-import { clipboardKey, macEditingKeys } from './keys';
+import { clipboardKey, editorKey, macEditingKeys } from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 
 /** Where path suggestions can be listed for this tab. */
@@ -144,6 +145,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const highlightRef = useRef<InputHighlighter | null>(null);
   /** Commands that exist on the machine (null: not known yet). */
   const knownRef = useRef<KnownCommands | null>(null);
+  /** The shell `knownRef` was loaded for (the shell may only be recognised at its prompt). */
+  const knownShellRef = useRef<ShellDialect | null>(null);
+  const loadKnownRef = useRef<() => Promise<void>>(() => Promise.resolve());
   /** Commands the shell itself reported (PowerShell aliases and functions). */
   const reportedRef = useRef<string[]>([]);
   /** The shell's quoting rules (from its integration marks, else guessed). */
@@ -186,7 +190,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** Called when a command block finishes (kept current by an effect). */
   const blockFinishedRef = useRef<(b: Block) => void>(() => undefined);
 
-  const themeId = host?.config.terminal.theme ?? settings.theme;
+  const profiles = useProfiles();
+  // A host's own theme, else (local shells) the theme of the tab's profile, else the default.
+  const themeId = host?.config.terminal.theme ?? tabProfile(profiles, tab)?.theme ?? settings.theme;
   const preset = useApp((s) => s.preset);
   // Search matches use the preset colour for the current theme.
   const match = themeColors(themeId, scheme, preset).cursor ?? '#888888';
@@ -363,10 +369,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
     });
     blocksRef.current = blocks;
+    let reloadingKnown = false;
     const highlighter = attachInputHighlight(term, {
       enabled: () => settingsRef.current.syntaxHighlight,
       ac,
-      known: (name) => knownRef.current?.has(name, dialectRef.current()) ?? null,
+      known: (name) => {
+        const shell = dialectRef.current();
+        // Loaded before the shell was recognised (cmd and PowerShell are, at their prompt).
+        if (knownRef.current && knownShellRef.current !== shell && !reloadingKnown) {
+          reloadingKnown = true;
+          void loadKnownRef.current().finally(() => (reloadingKnown = false));
+        }
+        return knownRef.current?.has(name, shell) ?? null;
+      },
       dialect: () => dialectRef.current(),
     });
     highlightRef.current = highlighter;
@@ -407,16 +422,39 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (data.startsWith('P;Cwd=')) scheduleContext();
       return false;
     });
+    /** Pixels the sticky command header covers at the top of the terminal (`h-7`). */
+    const STICKY_HEIGHT = 28;
+    /** Whether the cursor is on one of the rows the sticky header would cover. */
+    const cursorUnderSticky = () => {
+      const buf = term.buffer.active;
+      const row = buf.baseY + buf.cursorY - buf.viewportY;
+      const screen = term.element?.querySelector('.xterm-screen');
+      const cell = screen && term.rows ? screen.clientHeight / term.rows : 0;
+      const covered = cell > 0 ? Math.ceil(STICKY_HEIGHT / cell) : 2;
+      return row >= 0 && row < covered;
+    };
     const updateSticky = () => {
-      const b = settingsRef.current.commandBlocks ? blocks.stickyAt() : null;
+      const b =
+        settingsRef.current.commandBlocks && !cursorUnderSticky() ? blocks.stickyAt() : null;
       setSticky((cur) =>
         b ? (cur?.id === b.id ? cur : { id: b.id, command: b.command }) : cur ? null : cur,
       );
     };
+    // Re-checked after every write, not only while scrolled back: clearing the screen
+    // (`clear`, `cls`, Ctrl+L) puts the prompt on the top row without scrolling, and the header
+    // must not cover the line being typed.
+    let stickyFrame = 0;
+    const scheduleSticky = () => {
+      if (stickyFrame) return;
+      stickyFrame = requestAnimationFrame(() => {
+        stickyFrame = 0;
+        updateSticky();
+      });
+    };
     term.onScroll(updateSticky);
-    term.onWriteParsed(() => {
-      if (term.buffer.active.viewportY !== term.buffer.active.baseY) updateSticky();
-    });
+    term.onWriteParsed(scheduleSticky);
+    term.onCursorMove(scheduleSticky);
+    term.onResize(scheduleSticky);
 
     term.onData((data) => {
       setDidYouMean(null);
@@ -505,6 +543,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         default:
           break;
       }
+      if (!apple && settingsRef.current.editorKeys) {
+        const k = editorKey(e, {
+          fullScreen: term.buffer.active.type === 'alternate',
+          input: ac.phase() === 'input' ? ac.input() : null,
+          posix: !isWindowsDialect(dialectRef.current()),
+        });
+        if (k) {
+          e.preventDefault();
+          if ('selectAll' in k) {
+            term.selectAll();
+          } else if (k.send) {
+            ac.noteInput(k.send);
+            send(k.send);
+          }
+          return false;
+        }
+      }
       const seq = apple ? macEditingKeys(e) : null;
       if (seq) {
         e.preventDefault();
@@ -538,6 +593,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     requestAnimationFrame(() => fit.fit());
     return () => {
       ro.disconnect();
+      cancelAnimationFrame(stickyFrame);
       highlighter.dispose();
       blocks.dispose();
       blocksRef.current = null;
@@ -649,33 +705,41 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     [t, writeSession],
   );
 
-  /** Fetches the commands on the machine, for highlighting unknown ones. */
+  /**
+   * Fetches the commands of the shell on the machine, for highlighting unknown ones: what is
+   * on its `PATH`, the shell's builtins and what the user ran there before (the core leaves out
+   * commands typed into other shells, as local terminals share their history).
+   */
   const loadKnownCommands = useCallback(async () => {
     for (let attempt = 0; attempt < 8; attempt++) {
       const id = sessionRef.current;
+      const shell = dialectRef.current();
       const res = await commands
-        .termCommands({ hostId: tab.hostId ?? null, sessionId: id, paths: pathSource(tab) })
+        .termCommands({
+          hostId: tab.hostId ?? null,
+          sessionId: id,
+          paths: pathSource(tab),
+          shell,
+        })
         .catch(() => null);
       if (res?.complete) {
         const set = new KnownCommands(res.names);
         for (const n of reportedRef.current) set.add(n);
-        // Commands the user ran before are known too (aliases and functions included).
-        const history = await commands.historyList(tab.hostId ?? null, 500).catch(() => []);
-        for (const h of history) {
-          const first = /^\s*(?:\w+=\S*\s+)*(\S+)/.exec(h.command)?.[1];
-          if (first) set.add(first);
-        }
         for (const b of blocksRef.current?.blocks() ?? []) {
           const first = b.command.trim().split(/\s+/)[0];
           if (first && b.exit === 0) set.add(first);
         }
         knownRef.current = set;
+        knownShellRef.current = shell;
         return;
       }
       if (pathSource(tab) === 'none') return;
       await new Promise((r) => setTimeout(r, 1500 + attempt * 1000));
     }
   }, [tab]);
+  useEffect(() => {
+    loadKnownRef.current = loadKnownCommands;
+  }, [loadKnownCommands]);
 
   const refreshContext = async (last?: TermContextView['last']) => {
     const cwd = acRef.current?.cwd() ?? null;

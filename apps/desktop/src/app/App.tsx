@@ -12,7 +12,11 @@ import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from '../features/settings/security';
-import { LockScreen, type LockScreenStart } from '../features/vault-lock/LockScreen';
+import {
+  LockScreen,
+  NewPasswordScreen,
+  type LockScreenStart,
+} from '../features/vault-lock/LockScreen';
 import { Shell } from './Shell';
 import { WindowBar } from './TitleBar';
 
@@ -158,7 +162,15 @@ function Root() {
       {/* Terminals sit on the full glow: the default Pulse terminal theme is see-through. */}
       <Ambient variant={unlocked && !sessionActive ? 'top' : 'full'} />
       <div className={hidden ? 'h-full blur-xl' : 'h-full'}>
-        {current && unlocked ? (
+        {current && unlocked && current.needsNewPassword ? (
+          // Opened with a recovery code: a new master password comes first.
+          <div className="flex h-full flex-col">
+            <WindowBar />
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <NewPasswordScreen status={current} onChange={onStatus} />
+            </div>
+          </div>
+        ) : current && unlocked ? (
           <Shell
             status={current}
             onStatus={onStatus}

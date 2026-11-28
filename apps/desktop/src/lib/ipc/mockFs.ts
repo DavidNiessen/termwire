@@ -29,6 +29,10 @@ interface MockTransfer {
   total: number;
   rate: number;
   error: string | null;
+  sourcePath: string;
+  destinationPath: string;
+  fromHost: string | null;
+  toHost: string | null;
 }
 
 type Source = { type: 'local' } | { type: 'remote'; hostId: string };
@@ -215,6 +219,7 @@ function startTransfer(from: Source, path: string, to: Source, toDir: string, co
   const dst = fsOf(to);
   const snap = snapshot(src, path, from.type === 'local');
   const total = [...snap.values()].reduce((n, x) => n + x.size, 0);
+  const dest = join(statDir(dst, toDir), base(path));
   const t: MockTransfer = {
     id: String(nextTransfer++),
     name: base(path),
@@ -223,9 +228,12 @@ function startTransfer(from: Source, path: string, to: Source, toDir: string, co
     total,
     rate: 0,
     error: null,
+    sourcePath: norm(path),
+    destinationPath: dest,
+    fromHost: from.type === 'remote' ? from.hostId : null,
+    toHost: to.type === 'remote' ? to.hostId : null,
   };
   transfers.push(t);
-  const dest = join(statDir(dst, toDir), base(path));
   const steps = [
     window.setTimeout(() => {
       t.state = 'running';

@@ -553,6 +553,8 @@ pub struct MethodsInfo {
     pub pin_attempts_left: u32,
     pub passkeys: Vec<PasskeyInfo>,
     pub auto_unlock: bool,
+    /// Unused recovery codes.
+    pub recovery_codes: u32,
 }
 
 impl MethodsInfo {
@@ -578,6 +580,10 @@ impl MethodsInfo {
                 })
                 .collect(),
             auto_unlock: has(SlotKind::AutoUnlock),
+            recovery_codes: slots
+                .iter()
+                .filter(|s| s.kind == SlotKind::RecoveryCode)
+                .count() as u32,
         }
     }
 }

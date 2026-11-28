@@ -550,6 +550,76 @@ impl Vault {
         Ok(removed)
     }
 
+    /// Replaces the vault's recovery codes by a fresh set of [`crate::RECOVERY_CODE_COUNT`]
+    /// and returns them, formatted for display. They are not stored anywhere else: the user
+    /// has to write them down now.
+    pub fn new_recovery_codes(&mut self) -> Result<Vec<Zeroizing<String>>, VaultError> {
+        let vault_id = self.header.vault_id;
+        let key = &self.unlocked()?.key;
+        let mut header = self.header.clone();
+        header.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
+        let mut codes = Vec::with_capacity(crate::RECOVERY_CODE_COUNT);
+        for _ in 0..crate::RECOVERY_CODE_COUNT {
+            let code = crate::recovery::generate_code()?;
+            let factor = crate::recovery::normalize_code(&code)
+                .ok_or_else(|| VaultError::Crypto("generated an invalid recovery code".into()))?;
+            let new = NewSlot {
+                kind: SlotKind::RecoveryCode,
+                label: String::new(),
+                meta: Value::Null,
+                kdf: None,
+                secret: SlotSecret::factor(factor.as_bytes()),
+            };
+            header
+                .slots
+                .push(Slot::seal(key, vault_id, &new, now_ms())?);
+            codes.push(code);
+        }
+        self.write_header(header)?;
+        Ok(codes)
+    }
+
+    /// Removes every recovery code (requires the vault to be unlocked).
+    pub fn remove_recovery_codes(&mut self) -> Result<(), VaultError> {
+        self.unlocked()?;
+        let mut header = self.header.clone();
+        header.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
+        self.write_header(header)
+    }
+
+    /// Unlocks with a recovery code and deletes it, so it works only once. The code's slot is
+    /// deleted (and the header written) before the vault is loaded: a failure afterwards costs
+    /// the code rather than leaving it usable again. Returns how many codes are left.
+    pub fn unlock_with_recovery_code(&mut self, code: &str) -> Result<usize, VaultError> {
+        let factor = crate::recovery::normalize_code(code).ok_or(VaultError::Authentication)?;
+        let secret = SlotSecret::factor(factor.as_bytes());
+        let vault_id = self.header.vault_id;
+        let candidates: Vec<Slot> = self
+            .header
+            .slots
+            .iter()
+            .filter(|s| s.kind == SlotKind::RecoveryCode)
+            .cloned()
+            .collect();
+        for slot in candidates {
+            match slot.open(vault_id, &secret) {
+                Ok(vk) => {
+                    self.drop_slot(slot.id)?;
+                    self.load(vk)?;
+                    return Ok(self
+                        .header
+                        .slots
+                        .iter()
+                        .filter(|s| s.kind == SlotKind::RecoveryCode)
+                        .count());
+                }
+                Err(VaultError::Authentication) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(VaultError::Authentication)
+    }
+
     /// Sets or replaces the master password (the password-only slot).
     pub fn set_password(&mut self, password: &[u8], kdf: KdfParams) -> Result<(), VaultError> {
         let new = NewSlot::password(password, kdf);

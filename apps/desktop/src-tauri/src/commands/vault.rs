@@ -49,6 +49,8 @@ pub struct VaultStatus {
     pub locked: bool,
     /// Unlock methods of the selected vault on this device.
     pub methods: MethodsInfo,
+    /// The vault was just opened with a recovery code and needs a new master password.
+    pub needs_new_password: bool,
     pub capabilities: UnlockCapabilities,
 }
 
@@ -82,6 +84,10 @@ pub enum UnlockRequest {
     },
     Passkey {
         pin: Option<String>,
+    },
+    /// A single-use recovery code (forgotten password, lost security key).
+    RecoveryCode {
+        code: String,
     },
 }
 
@@ -161,12 +167,14 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
         ),
         None => (None, true, MethodsInfo::default()),
     };
+    let needs_new_password = !locked && active.is_some() && *state.recovered.lock() == active;
     Ok(VaultStatus {
         vaults: names,
         entries,
         active,
         locked,
         methods,
+        needs_new_password,
         capabilities: capabilities().await,
     })
 }
@@ -376,7 +384,49 @@ async fn gather(slots: &[Slot], vault_id: Uuid, method: &Method) -> CmdResult<In
         UnlockRequest::Passkey { pin } => {
             unlock::passkey_input(slots, platform::passkeys().as_ref(), None, pin.as_deref()).await
         }
+        UnlockRequest::RecoveryCode { .. } => Err(CmdError::internal(
+            "recovery codes are not gathered as slot inputs",
+        )),
     }
+}
+
+/// Unlocks vault `name` with a recovery code, which is used up. The vault then needs a new
+/// master password ([`VaultStatus::needs_new_password`]).
+async fn unlock_with_recovery_code(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    name: &str,
+    code: &str,
+) -> CmdResult<()> {
+    select(app, state, name).await?;
+    let code = Zeroizing::new(code.to_owned());
+    let slot = state.vault.clone();
+    let name2 = name.to_owned();
+    let vault_id = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Uuid> {
+        let mut guard = slot.lock();
+        let open = guard
+            .as_mut()
+            .filter(|o| o.name == name2)
+            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "another vault was selected"))?;
+        if open.vault.is_locked() {
+            open.vault
+                .unlock_with_recovery_code(&code)
+                .map_err(|e| match e {
+                    vault::VaultError::Authentication => CmdError::new(
+                        ErrorCode::Authentication,
+                        "this recovery code is not valid for this vault, or it was used already",
+                    ),
+                    e => e.into(),
+                })?;
+        }
+        Ok(open.vault.vault_id())
+    })
+    .await
+    .map_err(join_err)??;
+    *state.recovered.lock() = Some(name.to_owned());
+    record_opened(state, name, vault_id);
+    state.locked_by_user.lock().remove(name);
+    Ok(())
 }
 
 async fn unlock_with(
@@ -430,7 +480,12 @@ pub async fn vault_unlock(
     name: String,
     request: UnlockRequest,
 ) -> CmdResult<VaultStatus> {
-    unlock_with(&app, &state, &name, Method::Ui(request)).await?;
+    match request {
+        UnlockRequest::RecoveryCode { code } => {
+            unlock_with_recovery_code(&app, &state, &name, &code).await?;
+        }
+        request => unlock_with(&app, &state, &name, Method::Ui(request)).await?,
+    }
     status(&state).await
 }
 
@@ -469,6 +524,8 @@ async fn lock_inner(app: &tauri::AppHandle) {
     if let Some(open) = app.state::<AppState>().vault.lock().as_mut() {
         open.vault.lock();
     }
+    // Until a new password is set, the next unlock needs a recovery code again anyway.
+    *app.state::<AppState>().recovered.lock() = None;
     let _ = app.emit(VAULT_LOCKED, ());
 }
 
@@ -546,23 +603,44 @@ pub async fn vault_set_password(
         ));
     }
     let (slots, _) = unlocked_slots(&state)?;
-    if slots.iter().any(|s| s.kind == SlotKind::PasswordPasskey) {
+    let combined = ids_of(&slots, SlotKind::PasswordPasskey);
+    let active = state.vault.lock().as_ref().map(|o| o.name.clone());
+    let recovering = active.is_some() && *state.recovered.lock() == active;
+    if !combined.is_empty() && !recovering {
         return Err(CmdError::invalid(
             "two-factor unlock is on: turn it off to change the master password, then turn it on again",
         ));
     }
     let kdf = kdf()?;
-    let slot = state.vault.clone();
-    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
-        let mut guard = slot.lock();
-        let open = guard
-            .as_mut()
-            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
-        open.vault.set_password(password.as_bytes(), kdf)?;
-        Ok(())
-    })
-    .await
-    .map_err(join_err)??;
+    if combined.is_empty() {
+        let slot = state.vault.clone();
+        tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+            let mut guard = slot.lock();
+            let open = guard
+                .as_mut()
+                .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
+            open.vault.set_password(password.as_bytes(), kdf)?;
+            Ok(())
+        })
+        .await
+        .map_err(join_err)??;
+    } else {
+        // After a recovery the security key may be lost: the new password replaces
+        // two-factor unlock, which can be turned on again in Settings.
+        let prepared = Prepared {
+            kind: SlotKind::Password,
+            label: String::new(),
+            meta: serde_json::Value::Null,
+            kdf: Some(kdf),
+            password: Some(Zeroizing::new(password.as_bytes().to_vec())),
+            factor: None,
+            account: None,
+        };
+        add(&state, prepared, combined).await?;
+    }
+    if recovering {
+        *state.recovered.lock() = None;
+    }
     status(&state).await
 }
 
@@ -678,6 +756,33 @@ pub async fn vault_remove_unlock_method(
 ) -> CmdResult<VaultStatus> {
     let id = Uuid::parse_str(&id).map_err(|_| CmdError::invalid("bad unlock method id"))?;
     remove(&state, vec![id]).await?;
+    status(&state).await
+}
+
+/// Creates a new set of recovery codes (replacing any earlier set) and returns them. They are
+/// shown once: the vault keeps only their wraps.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_new_recovery_codes(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    unlocked_slots(&state)?;
+    let slot = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<Vec<String>> {
+        let mut guard = slot.lock();
+        let open = guard
+            .as_mut()
+            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
+        let codes = open.vault.new_recovery_codes()?;
+        Ok(codes.iter().map(|c| c.as_str().to_owned()).collect())
+    })
+    .await
+    .map_err(join_err)?
+}
+
+/// Removes every recovery code of the open vault.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_remove_recovery_codes(state: State<'_, AppState>) -> CmdResult<VaultStatus> {
+    state.with_vault(|v| Ok(v.remove_recovery_codes()?))?;
     status(&state).await
 }
 

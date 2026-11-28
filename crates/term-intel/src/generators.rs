@@ -699,61 +699,85 @@ pub const BUILTINS: &[(&str, &str)] = &[
     ("while", "Loop while a condition holds"),
 ];
 
-/// Commands built into cmd.exe and the most common PowerShell aliases and cmdlets, which have
-/// no file on `PATH` either (PowerShell sessions with integration also report their own).
-pub const WINDOWS_BUILTINS: &[(&str, &str)] = &[
-    ("assoc", "cmd: show or change file associations"),
-    ("call", "cmd: run a batch file from another"),
+/// Commands built into cmd.exe (they have no file on `PATH`).
+pub const CMD_BUILTINS: &[(&str, &str)] = &[
+    ("assoc", "Show or change file associations"),
+    ("call", "Run a batch file from another"),
     ("cd", "Change the working directory"),
     ("chdir", "Change the working directory"),
     ("cls", "Clear the screen"),
     ("copy", "Copy files"),
-    ("date", "cmd: show or set the date"),
+    ("date", "Show or set the date"),
     ("del", "Delete files"),
     ("dir", "List files and directories"),
     ("echo", "Print a message"),
-    ("endlocal", "cmd: end local environment changes"),
+    ("endlocal", "End local environment changes"),
     ("erase", "Delete files"),
     ("exit", "Exit the shell"),
-    ("for", "cmd: run a command for each item"),
-    ("ftype", "cmd: show or change file types"),
-    ("goto", "cmd: jump to a label"),
-    ("if", "cmd: run a command conditionally"),
+    ("for", "Run a command for each item"),
+    ("ftype", "Show or change file types"),
+    ("goto", "Jump to a label"),
+    ("if", "Run a command conditionally"),
     ("md", "Create a directory"),
     ("mkdir", "Create a directory"),
-    ("mklink", "cmd: create a link"),
+    ("mklink", "Create a link"),
     ("move", "Move files"),
-    ("path", "cmd: show or set PATH"),
+    ("path", "Show or set PATH"),
     ("pause", "Wait for a key press"),
     ("popd", "Go back to the remembered directory"),
-    ("prompt", "cmd: change the prompt"),
+    ("prompt", "Change the prompt"),
     ("pushd", "Change directory and remember the current one"),
     ("rd", "Remove a directory"),
-    ("rem", "cmd: a comment"),
+    ("rem", "A comment"),
     ("ren", "Rename files"),
     ("rename", "Rename files"),
     ("rmdir", "Remove a directory"),
     ("set", "Show or set variables"),
-    ("setlocal", "cmd: start local environment changes"),
-    ("shift", "cmd: shift batch parameters"),
+    ("setlocal", "Start local environment changes"),
+    ("shift", "Shift batch parameters"),
     ("start", "Start a program or open a file"),
-    ("time", "cmd: show or set the time"),
-    ("title", "cmd: set the window title"),
+    ("time", "Show or set the time"),
+    ("title", "Set the window title"),
     ("type", "Print the content of files"),
-    ("ver", "cmd: show the Windows version"),
-    ("verify", "cmd: verify written files"),
-    ("vol", "cmd: show the volume label"),
-    ("cat", "PowerShell: Get-Content"),
-    ("clear", "PowerShell: Clear-Host"),
-    ("cp", "PowerShell: Copy-Item"),
-    ("gci", "PowerShell: Get-ChildItem"),
-    ("ls", "PowerShell: Get-ChildItem"),
-    ("mv", "PowerShell: Move-Item"),
-    ("ps", "PowerShell: Get-Process"),
-    ("pwd", "PowerShell: Get-Location"),
-    ("rm", "PowerShell: Remove-Item"),
-    ("sl", "PowerShell: Set-Location"),
-    ("kill", "PowerShell: Stop-Process"),
+    ("ver", "Show the Windows version"),
+    ("verify", "Verify written files"),
+    ("vol", "Show the volume label"),
+];
+
+/// PowerShell's built-in aliases and the most common cmdlets (sessions with integration also
+/// report their own commands).
+pub const POWERSHELL_BUILTINS: &[(&str, &str)] = &[
+    ("cat", "Get-Content"),
+    ("cd", "Set-Location"),
+    ("chdir", "Set-Location"),
+    ("clear", "Clear-Host"),
+    ("cls", "Clear-Host"),
+    ("copy", "Copy-Item"),
+    ("cp", "Copy-Item"),
+    ("del", "Remove-Item"),
+    ("dir", "Get-ChildItem"),
+    ("echo", "Write-Output"),
+    ("erase", "Remove-Item"),
+    ("exit", "Exit the shell"),
+    ("gci", "Get-ChildItem"),
+    ("kill", "Stop-Process"),
+    ("ls", "Get-ChildItem"),
+    ("md", "Create a directory"),
+    ("mkdir", "Create a directory"),
+    ("move", "Move-Item"),
+    ("mv", "Move-Item"),
+    ("popd", "Pop-Location"),
+    ("ps", "Get-Process"),
+    ("pushd", "Push-Location"),
+    ("pwd", "Get-Location"),
+    ("rd", "Remove-Item"),
+    ("ren", "Rename-Item"),
+    ("rm", "Remove-Item"),
+    ("rmdir", "Remove-Item"),
+    ("set", "Set-Variable"),
+    ("sl", "Set-Location"),
+    ("start", "Start-Process"),
+    ("type", "Get-Content"),
     ("Clear-Host", "Clear the screen"),
     ("Copy-Item", "Copy files or directories"),
     ("Get-ChildItem", "List files and directories"),
@@ -778,6 +802,19 @@ pub const WINDOWS_BUILTINS: &[(&str, &str)] = &[
     ("Write-Host", "Print to the console"),
     ("Write-Output", "Print objects"),
 ];
+
+/// The commands built into the shell of `dialect` (no file on `PATH`).
+#[must_use]
+pub fn shell_builtins(
+    dialect: crate::tokenize::Dialect,
+) -> &'static [(&'static str, &'static str)] {
+    use crate::tokenize::Dialect;
+    match dialect {
+        Dialect::Posix => BUILTINS,
+        Dialect::Cmd => CMD_BUILTINS,
+        Dialect::PowerShell => POWERSHELL_BUILTINS,
+    }
+}
 
 fn shorten(s: &str, max: usize) -> String {
     let s = s.trim();

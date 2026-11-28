@@ -15,6 +15,7 @@ import { errorMessage, newId, type ProfileKind, type TerminalProfile } from '@/l
 import { formatShortcut, usePlatform } from '@/lib/platform';
 
 import { ProfileIcon, profileShortcut } from './ProfileMenu';
+import { TERMINAL_THEMES } from './themes';
 import {
   PROFILE_KINDS,
   blankProfile,
@@ -61,6 +62,7 @@ function ProfileDialog({
   const [args, setArgs] = useState(joinArgs(profile.args));
   const [cwd, setCwd] = useState(profile.cwd ?? '');
   const [env, setEnv] = useState(envText(profile));
+  const [theme, setTheme] = useState(profile.theme ?? '');
   const [tried, setTried] = useState(false);
   const missing = !program.trim();
   const save = () => {
@@ -74,6 +76,7 @@ function ProfileDialog({
       args: splitArgs(args),
       cwd: cwd.trim() || null,
       env: parseEnv(env),
+      theme: theme || null,
     };
     void updateProfiles((doc) => ({
       ...doc,
@@ -190,6 +193,18 @@ function ProfileDialog({
               value={env}
               onChange={(e) => setEnv(e.target.value)}
             />
+          )}
+        </Field>
+        <Field label={t('profiles.theme')}>
+          {(id) => (
+            <Select id={id} value={theme} onChange={(e) => setTheme(e.target.value)}>
+              <option value="">{t('profiles.themeDefault')}</option>
+              {TERMINAL_THEMES.map((th) => (
+                <option key={th.id} value={th.id}>
+                  {th.name}
+                </option>
+              ))}
+            </Select>
           )}
         </Field>
         <button type="submit" hidden />

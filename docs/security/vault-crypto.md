@@ -1,6 +1,6 @@
 ---
 title: Vault cryptography
-description: Envelope encryption with XChaCha20-Poly1305, key slots (password, two-factor, Windows Hello, Touch ID, PIN, passkeys, auto-unlock), associated data, subkeys and the operation log of the Termwire vault.
+description: Envelope encryption with XChaCha20-Poly1305, key slots (password, two-factor, Windows Hello, Touch ID, PIN, passkeys, auto-unlock, recovery codes), associated data, subkeys and the operation log of the Termwire vault.
 ---
 
 # Vault cryptography
@@ -57,10 +57,11 @@ The AAD authenticates the slot's kind, KDF parameters and metadata (credential i
 | `pin`              | PIN             | 32 random bytes in the OS key store                                          | everywhere                            |
 | `passkey`          | —               | FIDO2 `hmac-secret` / WebAuthn PRF output                                    | desktop                               |
 | `auto-unlock`      | —               | 32 random bytes in the OS key store, opened without a prompt (opt-in)        | everywhere                            |
+| `recovery-code`    | —               | a single-use recovery code (100 random bits)                                 | everywhere                            |
 
 Rules enforced by the core:
 
-- At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, so it never counts: you cannot remove the last other method, and a vault cannot be created with only a PIN.
+- At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, and a recovery code when it is used, so they never count: you cannot remove the last other method, and a vault cannot be created with only a PIN.
 - Slot changes need the unlocked vault (the VK). Removing a slot also deletes its key-store entry and its Windows Hello or Secure Enclave key.
 - With two-factor unlock on, the password-only slot is **replaced** by a `password-passkey` slot, so the password alone no longer opens the vault. Several security keys can be added for two-factor unlock (each its own combined slot).
 
@@ -111,9 +112,15 @@ An opt-in, **no-prompt** device slot: 32 random bytes in the OS key store. Anyon
 
 Auto-unlock is used only when Termwire starts (for the last selected vault) and when you switch to a vault. A vault you lock yourself — or that locks after inactivity or sleep — stays locked until Termwire restarts or you unlock it with another method; the lock screen never offers auto-unlock.
 
+### Recovery codes (`recovery-code`)
+
+**Settings → Security → Recovery codes** creates a set of eight codes such as `7KQ2-M9XD-…`: 20 Crockford base32 characters, 100 bits from the OS CSPRNG. Each code is its own slot with the code as the factor (`ikm = code`, upper case without dashes); at 100 bits a password hash adds nothing, even against a copied vault file. A new set replaces the old one, and the codes are shown only once.
+
+Unlocking with a code tries it against each recovery slot (an HKDF and an AEAD open each) and **deletes the slot that opened** before the vault is loaded, so a code works once. Termwire then asks for a new master password; if two-factor unlock was on, the new password replaces it (the security key may be lost), and you can turn it on again in Settings. A code opens the vault without the password and without the security key, which is its purpose: keep the codes offline, like the password itself.
+
 ### Recovery
 
-Slots are per device, so recovery always goes through something you have elsewhere: the master password, another device of the same vault (pair again), or an encrypted `.termwire` backup. Keep at least one of them.
+Slots are per device, so recovery always goes through something you have elsewhere: the master password, a recovery code, another device of the same vault (pair again), or an encrypted `.termwire` backup. Keep at least one of them.
 
 ### Format versions
 

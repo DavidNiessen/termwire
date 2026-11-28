@@ -42,7 +42,7 @@ import { EmptyState } from '@/components/ui/misc';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
-import { commands, errorMessage, type FileEntry, type Transfer } from '@/lib/ipc';
+import { commands, errorMessage, type FileEntry } from '@/lib/ipc';
 import { useBreakpoint, usePlatform } from '@/lib/platform';
 import { useHosts } from '@/lib/queries';
 
@@ -80,6 +80,14 @@ import {
 } from './selection';
 import { SftpDialogs } from './SftpDialogs';
 import { useSftpStore, type PaneSource } from './store';
+import {
+  IncomingRow,
+  TransferIcon,
+  TransferWatcher,
+  incomingTo,
+  transferAt,
+  useTransfers,
+} from './transfers';
 
 const LONG_PRESS_MS = 450;
 
@@ -147,6 +155,16 @@ const KEY_MOVES: Record<string, FocusMove> = {
   PageDown: 'pageDown',
 };
 
+function entryIcon(e: FileEntry) {
+  return e.kind === 'dir' ? (
+    <Folder className="text-info size-4 shrink-0 fill-current/20" />
+  ) : e.kind === 'symlink' ? (
+    <FileSymlink className="text-muted size-4 shrink-0" />
+  ) : (
+    <File className="text-muted size-4 shrink-0" />
+  );
+}
+
 function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
   const { t } = useTranslation();
   const hosts = useHosts().data ?? EMPTY;
@@ -198,6 +216,22 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
     });
   }, [listing.data, showHidden, filter, sort]);
   const order = useMemo(() => entries.map((e) => e.path), [entries]);
+  // Copies from or to this pane show their progress on the entry's icon.
+  const transfers = useTransfers();
+  const transferOf = (e: FileEntry) =>
+    source && transfers.length > 0 ? transferAt(transfers, source, e.path) : undefined;
+  const incoming = useMemo(
+    () =>
+      source && path
+        ? incomingTo(
+            transfers,
+            source,
+            path,
+            (listing.data?.entries ?? []).map((e) => e.path),
+          )
+        : [],
+    [transfers, source, path, listing.data],
+  );
 
   // Entries that vanished (refresh, filter, hidden files) are not part of the selection.
   const sel = useMemo(() => pruneSelection(rawSel, order), [rawSel, order]);
@@ -551,6 +585,10 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
       {sort.key === key ? (sort.asc ? ' ↑' : ' ↓') : ''}
     </button>
   );
+  // Closing goes back to this device on the left and to the host picker on the right; the
+  // left pane showing this device has nothing to close.
+  const closable = side === 'right' || source.kind === 'remote';
+  const close = () => setPane(side, side === 'left' ? { kind: 'local', path: null } : null);
   const tabStop = sel.focus !== null && order.includes(sel.focus) ? sel.focus : order[0];
 
   return (
@@ -612,14 +650,19 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
               onSelect: () => setSel((s) => selectAll(s, order)),
             },
             { label: t('sftp.refresh'), icon: <RefreshCw />, onSelect: () => void refresh() },
-            { separator: true },
-            {
-              label: t('sftp.changeSource'),
-              icon: <X />,
-              onSelect: () => setPane(side, side === 'left' ? { kind: 'local', path: null } : null),
-            },
           ]}
         />
+        {closable ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('sftp.changeSource')}
+            title={t('sftp.changeSource')}
+            onClick={close}
+          >
+            <X className="size-4" />
+          </Button>
+        ) : null}
       </header>
       <div className="flex items-center gap-1 px-3 py-2">
         <Button
@@ -722,6 +765,7 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
         ) : null}
         {entries.map((e, i) => {
           const isSel = sel.selected.has(e.path);
+          const moving = transferOf(e);
           return (
             <ContextMenu key={e.path} items={menuFor(targetsFor(e))}>
               {/* Keyboard input is handled by the listbox (roving focus). */}
@@ -748,12 +792,10 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  {e.kind === 'dir' ? (
-                    <Folder className="text-info size-4 shrink-0 fill-current/20" />
-                  ) : e.kind === 'symlink' ? (
-                    <FileSymlink className="text-muted size-4 shrink-0" />
+                  {moving ? (
+                    <TransferIcon transfer={moving}>{entryIcon(e)}</TransferIcon>
                   ) : (
-                    <File className="text-muted size-4 shrink-0" />
+                    entryIcon(e)
                   )}
                   <div className="min-w-0">
                     <div className="truncate text-[13px]">{e.name}</div>
@@ -775,6 +817,9 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
             </ContextMenu>
           );
         })}
+        {incoming.map((x) => (
+          <IncomingRow key={x.id} transfer={x} />
+        ))}
       </div>
       <footer
         className="text-subtle flex min-h-10 items-center gap-1 border-t border-[var(--border)] px-3 py-1 text-[12px]"
@@ -869,63 +914,6 @@ function DragPreview() {
   );
 }
 
-function Transfers() {
-  const { t } = useTranslation();
-  const transfers =
-    useQuery({
-      queryKey: ['transfers'],
-      queryFn: () => commands.transferList(),
-      refetchInterval: 700,
-    }).data ?? EMPTY;
-  const active = transfers.filter((x: Transfer) => x.state !== 'done');
-  const done = transfers.filter((x: Transfer) => x.state === 'done').length;
-  const lastDone = useRef(done);
-  // Show finished uploads and downloads in the panes without a manual refresh.
-  useEffect(() => {
-    if (done > lastDone.current) void refreshListings();
-    lastDone.current = done;
-  }, [done]);
-  if (transfers.length === 0) return null;
-  return (
-    <div className="border-border bg-surface-1 max-h-40 overflow-y-auto border-t px-4 py-2">
-      <div className="mb-1 flex items-center justify-between">
-        <span className="text-muted text-[12px] font-medium">
-          {t('sftp.transfers', { count: active.length })}
-        </span>
-        <Button size="sm" variant="ghost" onClick={() => void commands.transferClearFinished()}>
-          {t('sftp.clearFinished')}
-        </Button>
-      </div>
-      {transfers.map((x: Transfer) => (
-        <div key={x.id} className="flex items-center gap-3 py-1 text-xs">
-          <span className="min-w-0 flex-1 truncate">{x.name}</span>
-          <span className="text-subtle w-24 text-right">
-            {x.state === 'running' ? `${formatSize(x.rate)}/s` : t(`sftp.state.${x.state}`)}
-          </span>
-          <div className="bg-surface-4 h-1.5 w-32 overflow-hidden rounded-full">
-            <div
-              className={cn('h-full', x.state === 'failed' ? 'bg-danger' : 'bg-accent')}
-              style={{
-                width: `${String(x.total ? Math.round(((x.done ?? 0) / x.total) * 100) : 0)}%`,
-              }}
-            />
-          </div>
-          {x.state === 'running' || x.state === 'queued' ? (
-            <button
-              type="button"
-              aria-label={t('common.cancel')}
-              className="text-subtle hover:text-danger"
-              onClick={() => void commands.transferCancel(x.id)}
-            >
-              <X className="size-3.5" />
-            </button>
-          ) : null}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function SftpView() {
   const bp = useBreakpoint();
   const platform = usePlatform();
@@ -953,7 +941,7 @@ export function SftpView() {
         <div className="min-h-0 flex-1">
           <Pane key={mobilePane} side={mobilePane} other={mobilePane === 'left' ? right : left} />
         </div>
-        <Transfers />
+        <TransferWatcher />
         <SftpDialogs />
       </div>
     );
@@ -964,7 +952,7 @@ export function SftpView() {
         <Pane side="left" other={right} />
         <Pane side="right" other={left} />
       </div>
-      <Transfers />
+      <TransferWatcher />
       <DragPreview />
       <SftpDialogs />
     </div>

@@ -24,6 +24,9 @@ pub struct AppState {
     /// Vaults locked by the user (or by auto-lock / sleep) in this process: they never
     /// auto-unlock again until the app restarts or the user unlocks them.
     pub locked_by_user: Mutex<std::collections::HashSet<String>>,
+    /// The vault (by name) that was just opened with a recovery code: it needs a new master
+    /// password before anything else.
+    pub recovered: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -34,6 +37,7 @@ impl AppState {
             startup_done: std::sync::atomic::AtomicBool::new(false),
             registry_lock: Mutex::new(()),
             locked_by_user: Mutex::new(std::collections::HashSet::new()),
+            recovered: Mutex::new(None),
         }
     }
 

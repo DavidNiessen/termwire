@@ -147,6 +147,67 @@ fn create_needs_a_standalone_slot() {
 }
 
 #[test]
+fn recovery_codes_work_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let host = Host::new("web", "10.0.0.1");
+    let codes = {
+        let mut v = Vault::create(&path, &opts(b"forgotten")).unwrap();
+        v.put(&host).unwrap();
+        let first = v.new_recovery_codes().unwrap();
+        // A new set replaces the old one.
+        let codes = v.new_recovery_codes().unwrap();
+        assert_eq!(codes.len(), RECOVERY_CODE_COUNT);
+        assert_eq!(
+            v.slots()
+                .iter()
+                .filter(|s| s.kind == SlotKind::RecoveryCode)
+                .count(),
+            RECOVERY_CODE_COUNT
+        );
+        v.lock();
+        assert!(matches!(
+            v.unlock_with_recovery_code(&first[0]),
+            Err(VaultError::Authentication)
+        ));
+        codes
+    };
+    let mut v = Vault::open(&path).unwrap();
+    assert!(matches!(
+        v.unlock_with_recovery_code("0000-0000-0000-0000-0000"),
+        Err(VaultError::Authentication)
+    ));
+    assert!(matches!(
+        v.unlock_with_recovery_code("not a code"),
+        Err(VaultError::Authentication)
+    ));
+    // Typed in lower case without dashes.
+    let typed = codes[3].replace('-', " ").to_lowercase();
+    assert_eq!(
+        v.unlock_with_recovery_code(&typed).unwrap(),
+        RECOVERY_CODE_COUNT - 1
+    );
+    assert_eq!(v.list::<Host>().unwrap(), vec![host]);
+    // The used code is gone, also from the file.
+    v.lock();
+    let mut v = Vault::open(&path).unwrap();
+    assert!(matches!(
+        v.unlock_with_recovery_code(&codes[3]),
+        Err(VaultError::Authentication)
+    ));
+    v.unlock_with_recovery_code(&codes[0]).unwrap();
+    // A new master password; the codes never are the last way in.
+    v.set_password(b"remembered", KdfParams::insecure_for_tests())
+        .unwrap();
+    assert!(matches!(
+        v.remove_password(),
+        Err(VaultError::LastUnlockMethod)
+    ));
+    v.remove_recovery_codes().unwrap();
+    assert!(v.slots().iter().all(|s| s.kind != SlotKind::RecoveryCode));
+}
+
+#[test]
 fn pin_attempts_are_limited() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");

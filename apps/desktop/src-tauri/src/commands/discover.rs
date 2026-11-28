@@ -105,8 +105,9 @@ fn command_name(
 }
 
 /// Lists the commands on `fs`: executables in the command directories (the first directory
-/// that has a name wins, as on `PATH`) and shell builtins. `None` when no directory could be
-/// listed in time, so an unreachable machine is not taken for one without commands.
+/// that has a name wins, as on `PATH`). Shell builtins depend on the shell, so the completer
+/// adds them. `None` when no directory could be listed in time, so an unreachable machine is
+/// not taken for one without commands.
 pub async fn commands(fs: Arc<dyn FileSystem>, local: bool) -> Option<Vec<KnownCommand>> {
     // Everything, the home directory lookup included, shares one deadline.
     tokio::time::timeout(DISCOVER_TIMEOUT, list_commands(fs, local))
@@ -155,19 +156,6 @@ async fn list_commands(fs: Arc<dyn FileSystem>, local: bool) -> Option<Vec<Known
                     description: Some(format!("{dir}{sep}{}", e.name)),
                 });
             }
-        }
-    }
-    let builtins = if windows {
-        generators::WINDOWS_BUILTINS
-    } else {
-        generators::BUILTINS
-    };
-    for (name, desc) in builtins {
-        if seen.insert(key(name)) {
-            out.push(KnownCommand {
-                name: (*name).to_owned(),
-                description: Some(format!("shell builtin · {desc}")),
-            });
         }
     }
     Some(out)

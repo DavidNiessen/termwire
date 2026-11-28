@@ -73,6 +73,15 @@ pub enum TransferState {
 pub struct Transfer {
     pub id: String,
     pub name: String,
+    /// What is copied (file or directory), on [`Transfer::from_host`].
+    pub source_path: String,
+    /// Where it goes, on [`Transfer::to_host`] (the requested path: keeping both copies of a
+    /// conflicting file may give the copy another name).
+    pub destination_path: String,
+    /// Host the source is on; `None`: this device.
+    pub from_host: Option<String>,
+    /// Host the destination is on; `None`: this device.
+    pub to_host: Option<String>,
     pub state: TransferState,
     pub done: f64,
     pub total: f64,
@@ -87,11 +96,16 @@ pub struct EditedFile {
     pub name: String,
 }
 
+/// Host of a transfer's source and of its destination (`None`: this device).
+type Endpoints = (Option<String>, Option<String>);
+
 /// File-system handles, transfer queue and edit sessions.
 pub struct FilesState {
     remotes: tokio::sync::Mutex<HashMap<String, Arc<dyn FileSystem>>>,
     queue: TransferQueue,
     transfers: Arc<Mutex<Vec<Transfer>>>,
+    /// Source and destination host of each queued transfer (by id), set when it is queued.
+    endpoints: Mutex<HashMap<String, Endpoints>>,
     edits: Arc<tokio::sync::Mutex<HashMap<String, EditSession>>>,
 }
 
@@ -105,7 +119,9 @@ impl FilesState {
                 let mut list = t.lock();
                 match ev {
                     TransferEvent::Queued {
-                        id, source_path, ..
+                        id,
+                        source_path,
+                        destination_path,
                     } => list.push(Transfer {
                         id: id.to_string(),
                         name: source_path
@@ -113,6 +129,10 @@ impl FilesState {
                             .next()
                             .unwrap_or(&source_path)
                             .to_owned(),
+                        source_path,
+                        destination_path,
+                        from_host: None,
+                        to_host: None,
                         state: TransferState::Queued,
                         done: 0.0,
                         total: 0.0,
@@ -159,6 +179,7 @@ impl FilesState {
             remotes: tokio::sync::Mutex::default(),
             queue,
             transfers,
+            endpoints: Mutex::default(),
             edits: Arc::default(),
         }
     }
@@ -546,16 +567,35 @@ pub async fn transfer_start(
                 ..TransferOptions::default()
             },
         });
+        files
+            .endpoints
+            .lock()
+            .insert(id.to_string(), (host_of(&from), host_of(&to)));
         ids.push(id.to_string());
     }
     Ok(ids)
+}
+
+fn host_of(source: &FsSource) -> Option<String> {
+    match source {
+        FsSource::Local => None,
+        FsSource::Remote { host_id } => Some(host_id.clone()),
+    }
 }
 
 /// Lists queued, running and finished transfers.
 #[tauri::command]
 #[specta::specta]
 pub fn transfer_list(files: State<'_, FilesState>) -> Vec<Transfer> {
-    files.transfers.lock().clone()
+    let endpoints = files.endpoints.lock();
+    let mut list = files.transfers.lock().clone();
+    for t in &mut list {
+        if let Some((from, to)) = endpoints.get(&t.id) {
+            t.from_host.clone_from(from);
+            t.to_host.clone_from(to);
+        }
+    }
+    list
 }
 
 /// Cancels a transfer.
@@ -574,12 +614,17 @@ pub fn transfer_cancel(files: State<'_, FilesState>, id: String) -> CmdResult<()
 #[specta::specta]
 pub fn transfer_clear_finished(files: State<'_, FilesState>) {
     files.queue.prune_finished();
-    files.transfers.lock().retain(|t| {
+    let mut list = files.transfers.lock();
+    list.retain(|t| {
         matches!(
             t.state,
             TransferState::Queued | TransferState::Running | TransferState::Paused
         )
     });
+    files
+        .endpoints
+        .lock()
+        .retain(|id, _| list.iter().any(|t| &t.id == id));
 }
 
 #[cfg(test)]

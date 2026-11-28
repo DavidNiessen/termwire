@@ -67,3 +67,104 @@ export function clipboardKey(
   if (letter === 'v' && !e.shiftKey) return 'paste';
   return null;
 }
+
+/** What a text-editor key does: send keys to the shell, or select everything on screen. */
+export type EditorKey = { send: string } | { selectAll: true } | null;
+
+type CharClass = 'space' | 'word' | 'punct';
+
+function classOf(ch: string): CharClass {
+  if (/\s/.test(ch)) return 'space';
+  return /[\p{L}\p{N}_]/u.test(ch) ? 'word' : 'punct';
+}
+
+/** Where the word before `cursor` starts (spaces before the cursor are part of it). */
+export function prevWordStart(line: string, cursor: number): number {
+  let i = cursor;
+  while (i > 0 && classOf(line.charAt(i - 1)) === 'space') i--;
+  if (i === 0) return 0;
+  const cls = classOf(line.charAt(i - 1));
+  while (i > 0 && classOf(line.charAt(i - 1)) === cls) i--;
+  return i;
+}
+
+/** Where the word after `cursor` starts (past the rest of the current word and the spaces). */
+export function nextWordStart(line: string, cursor: number): number {
+  let i = cursor;
+  if (i >= line.length) return line.length;
+  const cls = classOf(line.charAt(i));
+  if (cls !== 'space') while (i < line.length && classOf(line.charAt(i)) === cls) i++;
+  while (i < line.length && classOf(line.charAt(i)) === 'space') i++;
+  return i;
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** Characters as the user sees them (not UTF-16 units) between two positions of `line`. */
+function charsBetween(line: string, a: number, b: number): number {
+  let n = 0;
+  for (const _ of graphemes.segment(line.slice(Math.min(a, b), Math.max(a, b)))) n++;
+  return n;
+}
+
+const BACKSPACE = '\x7f';
+const DELETE = '\x1b[3~';
+const LEFT = '\x1b[D';
+const RIGHT = '\x1b[C';
+
+/**
+ * Text-editor keys (Settings → Terminal → Text-editor shortcuts), outside macOS: Ctrl+A selects
+ * everything on screen (then Ctrl+C copies it), Ctrl+Backspace and Ctrl+Delete delete a word,
+ * Ctrl+←/→ move by word. With the line at the prompt known, the word keys become plain
+ * Backspace, Delete and arrow presses, which every shell (cmd and PowerShell too) understands;
+ * otherwise POSIX line editors get their own word bindings. Full-screen programs (vim, tmux,
+ * less, …) get every key unchanged.
+ */
+export function editorKey(
+  e: Pick<KeyboardEvent, 'type' | 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  ctx: {
+    /** A full-screen program is running (alternate screen). */
+    fullScreen: boolean;
+    /** The line being edited at the prompt, when known. */
+    input: { line: string; cursor: number } | null;
+    /** The shell is a POSIX one (bash, zsh, fish), or not known to be anything else. */
+    posix: boolean;
+  },
+): EditorKey {
+  if (e.type !== 'keydown' || !e.ctrlKey || e.metaKey || e.altKey || ctx.fullScreen) return null;
+  if (!e.shiftKey && letterOf(e) === 'a') return { selectAll: true };
+  if (e.shiftKey) return null;
+  const { input } = ctx;
+  switch (e.key) {
+    case 'Backspace': {
+      if (input) {
+        const n = charsBetween(input.line, prevWordStart(input.line, input.cursor), input.cursor);
+        return n > 0 ? { send: BACKSPACE.repeat(n) } : { send: '' };
+      }
+      return ctx.posix ? { send: '\x17' } : null; // unix-word-rubout
+    }
+    case 'Delete': {
+      if (input) {
+        const n = charsBetween(input.line, input.cursor, nextWordStart(input.line, input.cursor));
+        return { send: DELETE.repeat(n) };
+      }
+      return ctx.posix ? { send: '\x1bd' } : null; // kill-word
+    }
+    case 'ArrowLeft': {
+      if (input) {
+        const n = charsBetween(input.line, prevWordStart(input.line, input.cursor), input.cursor);
+        return { send: LEFT.repeat(n) };
+      }
+      return ctx.posix ? { send: '\x1bb' } : null; // backward-word
+    }
+    case 'ArrowRight': {
+      if (input) {
+        const n = charsBetween(input.line, input.cursor, nextWordStart(input.line, input.cursor));
+        return { send: RIGHT.repeat(n) };
+      }
+      return ctx.posix ? { send: '\x1bf' } : null; // forward-word
+    }
+    default:
+      return null;
+  }
+}

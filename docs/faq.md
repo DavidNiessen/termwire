@@ -25,11 +25,12 @@ In an encrypted vault file in the app's data directory on each device. If you se
 
 No — nobody can. The vault is end-to-end encrypted and the project has no copy of your keys. What still works:
 
+- A **recovery code**, if you created them in **Settings → Security → Recovery codes**: on the lock screen choose **Forgot your password or lost your security key? Use a recovery code**. Each code works once; Termwire then asks for a new master password (it also replaces two-factor unlock, in case the security key is what you lost).
 - **Another unlock method on this device**: Windows Hello, Touch ID, a security key / passkey, a PIN or auto-unlock. Unlock with it and set a new password in **Settings → Security**. (With two-factor unlock on, the security key alone is not enough — it only works together with the password.)
 - **Another device** that has the same vault: unlock it there and [pair this device](/guide/sync#pair-a-new-device) again.
 - An **[encrypted backup](/guide/sync#encrypted-backups)**, if you still know its passphrase.
 
-If none of these is available, the data cannot be recovered. Unlock methods are stored per device, so set up a second one on each device you use.
+If none of these is available, the data cannot be recovered. Unlock methods are stored per device, so set up a second one on each device you use, and create recovery codes.
 
 ## How does sync work without a server?
 

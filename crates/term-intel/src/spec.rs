@@ -338,6 +338,21 @@ fn with_overlay(json: &str) -> SpecSet {
 static POWERSHELL: LazyLock<SpecSet> = LazyLock::new(|| with_overlay(POWERSHELL_JSON));
 static CMD: LazyLock<SpecSet> = LazyLock::new(|| with_overlay(CMD_JSON));
 
+/// Every name (aliases included) in a spec file, lower-cased.
+fn lower_names(json: &str) -> std::collections::HashSet<String> {
+    SpecSet::from_json(json)
+        .unwrap_or_default()
+        .index
+        .into_keys()
+        .map(|n| n.to_ascii_lowercase())
+        .collect()
+}
+
+static POWERSHELL_NAMES: LazyLock<std::collections::HashSet<String>> =
+    LazyLock::new(|| lower_names(POWERSHELL_JSON));
+static CMD_NAMES: LazyLock<std::collections::HashSet<String>> =
+    LazyLock::new(|| lower_names(CMD_JSON));
+
 impl SpecSet {
     /// The built-in specs (about 300 common commands).
     #[must_use]
@@ -354,6 +369,19 @@ impl SpecSet {
             Dialect::Posix => &BUILTIN,
             Dialect::PowerShell => &POWERSHELL,
             Dialect::Cmd => &CMD,
+        }
+    }
+
+    /// Whether `name` has a spec of the shell's own: always for POSIX shells; for PowerShell
+    /// and cmd only the commands of their own spec files (their aliases included), not the
+    /// POSIX commands their sets are built on, which exist on Windows only when installed.
+    #[must_use]
+    pub fn native_to(dialect: crate::tokenize::Dialect, name: &str) -> bool {
+        use crate::tokenize::Dialect;
+        match dialect {
+            Dialect::Posix => true,
+            Dialect::PowerShell => POWERSHELL_NAMES.contains(&name.to_ascii_lowercase()),
+            Dialect::Cmd => CMD_NAMES.contains(&name.to_ascii_lowercase()),
         }
     }
 

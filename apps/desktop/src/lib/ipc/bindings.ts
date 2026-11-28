@@ -54,6 +54,13 @@ export const commands = {
 	 */
 	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin }, options),
 	/**
+	 *  Creates a new set of recovery codes (replacing any earlier set) and returns them. They are
+	 *  shown once: the vault keeps only their wraps.
+	 */
+	vaultNewRecoveryCodes: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("vault_new_recovery_codes", undefined, options),
+	/**  Removes every recovery code of the open vault. */
+	vaultRemoveRecoveryCodes: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_recovery_codes", undefined, options),
+	/**
 	 *  Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). Off
 	 *  deletes the key-store entry.
 	 */
@@ -1011,12 +1018,16 @@ export type KnownCommandsRequest_Deserialize = {
 	hostId?: string | null,
 	sessionId?: string | null,
 	paths: PathSource,
+	/**  The shell, whose builtins count as commands (POSIX when unknown). */
+	shell?: ShellDialect | null,
 };
 
 export type KnownCommandsRequest_Serialize = {
 	hostId: string | null,
 	sessionId: string | null,
 	paths: PathSource,
+	/**  The shell, whose builtins count as commands (POSIX when unknown). */
+	shell: ShellDialect | null,
 };
 
 /**  A trusted (or revoked) host public key. */
@@ -1177,6 +1188,8 @@ export type MethodsInfo = {
 	pinAttemptsLeft: number,
 	passkeys: PasskeyInfo[],
 	autoUnlock: boolean,
+	/**  Unused recovery codes. */
+	recoveryCodes: number,
 };
 
 /**  Mosh settings (layered on top of SSH, which is used for bootstrap). */
@@ -1878,6 +1891,8 @@ export type TerminalProfile_Deserialize = {
 	detected?: boolean,
 	/**  Left out of the new-tab menus. */
 	hidden?: boolean,
+	/**  Terminal theme for this profile's tabs; missing: the default terminal theme. */
+	theme?: string | null,
 };
 
 /**  A local shell a terminal tab can start. */
@@ -1899,6 +1914,8 @@ export type TerminalProfile_Serialize = {
 	detected: boolean,
 	/**  Left out of the new-tab menus. */
 	hidden: boolean,
+	/**  Terminal theme for this profile's tabs; missing: the default terminal theme. */
+	theme: string | null,
 };
 
 export type Transfer = Transfer_Serialize | Transfer_Deserialize;
@@ -1908,6 +1925,17 @@ export type TransferState = "queued" | "running" | "paused" | "done" | "failed" 
 export type Transfer_Deserialize = {
 	id: string,
 	name: string,
+	/**  What is copied (file or directory), on [`Transfer::from_host`]. */
+	sourcePath: string,
+	/**
+	 *  Where it goes, on [`Transfer::to_host`] (the requested path: keeping both copies of a
+	 *  conflicting file may give the copy another name).
+	 */
+	destinationPath: string,
+	/**  Host the source is on; `None`: this device. */
+	fromHost?: string | null,
+	/**  Host the destination is on; `None`: this device. */
+	toHost?: string | null,
 	state: TransferState,
 	done: number | null,
 	total: number | null,
@@ -1918,6 +1946,17 @@ export type Transfer_Deserialize = {
 export type Transfer_Serialize = {
 	id: string,
 	name: string,
+	/**  What is copied (file or directory), on [`Transfer::from_host`]. */
+	sourcePath: string,
+	/**
+	 *  Where it goes, on [`Transfer::to_host`] (the requested path: keeping both copies of a
+	 *  conflicting file may give the copy another name).
+	 */
+	destinationPath: string,
+	/**  Host the source is on; `None`: this device. */
+	fromHost: string | null,
+	/**  Host the destination is on; `None`: this device. */
+	toHost: string | null,
 	state: TransferState,
 	done: number | null,
 	total: number | null,
@@ -1962,7 +2001,9 @@ export type UnlockRequest_Deserialize = { method: "password"; password: string }
 /**  Security key PIN, when the app asks for it. */
 pin?: string | null } | 
 /**  Windows Hello, Touch ID or the key store. */
-{ method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin?: string | null };
+{ method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin?: string | null } | 
+/**  A single-use recovery code (forgotten password, lost security key). */
+{ method: "recoveryCode"; code: string };
 
 /**  How to unlock. */
 export type UnlockRequest_Serialize = { method: "password"; password: string } | 
@@ -1971,7 +2012,9 @@ export type UnlockRequest_Serialize = { method: "password"; password: string } |
 /**  Security key PIN, when the app asks for it. */
 pin: string | null } | 
 /**  Windows Hello, Touch ID or the key store. */
-{ method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin: string | null };
+{ method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin: string | null } | 
+/**  A single-use recovery code (forgotten password, lost security key). */
+{ method: "recoveryCode"; code: string };
 
 export type UpdateInfo = UpdateInfo_Serialize | UpdateInfo_Deserialize;
 
@@ -2014,6 +2057,8 @@ export type VaultStatus_Deserialize = {
 	locked: boolean,
 	/**  Unlock methods of the selected vault on this device. */
 	methods: MethodsInfo,
+	/**  The vault was just opened with a recovery code and needs a new master password. */
+	needsNewPassword: boolean,
 	capabilities: UnlockCapabilities_Deserialize,
 };
 
@@ -2027,6 +2072,8 @@ export type VaultStatus_Serialize = {
 	locked: boolean,
 	/**  Unlock methods of the selected vault on this device. */
 	methods: MethodsInfo,
+	/**  The vault was just opened with a recovery code and needs a new master password. */
+	needsNewPassword: boolean,
 	capabilities: UnlockCapabilities_Serialize,
 };
 

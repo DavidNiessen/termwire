@@ -510,6 +510,7 @@ mod tests {
             ],
             detected: false,
             hidden: false,
+            theme: None,
         }
     }
 

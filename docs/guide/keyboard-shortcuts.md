@@ -70,6 +70,8 @@ macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>�
 
 Outside macOS, <kbd>Ctrl</kbd>+<kbd>C</kbd> works as in Windows Terminal: with text selected it copies it and clears the selection, so the next <kbd>Ctrl</kbd>+<kbd>C</kbd> goes to the program again (to interrupt it); without a selection it always goes to the program. On macOS <kbd>⌃</kbd>+<kbd>C</kbd> always interrupts. Pasting with <kbd>Ctrl</kbd>+<kbd>V</kbd> uses bracketed paste when the program supports it, so a pasted multi-line command does not run line by line. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
 
+On Windows and Linux, turn on **Text-editor shortcuts** in **Settings → Terminal** to edit commands as in a text field: <kbd>Ctrl</kbd>+<kbd>A</kbd> selects everything in the terminal (then <kbd>Ctrl</kbd>+<kbd>C</kbd> copies it), <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> and <kbd>Ctrl</kbd>+<kbd>Delete</kbd> delete the previous or next word, and <kbd>Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd> move by word. They work in every shell, cmd and PowerShell included, because Termwire turns them into plain Backspace, Delete and arrow presses for the line at the prompt. Full-screen programs (vim, tmux, less, …) still receive the keys unchanged. It is off by default because <kbd>Ctrl</kbd>+<kbd>A</kbd> normally jumps to the start of the line in bash and zsh.
+
 ## SFTP
 
 With a file list focused (click an entry, or <kbd>Tab</kbd> to it):

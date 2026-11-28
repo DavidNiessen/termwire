@@ -5,6 +5,7 @@ import {
   Fingerprint,
   Hash,
   KeyRound,
+  LifeBuoy,
   Lock,
   RefreshCw,
   ShieldCheck,
@@ -208,6 +209,7 @@ const methodIcon: Record<LockMethod, ReactNode> = {
   passkey: <Usb className="size-4" />,
   twoFactor: <ShieldCheck className="size-4" />,
   password: <KeyRound className="size-4" />,
+  recoveryCode: <LifeBuoy className="size-4" />,
 };
 
 /** Unlocks the selected vault with the methods it has on this device. */
@@ -227,6 +229,7 @@ function UnlockForm({
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
   const [keyPin, setKeyPin] = useState('');
+  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -243,6 +246,7 @@ function UnlockForm({
       setPassword('');
       setPin('');
       setKeyPin('');
+      setCode('');
       onChange(next);
     } catch (err) {
       setError(errorMessage(err));
@@ -283,6 +287,9 @@ function UnlockForm({
       case 'password':
         void unlock({ method: 'password', password });
         break;
+      case 'recoveryCode':
+        void unlock({ method: 'recoveryCode', code });
+        break;
     }
   };
 
@@ -305,7 +312,9 @@ function UnlockForm({
       ? password.length > 0
       : method === 'pin'
         ? pin.length >= 4
-        : method !== null;
+        : method === 'recoveryCode'
+          ? code.replace(/[\s-]/g, '').length >= 20
+          : method !== null;
 
   return (
     <form onSubmit={submit} className={panel}>
@@ -378,6 +387,29 @@ function UnlockForm({
         </Field>
       ) : null}
 
+      {method === 'recoveryCode' ? (
+        <Field
+          label={t('unlock.recoveryCode')}
+          error={error}
+          hint={t('unlock.recoveryCodeHint', { count: status.methods.recoveryCodes })}
+        >
+          {(id) => (
+            <Input
+              id={id}
+              autoFocus
+              className="font-mono uppercase"
+              spellCheck={false}
+              autoCapitalize="characters"
+              autoComplete="off"
+              placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              aria-invalid={Boolean(error)}
+            />
+          )}
+        </Field>
+      ) : null}
+
       {keyPinField}
 
       {(method === 'device' || method === 'passkey') && error ? (
@@ -396,7 +428,9 @@ function UnlockForm({
           autoFocus={method === 'device' || method === 'passkey'}
         >
           {methodIcon[method]}
-          {method === 'password' || method === 'pin' ? t('lock.unlock') : label(method)}
+          {method === 'password' || method === 'pin' || method === 'recoveryCode'
+            ? t('lock.unlock')
+            : label(method)}
         </Button>
       ) : null}
 
@@ -406,12 +440,13 @@ function UnlockForm({
         </p>
       ) : null}
 
-      {methods.length > 1 ? (
+      {methods.filter((m) => m !== 'recoveryCode').length > 1 ||
+      (method === 'recoveryCode' && methods.length > 1) ? (
         <div className="flex flex-col gap-1">
           <span className="text-subtle text-xs font-bold">{t('unlock.otherMethods')}</span>
           <div className="flex flex-wrap gap-1.5">
             {methods
-              .filter((m) => m !== method)
+              .filter((m) => m !== method && m !== 'recoveryCode')
               .map((m) => (
                 <Button
                   key={m}
@@ -430,7 +465,128 @@ function UnlockForm({
           </div>
         </div>
       ) : null}
+
+      {methods.includes('recoveryCode') && method !== 'recoveryCode' ? (
+        <button
+          type="button"
+          className="text-muted hover:text-text self-center text-[12.5px] font-semibold transition-colors"
+          onClick={() => {
+            setChosen('recoveryCode');
+            setError(null);
+          }}
+        >
+          {t('unlock.useRecoveryCode')}
+        </button>
+      ) : null}
     </form>
+  );
+}
+
+/**
+ * After unlocking with a recovery code: a new master password before anything else. With
+ * two-factor unlock on, the new password replaces it (the security key may be lost).
+ */
+export function NewPasswordScreen({
+  status,
+  onChange,
+}: {
+  status: VaultStatus;
+  onChange: (s: VaultStatus) => void;
+}) {
+  const { t } = useTranslation();
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const strength = passwordStrength(password);
+  const ok = password.length >= 8 && password === confirm;
+
+  const submit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    if (!ok || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await commands.vaultSetPassword(password);
+      setPassword('');
+      setConfirm('');
+      onChange(next);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="safe-top safe-bottom relative flex min-h-full items-center justify-center overflow-y-auto px-4 py-10">
+      <form
+        onSubmit={(e) => void submit(e)}
+        className={`${panel} w-full max-w-sm`}
+        aria-labelledby="new-password-title"
+      >
+        <div className="flex items-center gap-3">
+          <span className="bg-accent-soft text-accent-text flex size-10 items-center justify-center rounded-full">
+            <LifeBuoy className="size-[18px]" />
+          </span>
+          <div>
+            <h2
+              id="new-password-title"
+              className="text-[18px] leading-tight font-extrabold tracking-tight"
+            >
+              {t('unlock.newPasswordTitle')}
+            </h2>
+            <p className="text-accent-text mt-0.5 font-mono text-[12px]">{status.active}</p>
+          </div>
+        </div>
+        <p className="text-muted text-[13px]">
+          {t('unlock.newPasswordDescription', { count: status.methods.recoveryCodes })}
+        </p>
+        {status.methods.twoFactor ? (
+          <p className="text-warning text-[13px]">{t('unlock.newPasswordTwoFactor')}</p>
+        ) : null}
+        <Field label={t('lock.masterPassword')} hint={t('lock.passwordHint')}>
+          {(id) => (
+            <PasswordInput
+              id={id}
+              autoFocus
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
+        </Field>
+        {password.length > 0 ? (
+          <div className="flex gap-1" aria-label={t('lock.strength', { score: strength })}>
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className={`h-1 flex-1 rounded-full ${i < strength ? (strength < 2 ? 'bg-danger' : strength < 3 ? 'bg-warning' : 'bg-success') : 'bg-surface-4'}`}
+              />
+            ))}
+          </div>
+        ) : null}
+        <Field
+          label={t('lock.confirmPassword')}
+          error={
+            error ?? (confirm.length > 0 && confirm !== password ? t('lock.mismatch') : undefined)
+          }
+        >
+          {(id) => (
+            <PasswordInput
+              id={id}
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+            />
+          )}
+        </Field>
+        <Button type="submit" variant="accent" size="lg" loading={busy} disabled={!ok}>
+          <KeyRound className="size-4" />
+          {t('unlock.setNewPassword')}
+        </Button>
+      </form>
+    </div>
   );
 }
 
