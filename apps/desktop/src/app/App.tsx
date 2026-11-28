@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 
 import { Ambient } from '@/components/Ambient';
+import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
@@ -200,6 +201,7 @@ function Root() {
           </div>
         )}
       </div>
+      <AskHost />
       <Toaster
         theme={scheme}
         position="bottom-right"

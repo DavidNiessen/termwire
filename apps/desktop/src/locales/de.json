@@ -106,7 +106,8 @@
     "remove": "Entfernen",
     "save": "Speichern",
     "search": "Suchen",
-    "showPassword": "Passwort anzeigen"
+    "showPassword": "Passwort anzeigen",
+    "ok": "OK"
   },
   "defaultTerminal": {
     "appPaths": "Über „Ausführen“ starten",
@@ -130,7 +131,9 @@
     "sshLinks": "ssh://-Links öffnen",
     "sshLinksHint": "Ein Link öffnet den gespeicherten Host mit dieser Adresse oder eine Schnellverbindung mit der üblichen Host-Key-Prüfung. Aus einem Link wird nichts ausgeführt.",
     "title": "Standard-Terminal",
-    "windowsNote": "Die Windows-Einstellung „Standardterminalanwendung“ listet nur Windows Terminal und andere als MSIX-Paket installierte Apps, deshalb kann Termwire dort nicht erscheinen."
+    "windowsNote": "Die Windows-Einstellung „Standardterminalanwendung“ listet nur Windows Terminal und andere als MSIX-Paket installierte Apps, deshalb kann Termwire dort nicht erscheinen.",
+    "confirmScriptTitle": "Heruntergeladenes Programm ausführen?",
+    "run": "Ausführen"
   },
   "forwarding": {
     "active_one": "Aktiv · {{count}} Verbindung",
@@ -425,7 +428,8 @@
     "savedOnly": "Markiert",
     "search": "Protokolle durchsuchen",
     "searchIn": "Im Protokoll suchen",
-    "unbookmark": "Markierung entfernen"
+    "unbookmark": "Markierung entfernen",
+    "bookmarkTitle": "Dieses Protokoll merken"
   },
   "nav": {
     "connections": "Verbindungen",
@@ -748,7 +752,9 @@
     },
     "upload": "Hochladen",
     "uploadTo": "Auf {{name}} hochladen",
-    "uploaded": "{{name}} hochgeladen"
+    "uploaded": "{{name}} hochgeladen",
+    "permissionsTitle": "Berechtigungen",
+    "create": "Erstellen"
   },
   "shortcuts": {
     "broadcast": "Broadcast ein/aus",
@@ -926,7 +932,8 @@
       "failed": "Ein Befehl ist fehlgeschlagen",
       "bell": "Die Glocke hat geläutet"
     },
-    "confirmClose": "Hier läuft noch ein Befehl. Trotzdem schließen? Der Befehl wird beendet."
+    "confirmClose": "Hier läuft noch ein Befehl. Trotzdem schließen? Der Befehl wird beendet.",
+    "confirmCloseTitle": "Diesen Tab schließen?"
   },
   "terminal": {
     "autocomplete": {
@@ -1027,7 +1034,9 @@
     "searchNone": "Keine Treffer",
     "searchCase": "Groß-/Kleinschreibung",
     "searchWord": "Ganzes Wort",
-    "searchRegex": "Regulärer Ausdruck"
+    "searchRegex": "Regulärer Ausdruck",
+    "openLinkTitle": "Diesen Link im Browser öffnen?",
+    "openLink": "Link öffnen"
   },
   "window": {
     "close": "Schließen",
@@ -1167,7 +1176,8 @@
     "recoveryDialogHint": "Jeder Code öffnet diesen Tresor einmal, ohne Passwort oder Sicherheitsschlüssel. Sie werden nur jetzt angezeigt: Speichere sie, bevor du dieses Fenster schließt.",
     "recoveryCopy": "Codes kopieren",
     "recoveryCopied": "Wiederherstellungscodes kopiert",
-    "recoverySaved": "Ich habe diese Codes sicher aufbewahrt"
+    "recoverySaved": "Ich habe diese Codes sicher aufbewahrt",
+    "recoveryRemoveTitle": "Wiederherstellungscodes entfernen?"
   },
   "vaults": {
     "create": "Tresor erstellen",

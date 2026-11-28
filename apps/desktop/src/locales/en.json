@@ -106,7 +106,8 @@
     "remove": "Remove",
     "save": "Save",
     "search": "Search",
-    "showPassword": "Show password"
+    "showPassword": "Show password",
+    "ok": "OK"
   },
   "defaultTerminal": {
     "appPaths": "Start from Run",
@@ -130,7 +131,9 @@
     "sshLinks": "Handle ssh:// links",
     "sshLinksHint": "A link opens the saved host with that address, or a quick connection with the usual host key check. Nothing in a link is run.",
     "title": "Default terminal",
-    "windowsNote": "Windows’ own “Default terminal application” setting only lists Windows Terminal and other apps installed as MSIX packages, so Termwire cannot appear there."
+    "windowsNote": "Windows’ own “Default terminal application” setting only lists Windows Terminal and other apps installed as MSIX packages, so Termwire cannot appear there.",
+    "confirmScriptTitle": "Run a downloaded program?",
+    "run": "Run"
   },
   "forwarding": {
     "active_one": "Active · {{count}} connection",
@@ -425,7 +428,8 @@
     "savedOnly": "Bookmarked",
     "search": "Search logs",
     "searchIn": "Search in log",
-    "unbookmark": "Remove bookmark"
+    "unbookmark": "Remove bookmark",
+    "bookmarkTitle": "Bookmark this log"
   },
   "nav": {
     "connections": "Connections",
@@ -748,7 +752,9 @@
     },
     "upload": "Upload",
     "uploadTo": "Upload to {{name}}",
-    "uploaded": "{{name}} uploaded"
+    "uploaded": "{{name}} uploaded",
+    "permissionsTitle": "Permissions",
+    "create": "Create"
   },
   "shortcuts": {
     "broadcast": "Toggle broadcast",
@@ -926,7 +932,8 @@
       "failed": "A command failed",
       "bell": "The bell rang"
     },
-    "confirmClose": "A command is still running here. Close it anyway? The command will be stopped."
+    "confirmClose": "A command is still running here. Close it anyway? The command will be stopped.",
+    "confirmCloseTitle": "Close this tab?"
   },
   "terminal": {
     "autocomplete": {
@@ -1027,7 +1034,9 @@
     "searchNone": "No results",
     "searchCase": "Match case",
     "searchWord": "Whole word",
-    "searchRegex": "Regular expression"
+    "searchRegex": "Regular expression",
+    "openLinkTitle": "Open this link in your browser?",
+    "openLink": "Open link"
   },
   "window": {
     "close": "Close",
@@ -1167,7 +1176,8 @@
     "recoveryDialogHint": "Each code opens this vault once, without the password or a security key. They are shown only now: save them before you close this.",
     "recoveryCopy": "Copy codes",
     "recoveryCopied": "Recovery codes copied",
-    "recoverySaved": "I have saved these codes somewhere safe"
+    "recoverySaved": "I have saved these codes somewhere safe",
+    "recoveryRemoveTitle": "Remove recovery codes?"
   },
   "vaults": {
     "create": "Create vault",

@@ -26,10 +26,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { askConfirm } from '@/components/ask';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
+import i18n from '@/lib/i18n';
 import { commands, errorMessage, isTauri, type PathSource, type SessionEvent } from '@/lib/ipc';
 import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
 import { useHosts, useSettings } from '@/lib/queries';
@@ -1462,12 +1464,10 @@ async function confirmAndOpen(uri: string): Promise<void> {
     return;
   }
   if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) return;
-  const { ask } = await import('@tauri-apps/plugin-dialog');
-  const ok = isTauri()
-    ? await ask(`Open this link in your browser?\n\n${url.href}`, {
-        title: 'Open link',
-        kind: 'warning',
-      })
-    : window.confirm(`Open ${url.href}?`);
+  const ok = await askConfirm({
+    title: i18n.t('terminal.openLinkTitle'),
+    description: url.href,
+    confirm: i18n.t('terminal.openLink'),
+  });
   if (ok) await openUrl(url.href);
 }

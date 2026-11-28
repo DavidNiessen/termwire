@@ -8,7 +8,8 @@
 import { listen } from '@tauri-apps/api/event';
 import { useEffect } from 'react';
 
-import { commands, isTauri, newId, type Host, type Identity } from '@/lib/ipc';
+import { askConfirm } from '@/components/ask';
+import { commands, newId, type Host, type Identity } from '@/lib/ipc';
 import type { LaunchRequest_Serialize as LaunchRequest } from '@/lib/ipc/bindings';
 import i18n from '@/lib/i18n';
 import { useApp } from '@/stores/app';
@@ -133,13 +134,13 @@ async function openSsh(req: SshRequest): Promise<void> {
   });
 }
 
-async function confirmRun(program: string): Promise<boolean> {
-  const message = i18n.t('launch.confirmScript', { program });
-  if (isTauri()) {
-    const { ask } = await import('@tauri-apps/plugin-dialog');
-    return ask(message, { kind: 'warning' });
-  }
-  return window.confirm(message);
+function confirmRun(program: string): Promise<boolean> {
+  return askConfirm({
+    title: i18n.t('defaultTerminal.confirmScriptTitle'),
+    description: i18n.t('defaultTerminal.confirmScript', { program }),
+    confirm: i18n.t('defaultTerminal.run'),
+    danger: true,
+  });
 }
 
 async function openLocal(req: LocalRequest): Promise<void> {

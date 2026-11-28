@@ -3,6 +3,7 @@ import { Code2, FolderPlus, Play, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Badge, Select, TagInput } from '@/components/ui/controls';
@@ -311,10 +312,15 @@ export function SnippetsView() {
         <div className="ml-auto flex gap-2">
           <Button
             variant="secondary"
-            onClick={() => {
-              const label = window.prompt(t('snippets.packageName'));
-              if (label) savePackage.mutate({ id: newId(), label, createdAt: 0 });
-            }}
+            onClick={() =>
+              void askText({
+                title: t('snippets.newPackage'),
+                label: t('snippets.packageName'),
+                confirm: t('sftp.create'),
+              }).then((label) => {
+                if (label) savePackage.mutate({ id: newId(), label, createdAt: 0 });
+              })
+            }
           >
             <FolderPlus className="size-4" />
             {t('snippets.newPackage')}

@@ -20,6 +20,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { askConfirm } from '@/components/ask';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
@@ -388,7 +389,16 @@ function RecoveryCodes({
   const count = status.methods.recoveryCodes;
 
   const create = async () => {
-    if (count > 0 && !window.confirm(t('unlock.recoveryReplaceConfirm'))) return;
+    if (
+      count > 0 &&
+      !(await askConfirm({
+        title: t('unlock.recoveryRenew'),
+        description: t('unlock.recoveryReplaceConfirm'),
+        confirm: t('unlock.recoveryRenew'),
+        danger: true,
+      }))
+    )
+      return;
     try {
       setSaved(false);
       setCodes(await commands.vaultNewRecoveryCodes());
@@ -412,10 +422,20 @@ function RecoveryCodes({
               variant="ghost"
               className="text-danger"
               disabled={busy}
-              onClick={() => {
-                if (window.confirm(t('unlock.recoveryRemoveConfirm')))
-                  void run(() => commands.vaultRemoveRecoveryCodes(), t('unlock.recoveryRemoved'));
-              }}
+              onClick={() =>
+                void askConfirm({
+                  title: t('unlock.recoveryRemoveTitle'),
+                  description: t('unlock.recoveryRemoveConfirm'),
+                  confirm: t('unlock.recoveryRemove'),
+                  danger: true,
+                }).then((ok) => {
+                  if (ok)
+                    void run(
+                      () => commands.vaultRemoveRecoveryCodes(),
+                      t('unlock.recoveryRemoved'),
+                    );
+                })
+              }
             >
               {t('unlock.recoveryRemove')}
             </Button>

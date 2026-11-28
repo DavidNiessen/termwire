@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { askText } from '@/components/ask';
 import { Button } from '@/components/ui/button';
 import { Badge, Select, Spinner } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
@@ -264,7 +265,12 @@ function PassphraseDialog({ mode, onClose }: { mode: 'export' | 'import'; onClos
           filters: [{ name: 'Termwire vault', extensions: ['termwire'] }],
         });
         if (typeof path === 'string') {
-          const name = window.prompt(t('sync.importName'), 'restored') ?? '';
+          const name =
+            (await askText({
+              title: t('sync.importTitle'),
+              label: t('sync.importName'),
+              initial: 'restored',
+            })) ?? '';
           if (!name) return;
           const n = await commands.syncImportFile(path, pw, name);
           toast.success(t('sync.importedOps', { count: n }));

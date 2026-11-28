@@ -2,7 +2,8 @@
 /** Tab actions shared by keyboard shortcuts, the tab context menu and the command palette. */
 import { toast } from 'sonner';
 
-import { isTauri, newId } from '@/lib/ipc';
+import { askConfirm } from '@/components/ask';
+import { newId } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import {
   SFTP_TAB,
@@ -146,12 +147,13 @@ export function isBusy(id: string): boolean {
   });
 }
 
-async function confirmClose(message: string): Promise<boolean> {
-  if (isTauri()) {
-    const { ask } = await import('@tauri-apps/plugin-dialog');
-    return ask(message, { kind: 'warning' });
-  }
-  return window.confirm(message);
+function confirmClose(message: string): Promise<boolean> {
+  return askConfirm({
+    title: i18n.t('tabs.confirmCloseTitle'),
+    description: message,
+    confirm: i18n.t('common.close'),
+    danger: true,
+  });
 }
 
 /**

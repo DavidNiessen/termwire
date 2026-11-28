@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Promise-based confirmation and text prompts in the app's own dialog, instead of the browser's
+ * `window.confirm` / `window.prompt` (which look foreign in the app and block its window).
+ * Mount [`AskHost`] once; [`askConfirm`] and [`askText`] can then be awaited from anywhere.
+ */
+import { useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { create } from 'zustand';
+
+import { Button } from '@/components/ui/button';
+import { Field, Input } from '@/components/ui/input';
+import { Dialog } from '@/components/ui/overlay';
+
+interface ConfirmOptions {
+  title: ReactNode;
+  description?: ReactNode;
+  /** Label of the confirming button (default: OK). */
+  confirm?: string;
+  /** Label of the cancelling button (default: Cancel). */
+  cancel?: string;
+  /** The action destroys something: the button is red. */
+  danger?: boolean;
+}
+
+interface TextOptions {
+  title: ReactNode;
+  description?: ReactNode;
+  /** Label of the text field. */
+  label: string;
+  initial?: string;
+  placeholder?: string;
+  /** Label of the confirming button (default: OK). */
+  confirm?: string;
+  /** Whether an empty answer may be confirmed (default: no). */
+  allowEmpty?: boolean;
+}
+
+type Request =
+  | { kind: 'confirm'; id: number; opts: ConfirmOptions; resolve: (ok: boolean) => void }
+  | { kind: 'text'; id: number; opts: TextOptions; resolve: (value: string | null) => void };
+
+let nextId = 1;
+
+const useAsk = create<{ req: Request | null }>()(() => ({ req: null }));
+
+/** A question still open is answered with "cancel" when another one replaces it. */
+function cancelPending() {
+  const r = useAsk.getState().req;
+  if (r?.kind === 'confirm') r.resolve(false);
+  else r?.resolve(null);
+}
+
+/** Asks a yes/no question; resolves `true` when confirmed. */
+export function askConfirm(opts: ConfirmOptions): Promise<boolean> {
+  return new Promise((resolve) => {
+    cancelPending();
+    useAsk.setState({ req: { kind: 'confirm', id: nextId++, opts, resolve } });
+  });
+}
+
+/** Asks for a line of text; resolves `null` when cancelled. */
+export function askText(opts: TextOptions): Promise<string | null> {
+  return new Promise((resolve) => {
+    cancelPending();
+    useAsk.setState({ req: { kind: 'text', id: nextId++, opts, resolve } });
+  });
+}
+
+function TextDialog({ opts, done }: { opts: TextOptions; done: (value: string | null) => void }) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState(opts.initial ?? '');
+  const ok = (opts.allowEmpty ?? false) || value.trim().length > 0;
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => (o ? undefined : done(null))}
+      title={opts.title}
+      description={opts.description}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => done(null)}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" disabled={!ok} onClick={() => done(value)}>
+            {opts.confirm ?? t('common.ok')}
+          </Button>
+        </>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ok) done(value);
+        }}
+      >
+        <Field label={opts.label}>
+          {(id) => (
+            <Input
+              id={id}
+              autoFocus
+              value={value}
+              placeholder={opts.placeholder}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setValue(e.target.value)}
+            />
+          )}
+        </Field>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Renders the open question, if any. Mount once near the root. */
+export function AskHost() {
+  const { t } = useTranslation();
+  const req = useAsk((s) => s.req);
+  if (!req) return null;
+  const finish = <T,>(resolve: (v: T) => void, value: T) => {
+    useAsk.setState({ req: null });
+    resolve(value);
+  };
+  if (req.kind === 'text') {
+    return <TextDialog key={req.id} opts={req.opts} done={(v) => finish(req.resolve, v)} />;
+  }
+  const { opts } = req;
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => (o ? undefined : finish(req.resolve, false))}
+      title={opts.title}
+      description={opts.description}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => finish(req.resolve, false)}>
+            {opts.cancel ?? t('common.cancel')}
+          </Button>
+          <Button
+            autoFocus
+            variant={opts.danger ? 'danger' : 'primary'}
+            onClick={() => finish(req.resolve, true)}
+          >
+            {opts.confirm ?? t('common.ok')}
+          </Button>
+        </>
+      }
+    >
+      {null}
+    </Dialog>
+  );
+}
