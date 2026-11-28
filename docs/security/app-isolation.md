@@ -9,7 +9,9 @@ Termwire's UI is a web application (React) running in the system webview through
 
 ## Secrets stay in the core
 
-The most important rule: **secrets never cross the IPC boundary**. The UI works with opaque identifiers — "connect host `0190…`", "use key `0191…`" — and the Rust core resolves them, decrypts what it needs, and wipes it after use. Passwords you type into a prompt are handed to the core and not kept by the UI. Even a fully compromised UI cannot read your private keys out of the vault through IPC, because no command returns them.
+The most important rule: **secrets never cross the IPC boundary**. The UI works with opaque identifiers — "connect host `0190…`", "use key `0191…`" — and the Rust core resolves them, decrypts what it needs, and wipes it after use. Passwords you type into a prompt are handed to the core and not kept by the UI. Even a fully compromised UI cannot read your private keys or saved passwords out of the vault through IPC, because no command returns them.
+
+Files that hold secrets are handled the same way. When you import a key file, the core opens the native file dialog, reads and parses the file and stores the key in the vault; the UI only learns the file name and whether the key is encrypted. A vault export is written to a destination you choose in a native save dialog opened by the core, so the UI cannot direct it elsewhere. Text you type or paste yourself (a password prompt, a pasted private key) necessarily passes through the UI once on its way to the core.
 
 All IPC commands are typed: TypeScript bindings are generated from the Rust command signatures, so the UI and core agree on every payload.
 
@@ -38,7 +40,18 @@ Notably, `connect-src` only allows IPC: **the UI cannot talk to the internet at 
 
 ## Least-privilege capabilities
 
-The main window is granted only the Tauri permissions it needs: window controls (minimize, maximize, close, drag, fullscreen), OS information, opening URLs, open/save/message dialogs, clipboard text read and write, and restarting the app after an update. Desktop builds additionally get the updater and window-state permissions. There is no general file-system or shell access from the UI.
+The main window is granted only the Tauri permissions it needs: window controls (minimize, maximize, close, drag, fullscreen), OS information, opening URLs, open/save/message dialogs, clipboard text read and write, and restarting the app after an update. Desktop builds additionally get the updater and window-state permissions. The UI has no direct file-system or process access of its own: everything goes through the core's typed commands.
+
+## What a compromised UI can still do
+
+Some features exist precisely to act on your behalf on this device, and the UI drives them. A compromised UI can therefore **act as you** through them:
+
+- **run local commands**, by opening a local terminal (desktop) and typing into it,
+- **use the local file browser**: list, read, write, rename and delete your local files with your permissions,
+- **open URLs** in your browser and use the clipboard,
+- start connections and transfers to hosts saved in your vault, and type into those sessions.
+
+What it still cannot do is read **vault secrets, private keys or saved passwords**: they never cross IPC, so a compromised UI cannot copy them off the device through Termwire. (Through a local shell it could, of course, run any program you could run, so treat a compromised UI like a compromised application running as your user.)
 
 ## Other safeguards
 
