@@ -511,6 +511,10 @@ fn convert_host_key(name: &str, value: &str) -> Result<KnownHost, &'static str> 
     if host.is_empty() || host.chars().any(|c| c.is_whitespace() || c == ',') {
         return Err("invalid host name");
     }
+    // Literal for PuTTY, but patterns for known hosts: `*` would trust the key everywhere.
+    if host.contains(['*', '?', '!', '[', ']']) {
+        return Err("host name contains a pattern character");
+    }
     split_host_port(host).ok_or("invalid host name")?;
     let nums: Vec<&str> = value.split(',').map(str::trim).collect();
     let nums: Vec<&str> = match nums.first() {
@@ -844,5 +848,28 @@ mod tests {
         assert!(convert_host_key("rsa2@x:h", "0x1,0x2").is_err());
         assert!(convert_host_key("rsa2@22:", "0x1,0x2").is_err());
         assert!(convert_host_key("rsa2@22:h", "0x1").is_err());
+    }
+
+    #[test]
+    fn host_keys_never_become_patterns() {
+        let ed = "0x7c63b118b878f3c2b9606a129009fe407d4a80a7724639bbd691b54c2fb2ad60,\
+                  0x65a2187d69871d2d5a24da0bf9016e1abb282aea50bad149b4b9ce1579aa2ae3";
+        let kh = convert_host_key("ssh-ed25519@2222:h.example", ed).unwrap();
+        assert_eq!(kh.pattern, "[h.example]:2222");
+        assert!(kh.matches("h.example", 2222));
+        for host in ["*", "*.example", "h?", "!h", "[h]", "h]"] {
+            assert!(
+                convert_host_key(&format!("ssh-ed25519@22:{host}"), ed).is_err(),
+                "{host}"
+            );
+        }
+        let reg = format!(
+            "Windows Registry Editor Version 5.00\r\n\r\n\
+             [HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\SshHostKeys]\r\n\
+             \"ssh-ed25519@22:*\"=\"{ed}\"\r\n"
+        );
+        let b = parse(&reg).unwrap();
+        assert!(b.known_hosts.is_empty());
+        assert_eq!(b.warnings.len(), 1);
     }
 }

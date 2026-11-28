@@ -38,7 +38,7 @@ Export your sessions on Windows with:
 reg export HKCU\Software\SimonTatham\PuTTY putty.reg
 ```
 
-`PortForwardings` (for example `L8080=localhost:80,R2222=localhost:22,D1080`) become [port-forwarding rules](/guide/port-forwarding), PuTTY's cached `SshHostKeys` become known hosts, and a proxy password becomes an encrypted vault secret.
+`PortForwardings` (for example `L8080=localhost:80,R2222=localhost:22,D1080`) become [port-forwarding rules](/guide/port-forwarding), PuTTY's cached `SshHostKeys` become known hosts (entries whose host name contains `*`, `?`, `!`, `[` or `]` are skipped with a warning: PuTTY treats these literally, but in Termwire they would be patterns), and a proxy password becomes an encrypted vault secret.
 
 ### MobaXterm and SecureCRT
 
