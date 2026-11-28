@@ -457,7 +457,16 @@
   background-color: transparent !important;
 }
 
-/* Command blocks (features/terminal/blocks.ts): decorations drawn over the terminal cells. */
+/*
+ * Command blocks (features/terminal/blocks.ts): decorations drawn over the terminal cells.
+ * xterm sizes a decoration once, in cells; the full-width ones follow the terminal's width
+ * instead (a side panel opening and closing changes the column count).
+ */
+.terminal-host .vp-block-sep,
+.terminal-host .vp-block-flash {
+  left: 0 !important;
+  width: 100% !important;
+}
 .terminal-host .vp-block-sep {
   pointer-events: none;
   border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 35%, transparent);
