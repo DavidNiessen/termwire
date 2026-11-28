@@ -298,9 +298,10 @@ mod tests {
     use base64::engine::general_purpose::STANDARD;
 
     // An RSA-2048 key (BCRYPT_RSAPUBLIC_BLOB) and its PKCS#1 v1.5 / SHA-256 signature over
-    // `DATA`, generated with .NET's `RSA.SignData`.
-    const BLOB: &str = "UlNBMQAIAAADAAAAAAEAAAAAAAAAAAAAAQABtX0+7dbZW8FTkzAmUj4TCssvrJf5ajKwYl8eknxE8b/WR+oahNm30KG08M1fI3OaJfKnfyqr95CVIxGqFg/qQrY/Rj6H/PBPFX9fZ8DwAjy/p9eR7bLq1IgUACqsZ8f1R5IHh4qt/WhiNdjFIcSpZWKT41eb6ZchSehKOFsI6b7XHg3x1Uxe7hzGP22Ido7J5Mbxl/p2iHBYk/Z9i8lP2EEMpD6H5VwKGNRjZmDG+9304Iu5dHXd71cJDGz+2RQ62ZQM7aOm8/05hr5EJcP5Gf73J0QoTK9E5CfLPKkWj0QEypMaYk1zCxF11xHOu2UhtJVudnTFFYzYlw7uUlQKGQ==";
-    const SIG: &str = "XGqt7CGs0EYR+sZqeCOoEVBRgZE+L/kuVhHjFTwKR/PVlDGgW95keoDFa0jxjYFZegzLXvIBCnNPPssa4hgrr3eff7oaFhUIoHcx2d2VKtYOEc9f9m+ukgloOdOurWetvnpbt5W5F/LuVAMTyo/qHgqKaQy5b3wxV8QrCLg99NjqoNLrWVHYXGunGQRbN95EYwbmfdlUvk26QryxcHsZXA4z2xqepyU4eJ7MXY1/VIoUpVh9GqnsKKwtP5/rpc/FHZFKnQVP3mLQgXdEYpO/Rmwx6zJr04MA5volvMjpajt5tn1tmoyVCd8Z54rNcFVH4NYm49HCpFlFZExtBtG3hA==";
+    // `DATA`, generated with Python's `cryptography` (a fixed vector: changing `DATA` needs a
+    // new signature).
+    const BLOB: &str = "UlNBMQAIAAADAAAAAAEAAAAAAAAAAAAAAQABnuujDDqXJi30GyOWKBS7zQmE/WFPwmbYDAfqTpnGi+mngeqt7/Yj6wvgoe8aP9Tm+i3YsxqkBr95NVmI5EeNWywJGygbOvUdhIEZoa4PZCJZVT3cSL1rgpUsToCwcAq24/z44FleeAjwyK3lqplpDik1lSJ8OQeptu4scte8ANR05hacSQmHY38BkVLArZ4xqBCWNmBRNHKgbfZ5O0qbR3gIslkZcJx4tq1hMgL9NQ3Wqg2mDstwEKURpIjuD2Q0178nWlgIX9H2JcuzCjSQBgsDt0tTArYBPa+IE1m+/1ujCr1wOU7pHh14CLNeFctdaERPGAraMNdVd++Cuv7QKQ==";
+    const SIG: &str = "U6Hm1RX/oz7Ttnm5IeoAfSZXe6Nqz6ztQ0AHIR7N3FCdFOYkIeMbTCg6EMqiuaH7xtRh2IwrjF0aqSUFJw4o6Z14LCBCiZW+cS+fthP7nZnhdrzDQ0KBuoRFZ8G5t2QDq+B7LNyxTSQQSyZVoLhmcVkgLaV0n16hFEKTXH74bP0HfL1lnVMemqaO/DqsW8FJ/qwit0dtsFhVqDOJKSbviOugS2IVuj9lVUMocII+ptP7HWdryM3ORGkQqdLtT9u+YfBAJkhdZcg4Tzvw3ZsSkzGDaClEGsvToSfXliJSJkMvGoMfPbpPFkxZp4R0PC5jMHs2lkwQ3aRW8Dr6Fh2i6Q==";
     const DATA: &[u8] = b"termwire/vault-unlock/windows-hello/v1 test";
 
     #[test]
