@@ -585,6 +585,10 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
       {sort.key === key ? (sort.asc ? ' ↑' : ' ↓') : ''}
     </button>
   );
+  // Closing goes back to this device on the left and to the host picker on the right; the
+  // left pane showing this device has nothing to close.
+  const closable = side === 'right' || source.kind === 'remote';
+  const close = () => setPane(side, side === 'left' ? { kind: 'local', path: null } : null);
   const tabStop = sel.focus !== null && order.includes(sel.focus) ? sel.focus : order[0];
 
   return (
@@ -646,14 +650,19 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
               onSelect: () => setSel((s) => selectAll(s, order)),
             },
             { label: t('sftp.refresh'), icon: <RefreshCw />, onSelect: () => void refresh() },
-            { separator: true },
-            {
-              label: t('sftp.changeSource'),
-              icon: <X />,
-              onSelect: () => setPane(side, side === 'left' ? { kind: 'local', path: null } : null),
-            },
           ]}
         />
+        {closable ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('sftp.changeSource')}
+            title={t('sftp.changeSource')}
+            onClick={close}
+          >
+            <X className="size-4" />
+          </Button>
+        ) : null}
       </header>
       <div className="flex items-center gap-1 px-3 py-2">
         <Button

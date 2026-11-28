@@ -28,6 +28,8 @@ The bar at the bottom of each pane shows how many entries are selected and has b
 
 ## File operations
 
+The **×** at the top right of a pane closes the location it shows (back to this device on the left, to the host picker on the right).
+
 Right-click (or use **Actions**) for **Open**, **Download**, **Upload to …** / **Download to this device** (copy to the other pane), **Rename**, **New folder**, **Delete** and **Permissions…** (octal, for example `644`). Right-clicking a selected entry acts on the whole selection; right-clicking any other entry selects just that one first.
 
 Deleting asks once for the whole selection and lists what will go. Deleting a folder is recursive but **never follows symbolic links**, so a link to `/` cannot take your system with it.
