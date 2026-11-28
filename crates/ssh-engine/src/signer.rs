@@ -117,3 +117,67 @@ pub(crate) struct AgentKey {
     pub key: SigningKey,
     pub certificate: Option<Certificate>,
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use russh::Signer as _;
+
+    /// A security key public key (`id_sk_ecdsa_p256_2.pub` from the ssh-key test suite).
+    const SK_ECDSA_PUB: &str = "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBNdo6XfhTK080uz5UbGyOcNMo+R3nPXMBxurwH2M1bDtQYbDT6qBE7EdQGkcy/EJDXbzT0KlU9rROjcX+JsgtGAAAAAEc3NoOg==";
+
+    struct FixedSigner(Vec<u8>);
+
+    #[async_trait]
+    impl ExternalSigner for FixedSigner {
+        fn public_key(&self) -> PublicKey {
+            PublicKey::from_openssh(SK_ECDSA_PUB).unwrap()
+        }
+
+        async fn sign(&self, _data: &[u8], _hash: Option<HashAlg>) -> Result<Vec<u8>, SignerError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    fn string(out: &mut Vec<u8>, bytes: &[u8]) {
+        out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+        out.extend_from_slice(bytes);
+    }
+
+    /// Security key signatures (including OpenSSH's WebAuthn variant, whose algorithm
+    /// name differs from the key's and which carries extra fields) are passed to the
+    /// server byte-for-byte: the engine only length-prefixes the blob.
+    #[tokio::test]
+    async fn external_signatures_are_passed_through_unchanged() {
+        let mut webauthn = Vec::new();
+        string(
+            &mut webauthn,
+            b"webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
+        );
+        string(&mut webauthn, &[0x11; 72]);
+        webauthn.push(0x01);
+        webauthn.extend_from_slice(&7u32.to_be_bytes());
+        string(&mut webauthn, b"ssh:");
+        string(
+            &mut webauthn,
+            br#"{"type":"webauthn.get","challenge":"AA","origin":"ssh:"}"#,
+        );
+        string(&mut webauthn, b"");
+
+        let key = SigningKey::External(Arc::new(FixedSigner(webauthn.clone())));
+        let identity = AgentIdentity::PublicKey {
+            key: key.public_key(),
+            comment: String::new(),
+        };
+        let to_sign = b"session-id and userauth request".to_vec();
+        let out = AuthSigner(key)
+            .auth_sign(&identity, None, to_sign.clone())
+            .await
+            .unwrap();
+        let mut expected = to_sign;
+        string(&mut expected, &webauthn);
+        assert_eq!(out, expected);
+    }
+}

@@ -278,6 +278,7 @@ fn fixed_signature_encoding_vector() {
         body: SkSignatureBody::EcdsaP256(EcdsaP256Signature::from_scalars(r, s).unwrap()),
         flags: 0x01,
         counter: 2,
+        webauthn: None,
     };
     let expected = hex(
         "00000022 736b2d65636473612d736861322d6e69737470323536406f70656e7373682e636f6d
@@ -504,4 +505,120 @@ fn rebuild_from_stored_metadata() {
     .unwrap();
     assert!(SkKey::from_public_key(&not_sk, 1, vec![1]).is_err());
     assert_eq!(key_flags::from_requirements(false, true), 0x04);
+}
+
+/// Emulates a WebAuthn client + authenticator: signs `authData || SHA256(clientData)`.
+fn emulate_webauthn_assertion(
+    signing_key: &p256::ecdsa::SigningKey,
+    application: &str,
+    flags: u8,
+    counter: u32,
+    client_data: &[u8],
+) -> (Vec<u8>, Vec<u8>) {
+    let mut auth_data = Sha256::digest(application.as_bytes()).to_vec();
+    auth_data.push(flags);
+    auth_data.extend_from_slice(&counter.to_be_bytes());
+    let mut to_sign = auth_data.clone();
+    to_sign.extend_from_slice(&Sha256::digest(client_data));
+    let sig: p256::ecdsa::Signature = signing_key.sign(&to_sign);
+    (auth_data, sig.to_der().as_bytes().to_vec())
+}
+
+fn fixed_ecdsa_sk_key() -> SkKey {
+    let point = fixed_p256_key().verifying_key().to_sec1_point(false);
+    SkKey::new(
+        SkAlgorithm::EcdsaP256,
+        point.as_bytes(),
+        DEFAULT_APPLICATION,
+        key_flags::USER_PRESENCE_REQUIRED,
+        b"credential-id".to_vec(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn webauthn_signature_layout_and_verification() {
+    let signing = fixed_p256_key();
+    let key = fixed_ecdsa_sk_key();
+    let message = b"session id || SSH_MSG_USERAUTH_REQUEST ...";
+    let client_data = client_data_json(message, "ssh:").unwrap();
+    let (auth_data, der) = emulate_webauthn_assertion(&signing, "ssh:", 0x01, 42, &client_data);
+
+    let sig =
+        SkSignature::from_webauthn_assertion(&key, &auth_data, &der, "ssh:", &client_data).unwrap();
+    assert_eq!(sig.ssh_name(), WEBAUTHN_SK_ECDSA_P256_SIGNATURE);
+    let blob = sig.encode();
+
+    // PROTOCOL.u2f layout.
+    let mut r = Reader::new(&blob, "test");
+    assert_eq!(
+        r.string().unwrap(),
+        WEBAUTHN_SK_ECDSA_P256_SIGNATURE.as_bytes()
+    );
+    let inner = r.string().unwrap();
+    assert_eq!(
+        EcdsaP256Signature::from_ssh_blob(inner).unwrap(),
+        EcdsaP256Signature::from_der(&der).unwrap()
+    );
+    assert_eq!(r.u8().unwrap(), 0x01);
+    assert_eq!(r.u32().unwrap(), 42);
+    assert_eq!(r.utf8().unwrap(), "ssh:");
+    assert_eq!(r.string().unwrap(), client_data.as_slice());
+    assert_eq!(r.string().unwrap(), b"");
+    r.finish().unwrap();
+
+    // Decoding round-trips, and the verifier reproduces sshd's checks.
+    let decoded = SkSignature::decode(&blob).unwrap();
+    assert_eq!(decoded, sig);
+    assert_eq!(decoded.webauthn().unwrap().origin(), "ssh:");
+    let verified = key.verify(message, &blob).unwrap();
+    assert!(verified.satisfies_key_policy(&key));
+    assert!(key.verify(b"other message", &blob).is_err());
+
+    // The same signature presented as a plain sk-ecdsa signature does not verify: the
+    // client data hash is not SHA256(message).
+    let plain = SkSignature {
+        webauthn: None,
+        ..sig.clone()
+    };
+    assert!(key.verify(message, &plain.encode()).is_err());
+
+    // Tampering with the client data (still a valid prefix) breaks the signature.
+    let mut tampered = sig.clone();
+    if let Some(fields) = tampered.webauthn.as_mut() {
+        fields.client_data.extend_from_slice(b" ");
+    }
+    assert!(key.verify(message, &tampered.encode()).is_err());
+}
+
+#[test]
+fn webauthn_signature_is_ecdsa_only_and_strict() {
+    let signing = fixed_p256_key();
+    let key = fixed_ecdsa_sk_key();
+    let client_data = client_data_json(b"m", "ssh:").unwrap();
+    let (auth_data, der) = emulate_webauthn_assertion(&signing, "ssh:", 0x01, 1, &client_data);
+
+    let ed = key_from_pub(SK_ED25519_PUB);
+    assert!(matches!(
+        SkSignature::from_webauthn_assertion(&ed, &auth_data, &der, "ssh:", &client_data),
+        Err(Error::Unsupported(_))
+    ));
+    assert!(
+        SkSignature::from_webauthn_assertion(&key, &auth_data, &der, "a\"b", &client_data).is_err()
+    );
+    // Authenticator data checks are the same as for plain assertions.
+    assert!(
+        SkSignature::from_webauthn_assertion(&key, &auth_data[..36], &der, "ssh:", &client_data)
+            .is_err()
+    );
+
+    let blob = SkSignature::from_webauthn_assertion(&key, &auth_data, &der, "ssh:", &client_data)
+        .unwrap()
+        .encode();
+    let mut trailing = blob.clone();
+    trailing.push(0);
+    assert!(SkSignature::decode(&trailing).is_err());
+    assert!(SkSignature::decode(&blob[..blob.len() - 1]).is_err());
+    // A WebAuthn signature never verifies against an Ed25519 key.
+    assert!(ed.verify(b"m", &blob).is_err());
 }

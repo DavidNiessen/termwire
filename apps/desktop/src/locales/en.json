@@ -297,8 +297,14 @@
     "identityDescription": "An identity bundles a username with a password and keys so many hosts can share it.",
     "import": "Import key",
     "importDescription": "OpenSSH, PEM (PKCS#1/PKCS#8) and PuTTY keys are supported.",
+    "importFido2": "Import from security key",
+    "importFido2AlreadyPresent_one": "The SSH key on the security key is already in your vault",
+    "importFido2AlreadyPresent_other": "All {{count}} SSH keys on the security key are already in your vault",
+    "importFido2None": "No resident SSH keys found on the security key",
     "importTitle": "Import private key",
     "imported": "Key imported",
+    "importedFido2_one": "Imported {{count}} key from the security key",
+    "importedFido2_other": "Imported {{count}} keys from the security key",
     "install": "Install",
     "installOnHost": "Install on host…",
     "intro": "SSH keys and identities, shared across your hosts and stored encrypted.",
@@ -318,7 +324,8 @@
     "privateKey": "Private key",
     "publicCopied": "Public key copied",
     "recommended": "recommended",
-    "savePassphrase": "Save passphrase in the vault"
+    "savePassphrase": "Save passphrase in the vault",
+    "securityKeyLabel": "Security key"
   },
   "knownHosts": {
     "ca": "Certificate authority",
