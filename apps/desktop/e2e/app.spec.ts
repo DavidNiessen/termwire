@@ -388,3 +388,20 @@ test('deletes a vault only after the user proves they can open it', async ({ pag
   await confirm.click();
   await expect(page.getByRole('heading', { name: 'Create your vault' })).toBeVisible();
 });
+
+test('offers the local AI once after unlocking', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'local terminals and the local AI are desktop features');
+  await page.goto('/?platform=linux&aiOffer');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  const offer = page.getByRole('dialog', { name: 'Set up the local AI?' });
+  await expect(offer).toBeVisible();
+  await offer.getByRole('button', { name: 'No thanks' }).click();
+  await expect(offer).toHaveCount(0);
+  // Declined: not asked again after locking and unlocking.
+  await page.getByRole('button', { name: 'Lock vault' }).first().click();
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.waitForTimeout(2000);
+  await expect(offer).toHaveCount(0);
+});

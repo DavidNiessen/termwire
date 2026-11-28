@@ -42,6 +42,7 @@ import { SnippetsView } from '../features/snippets/SnippetsView';
 import { TerminalSidePanel } from '../features/terminal/SidePanel';
 import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
 import { AgentApprovals } from '../features/agents/AgentApprovals';
+import { AiOffer } from '../features/ai/AiOffer';
 import { useSessions } from '../features/terminal/sessions';
 import {
   activeSplit,
@@ -378,6 +379,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
       <SerialDialog />
       <GlobalPrompts />
       <AgentApprovals />
+      <AiOffer />
     </div>
   );
 }
@@ -607,6 +609,7 @@ function PhoneShell({ status, onStatus, onLock }: ShellProps) {
       <SerialDialog />
       <GlobalPrompts />
       <AgentApprovals />
+      <AiOffer />
     </div>
   );
 }

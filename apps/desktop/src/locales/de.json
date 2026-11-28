@@ -81,7 +81,15 @@
       "ready": "Bereit"
     },
     "title": "Lokale KI",
-    "useSelection": "Markierten Terminaltext als Kontext verwenden"
+    "useSelection": "Markierten Terminaltext als Kontext verwenden",
+    "offerTitle": "Lokale KI einrichten?",
+    "offerDescription": "Termwire kann Anfragen in normaler Sprache mit einem kleinen Modell, das auf diesem Gerät läuft, in Shell-Befehle umwandeln.",
+    "offerPointAsk": "Tippe # und was du möchtest am Prompt, oder nutze den KI-Tab der Seitenleiste.",
+    "offerPointPrivate": "Einmal heruntergeladen, danach funktioniert sie offline. Nichts, was du tippst, verlässt deinen Computer.",
+    "offerPointLater": "Du kannst sie jederzeit unter Einstellungen → Lokale KI ein- oder ausschalten.",
+    "offerInstall": "Installieren",
+    "offerDecline": "Nein danke",
+    "offerInstalling": "Das lokale KI-Modell wird heruntergeladen…"
   },
   "auth": {
     "continue": "Weiter",

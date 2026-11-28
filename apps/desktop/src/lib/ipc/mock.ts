@@ -136,7 +136,12 @@ function seed(): MockDb {
     forwards: new Map(),
     knownHosts: new Map(),
     workspaces: new Map(),
-    settings: new Map(),
+    // The offer to install the local AI is answered, except with `?aiOffer` (its own test).
+    settings: new Map(
+      new URLSearchParams(window.location.search).has('aiOffer')
+        ? []
+        : [['ai', { enabled: false, useSelection: true, offerDismissed: true }]],
+    ),
     secrets: new Map(),
     syncTargets: new Map(),
   };
@@ -819,6 +824,7 @@ const handlers: Record<string, Handler> = {
     explanation: 'The branch has no upstream yet; set it while pushing.',
     risk: 'low',
   }),
+  ai_install: () => null,
   ai_status: () => ({
     state: 'notInstalled',
     modelName: 'Qwen2.5-Coder-1.5B-Instruct (Q4_K_M)',
