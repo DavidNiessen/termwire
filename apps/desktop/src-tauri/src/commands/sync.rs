@@ -555,7 +555,7 @@ pub async fn sync_import_file(
         return Err(CmdError::invalid("a vault with this name already exists"));
     }
     ensure_no_unlocked_vault(&state)?;
-    std::fs::create_dir_all(state.vaults_dir())?;
+    crate::commands::vault::create_vaults_dir(&state.vaults_dir())?;
     let bytes = crate::commands::data::read_limited(std::path::Path::new(&path))?;
     let kdf = if cfg!(mobile) {
         KdfParams::mobile()
@@ -908,7 +908,7 @@ pub async fn sync_accept_pairing(
         return Err(CmdError::invalid("a vault with this name already exists"));
     }
     ensure_no_unlocked_vault(&state)?;
-    std::fs::create_dir_all(state.vaults_dir())?;
+    crate::commands::vault::create_vaults_dir(&state.vaults_dir())?;
     let kdf = if cfg!(mobile) {
         KdfParams::mobile()
     } else {
