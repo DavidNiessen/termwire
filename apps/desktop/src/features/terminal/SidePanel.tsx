@@ -312,6 +312,10 @@ function ThemeList({ tab, hostId }: { tab: TerminalTab | undefined; hostId: stri
 
 function AiPrompt({ tabId }: { tabId: string }) {
   const { t } = useTranslation();
+  const { settings: terminal } = useSettings<TerminalSettings>(
+    'terminal',
+    DEFAULT_TERMINAL_SETTINGS,
+  );
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{
@@ -358,6 +362,11 @@ function AiPrompt({ tabId }: { tabId: string }) {
           <Sparkles className="size-4" />
           {t('ai.generate')}
         </Button>
+        {terminal.aiHashPrompt ? (
+          <p className="text-subtle text-[11px]">
+            {t('ai.hashTip')} <kbd className="font-mono">{t('ai.hashTipExample')}</kbd>
+          </p>
+        ) : null}
       </Card>
       {result ? (
         <Card className="grid gap-2 p-4">

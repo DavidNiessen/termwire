@@ -55,6 +55,8 @@
     "enableHint": "Downloads the model once; works offline afterwards",
     "generate": "Generate command",
     "generateSnippet": "Generate script from description",
+    "hashTip": "Tip: you can also ask right at the prompt. Type # and what you want, then press Enter:",
+    "hashTipExample": "# show disk usage",
     "insert": "Insert into terminal",
     "license": "Model license: {{license}}",
     "model": "Model",
