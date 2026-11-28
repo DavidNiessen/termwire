@@ -5,6 +5,7 @@
 //! ```text
 //! termwire [-e|--command|-x|-- <program> [args…]] [--working-directory <dir>] [--title <t>]
 //! termwire ssh://user@host:port
+//! termwire --ssh-url ssh://user@host:port   (Windows link handler: nothing else allowed)
 //! termwire <directory>
 //! ```
 //!
@@ -41,7 +42,12 @@ pub enum ArgError {
     Quote,
     #[error("{0}")]
     SshUrl(String),
+    #[error("an ssh:// link cannot be combined with other arguments")]
+    SshUrlWithOthers,
 }
+
+/// Marks the single `ssh://` URL the Windows link handler passes (`termwire --ssh-url "%1"`).
+pub const SSH_URL_FLAG: &str = "--ssh-url";
 
 /// Checks the size of a command line before anything else looks at it.
 pub fn check_limits(argv: &[String], cwd: &str) -> Result<(), ArgError> {
@@ -71,6 +77,16 @@ pub fn check_limits(argv: &[String], cwd: &str) -> Result<(), ArgError> {
 /// against `cwd`, the directory the command was run in.
 pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError> {
     check_limits(argv, cwd)?;
+    // A link handler's URL is the only argument; a URL with quotes in it must not be able to
+    // add options (`ssh://x" -e cmd.exe`).
+    if argv.get(1).map(String::as_str) == Some(SSH_URL_FLAG) {
+        return match &argv[2..] {
+            [url] if ssh_url::is_ssh_url(url) => {
+                Ok(vec![ssh_url::parse(url).map_err(ArgError::SshUrl)?])
+            }
+            _ => Err(ArgError::SshUrlWithOthers),
+        };
+    }
     let base = Path::new(cwd);
     let mut out = Vec::new();
     let mut command: Option<Vec<String>> = None;
@@ -110,6 +126,7 @@ pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError>
                     title = Some(it.next().ok_or(ArgError::MissingValue("--title"))?.clone());
                     wants_local = true;
                 }
+                SSH_URL_FLAG => return Err(ArgError::SshUrlWithOthers),
                 s if ssh_url::is_ssh_url(s) => {
                     out.push(ssh_url::parse(s).map_err(ArgError::SshUrl)?);
                 }
@@ -129,6 +146,11 @@ pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError>
         }
     }
     if command.is_some() || wants_local {
+        // Older Windows registrations pass the URL as `"%1"` without `--ssh-url`: a URL with a
+        // quote could append `-e …`. No caller passes links and local options together.
+        if !out.is_empty() {
+            return Err(ArgError::SshUrlWithOthers);
+        }
         let (program, args) = match command {
             Some(words) => {
                 let mut words = words.into_iter();
@@ -527,10 +549,53 @@ mod tests {
             run(&["-e", "ssh", "ssh://host"]),
             [local(Some("ssh"), &["ssh://host"], None, None)]
         );
-        // Both at once: the local tab first.
-        let both = run(&["--title", "t", "ssh://h"]);
-        assert_eq!(both.len(), 2);
-        assert!(matches!(both[0], LaunchRequest::Local { .. }));
+        // A link never comes with local options: a quote in a URL passed as `"%1"` could
+        // otherwise add `-e cmd.exe` (Windows splits the command line itself).
+        for args in [
+            &["--title", "t", "ssh://h"][..],
+            &["ssh://x", "-e", "cmd.exe", "/c", "calc"],
+            &["ssh://x", "--command=calc"],
+            &["ssh://x", "--", "calc"],
+            &["ssh://x", "--working-directory", "."],
+        ] {
+            assert_eq!(
+                parse(&argv(args), &tmp()),
+                Err(ArgError::SshUrlWithOthers),
+                "{args:?}"
+            );
+        }
+        // Several links are fine; each only connects.
+        assert_eq!(run(&["ssh://a", "ssh://b"]).len(), 2);
+    }
+
+    #[test]
+    fn the_link_handler_flag_takes_exactly_one_url() {
+        assert_eq!(
+            run(&[SSH_URL_FLAG, "ssh://h:22"]),
+            [LaunchRequest::Ssh {
+                host: "h".into(),
+                port: Some(22),
+                username: None,
+            }]
+        );
+        for args in [
+            &[SSH_URL_FLAG][..],
+            &[SSH_URL_FLAG, "ssh://x", "-e", "cmd.exe"],
+            &[SSH_URL_FLAG, "ssh://x", "ssh://y"],
+            &[SSH_URL_FLAG, "-e", "cmd.exe"],
+            &[SSH_URL_FLAG, "C:\\"],
+            &["-T", "t", SSH_URL_FLAG, "ssh://x"],
+        ] {
+            assert_eq!(
+                parse(&argv(args), &tmp()),
+                Err(ArgError::SshUrlWithOthers),
+                "{args:?}"
+            );
+        }
+        assert!(matches!(
+            parse(&argv(&[SSH_URL_FLAG, "ssh://bad host"]), &tmp()),
+            Err(ArgError::SshUrl(_))
+        ));
     }
 
     #[test]

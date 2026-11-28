@@ -290,6 +290,7 @@ pub fn run() {
                 .map(|d| d.to_string_lossy().into_owned())
                 .unwrap_or_default();
             launch::handle_args(app.handle(), &argv, &cwd);
+            std::thread::spawn(launch::integration::upgrade);
             configure_window(app);
             sleep::start(app.handle());
         }

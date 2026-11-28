@@ -53,8 +53,14 @@ pub fn open_folder_command(exe: &str) -> String {
     format!(r#""{exe}" --working-directory "%V\.""#)
 }
 
-/// The command line Windows runs for an `ssh://` link.
+/// The command line Windows runs for an `ssh://` link. `--ssh-url` makes the app accept
+/// exactly one URL and nothing else, so a link with a `"` cannot add options.
 pub fn open_url_command(exe: &str) -> String {
+    format!(r#""{exe}" {} "%1""#, crate::launch::args::SSH_URL_FLAG)
+}
+
+/// What versions before `--ssh-url` registered.
+fn legacy_open_url_command(exe: &str) -> String {
     format!(r#""{exe}" "%1""#)
 }
 
@@ -148,14 +154,14 @@ pub const SUPPORTED: [OsIntegration; 3] = [
 ];
 
 #[cfg(windows)]
-pub use os::{set, status};
+pub use os::{set, status, upgrade};
 
 #[cfg(windows)]
 mod os {
     use super::{
         APP_NAME, CLASSES, OsIntegration, OsIntegrationState, REGISTERED_APPS, RegValue,
         SSH_PROG_ID, SSH_USER_CHOICE, SUPPORTED, VENDOR_KEY, app_paths_values, context_menu_values,
-        is_our_command, owned_keys, ssh_values,
+        is_our_command, legacy_open_url_command, owned_keys, ssh_values,
     };
     use windows_registry::CURRENT_USER;
 
@@ -196,6 +202,25 @@ mod os {
     /// The `ssh` scheme key's command, if the key exists.
     fn scheme_command() -> Option<String> {
         get(&format!(r"{CLASSES}\ssh\shell\open\command"), "")
+    }
+
+    /// Rewrites `ssh://` registrations of older versions (`"%1"` without `--ssh-url`).
+    pub fn upgrade() {
+        let Ok(exe) = exe() else {
+            return;
+        };
+        let legacy = legacy_open_url_command(&exe);
+        let is_legacy = |c: Option<String>| c.is_some_and(|c| c.eq_ignore_ascii_case(&legacy));
+        let scheme = scheme_command();
+        let scheme_legacy = is_legacy(scheme.clone());
+        let prog = get(&format!(r"{CLASSES}\{SSH_PROG_ID}\shell\open\command"), "");
+        if !scheme_legacy && !is_legacy(prog) {
+            return;
+        }
+        let scheme_ours = scheme.is_some_and(|c| is_our_command(&c, &exe));
+        if let Err(e) = write(&ssh_values(&exe, scheme_ours)) {
+            log::warn!("could not update the ssh:// registration: {e}");
+        }
     }
 
     pub fn status() -> Vec<OsIntegrationState> {
@@ -299,7 +324,7 @@ mod tests {
         assert!(v.contains(&value(
             r"Software\Classes\Termwire.ssh\shell\open\command",
             "",
-            r#""C:\Users\me\AppData\Local\Termwire\termwire.exe" "%1""#,
+            r#""C:\Users\me\AppData\Local\Termwire\termwire.exe" --ssh-url "%1""#,
         )));
         assert!(v.contains(&value(
             r"Software\Termwire\Capabilities\URLAssociations",
@@ -333,6 +358,8 @@ mod tests {
     fn recognises_its_own_commands() {
         assert!(is_our_command(&open_url_command(EXE), EXE));
         assert!(is_our_command(&open_url_command(&EXE.to_uppercase()), EXE));
+        // Registrations of older versions are still ours (and are upgraded on start).
+        assert!(is_our_command(&legacy_open_url_command(EXE), EXE));
         assert!(!is_our_command(r#""C:\PuTTY\putty.exe" "%1""#, EXE));
         assert!(!is_our_command(
             r"C:\Users\me\AppData\Local\Termwire\termwire.exe %1",
