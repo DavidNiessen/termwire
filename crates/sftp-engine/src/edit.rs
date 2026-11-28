@@ -6,15 +6,16 @@
 //!   [`EditSession`] is dropped.
 //! * [`EditSession::upload`] refuses to overwrite a remote file that changed since it was
 //!   downloaded ([`FsError::RemoteChanged`]); [`EditSession::upload_force`] overrides.
-//! * Uploads go through `<name>.sshc-part` + rename, keep the remote permissions and never
-//!   leave a half-written file under the original name.
+//! * Uploads go through a new, randomly named `.<name>.<random>.sshc-part` (created with
+//!   `O_EXCL`, so a planted symlink is never followed) + rename, keep the remote permissions
+//!   and never leave a half-written file under the original name.
 //! * With the `watch` feature (desktop), [`EditSession::watch`] reports modifications
 //!   (debounced, content-based, robust against editors that save via rename).
 
 use crate::error::FsError;
-use crate::fs::{Entry, FileSystem, WriteMode};
+use crate::fs::{Entry, FileSystem};
 use crate::path::safe_local_join;
-use crate::transfer::PART_SUFFIX;
+use crate::transfer::create_random_part;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -171,8 +172,7 @@ impl EditSession {
         let content = tokio::fs::read(&self.local_path)
             .await
             .map_err(|e| FsError::io(&e, &self.local_path.to_string_lossy()))?;
-        let part = format!("{}{PART_SUFFIX}", self.remote_path);
-        let mut w = self.remote.open_write(&part, WriteMode::Truncate).await?;
+        let (part, mut w) = create_random_part(&*self.remote, &self.remote_path).await?;
         let written = async {
             w.write_all(&content).await?;
             w.shutdown().await
@@ -340,6 +340,25 @@ mod tests {
         assert!(matches!(s.upload().await, Err(FsError::RemoteChanged(_))));
         s.upload_force().await.expect("force");
         assert_eq!(std::fs::read(&remote_file).expect("r"), b"a=4\n");
+
+        // A symlink planted under the old, predictable part name is left alone.
+        #[cfg(unix)]
+        {
+            let victim = d.path().join("victim");
+            std::fs::write(&victim, b"keep").expect("w");
+            std::os::unix::fs::symlink(&victim, d.path().join("config.ini.sshc-part"))
+                .expect("symlink");
+            std::fs::write(s.local_path(), b"a=5\n").expect("w");
+            s.upload().await.expect("upload");
+            assert_eq!(std::fs::read(&remote_file).expect("r"), b"a=5\n");
+            assert_eq!(std::fs::read(&victim).expect("r"), b"keep");
+        }
+        let leftovers = std::fs::read_dir(d.path())
+            .expect("ls")
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".config.ini."))
+            .count();
+        assert_eq!(leftovers, 0, "part files left behind");
 
         let dir = s.directory().to_path_buf();
         s.close().expect("close");

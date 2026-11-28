@@ -279,26 +279,47 @@ impl FileSystem for Remote {
         let flags = match mode {
             WriteMode::Truncate => OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
             WriteMode::CreateNew => OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
-            WriteMode::Resume { .. } => OpenFlags::CREATE | OpenFlags::WRITE,
+            WriteMode::Resume { .. } => OpenFlags::WRITE,
         };
-        let mut f = self
-            .session
-            .open_with_flags(path, flags)
-            .await
-            .map_err(|e| {
-                if mode == WriteMode::CreateNew {
-                    FsError::AlreadyExists(path.to_owned())
-                } else {
-                    FsError::sftp(&e, path)
+        // Resume only continues a regular file, never a symlink planted under its name.
+        let before = match mode {
+            WriteMode::Resume { .. } => {
+                let a = self
+                    .session
+                    .symlink_metadata(path)
+                    .await
+                    .map_err(|e| FsError::sftp(&e, path))?;
+                if a.file_type() != FileType::File {
+                    return Err(FsError::UnsafePath(format!("{path} is not a regular file")));
                 }
-            })?;
-        if let WriteMode::Resume { offset } = mode {
-            let size = f
-                .metadata()
-                .await
-                .map_err(|e| FsError::sftp(&e, path))?
-                .size
-                .unwrap_or(0);
+                Some(a)
+            }
+            _ => None,
+        };
+        let mut f = match self.session.open_with_flags(path, flags).await {
+            Ok(f) => f,
+            // SFTP v3 reports "exists" as a generic failure.
+            Err(_)
+                if mode == WriteMode::CreateNew
+                    && self.session.symlink_metadata(path).await.is_ok() =>
+            {
+                return Err(FsError::AlreadyExists(path.to_owned()));
+            }
+            Err(e) => return Err(FsError::sftp(&e, path)),
+        };
+        if let (WriteMode::Resume { offset }, Some(before)) = (mode, before) {
+            let a = f.metadata().await.map_err(|e| FsError::sftp(&e, path))?;
+            // Swapped for a symlink between the check and the open: the handle then
+            // describes another file.
+            let same = a.size == before.size
+                && a.mtime == before.mtime
+                && a.uid == before.uid
+                && a.gid == before.gid
+                && a.permissions == before.permissions;
+            if !same {
+                return Err(FsError::UnsafePath(format!("{path} changed while opening")));
+            }
+            let size = a.size.unwrap_or(0);
             if size < offset {
                 return Err(FsError::Io(format!(
                     "{path}: cannot resume at {offset}, file has {size} bytes"

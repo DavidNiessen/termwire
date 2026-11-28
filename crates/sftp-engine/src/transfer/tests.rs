@@ -290,6 +290,55 @@ async fn resumes_verified_part_files_only() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn planted_part_file_symlinks_are_never_followed() {
+    let d = tempfile::tempdir().expect("tmp");
+    let src = d.path().join("upload.txt");
+    let dst = d.path().join("deploy.txt");
+    let victim = d.path().join("victim");
+    let content = data(10_000);
+    std::fs::write(&src, &content).expect("w");
+    std::fs::write(&victim, b"precious").expect("w");
+    for resume in [true, false] {
+        let _ = std::fs::remove_file(&dst);
+        let part = d.path().join("deploy.txt.sshc-part");
+        let _ = std::fs::remove_file(&part);
+        std::os::unix::fs::symlink(&victim, &part).expect("symlink");
+        let (q, _rx) = TransferQueue::new(1, None);
+        let id = q.enqueue(req(
+            &src,
+            &dst,
+            TransferOptions {
+                resume,
+                ..TransferOptions::default()
+            },
+        ));
+        assert_eq!(q.wait(id).await, Some(TransferState::Completed));
+        assert_eq!(std::fs::read(&dst).expect("r"), content);
+        assert_eq!(std::fs::read(&victim).expect("r"), b"precious");
+        assert!(!std::fs::symlink_metadata(&dst).expect("meta").is_symlink());
+    }
+    // Resuming onto a symlink is refused outright.
+    let link = d.path().join("link");
+    std::os::unix::fs::symlink(&victim, &link).expect("symlink");
+    assert!(matches!(
+        Local
+            .open_write(&s(&link), WriteMode::Resume { offset: 0 })
+            .await,
+        Err(FsError::UnsafePath(_))
+    ));
+    assert_eq!(std::fs::read(&victim).expect("r"), b"precious");
+}
+
+#[test]
+fn random_part_names_are_hidden_and_unique() {
+    let a = random_part_name("f.txt");
+    let b = random_part_name("f.txt");
+    assert_ne!(a, b);
+    assert!(a.starts_with(".f.txt.") && a.ends_with(PART_SUFFIX), "{a}");
+}
+
 #[tokio::test]
 async fn pause_resume_cancel_and_concurrency_limit() {
     let d = tempfile::tempdir().expect("tmp");
