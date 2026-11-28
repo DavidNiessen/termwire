@@ -330,7 +330,6 @@ export function UnlockMethods({
             </Button>
           ) : null}
         </div>
-        <p className="text-subtle mt-2 text-xs">{t('unlock.noTotp')}</p>
       </Card>
 
       <Card title={t('unlock.autoUnlockTitle')}>

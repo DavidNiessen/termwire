@@ -1126,7 +1126,6 @@
     "disableTwoFactor": "Ausschalten",
     "twoFactorOn": "Zwei-Faktor-Entsperrung ist an",
     "twoFactorOff": "Zwei-Faktor-Entsperrung ist aus",
-    "noTotp": "Codes aus Authenticator-Apps (TOTP) werden nicht angeboten: Ein Code kann keine Datei verschlüsseln und würde einen kopierten Tresor nicht schützen.",
     "passwordWithTwoFactor": "Die Zwei-Faktor-Entsperrung ist an. Um das Master-Passwort zu ändern, schalte sie aus, ändere das Passwort und schalte sie wieder ein.",
     "autoUnlockTitle": "Automatisch entsperren",
     "autoUnlock": "Auf diesem Gerät automatisch entsperren",

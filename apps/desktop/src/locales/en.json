@@ -1126,7 +1126,6 @@
     "disableTwoFactor": "Turn off",
     "twoFactorOn": "Two-factor unlock is on",
     "twoFactorOff": "Two-factor unlock is off",
-    "noTotp": "Authenticator app codes (TOTP) are not offered: a code cannot encrypt a file, so it would not protect a copied vault.",
     "passwordWithTwoFactor": "Two-factor unlock is on. To change the master password, turn it off, change the password, then turn it on again.",
     "autoUnlockTitle": "Auto-unlock",
     "autoUnlock": "Auto-unlock on this device",
