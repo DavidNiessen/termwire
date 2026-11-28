@@ -31,7 +31,7 @@ The lock screen shows the methods set up for the selected vault on this device, 
 | Auto-unlock on this device    | Off by default. Opens the vault without any prompt at startup. **Anyone who can use your OS account — on Windows any program running as you — can open the vault without a password.**                                       |
 | Recovery codes                | Eight single-use codes from **Settings → Security**. Each opens the vault once without the password or a security key, for when you forget the one or lose the other; then you set a new master password. Keep them offline. |
 
-At least one method other than the PIN and recovery codes always remains. Losing every method on a device is recoverable only with a recovery code, the master password on another device, another paired device, or an encrypted backup — see [Backups](#backups).
+At least one method other than the PIN, auto-unlock and recovery codes always remains. Unlock methods belong to this device's copy of the vault: removing the master password here does not change your other devices. Losing every method on a device is recoverable only with a recovery code, the master password on another device, another paired device, or an encrypted backup — see [Backups](#backups).
 
 What each method protects against, and how, is in [Vault cryptography](/security/vault-crypto#key-slots).
 

@@ -147,6 +147,35 @@ fn create_needs_a_standalone_slot() {
 }
 
 #[test]
+fn auto_unlock_is_never_the_only_way_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(b"pw")).unwrap();
+    v.add_slot(&factor_slot(SlotKind::AutoUnlock, &[1u8; 32]))
+        .unwrap();
+    // Auto-unlock alone would hang the vault on one key-store entry.
+    assert!(matches!(
+        v.remove_password(),
+        Err(VaultError::LastUnlockMethod)
+    ));
+    // With a real method besides it, the password may go.
+    v.add_slot(&factor_slot(SlotKind::Device, &[2u8; 32]))
+        .unwrap();
+    v.remove_password().unwrap();
+    let device = v.slot_of(SlotKind::Device).unwrap().id;
+    assert!(matches!(
+        v.remove_slot(device),
+        Err(VaultError::LastUnlockMethod)
+    ));
+    // Nor can a vault be created with auto-unlock only.
+    let only_auto = CreateOptions {
+        password: None,
+        kdf: KdfParams::insecure_for_tests(),
+        slots: vec![factor_slot(SlotKind::AutoUnlock, &[3u8; 32])],
+    };
+    assert!(Vault::create(dir.path().join("w.db"), &only_auto).is_err());
+}
+
+#[test]
 fn recovery_codes_work_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");
