@@ -8,7 +8,8 @@
 //!   data, so ciphertexts cannot be swapped between records or vaults.
 //! * The VK is stored only **wrapped**, once per **key slot** ([`slots`]): master password,
 //!   password + passkey (two-factor), device (Windows Hello, Touch ID, OS key store), PIN,
-//!   passkey and opt-in auto-unlock. At least one slot that can stand alone always exists.
+//!   passkey, opt-in auto-unlock and single-use recovery codes ([`recovery`]). At least one
+//!   slot that can stand alone always exists.
 //! * Data is an append-only **operation log** with per-field last-writer-wins semantics
 //!   ([`crdt`]), materialized into documents. Any two devices that have seen the same set of
 //!   operations have the same data, independent of order. This makes sync with dumb,
@@ -23,12 +24,14 @@ pub mod crypto;
 mod entity;
 mod error;
 pub mod hlc;
+pub mod recovery;
 pub mod slots;
 mod store;
 
 pub use crypto::{KdfParams, SymmetricKey};
 pub use entity::{Entity, SECRET_KIND, SETTINGS_KIND};
 pub use error::VaultError;
+pub use recovery::RECOVERY_CODE_COUNT;
 pub use slots::{MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret};
 pub use store::{
     ChangeEvent, CreateOptions, FORMAT_VERSION, SealedOp, UnlockOutcome, Vault, unwrap_exported_key,

@@ -21,6 +21,7 @@
 //! | `pin`              | PIN                   | random device secret in the OS key store     |
 //! | `passkey`          | —                     | FIDO2 `hmac-secret` / WebAuthn PRF output     |
 //! | `autoUnlock`       | —                     | random key in the OS key store (no prompt)   |
+//! | `recoveryCode`     | —                     | a single-use recovery code ([`crate::recovery`]) |
 //!
 //! The slot's KDF parameters and its public metadata (`meta`: credential ids, salts,
 //! public keys, challenges) are authenticated through the AAD, so they cannot be swapped
@@ -67,6 +68,8 @@ pub enum SlotKind {
     Passkey,
     /// A key in the OS key store, opened without any prompt (opt-in convenience).
     AutoUnlock,
+    /// A single-use recovery code (deleted when it is used).
+    RecoveryCode,
 }
 
 impl SlotKind {
@@ -92,14 +95,15 @@ impl SlotKind {
             Self::Pin => "pin",
             Self::Passkey => "passkey",
             Self::AutoUnlock => "auto-unlock",
+            Self::RecoveryCode => "recovery-code",
         }
     }
 
     /// Whether this kind can be the only slot of a vault. A PIN slot deletes itself after
-    /// too many wrong PINs, so it never may.
+    /// too many wrong PINs and a recovery code when it is used, so they never may.
     #[must_use]
     pub const fn can_stand_alone(self) -> bool {
-        !matches!(self, Self::Pin)
+        !matches!(self, Self::Pin | Self::RecoveryCode)
     }
 }
 
