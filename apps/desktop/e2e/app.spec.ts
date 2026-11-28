@@ -11,6 +11,9 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+/** A local terminal tab: named after its profile ("Bash" in the Linux mock) once profiles are detected. */
+const LOCAL_TAB = /Local|Bash/;
+
 async function unlock(page: Page) {
   await page.goto('/?platform=linux');
   await page.getByLabel('Master password').fill('password');
@@ -158,13 +161,13 @@ test('opens, closes and reopens terminal tabs from the keyboard', async ({ page,
   await unlock(page);
   const tabs = page.getByRole('tablist', { name: 'Tabs' });
   await page.keyboard.press('Control+t');
-  await expect(tabs.getByRole('tab', { name: /Local/ })).toHaveCount(1);
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
   await page.keyboard.press('Control+t');
-  await expect(tabs.getByRole('tab', { name: /Local/ })).toHaveCount(2);
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
   await page.keyboard.press('Control+w');
-  await expect(tabs.getByRole('tab', { name: /Local/ })).toHaveCount(1);
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
   await page.keyboard.press('Control+Shift+t');
-  await expect(tabs.getByRole('tab', { name: /Local/ })).toHaveCount(2);
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
 
   // Ctrl+Shift+D splits the tab into panes; Ctrl+W closes the focused pane. The session of
   // the split tab keeps running (its output stays) instead of reconnecting.
@@ -178,7 +181,7 @@ test('opens, closes and reopens terminal tabs from the keyboard', async ({ page,
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
   await page.keyboard.press('Control+w');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(0);
-  await expect(tabs.getByRole('tab', { name: /Local/ })).toHaveCount(2);
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
   await expect.poll(text).toContain('\ndeploy\n');
 });
 
@@ -197,7 +200,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
     );
 
   await page.keyboard.press('Control+t');
-  await expect(tabs.getByRole('tab', { name: /Local/ })).toHaveCount(1);
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
   // Split right, then split the new pane down: one tab, three panes, two dividers.
   await page.keyboard.press('Control+Shift+d');
   await page.keyboard.press('Control+Alt+Shift+d');
@@ -236,7 +239,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await expect(page.getByRole('button', { name: /Maximized/ })).toHaveCount(0);
 
   // A pane moves to a tab of its own from its menu…
-  await page.getByRole('button', { name: 'Pane actions for Local' }).first().click();
+  await page.getByRole('button', { name: /^Pane actions for (Local|Bash)$/ }).first().click();
   await page.getByRole('menuitem', { name: 'Move to new tab' }).click();
   await expect(tabs.getByRole('tab')).toHaveCount(4);
   await expect(closeButtons).toHaveCount(0);
@@ -258,7 +261,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await page.keyboard.press('Control+w');
   await page.keyboard.press('Control+w');
   await expect(closeButtons).toHaveCount(0);
-  await expect(tabs.getByRole('tab', { name: /Local/ })).toHaveCount(1);
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
 });
 
 test('saves a split as a workspace and reopens it', async ({ page, isMobile }) => {
