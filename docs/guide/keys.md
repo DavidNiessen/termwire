@@ -53,8 +53,23 @@ A **biometric device key** is created inside your device's secure hardware and c
 | macOS, iOS | Secure Enclave                              | ECDSA P-256 (`ecdsa-sha2-nistp256`) |
 | Windows    | Windows Hello                               | RSA-2048 (`rsa-sha2-256`)           |
 | Android    | Android Keystore (StrongBox when available) | ECDSA P-256 (`ecdsa-sha2-nistp256`) |
+| Linux      | TPM 2.0                                     | ECDSA P-256 (`ecdsa-sha2-nistp256`) |
 
-Every signature asks for Touch ID, Face ID, Windows Hello or, on Android, the system biometric prompt (strong biometrics only). Because such a key is bound to one device, register a separate device key per computer or phone, or combine it with another key on your servers. On Android the key is invalidated when you enroll a new fingerprint or face, so you would then need to create and install a new one. Linux has no supported backend (TPM 2.0 is not implemented).
+Every signature asks for Touch ID, Face ID, Windows Hello or, on Android, the system biometric prompt (strong biometrics only). On Linux there is no prompt (see below). Because such a key is bound to one device, register a separate device key per computer or phone, or combine it with another key on your servers. On Android the key is invalidated when you enroll a new fingerprint or face, so you would then need to create and install a new one.
+
+### Linux: TPM 2.0 device keys
+
+On Linux, **Keychain → New key → Biometric device key** makes a P-256 key inside the computer's TPM 2.0 chip (or the firmware TPM, such as AMD fTPM or Intel PTT). Vaultport talks to the kernel's TPM device directly, so you do not need `tpm2-tools` or `tpm2-abrmd`. You need:
+
+- a TPM 2.0 that is enabled in the firmware settings, so that `/dev/tpmrm0` exists (Vaultport falls back to `/dev/tpm0` if the kernel has no resource manager);
+- read and write access to that device, usually by joining the `tss` group — see [Installation](/guide/installation#tpm-device-keys);
+- a TPM owner hierarchy without an owner password, which is the default on Linux.
+
+The private key never leaves the TPM. The vault stores only the key's public part and a copy of the private part that is encrypted by the TPM itself; only the same TPM can load it. That copy is useless on any other computer, and also on this one after the TPM is cleared (for example by a firmware "Clear TPM" or after some firmware updates). Back up with a second key on your servers.
+
+::: warning No confirmation on each use
+A TPM has no fingerprint reader or confirmation button, so unlike the other device keys, a TPM key signs **without asking you**. It protects against the key being copied off the machine, not against software on the machine using it: any program running as your user that can open the TPM device and read the unlocked vault can log in with it. If you want a confirmation for every login, use a FIDO2 security key instead.
+:::
 
 ::: info Android support is new
 Android Keystore keys have not yet been verified on many devices. Keep a second way to log in to your servers until you have confirmed the key works on your phone.

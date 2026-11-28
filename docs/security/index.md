@@ -14,12 +14,12 @@ Vaultport handles private keys, passwords and access to production infrastructur
 
 ## Assets
 
-| Asset                               | Where it lives                                                             |
-| ----------------------------------- | -------------------------------------------------------------------------- |
-| Private keys, passwords, API tokens | Vault secrets (encrypted), hardware tokens, Secure Enclave / Windows Hello |
-| Hosts, groups, snippets, settings   | Vault records (encrypted)                                                  |
-| Trusted host keys                   | Vault records (encrypted)                                                  |
-| Session output                      | Encrypted session logs on the recording device                             |
+| Asset                               | Where it lives                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| Private keys, passwords, API tokens | Vault secrets (encrypted), hardware tokens, Secure Enclave / Windows Hello / TPM |
+| Hosts, groups, snippets, settings   | Vault records (encrypted)                                                        |
+| Trusted host keys                   | Vault records (encrypted)                                                        |
+| Session output                      | Encrypted session logs on the recording device                                   |
 
 ## Threats considered
 

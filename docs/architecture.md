@@ -104,7 +104,7 @@ Read-only clients for AWS EC2/Lightsail (own SigV4 signer), DigitalOcean and Azu
 
 ### `hw-keys`
 
-FIDO2 `sk-*` keys over CTAP2/USB HID and platform-bound keys (Secure Enclave, Windows Hello, Android Keystore bridge), all exposed as one `HardwareSigner` that returns verified SSH signatures.
+FIDO2 `sk-*` keys over CTAP2/USB HID and platform-bound keys (Secure Enclave, Windows Hello, Android Keystore bridge, TPM 2.0 on Linux), all exposed as one `HardwareSigner` that returns verified SSH signatures.
 
 ### `local-ai`
 
