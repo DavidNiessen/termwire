@@ -302,6 +302,30 @@ export function themeColors(
   appScheme: 'dark' | 'light',
   preset: PresetId,
 ): TerminalTheme['colors'] {
+  return withScrollbar(paletteColors(id, appScheme, preset));
+}
+
+/**
+ * The scrollbar in the theme's text colour. xterm's defaults are white: a white slider is
+ * invisible on a light background, and the overview ruler next to it (failed commands, search
+ * matches) draws a white line along its left edge in every theme.
+ */
+export function withScrollbar(colors: TerminalTheme['colors']): TerminalTheme['colors'] {
+  const fg = /^#[0-9a-f]{6}/i.exec(colors.foreground ?? '')?.[0] ?? '#888888';
+  return {
+    ...colors,
+    scrollbarSliderBackground: `${fg}33`,
+    scrollbarSliderHoverBackground: `${fg}59`,
+    scrollbarSliderActiveBackground: `${fg}73`,
+    overviewRulerBorder: '#00000000',
+  };
+}
+
+function paletteColors(
+  id: string | null | undefined,
+  appScheme: 'dark' | 'light',
+  preset: PresetId,
+): TerminalTheme['colors'] {
   const theme = findTheme(id, appScheme);
   const p = findPreset(preset);
   if (theme.id === PULSE_THEME) {
@@ -343,19 +367,6 @@ export function terminalBackdrop(
       : 'color-mix(in oklab, color-mix(in oklab, var(--bg) 82%, black) 50%, transparent)';
   }
   return themeColors(id, appScheme, preset).background ?? 'var(--bg)';
-}
-
-/**
- * Background of the terminal side panel. With Pulse in dark mode it is see-through like the
- * terminal, over a slightly darker tint so the panel still reads as its own column. `null` means
- * the panel keeps its normal opaque surface.
- */
-export function sidePanelBackdrop(
-  id: string | null | undefined,
-  appScheme: 'dark' | 'light',
-): string | null {
-  if (appScheme === 'light' || findTheme(id, appScheme).id !== PULSE_THEME) return null;
-  return 'color-mix(in oklab, color-mix(in oklab, var(--bg) 70%, black) 64%, transparent)';
 }
 
 /** Background for a theme's preview tile (Pulse shows the glow it sits on). */

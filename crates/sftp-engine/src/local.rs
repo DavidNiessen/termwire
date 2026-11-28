@@ -121,6 +121,18 @@ async fn lstat_path(path: &Path) -> Result<Entry, FsError> {
     Ok(entry_from(path, &m, target))
 }
 
+/// `\\?\C:\x` → `C:\x` and `\\?\UNC\server\share` → `\\server\share`; other paths are
+/// returned unchanged.
+pub(crate) fn strip_verbatim(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => path.to_owned(),
+    }
+}
+
 #[async_trait]
 impl FileSystem for Local {
     fn kind(&self) -> FsKind {
@@ -178,7 +190,8 @@ impl FileSystem for Local {
         let p = tokio::fs::canonicalize(path)
             .await
             .map_err(|e| FsError::io(&e, path))?;
-        Ok(p.to_string_lossy().into_owned())
+        // Windows returns `\\?\C:\…` verbatim paths; show and compare the familiar form.
+        Ok(strip_verbatim(&p.to_string_lossy()))
     }
 
     async fn home(&self) -> Result<String, FsError> {
@@ -335,6 +348,14 @@ mod tests {
 
     fn tmp() -> tempfile::TempDir {
         tempfile::tempdir().expect("tempdir")
+    }
+
+    #[test]
+    fn verbatim_prefixes_are_stripped() {
+        assert_eq!(strip_verbatim(r"\\?\C:\Users\me"), r"C:\Users\me");
+        assert_eq!(strip_verbatim(r"\\?\UNC\srv\share\x"), r"\\srv\share\x");
+        assert_eq!(strip_verbatim(r"\\?\Volume{abc}\x"), r"\\?\Volume{abc}\x");
+        assert_eq!(strip_verbatim("/home/me"), "/home/me");
     }
 
     #[tokio::test]

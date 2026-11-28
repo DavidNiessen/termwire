@@ -13,12 +13,12 @@ On first launch Vaultport asks you to **Create your vault**. The vault is the en
 
 1. Pick a **vault name** (letters, digits, `-` and `_`).
 2. Choose a **master password** of at least 8 characters. A long passphrase is best; the strength meter helps.
-3. Optionally enable **Unlock with this device**. This stores a random unlock key in the system key store (Keychain, Windows Credential Manager, Secret Service, Android Keystore), so you can unlock without typing the password.
+3. Optionally enable **Unlock with Windows Hello** (Windows), **Unlock with Touch ID** (macOS) or **Unlock with this device** (Linux, iPhone/iPad, Android). On Windows and macOS this creates a key in the TPM or Secure Enclave and asks for your face, fingerprint or device PIN/password to confirm; on the other platforms it keeps an unlock key in the system key store.
 
-You need at least one of the two: a master password, or device unlock.
+You need at least one of the two: a master password, or device unlock. Later, in **Settings → Security**, you can add a short **PIN**, **security keys / passkeys**, **two-factor unlock** (password and security key together) or, if you accept the risk, **auto-unlock** — see [The vault](/concepts/vault#unlocking).
 
 ::: warning There is no password recovery
-Nobody, including the Vaultport developers, can recover a forgotten master password. Keep a second unlock method (device unlock, another synced device) or an [encrypted backup](/guide/sync#encrypted-backups).
+Nobody, including the Vaultport developers, can recover a forgotten master password. Keep a second unlock method (Windows Hello / Touch ID, a security key, another synced device) or an [encrypted backup](/guide/sync#encrypted-backups).
 :::
 
 Already use Vaultport on another device? Choose **I already have a vault** to [pair this device](/guide/sync#pair-a-new-device) or restore a `.vaultport` backup.

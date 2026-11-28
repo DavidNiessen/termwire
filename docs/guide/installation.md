@@ -100,6 +100,8 @@ Desktop builds contain a self-updater: open **Settings → About → Check for u
 
 ## Uninstalling
 
+If you made Vaultport your [default terminal](/guide/default-terminal), the Windows setup `.exe` removes those registrations when you uninstall; with the `.msi`, on macOS and on Linux, switch the options off in **Settings → Terminal → Default terminal** first.
+
 On desktop, uninstalling the app keeps your vaults by default: they live in the app's data directory, which you can delete separately to remove all local data. On Android, iOS and iPadOS, removing the app also removes its data, including vaults. Either way, make sure you have a [backup](/guide/sync#encrypted-backups) or another synced device first.
 
 ## Building from source

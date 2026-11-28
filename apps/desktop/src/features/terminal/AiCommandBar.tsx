@@ -50,6 +50,7 @@ export function AiCommandBar({
   const [result, setResult] = useState<AiSuggestion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const started = useRef(false);
 
   const generate = useCallback(
@@ -85,8 +86,22 @@ export function AiCommandBar({
     }
   }, [enabled, generate, request]);
 
-  const keys = (e: React.KeyboardEvent) => {
+  // The answer takes the keys even if focus left the bar while it was generating (a click on
+  // the terminal behind it, or on the bar's background).
+  useEffect(() => {
+    if (!result) return;
+    const root = rootRef.current;
+    if (root && !root.contains(document.activeElement)) (inputRef.current ?? root).focus();
+  }, [result]);
+
+  /**
+   * The bar's keys, wherever focus is inside it: the prompt, the suggested command (a click to
+   * read or select it focuses it) or the bar itself.
+   */
+  const keys = (e: KeyboardEvent) => {
     const mod = e.metaKey || e.ctrlKey;
+    // Enter on a focused button presses that button.
+    const onButton = e.target instanceof HTMLButtonElement;
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
@@ -96,19 +111,32 @@ export function AiCommandBar({
     } else if (e.key === 'Tab' && result) {
       e.preventDefault();
       onInsert(result.command);
-    } else if (e.key === 'Enter' && !busy) {
+    } else if (e.key === 'Enter' && !busy && !onButton) {
       e.preventDefault();
       if (result && prompt.trim() === '') onInsert(result.command);
       else if (prompt.trim()) void generate(prompt, false);
     }
   };
+  const keysRef = useRef(keys);
+  useEffect(() => {
+    keysRef.current = keys;
+  });
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onKey = (e: KeyboardEvent) => keysRef.current(e);
+    root.addEventListener('keydown', onKey);
+    return () => root.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
     <div
+      ref={rootRef}
       role="dialog"
       aria-label={t('terminal.ai.title')}
       data-testid="ai-bar"
-      className="bg-surface-2/95 border-border animate-fade-in absolute inset-x-3 bottom-3 z-30 overflow-hidden rounded-xl border shadow-[var(--shadow)] backdrop-blur-md"
+      tabIndex={-1}
+      className="bg-surface-2/95 border-border animate-fade-in absolute inset-x-3 bottom-3 z-30 overflow-hidden rounded-xl border shadow-[var(--shadow)] backdrop-blur-md outline-none"
     >
       {!enabled ? (
         <div className="flex flex-wrap items-center gap-3 p-3 text-[13px]">
@@ -142,7 +170,6 @@ export function AiCommandBar({
                 placeholder={t('terminal.ai.placeholder')}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                onKeyDown={keys}
                 className="text-text placeholder:text-subtle h-11 min-w-0 flex-1 bg-transparent text-[13px] outline-none"
               />
             )}
@@ -165,9 +192,8 @@ export function AiCommandBar({
           {result ? (
             <div
               className="border-border grid gap-2 border-t px-3 py-2.5"
-              // In fix mode there is no input, so the result takes the keys.
+              // In fix mode there is no input, so the result takes the focus.
               tabIndex={request.mode === 'fix' ? 0 : -1}
-              onKeyDown={request.mode === 'fix' ? keys : undefined}
               ref={(el) => {
                 if (el && request.mode === 'fix') el.focus();
               }}

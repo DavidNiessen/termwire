@@ -23,6 +23,7 @@ import { GroupInspector } from '../features/hosts/GroupInspector';
 import { HostInspector } from '../features/hosts/HostInspector';
 import { HostsView } from '../features/hosts/HostsView';
 import { ImportDialog } from '../features/import/ImportDialog';
+import { useLaunchRequests } from '../features/launch/launch';
 import { KeychainView } from '../features/keychain/KeychainView';
 import { KnownHostsView } from '../features/known-hosts/KnownHostsView';
 import { LogViewer } from '../features/logs/LogViewer';
@@ -43,6 +44,7 @@ import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer'
 import { AgentApprovals } from '../features/agents/AgentApprovals';
 import { useSessions } from '../features/terminal/sessions';
 import {
+  activeSplit,
   activeTerminal,
   currentTabId,
   cycleTab,
@@ -50,12 +52,17 @@ import {
   goToTab,
   moveActive,
   newTab,
+  openProfileAt,
   requestClose,
   splitPane,
 } from '../features/terminal/tabActions';
+import { useProfileSetup } from '../features/terminal/profiles';
 import { useTabRestore } from '../features/terminal/restore';
+import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
+import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { SerialDialog } from '../features/terminal/SerialDialog';
+import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
 import { TitleBar } from './TitleBar';
 import { SECTIONS, VaultNav } from './VaultNav';
@@ -64,9 +71,34 @@ interface ShellProps {
   status: VaultStatus;
   onStatus: (s: VaultStatus) => void;
   onLock: () => void;
+  /** Switches to another vault (the current one is locked and closed first). */
+  onSwitchVault: (name: string) => void;
+  /** Locks the vault and opens the create, restore or pairing screen. */
+  onVaultFlow: (start: LockScreenStart) => void;
 }
 
 const NO_OVERRIDES: ShortcutOverrides = {};
+
+const PANE_DIRECTION: Record<
+  | 'focusPaneLeft'
+  | 'focusPaneRight'
+  | 'focusPaneUp'
+  | 'focusPaneDown'
+  | 'resizePaneLeft'
+  | 'resizePaneRight'
+  | 'resizePaneUp'
+  | 'resizePaneDown',
+  Direction
+> = {
+  focusPaneLeft: 'left',
+  focusPaneRight: 'right',
+  focusPaneUp: 'up',
+  focusPaneDown: 'down',
+  resizePaneLeft: 'left',
+  resizePaneRight: 'right',
+  resizePaneUp: 'up',
+  resizePaneDown: 'down',
+};
 
 function useShortcuts(onLock: () => void) {
   const platform = usePlatform();
@@ -109,15 +141,44 @@ function useShortcuts(onLock: () => void) {
           } else if (id) requestClose(id);
           break;
         }
-        case 'splitPane': {
+        case 'splitRight':
+        case 'splitDown': {
           const id = currentTabId();
-          if (id) splitPane(id);
+          const kind = s.tabs.find((x) => x.id === id)?.kind;
+          if (id && (kind === 'terminal' || kind === 'workspace')) {
+            splitPane(id, action === 'splitRight' ? 'right' : 'bottom');
+          } else handled = false;
           break;
         }
         case 'nextPane':
         case 'prevPane': {
-          const tab = s.tabs.find((x) => x.id === s.activeTab);
-          if (tab?.kind === 'workspace') s.cyclePane(tab.id, action === 'nextPane' ? 1 : -1);
+          const ws = activeSplit();
+          if (ws) s.cyclePane(ws.id, action === 'nextPane' ? 1 : -1);
+          else handled = false;
+          break;
+        }
+        // Pane keys only act in a split; elsewhere the key goes to the terminal.
+        case 'focusPaneLeft':
+        case 'focusPaneRight':
+        case 'focusPaneUp':
+        case 'focusPaneDown': {
+          const ws = activeSplit();
+          if (ws) s.focusDirection(ws.id, PANE_DIRECTION[action]);
+          else handled = false;
+          break;
+        }
+        case 'resizePaneLeft':
+        case 'resizePaneRight':
+        case 'resizePaneUp':
+        case 'resizePaneDown': {
+          const ws = activeSplit();
+          if (ws) s.resizeFocused(ws.id, PANE_DIRECTION[action], 0.05);
+          else handled = false;
+          break;
+        }
+        case 'zoomPane': {
+          const ws = activeSplit();
+          if (ws) s.toggleZoom(ws.id);
           else handled = false;
           break;
         }
@@ -160,18 +221,15 @@ function useShortcuts(onLock: () => void) {
           if (ws?.kind === 'workspace') s.updateTab(ws.id, { broadcast: !ws.broadcast });
           break;
         }
-        case 'splitMode': {
-          const ws = s.tabs.find((x) => x.id === s.activeTab);
-          if (ws?.kind === 'workspace')
-            s.updateTab(ws.id, { mode: ws.mode === 'split' ? 'focus' : 'split' });
-          break;
-        }
         default: {
           // Mod+1…9 everywhere, and Alt+1…9 outside Apple platforms as before.
           const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
           const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
           const alt = !apple && e.altKey && !e.ctrlKey && !e.metaKey;
           if (digit && !e.shiftKey && ((mod && !e.altKey) || alt)) goToTab(Number(digit));
+          // Mod+Shift+1…9: a new tab with the n-th terminal profile.
+          else if (digit && e.shiftKey && mod && !e.altKey && platform.localTerminal)
+            openProfileAt(Number(digit));
           else handled = false;
         }
       }
@@ -243,7 +301,10 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
           >
             <div className="min-w-0 flex-1">
               {tab.kind === 'terminal' ? (
-                <TerminalSlot id={tab.id} visible={active} className="h-full" />
+                // A tab or pane dragged onto a plain terminal tab splits it.
+                <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="h-full">
+                  <TerminalSlot id={tab.id} visible={active} className="h-full" />
+                </div>
               ) : null}
               {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
               {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
@@ -264,7 +325,7 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
   );
 }
 
-function DesktopShell({ status, onStatus, onLock }: ShellProps) {
+function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: ShellProps) {
   const bp = useBreakpoint();
   const { activeTab, tabs, selected, select } = useApp();
   const [importOpen, setImportOpen] = useState(false);
@@ -279,7 +340,13 @@ function DesktopShell({ status, onStatus, onLock }: ShellProps) {
           className={cn('absolute inset-0 flex', !inVault && 'invisible')}
           aria-hidden={!inVault}
         >
-          <VaultNav compact={bp === 'tablet'} vaultName={status.active ?? ''} onLock={onLock} />
+          <VaultNav
+            compact={bp === 'tablet'}
+            status={status}
+            onLock={onLock}
+            onSwitchVault={onSwitchVault}
+            onVaultFlow={onVaultFlow}
+          />
           <div className="min-w-0 flex-1">
             <SectionView status={status} onStatus={onStatus} onImport={() => setImportOpen(true)} />
           </div>
@@ -298,6 +365,7 @@ function DesktopShell({ status, onStatus, onLock }: ShellProps) {
         <SessionArea tabs={tabs} activeTab={activeTab} />
         <TerminalLayer />
       </main>
+      <PaneDragLayer />
       {showInspector && bp !== 'desktop' ? (
         <Sheet open onOpenChange={(o) => !o && select(null)} title="">
           <Inspector />
@@ -554,7 +622,10 @@ function SftpEntry() {
 
 export function Shell(props: ShellProps) {
   const bp = useBreakpoint();
+  const platform = usePlatform();
   useShortcuts(props.onLock);
   useTabRestore();
+  useProfileSetup(platform.localTerminal);
+  useLaunchRequests();
   return bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />;
 }

@@ -21,7 +21,13 @@ import {
   Usb,
   Zap,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type DragEvent, type SubmitEvent } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type SubmitEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { GroupIcon, OsIcon } from '@/components/OsIcon';
@@ -44,6 +50,7 @@ import {
 import { useApp } from '@/stores/app';
 
 import { useSessions } from '../terminal/sessions';
+import { draggedIds, dropAttr, hostsToMove, startHostDrag, useHostDrag } from './hostDrag';
 import { parseQuickConnect } from './quickConnect';
 import {
   allTags,
@@ -56,8 +63,6 @@ import {
   newGroup,
   newHost,
 } from './model';
-
-const DRAG_HOSTS = 'application/x-vaultport-hosts';
 
 export function HostsView({ onImport }: { onImport: () => void }) {
   const { t } = useTranslation();
@@ -84,6 +89,11 @@ export function HostsView({ onImport }: { onImport: () => void }) {
   const [multi, setMulti] = useState<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The drop target under a host drag, if dropping there would move something.
+  const dropOver = useHostDrag((s) =>
+    s.drag?.target && s.drag.moving.length > 0 ? dropAttr(s.drag.target.group) : null,
+  );
+  const dragged = useHostDrag((s) => s.drag?.ids.join('\n') ?? '');
 
   const quick = useMemo(() => parseQuickConnect(query), [query]);
   const visibleHosts = useMemo(
@@ -186,19 +196,12 @@ export function HostsView({ onImport }: { onImport: () => void }) {
     },
   ];
 
-  const onHostDragStart = (e: DragEvent, h: Host) => {
-    const ids = multi.has(h.id) ? [...multi] : [h.id];
-    e.dataTransfer.setData(DRAG_HOSTS, JSON.stringify(ids));
-    e.dataTransfer.setData('text/plain', h.label);
-    e.dataTransfer.effectAllowed = 'move';
+  /** Mouse/pen press on a host card: becomes a drag onto a group after a few pixels. */
+  const onHostPointerDown = (e: ReactPointerEvent, h: Host) => {
+    const ids = draggedIds(h.id, multi);
+    startHostDrag(e, ids, (group) => hostsToMove(hosts, ids, group), moveHosts);
   };
-
-  const dropOnGroup = (e: DragEvent, group: string | null) => {
-    const raw = e.dataTransfer.getData(DRAG_HOSTS);
-    if (!raw) return;
-    e.preventDefault();
-    moveHosts(JSON.parse(raw) as string[], group);
-  };
+  const isDragged = (id: string) => dragged !== '' && dragged.split('\n').includes(id);
 
   const phone = bp === 'phone';
   const filtering = Boolean(query) || tagFilter.length > 0;
@@ -277,8 +280,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
         <div className="group/card relative">
           <button
             type="button"
-            draggable
-            onDragStart={(e) => onHostDragStart(e, h)}
+            onPointerDown={(e) => onHostPointerDown(e, h)}
             onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey) {
                 toggleMulti(h.id);
@@ -308,6 +310,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                 ? 'rounded-[var(--radius-card)] p-3.5 pr-12'
                 : 'h-14 rounded-[14px] px-3.5 pr-12',
               isSelected && 'border-accent! ring-accent-soft ring-3',
+              isDragged(h.id) && 'opacity-50',
             )}
           >
             <OsIcon os={h.os} size={grid ? 'md' : 'sm'} />
@@ -455,10 +458,12 @@ export function HostsView({ onImport }: { onImport: () => void }) {
               >
                 <button
                   type="button"
-                  className="hover:text-text hover:bg-text/[0.07] rounded-full px-2 py-0.5 font-semibold transition-colors"
+                  data-host-drop={dropAttr(null)}
+                  className={cn(
+                    'hover:text-text hover:bg-text/[0.07] rounded-full px-2 py-0.5 font-semibold transition-colors',
+                    dropOver === dropAttr(null) && 'ring-accent bg-accent-soft text-text ring-2',
+                  )}
                   onClick={() => setCurrentGroup(null)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => dropOnGroup(e, null)}
                 >
                   {t('hosts.allHosts')}
                 </button>
@@ -467,9 +472,11 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                     <ChevronRight className="text-subtle size-3.5" />
                     <button
                       type="button"
+                      data-host-drop={dropAttr(g.id)}
                       className={cn(
                         'hover:text-text hover:bg-surface-3 rounded-md px-1.5 py-0.5 transition-colors',
                         g.id === currentGroup && 'text-text font-semibold',
+                        dropOver === g.id && 'ring-accent bg-accent-soft text-text ring-2',
                       )}
                       onClick={() => setCurrentGroup(g.id)}
                     >
@@ -505,13 +512,23 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                 <ContextMenu key={g.id} items={groupMenu(g)}>
                   <button
                     type="button"
-                    onClick={() => select({ kind: 'group', id: g.id })}
-                    onDoubleClick={() => setCurrentGroup(g.id)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => dropOnGroup(e, g.id)}
+                    onClick={() => {
+                      // As for host cards: opening the inspector reflows the grid, so wait
+                      // until a double-click could no longer happen.
+                      if (clickTimer.current) clearTimeout(clickTimer.current);
+                      clickTimer.current = setTimeout(() => {
+                        select({ kind: 'group', id: g.id });
+                      }, 220);
+                    }}
+                    onDoubleClick={() => {
+                      if (clickTimer.current) clearTimeout(clickTimer.current);
+                      setCurrentGroup(g.id);
+                    }}
+                    data-host-drop={dropAttr(g.id)}
                     className={cn(
                       'bg-surface-2 border-border hover:border-border-strong hover:bg-text/[0.04] group flex h-16 items-center gap-3 rounded-[var(--radius-card)] border px-3.5 text-left transition-[background-color,border-color,box-shadow] duration-150',
                       selected?.id === g.id && 'border-accent! ring-accent-soft ring-3',
+                      dropOver === g.id && 'border-accent! bg-accent-soft ring-accent ring-2',
                     )}
                   >
                     <GroupIcon />
@@ -588,7 +605,45 @@ export function HostsView({ onImport }: { onImport: () => void }) {
           </div>
         )}
       </div>
+      <HostDragPreview hosts={hosts} groups={groups} />
     </div>
+  );
+}
+
+/** Follows the pointer while hosts are dragged: what is carried and where it would go. */
+function HostDragPreview({ hosts, groups }: { hosts: Host[]; groups: Group[] }) {
+  const { t } = useTranslation();
+  const drag = useHostDrag((s) => s.drag);
+  if (!drag) return null;
+  const first = drag.ids.length === 1 ? hosts.find((h) => h.id === drag.ids[0]) : undefined;
+  const label = first ? first.label : t('hosts.hostCount', { count: drag.ids.length });
+  const target = drag.target;
+  const group = target
+    ? target.group === null
+      ? t('hosts.allHosts')
+      : (groups.find((g) => g.id === target.group)?.label ?? '')
+    : '';
+  const valid = target !== null && drag.moving.length > 0;
+  const hint = target
+    ? valid
+      ? t('hosts.dragMove', { count: drag.moving.length, group })
+      : t('hosts.dragAlreadyIn', { group })
+    : null;
+  const cursor = valid ? 'copy' : target ? 'no-drop' : 'grabbing';
+  return (
+    <>
+      <style>{`*{cursor:${cursor} !important;user-select:none !important}`}</style>
+      <div
+        role="status"
+        aria-live="polite"
+        className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] flex max-w-80 items-center gap-2 rounded-xl border px-3 py-1.5 text-[12.5px] shadow-[var(--shadow)]"
+        style={{ left: drag.x + 14, top: drag.y + 12 }}
+      >
+        <Server className="text-accent size-4 shrink-0" />
+        <span className="min-w-0 truncate font-semibold">{valid ? hint : label}</span>
+        {!valid && hint ? <span className="text-muted shrink-0">{hint}</span> : null}
+      </div>
+    </>
   );
 }
 

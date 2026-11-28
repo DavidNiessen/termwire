@@ -32,3 +32,38 @@ export function macEditingKeys(e: KeyboardEvent): string | null {
   }
   return null;
 }
+
+/** What a clipboard key does in the terminal: copy the selection, paste, or nothing. */
+export type ClipboardKey = 'copy' | 'paste' | null;
+
+/** The letter of a key press, from the layout's character or else the physical key. */
+function letterOf(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
+  if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
+  return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
+}
+
+/**
+ * Clipboard keys, as in Windows Terminal: outside macOS, Ctrl+C copies when text is selected
+ * (and only then; otherwise it reaches the shell as ^C to interrupt), Ctrl+Shift+C copies too,
+ * and Ctrl+V pastes. On macOS ⌘C copies and ⌘V is the browser's own paste, so Ctrl+C always
+ * interrupts.
+ */
+export function clipboardKey(
+  e: Pick<KeyboardEvent, 'type' | 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  apple: boolean,
+  hasSelection: boolean,
+): ClipboardKey {
+  if (e.type !== 'keydown' || e.altKey) return null;
+  const letter = letterOf(e);
+  if (apple) {
+    if (letter !== 'c' || !hasSelection) return null;
+    // ⌘C (and ⌘⇧C); ⌃⇧C copies as well, plain ⌃C never does.
+    if (e.metaKey && !e.ctrlKey) return 'copy';
+    return e.ctrlKey && e.shiftKey ? 'copy' : null;
+  }
+  if (!e.ctrlKey || e.metaKey) return null;
+  if (letter === 'c') return hasSelection ? 'copy' : null;
+  // Ctrl+Shift+V is the Paste shortcut (Settings → Shortcuts).
+  if (letter === 'v' && !e.shiftKey) return 'paste';
+  return null;
+}

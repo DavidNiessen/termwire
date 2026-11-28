@@ -34,6 +34,7 @@ import { useApp, type ThemePref } from '@/stores/app';
 
 import { AgentSettingsCard } from '../agents/AgentSettings';
 import { AiSettingsCard } from '../ai/AiSettingsCard';
+import { DefaultTerminalCard } from '../launch/DefaultTerminalCard';
 import {
   SHORTCUTS,
   SHORTCUTS_DOC,
@@ -46,6 +47,7 @@ import {
 } from '../palette/shortcuts';
 import { SyncSettings } from '../sync/SyncSettings';
 import { isValidPattern } from '../terminal/highlight';
+import { ProfilesSettings } from '../terminal/ProfilesSettings';
 import {
   DEFAULT_TERMINAL_SETTINGS,
   type HighlightRule,
@@ -59,6 +61,7 @@ import {
 } from '../terminal/themes';
 import { DEFAULT_LOGGING_SETTINGS, type LoggingSettings } from './logging';
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from './security';
+import { UnlockMethods } from './UnlockMethods';
 
 type Section =
   'appearance' | 'terminal' | 'security' | 'sync' | 'ai' | 'agents' | 'shortcuts' | 'about';
@@ -270,6 +273,7 @@ function Terminal() {
           />
         </Row>
       </Card>
+      {platform.localTerminal ? <ProfilesSettings /> : null}
       <Card title={t('settings.suggestions')}>
         {toggle('autocomplete', t('settings.autocomplete'), t('settings.autocompleteHint'))}
         <Row label={t('settings.suggestMode')} description={t('settings.suggestModeHint')}>
@@ -371,24 +375,6 @@ function Terminal() {
             <option value="deny">{t('settings.deny')}</option>
           </Select>
         </Row>
-        {!platform.mobile ? (
-          <Row label={t('settings.localShell')} description={t('settings.localShellHint')}>
-            <Input
-              key={settings.localShell}
-              aria-label={t('settings.localShell')}
-              className="w-48 font-mono"
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              placeholder={t('settings.systemDefault')}
-              defaultValue={settings.localShell}
-              onBlur={(e) => {
-                const value = e.target.value.trim();
-                if (value !== settings.localShell) update({ localShell: value });
-              }}
-            />
-          </Row>
-        ) : null}
         <Row label={t('settings.termType')}>
           <Select
             aria-label={t('settings.termType')}
@@ -543,16 +529,8 @@ function Security({
             onCheckedChange={(v) => update({ lockOnBackground: v })}
           />
         </Row>
-        <Row label={t('settings.deviceUnlock')} description={t('settings.deviceUnlockHint')}>
-          <Switch
-            label={t('settings.deviceUnlock')}
-            checked={status.hasDeviceKey}
-            onCheckedChange={(v) =>
-              void run(() => commands.vaultSetDeviceUnlock(v), t('settings.saved'))
-            }
-          />
-        </Row>
       </Card>
+      <UnlockMethods status={status} onStatus={onStatus} />
       <Card title={t('settings.sessionLogs')}>
         <Row label={t('settings.recordSessions')} description={t('settings.recordSessionsHint')}>
           <Switch
@@ -562,7 +540,16 @@ function Security({
           />
         </Row>
       </Card>
-      <Card title={status.hasPassword ? t('settings.changePassword') : t('settings.setPassword')}>
+      <Card
+        title={
+          status.methods.password || status.methods.twoFactor
+            ? t('settings.changePassword')
+            : t('settings.setPassword')
+        }
+      >
+        {status.methods.twoFactor ? (
+          <p className="text-muted mb-2 text-xs">{t('unlock.passwordWithTwoFactor')}</p>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('lock.masterPassword')}>
             {(id) => <PasswordInput id={id} value={pw} onChange={(e) => setPw(e.target.value)} />}
@@ -577,7 +564,7 @@ function Security({
         <div className="mt-3 flex gap-2">
           <Button
             variant="primary"
-            disabled={pw.length < 8 || pw !== pw2}
+            disabled={pw.length < 8 || pw !== pw2 || status.methods.twoFactor}
             onClick={() =>
               void run(() => commands.vaultSetPassword(pw), t('settings.passwordChanged')).then(
                 () => {
@@ -589,7 +576,10 @@ function Security({
           >
             {t('common.save')}
           </Button>
-          {status.hasPassword && status.hasDeviceKey ? (
+          {status.methods.password &&
+          (status.methods.device ||
+            status.methods.autoUnlock ||
+            status.methods.passkeys.some((p) => !p.twoFactor)) ? (
             <Button
               variant="ghost"
               className="text-danger"
@@ -846,13 +836,21 @@ function About() {
         ) : null}
         <Button
           variant="ghost"
-          onClick={() => void openUrl('https://github.com/DavidNiessen/vaultport')}
+          onClick={() =>
+            void openUrl('https://github.com/DavidNiessen/vaultport').catch((e: unknown) =>
+              toast.error(errorMessage(e)),
+            )
+          }
         >
           {t('settings.sourceCode')}
         </Button>
         <Button
           variant="ghost"
-          onClick={() => void openUrl('https://github.com/DavidNiessen/vaultport/security/policy')}
+          onClick={() =>
+            void openUrl('https://github.com/DavidNiessen/vaultport/security/policy').catch(
+              (e: unknown) => toast.error(errorMessage(e)),
+            )
+          }
         >
           {t('settings.securityPolicy')}
         </Button>
@@ -921,6 +919,7 @@ export function SettingsView({
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
             {section === 'appearance' && <Appearance />}
             {section === 'terminal' && <Terminal />}
+            {section === 'terminal' && <DefaultTerminalCard />}
             {section === 'security' && <Security status={status} onStatus={onStatus} />}
             {section === 'sync' && <SyncSettings />}
             {section === 'ai' && <AiSettingsCard />}

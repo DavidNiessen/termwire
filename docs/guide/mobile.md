@@ -33,7 +33,7 @@ On phones, a key bar sits above the on-screen keyboard with the keys that touch 
 - **Screen privacy:** on Android the app window is marked secure (`FLAG_SECURE`), so screenshots and screen recordings show nothing and the app switcher shows a blank preview. On iOS and iPadOS the app covers itself with a blur when it leaves the foreground, so the app switcher does not show your terminal.
 - The vault's Argon2id parameters are tuned for phones (64 MiB) so unlocking stays quick.
 
-**Unlock with this device** works on both platforms: on iOS and iPadOS the unlock key is kept in the Keychain with "this device only" access; on Android it is encrypted with an AES-256-GCM key inside the Android Keystore (StrongBox when available). See [The vault](/concepts/vault#unlocking).
+**Unlock with this device** works on both platforms: on iOS and iPadOS the unlock key is kept in the Keychain with "this device only" access; on Android it is encrypted with an AES-256-GCM key inside the Android Keystore (StrongBox when available). Unlike Windows Hello and Touch ID on desktop, it is not bound to a biometric prompt. A **PIN** and opt-in **auto-unlock** are available too; security keys and passkeys are desktop-only for now. See [The vault](/concepts/vault#unlocking).
 
 ## Staying connected in the background
 
@@ -78,4 +78,4 @@ iPhone and iPad cannot use USB serial adapters: iOS lets apps talk only to acces
 
 ## Getting your vault onto the phone
 
-The quickest way is [pairing](/guide/sync#pair-a-new-device): on your computer open **Settings → Sync & backup → Pair a device**, then on the phone choose **I already have a vault → Pair with another device** and scan the QR code.
+The quickest way is [pairing](/guide/sync#pair-a-new-device): on your computer open **Settings → Sync & backup → Pair a device**, then on the phone choose **I already have a vault → Pair with another device** and scan the QR code. Both devices must be on the same Wi-Fi; the vault is copied directly between them. On iOS, allow Vaultport to find devices on the local network when asked.

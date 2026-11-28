@@ -40,7 +40,12 @@ pub fn session_open(
             }),
         _ => None,
     };
-    let info = sessions::SessionInfo::for_target(&request.target, host_label);
+    #[cfg_attr(mobile, allow(unused_mut))]
+    let mut info = sessions::SessionInfo::for_target(&request.target, host_label);
+    #[cfg(desktop)]
+    if let sessions::SessionTarget::Local { profile_id, .. } = &request.target {
+        sessions::local::describe(&app, profile_id.as_deref(), &mut info);
+    }
     let (id, input, sink) = manager.register(events, info);
     if let Err(e) = sessions::spawn(&app, id.clone(), request, input, sink) {
         manager.remove(&id);
@@ -105,6 +110,20 @@ pub fn session_respond(
 pub struct SerialPort {
     pub path: String,
     pub description: Option<String>,
+}
+
+/// Finds the shells installed on this computer for terminal profiles (none on mobile, which
+/// has no local terminals). Runs off the main thread: on Windows it asks `wsl.exe` for its
+/// distributions, which is given a few seconds at most.
+#[tauri::command]
+#[specta::specta]
+pub async fn terminal_profiles_detect() -> CmdResult<Vec<sessions::profiles::TerminalProfile>> {
+    if cfg!(mobile) {
+        return Ok(Vec::new());
+    }
+    tauri::async_runtime::spawn_blocking(sessions::profiles::detect_system)
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))
 }
 
 // Async so that it never runs on the main thread: on Android, listing calls into the native

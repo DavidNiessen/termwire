@@ -54,13 +54,13 @@ Create a group with **New group**, nest it under another group, and move hosts i
 
 ## Connecting
 
-Double-click a host, press <kbd>Enter</kbd> on it, or use **Connect**. Select several hosts and choose **Connect all**, or create a [workspace](/guide/workspaces) from the selection. Use **Open in SFTP** to browse its files instead.
+Double-click a host, press <kbd>Enter</kbd> on it, or use **Connect**. Select several hosts and choose **Connect all**, or tick several hosts in the new-tab dialog to open them as [panes of one tab](/guide/workspaces#splitting). Use **Open in SFTP** to browse its files instead.
 
 While connected, the tab's status dot shows the state: connecting, connected (with an indicator for unread output in background tabs), error or disconnected. If the network drops, Vaultport reconnects automatically (Settings → Terminal → _Reconnect automatically after network loss_), and **Reconnect** is always one click away.
 
 ## The local terminal
 
-On desktop, <kbd>Mod</kbd>+<kbd>L</kbd> opens your local shell in a new tab. It starts your login shell (`$SHELL`, or Windows PowerShell on Windows). To use another program, enter it under **Settings → Terminal → Local shell**, for example `/opt/homebrew/bin/fish` or `pwsh.exe`; leave the field empty for the system default.
+On desktop, <kbd>Mod</kbd>+<kbd>T</kbd> opens a local shell in a new tab, and the **▾** next to the title bar's **+** lists all your [terminal profiles](/guide/terminal#terminal-profiles): Windows PowerShell, PowerShell 7, Command Prompt, Git Bash and WSL distributions on Windows, your login shell and the other installed shells on macOS and Linux, plus any program you add under **Settings → Terminal → Terminal profiles**.
 
 With **Shell integration** on, local bash, zsh, fish, PowerShell and cmd shells load Vaultport's integration script automatically, without changes to your dotfiles. Your usual startup files are still read.
 

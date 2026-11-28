@@ -210,8 +210,12 @@ fn session_context(app: &tauri::AppHandle, session_id: Option<&str>) -> CommandC
             .collect();
     }
     if info.kind == "local" {
-        ctx.os = Some(std::env::consts::OS.replace("macos", "macOS"));
-        ctx.shell = crate::sessions::local::shell_name(app);
+        // The terminal profile's shell (and Linux for WSL), as described when it opened.
+        ctx.os = info
+            .os
+            .clone()
+            .or_else(|| Some(std::env::consts::OS.replace("macos", "macOS")));
+        ctx.shell.clone_from(&info.shell);
     } else if let Some(host) = info.host_id.as_deref().and_then(|h| {
         app.state::<crate::state::AppState>()
             .with_vault(|v| Ok(v.get::<core_model::Host>(h)?))

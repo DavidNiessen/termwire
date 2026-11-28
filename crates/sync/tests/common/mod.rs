@@ -9,7 +9,7 @@ use vault::{CreateOptions, KdfParams, SymmetricKey, Vault, unwrap_exported_key};
 pub fn opts() -> CreateOptions<'static> {
     CreateOptions {
         password: Some(b"pw"),
-        device_key: None,
+        slots: Vec::new(),
         kdf: KdfParams::insecure_for_tests(),
     }
 }

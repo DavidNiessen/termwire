@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Settings → Security: the vault's unlock methods on this device (key slots). Each method
+ * wraps the same vault key; at least one method that does not delete itself (everything but
+ * the PIN) must remain, which the core enforces.
+ */
+import { Fingerprint, Hash, Plus, ShieldCheck, Trash2, TriangleAlert, Usb } from 'lucide-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/controls';
+import { Field, Input, PasswordInput } from '@/components/ui/input';
+import { Card, Row } from '@/components/ui/misc';
+import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
+
+import { deviceLabelKey } from '../vault-lock/methods';
+
+type Run = (fn: () => Promise<VaultStatus>, ok: string) => Promise<boolean>;
+
+function useRun(onStatus: (s: VaultStatus) => void): [Run, boolean] {
+  const [busy, setBusy] = useState(false);
+  const run: Run = async (fn, ok) => {
+    setBusy(true);
+    try {
+      onStatus(await fn());
+      toast.success(ok);
+      return true;
+    } catch (e) {
+      toast.error(errorMessage(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return [run, busy];
+}
+
+/** Security key PIN field, only where the app asks for it (elsewhere the OS does). */
+function KeyPin({
+  status,
+  value,
+  onChange,
+}: {
+  status: VaultStatus;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const { t } = useTranslation();
+  if (!status.capabilities.passkeyNeedsPin) return null;
+  return (
+    <Field label={t('unlock.keyPin')} hint={t('unlock.keyPinHint')}>
+      {(id) => <PasswordInput id={id} value={value} onChange={(e) => onChange(e.target.value)} />}
+    </Field>
+  );
+}
+
+export function UnlockMethods({
+  status,
+  onStatus,
+}: {
+  status: VaultStatus;
+  onStatus: (s: VaultStatus) => void;
+}) {
+  const { t } = useTranslation();
+  const [run, busy] = useRun(onStatus);
+  const m = status.methods;
+  const caps = status.capabilities;
+  const deviceName = t(deviceLabelKey(caps.device));
+  const [pin, setPin] = useState('');
+  const [pin2, setPin2] = useState('');
+  const [keyLabel, setKeyLabel] = useState('');
+  const [keyPin, setKeyPin] = useState('');
+  const [tfPassword, setTfPassword] = useState('');
+  const [tfPassword2, setTfPassword2] = useState('');
+  const passkeys = m.passkeys.filter((p) => !p.twoFactor);
+  const twoFactorKeys = m.passkeys.filter((p) => p.twoFactor);
+  const pinOk = pin.length >= 4 && pin === pin2;
+
+  return (
+    <>
+      <Card title={t('unlock.methodsTitle')}>
+        <p className="text-muted mb-2 text-xs">{t('unlock.methodsIntro')}</p>
+        <Row
+          label={
+            <span className="flex items-center gap-2">
+              <Fingerprint className="size-4" />
+              {t('unlock.unlockWith', { method: deviceName })}
+            </span>
+          }
+          description={
+            caps.deviceAvailable || m.device
+              ? t(`unlock.deviceHint.${caps.device}`)
+              : t('unlock.deviceUnavailable', { method: deviceName })
+          }
+        >
+          <Switch
+            label={t('unlock.unlockWith', { method: deviceName })}
+            checked={m.device}
+            disabled={busy || (!m.device && !caps.deviceAvailable)}
+            onCheckedChange={(v) =>
+              void run(() => commands.vaultSetDeviceUnlock(v), t('settings.saved'))
+            }
+          />
+        </Row>
+
+        <div className="border-border mt-2 border-t pt-3">
+          <div className="flex items-center gap-2 text-[13.5px] font-bold">
+            <Hash className="size-4" />
+            {t('unlock.pinTitle')}
+            {m.pin ? <span className="text-success text-xs">{t('unlock.on')}</span> : null}
+          </div>
+          <p className="text-muted mt-0.5 mb-2 text-xs">{t('unlock.pinHint')}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={m.pin ? t('unlock.newPin') : t('unlock.pin')}>
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  inputMode="numeric"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
+                />
+              )}
+            </Field>
+            <Field
+              label={t('unlock.confirmPin')}
+              error={pin2 && pin !== pin2 ? t('unlock.pinMismatch') : undefined}
+            >
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  inputMode="numeric"
+                  value={pin2}
+                  onChange={(e) => setPin2(e.target.value)}
+                />
+              )}
+            </Field>
+          </div>
+          <div className="mt-3 flex gap-2">
+            <Button
+              variant="primary"
+              disabled={!pinOk || busy}
+              onClick={() =>
+                void run(() => commands.vaultSetPin(pin), t('settings.saved')).then((ok) => {
+                  if (ok) {
+                    setPin('');
+                    setPin2('');
+                  }
+                })
+              }
+            >
+              {m.pin ? t('unlock.changePin') : t('unlock.setPin')}
+            </Button>
+            {m.pin ? (
+              <Button
+                variant="ghost"
+                className="text-danger"
+                disabled={busy}
+                onClick={() => void run(() => commands.vaultSetPin(null), t('settings.saved'))}
+              >
+                {t('unlock.removePin')}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </Card>
+
+      <Card title={t('unlock.passkeysTitle')}>
+        <p className="text-muted mb-2 text-xs">{t('unlock.passkeysHint')}</p>
+        {caps.passkeyUnavailable ? (
+          <p className="text-warning text-xs" role="note">
+            {caps.passkeyUnavailable}
+          </p>
+        ) : null}
+        <ul className="mb-3 flex flex-col gap-1">
+          {passkeys.map((p) => (
+            <li key={p.id} className="flex items-center gap-2 text-[13.5px]">
+              <Usb className="text-muted size-4" />
+              <span className="flex-1 font-bold">{p.label || t('unlock.securityKey')}</span>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('unlock.removeKey', { label: p.label })}
+                disabled={busy}
+                onClick={() =>
+                  void run(() => commands.vaultRemoveUnlockMethod(p.id), t('settings.saved'))
+                }
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t('unlock.keyName')}>
+            {(id) => (
+              <Input
+                id={id}
+                value={keyLabel}
+                placeholder={t('unlock.securityKey')}
+                onChange={(e) => setKeyLabel(e.target.value)}
+              />
+            )}
+          </Field>
+          <KeyPin status={status} value={keyPin} onChange={setKeyPin} />
+        </div>
+        <Button
+          className="mt-3"
+          variant="primary"
+          loading={busy}
+          disabled={Boolean(caps.passkeyUnavailable)}
+          onClick={() =>
+            void run(
+              () => commands.vaultAddPasskey(keyLabel, keyPin || null),
+              t('unlock.keyAdded'),
+            ).then((ok) => {
+              if (ok) {
+                setKeyLabel('');
+                setKeyPin('');
+              }
+            })
+          }
+        >
+          <Plus className="size-4" />
+          {t('unlock.addPasskey')}
+        </Button>
+        {busy ? <p className="text-muted mt-2 text-xs">{t('unlock.touchKeyTwice')}</p> : null}
+      </Card>
+
+      <Card
+        title={
+          <span className="flex items-center gap-2">
+            <ShieldCheck className="size-4" />
+            {t('unlock.twoFactorTitle')}
+          </span>
+        }
+      >
+        <p className="text-muted mb-2 text-xs">{t('unlock.twoFactorHintLong')}</p>
+        {twoFactorKeys.length > 0 ? (
+          <ul className="mb-3 flex flex-col gap-1">
+            {twoFactorKeys.map((p) => (
+              <li key={p.id} className="flex items-center gap-2 text-[13.5px]">
+                <Usb className="text-muted size-4" />
+                <span className="flex-1 font-bold">{p.label || t('unlock.securityKey')}</span>
+                {twoFactorKeys.length > 1 ? (
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={t('unlock.removeKey', { label: p.label })}
+                    disabled={busy}
+                    onClick={() =>
+                      void run(() => commands.vaultRemoveUnlockMethod(p.id), t('settings.saved'))
+                    }
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t('lock.masterPassword')}>
+            {(id) => (
+              <PasswordInput
+                id={id}
+                value={tfPassword}
+                onChange={(e) => setTfPassword(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field
+            label={t('lock.confirmPassword')}
+            error={tfPassword2 && tfPassword !== tfPassword2 ? t('lock.mismatch') : undefined}
+          >
+            {(id) => (
+              <PasswordInput
+                id={id}
+                value={tfPassword2}
+                onChange={(e) => setTfPassword2(e.target.value)}
+              />
+            )}
+          </Field>
+          <KeyPin status={status} value={keyPin} onChange={setKeyPin} />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={
+              tfPassword.length < 8 ||
+              tfPassword !== tfPassword2 ||
+              Boolean(caps.passkeyUnavailable) ||
+              (!m.password && !m.twoFactor)
+            }
+            onClick={() =>
+              void run(
+                () => commands.vaultSetTwoFactor(true, tfPassword, keyLabel, keyPin || null),
+                t('unlock.twoFactorOn'),
+              ).then((ok) => {
+                if (ok) {
+                  setTfPassword('');
+                  setTfPassword2('');
+                  setKeyPin('');
+                }
+              })
+            }
+          >
+            {m.twoFactor ? t('unlock.addTwoFactorKey') : t('unlock.enableTwoFactor')}
+          </Button>
+          {m.twoFactor ? (
+            <Button
+              variant="ghost"
+              className="text-danger"
+              disabled={busy || tfPassword.length < 8 || tfPassword !== tfPassword2}
+              onClick={() =>
+                void run(
+                  () => commands.vaultSetTwoFactor(false, tfPassword, '', null),
+                  t('unlock.twoFactorOff'),
+                ).then((ok) => {
+                  if (ok) {
+                    setTfPassword('');
+                    setTfPassword2('');
+                  }
+                })
+              }
+            >
+              {t('unlock.disableTwoFactor')}
+            </Button>
+          ) : null}
+        </div>
+        <p className="text-subtle mt-2 text-xs">{t('unlock.noTotp')}</p>
+      </Card>
+
+      <Card title={t('unlock.autoUnlockTitle')}>
+        <Row label={t('unlock.autoUnlock')} description={t('unlock.autoUnlockHint')}>
+          <Switch
+            label={t('unlock.autoUnlock')}
+            checked={m.autoUnlock}
+            disabled={busy}
+            onCheckedChange={(v) =>
+              void run(() => commands.vaultSetAutoUnlock(v), t('settings.saved'))
+            }
+          />
+        </Row>
+        <p className="text-warning mt-1 flex gap-2 text-xs" role="note">
+          <TriangleAlert className="size-4 shrink-0" />
+          {t(
+            caps.device === 'windowsHello'
+              ? 'unlock.autoUnlockWarningWindows'
+              : 'unlock.autoUnlockWarning',
+          )}
+        </p>
+      </Card>
+    </>
+  );
+}

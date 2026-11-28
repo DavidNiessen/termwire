@@ -456,8 +456,26 @@
 .terminal-host .xterm-viewport {
   background-color: transparent !important;
 }
+/*
+ * The overview ruler (failed commands, search matches) is placed at the corner of `.xterm`,
+ * the scrollbar inside its padding: line the ruler up with the scrollbar it marks, or its
+ * edge runs down the middle of the slider.
+ */
+.terminal-host .xterm-decoration-overview-ruler {
+  top: 8px;
+  right: 4px;
+}
 
-/* Command blocks (features/terminal/blocks.ts): decorations drawn over the terminal cells. */
+/*
+ * Command blocks (features/terminal/blocks.ts): decorations drawn over the terminal cells.
+ * xterm sizes a decoration once, in cells; the full-width ones follow the terminal's width
+ * instead (a side panel opening and closing changes the column count).
+ */
+.terminal-host .vp-block-sep,
+.terminal-host .vp-block-flash {
+  left: 0 !important;
+  width: 100% !important;
+}
 .terminal-host .vp-block-sep {
   pointer-events: none;
   border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 35%, transparent);

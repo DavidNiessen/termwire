@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Terminal
+Comment={{comment}}
+Exec={{exec}} %U
+Icon={{icon}}
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=ssh;sftp;mosh;telnet;shell;terminal;console;
+MimeType=x-scheme-handler/ssh;
+StartupWMClass={{exec}}
+X-TerminalArgExec=-e
+X-TerminalArgDir=--working-directory=
+X-TerminalArgTitle=--title=

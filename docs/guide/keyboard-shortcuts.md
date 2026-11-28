@@ -1,6 +1,6 @@
 ---
 title: Keyboard shortcuts
-description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom) and workspaces, and how to change them.
+description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom), split panes and workspaces, and how to change them.
 ---
 
 # Keyboard shortcuts
@@ -15,19 +15,20 @@ Terminal shortcuts take the key away from the shell. If you need a key in the sh
 
 ## Tabs
 
-| Action                | Windows / Linux                                                                  | macOS                                                                                                                    |
-| --------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| New terminal tab      | <kbd>Ctrl</kbd>+<kbd>T</kbd>                                                     | <kbd>⌘</kbd>+<kbd>T</kbd>                                                                                                |
-| Connect to a host…    | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>                                    | <kbd>⌘</kbd>+<kbd>O</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>N</kbd>                                                        |
-| Close tab             | <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>      | <kbd>⌘</kbd>+<kbd>W</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>W</kbd>                                                        |
-| Reopen closed tab     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                                    | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                                                                   |
-| Rename tab            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>, or double-click it                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>R</kbd>, or double-click it                                                               |
-| Next tab              | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgDn</kbd>                  | <kbd>⌃</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>]</kbd>, <kbd>⌘</kbd>+<kbd>⌥</kbd>+<kbd>→</kbd>              |
-| Previous tab          | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgUp</kbd> | <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>[</kbd>, <kbd>⌘</kbd>+<kbd>⌥</kbd>+<kbd>←</kbd> |
-| Move tab left / right | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>PgUp</kbd> / <kbd>PgDn</kbd>               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>⌥</kbd>+<kbd>←</kbd> / <kbd>→</kbd>                                                       |
-| Go to tab 1–8 / last  | <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>8</kbd> / <kbd>9</kbd> (also <kbd>Alt</kbd>)   | <kbd>⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd> / <kbd>9</kbd>                                                                    |
+| Action                   | Windows / Linux                                                                  | macOS                                                                            |
+| ------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| New terminal tab         | <kbd>Ctrl</kbd>+<kbd>T</kbd>                                                     | <kbd>⌘</kbd>+<kbd>T</kbd>                                                        |
+| Connect to a host…       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>                                    | <kbd>⌘</kbd>+<kbd>O</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>N</kbd>                |
+| Close tab                | <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>      | <kbd>⌘</kbd>+<kbd>W</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>W</kbd>                |
+| Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                                    | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
+| Rename tab               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>, or double-click it                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>R</kbd>, or double-click it                       |
+| Next tab                 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgDn</kbd>                  | <kbd>⌃</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>]</kbd>              |
+| Previous tab             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgUp</kbd> | <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>[</kbd> |
+| Move tab left / right    | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>PgUp</kbd> / <kbd>PgDn</kbd>               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>⌥</kbd>+<kbd>←</kbd> / <kbd>→</kbd>               |
+| Go to tab 1–8 / last     | <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>8</kbd> / <kbd>9</kbd> (also <kbd>Alt</kbd>)   | <kbd>⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd> / <kbd>9</kbd>                            |
+| New tab with profile 1–9 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd>                       | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>1</kbd>…<kbd>9</kbd>                              |
 
-The pinned Vault and SFTP tabs count as tabs 1 and 2. **New terminal tab** opens a local shell (in the directory of the current local tab) where the device has one, and the connection picker on phones and tablets.
+The pinned Vault and SFTP tabs count as tabs 1 and 2. **New terminal tab** opens a local shell (in the directory of the current local tab) where the device has one, and the connection picker on phones and tablets. The shell is the [terminal profile](/guide/terminal#terminal-profiles) you used last, or always the default profile if you choose so under **Settings → Terminal → Terminal profiles**. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the profiles in the order of that list (hidden ones left out); like <kbd>Mod</kbd>+<kbd>1</kbd>…<kbd>9</kbd> they cannot be changed. On macOS, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>3</kbd>…<kbd>5</kbd> are taken by the system's screenshot shortcuts unless you turn those off.
 
 ## App
 
@@ -41,19 +42,19 @@ The pinned Vault and SFTP tabs count as tabs 1 and 2. **New terminal tab** opens
 
 ## Terminal
 
-| Action                        | Windows / Linux                                              | macOS                                                   |
-| ----------------------------- | ------------------------------------------------------------ | ------------------------------------------------------- |
-| Search command history        | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                 | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
-| Show suggestions              | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                             | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
-| Ask AI for a command          | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                             | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
-| Command editor                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
-| Previous / next command       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
-| Copy last output              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
-| Search in terminal            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
-| Clear terminal                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
-| Larger / smaller / reset text | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>   | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
-| Copy selection                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>                | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
-| Paste                         | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>                | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
+| Action                        | Windows / Linux                                                             | macOS                                                   |
+| ----------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Search command history        | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
+| Show suggestions              | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                                            | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
+| Ask AI for a command          | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                            | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
+| Command editor                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
+| Previous / next command       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
+| Copy last output              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
+| Search in terminal            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                               | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
+| Clear terminal                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
+| Larger / smaller / reset text | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                  | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
+| Copy selection                | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
+| Paste                         | <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
 
 While typing a command:
 
@@ -67,23 +68,48 @@ While typing a command:
 
 macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (start / end of line), <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (previous / next word), <kbd>⌘</kbd>+<kbd>⌫</kbd> (delete to the start of the line) and <kbd>⌥</kbd>+<kbd>⌫</kbd> (delete a word).
 
-Plain <kbd>Ctrl</kbd>+<kbd>C</kbd> is always sent to the remote program (to interrupt it), which is why copying uses <kbd>Shift</kbd> outside macOS. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
+Outside macOS, <kbd>Ctrl</kbd>+<kbd>C</kbd> works as in Windows Terminal: with text selected it copies it and clears the selection, so the next <kbd>Ctrl</kbd>+<kbd>C</kbd> goes to the program again (to interrupt it); without a selection it always goes to the program. On macOS <kbd>⌃</kbd>+<kbd>C</kbd> always interrupts. Pasting with <kbd>Ctrl</kbd>+<kbd>V</kbd> uses bracketed paste when the program supports it, so a pasted multi-line command does not run line by line. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
 
-## Workspaces
+## SFTP
 
-| Action               | Shortcut                                                                                                                          |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Toggle broadcast     | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>                                                                                      |
-| Toggle split / focus | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>                                                                                      |
-| Split pane           | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>; <kbd>⌘</kbd>+<kbd>D</kbd> on macOS |
-| Next / previous pane | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>←</kbd>; <kbd>⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd> on macOS                     |
-| Close pane           | <kbd>Mod</kbd>+<kbd>W</kbd> (in a split)                                                                                          |
+With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
+
+| Key                                                           | Action                                          |
+| ------------------------------------------------------------- | ----------------------------------------------- |
+| <kbd>↑</kbd> / <kbd>↓</kbd>, <kbd>Home</kbd> / <kbd>End</kbd> | Move to the previous / next, first / last entry |
+| <kbd>PgUp</kbd> / <kbd>PgDn</kbd>                             | Move by a page                                  |
+| <kbd>Shift</kbd> + any of the above                           | Extend the selection                            |
+| <kbd>Mod</kbd>+<kbd>A</kbd>                                   | Select all                                      |
+| <kbd>Esc</kbd>                                                | Clear the selection (or cancel a drag)          |
+| <kbd>Space</kbd> / <kbd>Mod</kbd>+<kbd>Space</kbd>            | Select the focused entry / add or remove it     |
+| <kbd>Enter</kbd>                                              | Open the folder, or edit the file locally       |
+| <kbd>Backspace</kbd>, <kbd>Alt</kbd>+<kbd>↑</kbd>             | Go to the parent folder                         |
+| <kbd>F2</kbd>                                                 | Rename the focused entry                        |
+| <kbd>Delete</kbd>                                             | Delete the selection (asks first)               |
+
+With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+click selects a range, and dragging moves or copies the selection (see [SFTP](./sftp.md#drag-and-drop)).
+
+## Split panes & workspaces
+
+| Action                                   | Windows / Linux                                                                                            | macOS                                                                         |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Split right                              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd>                | <kbd>⌘</kbd>+<kbd>D</kbd>                                                     |
+| Split down                               | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>-</kbd> | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>D</kbd>                                        |
+| Focus the pane left, right, above, below | <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>                                         | <kbd>⌘</kbd>+<kbd>⌥</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> |
+| Next / previous pane                     | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>←</kbd>                                                 | <kbd>⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd>                                      |
+| Move the divider                         | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>                        | <kbd>⌘</kbd>+<kbd>⌃</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> |
+| Maximize / restore a pane                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>                                                          | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Enter</kbd>                                    |
+| Close pane                               | <kbd>Ctrl</kbd>+<kbd>W</kbd> (in a split)                                                                  | <kbd>⌘</kbd>+<kbd>W</kbd> (in a split)                                        |
+| Toggle broadcast                         | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>B</kbd>                                        |
+
+The pane keys only act in a tab with several panes: elsewhere <kbd>Alt</kbd>+arrows still reach the shell (for example for word movement). The divider keys move the nearest divider of the focused pane in the arrow's direction, 5% at a time. On a focused divider (<kbd>Tab</kbd> to it), the arrow keys move it too. See [Split panes](/guide/workspaces) for the mouse.
 
 **Duplicate tab** has no shortcut by default; it is in the tab menu and the command palette.
 
 ## Mouse and touch
 
-- **Middle-click** a tab to close it; **drag** tabs to reorder them; **right-click** a tab for more.
+- **Middle-click** a tab to close it; **drag** tabs to reorder them, or onto a terminal to [split it](/guide/workspaces#moving-panes); **right-click** a tab for more.
+- **Drag** a pane by its header to move it; **double-click** a divider to make the panes equal.
 - **Double-click** a tab to rename it, or the title bar to maximize or restore the window.
 - **Click** a command's exit-status badge for its actions.
 - **Double-click** a port-forwarding rule to start or stop it.

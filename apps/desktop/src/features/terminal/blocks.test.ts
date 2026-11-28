@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Terminal } from '@xterm/xterm';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { attachBlocks, type BlockTracker } from './blocks';
+
+// Output of Windows PowerShell 5.1 with the integration script through ConPTY, as recorded
+// with a portable-pty probe (100×30).
+const A = '\x1b]633;A\x07\x1b]633;P;Shell=powershell\x07\x1b]633;P;Cwd=C:\\\\Users\\\\me\x07';
+const PROMPT = `${A}PS C:\\Users\\me> \x1b]633;B\x07`;
+const run = (cmd: string, out: string) =>
+  `\x1b[93m${cmd}\r\n\x1b[?25h\x1b]633;E;${cmd}\x07\x1b[m\x1b]633;C\x07${out}\x1b]633;D;0\x07${PROMPT}`;
+/** ConPTY's repaint of an empty screen: `\x1b[K` on every row, cursor home. */
+const blankScreen = (rows: number) =>
+  `\x1b[H${Array.from({ length: rows }, () => '\x1b[K').join('\r\n')}\x1b[H`;
+
+let term: Terminal | null = null;
+let tracker: BlockTracker | null = null;
+/** Commands reported as finished, with their exit status. */
+let done: [string, number | null][] = [];
+
+const write = (t: Terminal, data: string) =>
+  new Promise<void>((resolve) => {
+    t.write(data, resolve);
+  });
+
+async function setup(rows = 30) {
+  const t = new Terminal({ cols: 100, rows, allowProposedApi: true });
+  term = t;
+  done = [];
+  tracker = attachBlocks(t, {
+    enabled: () => true,
+    colors: () => ({ ok: '#00ff00', fail: '#ff0000', separator: '#888888' }),
+    onFinished: (b) => done.push([b.command, b.exit]),
+  });
+  await write(t, PROMPT);
+  await write(t, run('echo one', 'one\r\n'));
+  await write(t, run('echo two', 'two\r\n'));
+  return { t, blocks: tracker };
+}
+
+const finished = (b: BlockTracker) => b.blocks().filter((x) => x.command);
+
+afterEach(() => {
+  tracker?.dispose();
+  term?.dispose();
+  tracker = null;
+  term = null;
+});
+
+describe('command blocks', () => {
+  it('tracks commands with their decorations', async () => {
+    const { blocks } = await setup();
+    expect(finished(blocks).map((b) => b.command)).toEqual(['echo one', 'echo two']);
+    expect(finished(blocks).every((b) => b.decorations.length === 2)).toBe(true);
+  });
+
+  it('forgets the blocks Clear-Host / cls cleared through ConPTY', async () => {
+    const { t, blocks } = await setup();
+    // `cls`: ConPTY repaints the screen empty, clears the scrollback, then the next prompt.
+    await write(
+      t,
+      `\x1b[93mcls\r\n\x1b[?25h\x1b]633;E;cls\x07\x1b[m\x1b]633;C\x07${blankScreen(30)}`,
+    );
+    await write(t, `\x1b[3J${blankScreen(30)}\x1b]633;D;0\x07${PROMPT}`);
+    expect(finished(blocks)).toEqual([]);
+    // `cls` itself still finishes (the tab stops showing it as running).
+    expect(done.at(-1)).toEqual(['cls', 0]);
+    const prompt = blocks.blocks().at(-1);
+    expect(prompt?.prompt.line).toBe(t.buffer.active.baseY);
+    await write(t, run('echo three', 'three\r\n'));
+    expect(finished(blocks).map((b) => b.command)).toEqual(['echo three']);
+  });
+
+  it('forgets cleared blocks before the next prompt (clear; sleep)', async () => {
+    const { t, blocks } = await setup();
+    await write(t, '\x1b[93mclear\r\n\x1b]633;E;clear\x07\x1b]633;C\x07\x1b[H\x1b[2J\x1b[3J');
+    expect(finished(blocks)).toEqual([]);
+  });
+
+  it('moves the prompt of a redrawn prompt (PSReadLine Ctrl+L) to the top', async () => {
+    const { t, blocks } = await setup();
+    // ConPTY sends the prompt marks before it moves the cursor home to draw the prompt.
+    await write(t, '\x1b[2J');
+    await write(t, `${blankScreen(30)}\x1b[7;20H`);
+    await write(t, `\x1b]633;D\x07${A}\x1b[HPS C:\\Users\\me> \x1b]633;B\x07`);
+    expect(finished(blocks)).toEqual([]);
+    await write(t, run('echo four', 'four\r\n'));
+    const [b] = finished(blocks);
+    expect(b?.command).toBe('echo four');
+    expect(b?.prompt.line).toBe(t.buffer.active.baseY);
+  });
+
+  it('drops blocks whose rows are trimmed from the scrollback', async () => {
+    const t = new Terminal({ cols: 40, rows: 5, scrollback: 10, allowProposedApi: true });
+    term = t;
+    tracker = attachBlocks(t, {
+      enabled: () => true,
+      colors: () => ({ ok: '#00ff00', fail: '#ff0000', separator: '#888888' }),
+    });
+    await write(t, PROMPT);
+    await write(t, run('echo one', 'one\r\n'));
+    expect(finished(tracker)).toHaveLength(1);
+    await write(t, run('seq 12', `${Array.from({ length: 12 }, (_, i) => i).join('\r\n')}\r\n`));
+    expect(finished(tracker).map((b) => b.command)).toEqual(['seq 12']);
+  });
+});

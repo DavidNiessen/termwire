@@ -58,6 +58,7 @@ import {
 } from './shellDialect';
 import { HistorySearch } from './HistorySearch';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
+import { needsIntegrationLoader } from './profiles';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
@@ -65,7 +66,7 @@ import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
-import { macEditingKeys } from './keys';
+import { clipboardKey, macEditingKeys } from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 
 /** Where path suggestions can be listed for this tab. */
@@ -490,14 +491,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         return false;
       }
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.shiftKey && e.key.toLowerCase() === 'c' && term.hasSelection()) {
-        void writeText(term.getSelection());
-        return false;
-      }
-      if (e.metaKey && e.key.toLowerCase() === 'c' && term.hasSelection()) {
-        void writeText(term.getSelection());
-        return false;
+      switch (clipboardKey(e, apple, term.hasSelection())) {
+        case 'copy':
+          // Never also sent to the shell; without a selection the next Ctrl+C interrupts.
+          e.preventDefault();
+          void writeText(term.getSelection());
+          term.clearSelection();
+          return false;
+        case 'paste':
+          // Not typed as ^V: the browser's paste event follows, and xterm pastes it (with
+          // bracketed paste when the program asked for it), as ⌘V does on macOS.
+          return false;
+        default:
+          break;
       }
       const seq = apple ? macEditingKeys(e) : null;
       if (seq) {
@@ -865,8 +871,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             setTimeout(() => {
               if (disposed) return;
               if (
-                (tab.protocol === 'ssh' || tab.protocol === 'mosh') &&
-                settingsRef.current.sshIntegration === 'auto' &&
+                (((tab.protocol === 'ssh' || tab.protocol === 'mosh') &&
+                  settingsRef.current.sshIntegration === 'auto') ||
+                  (settingsRef.current.shellIntegration && needsIntegrationLoader(tab))) &&
                 !blocksRef.current?.active() &&
                 term.buffer.active.type === 'normal'
               ) {
@@ -910,7 +917,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       tab.protocol === 'serial' && tab.serial
         ? ({ type: 'serial', ...tab.serial } as const)
         : tab.protocol === 'local'
-          ? ({ type: 'local', cwd: tab.cwd ?? null } as const)
+          ? ({
+              type: 'local',
+              cwd: tab.cwd ?? null,
+              profileId: tab.profileId ?? null,
+              command: tab.command ? { ...tab.command, env: [] } : null,
+            } as const)
           : tab.hostId
             ? ({ type: 'host', hostId: tab.hostId } as const)
             : ({

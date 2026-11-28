@@ -61,7 +61,7 @@ impl From<vault::VaultError> for CmdError {
         use vault::VaultError as V;
         let code = match &e {
             V::Locked => ErrorCode::Locked,
-            V::Authentication => ErrorCode::Authentication,
+            V::Authentication | V::SlotWiped => ErrorCode::Authentication,
             V::NotFound(_) => ErrorCode::NotFound,
             V::Invalid(_) | V::Validation(_) | V::LastUnlockMethod | V::NoSuchUnlockMethod => {
                 ErrorCode::Invalid
@@ -71,6 +71,22 @@ impl From<vault::VaultError> for CmdError {
         if code == ErrorCode::Internal {
             tracing::error!(error = %e, "vault error");
         }
+        Self::new(code, e.to_string())
+    }
+}
+
+impl From<hw_keys::Error> for CmdError {
+    fn from(e: hw_keys::Error) -> Self {
+        use hw_keys::Error as H;
+        let code = match &e {
+            H::Cancelled => ErrorCode::Cancelled,
+            H::Unsupported(_) | H::VerificationUnavailable => ErrorCode::Unsupported,
+            H::PinInvalid | H::PinBlocked | H::PinRequired | H::InvalidSignature => {
+                ErrorCode::Authentication
+            }
+            H::NoDevice | H::KeyNotFound => ErrorCode::NotFound,
+            _ => ErrorCode::Internal,
+        };
         Self::new(code, e.to_string())
     }
 }

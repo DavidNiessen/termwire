@@ -99,15 +99,64 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
   let seen = false;
   let nextId = 1;
   let selected: Block | null = null;
+  /** A running block whose rows were cleared: it still has to finish (tab activity). */
+  let orphan: Block | null = null;
   let flash: IDecoration | null = null;
   const disposables: IDisposable[] = [];
 
+  /** Stops tracking `b` as the current block; a running one still finishes. */
+  const forget = (b: Block) => {
+    if (current !== b) return;
+    if (b.output && b.finishedAt === null) orphan = b;
+    current = null;
+  };
+
   const drop = (b: Block) => {
+    forget(b);
+    if (selected === b) selected = null;
     for (const d of b.decorations) d.dispose();
+    b.decorations.length = 0;
     b.prompt.dispose();
     b.output?.dispose();
     b.end?.dispose();
   };
+
+  /** Removes a block whose rows were cleared or overwritten. */
+  const remove = (b: Block) => {
+    const i = blocks.indexOf(b);
+    if (i >= 0) blocks.splice(i, 1);
+    drop(b);
+  };
+
+  /** Puts a block's prompt at `marker`; the block goes away with it (scrollback trimmed). */
+  const anchor = (b: Block, marker: IMarker) => {
+    const old = b.prompt;
+    b.prompt = marker;
+    marker.onDispose(() => {
+      if (b.prompt !== marker) return;
+      const i = blocks.indexOf(b);
+      if (i >= 0) blocks.splice(i, 1);
+      forget(b);
+      for (const d of b.decorations) d.dispose();
+      b.decorations.length = 0;
+    });
+    if (old !== marker) old.dispose();
+  };
+
+  /**
+   * A prompt is always below the blocks before it. Older blocks at or below `line` were
+   * cleared (`clear`, `cls`, Ctrl+L) or written over, so their decorations would mark rows that
+   * now show something else.
+   */
+  const dropFrom = (line: number, keep: Block | null) => {
+    for (const b of [...blocks]) {
+      if (b !== keep && (b.prompt.isDisposed || b.prompt.line >= line)) remove(b);
+    }
+  };
+
+  /** Whether absolute buffer row `y` shows nothing. */
+  const blankRow = (y: number) =>
+    !(term.buffer.active.getLine(y)?.translateToString(true) ?? '').trim();
 
   const readTyped = (): string => {
     if (!inputMark || inputMark.marker.isDisposed) return '';
@@ -174,6 +223,11 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     switch (code) {
       case 'A': {
         seen = true;
+        if (orphan) {
+          orphan.finishedAt = Date.now();
+          if (orphan.command) ev.onFinished?.(orphan);
+          orphan = null;
+        }
         if (current?.output && current.end === null) {
           // Finished without D (e.g. Ctrl+C in some shells).
           current.end = term.registerMarker(0);
@@ -182,6 +236,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
           if (current.command) ev.onFinished?.(current);
         }
         const prompt = term.registerMarker(0);
+        dropFrom(prompt.line, null);
         const b: Block = {
           id: nextId++,
           prompt,
@@ -194,11 +249,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
           cwd,
           decorations: [],
         };
-        prompt.onDispose(() => {
-          const i = blocks.indexOf(b);
-          if (i >= 0) blocks.splice(i, 1);
-          for (const d of b.decorations) d.dispose();
-        });
+        anchor(b, prompt);
         blocks.push(b);
         while (blocks.length > MAX_BLOCKS) {
           const old = blocks.shift();
@@ -210,7 +261,15 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
       }
       case 'B': {
         inputMark?.marker.dispose();
-        inputMark = { marker: term.registerMarker(0), col: term.buffer.active.cursorX };
+        const marker = term.registerMarker(0);
+        inputMark = { marker, col: term.buffer.active.cursorX };
+        // Input never starts above its prompt. ConPTY sends the prompt mark of a redrawn
+        // prompt (PSReadLine's Ctrl+L) before it moves the cursor to the top, so the prompt is
+        // where its input starts.
+        if (current && !current.output && current.prompt.line > marker.line) {
+          anchor(current, term.registerMarker(0));
+          dropFrom(marker.line, current);
+        }
         break;
       }
       case 'C': {
@@ -225,8 +284,17 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         break;
       }
       case 'D': {
-        if (!current || current.end) break;
         const exit = Number.parseInt(rest[0] ?? '', 10);
+        if (orphan) {
+          // Its rows were cleared (`clear`), so there is nothing to mark, only to report.
+          const b = orphan;
+          orphan = null;
+          b.exit = Number.isNaN(exit) ? null : exit;
+          b.finishedAt = Date.now();
+          if (b.command) ev.onFinished?.(b);
+          break;
+        }
+        if (!current || current.end) break;
         current.exit = Number.isNaN(exit) ? null : exit;
         current.end = term.registerMarker(0);
         current.finishedAt = Date.now();
@@ -248,6 +316,27 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     }
     return false;
   };
+  // Erasing the screen (`clear`, Ctrl+L) or the scrollback (`cls` through ConPTY): once the
+  // write is through, blocks whose prompt row is now blank have nothing left to mark.
+  let erased = false;
+  disposables.push(
+    term.parser.registerCsiHandler({ final: 'J' }, (params) => {
+      const mode = params[0];
+      if (mode === 2 || mode === 3) erased = true;
+      return false;
+    }),
+  );
+  disposables.push(
+    term.onWriteParsed(() => {
+      if (!erased) return;
+      erased = false;
+      for (const b of [...blocks]) {
+        // A prompt being drawn has no output yet; its row may still be empty.
+        if (b === current && !b.output) continue;
+        if (b.prompt.isDisposed || blankRow(b.prompt.line)) remove(b);
+      }
+    }),
+  );
   disposables.push(term.parser.registerOscHandler(133, (d) => onMark(d, false)));
   disposables.push(term.parser.registerOscHandler(633, (d) => onMark(d, true)));
   disposables.push(
@@ -360,7 +449,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     dispose: () => {
       flash?.dispose();
       inputMark?.marker.dispose();
-      for (const b of blocks) drop(b);
+      for (const b of [...blocks]) drop(b);
       blocks.length = 0;
       for (const d of disposables) d.dispose();
     },

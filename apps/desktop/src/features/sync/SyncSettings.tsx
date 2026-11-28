@@ -11,19 +11,28 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Badge, Select } from '@/components/ui/controls';
+import { Badge, Select, Spinner } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { Card } from '@/components/ui/misc';
 import { Dialog } from '@/components/ui/overlay';
-import { commands, errorMessage, type Credential, type SyncTargetConfig } from '@/lib/ipc';
+import {
+  commands,
+  errorMessage,
+  type Credential,
+  type PairingEndReason,
+  type PairingInfo,
+  type SyncTargetConfig,
+} from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
 import { usePlatform } from '@/lib/platform';
 import { useIdentities, useKeys } from '@/lib/queries';
+
+import { PairingProgress, pairingChannel, pairingPercent } from './pairing';
 
 type Kind = SyncTargetConfig['type'];
 
@@ -299,14 +308,164 @@ function PassphraseDialog({ mode, onClose }: { mode: 'export' | 'import'; onClos
   );
 }
 
+type OfferState =
+  | { phase: 'waiting'; wrong: number | null }
+  | { phase: 'sending'; percent: number }
+  | { phase: 'done'; items: number }
+  | { phase: 'ended'; reason: PairingEndReason; message: string };
+
+/** One pairing offer; remounted (with a new code) for "Start again". */
+function OfferPanel({ onRestart, onClose }: { onRestart: () => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [info, setInfo] = useState<PairingInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<OfferState>({ phase: 'waiting', wrong: null });
+
+  // One offer per mount; unmounting (closing the dialog) closes the listener.
+  useEffect(() => {
+    let active = true;
+    let id: string | null = null;
+    const channel = pairingChannel((e) => {
+      if (!active) return;
+      switch (e.type) {
+        case 'wrongCode':
+          setState({ phase: 'waiting', wrong: e.remaining });
+          break;
+        case 'authenticated':
+          setState({ phase: 'sending', percent: 0 });
+          break;
+        case 'progress':
+          setState({ phase: 'sending', percent: pairingPercent(e.done, e.total) });
+          break;
+        case 'done':
+          setState({ phase: 'done', items: e.items });
+          break;
+        case 'ended':
+          setState({ phase: 'ended', reason: e.reason, message: e.message });
+          break;
+        default:
+          break;
+      }
+    });
+    commands.syncStartPairing(channel).then(
+      (i) => {
+        id = i.id;
+        if (active) setInfo(i);
+        else void commands.syncCancelPairing(i.id);
+      },
+      (e: unknown) => {
+        if (active) setError(errorMessage(e));
+      },
+    );
+    return () => {
+      active = false;
+      if (id) void commands.syncCancelPairing(id);
+    };
+  }, []);
+
+  const finished = state.phase === 'done' || state.phase === 'ended';
+  const action =
+    state.phase === 'ended' || error ? (
+      <Button variant="primary" onClick={onRestart}>
+        <RefreshCw className="size-4" />
+        {t('sync.pairRestart')}
+      </Button>
+    ) : state.phase === 'done' ? (
+      <Button variant="primary" onClick={onClose}>
+        {t('common.close')}
+      </Button>
+    ) : null;
+  return (
+    <>
+      {error ? (
+        <p className="text-danger text-[13px]">{error}</p>
+      ) : !info ? (
+        <p className="text-muted text-[13px]">{t('common.loading')}</p>
+      ) : (
+        <div className="flex flex-col items-center gap-4">
+          {!finished && state.phase !== 'sending' ? (
+            <>
+              {info.qrSvg ? (
+                <img
+                  alt={t('sync.pairQr')}
+                  className="size-56 rounded-xl bg-white p-3"
+                  src={`data:image/svg+xml;base64,${btoa(info.qrSvg)}`}
+                />
+              ) : (
+                <p className="text-muted text-center text-[13px]">{t('sync.pairNoQr')}</p>
+              )}
+              <div className="text-center">
+                <p className="text-muted text-xs">{t('sync.pairCode')}</p>
+                <p className="selectable font-mono text-2xl tracking-[0.3em]">{info.code}</p>
+                <p className="text-subtle mt-1 text-xs">{t('sync.pairExpires')}</p>
+                <button
+                  type="button"
+                  className="text-accent-text mt-2 text-xs"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(info.payload);
+                    toast.success(t('sync.payloadCopied'));
+                  }}
+                >
+                  {t('sync.copyPayload')}
+                </button>
+              </div>
+            </>
+          ) : null}
+          <div className="flex w-full flex-col gap-2 text-center" aria-live="polite">
+            {state.phase === 'waiting' ? (
+              <>
+                <p className="flex items-center justify-center gap-2 text-[13px] font-semibold">
+                  <Spinner className="size-4" />
+                  {t('sync.pairWaiting')}
+                </p>
+                {state.wrong !== null ? (
+                  <p className="text-warning text-xs">
+                    {t('sync.pairWrongCode', { count: state.wrong })}
+                  </p>
+                ) : null}
+                <p className="text-subtle text-xs">
+                  {t('sync.pairListening', { addresses: info.addresses.join(', ') })}
+                </p>
+              </>
+            ) : state.phase === 'sending' ? (
+              <>
+                <p className="text-[13px] font-semibold">
+                  {t('sync.pairSending', { percent: state.percent })}
+                </p>
+                <PairingProgress percent={state.percent} />
+              </>
+            ) : state.phase === 'done' ? (
+              <p className="text-success text-[13px] font-semibold">
+                {t('sync.pairDone', { count: state.items })}
+              </p>
+            ) : (
+              <p className="text-danger text-[13px]">
+                {state.reason === 'tooManyAttempts'
+                  ? t('sync.pairTooManyAttempts')
+                  : state.reason === 'expired'
+                    ? t('sync.pairCodeExpired')
+                    : t('sync.pairFailed', { message: state.message })}
+              </p>
+            )}
+          </div>
+          <p className="bg-surface-3 text-muted w-full rounded-xl p-3 text-xs">
+            {info.target
+              ? t('sync.pairWithTarget', { target: info.target })
+              : t('sync.pairOneTime')}
+          </p>
+          {state.phase === 'waiting' ? (
+            <p className="text-subtle w-full text-xs">{t('sync.pairFirewall')}</p>
+          ) : null}
+        </div>
+      )}
+      {action ? <div className="mt-4 flex justify-end">{action}</div> : null}
+    </>
+  );
+}
+
 function PairingDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const pairing = useQuery({
-    queryKey: ['pairing'],
-    queryFn: () => commands.syncStartPairing(),
-    staleTime: 0,
-    gcTime: 0,
-  });
+  const [attempt, setAttempt] = useState(0);
   return (
     <Dialog
       open
@@ -316,38 +475,7 @@ function PairingDialog({ onClose }: { onClose: () => void }) {
       title={t('sync.pairTitle')}
       description={t('sync.pairDescription')}
     >
-      {pairing.data ? (
-        <div className="flex flex-col items-center gap-4">
-          {pairing.data.qrSvg ? (
-            <img
-              alt={t('sync.pairQr')}
-              className="size-56 rounded-xl bg-white p-3"
-              src={`data:image/svg+xml;base64,${btoa(pairing.data.qrSvg)}`}
-            />
-          ) : (
-            <p className="text-muted text-center text-[13px]">{t('sync.pairNoQr')}</p>
-          )}
-          <div className="text-center">
-            <p className="text-muted text-xs">{t('sync.pairCode')}</p>
-            <p className="selectable font-mono text-2xl tracking-[0.3em]">{pairing.data.code}</p>
-            <p className="text-subtle mt-1 text-xs">{t('sync.pairExpires')}</p>
-            <button
-              type="button"
-              className="text-accent-text mt-2 text-xs"
-              onClick={() => {
-                void navigator.clipboard.writeText(pairing.data.payload);
-                toast.success(t('sync.payloadCopied'));
-              }}
-            >
-              {t('sync.copyPayload')}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <p className="text-danger text-[13px]">
-          {pairing.error ? errorMessage(pairing.error) : t('common.loading')}
-        </p>
-      )}
+      <OfferPanel key={attempt} onRestart={() => setAttempt((n) => n + 1)} onClose={onClose} />
     </Dialog>
   );
 }

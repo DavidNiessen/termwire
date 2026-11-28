@@ -15,16 +15,18 @@ Vaultport is a full terminal app, for SSH, Mosh, Telnet and serial sessions as w
 | Close tab                | <kbd>Ctrl</kbd>+<kbd>W</kbd>                                         | <kbd>⌘</kbd>+<kbd>W</kbd>                                                        |
 | Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                        | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
 | Connect to a host…       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>                        | <kbd>⌘</kbd>+<kbd>O</kbd>                                                        |
-| Split pane               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>                        | <kbd>⌘</kbd>+<kbd>D</kbd>                                                        |
-| Next / previous pane     | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>←</kbd>           | <kbd>⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd>                                         |
+| Split right              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>                        | <kbd>⌘</kbd>+<kbd>D</kbd>                                                        |
+| Split down               | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>         | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>D</kbd>                                           |
+| Go to the pane left…     | <kbd>Alt</kbd>+<kbd>←</kbd> (and the other arrows)                   | <kbd>⌘</kbd>+<kbd>⌥</kbd>+<kbd>←</kbd> (and the other arrows)                    |
 | Rename tab               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>                        | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>R</kbd>                                           |
 | Next / previous tab      | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgDn/PgUp</kbd> | <kbd>⌃</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>]</kbd>/<kbd>[</kbd> |
 | Go to tab 1–8, last tab¹ | <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>8</kbd>, <kbd>9</kbd>              | <kbd>⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd>, <kbd>9</kbd>                             |
 
 ¹ The pinned Vault and SFTP tabs are 1 and 2. On Windows and Linux, <kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd> works too.
 
-- **New terminal tab** opens a local shell on desktop, in the directory of the local tab you are in. On phones and tablets, where there is no local shell, it opens the connection picker.
-- **Split** a tab to see two sessions side by side: the new pane is another connection to the same host (or a local shell in the same directory). In a split, <kbd>Mod</kbd>+<kbd>W</kbd> closes only the focused pane, and when one pane is left it becomes a normal tab again. Splits support up to 16 panes, [broadcast input](/guide/workspaces) and focus mode.
+- **New terminal tab** opens a local shell on desktop — the [terminal profile](#terminal-profiles) you used last — in the directory of the local tab you are in. On phones and tablets, where there is no local shell, it opens the connection picker.
+- The **▾** next to the title bar's **+** opens a new tab with any terminal profile (or the connection picker); <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the first nine profiles directly, and the command palette has a **New terminal: …** entry for each.
+- **Split** a tab to the right or down (the split button in the title bar, the tab's right-click menu, a pane's header or the shortcuts above): the new pane is another connection to the same host (or a local shell with the same profile, in the same directory). Dragging another tab onto a terminal shows the two side by side. In a split, <kbd>Mod</kbd>+<kbd>W</kbd> closes only the focused pane, and when one pane is left it becomes a normal tab again. Drag dividers to resize panes, drag a pane's header to move it, and maximize a pane while you work in it — see [Split panes & workspaces](/guide/workspaces).
 - **Duplicate** (tab menu or command palette) opens another connection to the same host (or another local shell in the same directory) right next to the tab.
 - **Double-click** a tab (or press <kbd>F2</kbd> on it) to rename it; a renamed tab keeps its name even when a program sets the title. Clear the name to hand the title back.
 - Closing a tab or pane in which a command is still running (known with [shell integration](#shell-integration)) asks first, so a stray <kbd>Ctrl</kbd>+<kbd>W</kbd> does not end a long job.
@@ -34,6 +36,17 @@ Vaultport is a full terminal app, for SSH, Mosh, Telnet and serial sessions as w
 ::: tip Ctrl+W and Ctrl+T in the shell
 On Windows and Linux, <kbd>Ctrl</kbd>+<kbd>W</kbd> (delete word) and <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters) no longer reach the shell (closing a tab with a running command asks first), as in most terminal apps with tabs. If you need them there, remove or change the shortcuts in **Settings → Shortcuts** — every shortcut can be rebound, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> closes tabs as well.
 :::
+
+## Terminal profiles
+
+On desktop, a local terminal tab starts one of your **terminal profiles** — a program with its arguments, an optional start directory and environment variables. The first time you unlock on a computer, Vaultport looks for the installed shells and adds a profile for each:
+
+- **Windows:** Windows PowerShell, PowerShell 7 (`pwsh` on `PATH` or in its usual install folders), Command Prompt, Git Bash (Git for Windows' `bin\bash.exe`, as a login shell), every installed WSL distribution (started with `wsl.exe -d <name>` in its Linux home directory) and, when Visual Studio or its Build Tools are installed, the Developer Command Prompt and Developer PowerShell.
+- **macOS and Linux:** your login shell (`$SHELL`) and the other shells listed in `/etc/shells` (zsh, bash, fish, …), each as a login shell.
+
+Manage them in **Settings → Terminal → Terminal profiles**: add your own (any program, e.g. `nu` or `ssh.exe jumphost`), edit, reorder or hide profiles, choose the **default profile**, and run **Detect shells** again after installing a new one (it only adds profiles; your changes to existing ones stay). **New tab opens** chooses what <kbd>Mod</kbd>+<kbd>T</kbd> starts: the **last used profile** (the default, remembered across restarts) or always the **default profile**. Profiles name programs on this computer, so they are stored in this device's vault only and never synced.
+
+[Shell integration](#shell-integration) works per profile, recognised from the program: PowerShell (5.1 and 7), cmd, bash (Git Bash included), zsh and fish load it at start. A profile whose arguments already run a script or command (e.g. `bash -c …` or `pwsh -File …`) starts without it; a PowerShell `-Command` (like Developer PowerShell's) is kept and the integration runs after it. WSL shells run inside Linux, so Vaultport types the loader at the first prompt instead, as it does over SSH, and completes paths in the distribution (`/mnt/c/…` and `\\wsl.localhost\<name>\…`). The [local AI](/guide/local-ai) is told which shell the tab's profile runs.
 
 ## Autocomplete
 
@@ -102,8 +115,12 @@ The model gets the terminal's operating system, working directory and recent com
 
 Command blocks, exit codes, the working directory for new tabs and the best suggestions need **shell integration**: a few lines of shell script that mark where prompts, commands and output start (OSC 133 / 633) and report the working directory (OSC 7). It is on by default (**Settings → Terminal → Command blocks**).
 
-- **Local shells** (bash, zsh, fish, PowerShell and cmd) load it automatically, without changing your dotfiles. cmd has no script: Vaultport adds the marks to its `PROMPT`, which gives the working directory and prompt marks, but cmd reports neither command lines nor exit codes, so it has no command blocks.
+- **Local shells** (bash, zsh, fish, PowerShell and cmd, whichever [terminal profile](#terminal-profiles) starts them) load it automatically, without changing your dotfiles; WSL shells get it typed in at the first prompt. cmd has no script: Vaultport adds the marks to its `PROMPT`, which gives the working directory and prompt marks, but cmd reports neither command lines nor exit codes, so it has no command blocks.
 - **SSH sessions**: open the command palette and choose **Enable command blocks in this session**, or set **Shell integration over SSH** to **Automatic**. Vaultport then types a one-line loader that turns echo off, asks the shell which one it is (the same line works in bash, zsh and fish), reads the script for that shell and evaluates it in the running shell. At a PowerShell prompt (`PS …>`, Windows PowerShell or `pwsh` on any system) it types a PowerShell loader instead, and at a cmd prompt (`C:\…>`) it adds the marks to the prompt with `prompt`. PowerShell is recognised by that default prompt; with a prompt of your own, load the script from your profile (below). Nothing on the server is changed and the next login starts clean, although PowerShell keeps the loader line in its history. To have it permanently, source (in PowerShell, dot-source from `$PROFILE`) the [script for your shell](https://github.com/DavidNiessen/vaultport/tree/main/crates/term-intel/scripts) from your remote dotfile; it only activates when `VAULTPORT_SHELL_INTEGRATION` is set, which Vaultport sends with every SSH session.
+
+## Default terminal
+
+On desktop, other programs can open Vaultport like any terminal: `vaultport -e htop`, `vaultport --working-directory ~/src`, `vaultport ssh://me@server`, a second launch that opens a tab in the running app, "Open in Vaultport" for folders on Windows, `xdg-terminal-exec` on Linux and shell scripts on macOS. Turn these on in **Settings → Terminal → Default terminal**; [Default terminal](/guide/default-terminal) describes each OS, including why Windows' own "Default terminal application" list cannot show Vaultport.
 
 ## More
 

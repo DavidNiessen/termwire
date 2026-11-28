@@ -23,11 +23,21 @@ In an encrypted vault file in the app's data directory on each device. If you se
 
 ## I forgot my master password. Can you reset it?
 
-No — nobody can. The vault is end-to-end encrypted and the project has no copy of your keys. If you enabled **Unlock with this device**, you can still unlock on that device and set a new password in **Settings → Security**. Otherwise, use another synced device or restore an [encrypted backup](/guide/sync#encrypted-backups).
+No — nobody can. The vault is end-to-end encrypted and the project has no copy of your keys. What still works:
+
+- **Another unlock method on this device**: Windows Hello, Touch ID, a security key / passkey, a PIN or auto-unlock. Unlock with it and set a new password in **Settings → Security**. (With two-factor unlock on, the security key alone is not enough — it only works together with the password.)
+- **Another device** that has the same vault: unlock it there and [pair this device](/guide/sync#pair-a-new-device) again.
+- An **[encrypted backup](/guide/sync#encrypted-backups)**, if you still know its passphrase.
+
+If none of these is available, the data cannot be recovered. Unlock methods are stored per device, so set up a second one on each device you use.
 
 ## How does sync work without a server?
 
 Your vault is a CRDT: every change is a small encrypted operation, and devices exchange these through storage you own. Because operations merge deterministically, there are no conflicts and no central server is needed. See [Sync, backup & pairing](/guide/sync) and the [sync protocol](/security/sync).
+
+## Do I need sync storage to set up a second device?
+
+No. [Pairing](/guide/sync#pair-a-new-device) copies the vault directly from one device to the other over your local network, end-to-end encrypted and authenticated with a one-time code. Without sync storage this is a one-time copy; to keep both devices up to date afterwards, add the same sync storage on both. Devices on different networks can use sync storage or an [encrypted backup](/guide/sync#encrypted-backups) instead.
 
 ## Can my sync provider read my data?
 

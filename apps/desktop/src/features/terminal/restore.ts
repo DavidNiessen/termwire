@@ -11,6 +11,8 @@ import { commands, newId } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
 import { useApp, type Tab, type TerminalTab } from '@/stores/app';
 
+import { newWorkspace } from '../workspaces/paneOps';
+import { deserializeLayout, serializeLayout, type SavedLayout } from '../workspaces/paneTree';
 import { terminalRegistry } from './registry';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 
@@ -18,12 +20,12 @@ export const OPEN_TABS_DOC = 'openTabs';
 
 type SavedTerminal = Pick<
   TerminalTab,
-  'title' | 'hostId' | 'protocol' | 'quick' | 'serial' | 'cwd' | 'customTitle'
+  'title' | 'hostId' | 'protocol' | 'quick' | 'serial' | 'cwd' | 'profileId' | 'customTitle'
 >;
 
 export type SavedTab =
   | { kind: 'terminal'; tab: SavedTerminal }
-  | { kind: 'workspace'; title: string; panes: SavedTerminal[] };
+  | { kind: 'workspace'; title: string; panes: SavedTerminal[]; layout?: SavedLayout | null };
 
 export interface SavedTabs {
   tabs: SavedTab[];
@@ -39,6 +41,7 @@ function saveTerminal(t: TerminalTab): SavedTerminal {
     quick: t.quick,
     serial: t.serial,
     cwd: t.protocol === 'local' ? (terminalRegistry.get(t.id)?.cwd() ?? t.cwd) : undefined,
+    profileId: t.protocol === 'local' ? t.profileId : undefined,
     customTitle: t.customTitle,
   };
 }
@@ -52,13 +55,20 @@ export function snapshot(tabs: Tab[], activeTab: string): SavedTabs {
       if (t.id === activeTab) active = out.length;
       out.push({ kind: 'terminal', tab: saveTerminal(t) });
     } else if (t.kind === 'workspace') {
-      const panes = t.panes
+      const terminals = t.panes
         .map((id) => tabs.find((x) => x.id === id))
-        .filter((x): x is TerminalTab => x?.kind === 'terminal')
-        .map(saveTerminal);
-      if (panes.length === 0) continue;
+        .filter((x): x is TerminalTab => x?.kind === 'terminal');
+      if (terminals.length === 0) continue;
       if (t.id === activeTab) active = out.length;
-      out.push({ kind: 'workspace', title: t.title, panes });
+      out.push({
+        kind: 'workspace',
+        title: t.title,
+        panes: terminals.map(saveTerminal),
+        layout: serializeLayout(
+          t.layout,
+          terminals.map((x) => x.id),
+        ),
+      });
     }
   }
   return { tabs: out, active };
@@ -89,19 +99,12 @@ export function restoreTabs(saved: SavedTabs): { tabs: Tab[]; active: string | n
     } else {
       id = newId();
       const panes = s.panes.map((p) => terminal(p, id));
-      tabs.push(
-        {
-          id,
-          kind: 'workspace',
-          title: s.title,
-          panes: panes.map((p) => p.id),
-          mode: 'split',
-          broadcast: false,
-          focused: panes[0]?.id ?? null,
-          templateId: null,
-        },
-        ...panes,
+      const layout = deserializeLayout(
+        s.layout,
+        panes.map((p) => p.id),
       );
+      if (!layout) return;
+      tabs.push(newWorkspace(id, s.title, layout), ...panes);
     }
     if (i === saved.active) active = id;
   });

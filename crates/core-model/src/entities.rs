@@ -588,14 +588,30 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
-/// Workspace layout mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// How a split lays out its children: side by side (`row`) or stacked (`column`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
-pub enum WorkspaceMode {
-    #[default]
-    Split,
-    Focus,
+pub enum SplitDirection {
+    Row,
+    Column,
+}
+
+/// The pane tree of a workspace: a split holds children with relative sizes, a leaf refers to
+/// a pane of [`WorkspaceTemplate::panes`] by index.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum PaneLayout {
+    Leaf {
+        pane: u32,
+    },
+    Split {
+        direction: SplitDirection,
+        children: Vec<PaneLayout>,
+        /// Fractions of the split's size, one per child (sum to 1.0).
+        sizes: Vec<f32>,
+    },
 }
 
 /// One pane in a workspace template.
@@ -603,7 +619,9 @@ pub enum WorkspaceMode {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspacePane {
-    pub host: HostId,
+    /// The host to connect to; `None` opens a local terminal.
+    #[serde(default)]
+    pub host: Option<HostId>,
     #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
@@ -619,11 +637,10 @@ pub struct WorkspacePane {
 pub struct WorkspaceTemplate {
     pub id: WorkspaceId,
     pub label: String,
-    pub mode: WorkspaceMode,
     pub panes: Vec<WorkspacePane>,
-    /// Column fractions for the grid layout (sum to 1.0).
+    /// How the panes are arranged; `None` lays them out in a grid.
     #[serde(default)]
-    pub column_sizes: Vec<f32>,
+    pub layout: Option<PaneLayout>,
     #[cfg_attr(feature = "specta", specta(type = f64))]
     #[serde(default)]
     pub created_at: Millis,
@@ -779,5 +796,38 @@ mod tests {
         assert!(glob_match("a?c", "abc"));
         assert!(!glob_match("a?c", "abbc"));
         assert!(glob_match("*", ""));
+    }
+
+    #[test]
+    fn workspace_layout_round_trip() -> Result<(), serde_json::Error> {
+        // Older templates also had `mode` and `columnSizes`; unknown fields are ignored.
+        let json = r#"{
+            "id": "6f1c1a52-8a3b-4f0e-9d55-2c1f3f6b7a10",
+            "label": "ops",
+            "mode": "split",
+            "columnSizes": [],
+            "panes": [{ "host": null }, { "title": "b" }],
+            "layout": {
+                "type": "split",
+                "direction": "row",
+                "sizes": [0.3, 0.7],
+                "children": [{ "type": "leaf", "pane": 0 }, { "type": "leaf", "pane": 1 }]
+            }
+        }"#;
+        let ws: WorkspaceTemplate = serde_json::from_str(json)?;
+        assert_eq!(ws.panes[0].host, None);
+        let Some(PaneLayout::Split {
+            direction,
+            children,
+            ..
+        }) = &ws.layout
+        else {
+            panic!("expected a split");
+        };
+        assert_eq!(*direction, SplitDirection::Row);
+        assert_eq!(children[1], PaneLayout::Leaf { pane: 1 });
+        let back: WorkspaceTemplate = serde_json::from_str(&serde_json::to_string(&ws)?)?;
+        assert_eq!(back, ws);
+        Ok(())
     }
 }

@@ -17,22 +17,26 @@ import {
   PanelRight,
   Pencil,
   Plus,
+  Rows2,
   Search,
   SquareTerminal,
   Vault,
   X,
 } from 'lucide-react';
-import { useState, type DragEvent, type MouseEvent } from 'react';
+import { type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Kbd, Tooltip } from '@/components/ui/controls';
-import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
+import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
 
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
+import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
+import { profileOf } from '../features/terminal/profiles';
 import { duplicate, requestClose, splitPane } from '../features/terminal/tabActions';
+import { endedDrag, startDrag, usePaneDrag } from '../features/workspaces/paneDrag';
 
 import { LinuxControls, WindowsControls, useWindowControls } from './WindowControls';
 
@@ -81,8 +85,14 @@ function ActivityIcon({ activity }: { activity: Activity }) {
 function TabIcon({ tab }: { tab: Tab }) {
   const cls = 'size-3.5 shrink-0';
   switch (tab.kind) {
-    case 'terminal':
-      return <SquareTerminal className={cls} />;
+    case 'terminal': {
+      const profile = profileOf(tab);
+      return profile ? (
+        <ProfileIcon kind={profile.kind} className="size-3.5" />
+      ) : (
+        <SquareTerminal className={cls} />
+      );
+    }
     case 'workspace':
       return <LayoutGrid className={cls} />;
     case 'log':
@@ -123,20 +133,18 @@ function PinnedTab({
 
 function SessionTab({
   tab,
-  index,
   active,
   activity,
 }: {
   tab: Tab;
-  index: number;
   active: boolean;
   activity: Activity | null;
 }) {
   const { t } = useTranslation();
   const platform = usePlatform();
   const keymap = useKeymap((s) => s.keymap);
-  const { activate, moveTab, renaming, setRenaming, renameTab } = useApp();
-  const [dragOver, setDragOver] = useState(false);
+  const { activate, renaming, setRenaming, renameTab } = useApp();
+  const dragging = usePaneDrag((s) => s.source?.id === tab.id);
   const dot = statusColor(tab);
   const editing = renaming === tab.id;
   const hint = (id: ShortcutId) => {
@@ -150,15 +158,6 @@ function SessionTab({
       requestClose(tab.id);
     }
   };
-  const onDragStart = (e: DragEvent) => {
-    e.dataTransfer.setData('application/x-vaultport-tab', String(index));
-    e.dataTransfer.effectAllowed = 'move';
-  };
-  const onDrop = (e: DragEvent) => {
-    const from = Number(e.dataTransfer.getData('application/x-vaultport-tab'));
-    setDragOver(false);
-    if (!Number.isNaN(from) && from !== index) moveTab(from, index);
-  };
 
   const s = useApp.getState;
   const items: MenuItemDef[] = [
@@ -171,10 +170,16 @@ function SessionTab({
     ...(tab.kind === 'terminal' || tab.kind === 'workspace'
       ? [
           {
-            label: t('shortcuts.splitPane'),
+            label: t('shortcuts.splitRight'),
             icon: <Columns2 className="size-4" />,
-            shortcut: hint('splitPane'),
-            onSelect: () => splitPane(tab.id),
+            shortcut: hint('splitRight'),
+            onSelect: () => splitPane(tab.id, 'right'),
+          },
+          {
+            label: t('shortcuts.splitDown'),
+            icon: <Rows2 className="size-4" />,
+            shortcut: hint('splitDown'),
+            onSelect: () => splitPane(tab.id, 'bottom'),
           },
         ]
       : []),
@@ -211,15 +216,14 @@ function SessionTab({
         role="tab"
         aria-selected={active}
         tabIndex={0}
-        draggable={!editing}
-        onDragStart={onDragStart}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
+        data-tab-id={tab.id}
+        // Drag to reorder, or onto a pane to split it (see paneDrag).
+        onPointerDown={(e) => {
+          if (!editing) startDrag(e, { kind: 'tab', id: tab.id, title: tab.title });
         }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={onDrop}
-        onClick={() => activate(tab.id)}
+        onClick={() => {
+          if (!endedDrag()) activate(tab.id);
+        }}
         onDoubleClick={() => setRenaming(tab.id)}
         onKeyDown={(e) => {
           if (editing) return;
@@ -231,7 +235,7 @@ function SessionTab({
         className={cn(
           'no-drag group relative flex h-8 max-w-56 min-w-28 shrink items-center gap-2 rounded-full pr-1.5 pl-3 text-[13px] font-bold transition-colors duration-150',
           active ? 'bg-text/[0.1] text-text' : 'text-muted hover:bg-text/[0.06] hover:text-text',
-          dragOver && 'ring-accent ring-2',
+          dragging && 'opacity-50',
         )}
       >
         <TabIcon tab={tab} />
@@ -330,14 +334,14 @@ export function TitleBar() {
           )}
           <div
             data-tauri-drag-region
+            data-tab-strip
             className="flex min-w-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto"
           >
-            {tabs.map((tab, i) =>
+            {tabs.map((tab) =>
               tab.kind === 'sftp' || (tab.kind === 'terminal' && tab.workspace) ? null : (
                 <SessionTab
                   key={tab.id}
                   tab={tab}
-                  index={i}
                   active={activeTab === tab.id}
                   activity={activityOf(tab, tabs)}
                 />
@@ -355,6 +359,7 @@ export function TitleBar() {
             <Plus className="size-4" />
           </button>
         </Tooltip>
+        {platform.localTerminal ? <NewTabMenu /> : null}
         <div data-tauri-drag-region className="h-full min-w-6 flex-1" />
       </div>
 
@@ -369,6 +374,34 @@ export function TitleBar() {
           <span className="hidden flex-1 text-left lg:inline">{t('palette.short')}</span>
           {fmt('palette') ? <Kbd>{fmt('palette')}</Kbd> : null}
         </button>
+        {activeKind === 'terminal' || activeKind === 'workspace' ? (
+          <DropdownMenu
+            items={[
+              {
+                label: t('shortcuts.splitRight'),
+                icon: <Columns2 />,
+                shortcut: fmt('splitRight') ?? undefined,
+                onSelect: () => splitPane(activeTab, 'right'),
+              },
+              {
+                label: t('shortcuts.splitDown'),
+                icon: <Rows2 />,
+                shortcut: fmt('splitDown') ?? undefined,
+                onSelect: () => splitPane(activeTab, 'bottom'),
+              },
+            ]}
+            trigger={
+              <button
+                type="button"
+                aria-label={t('panes.split')}
+                title={t('panes.split')}
+                className="text-muted hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors"
+              >
+                <Columns2 className="size-4" />
+              </button>
+            }
+          />
+        ) : null}
         {activeKind === 'terminal' || activeKind === 'workspace' ? (
           <Tooltip
             content={[
@@ -394,6 +427,35 @@ export function TitleBar() {
         ) : null}
       </div>
 
+      {controls.kind === 'windows' ? <WindowsControls /> : null}
+      {controls.kind === 'linux' ? <LinuxControls actions={controls.end} /> : null}
+    </header>
+  );
+}
+
+/**
+ * The title bar without tabs or vault actions, for the screens shown before the vault is
+ * unlocked (create, unlock, restore, pairing): a window drag region (double-click toggles
+ * maximize) with the same window controls and macOS traffic-light inset as {@link TitleBar}.
+ * Renders nothing where the OS draws the window frame (mobile, native decorations).
+ */
+export function WindowBar() {
+  const platform = usePlatform();
+  const controls = useWindowControls(platform);
+  if (platform.mobile || platform.nativeDecorations) return null;
+  const mac = platform.kind === 'macos';
+  return (
+    <header
+      data-tauri-drag-region
+      className={cn(
+        'drag-region flex h-12 shrink-0 items-center gap-1 select-none',
+        mac ? 'pl-[84px]' : controls.start.length ? 'pl-0' : 'pl-2',
+      )}
+    >
+      {controls.kind === 'linux' && controls.start.length > 0 ? (
+        <LinuxControls actions={controls.start} />
+      ) : null}
+      <div data-tauri-drag-region className="h-full min-w-6 flex-1" />
       {controls.kind === 'windows' ? <WindowsControls /> : null}
       {controls.kind === 'linux' ? <LinuxControls actions={controls.end} /> : null}
     </header>

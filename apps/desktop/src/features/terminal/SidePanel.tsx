@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Terminal side panel: snippets, command history, themes and the local AI prompt. */
+/**
+ * Terminal side panel: snippets, command history, themes and the local AI prompt. It is laid
+ * out like the host inspector (same surface, header and cards), so both side columns match.
+ */
 import { useQuery } from '@tanstack/react-query';
 import { Code2, History, Palette, Play, Sparkles, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -9,18 +12,17 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/controls';
 import { Input, Textarea } from '@/components/ui/input';
+import { Card } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { commands, errorMessage } from '@/lib/ipc';
-import { useColorScheme } from '@/lib/platform';
 import { useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { renderSnippet, snippetVariables } from '../snippets/SnippetsView';
 import { sendInput, terminalRegistry } from './registry';
-import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
-import { TERMINAL_THEMES, findTheme, sidePanelBackdrop, themePreviewBackground } from './themes';
+import { TERMINAL_THEMES, findTheme, themePreviewBackground } from './themes';
 
 type Panel = 'snippets' | 'history' | 'themes' | 'ai';
 
@@ -29,48 +31,20 @@ export function TerminalSidePanel({ tabId, hostId }: { tabId: string; hostId: st
   const [panel, setPanel] = useState<Panel>('snippets');
   const setSidePanelOpen = useApp((s) => s.setSidePanelOpen);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
-  // The panel shares the terminal's see-through background when it uses the Pulse theme.
-  const { settings: terminal } = useSettings<TerminalSettings>(
-    'terminal',
-    DEFAULT_TERMINAL_SETTINGS,
-  );
-  const hosts = useHosts().data ?? EMPTY;
-  const scheme = useColorScheme(useApp((s) => s.theme));
-  const themeId = hosts.find((h) => h.id === hostId)?.config.terminal.theme ?? terminal.theme;
-  const backdrop = sidePanelBackdrop(themeId, scheme);
   const tabs: { id: Panel; icon: ReactNode; label: string }[] = [
     { id: 'snippets', icon: <Code2 />, label: t('nav.snippets') },
     { id: 'history', icon: <History />, label: t('terminal.history') },
     { id: 'themes', icon: <Palette />, label: t('terminal.themes') },
     ...(ai.enabled ? [{ id: 'ai' as const, icon: <Sparkles />, label: t('ai.short') }] : []),
   ];
+  const current = tabs.find((x) => x.id === panel) ?? tabs[0];
   return (
     <aside
       aria-label={t('terminal.sidePanel')}
-      className={cn(
-        'border-border flex w-80 shrink-0 flex-col border-l',
-        !backdrop && 'bg-surface-1',
-      )}
-      style={backdrop ? { background: backdrop } : undefined}
+      className="border-border bg-surface-1 animate-slide-in-right flex w-80 shrink-0 flex-col border-l"
     >
-      <div className="flex items-center gap-1 p-2">
-        {tabs.map((x) => (
-          <button
-            key={x.id}
-            type="button"
-            aria-label={x.label}
-            aria-pressed={panel === x.id}
-            title={x.label}
-            onClick={() => setPanel(x.id)}
-            className={cn(
-              'flex size-8 items-center justify-center rounded-lg [&>svg]:size-4',
-              panel === x.id ? 'bg-accent-soft text-accent-text' : 'text-muted hover:bg-surface-2',
-            )}
-          >
-            {x.icon}
-          </button>
-        ))}
-        <div className="flex-1" />
+      <div className="flex h-12 shrink-0 items-center justify-between px-4">
+        <h2 className="text-[14px] font-semibold">{current?.label}</h2>
         <Button
           size="icon-sm"
           variant="ghost"
@@ -80,7 +54,33 @@ export function TerminalSidePanel({ tabId, hostId }: { tabId: string; hostId: st
           <X className="size-4" />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <div className="px-4 pb-3">
+        <div
+          className="bg-surface-2 border-border flex gap-1 rounded-xl border p-1"
+          role="group"
+          aria-label={t('terminal.sidePanel')}
+        >
+          {tabs.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              aria-label={x.label}
+              aria-pressed={panel === x.id}
+              title={x.label}
+              onClick={() => setPanel(x.id)}
+              className={cn(
+                'flex h-8 min-w-0 flex-1 items-center justify-center rounded-lg transition-colors [&>svg]:size-4',
+                panel === x.id
+                  ? 'bg-accent-soft text-accent-text'
+                  : 'text-muted hover:bg-surface-3 hover:text-text',
+              )}
+            >
+              {x.icon}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4">
         {panel === 'snippets' && <SnippetList tabId={tabId} />}
         {panel === 'history' && <HistoryList tabId={tabId} hostId={hostId} />}
         {panel === 'themes' && <ThemeList hostId={hostId} />}
@@ -108,7 +108,7 @@ function SnippetList({ tabId }: { tabId: string }) {
     terminalRegistry.get(tabId)?.focus();
   };
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3">
       <Input
         aria-label={t('common.search')}
         placeholder={t('snippets.search')}
@@ -118,16 +118,16 @@ function SnippetList({ tabId }: { tabId: string }) {
       {snippets
         .filter((s) => !q || `${s.label} ${s.script}`.toLowerCase().includes(q.toLowerCase()))
         .map((s) => (
-          <div
+          <section
             key={s.id}
-            className="bg-surface-2 group rounded-xl p-2.5"
+            className="bg-surface-2 border-border rounded-[var(--radius-card)] border p-4"
             onDoubleClick={() => run(s.script, true, false)}
           >
-            <div className="text-accent-text truncate text-[13px] font-medium">{s.label}</div>
-            <pre className="text-muted line-clamp-2 font-mono text-[11px] whitespace-pre-wrap">
+            <h3 className="truncate text-[13px] font-extrabold">{s.label}</h3>
+            <pre className="bg-surface-3 text-muted mt-2 line-clamp-3 rounded-lg px-2.5 py-1.5 font-mono text-[11px] whitespace-pre-wrap">
               {s.script}
             </pre>
-            <div className="mt-1.5 flex gap-1">
+            <div className="mt-3 flex flex-wrap gap-1">
               <Button size="sm" variant="primary" onClick={() => run(s.script, true, false)}>
                 <Play className="size-3" />
                 {t('snippets.run')}
@@ -139,7 +139,7 @@ function SnippetList({ tabId }: { tabId: string }) {
                 {t('snippets.runAll')}
               </Button>
             </div>
-          </div>
+          </section>
         ))}
     </div>
   );
@@ -150,24 +150,28 @@ function HistoryList({ tabId, hostId }: { tabId: string; hostId: string | null }
   const history =
     useQuery({ queryKey: ['history', hostId], queryFn: () => commands.historyList(hostId, 200) })
       .data ?? EMPTY;
+  if (history.length === 0) {
+    return (
+      <Card className="p-4">
+        <p className="text-subtle text-center text-[13px]">{t('terminal.noHistory')}</p>
+      </Card>
+    );
+  }
   return (
-    <div className="grid gap-1">
-      {history.length === 0 ? (
-        <p className="text-subtle py-4 text-center text-xs">{t('terminal.noHistory')}</p>
-      ) : null}
+    <section className="bg-surface-2 border-border grid gap-0.5 rounded-[var(--radius-card)] border p-1.5">
       {history.map((h, i) => (
         <button
           key={`${h.command}-${String(i)}`}
           type="button"
-          className="hover:bg-surface-2 rounded-lg px-2 py-1.5 text-left font-mono text-[12px]"
+          className="hover:bg-surface-3 flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-mono text-[12px]"
           onClick={() => sendInput([tabId], h.command)}
           onDoubleClick={() => sendInput([tabId], `${h.command}\r`)}
         >
-          <span className="line-clamp-2">{h.command}</span>
-          {h.count > 1 ? <Badge className="mt-0.5">{h.count}×</Badge> : null}
+          <span className="line-clamp-2 min-w-0 flex-1 break-all">{h.command}</span>
+          {h.count > 1 ? <Badge className="shrink-0">{h.count}×</Badge> : null}
         </button>
       ))}
-    </div>
+    </section>
   );
 }
 
@@ -178,11 +182,15 @@ function ThemeList({ hostId }: { hostId: string | null }) {
   const host = hosts.find((h) => h.id === hostId);
   const current = host?.config.terminal.theme ?? null;
   return (
-    <div className="grid gap-2">
-      {!host ? <p className="text-subtle text-xs">{t('terminal.themeQuickOnly')}</p> : null}
+    <div className="grid gap-3">
+      {!host ? (
+        <Card className="p-4">
+          <p className="text-muted text-[13px]">{t('terminal.themeQuickOnly')}</p>
+        </Card>
+      ) : null}
       {host ? (
-        <div className="flex items-center gap-2">
-          <span className="text-muted text-xs">{t('hosts.fontSize')}</span>
+        <Card className="flex items-center gap-2 p-4">
+          <span className="text-muted flex-1 text-[13px]">{t('hosts.fontSize')}</span>
           {[-1, 1].map((d) => (
             <Button
               key={d}
@@ -207,9 +215,9 @@ function ThemeList({ hostId }: { hostId: string | null }) {
               {d < 0 ? 'A−' : 'A+'}
             </Button>
           ))}
-        </div>
+        </Card>
       ) : null}
-      <div className="grid grid-cols-2 gap-2">
+      <Card className="grid grid-cols-2 gap-2 p-3">
         {TERMINAL_THEMES.map((th) => {
           const c = findTheme(th.id, 'dark').colors;
           return (
@@ -225,7 +233,7 @@ function ThemeList({ hostId }: { hostId: string | null }) {
                 })
               }
               className={cn(
-                'rounded-lg p-1 text-left ring-2 ring-transparent disabled:opacity-50',
+                'hover:bg-surface-3 rounded-xl p-1.5 text-left ring-2 ring-transparent disabled:opacity-50',
                 current === th.id && 'ring-accent',
               )}
             >
@@ -241,11 +249,11 @@ function ThemeList({ hostId }: { hostId: string | null }) {
                   />
                 ))}
               </div>
-              <div className="truncate px-0.5 pt-1 text-[11px]">{th.name}</div>
+              <div className="truncate px-0.5 pt-1.5 text-[12px] font-medium">{th.name}</div>
             </button>
           );
         })}
-      </div>
+      </Card>
     </div>
   );
 }
@@ -274,32 +282,36 @@ function AiPrompt({ tabId }: { tabId: string }) {
     }
   };
   return (
-    <div className="grid gap-2">
-      <Textarea
-        aria-label={t('ai.prompt')}
-        rows={3}
-        placeholder={t('ai.promptPlaceholder')}
-        value={prompt}
-        onChange={(e) => setPrompt(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            void generate();
-          }
-        }}
-      />
-      <Button
-        variant="primary"
-        loading={busy}
-        disabled={!prompt.trim()}
-        onClick={() => void generate()}
-      >
-        <Sparkles className="size-4" />
-        {t('ai.generate')}
-      </Button>
+    <div className="grid gap-3">
+      <Card className="grid gap-3 p-4">
+        <Textarea
+          aria-label={t('ai.prompt')}
+          rows={3}
+          placeholder={t('ai.promptPlaceholder')}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void generate();
+            }
+          }}
+        />
+        <Button
+          variant="primary"
+          loading={busy}
+          disabled={!prompt.trim()}
+          onClick={() => void generate()}
+        >
+          <Sparkles className="size-4" />
+          {t('ai.generate')}
+        </Button>
+      </Card>
       {result ? (
-        <div className="bg-surface-2 grid gap-2 rounded-xl p-3">
-          <code className="selectable font-mono text-[12px] break-all">{result.command}</code>
+        <Card className="grid gap-2 p-4">
+          <code className="selectable bg-surface-3 rounded-lg px-2.5 py-1.5 font-mono text-[12px] break-all">
+            {result.command}
+          </code>
           <p className="text-muted text-xs">{result.explanation}</p>
           <Badge
             tone={
@@ -312,7 +324,7 @@ function AiPrompt({ tabId }: { tabId: string }) {
             {t('ai.insert')}
           </Button>
           <p className="text-subtle text-[11px]">{t('ai.neverAutoRun')}</p>
-        </div>
+        </Card>
       ) : null}
     </div>
   );

@@ -11,6 +11,9 @@ pub mod types;
 #[cfg(desktop)]
 pub(crate) mod local;
 mod probe;
+// Only detection is used on mobile (it finds nothing there).
+#[cfg_attr(mobile, allow(dead_code))]
+pub mod profiles;
 mod record;
 pub mod resolve;
 pub mod serial;
@@ -59,6 +62,13 @@ pub struct SessionInfo {
     pub kind: &'static str,
     /// Unix milliseconds.
     pub opened_at: i64,
+    /// Local terminals: the shell of the terminal profile (`powershell`, `zsh`, …).
+    pub shell: Option<String>,
+    /// Local terminals whose shell runs on another system (WSL), e.g. `Linux (WSL Ubuntu)`.
+    pub os: Option<String>,
+    /// Local terminals of a WSL profile: the distribution (its files are under
+    /// `\\wsl.localhost\<name>`).
+    pub wsl_distro: Option<String>,
 }
 
 impl SessionInfo {
@@ -88,6 +98,9 @@ impl SessionInfo {
             host_id,
             kind,
             opened_at: now,
+            shell: None,
+            os: None,
+            wsl_distro: None,
         }
     }
 }
@@ -270,7 +283,17 @@ pub fn spawn(
     let (cols, rows) = (request.cols, request.rows);
     match request.target {
         #[cfg(desktop)]
-        SessionTarget::Local { cwd } => local::spawn(app, id, cwd, cols, rows, input, sink),
+        SessionTarget::Local {
+            cwd,
+            profile_id,
+            command: None,
+        } => local::spawn(app, id, cwd, profile_id, cols, rows, input, sink),
+        #[cfg(desktop)]
+        SessionTarget::Local {
+            cwd,
+            command: Some(command),
+            ..
+        } => local::spawn_command(app, id, command, cwd, cols, rows, input, sink),
         #[cfg(mobile)]
         SessionTarget::Local { .. } => Err(CmdError::new(
             ErrorCode::Unsupported,

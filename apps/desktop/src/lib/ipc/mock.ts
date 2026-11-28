@@ -15,16 +15,27 @@ import type {
   Identity,
   KeyMeta,
   KnownHost,
+  PairingEvent,
+  PairingInfo,
   PlatformInfo,
   PortForwardRule,
   Snippet,
   SnippetPackage,
   SyncSummary,
   SyncTarget,
+  TerminalProfile,
   VaultStatus,
   WorkspaceTemplate,
   HostConfig,
+  CreateVaultRequest,
+  MethodsInfo,
+  UnlockRequest,
 } from './index';
+import type {
+  DefaultTerminalStatus_Serialize as DefaultTerminalStatus,
+  LaunchRequest_Serialize as LaunchRequest,
+  OsIntegration,
+} from './bindings';
 import { emptyConfig } from './index';
 import {
   MOCK_COMMAND_NAMES,
@@ -34,8 +45,68 @@ import {
   mockSessionWrite,
   mockTermComplete,
 } from './mockShell';
+import { fsHandlers, installMockFs } from './mockFs';
 
 type Handler = (args: Record<string, unknown>) => unknown;
+
+interface PairingChannel {
+  onmessage: (msg: PairingEvent) => void;
+}
+
+/** The running mock pairing offer; `window.__mockPairingPeer()` plays the other device. */
+let pairingOffer: { id: string; channel: PairingChannel } | null = null;
+
+const MOCK_QR =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1zM10 10h2v2h-2zM14 14h3v3h-3z" fill="#000"/></svg>';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Simulates the other device pairing with the open offer: progress, then done. */
+async function mockPairingPeer(wrong = false): Promise<void> {
+  const offer = pairingOffer;
+  if (!offer) return;
+  if (wrong) {
+    offer.channel.onmessage({ type: 'wrongCode', remaining: 2 });
+    return;
+  }
+  offer.channel.onmessage({ type: 'authenticated' });
+  for (let done = 0; done <= 4; done++) {
+    await sleep(300);
+    offer.channel.onmessage({ type: 'progress', done: done * 256_000, total: 1_024_000 });
+  }
+  offer.channel.onmessage({ type: 'done', items: 1342 });
+  pairingOffer = null;
+}
+
+async function mockAcceptPairing(a: Record<string, unknown>): Promise<null> {
+  const channel = a.events as PairingChannel;
+  const payload = String(a.payload).trim();
+  if (!payload.startsWith('vaultport-pair:2:')) {
+    throw { code: 'invalid', message: 'not a pairing code' };
+  }
+  await sleep(400);
+  if (payload.includes('unreachable')) {
+    throw { code: 'network', message: 'no answer from 192.168.1.20:52814' };
+  }
+  channel.onmessage({ type: 'connected', address: '192.168.1.20:52814' });
+  await sleep(400);
+  if (String(a.code).toUpperCase().replace(/[\s-]/g, '') !== 'K7QM2XPA') {
+    throw { code: 'authentication', message: 'the pairing code is wrong' };
+  }
+  channel.onmessage({ type: 'authenticated' });
+  for (let done = 1; done <= 4; done++) {
+    await sleep(250);
+    channel.onmessage({ type: 'progress', done: done * 256_000, total: 1_024_000 });
+  }
+  channel.onmessage({ type: 'saving' });
+  await sleep(300);
+  const name = a.name as string;
+  db = seed();
+  methodsByVault.set(name, { ...NO_METHODS, password: true });
+  lastOpened.set(name, Date.now());
+  vaultState({ vaults: [...new Set([...vault.vaults, name])].sort(), active: name, locked: false });
+  return null;
+}
 
 interface MockDb {
   hosts: Map<string, Host>;
@@ -223,13 +294,63 @@ function seed(): MockDb {
 }
 
 let db = seed();
+
+/** Unlock methods per mock vault (the master password of every mock vault is `password`). */
+const NO_METHODS: MethodsInfo = {
+  password: true,
+  twoFactor: false,
+  device: false,
+  pin: false,
+  pinAttemptsLeft: 0,
+  passkeys: [],
+  autoUnlock: false,
+};
+const methodsByVault = new Map<string, MethodsInfo>([['personal', { ...NO_METHODS }]]);
+const mockPins = new Map<string, string>();
+const lastOpened = new Map<string, number>();
+
 let vault: VaultStatus = {
   vaults: ['personal'],
-  active: null,
+  entries: [{ name: 'personal', lastOpened: null }],
+  active: 'personal',
   locked: true,
-  hasPassword: true,
-  hasDeviceKey: false,
+  methods: { ...NO_METHODS },
+  capabilities: {
+    device: 'windowsHello',
+    deviceAvailable: true,
+    passkeyUnavailable: null,
+    passkeyNeedsPin: false,
+  },
 };
+
+/** Recomputes the derived fields of the mock vault status. */
+function vaultState(patch: Partial<VaultStatus> = {}): VaultStatus {
+  const next = { ...vault, ...patch };
+  const active = next.active ?? next.vaults[0] ?? null;
+  vault = {
+    ...next,
+    active,
+    entries: next.vaults.map((name) => ({ name, lastOpened: lastOpened.get(name) ?? null })),
+    methods: { ...(methodsByVault.get(active ?? '') ?? NO_METHODS) },
+  };
+  return vault;
+}
+
+function setMethods(patch: Partial<MethodsInfo>): VaultStatus {
+  requireUnlocked();
+  const name = vault.active ?? '';
+  methodsByVault.set(name, { ...(methodsByVault.get(name) ?? NO_METHODS), ...patch });
+  return vaultState();
+}
+
+function wrongPassword(): never {
+  throw {
+    code: 'authentication',
+    message: 'wrong password or key, or the data has been tampered with',
+  };
+}
+
+let mockKeyCounter = 0;
 
 function platform(): PlatformInfo {
   const params = new URLSearchParams(window.location.search);
@@ -256,6 +377,61 @@ function platform(): PlatformInfo {
     nativeDecorations: mobile,
     localTerminal: !mobile,
   };
+}
+
+/** What terminal profile detection finds on a typical computer of each kind. */
+function mockProfiles(kind: PlatformInfo['kind']): TerminalProfile[] {
+  const p = (
+    id: string,
+    name: string,
+    k: TerminalProfile['kind'],
+    program: string,
+    args: string[] = [],
+  ): TerminalProfile => ({
+    id,
+    name,
+    kind: k,
+    program,
+    args,
+    cwd: null,
+    env: [],
+    detected: true,
+    hidden: false,
+  });
+  switch (kind) {
+    case 'windows':
+      return [
+        p(
+          'windows-powershell',
+          'Windows PowerShell',
+          'windowsPowerShell',
+          'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+          ['-NoLogo'],
+        ),
+        p('pwsh', 'PowerShell', 'powerShell', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', [
+          '-NoLogo',
+        ]),
+        p('cmd', 'Command Prompt', 'cmd', 'C:\\WINDOWS\\system32\\cmd.exe'),
+        p('git-bash', 'Git Bash', 'gitBash', 'C:\\Program Files\\Git\\bin\\bash.exe', [
+          '--login',
+          '-i',
+        ]),
+        p('wsl-Ubuntu', 'Ubuntu', 'wsl', 'C:\\WINDOWS\\System32\\wsl.exe', ['-d', 'Ubuntu']),
+      ];
+    case 'macos':
+      return [
+        p('shell-zsh', 'Zsh', 'zsh', '/bin/zsh', ['-l']),
+        p('shell-bash', 'Bash', 'bash', '/bin/bash', ['-l']),
+        p('shell-fish', 'Fish', 'fish', '/opt/homebrew/bin/fish', ['-l']),
+      ];
+    case 'linux':
+      return [
+        p('shell-bash', 'Bash', 'bash', '/usr/bin/bash', ['-l']),
+        p('shell-zsh', 'Zsh', 'zsh', '/usr/bin/zsh', ['-l']),
+      ];
+    default:
+      return [];
+  }
 }
 
 function crud<T extends { id: string }>(map: () => Map<string, T>, kind: string) {
@@ -294,34 +470,121 @@ const knownHosts = crud(() => db.knownHosts, 'knownHost');
 const workspaces = crud(() => db.workspaces, 'workspace');
 
 const handlers: Record<string, Handler> = {
+  ...fsHandlers,
   platform_info: () => platform(),
-  vault_status: () => vault,
+  vault_status: () => vaultState(),
+  vault_startup: () => vaultState(),
+  vault_select: (a) => {
+    const name = a.name as string;
+    if (!vault.vaults.includes(name)) throw { code: 'notFound', message: `no vault named ${name}` };
+    if (name !== vault.active) db = seed();
+    return vaultState({ active: name, locked: name === vault.active ? vault.locked : true });
+  },
   vault_create: (a) => {
-    const req = a.request as { name: string };
+    const req = a.request as CreateVaultRequest;
+    if (vault.vaults.includes(req.name))
+      throw { code: 'invalid', message: 'a vault with this name already exists' };
     db = seed();
-    vault = {
-      vaults: [...new Set([...vault.vaults, req.name])],
+    methodsByVault.set(req.name, {
+      ...NO_METHODS,
+      password: Boolean(req.password),
+      device: req.deviceUnlock,
+    });
+    lastOpened.set(req.name, Date.now());
+    return vaultState({
+      vaults: [...vault.vaults, req.name].sort(),
       active: req.name,
       locked: false,
-      hasPassword: true,
-      hasDeviceKey: false,
-    };
-    return vault;
+    });
   },
   vault_unlock: (a) => {
-    if (a.password !== null && a.password !== 'password') {
-      throw {
-        code: 'authentication',
-        message: 'wrong password or key, or the data has been tampered with',
-      };
+    const name = a.name as string;
+    const req = a.request as UnlockRequest;
+    const m = methodsByVault.get(name) ?? NO_METHODS;
+    switch (req.method) {
+      case 'password':
+        if (!m.password || req.password !== 'password') wrongPassword();
+        break;
+      case 'twoFactor':
+        if (!m.twoFactor || req.password !== 'password') wrongPassword();
+        break;
+      case 'device':
+        if (!m.device) wrongPassword();
+        break;
+      case 'passkey':
+        if (!m.passkeys.some((p) => !p.twoFactor)) wrongPassword();
+        break;
+      case 'pin': {
+        if (!m.pin) wrongPassword();
+        if (req.pin !== mockPins.get(name)) {
+          const left = m.pinAttemptsLeft - 1;
+          methodsByVault.set(name, { ...m, pin: left > 0, pinAttemptsLeft: Math.max(left, 0) });
+          vaultState({ active: name });
+          if (left <= 0)
+            throw {
+              code: 'authentication',
+              message: 'too many wrong PINs: PIN unlock was removed, use another unlock method',
+            };
+          wrongPassword();
+        }
+        methodsByVault.set(name, { ...m, pinAttemptsLeft: 5 });
+        break;
+      }
     }
-    vault = { ...vault, active: a.name as string, locked: false };
-    return vault;
+    lastOpened.set(name, Date.now());
+    return vaultState({ active: name, locked: false });
   },
-  vault_lock: () => (vault = { ...vault, locked: true }),
-  vault_set_password: () => (vault = { ...vault, hasPassword: true }),
-  vault_remove_password: () => (vault = { ...vault, hasPassword: false }),
-  vault_set_device_unlock: (a) => (vault = { ...vault, hasDeviceKey: Boolean(a.enabled) }),
+  vault_lock: () => vaultState({ locked: true }),
+  vault_set_password: () => setMethods({ password: true }),
+  vault_remove_password: () => setMethods({ password: false }),
+  vault_set_device_unlock: (a) => setMethods({ device: Boolean(a.enabled) }),
+  vault_set_pin: (a) => {
+    const pin = a.pin as string | null;
+    if (pin !== null && pin.length < 4)
+      throw { code: 'invalid', message: 'the PIN must have 4 to 64 characters' };
+    if (pin === null) mockPins.delete(vault.active ?? '');
+    else mockPins.set(vault.active ?? '', pin);
+    return setMethods({ pin: pin !== null, pinAttemptsLeft: pin === null ? 0 : 5 });
+  },
+  vault_add_passkey: (a) => {
+    mockKeyCounter += 1;
+    const passkeys = [
+      ...vault.methods.passkeys,
+      {
+        id: `mock-key-${String(mockKeyCounter)}`,
+        label: (a.label as string) || 'Security key',
+        createdAt: Date.now(),
+        twoFactor: false,
+      },
+    ];
+    return setMethods({ passkeys });
+  },
+  vault_remove_unlock_method: (a) =>
+    setMethods({ passkeys: vault.methods.passkeys.filter((p) => p.id !== a.id) }),
+  vault_set_two_factor: (a) => {
+    if (a.enabled) {
+      mockKeyCounter += 1;
+      return setMethods({
+        password: false,
+        twoFactor: true,
+        passkeys: [
+          ...vault.methods.passkeys,
+          {
+            id: `mock-key-${String(mockKeyCounter)}`,
+            label: (a.label as string) || 'Security key',
+            createdAt: Date.now(),
+            twoFactor: true,
+          },
+        ],
+      });
+    }
+    return setMethods({
+      password: true,
+      twoFactor: false,
+      passkeys: vault.methods.passkeys.filter((p) => !p.twoFactor),
+    });
+  },
+  vault_set_auto_unlock: (a) => setMethods({ autoUnlock: Boolean(a.enabled) }),
   list_hosts: hosts.list,
   save_host: hosts.save,
   delete_host: hosts.remove,
@@ -400,10 +663,10 @@ const handlers: Record<string, Handler> = {
   session_close: mockSessionClose,
   session_respond: () => null,
   serial_list_ports: () => [{ path: '/dev/ttyUSB0', description: 'FTDI USB Serial' }],
+  terminal_profiles_detect: () => mockProfiles(platform().kind),
   prompt_respond: () => null,
   list_logs: () => [],
   forward_status: () => [],
-  transfer_list: () => [],
   sync_list_targets: () => [...db.syncTargets.values()],
   sync_add_target: (a) => {
     const target = {
@@ -418,6 +681,24 @@ const handlers: Record<string, Handler> = {
     return target;
   },
   sync_remove_target: (a) => db.syncTargets.delete(a.id as string),
+  sync_start_pairing: (a): PairingInfo => {
+    const id = crypto.randomUUID();
+    pairingOffer = { id, channel: a.events as PairingChannel };
+    const target = [...db.syncTargets.values()][0];
+    return {
+      id,
+      qrSvg: MOCK_QR,
+      payload: 'vaultport-pair:2:eyJ2ZXJzaW9uIjoyLCJtb2NrIjp0cnVlfQ',
+      code: 'K7QM-2XPA',
+      addresses: ['192.168.1.20:52814', '[fd12::20]:52814'],
+      target: target?.label ?? null,
+    };
+  },
+  sync_cancel_pairing: (a) => {
+    if (pairingOffer?.id === a.id) pairingOffer = null;
+    return null;
+  },
+  sync_accept_pairing: mockAcceptPairing,
   sync_now: (a): SyncSummary => {
     const target = db.syncTargets.get(a.id as string);
     if (target) target.lastSyncAt = Date.now();
@@ -482,6 +763,13 @@ const handlers: Record<string, Handler> = {
   agent_audit_log: () => [...agent.audit],
   agent_rotate_token: () => agentStatus(),
   agent_disconnect_all: () => null,
+  launch_take_pending: () => (vault.locked ? [] : launchQueue.splice(0)),
+  default_terminal_status: () => defaultTerminalStatus(),
+  default_terminal_set: (a) => {
+    integrations.set(a.integration as OsIntegration, Boolean(a.enabled));
+    return defaultTerminalStatus();
+  },
+  default_terminal_open_settings: () => null,
   get_settings: (a) => db.settings.get(a.name as string) ?? null,
   save_settings: (a) => {
     db.settings.set(a.name as string, a.value);
@@ -534,6 +822,40 @@ function agentStatus() {
   };
 }
 
+/** Tabs "other programs" asked for (see `__mockLaunch`). */
+const launchQueue: LaunchRequest[] = [];
+const integrations = new Map<OsIntegration, boolean>();
+
+function defaultTerminalStatus(): DefaultTerminalStatus {
+  const kind = platform().kind;
+  const ids: OsIntegration[] =
+    kind === 'windows'
+      ? ['contextMenu', 'sshLinks', 'appPaths']
+      : kind === 'macos'
+        ? ['sshLinks', 'scriptFiles']
+        : kind === 'linux'
+          ? ['defaultTerminal', 'sshLinks']
+          : [];
+  return {
+    integrations: ids.map((id) => {
+      const enabled = integrations.get(id) ?? false;
+      // Pretend another app is still the Windows default for ssh:// links.
+      return {
+        id,
+        enabled,
+        isDefault: kind === 'windows' && id === 'sshLinks' && enabled ? false : null,
+      };
+    }),
+    hasOsSettings: kind === 'windows',
+  };
+}
+
+/** Simulates `vaultport -e …` or an ssh:// link (dev and end-to-end tests). */
+function mockLaunch(req: LaunchRequest): void {
+  launchQueue.push(req);
+  void tauriEmit('launch://request', null);
+}
+
 /** Simulates an agent asking for approval (dev and end-to-end tests). */
 function mockAgentRequest(details = 'systemctl restart nginx'): string {
   const req: AgentApprovalRequest = {
@@ -550,7 +872,8 @@ function mockAgentRequest(details = 'systemctl restart nginx'): string {
   return req.id;
 }
 
-const UNLOCKED_ONLY = /^(list_|save_|delete_|resolve_|store_|get_settings|sync_|history_)/;
+const UNLOCKED_ONLY =
+  /^(list_|save_|delete_|resolve_|store_|get_settings|sync_(?!accept_pairing)|history_)/;
 
 /** Registers an additional mock handler (used by feature modules, e.g. terminal sessions). */
 export function registerMockHandler(cmd: string, handler: Handler): void {
@@ -559,8 +882,12 @@ export function registerMockHandler(cmd: string, handler: Handler): void {
 
 export function installMockIpc(): void {
   mockWindows('main');
+  installMockFs();
   (window as unknown as { __mockAgentRequest: typeof mockAgentRequest }).__mockAgentRequest =
     mockAgentRequest;
+  (window as unknown as { __mockPairingPeer: typeof mockPairingPeer }).__mockPairingPeer =
+    mockPairingPeer;
+  (window as unknown as { __mockLaunch: typeof mockLaunch }).__mockLaunch = mockLaunch;
   mockIPC(
     (cmd, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;

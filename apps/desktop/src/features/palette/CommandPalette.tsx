@@ -11,10 +11,12 @@ import {
   History,
   KeyRound,
   Lock,
+  Maximize2,
   Moon,
   Pencil,
   Plug,
   Plus,
+  Rows2,
   Search,
   Settings,
   Sparkles,
@@ -39,9 +41,16 @@ import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { VAULT_TAB, useApp } from '@/stores/app';
 
+import { ProfileIcon } from '../terminal/ProfileMenu';
+import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
 import { useSessions } from '../terminal/sessions';
 import { sendInput, terminalRegistry, type TerminalAction } from '../terminal/registry';
-import { activeTerminal as activeTerminalTab, duplicate, splitPane } from '../terminal/tabActions';
+import {
+  activeTerminal as activeTerminalTab,
+  duplicate,
+  openLocalTerminal,
+  splitPane,
+} from '../terminal/tabActions';
 import { primaryBinding, useKeymap, type ShortcutId } from './shortcuts';
 
 const itemCls =
@@ -68,6 +77,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
   const hosts = useHosts().data ?? EMPTY;
   const snippets = useSnippets().data ?? EMPTY;
   const sessions = useSessions();
+  const profiles = visibleProfiles(useProfiles());
   const close = () => setPaletteOpen(false);
   const run = (fn: () => void) => () => {
     close();
@@ -199,7 +209,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               {termAction('prevBlock', <ArrowUp />, ['block', 'jump'])}
               {termAction('nextBlock', <ArrowDown />, ['block', 'jump'])}
               {termAction('copyLastOutput', <Copy />, ['block', 'clipboard'])}
-              {term.protocol === 'ssh' || term.protocol === 'mosh'
+              {term.protocol === 'ssh' || term.protocol === 'mosh' || needsIntegrationLoader(term)
                 ? action(
                     t('terminal.installIntegration'),
                     <Wand2 />,
@@ -235,6 +245,16 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   'newTab',
                 )
               : null}
+            {platform.localTerminal
+              ? profiles.map((p) =>
+                  action(
+                    t('profiles.newTerminal', { name: p.name }),
+                    <ProfileIcon kind={p.kind} />,
+                    () => openLocalTerminal(undefined, p.id),
+                    ['local', 'shell', 'profile', p.kind],
+                  ),
+                )
+              : null}
             {action(
               t('shortcuts.connect'),
               <Plug />,
@@ -253,11 +273,29 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               : null}
             {current?.kind === 'terminal' || current?.kind === 'workspace'
               ? action(
-                  t('shortcuts.splitPane'),
+                  t('shortcuts.splitRight'),
                   <Columns2 />,
-                  () => splitPane(current.id),
-                  ['split', 'pane'],
-                  'splitPane',
+                  () => splitPane(current.id, 'right'),
+                  ['split', 'pane', 'vertical'],
+                  'splitRight',
+                )
+              : null}
+            {current?.kind === 'terminal' || current?.kind === 'workspace'
+              ? action(
+                  t('shortcuts.splitDown'),
+                  <Rows2 />,
+                  () => splitPane(current.id, 'bottom'),
+                  ['split', 'pane', 'horizontal'],
+                  'splitDown',
+                )
+              : null}
+            {current?.kind === 'workspace' && current.panes.length > 1
+              ? action(
+                  t('shortcuts.zoomPane'),
+                  <Maximize2 />,
+                  () => useApp.getState().toggleZoom(current.id),
+                  ['split', 'pane', 'zoom', 'maximize'],
+                  'zoomPane',
                 )
               : null}
             {current?.kind === 'terminal'

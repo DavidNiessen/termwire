@@ -88,10 +88,12 @@
     "linux": {
       "deb": {
         "section": "net",
-        "depends": []
+        "depends": [],
+        "desktopTemplate": "linux/vaultport.desktop"
       },
       "rpm": {
-        "release": "1"
+        "release": "1",
+        "desktopTemplate": "linux/vaultport.desktop"
       },
       "appimage": {
         "bundleMediaFramework": false
@@ -109,7 +111,8 @@
       },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English", "German"]
+        "languages": ["English", "German"],
+        "installerHooks": "windows/installer-hooks.nsh"
       },
       "wix": {
         "language": ["en-US", "de-DE"]

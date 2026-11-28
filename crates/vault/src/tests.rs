@@ -2,14 +2,31 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::*;
+use base64::Engine as _;
 use core_model::{Group, Host, KeyAlgorithm, KeyId, KeyMeta, KeyStorage};
 use rusqlite::Connection;
 
 fn opts(pw: &[u8]) -> CreateOptions<'_> {
-    CreateOptions {
-        password: Some(pw),
-        device_key: None,
-        kdf: KdfParams::insecure_for_tests(),
+    CreateOptions::with_password(pw, KdfParams::insecure_for_tests())
+}
+
+fn factor_slot(kind: SlotKind, factor: &[u8]) -> NewSlot<'_> {
+    NewSlot {
+        kind,
+        label: String::new(),
+        meta: serde_json::json!({ "test": true }),
+        kdf: None,
+        secret: SlotSecret::factor(factor),
+    }
+}
+
+fn pin_slot<'a>(pin: &'a [u8], secret: &'a [u8]) -> NewSlot<'a> {
+    NewSlot {
+        kind: SlotKind::Pin,
+        label: String::new(),
+        meta: serde_json::Value::Null,
+        kdf: Some(KdfParams::insecure_for_tests()),
+        secret: SlotSecret::both(pin, secret),
     }
 }
 
@@ -45,40 +62,247 @@ fn validation_is_enforced() {
 }
 
 #[test]
-fn device_key_and_password_management() {
+fn slot_management() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");
-    let dk = SymmetricKey::generate().unwrap();
+    let device = [9u8; 32];
+    let passkey = [5u8; 32];
+    let device_id;
     {
         let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
         v.put(&Group::new("prod")).unwrap();
-        v.set_device_key(&dk).unwrap();
+        device_id = v.add_slot(&factor_slot(SlotKind::Device, &device)).unwrap();
+        v.add_slot(&factor_slot(SlotKind::Passkey, &passkey))
+            .unwrap();
         v.remove_password().unwrap();
+        let ids: Vec<_> = v.slots().iter().map(|s| s.id).collect();
+        v.remove_slot(ids[0]).unwrap();
         assert!(matches!(
-            v.remove_device_key(),
+            v.remove_slot(ids[1]),
             Err(VaultError::LastUnlockMethod)
         ));
     }
     let mut v = Vault::open(&path).unwrap();
-    assert_eq!(
-        v.unlock_methods(),
-        UnlockMethods {
-            password: false,
-            device_key: true
-        }
-    );
+    assert_eq!(v.slots().len(), 1);
+    assert_eq!(v.slots()[0].kind, SlotKind::Passkey);
     assert!(matches!(
         v.unlock_with_password(b"pw"),
         Err(VaultError::NoSuchUnlockMethod)
     ));
-    let other = SymmetricKey::generate().unwrap();
-    assert!(v.unlock_with_device_key(&other).is_err());
-    v.unlock_with_device_key(&dk).unwrap();
+    assert!(matches!(
+        v.unlock(device_id, &SlotSecret::factor(&device)),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    let id = v.slots()[0].id;
+    assert!(v.unlock(id, &SlotSecret::factor(&device)).is_err());
+    assert!(v.is_locked());
+    assert_eq!(
+        v.unlock(id, &SlotSecret::factor(&passkey)).unwrap(),
+        UnlockOutcome::Done
+    );
     assert_eq!(v.list::<Group>().unwrap().len(), 1);
     v.set_password(b"new", KdfParams::insecure_for_tests())
         .unwrap();
     v.lock();
     v.unlock_with_password(b"new").unwrap();
+    // Slot changes need the vault key.
+    v.lock();
+    assert!(matches!(
+        v.add_slot(&factor_slot(SlotKind::Device, &device)),
+        Err(VaultError::Locked)
+    ));
+    assert!(matches!(v.remove_slot(id), Err(VaultError::Locked)));
+}
+
+#[test]
+fn create_needs_a_standalone_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = [1u8; 32];
+    let none = CreateOptions {
+        password: None,
+        kdf: KdfParams::insecure_for_tests(),
+        slots: Vec::new(),
+    };
+    assert!(matches!(
+        Vault::create(dir.path().join("a.db"), &none),
+        Err(VaultError::LastUnlockMethod)
+    ));
+    let pin_only = CreateOptions {
+        password: None,
+        kdf: KdfParams::insecure_for_tests(),
+        slots: vec![pin_slot(b"1234", &secret)],
+    };
+    assert!(matches!(
+        Vault::create(dir.path().join("b.db"), &pin_only),
+        Err(VaultError::LastUnlockMethod)
+    ));
+    assert!(!dir.path().join("b.db").exists(), "nothing is written");
+    let device_only = CreateOptions {
+        password: None,
+        kdf: KdfParams::insecure_for_tests(),
+        slots: vec![factor_slot(SlotKind::Device, &secret)],
+    };
+    let v = Vault::create(dir.path().join("c.db"), &device_only).unwrap();
+    assert_eq!(v.slots().len(), 1);
+}
+
+#[test]
+fn pin_attempts_are_limited() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let secret = [4u8; 32];
+    let pin_id = {
+        let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+        v.add_slot(&pin_slot(b"2468", &secret)).unwrap()
+    };
+    let mut v = Vault::open(&path).unwrap();
+    // A correct PIN resets the counter.
+    for _ in 0..3 {
+        assert!(matches!(
+            v.unlock(pin_id, &SlotSecret::both(b"0000", &secret)),
+            Err(VaultError::Authentication)
+        ));
+    }
+    assert_eq!(v.slots()[1].failures, 3);
+    v.unlock(pin_id, &SlotSecret::both(b"2468", &secret))
+        .unwrap();
+    assert_eq!(v.slots()[1].failures, 0);
+    v.lock();
+    // The counter survives reopening (it is persisted before each attempt).
+    for _ in 0..2 {
+        assert!(v.unlock(pin_id, &SlotSecret::both(b"1", &secret)).is_err());
+    }
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    assert_eq!(v.slots()[1].failures, 2);
+    for _ in 0..2 {
+        assert!(matches!(
+            v.unlock(pin_id, &SlotSecret::both(b"1", &secret)),
+            Err(VaultError::Authentication)
+        ));
+    }
+    // The fifth wrong PIN deletes the slot.
+    assert!(matches!(
+        v.unlock(pin_id, &SlotSecret::both(b"1", &secret)),
+        Err(VaultError::SlotWiped)
+    ));
+    assert_eq!(v.slots().len(), 1);
+    assert!(matches!(
+        v.unlock(pin_id, &SlotSecret::both(b"2468", &secret)),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    // The PIN slot can never be the last one.
+    v.unlock_with_password(b"pw").unwrap();
+    let pin_id = v.add_slot(&pin_slot(b"2468", &secret)).unwrap();
+    let pw_id = v.slot_of(SlotKind::Password).unwrap().id;
+    assert!(matches!(
+        v.remove_slot(pw_id),
+        Err(VaultError::LastUnlockMethod)
+    ));
+    v.remove_slot(pin_id).unwrap();
+}
+
+#[test]
+fn replace_slot_turns_on_two_factor() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let prf = [6u8; 32];
+    let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+    let pw_id = v.slot_of(SlotKind::Password).unwrap().id;
+    let combined = v
+        .replace_slot(
+            pw_id,
+            &NewSlot {
+                kind: SlotKind::PasswordPasskey,
+                label: "YubiKey".into(),
+                meta: serde_json::json!({ "credentialId": "AAEC" }),
+                kdf: Some(KdfParams::insecure_for_tests()),
+                secret: SlotSecret::both(b"pw", &prf),
+            },
+        )
+        .unwrap();
+    assert_eq!(v.slots().len(), 1);
+    v.lock();
+    assert!(matches!(
+        v.unlock_with_password(b"pw"),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    assert!(v.unlock(combined, &SlotSecret::password(b"pw")).is_err());
+    assert!(v.unlock(combined, &SlotSecret::factor(&prf)).is_err());
+    assert!(matches!(
+        v.unlock(combined, &SlotSecret::both(b"px", &prf)),
+        Err(VaultError::Authentication)
+    ));
+    v.unlock(combined, &SlotSecret::both(b"pw", &prf)).unwrap();
+}
+
+/// Writes a format version 1 header (password and device wrap) for `v`.
+fn write_v1_header(v: &Vault, path: &std::path::Path, pw: &[u8], dk: &SymmetricKey) {
+    let t = SymmetricKey::generate().unwrap();
+    let vk = unwrap_exported_key(&t, &v.export_wrapped_key(&t).unwrap(), v.vault_id()).unwrap();
+    let kdf = KdfParams::insecure_for_tests();
+    let pw_blob = kdf
+        .derive(pw)
+        .unwrap()
+        .seal(
+            crate::slots::legacy_aad("password", v.vault_id()).as_bytes(),
+            vk.as_bytes(),
+        )
+        .unwrap();
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let header = serde_json::json!({
+        "version": 1,
+        "vaultId": v.vault_id(),
+        "createdAt": 1,
+        "password": { "kdf": kdf, "blob": b64.encode(pw_blob) },
+        "device": { "blob": v.export_wrapped_key(dk).unwrap() },
+    });
+    let c = Connection::open(path).unwrap();
+    c.execute(
+        "UPDATE meta SET value = ?1 WHERE key = 'header'",
+        [header.to_string()],
+    )
+    .unwrap();
+}
+
+#[test]
+fn version_1_headers_are_upgraded() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let dk = SymmetricKey::generate().unwrap();
+    {
+        let mut v = Vault::create(&path, &opts(b"other")).unwrap();
+        v.put(&Group::new("old")).unwrap();
+        write_v1_header(&v, &path, b"pw", &dk);
+    }
+    let mut v = Vault::open(&path).unwrap();
+    assert_eq!(v.slots().len(), 2);
+    assert!(v.slots().iter().all(|s| s.legacy));
+    v.unlock_with_password(b"pw").unwrap();
+    assert_eq!(v.list::<Group>().unwrap().len(), 1);
+    // The password wrap was replaced by a version 2 slot.
+    let pw = v.slot_of(SlotKind::Password).unwrap();
+    assert!(!pw.legacy);
+    v.lock();
+    drop(v);
+
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(b"pw").unwrap();
+    v.lock();
+    // The old device wrap is an auto-unlock slot the app must re-key.
+    let legacy = v.slot_of(SlotKind::AutoUnlock).unwrap().clone();
+    assert!(legacy.legacy);
+    let outcome = v
+        .unlock(legacy.id, &SlotSecret::factor(dk.as_bytes()))
+        .unwrap();
+    assert_eq!(outcome, UnlockOutcome::LegacyAutoUnlock(legacy.id));
+    let fresh = [2u8; 32];
+    let new_id = v
+        .replace_slot(legacy.id, &factor_slot(SlotKind::AutoUnlock, &fresh))
+        .unwrap();
+    v.lock();
+    v.unlock(new_id, &SlotSecret::factor(&fresh)).unwrap();
+    assert!(v.slots().iter().all(|s| !s.legacy));
 }
 
 #[test]
