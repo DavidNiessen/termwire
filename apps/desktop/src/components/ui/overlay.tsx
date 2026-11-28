@@ -149,6 +149,43 @@ export function ContextMenu({ children, items }: { children: ReactNode; items: M
   );
 }
 
+/** A menu opened at a point (e.g. where the user right-clicked), outside any trigger element. */
+export function PointMenu({
+  x,
+  y,
+  items,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  items: MenuItemDef[];
+  onClose: () => void;
+}) {
+  return (
+    <DropdownPrimitive.Root open modal={false} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DropdownPrimitive.Trigger asChild>
+        <span
+          aria-hidden
+          className="pointer-events-none fixed size-0"
+          style={{ left: x, top: y }}
+        />
+      </DropdownPrimitive.Trigger>
+      <DropdownPrimitive.Portal>
+        <DropdownPrimitive.Content
+          className={menuContent}
+          align="start"
+          side="bottom"
+          sideOffset={2}
+          collisionPadding={8}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+        >
+          {renderEntries(items, DropdownPrimitive.Item, DropdownPrimitive.Separator)}
+        </DropdownPrimitive.Content>
+      </DropdownPrimitive.Portal>
+    </DropdownPrimitive.Root>
+  );
+}
+
 /** Slide-in side panel (desktop inspector); becomes a full-height sheet on small screens. */
 export function Sheet({
   open,

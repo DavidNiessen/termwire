@@ -1207,5 +1207,13 @@
     "deleted": "The vault “{{name}}” was deleted from this device",
     "deleteCard": "Delete vault",
     "deleteCardHint": "Removes this vault and everything in it from this device, after you confirm with one of its unlock methods."
+  },
+  "menu": {
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "selectAll": "Select all",
+    "find": "Find…",
+    "clear": "Clear terminal"
   }
 }

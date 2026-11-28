@@ -16,10 +16,15 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpToLine,
   ChevronDown,
-  Lightbulb,
   ChevronUp,
+  ClipboardPaste,
+  Copy,
+  Eraser,
+  Lightbulb,
   Loader2,
   RotateCw,
+  Search,
+  TextSelect,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { askConfirm } from '@/components/ask';
+import { PointMenu } from '@/components/ui/overlay';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
@@ -128,6 +134,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const sessionRef = useRef<string | null>(null);
   const [prompt, setPrompt] = useState<PendingPrompt | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** Where the terminal's right-click menu is open. */
+  const [termMenu, setTermMenu] = useState<{ x: number; y: number; selection: boolean } | null>(
+    null,
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [searchOpts, setSearchOpts] = useState({
     caseSensitive: false,
@@ -1279,16 +1289,69 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         ref={containerRef}
         className="terminal-host min-h-0 flex-1"
         onContextMenu={(e) => {
-          if (!settingsRef.current.rightClickPaste) return;
           e.preventDefault();
-          void navigator.clipboard
-            .readText()
-            .then((text) => {
-              if (text) termRef.current?.paste(text);
-            })
-            .catch(() => undefined);
+          if (settingsRef.current.rightClickPaste) {
+            void readText()
+              .then((text) => {
+                if (text) termRef.current?.paste(text);
+              })
+              .catch(() => undefined);
+            return;
+          }
+          setTermMenu({
+            x: e.clientX,
+            y: e.clientY,
+            selection: termRef.current?.hasSelection() ?? false,
+          });
         }}
       />
+      {termMenu ? (
+        <PointMenu
+          x={termMenu.x}
+          y={termMenu.y}
+          onClose={() => {
+            setTermMenu(null);
+            termRef.current?.focus();
+          }}
+          items={[
+            {
+              label: t('menu.copy'),
+              icon: <Copy />,
+              disabled: !termMenu.selection,
+              onSelect: () => {
+                const term = termRef.current;
+                if (term) void writeText(term.getSelection());
+              },
+            },
+            {
+              label: t('menu.paste'),
+              icon: <ClipboardPaste />,
+              onSelect: () =>
+                void readText()
+                  .then((text) => {
+                    if (text) termRef.current?.paste(text);
+                  })
+                  .catch(() => undefined),
+            },
+            {
+              label: t('menu.selectAll'),
+              icon: <TextSelect />,
+              onSelect: () => termRef.current?.selectAll(),
+            },
+            { separator: true },
+            {
+              label: t('menu.find'),
+              icon: <Search />,
+              onSelect: () => runActionRef.current('search'),
+            },
+            {
+              label: t('menu.clear'),
+              icon: <Eraser />,
+              onSelect: () => runActionRef.current('clear'),
+            },
+          ]}
+        />
+      ) : null}
 
       {bellFlash ? (
         <div

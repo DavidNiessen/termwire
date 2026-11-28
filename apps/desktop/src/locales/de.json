@@ -1207,5 +1207,13 @@
     "deleted": "Der Tresor „{{name}}“ wurde von diesem Gerät gelöscht",
     "deleteCard": "Tresor löschen",
     "deleteCardHint": "Entfernt diesen Tresor mit allem Inhalt von diesem Gerät, nachdem du mit einer seiner Entsperrmethoden bestätigt hast."
+  },
+  "menu": {
+    "cut": "Ausschneiden",
+    "copy": "Kopieren",
+    "paste": "Einfügen",
+    "selectAll": "Alles auswählen",
+    "find": "Suchen…",
+    "clear": "Terminal leeren"
   }
 }

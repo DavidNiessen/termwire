@@ -422,3 +422,28 @@ test('Ctrl+A selects the typed command and typing replaces it', async ({ page, i
   await expect.poll(text).toContain('deploy\n');
   expect(await text()).not.toContain('Linux router');
 });
+
+test('right-click opens the app menus instead of the browser menu', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'right-click is a desktop gesture');
+  await unlock(page);
+  const omnibox = page.getByLabel('Find a host or type ssh user@hostname…');
+  await omnibox.fill('nginx');
+  await omnibox.selectText();
+  await omnibox.click({ button: 'right' });
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeEnabled();
+  await menu.getByRole('menuitem', { name: 'Cut' }).click();
+  await expect(omnibox).toHaveValue('');
+
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  await page.locator('.terminal-host').click({ button: 'right' });
+  await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: 'Find…' }).click();
+  await expect(page.getByRole('textbox', { name: 'Search output' })).toBeVisible();
+});

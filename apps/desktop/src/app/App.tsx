@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 
 import { Ambient } from '@/components/Ambient';
+import { AppContextMenu } from '@/components/AppContextMenu';
 import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
@@ -202,6 +203,7 @@ function Root() {
         )}
       </div>
       <AskHost />
+      <AppContextMenu />
       <Toaster
         theme={scheme}
         position="bottom-right"
