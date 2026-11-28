@@ -138,7 +138,7 @@ The agent's name is shown as the agent reports it ("It calls itself …"). Any p
 - **Allow once** — only this call.
 - **Allow for this session** — this tool on this host is allowed until the agent disconnects or the vault locks.
 
-If you do not answer within **5 minutes**, the request is denied.
+If you do not answer within **5 minutes**, the request is denied. Locking the vault denies every open request, and an agent can have at most 4 requests waiting at once.
 
 **Ask before** decides which calls need approval:
 

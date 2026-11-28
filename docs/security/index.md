@@ -43,7 +43,7 @@ Termwire handles private keys, passwords and access to production infrastructure
 
 - **Reachability:** a `0600` Unix socket or a local-only, per-user named pipe; no network listener. Connections must present a 256-bit token from a `0600` file, and on macOS and Linux the peer's user id must match.
 - **Secrets:** tools never return passwords, keys or vault data. Termwire opens connections itself, with full host-key verification.
-- **Authority:** the agent can only use the tools you allow (read-only mode), on the hosts you allow (host scope). Every call that changes something needs your approval in the app, with the exact command, path or content shown; approvals time out (denied) after 5 minutes; session grants end when the agent disconnects or the vault locks. A locked vault refuses all calls.
+- **Authority:** the agent can only use the tools you allow (read-only mode), on the hosts you allow (host scope). Every call that changes something needs your approval in the app, with the exact command, path or content shown; approvals time out (denied) after 5 minutes, at most 4 can be open per agent, and open ones are denied when the vault locks; session grants end when the agent disconnects or the vault locks. A locked vault refuses all calls.
 - **Residual risk — prompt injection:** output from your servers (logs, files, command output) flows into the agent's context and may contain instructions aimed at the model. Termwire cannot detect this. **Approvals are the control**: review each action, prefer _Allow once_ for anything destructive, and use read-only mode or a host allow-list when exploring. Also remember that what the agent reads is sent to wherever the AI tool runs its model.
 
 ## Out of scope

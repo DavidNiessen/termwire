@@ -1404,16 +1404,25 @@ impl mcp_server::Handler for AgentHandler {
                 destructive: def.destructive,
             };
             let host_id = Self::session_scope(&plan);
-            if !self
+            match self
                 .state
                 .approve(&self.app, ctx.connection_id, request, host_id.as_deref())
                 .await
             {
-                entry.outcome = AuditOutcome::Denied;
-                self.state.record(&self.app, entry);
-                return ToolResult::error(
-                    "The user denied this action in Termwire. Do not retry it unchanged.",
-                );
+                Ok(true) => {}
+                Ok(false) => {
+                    entry.outcome = AuditOutcome::Denied;
+                    self.state.record(&self.app, entry);
+                    return ToolResult::error(
+                        "The user denied this action in Termwire. Do not retry it unchanged.",
+                    );
+                }
+                Err(e) => {
+                    entry.outcome = AuditOutcome::Denied;
+                    entry.message = Some(e.to_owned());
+                    self.state.record(&self.app, entry);
+                    return ToolResult::error(e);
+                }
             }
         }
         match Box::pin(self.execute(plan)).await {
