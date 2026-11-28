@@ -8,6 +8,13 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use vault::CreateOptions;
 
+/// The test vault's master password, random per run (not a hard-coded secret).
+fn master() -> &'static str {
+    static PW: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| uuid::Uuid::now_v7().simple().to_string());
+    &PW
+}
+
 #[derive(Default)]
 struct MemKeyStore(Mutex<HashMap<String, Vec<u8>>>);
 
@@ -110,7 +117,7 @@ impl PasskeyAuth for FakeKeys {
 fn new_vault(dir: &std::path::Path) -> Vault {
     Vault::create(
         dir.join("v.vault"),
-        &CreateOptions::with_password(b"master-pw", KdfParams::insecure_for_tests()),
+        &CreateOptions::with_password(master().as_bytes(), KdfParams::insecure_for_tests()),
     )
     .unwrap()
 }
@@ -134,7 +141,7 @@ async fn device_slot_roundtrip() {
     let err = device_input(v.slots(), &dev).await.unwrap_err();
     assert_eq!(err.code, ErrorCode::Authentication);
     // The password still works.
-    let inputs = password_input(v.slots(), "master-pw").unwrap();
+    let inputs = password_input(v.slots(), master()).unwrap();
     apply_unlock(&mut v, &inputs, &ks).unwrap();
 }
 
@@ -166,7 +173,7 @@ async fn pin_is_wiped_after_five_wrong_attempts() {
     assert!(!MethodsInfo::of(v.slots()).pin);
     assert_eq!(ks.len(), 0);
     assert!(pin_input(v.slots(), &ks, vault_id, "4826").is_err());
-    let inputs = password_input(v.slots(), "master-pw").unwrap();
+    let inputs = password_input(v.slots(), master()).unwrap();
     apply_unlock(&mut v, &inputs, &ks).unwrap();
 }
 
@@ -231,7 +238,7 @@ async fn two_factor_needs_password_and_key() {
         &keys,
         "YubiKey",
         Some("1111"),
-        Some(("master-pw", KdfParams::insecure_for_tests())),
+        Some((master(), KdfParams::insecure_for_tests())),
     )
     .await
     .unwrap();
@@ -241,7 +248,7 @@ async fn two_factor_needs_password_and_key() {
     v.lock();
 
     // Password alone: no slot for it any more.
-    assert!(password_input(v.slots(), "master-pw").is_err());
+    assert!(password_input(v.slots(), master()).is_err());
     // A passkey alone: no passkey-only slot.
     assert!(passkey_input(v.slots(), &keys, None, None).await.is_err());
     // Wrong password with the right key.
@@ -252,7 +259,7 @@ async fn two_factor_needs_password_and_key() {
         apply_unlock(&mut v, &wrong, &ks).unwrap_err().code,
         ErrorCode::Authentication
     );
-    let right = passkey_input(v.slots(), &keys, Some("master-pw"), None)
+    let right = passkey_input(v.slots(), &keys, Some(master()), None)
         .await
         .unwrap();
     apply_unlock(&mut v, &right, &ks).unwrap();
