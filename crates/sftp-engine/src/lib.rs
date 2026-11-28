@@ -53,6 +53,7 @@ pub mod edit;
 mod error;
 mod fs;
 mod local;
+pub mod ops;
 pub mod path;
 mod remote;
 pub mod transfer;
@@ -66,6 +67,7 @@ pub use fs::{
     WriteMode, mode_string,
 };
 pub use local::Local;
+pub use ops::{MoveConflict, MoveReport, is_same_or_inside, move_into};
 pub use remote::Remote;
 pub use transfer::{
     Conflict, ConflictDecision, ConflictPolicy, ConflictResolver, TransferEvent, TransferId,

@@ -156,6 +156,12 @@ export const commands = {
 	fsMkdir: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_mkdir", { source, path }, options),
 	/**  Renames / moves an entry within one file system. */
 	fsRename: (source: FsSource, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_rename", { source, from, to }, options),
+	/**
+	 *  Moves `paths` into directory `to_dir` on one file system (drag and drop within a pane).
+	 *  `conflict` is `"keepBoth"` (rename to `name (1)`) or anything else to skip existing names.
+	 *  Refuses, before moving anything, to move a folder into itself or one of its subfolders.
+	 */
+	fsMove: (source: FsSource, paths: string[], toDir: string, conflict: string, options?: InvokeOptions) => __TAURI_INVOKE<FsMoveResult>("fs_move", { source, paths, toDir, conflict }, options),
 	/**  Changes Unix permissions. */
 	fsChmod: (source: FsSource, path: string, mode: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_chmod", { source, path, mode }, options),
 	/**  Deletes a file or (recursively, never following symlinks) a directory. */
@@ -595,6 +601,16 @@ export type FsListing_Deserialize = {
 export type FsListing_Serialize = {
 	path: string,
 	entries: FileEntry_Serialize[],
+};
+
+/**  Result of [`fs_move`]. */
+export type FsMoveResult = {
+	/**  Number of entries moved. */
+	moved: number,
+	/**  Sources left in place (already in the folder, or a skipped name conflict). */
+	skipped: string[],
+	/**  `path: error` for every source that could not be moved. */
+	failed: string[],
 };
 
 export type FsSource = { type: "local" } | { type: "remote"; hostId: string };
