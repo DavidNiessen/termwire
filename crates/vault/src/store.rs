@@ -254,10 +254,41 @@ fn parse_header(raw: &str) -> Result<Header, VaultError> {
     Ok(header)
 }
 
+/// SQLite's side files. They hold recent writes (the header too) until a checkpoint.
+const SIDE_FILES: [&str; 3] = ["-wal", "-shm", "-journal"];
+
+/// Creates the empty vault file, readable only by the user. Fails if it exists.
+fn create_file(path: &Path) -> Result<(), VaultError> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    match options.open(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(VaultError::Invalid(
+            format!("{} already exists", path.display()),
+        )),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Makes the vault file and its side files readable only by the user.
 #[cfg(unix)]
 fn restrict_permissions(path: &Path) -> Result<(), VaultError> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    let mode = std::fs::Permissions::from_mode(0o600);
+    std::fs::set_permissions(path, mode.clone())?;
+    for suffix in SIDE_FILES {
+        let mut side = path.as_os_str().to_owned();
+        side.push(suffix);
+        match std::fs::set_permissions(&side, mode.clone()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            r => r?,
+        }
+    }
     Ok(())
 }
 
@@ -296,6 +327,7 @@ impl Vault {
         opts: &CreateOptions<'_>,
     ) -> Result<Self, VaultError> {
         let path = path.to_path_buf();
+        // Early, before the slots are sealed; `create_file` checks again atomically.
         if path.exists() {
             return Err(VaultError::Invalid(format!(
                 "{} already exists",
@@ -310,6 +342,8 @@ impl Vault {
                 .push(Slot::seal(&vk, vault_id, &new, header.created_at)?);
         }
         check_remaining(&header.slots)?;
+        // SQLite gives its side files the mode of the database file.
+        create_file(&path)?;
         let conn = open_connection(&path)?;
         restrict_permissions(&path)?;
         let mut dev = [0u8; 8];
@@ -338,6 +372,10 @@ impl Vault {
         let path = path.as_ref().to_path_buf();
         if !path.exists() {
             return Err(VaultError::NotFound(path.display().to_string()));
+        }
+        // Vaults created by older versions may have readable side files.
+        if let Err(e) = restrict_permissions(&path) {
+            tracing::warn!(error = %e, "could not restrict the vault file's permissions");
         }
         let conn = open_connection(&path)?;
         let header_raw = read_header_raw(&conn)?;

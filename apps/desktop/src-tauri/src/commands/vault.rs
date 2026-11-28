@@ -118,6 +118,20 @@ fn join_err(e: impl std::fmt::Display) -> CmdError {
     CmdError::internal(e.to_string())
 }
 
+/// Creates the vaults directory (and its parents) if needed, readable only by the user.
+pub(crate) fn create_vaults_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+        builder.mode(0o700).create(dir)?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+    }
+    #[cfg(not(unix))]
+    builder.create(dir)
+}
+
 async fn capabilities() -> UnlockCapabilities {
     let device = platform::device();
     let passkeys = platform::passkeys();
@@ -252,6 +266,10 @@ pub async fn vault_startup(
     if state.startup_done.swap(true, Ordering::SeqCst) {
         return status(&state).await;
     }
+    // Also tightens a directory created by an older version.
+    if let Err(e) = create_vaults_dir(&state.vaults_dir()) {
+        tracing::warn!(error = %e, "could not create the vaults directory");
+    }
     let on_disk = list_vault_files(&state.vaults_dir())?;
     let registry = state.update_registry(|r| r.clone())?;
     let vaults_dir = state.vaults_dir();
@@ -308,7 +326,7 @@ pub async fn vault_create(
     if path.exists() {
         return Err(CmdError::invalid("a vault with this name already exists"));
     }
-    std::fs::create_dir_all(state.vaults_dir())?;
+    create_vaults_dir(&state.vaults_dir())?;
     let password = request.password.map(Zeroizing::new);
     if password.as_ref().is_some_and(|p| p.chars().count() < 8) {
         return Err(CmdError::invalid(
@@ -1035,4 +1053,24 @@ pub async fn vault_set_auto_unlock(
         remove(&state, existing).await?;
     }
     status(&state).await
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    #[cfg(unix)]
+    #[test]
+    fn the_vaults_dir_is_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("data").join("vaults");
+        super::create_vaults_dir(&dir).unwrap();
+        let mode = || std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(), 0o700);
+        // An existing directory is tightened too.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        super::create_vaults_dir(&dir).unwrap();
+        assert_eq!(mode(), 0o700);
+    }
 }

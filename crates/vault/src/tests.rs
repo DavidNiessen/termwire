@@ -58,6 +58,39 @@ fn create_unlock_lock_cycle() {
     assert!(v.get::<Host>(&host.id.to_string()).is_err());
 }
 
+#[cfg(unix)]
+#[test]
+fn vault_files_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let file = |suffix: &str| {
+        let mut p = path.clone().into_os_string();
+        p.push(suffix);
+        std::path::PathBuf::from(p)
+    };
+    let mode = |suffix: &str| {
+        std::fs::metadata(file(suffix))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+    v.put(&Group::new("prod")).unwrap();
+    for suffix in ["", "-wal", "-shm"] {
+        assert_eq!(mode(suffix), 0o600, "{suffix}");
+    }
+    // Opening tightens side files left readable by older versions.
+    std::fs::set_permissions(file("-wal"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    let _other = Vault::open(&path).unwrap();
+    assert_eq!(mode("-wal"), 0o600);
+    assert!(matches!(
+        Vault::create(&path, &opts(b"pw")),
+        Err(VaultError::Invalid(_))
+    ));
+}
+
 #[test]
 fn validation_is_enforced() {
     let dir = tempfile::tempdir().unwrap();
