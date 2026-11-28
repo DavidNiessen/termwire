@@ -77,7 +77,7 @@
 | Keys & identities | Ed25519/ECDSA/RSA generation and import, OpenSSH certificates, FIDO2 `sk-` keys, non-exportable keys in the Secure Enclave, Windows Hello/TPM and Android Keystore, identities shared across hosts, "install on host".                                            |
 | Organisation      | Groups with per-setting inheritance, tags, snippets with `{{variables}}`, port-forwarding rules, known hosts with strict host-key checking, encrypted session logs with replay.                                                                                   |
 | Import            | `~/.ssh/config`, `known_hosts`, CSV, PuTTY, MobaXterm, SecureCRT; AWS, DigitalOcean and Azure inventories (credentials stay on the device).                                                                                                                       |
-| Sync              | End-to-end encrypted, conflict-free sync through a folder (iCloud Drive, Dropbox, Syncthing…), WebDAV or S3-compatible storage, encrypted `.vaultport` backups, QR pairing.                                                                                        |
+| Sync              | End-to-end encrypted, conflict-free sync through a folder (iCloud Drive, Dropbox, Syncthing…), WebDAV, S3-compatible storage or a Git repository over SSH, encrypted `.vaultport` backups, QR pairing.                                                                                        |
 | Local AI          | Optional command generation with a small model that runs fully on the device: Ctrl+\` or `# what you want` at the prompt, and "fix with AI" for failed commands. Suggestions are inserted, never executed.                                                       |
 | AI agents         | Built-in [MCP](https://modelcontextprotocol.io) server: Claude Code, Claude Desktop, Cursor, VS Code or Codex can list hosts, run commands, read and write files, read your open terminals and type into them, and manage tunnels — locally, without seeing credentials, with your approval in the app. |
 | Design            | Native-feeling custom title bar per OS, dark/light themes and colour presets, a see-through default terminal theme over a living background glow, keyboard-first with a command palette, responsive from phone to desktop, English and German.                    |
@@ -172,7 +172,6 @@ docker/test-servers/ OpenSSH and friends for integration tests
 
 Vaultport is pre-1.0. These parts are not finished yet:
 
-- **Git sync:** the engine supports it, but the app does not offer it yet.
 - **Not yet tested on real hardware:**
   - FIDO2 keys, Secure Enclave, Windows Hello, Android Keystore and serial devices;
   - Mosh against a real `mosh-server`;

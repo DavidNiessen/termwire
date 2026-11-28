@@ -3,16 +3,21 @@
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::{AppState, OpenVault};
-use core_model::SecretRef;
+use core_model::{Credential, SecretRef};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use sync::backends::{FolderBackend, S3Backend, S3Config, WebDavBackend, WebDavCredentials};
-use sync::{SyncBackend, SyncEngine, SyncError, SyncState};
+use sync::backends::{
+    FolderBackend, GIT_DEFAULT_BRANCH, GitBackend, S3Backend, S3Config, SmartTransport, SshRemote,
+    WebDavBackend, WebDavCredentials, validate_branch,
+};
+use sync::{SyncBackend, SyncEngine, SyncError, SyncReport, SyncState};
 use tauri::{AppHandle, Emitter, State};
 use vault::{CreateOptions, KdfParams, Vault};
 use zeroize::Zeroizing;
 
 const TARGETS: &str = "syncTargets";
+/// Field of a pairing offer's backend configuration carrying the Git server's host keys.
+const PAIRED_KNOWN_HOSTS: &str = "knownHosts";
 
 /// Non-secret configuration of a sync target.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -34,9 +39,20 @@ pub enum SyncTargetConfig {
         access_key_id: String,
     },
     Git {
+        /// SSH remote: `git@github.com:me/vault.git` or `ssh://user@host:port/path.git`.
         remote: String,
+        /// Branch holding the sync data; a dedicated branch so the user's own branches are
+        /// never written.
+        #[serde(default = "default_git_branch")]
         branch: String,
+        /// Vault identity or key to authenticate with (`None`: the system SSH agent).
+        #[serde(default)]
+        credential: Option<Credential>,
     },
+}
+
+fn default_git_branch() -> String {
+    GIT_DEFAULT_BRANCH.to_owned()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -67,6 +83,7 @@ pub struct SyncSummary {
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingInfo {
+    /// Empty when the offer is too large for a QR code (use `payload` instead).
     pub qr_svg: String,
     pub payload: String,
     pub code: String,
@@ -89,10 +106,31 @@ fn map_sync(e: SyncError) -> CmdError {
     CmdError::new(code, e.to_string())
 }
 
+/// Git targets saved before they could authenticate were created with a hard-coded `main`
+/// branch (and could never sync); they move to the dedicated sync branch so syncing never
+/// writes to the user's `main`. Such configs are recognized by the missing `credential`.
+fn migrate_config(config: &mut serde_json::Value) {
+    if config.get("type").and_then(serde_json::Value::as_str) == Some("git")
+        && config.get("credential").is_none()
+        && let Some(obj) = config.as_object_mut()
+    {
+        obj.insert("branch".into(), GIT_DEFAULT_BRANCH.into());
+        obj.insert("credential".into(), serde_json::Value::Null);
+    }
+}
+
 fn load_targets(v: &Vault) -> CmdResult<TargetList> {
-    Ok(v.get_settings(TARGETS)?
-        .and_then(|j| serde_json::from_value(j).ok())
-        .unwrap_or_default())
+    let Some(mut raw) = v.get_settings(TARGETS)? else {
+        return Ok(TargetList::default());
+    };
+    if let Some(targets) = raw.get_mut("targets").and_then(|t| t.as_array_mut()) {
+        for t in targets {
+            if let Some(c) = t.get_mut("config") {
+                migrate_config(c);
+            }
+        }
+    }
+    Ok(serde_json::from_value(raw).unwrap_or_default())
 }
 
 fn save_targets(v: &mut Vault, list: &TargetList) -> CmdResult<()> {
@@ -140,10 +178,13 @@ pub fn sync_add_target(
                 return Err(CmdError::invalid("invalid S3 settings"));
             }
         }
-        SyncTargetConfig::Git { remote, .. } => {
-            if remote.is_empty() {
-                return Err(CmdError::invalid("enter a repository"));
-            }
+        SyncTargetConfig::Git { remote, branch, .. } => {
+            let plain = |e: SyncError| match e {
+                SyncError::Unsupported(m) | SyncError::Backend(m) => CmdError::invalid(m),
+                other => CmdError::invalid(other.to_string()),
+            };
+            SshRemote::parse(remote).map_err(plain)?;
+            validate_branch(branch).map_err(plain)?;
         }
     }
     state.with_vault(|v| {
@@ -179,7 +220,14 @@ pub fn sync_remove_target(state: State<'_, AppState>, id: String) -> CmdResult<(
         }
         list.targets.retain(|t| t.id != id);
         save_targets(v, &list)
-    })
+    })?;
+    // The local Git working repository is only a cache of the remote.
+    if let Ok(dir) = crate::sync_git::repo_dir(&state.data_dir, &id)
+        && dir.exists()
+    {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    Ok(())
 }
 
 fn build_backend(
@@ -232,7 +280,7 @@ fn build_backend(
         SyncTargetConfig::Git { .. } => {
             return Err(CmdError::new(
                 ErrorCode::Unsupported,
-                "Git sync requires the SSH engine transport",
+                "Git targets sync through sync_git",
             ));
         }
     })
@@ -275,33 +323,19 @@ impl Drop for Borrowed<'_> {
     }
 }
 
-/// Runs a sync with one target.
-#[tauri::command]
-#[specta::specta]
-pub async fn sync_now(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: String,
-) -> CmdResult<SyncSummary> {
-    let (target, secret) = state.with_vault(|v| {
-        let list = load_targets(v)?;
-        let t = list
-            .targets
-            .into_iter()
-            .find(|t| t.id == id)
-            .ok_or_else(|| CmdError::not_found("sync target not found"))?;
-        let s = match t.secret {
-            Some(r) => Some(v.get_secret(r)?),
-            None => None,
-        };
-        Ok((t, s))
-    })?;
-    let backend = build_backend(&target.config, secret)?;
-    // `Vault` is not `Sync`, so the engine runs on a dedicated current-thread runtime inside
-    // a blocking task, with the vault temporarily moved out of the shared slot.
+/// Runs the sync engine with the vault temporarily moved out of the shared slot.
+///
+/// `Vault` is not `Sync`, so the engine runs on a dedicated current-thread runtime inside a
+/// blocking task. The outer error is about the vault (not open, locked), the inner one is
+/// the sync result.
+async fn run_engine(
+    state: &AppState,
+    id: &str,
+    backend: Box<dyn SyncBackend>,
+) -> CmdResult<Result<SyncReport, SyncError>> {
     let slot = state.vault.clone();
-    let id2 = id.clone();
-    let summary = tauri::async_runtime::spawn_blocking(move || -> CmdResult<SyncSummary> {
+    let id = id.to_owned();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<Result<SyncReport, SyncError>> {
         let state_ref = AppState {
             data_dir: std::path::PathBuf::new(),
             vault: slot,
@@ -312,12 +346,28 @@ pub async fn sync_now(
             .enable_all()
             .build()
             .map_err(|e| CmdError::internal(e.to_string()))?;
-        let mut sync_state = SyncState::load(vault, &id2).map_err(map_sync)?;
+        let mut sync_state = match SyncState::load(vault, &id) {
+            Ok(s) => s,
+            Err(e) => return Ok(Err(e)),
+        };
         let result =
             rt.block_on(SyncEngine::default().sync(vault, backend.as_ref(), &mut sync_state));
-        let _ = sync_state.save(vault, &id2);
+        let _ = sync_state.save(vault, &id);
+        Ok(result)
+    })
+    .await
+    .map_err(|e| CmdError::internal(e.to_string()))?
+}
+
+/// Records the outcome on the target and turns it into the command result.
+fn finish(
+    state: &AppState,
+    id: &str,
+    result: Result<SyncReport, SyncError>,
+) -> CmdResult<SyncSummary> {
+    state.with_vault(|vault| {
         let mut list = load_targets(vault)?;
-        let entry = list.targets.iter_mut().find(|t| t.id == id2);
+        let entry = list.targets.iter_mut().find(|t| t.id == id);
         match result {
             Ok(report) => {
                 if let Some(e) = entry {
@@ -345,8 +395,94 @@ pub async fn sync_now(
             }
         }
     })
-    .await
-    .map_err(|e| CmdError::internal(e.to_string()))??;
+}
+
+/// Git targets currently syncing (one run per local working repository).
+static GIT_RUNNING: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+
+struct RunningGuard(String);
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        GIT_RUNNING.lock().retain(|i| i != &self.0);
+    }
+}
+
+/// Git cycle: pull (fetch + merge into the local working repository), run the engine on it,
+/// push. SSH happens only while the vault is in its slot (Known Hosts and prompts need it).
+async fn sync_git(
+    app: &AppHandle,
+    state: &AppState,
+    target: &SyncTarget,
+    secret: Option<Zeroizing<Vec<u8>>>,
+) -> CmdResult<Result<SyncReport, SyncError>> {
+    let SyncTargetConfig::Git {
+        remote,
+        branch,
+        credential,
+    } = &target.config
+    else {
+        return Err(CmdError::internal("not a Git target"));
+    };
+    let _guard = {
+        let mut running = GIT_RUNNING.lock();
+        if running.contains(&target.id) {
+            return Err(CmdError::invalid("this target is already syncing"));
+        }
+        running.push(target.id.clone());
+        RunningGuard(target.id.clone())
+    };
+    let dir = crate::sync_git::repo_dir(&state.data_dir, &target.id)?;
+    let backend = match GitBackend::init(&dir).and_then(|b| b.with_branch(branch)) {
+        Ok(b) => b,
+        Err(e) => return Ok(Err(e)),
+    };
+    let connector = crate::sync_git::SshGitConnector::new(
+        app,
+        remote,
+        credential.as_ref(),
+        secret.as_deref().map(|s| &s[..]),
+    )?;
+    let transport = SmartTransport::new(connector);
+    let result = match backend.exchange(&transport).await {
+        Err(e) => Ok(Err(e)),
+        Ok(_) => match run_engine(state, &target.id, Box::new(backend.clone())).await {
+            Ok(Ok(report)) => Ok(backend.exchange(&transport).await.map(|_| report)),
+            other => other,
+        },
+    };
+    transport.connector().close().await;
+    result
+}
+
+/// Runs a sync with one target.
+#[tauri::command]
+#[specta::specta]
+pub async fn sync_now(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> CmdResult<SyncSummary> {
+    let (target, secret) = state.with_vault(|v| {
+        let list = load_targets(v)?;
+        let t = list
+            .targets
+            .into_iter()
+            .find(|t| t.id == id)
+            .ok_or_else(|| CmdError::not_found("sync target not found"))?;
+        let s = match t.secret {
+            Some(r) => Some(v.get_secret(r)?),
+            None => None,
+        };
+        Ok((t, s))
+    })?;
+    let result = if matches!(target.config, SyncTargetConfig::Git { .. }) {
+        sync_git(&app, &state, &target, secret).await?
+    } else {
+        let backend = build_backend(&target.config, secret)?;
+        run_engine(&state, &id, backend).await?
+    };
+    let summary = finish(&state, &id, result)?;
     for kind in [
         "host",
         "group",
@@ -441,14 +577,36 @@ pub async fn sync_import_file(
 pub fn sync_start_pairing(state: State<'_, AppState>) -> CmdResult<PairingInfo> {
     state.with_vault(|v| {
         let targets = load_targets(v)?;
-        let backend = targets
-            .targets
-            .first()
-            .map_or(serde_json::Value::Null, |t| {
-                serde_json::to_value(&t.config).unwrap_or_default()
-            });
-        let secret = match targets.targets.first().and_then(|t| t.secret) {
-            Some(r) => Some(v.get_secret(r)?),
+        let first = targets.targets.first();
+        let mut backend = first.map_or(serde_json::Value::Null, |t| {
+            serde_json::to_value(&t.config).unwrap_or_default()
+        });
+        let secret = match first {
+            // The key is a vault entity the new device only gets by syncing, so a bootstrap
+            // copy travels with the offer, as do the server's trusted host keys.
+            Some(SyncTarget {
+                config:
+                    SyncTargetConfig::Git {
+                        remote, credential, ..
+                    },
+                secret,
+                ..
+            }) => {
+                let known = crate::sync_git::known_hosts_for(v, remote)?;
+                if !known.is_empty()
+                    && let Some(obj) = backend.as_object_mut()
+                {
+                    obj.insert(
+                        PAIRED_KNOWN_HOSTS.into(),
+                        serde_json::to_value(known).unwrap_or_default(),
+                    );
+                }
+                crate::sync_git::pairing_secret(v, credential.as_ref(), *secret)?
+            }
+            Some(t) => match t.secret {
+                Some(r) => Some(v.get_secret(r)?),
+                None => None,
+            },
             None => None,
         };
         let offer = sync::pairing::create_offer(
@@ -459,14 +617,20 @@ pub fn sync_start_pairing(state: State<'_, AppState>) -> CmdResult<PairingInfo> 
         )
         .map_err(map_sync)?;
         let payload = offer.payload.to_qr_string().map_err(map_sync)?;
-        let qr =
-            qrcode::QrCode::with_error_correction_level(payload.as_bytes(), qrcode::EcLevel::M)
-                .map_err(|e| CmdError::internal(e.to_string()))?;
-        let svg = qr
-            .render::<qrcode::render::svg::Color<'_>>()
-            .min_dimensions(256, 256)
-            .quiet_zone(true)
-            .build();
+        // A large key (e.g. RSA 4096 for a Git target) can exceed what a QR code holds;
+        // the pairing text still works then (`qr_svg` is empty).
+        let svg = match qrcode::QrCode::with_error_correction_level(
+            payload.as_bytes(),
+            qrcode::EcLevel::M,
+        ) {
+            Ok(qr) => qr
+                .render::<qrcode::render::svg::Color<'_>>()
+                .min_dimensions(256, 256)
+                .quiet_zone(true)
+                .build(),
+            Err(qrcode::types::QrError::DataTooLong) => String::new(),
+            Err(e) => return Err(CmdError::internal(e.to_string())),
+        };
         Ok(PairingInfo {
             qr_svg: svg,
             payload,
@@ -516,7 +680,12 @@ pub async fn sync_accept_pairing(
                 kdf,
             },
         )?;
-        if let Ok(config) = serde_json::from_value::<SyncTargetConfig>(accepted.backend.clone()) {
+        let mut backend = accepted.backend.clone();
+        migrate_config(&mut backend);
+        if let Ok(config) = serde_json::from_value::<SyncTargetConfig>(backend) {
+            if let Some(known) = accepted.backend.get(PAIRED_KNOWN_HOSTS) {
+                crate::sync_git::import_known_hosts(&mut vault, known)?;
+            }
             let secret = match &accepted.backend_secret {
                 Some(s) => Some(vault.put_secret(s, true)?),
                 None => None,
@@ -540,4 +709,58 @@ pub async fn sync_accept_pairing(
     })
     .await
     .map_err(|e| CmdError::internal(e.to_string()))?
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn git_parts(value: serde_json::Value) -> (String, Option<Credential>) {
+        match serde_json::from_value(value).unwrap() {
+            SyncTargetConfig::Git {
+                branch, credential, ..
+            } => (branch, credential),
+            other => panic!("not a Git target: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn legacy_git_targets_move_to_the_sync_branch() {
+        // Saved by earlier versions, whose UI hard-coded `main`.
+        let mut legacy = serde_json::json!({
+            "type": "git", "remote": "git@github.com:me/vault.git", "branch": "main"
+        });
+        migrate_config(&mut legacy);
+        assert_eq!(git_parts(legacy), (GIT_DEFAULT_BRANCH.to_owned(), None));
+
+        // Current targets keep their branch and credential.
+        let credential = Credential::Inline {
+            username: None,
+            password: None,
+            keys: Vec::new(),
+        };
+        let config = SyncTargetConfig::Git {
+            remote: "ssh://git@example.com/vault.git".into(),
+            branch: "main".into(),
+            credential: Some(credential.clone()),
+        };
+        let mut value = serde_json::to_value(&config).unwrap();
+        migrate_config(&mut value);
+        assert_eq!(git_parts(value), ("main".to_owned(), Some(credential)));
+
+        // The default branch applies when it is missing.
+        let minimal = serde_json::json!({
+            "type": "git", "remote": "host:vault.git", "credential": null
+        });
+        assert_eq!(git_parts(minimal), (GIT_DEFAULT_BRANCH.to_owned(), None));
+
+        // Other target types are untouched.
+        let mut folder = serde_json::json!({ "type": "folder", "path": "/x" });
+        migrate_config(&mut folder);
+        assert_eq!(
+            folder,
+            serde_json::json!({ "type": "folder", "path": "/x" })
+        );
+    }
 }

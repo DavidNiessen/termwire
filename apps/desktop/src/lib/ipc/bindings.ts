@@ -1013,6 +1013,7 @@ export type OsKind = "unknown" | "linux" | "ubuntu" | "debian" | "fedora" | "rhe
 export type PackageId = string;
 
 export type PairingInfo = {
+	/**  Empty when the offer is too large for a QR code (use `payload` instead). */
 	qrSvg: string,
 	payload: string,
 	code: string,
@@ -1363,10 +1364,28 @@ export type SyncTarget = SyncTarget_Serialize | SyncTarget_Deserialize;
 export type SyncTargetConfig = SyncTargetConfig_Serialize | SyncTargetConfig_Deserialize;
 
 /**  Non-secret configuration of a sync target. */
-export type SyncTargetConfig_Deserialize = { type: "folder"; path: string } | { type: "webdav"; url: string; username: string } | { type: "s3"; endpoint?: string | null; bucket: string; region: string; prefix: string; accessKeyId: string } | { type: "git"; remote: string; branch: string };
+export type SyncTargetConfig_Deserialize = { type: "folder"; path: string } | { type: "webdav"; url: string; username: string } | { type: "s3"; endpoint?: string | null; bucket: string; region: string; prefix: string; accessKeyId: string } | { type: "git"; 
+/**  SSH remote: `git@github.com:me/vault.git` or `ssh://user@host:port/path.git`. */
+remote: string; 
+/**
+ *  Branch holding the sync data; a dedicated branch so the user's own branches are
+ *  never written.
+ */
+branch?: string; 
+/**  Vault identity or key to authenticate with (`None`: the system SSH agent). */
+credential?: Credential_Deserialize | null };
 
 /**  Non-secret configuration of a sync target. */
-export type SyncTargetConfig_Serialize = { type: "folder"; path: string } | { type: "webdav"; url: string; username: string } | { type: "s3"; endpoint: string | null; bucket: string; region: string; prefix: string; accessKeyId: string } | { type: "git"; remote: string; branch: string };
+export type SyncTargetConfig_Serialize = { type: "folder"; path: string } | { type: "webdav"; url: string; username: string } | { type: "s3"; endpoint: string | null; bucket: string; region: string; prefix: string; accessKeyId: string } | { type: "git"; 
+/**  SSH remote: `git@github.com:me/vault.git` or `ssh://user@host:port/path.git`. */
+remote: string; 
+/**
+ *  Branch holding the sync data; a dedicated branch so the user's own branches are
+ *  never written.
+ */
+branch: string; 
+/**  Vault identity or key to authenticate with (`None`: the system SSH agent). */
+credential: Credential_Serialize | null };
 
 export type SyncTarget_Deserialize = {
 	id: string,
