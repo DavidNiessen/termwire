@@ -1194,7 +1194,11 @@
     "recoverySaved": "Ich habe diese Codes sicher aufbewahrt",
     "recoveryRemoveTitle": "Wiederherstellungscodes entfernen?",
     "recoverySave": "Als Datei speichern",
-    "recoveryFileSaved": "Wiederherstellungscodes gespeichert"
+    "recoveryFileSaved": "Wiederherstellungscodes gespeichert",
+    "turnOn": "Einschalten",
+    "proveDescription": "Bestätige mit einer der Entsperrmethoden des Tresors, dass du es bist.",
+    "proveRecoveryHint": "Der Code wird verbraucht.",
+    "provePrompted": "Du wirst beim Klick auf „{{action}}“ zur Bestätigung aufgefordert."
   },
   "vaults": {
     "create": "Tresor erstellen",

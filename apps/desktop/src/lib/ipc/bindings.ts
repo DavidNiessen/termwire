@@ -32,8 +32,11 @@ export const commands = {
 	vaultUnlock: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_unlock", { name, request }, options),
 	/**  Locks the open vault and wipes decrypted data from memory. */
 	vaultLock: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", undefined, options),
-	/**  Sets or changes the master password of the open vault. */
-	vaultSetPassword: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_password", { password }, options),
+	/**
+	 *  Sets or changes the master password of the open vault, after `proof` that the user can
+	 *  open it. Right after an unlock with a recovery code no proof is needed: the code was it.
+	 */
+	vaultSetPassword: (password: string, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_password", { password, proof }, options),
 	/**  Removes the master password (only allowed when another unlock method remains). */
 	vaultRemovePassword: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_password", undefined, options),
 	/**  Turns device unlock (Windows Hello, Touch ID, or the key store) on or off. */
@@ -54,18 +57,19 @@ export const commands = {
 	 */
 	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin }, options),
 	/**
-	 *  Creates a new set of recovery codes (replacing any earlier set) and returns them. They are
-	 *  shown once: the vault keeps only their wraps.
+	 *  Creates a new set of recovery codes (replacing any earlier set), after `proof` that the
+	 *  user can open the vault, and returns them. They are shown once: the vault keeps only their
+	 *  wraps.
 	 */
-	vaultNewRecoveryCodes: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("vault_new_recovery_codes", undefined, options),
+	vaultNewRecoveryCodes: (proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("vault_new_recovery_codes", { proof }, options),
 	/**  Removes every recovery code of the open vault. */
 	vaultRemoveRecoveryCodes: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_recovery_codes", undefined, options),
 	/**
-	 *  Saves recovery codes the user was just shown to a text file at `path` (chosen in the save
-	 *  dialog). Only well-formed codes are accepted and the file holds nothing else, so this
-	 *  cannot be used to write arbitrary content.
+	 *  Saves recovery codes the user was just shown to a text file the user picks in the system
+	 *  save dialog, which asks before it replaces a file. Only well-formed codes are accepted and
+	 *  the file holds nothing else. Returns `false` if the dialog was cancelled.
 	 */
-	vaultSaveRecoveryCodes: (path: string, codes: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("vault_save_recovery_codes", { path, codes }, options),
+	vaultSaveRecoveryCodes: (codes: string[], options?: InvokeOptions) => __TAURI_INVOKE<boolean>("vault_save_recovery_codes", { codes }, options),
 	/**
 	 *  Deletes vault `name` from this device, after the user proves with `request` that they can
 	 *  open it (any of its unlock methods; a recovery code is used up, like the vault). The proof
@@ -75,10 +79,10 @@ export const commands = {
 	 */
 	vaultDelete: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_delete", { name, request }, options),
 	/**
-	 *  Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). Off
-	 *  deletes the key-store entry.
+	 *  Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). On
+	 *  needs `proof` that the user can open the vault; off deletes the key-store entry.
 	 */
-	vaultSetAutoUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled }, options),
+	vaultSetAutoUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled, proof }, options),
 	listHosts: (options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize[]>("list_hosts", undefined, options),
 	saveHost: (entity: Host_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize>("save_host", { entity }, options),
 	/**  Deletes a host together with its inline secrets and port-forwarding rules. */

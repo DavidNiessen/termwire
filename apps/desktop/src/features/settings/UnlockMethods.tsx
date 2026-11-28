@@ -27,10 +27,11 @@ import { Switch } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { Card, Row } from '@/components/ui/misc';
 import { Dialog } from '@/components/ui/overlay';
-import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
+import { commands, errorMessage, type UnlockRequest, type VaultStatus } from '@/lib/ipc';
 
 import { DeleteVaultDialog } from '../vault-lock/DeleteVaultDialog';
 import { deviceLabelKey } from '../vault-lock/methods';
+import { ProofDialog } from '../vault-lock/Proof';
 
 type Run = (fn: () => Promise<VaultStatus>, ok: string) => Promise<boolean>;
 
@@ -90,6 +91,7 @@ export function UnlockMethods({
   const [tfPassword, setTfPassword] = useState('');
   const [tfPassword2, setTfPassword2] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [enablingAutoUnlock, setEnablingAutoUnlock] = useState(false);
   const passkeys = m.passkeys.filter((p) => !p.twoFactor);
   const twoFactorKeys = m.passkeys.filter((p) => p.twoFactor);
   const pinOk = pin.length >= 4 && pin === pin2;
@@ -372,11 +374,26 @@ export function UnlockMethods({
             label={t('unlock.autoUnlock')}
             checked={m.autoUnlock}
             disabled={busy}
-            onCheckedChange={(v) =>
-              void run(() => commands.vaultSetAutoUnlock(v), t('settings.saved'))
-            }
+            onCheckedChange={(v) => {
+              // Turning it on needs proof; turning it off does not.
+              if (v) setEnablingAutoUnlock(true);
+              else void run(() => commands.vaultSetAutoUnlock(false, null), t('settings.saved'));
+            }}
           />
         </Row>
+        {enablingAutoUnlock ? (
+          <ProofDialog
+            status={status}
+            title={t('unlock.autoUnlock')}
+            description={t('unlock.proveDescription')}
+            confirm={t('unlock.turnOn')}
+            onConfirm={async (proof) => {
+              onStatus(await commands.vaultSetAutoUnlock(true, proof));
+              toast.success(t('settings.saved'));
+            }}
+            onClose={() => setEnablingAutoUnlock(false)}
+          />
+        ) : null}
         <p className="text-warning mt-1 flex gap-2 text-xs" role="note">
           <TriangleAlert className="size-4 shrink-0" />
           {t(
@@ -405,38 +422,20 @@ function RecoveryCodes({
   const [run, busy] = useRun(onStatus);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [saved, setSaved] = useState(false);
+  const [proving, setProving] = useState(false);
   const count = status.methods.recoveryCodes;
 
-  const create = async () => {
-    if (
-      count > 0 &&
-      !(await askConfirm({
-        title: t('unlock.recoveryRenew'),
-        description: t('unlock.recoveryReplaceConfirm'),
-        confirm: t('unlock.recoveryRenew'),
-        danger: true,
-      }))
-    )
-      return;
-    try {
-      setSaved(false);
-      setCodes(await commands.vaultNewRecoveryCodes());
-      onStatus(await commands.vaultStatus());
-    } catch (e) {
-      toast.error(errorMessage(e));
-    }
+  const create = async (proof: UnlockRequest) => {
+    const next = await commands.vaultNewRecoveryCodes(proof);
+    setSaved(false);
+    setCodes(next);
+    onStatus(await commands.vaultStatus());
   };
 
+  // The core asks for the file in the system save dialog.
   const saveCodes = async (list: string[]) => {
     try {
-      const { save } = await import('@tauri-apps/plugin-dialog');
-      const path = await save({
-        defaultPath: `termwire-recovery-codes-${status.active ?? 'vault'}.txt`,
-        filters: [{ name: 'Text', extensions: ['txt'] }],
-      });
-      if (!path) return;
-      await commands.vaultSaveRecoveryCodes(path, list);
-      toast.success(t('unlock.recoveryFileSaved'));
+      if (await commands.vaultSaveRecoveryCodes(list)) toast.success(t('unlock.recoveryFileSaved'));
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -447,7 +446,7 @@ function RecoveryCodes({
       <p className="text-muted text-[13px]">{t('unlock.recoveryHint')}</p>
       <Row label={count > 0 ? t('unlock.recoveryLeft', { count }) : t('unlock.recoveryNone')}>
         <div className="flex gap-2">
-          <Button variant="secondary" disabled={busy} onClick={() => void create()}>
+          <Button variant="secondary" disabled={busy} onClick={() => setProving(true)}>
             <LifeBuoy className="size-4" />
             {count > 0 ? t('unlock.recoveryRenew') : t('unlock.recoveryCreate')}
           </Button>
@@ -476,6 +475,18 @@ function RecoveryCodes({
           ) : null}
         </div>
       </Row>
+      {proving ? (
+        <ProofDialog
+          status={status}
+          title={count > 0 ? t('unlock.recoveryRenew') : t('unlock.recoveryCreate')}
+          description={
+            count > 0 ? t('unlock.recoveryReplaceConfirm') : t('unlock.proveDescription')
+          }
+          confirm={count > 0 ? t('unlock.recoveryRenew') : t('unlock.recoveryCreate')}
+          onConfirm={create}
+          onClose={() => setProving(false)}
+        />
+      ) : null}
       {codes ? (
         <Dialog
           open

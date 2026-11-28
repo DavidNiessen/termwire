@@ -338,6 +338,13 @@ test('recovers a vault with a single-use recovery code', async ({ page, isMobile
   await page.getByRole('button', { name: 'Security', exact: true }).click();
   page.on('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Create recovery codes' }).click();
+  // Creating codes needs proof that it is you.
+  const proof = page.getByRole('dialog', { name: 'Create recovery codes' });
+  await proof.getByLabel('Master password').fill('nope');
+  await proof.getByRole('button', { name: 'Create recovery codes' }).click();
+  await expect(proof.getByRole('alert')).toContainText('wrong password');
+  await proof.getByLabel('Master password').fill('password');
+  await proof.getByRole('button', { name: 'Create recovery codes' }).click();
   const dialog = page.getByRole('dialog', { name: 'Your recovery codes' });
   const codes = await dialog
     .getByTestId('recovery-codes')

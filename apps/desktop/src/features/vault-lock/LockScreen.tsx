@@ -507,7 +507,8 @@ export function NewPasswordScreen({
     setBusy(true);
     setError(null);
     try {
-      const next = await commands.vaultSetPassword(password);
+      // Right after a recovery code: the code was the proof.
+      const next = await commands.vaultSetPassword(password, null);
       setPassword('');
       setConfirm('');
       onChange(next);

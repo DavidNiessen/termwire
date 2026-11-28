@@ -367,6 +367,54 @@ fn pin_attempts_are_counted_across_handles() {
 }
 
 #[test]
+fn proofs_check_a_method_without_unlocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let secret = [4u8; 32];
+    let (pin_id, codes) = {
+        let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+        let pin_id = v.add_slot(&pin_slot(b"2468", &secret)).unwrap();
+        (pin_id, v.new_recovery_codes().unwrap())
+    };
+    let mut v = Vault::open(&path).unwrap();
+    let pw_id = v.slot_of(SlotKind::Password).unwrap().id;
+    v.prove(pw_id, &SlotSecret::password(b"pw")).unwrap();
+    assert!(v.is_locked());
+    assert!(matches!(
+        v.prove(pw_id, &SlotSecret::password(b"px")),
+        Err(VaultError::Authentication)
+    ));
+    // A recovery code is used up.
+    assert_eq!(
+        v.prove_with_recovery_code(&codes[0]).unwrap(),
+        RECOVERY_CODE_COUNT - 1
+    );
+    assert!(matches!(
+        v.prove_with_recovery_code(&codes[0]),
+        Err(VaultError::Authentication)
+    ));
+    // PIN proofs count against the limit; a right PIN resets it.
+    let wrong = SlotSecret::both(b"0000", &secret);
+    assert!(v.prove(pin_id, &wrong).is_err());
+    v.prove(pin_id, &SlotSecret::both(b"2468", &secret))
+        .unwrap();
+    assert_eq!(v.slot_of(SlotKind::Pin).unwrap().failures, 0);
+    for _ in 1..MAX_PIN_ATTEMPTS {
+        assert!(matches!(
+            v.prove(pin_id, &wrong),
+            Err(VaultError::Authentication)
+        ));
+    }
+    assert!(matches!(
+        v.prove(pin_id, &wrong),
+        Err(VaultError::SlotWiped)
+    ));
+    // Proofs work on an unlocked vault too.
+    v.unlock_with_password(b"pw").unwrap();
+    v.prove(pw_id, &SlotSecret::password(b"pw")).unwrap();
+}
+
+#[test]
 fn stale_handles_do_not_undo_header_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");

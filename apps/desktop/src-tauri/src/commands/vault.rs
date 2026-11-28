@@ -408,6 +408,16 @@ async fn gather(slots: &[Slot], vault_id: Uuid, method: &Method) -> CmdResult<In
     }
 }
 
+fn recovery_code_error(e: vault::VaultError) -> CmdError {
+    match e {
+        vault::VaultError::Authentication => CmdError::new(
+            ErrorCode::Authentication,
+            "this recovery code is not valid for this vault, or it was used already",
+        ),
+        e => e.into(),
+    }
+}
+
 /// Unlocks vault `name` with a recovery code, which is used up. The vault then needs a new
 /// master password ([`VaultStatus::needs_new_password`]).
 async fn unlock_with_recovery_code(
@@ -429,13 +439,7 @@ async fn unlock_with_recovery_code(
         if open.vault.is_locked() {
             open.vault
                 .unlock_with_recovery_code(&code)
-                .map_err(|e| match e {
-                    vault::VaultError::Authentication => CmdError::new(
-                        ErrorCode::Authentication,
-                        "this recovery code is not valid for this vault, or it was used already",
-                    ),
-                    e => e.into(),
-                })?;
+                .map_err(recovery_code_error)?;
         }
         Ok(open.vault.vault_id())
     })
@@ -533,13 +537,9 @@ pub async fn vault_delete(
     let (check, logs, targets) = tauri::async_runtime::spawn_blocking(move || {
         match (&request, &inputs) {
             (UnlockRequest::RecoveryCode { code }, _) => {
-                check.unlock_with_recovery_code(code).map_err(|e| match e {
-                    vault::VaultError::Authentication => CmdError::new(
-                        ErrorCode::Authentication,
-                        "this recovery code is not valid for this vault, or it was used already",
-                    ),
-                    e => e.into(),
-                })?;
+                check
+                    .unlock_with_recovery_code(code)
+                    .map_err(recovery_code_error)?;
             }
             (_, Some(inputs)) => {
                 unlock::apply_unlock(&mut check, inputs, platform::key_store().as_ref())?;
@@ -664,6 +664,40 @@ fn unlocked_slots(state: &AppState) -> CmdResult<(Vec<Slot>, Uuid)> {
     state.with_vault(|v| Ok((v.slots().to_vec(), v.vault_id())))
 }
 
+/// Checks `proof` that the user can open the open, unlocked vault (any of its unlock methods;
+/// a recovery code is used up) before a change that adds a way in. Prompts for Windows Hello,
+/// Touch ID or a security key if the proof needs one.
+async fn prove(state: &AppState, proof: Option<UnlockRequest>) -> CmdResult<()> {
+    let proof = proof
+        .ok_or_else(|| CmdError::invalid("confirm with one of the vault's unlock methods first"))?;
+    let (slots, vault_id) = unlocked_slots(state)?;
+    let inputs = match &proof {
+        UnlockRequest::RecoveryCode { .. } => None,
+        r => Some(gather(&slots, vault_id, &Method::Ui(r.clone())).await?),
+    };
+    let slot = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+        let mut guard = slot.lock();
+        let open = guard
+            .as_mut()
+            .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
+            .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+        match (&proof, &inputs) {
+            (UnlockRequest::RecoveryCode { code }, _) => open
+                .vault
+                .prove_with_recovery_code(code)
+                .map(drop)
+                .map_err(recovery_code_error),
+            (_, Some(inputs)) => {
+                unlock::apply_proof(&mut open.vault, inputs, platform::key_store().as_ref())
+            }
+            (_, None) => Err(CmdError::internal("missing unlock inputs")),
+        }
+    })
+    .await
+    .map_err(join_err)?
+}
+
 /// Adds `prepared` under the lock (replacing `replace`), off the async executor.
 async fn add(state: &AppState, prepared: Prepared, replace: Vec<Uuid>) -> CmdResult<()> {
     let slot = state.vault.clone();
@@ -706,12 +740,14 @@ fn ids_of(slots: &[Slot], kind: SlotKind) -> Vec<Uuid> {
         .collect()
 }
 
-/// Sets or changes the master password of the open vault.
+/// Sets or changes the master password of the open vault, after `proof` that the user can
+/// open it. Right after an unlock with a recovery code no proof is needed: the code was it.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_set_password(
     state: State<'_, AppState>,
     password: String,
+    proof: Option<UnlockRequest>,
 ) -> CmdResult<VaultStatus> {
     let password = Zeroizing::new(password);
     if password.chars().count() < 8 {
@@ -727,6 +763,9 @@ pub async fn vault_set_password(
         return Err(CmdError::invalid(
             "two-factor unlock is on: turn it off to change the master password, then turn it on again",
         ));
+    }
+    if !recovering {
+        prove(&state, proof).await?;
     }
     let kdf = kdf()?;
     if combined.is_empty() {
@@ -876,12 +915,16 @@ pub async fn vault_remove_unlock_method(
     status(&state).await
 }
 
-/// Creates a new set of recovery codes (replacing any earlier set) and returns them. They are
-/// shown once: the vault keeps only their wraps.
+/// Creates a new set of recovery codes (replacing any earlier set), after `proof` that the
+/// user can open the vault, and returns them. They are shown once: the vault keeps only their
+/// wraps.
 #[tauri::command]
 #[specta::specta]
-pub async fn vault_new_recovery_codes(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
-    unlocked_slots(&state)?;
+pub async fn vault_new_recovery_codes(
+    state: State<'_, AppState>,
+    proof: UnlockRequest,
+) -> CmdResult<Vec<String>> {
+    prove(&state, Some(proof)).await?;
     let slot = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<Vec<String>> {
         let mut guard = slot.lock();
@@ -895,16 +938,17 @@ pub async fn vault_new_recovery_codes(state: State<'_, AppState>) -> CmdResult<V
     .map_err(join_err)?
 }
 
-/// Saves recovery codes the user was just shown to a text file at `path` (chosen in the save
-/// dialog). Only well-formed codes are accepted and the file holds nothing else, so this
-/// cannot be used to write arbitrary content.
+/// Saves recovery codes the user was just shown to a text file the user picks in the system
+/// save dialog, which asks before it replaces a file. Only well-formed codes are accepted and
+/// the file holds nothing else. Returns `false` if the dialog was cancelled.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_save_recovery_codes(
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
-    path: String,
     codes: Vec<String>,
-) -> CmdResult<()> {
+) -> CmdResult<bool> {
+    let codes: Vec<Zeroizing<String>> = codes.into_iter().map(Zeroizing::new).collect();
     let name = state
         .vault
         .lock()
@@ -920,26 +964,57 @@ pub async fn vault_save_recovery_codes(
     {
         return Err(CmdError::invalid("not a set of recovery codes"));
     }
-    if !std::path::Path::new(&path)
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
-    {
-        return Err(CmdError::invalid("recovery codes are saved as a .txt file"));
-    }
     use std::fmt::Write as _;
-    let mut text = format!(
+    // Sized up front, so growing it leaves no copies of the codes behind.
+    let mut text = Zeroizing::new(String::with_capacity(1024));
+    let _ = write!(
+        text,
         "Termwire recovery codes for the vault \"{name}\"\n\n\
          Each code opens the vault once, without the master password or a security key.\n\
          Keep this file somewhere safe and offline, or print it and delete it.\n\n"
     );
     for (i, c) in codes.iter().enumerate() {
-        let _ = writeln!(text, "{:>2}. {c}", i + 1);
+        let _ = writeln!(text, "{:>2}. {}", i + 1, c.as_str());
     }
-    let text = Zeroizing::new(text);
-    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, text.as_bytes()))
+
+    use tauri_plugin_dialog::DialogExt as _;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let dialog = window
+        .dialog()
+        .file()
+        .set_file_name(format!("termwire-recovery-codes-{name}.txt"))
+        .add_filter("Text", &["txt"]);
+    #[cfg(desktop)]
+    let dialog = dialog.set_parent(&window);
+    dialog.save_file(move |picked| {
+        let _ = tx.send(picked);
+    });
+    let Some(picked) = rx.await.map_err(join_err)? else {
+        return Ok(false);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|e| CmdError::invalid(format!("cannot save the file there: {e}")))?;
+    tauri::async_runtime::spawn_blocking(move || write_private(&path, text.as_bytes()))
         .await
         .map_err(join_err)??;
-    Ok(())
+    Ok(true)
+}
+
+/// Writes `data` to `path`, which the user chose (and agreed to replace) in the save dialog.
+/// A new file is readable only by the user.
+fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(data)?;
+    file.sync_all()
 }
 
 /// Removes every recovery code of the open vault.
@@ -1030,18 +1105,20 @@ pub async fn vault_set_two_factor(
     status(&state).await
 }
 
-/// Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). Off
-/// deletes the key-store entry.
+/// Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). On
+/// needs `proof` that the user can open the vault; off deletes the key-store entry.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_set_auto_unlock(
     state: State<'_, AppState>,
     enabled: bool,
+    proof: Option<UnlockRequest>,
 ) -> CmdResult<VaultStatus> {
     let (slots, vault_id) = unlocked_slots(&state)?;
     let existing = ids_of(&slots, SlotKind::AutoUnlock);
     if enabled {
         if existing.is_empty() {
+            prove(&state, proof).await?;
             let prepared = tauri::async_runtime::spawn_blocking(move || {
                 unlock::prepare_auto_unlock(platform::key_store().as_ref(), vault_id)
             })
@@ -1072,5 +1149,20 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         super::create_vaults_dir(&dir).unwrap();
         assert_eq!(mode(), 0o700);
+    }
+
+    #[test]
+    fn recovery_code_files_are_private() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("codes.txt");
+        super::write_private(&path, b"first, longer content").unwrap();
+        super::write_private(&path, b"second").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
     }
 }

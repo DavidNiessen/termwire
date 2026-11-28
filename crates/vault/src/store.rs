@@ -473,6 +473,33 @@ impl Vault {
         slot.open(self.header.vault_id, secret).map(drop)
     }
 
+    /// Checks that `secret` opens slot `slot_id`, without unlocking or loading anything: proof
+    /// that the user can open the vault, asked before sensitive changes. PIN attempts are
+    /// counted (and a PIN slot wiped) as by [`Self::unlock`]; a legacy slot is not re-keyed.
+    pub fn prove(&mut self, slot_id: Uuid, secret: &SlotSecret<'_>) -> Result<(), VaultError> {
+        let (slot, vk) = self.open_slot(slot_id, secret)?;
+        self.check_same_key(&vk)?;
+        if slot.kind == SlotKind::Pin {
+            self.set_failures(slot_id, 0)?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::prove`] with a recovery code, which is used up. Returns how many are left.
+    pub fn prove_with_recovery_code(&mut self, code: &str) -> Result<usize, VaultError> {
+        let vk = self.take_recovery_code(code)?;
+        self.check_same_key(&vk)?;
+        Ok(self.recovery_codes_left())
+    }
+
+    /// When unlocked: a slot that opens must give the loaded vault key.
+    fn check_same_key(&self, vk: &SymmetricKey) -> Result<(), VaultError> {
+        match &self.state {
+            Some(s) if s.key.as_bytes() != vk.as_bytes() => Err(VaultError::Authentication),
+            _ => Ok(()),
+        }
+    }
+
     /// After unlocking through a version 1 wrap: re-wrap what the vault can re-wrap itself
     /// and persist the version 2 header.
     fn finish_legacy(
@@ -680,6 +707,21 @@ impl Vault {
     /// deleted (and the header written) before the vault is loaded: a failure afterwards costs
     /// the code rather than leaving it usable again. Returns how many codes are left.
     pub fn unlock_with_recovery_code(&mut self, code: &str) -> Result<usize, VaultError> {
+        let vk = self.take_recovery_code(code)?;
+        self.load(vk)?;
+        Ok(self.recovery_codes_left())
+    }
+
+    fn recovery_codes_left(&self) -> usize {
+        self.header
+            .slots
+            .iter()
+            .filter(|s| s.kind == SlotKind::RecoveryCode)
+            .count()
+    }
+
+    /// Finds the recovery slot that `code` opens and deletes it. Returns the vault key.
+    fn take_recovery_code(&mut self, code: &str) -> Result<SymmetricKey, VaultError> {
         let factor = crate::recovery::normalize_code(code).ok_or(VaultError::Authentication)?;
         let secret = SlotSecret::factor(factor.as_bytes());
         let vault_id = self.header.vault_id;
@@ -697,13 +739,7 @@ impl Vault {
                     if !self.drop_slot(slot.id)? {
                         return Err(VaultError::Authentication);
                     }
-                    self.load(vk)?;
-                    return Ok(self
-                        .header
-                        .slots
-                        .iter()
-                        .filter(|s| s.kind == SlotKind::RecoveryCode)
-                        .count());
+                    return Ok(vk);
                 }
                 Err(VaultError::Authentication) => {}
                 Err(e) => return Err(e),

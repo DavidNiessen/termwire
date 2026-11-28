@@ -178,6 +178,35 @@ async fn pin_is_wiped_after_five_wrong_attempts() {
 }
 
 #[tokio::test]
+async fn proofs_count_pin_attempts_and_keep_the_vault_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let ks = MemKeyStore::default();
+    let mut v = new_vault(dir.path());
+    let vault_id = v.vault_id();
+    let prepared = prepare_pin(&ks, vault_id, "4826").unwrap();
+    apply_add(&mut v, &prepared, &[], &ks).unwrap();
+    let ok = password_input(v.slots(), master()).unwrap();
+    apply_proof(&mut v, &ok, &ks).unwrap();
+    assert!(!v.is_locked());
+    let bad = password_input(v.slots(), "not the password").unwrap();
+    assert_eq!(
+        apply_proof(&mut v, &bad, &ks).unwrap_err().code,
+        ErrorCode::Authentication
+    );
+    for _ in 1..vault::MAX_PIN_ATTEMPTS {
+        let bad = pin_input(v.slots(), &ks, vault_id, "0000").unwrap();
+        apply_proof(&mut v, &bad, &ks).unwrap_err();
+    }
+    let bad = pin_input(v.slots(), &ks, vault_id, "0000").unwrap();
+    let err = apply_proof(&mut v, &bad, &ks).unwrap_err();
+    assert!(err.message.contains("PIN"), "{err:?}");
+    // The wiped PIN's device secret is gone; the vault stays unlocked.
+    assert_eq!(ks.len(), 0);
+    assert!(!MethodsInfo::of(v.slots()).pin);
+    assert!(!v.is_locked());
+}
+
+#[tokio::test]
 async fn pin_cannot_be_the_last_method() {
     let dir = tempfile::tempdir().unwrap();
     let ks = MemKeyStore::default();

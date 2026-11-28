@@ -10,12 +10,11 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/controls';
-import { Field, Input, PasswordInput } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { Dialog } from '@/components/ui/overlay';
-import { commands, errorMessage, type UnlockRequest, type VaultStatus } from '@/lib/ipc';
+import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
 
-import { availableMethods, deviceLabelKey, type LockMethod } from './methods';
+import { ProofFields, useProof } from './Proof';
 
 export function DeleteVaultDialog({
   status,
@@ -28,36 +27,11 @@ export function DeleteVaultDialog({
 }) {
   const { t } = useTranslation();
   const name = status.active ?? '';
-  const methods = availableMethods(status.methods);
-  const caps = status.capabilities;
-  const [method, setMethod] = useState<LockMethod | undefined>(methods[0]);
+  const proof = useProof(status);
   const [typed, setTyped] = useState('');
-  const [password, setPassword] = useState('');
-  const [pin, setPin] = useState('');
-  const [keyPin, setKeyPin] = useState('');
-  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const keyPinOrNull = caps.passkeyNeedsPin && keyPin ? keyPin : null;
-  const request: UnlockRequest | null = (() => {
-    switch (method) {
-      case 'password':
-        return password ? { method: 'password', password } : null;
-      case 'twoFactor':
-        return password ? { method: 'twoFactor', password, pin: keyPinOrNull } : null;
-      case 'device':
-        return { method: 'device' };
-      case 'passkey':
-        return { method: 'passkey', pin: keyPinOrNull };
-      case 'pin':
-        return pin.length >= 4 ? { method: 'pin', pin } : null;
-      case 'recoveryCode':
-        return code.replace(/[\s-]/g, '').length >= 20 ? { method: 'recoveryCode', code } : null;
-      default:
-        return null;
-    }
-  })();
+  const { request } = proof;
   const ready = typed === name && request !== null && !busy;
 
   const remove = async () => {
@@ -75,9 +49,6 @@ export function DeleteVaultDialog({
       setBusy(false);
     }
   };
-
-  const methodLabel = (m: LockMethod) =>
-    m === 'device' ? t(deviceLabelKey(caps.device)) : t(`unlock.short.${m}`);
 
   return (
     <Dialog
@@ -117,74 +88,12 @@ export function DeleteVaultDialog({
             />
           )}
         </Field>
-        {methods.length > 1 ? (
-          <Field label={t('vaults.deleteProve')}>
-            {(id) => (
-              <Select
-                id={id}
-                value={method}
-                onChange={(e) => {
-                  setMethod(e.target.value as LockMethod);
-                  setError(null);
-                }}
-              >
-                {methods.map((m) => (
-                  <option key={m} value={m}>
-                    {methodLabel(m)}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        ) : null}
-        {method === 'password' || method === 'twoFactor' ? (
-          <Field label={t('lock.masterPassword')}>
-            {(id) => (
-              <PasswordInput
-                id={id}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            )}
-          </Field>
-        ) : null}
-        {method === 'pin' ? (
-          <Field label={t('unlock.pin')}>
-            {(id) => (
-              <PasswordInput
-                id={id}
-                inputMode="numeric"
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
-              />
-            )}
-          </Field>
-        ) : null}
-        {method === 'recoveryCode' ? (
-          <Field label={t('unlock.recoveryCode')} hint={t('vaults.deleteRecoveryHint')}>
-            {(id) => (
-              <Input
-                id={id}
-                className="font-mono uppercase"
-                autoComplete="off"
-                spellCheck={false}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-              />
-            )}
-          </Field>
-        ) : null}
-        {caps.passkeyNeedsPin && (method === 'passkey' || method === 'twoFactor') ? (
-          <Field label={t('unlock.keyPin')} hint={t('unlock.keyPinHint')}>
-            {(id) => (
-              <PasswordInput id={id} value={keyPin} onChange={(e) => setKeyPin(e.target.value)} />
-            )}
-          </Field>
-        ) : null}
-        {method === 'device' || method === 'passkey' ? (
-          <p className="text-muted text-xs">{t('vaults.deletePrompted')}</p>
-        ) : null}
+        <ProofFields
+          proof={proof}
+          recoveryHint={t('vaults.deleteRecoveryHint')}
+          prompted={t('vaults.deletePrompted')}
+          onEdit={() => setError(null)}
+        />
         {error ? (
           <p className="text-danger text-xs" role="alert">
             {error}

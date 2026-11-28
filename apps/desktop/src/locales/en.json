@@ -1194,7 +1194,11 @@
     "recoverySaved": "I have saved these codes somewhere safe",
     "recoveryRemoveTitle": "Remove recovery codes?",
     "recoverySave": "Save as file",
-    "recoveryFileSaved": "Recovery codes saved"
+    "recoveryFileSaved": "Recovery codes saved",
+    "turnOn": "Turn on",
+    "proveDescription": "Confirm with one of the vault's unlock methods that it is you.",
+    "proveRecoveryHint": "The code is used up.",
+    "provePrompted": "You will be asked to confirm when you press {{action}}."
   },
   "vaults": {
     "create": "Create vault",

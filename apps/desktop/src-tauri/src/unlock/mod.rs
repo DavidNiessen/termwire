@@ -466,16 +466,38 @@ pub fn apply_unlock(vault: &mut Vault, inputs: &Inputs, ks: &dyn KeyStore) -> Cm
             Ok(())
         }
         Ok(_) => Ok(()),
-        Err(VaultError::SlotWiped) => {
-            if let Some(slot) = slot
-                && let Ok(account) = slot_account(&slot, vault_id)
-            {
-                let _ = ks.delete(&account);
-            }
-            Err(VaultError::SlotWiped.into())
-        }
-        Err(e) => Err(e.into()),
+        Err(e) => Err(after_failure(e, slot.as_ref(), vault_id, ks)),
     }
+}
+
+/// Deletes a wiped PIN slot's device secret from the key store.
+fn after_failure(
+    e: VaultError,
+    slot: Option<&Slot>,
+    vault_id: Uuid,
+    ks: &dyn KeyStore,
+) -> CmdError {
+    if matches!(e, VaultError::SlotWiped)
+        && let Some(slot) = slot
+        && let Ok(account) = slot_account(slot, vault_id)
+    {
+        let _ = ks.delete(&account);
+    }
+    e.into()
+}
+
+/// Checks gathered inputs against the vault without unlocking it (proof before a sensitive
+/// change). Cleans up after a wiped PIN slot like [`apply_unlock`].
+pub fn apply_proof(vault: &mut Vault, inputs: &Inputs, ks: &dyn KeyStore) -> CmdResult<()> {
+    let vault_id = vault.vault_id();
+    let slot = vault
+        .slots()
+        .iter()
+        .find(|s| s.id == inputs.slot_id)
+        .cloned();
+    vault
+        .prove(inputs.slot_id, &inputs.secret())
+        .map_err(|e| after_failure(e, slot.as_ref(), vault_id, ks))
 }
 
 /// Adds a prepared slot (the vault must be unlocked), undoing key-store writes on failure.
