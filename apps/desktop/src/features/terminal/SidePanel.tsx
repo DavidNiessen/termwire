@@ -17,17 +17,30 @@ import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { commands, errorMessage } from '@/lib/ipc';
 import { useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
-import { useApp } from '@/stores/app';
+import { useApp, type TerminalTab } from '@/stores/app';
 
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { renderSnippet, snippetVariables } from '../snippets/SnippetsView';
+import { setProfileTheme, tabProfile, useProfiles } from './profiles';
 import { sendInput, terminalRegistry } from './registry';
+import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { TERMINAL_THEMES, findTheme, themePreviewBackground } from './themes';
 
 type Panel = 'snippets' | 'history' | 'themes' | 'ai';
 
-export function TerminalSidePanel({ tabId, hostId }: { tabId: string; hostId: string | null }) {
+export function TerminalSidePanel({
+  tabId,
+  hostId: givenHostId,
+}: {
+  tabId: string;
+  hostId: string | null;
+}) {
   const { t } = useTranslation();
+  // The terminal itself (also a workspace's pane, whose host the caller does not know).
+  const tab = useApp((s) =>
+    s.tabs.find((x): x is TerminalTab => x.id === tabId && x.kind === 'terminal'),
+  );
+  const hostId = tab ? tab.hostId : givenHostId;
   const [panel, setPanel] = useState<Panel>('snippets');
   const setSidePanelOpen = useApp((s) => s.setSidePanelOpen);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
@@ -83,7 +96,7 @@ export function TerminalSidePanel({ tabId, hostId }: { tabId: string; hostId: st
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4">
         {panel === 'snippets' && <SnippetList tabId={tabId} />}
         {panel === 'history' && <HistoryList tabId={tabId} hostId={hostId} />}
-        {panel === 'themes' && <ThemeList hostId={hostId} />}
+        {panel === 'themes' && <ThemeList tab={tab} hostId={hostId} />}
         {panel === 'ai' && <AiPrompt tabId={tabId} />}
       </div>
     </aside>
@@ -175,17 +188,61 @@ function HistoryList({ tabId, hostId }: { tabId: string; hostId: string | null }
   );
 }
 
-function ThemeList({ hostId }: { hostId: string | null }) {
+function ThemeList({ tab, hostId }: { tab: TerminalTab | undefined; hostId: string | null }) {
   const { t } = useTranslation();
   const hosts = useHosts().data ?? EMPTY;
   const save = useSaveHost();
   const host = hosts.find((h) => h.id === hostId);
-  const current = host?.config.terminal.theme ?? null;
+  const terminal = useSettings<TerminalSettings>('terminal', DEFAULT_TERMINAL_SETTINGS);
+  const profiles = useProfiles();
+  // A local shell takes its theme from its terminal profile (or, without one, the default).
+  const local = !host && tab?.protocol === 'local';
+  const profile = local ? tabProfile(profiles, tab) : undefined;
+  const current = host
+    ? (host.config.terminal.theme ?? null)
+    : local
+      ? (profile?.theme ?? terminal.settings.theme)
+      : null;
+  const pick = (id: string) => {
+    if (host) {
+      save.mutate({
+        ...host,
+        config: { ...host.config, terminal: { ...host.config.terminal, theme: id } },
+      });
+    } else if (profile) {
+      setProfileTheme(profile.id, id).catch((e: unknown) => toast.error(errorMessage(e)));
+    } else if (local) {
+      terminal.update({ theme: id });
+    }
+  };
+  const canPick = Boolean(host) || local;
   return (
     <div className="grid gap-3">
-      {!host ? (
+      {!canPick ? (
         <Card className="p-4">
           <p className="text-muted text-[13px]">{t('terminal.themeQuickOnly')}</p>
+        </Card>
+      ) : null}
+      {local ? (
+        <Card className="flex items-center gap-2 p-4">
+          <span className="text-muted min-w-0 flex-1 text-[13px]">
+            {profile
+              ? t('terminal.themeForProfile', { name: profile.name })
+              : t('terminal.themeForLocal')}
+          </span>
+          {profile?.theme ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                setProfileTheme(profile.id, null).catch((e: unknown) =>
+                  toast.error(errorMessage(e)),
+                )
+              }
+            >
+              {t('terminal.themeUseDefault')}
+            </Button>
+          ) : null}
         </Card>
       ) : null}
       {host ? (
@@ -224,14 +281,9 @@ function ThemeList({ hostId }: { hostId: string | null }) {
             <button
               key={th.id}
               type="button"
-              disabled={!host}
-              onClick={() =>
-                host &&
-                save.mutate({
-                  ...host,
-                  config: { ...host.config, terminal: { ...host.config.terminal, theme: th.id } },
-                })
-              }
+              disabled={!canPick}
+              aria-pressed={current === th.id}
+              onClick={() => pick(th.id)}
               className={cn(
                 'hover:bg-surface-3 rounded-xl p-1.5 text-left ring-2 ring-transparent disabled:opacity-50',
                 current === th.id && 'ring-accent',

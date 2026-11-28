@@ -92,6 +92,7 @@ export function normalizeProfiles(value: unknown): ProfilesDoc {
           env: Array.isArray(p.env) ? p.env.filter(isEnvVar) : [],
           detected: p.detected === true,
           hidden: p.hidden === true,
+          theme: typeof p.theme === 'string' && p.theme ? p.theme : null,
         }))
       : [],
     defaultProfile: str(v.defaultProfile),
@@ -222,6 +223,26 @@ export function profileOf(
 }
 
 /**
+ * The profile a local tab runs, in `doc`: the one it was opened with, or (without one, as the
+ * core does) the default profile. `undefined` for other tabs.
+ */
+export function tabProfile(
+  doc: ProfilesDoc,
+  tab: Pick<TerminalTab, 'protocol' | 'profileId'> | undefined,
+): TerminalProfile | undefined {
+  if (tab?.protocol !== 'local') return undefined;
+  return tab.profileId ? doc.profiles.find((p) => p.id === tab.profileId) : defaultProfile(doc);
+}
+
+/** Sets (or with `null` clears) the terminal theme of profile `id`. */
+export function setProfileTheme(id: string, theme: string | null): Promise<void> {
+  return updateProfiles((doc) => ({
+    ...doc,
+    profiles: doc.profiles.map((p) => (p.id === id ? { ...p, theme } : p)),
+  }));
+}
+
+/**
  * Whether shell integration must be typed in at the prompt once the tab connects, as for SSH:
  * a WSL shell runs inside Linux and cannot read the startup files the core writes for local
  * shells.
@@ -281,5 +302,6 @@ export function blankProfile(id: string, name: string): TerminalProfile {
     env: [],
     detected: false,
     hidden: false,
+    theme: null,
   };
 }

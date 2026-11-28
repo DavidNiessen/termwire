@@ -379,8 +379,20 @@ function platform(): PlatformInfo {
   };
 }
 
-/** What terminal profile detection finds on a typical computer of each kind. */
+/**
+ * What terminal profile detection finds on a typical computer of each kind. Like the core, it
+ * keeps only Windows PowerShell and Command Prompt (the login shell elsewhere) visible.
+ */
 function mockProfiles(kind: PlatformInfo['kind']): TerminalProfile[] {
+  const found = detectedMockProfiles(kind);
+  const shown =
+    kind === 'windows'
+      ? (x: TerminalProfile) => x.id === 'windows-powershell' || x.id === 'cmd'
+      : (x: TerminalProfile) => x === found[0];
+  return found.map((x) => ({ ...x, hidden: !shown(x) }));
+}
+
+function detectedMockProfiles(kind: PlatformInfo['kind']): TerminalProfile[] {
   const p = (
     id: string,
     name: string,
@@ -397,6 +409,7 @@ function mockProfiles(kind: PlatformInfo['kind']): TerminalProfile[] {
     env: [],
     detected: true,
     hidden: false,
+    theme: null,
   });
   switch (kind) {
     case 'windows':

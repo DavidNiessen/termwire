@@ -58,7 +58,7 @@ import {
 } from './shellDialect';
 import { HistorySearch } from './HistorySearch';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
-import { needsIntegrationLoader } from './profiles';
+import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
@@ -186,7 +186,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** Called when a command block finishes (kept current by an effect). */
   const blockFinishedRef = useRef<(b: Block) => void>(() => undefined);
 
-  const themeId = host?.config.terminal.theme ?? settings.theme;
+  const profiles = useProfiles();
+  // A host's own theme, else (local shells) the theme of the tab's profile, else the default.
+  const themeId = host?.config.terminal.theme ?? tabProfile(profiles, tab)?.theme ?? settings.theme;
   const preset = useApp((s) => s.preset);
   // Search matches use the preset colour for the current theme.
   const match = themeColors(themeId, scheme, preset).cursor ?? '#888888';

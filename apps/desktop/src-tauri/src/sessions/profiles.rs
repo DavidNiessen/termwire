@@ -66,6 +66,9 @@ pub struct TerminalProfile {
     /// Left out of the new-tab menus.
     #[serde(default)]
     pub hidden: bool,
+    /// Terminal theme for this profile's tabs; missing: the default terminal theme.
+    #[serde(default)]
+    pub theme: Option<String>,
 }
 
 /// Shells that accept `-l` to start as a login shell.
@@ -110,6 +113,7 @@ impl TerminalProfile {
             env: Vec::new(),
             detected: true,
             hidden: false,
+            theme: None,
         }
     }
 

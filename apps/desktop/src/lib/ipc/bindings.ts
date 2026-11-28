@@ -1878,6 +1878,8 @@ export type TerminalProfile_Deserialize = {
 	detected?: boolean,
 	/**  Left out of the new-tab menus. */
 	hidden?: boolean,
+	/**  Terminal theme for this profile's tabs; missing: the default terminal theme. */
+	theme?: string | null,
 };
 
 /**  A local shell a terminal tab can start. */
@@ -1899,6 +1901,8 @@ export type TerminalProfile_Serialize = {
 	detected: boolean,
 	/**  Left out of the new-tab menus. */
 	hidden: boolean,
+	/**  Terminal theme for this profile's tabs; missing: the default terminal theme. */
+	theme: string | null,
 };
 
 export type Transfer = Transfer_Serialize | Transfer_Deserialize;

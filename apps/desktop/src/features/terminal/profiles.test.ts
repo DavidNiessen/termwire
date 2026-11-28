@@ -13,6 +13,7 @@ import {
   newTabProfile,
   normalizeProfiles,
   splitArgs,
+  tabProfile,
   visibleProfiles,
   type ProfilesDoc,
 } from './profiles';
@@ -77,12 +78,32 @@ describe('terminal profiles', () => {
         env: [],
         detected: false,
         hidden: false,
+        theme: null,
       },
     ]);
     expect(d.defaultProfile).toBeNull();
     expect(d.newTab).toBe('default');
     expect(d.detected).toBe(true);
     expect(normalizeProfiles({ newTab: 'other' }).newTab).toBe('last');
+    const themed = normalizeProfiles({
+      profiles: [{ id: 'a', name: 'A', program: 'zsh', theme: 'dracula' }],
+    });
+    expect(themed.profiles[0]?.theme).toBe('dracula');
+  });
+
+  it('finds the profile of a local tab', () => {
+    const doc = normalizeProfiles({
+      profiles: [
+        { id: 'a', name: 'A', program: 'zsh' },
+        { id: 'b', name: 'B', program: 'bash', theme: 'nord' },
+      ],
+      defaultProfile: 'b',
+    });
+    expect(tabProfile(doc, { protocol: 'local', profileId: 'a' })?.id).toBe('a');
+    // Without a profile id, the core starts the default profile.
+    expect(tabProfile(doc, { protocol: 'local', profileId: undefined })?.theme).toBe('nord');
+    expect(tabProfile(doc, { protocol: 'ssh', profileId: 'a' })).toBeUndefined();
+    expect(tabProfile(doc, undefined)).toBeUndefined();
   });
 
   it('splits and joins argument lines', () => {
