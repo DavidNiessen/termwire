@@ -578,7 +578,7 @@ mod tests {
                 .into_iter()
                 .map(|e| e.pattern)
                 .collect::<Vec<_>>(),
-            other => panic!("unexpected {other:?}"),
+            _ => panic!("the key should be reported as changed"),
         };
         assert_eq!(replaced(22), vec!["h"]);
         assert_eq!(replaced(2222), vec!["[H]:2222"]);

@@ -472,9 +472,34 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    /// Feeds `chunks` to a parser with a random nonce; `;nonce` and `=nonce` in them stand
+    /// for that nonce.
     fn feed_all(chunks: &[&[u8]]) -> Vec<ShellEvent> {
-        let mut p = ShellIntegrationParser::with_nonce("nonce");
-        chunks.iter().flat_map(|c| p.feed(c)).collect()
+        let n = crate::test_nonce();
+        let mut p = ShellIntegrationParser::with_nonce(n);
+        chunks
+            .iter()
+            .flat_map(|c| {
+                let c = replace_bytes(c, b";nonce\x07", format!(";{n}\x07").as_bytes());
+                let c = replace_bytes(&c, b"=nonce\x07", format!("={n}\x07").as_bytes());
+                p.feed(&c)
+            })
+            .collect()
+    }
+
+    fn replace_bytes(hay: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(hay.len());
+        let mut i = 0;
+        while i < hay.len() {
+            if hay[i..].starts_with(from) {
+                out.extend_from_slice(to);
+                i += from.len();
+            } else {
+                out.push(hay[i]);
+                i += 1;
+            }
+        }
+        out
     }
 
     fn cwd(p: &str) -> ShellEvent {
@@ -560,7 +585,8 @@ mod tests {
             p.feed(b"\x1b]633;E;ls;\x07\x1b]633;C\x07"),
             [executed(None)]
         );
-        let mut p = ShellIntegrationParser::with_nonce("");
+        let empty = String::new();
+        let mut p = ShellIntegrationParser::with_nonce(&empty);
         assert_eq!(
             p.feed(b"\x1b]633;E;ls;\x07\x1b]633;C\x07"),
             [executed(None)]

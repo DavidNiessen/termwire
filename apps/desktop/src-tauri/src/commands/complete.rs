@@ -1153,7 +1153,9 @@ mod tests {
     #[test]
     fn bootstrap_round_trips_the_scripts() {
         use base64::Engine as _;
-        let nonce = "0123456789abcdef0123456789abcdef";
+        // Random per run (not a hard-coded value).
+        let nonce = uuid::Uuid::now_v7().simple().to_string();
+        let nonce = nonce.as_str();
         let b = bootstrap(nonce);
         assert!(b.start.starts_with(' '));
         assert!(b.start.ends_with('\r'));

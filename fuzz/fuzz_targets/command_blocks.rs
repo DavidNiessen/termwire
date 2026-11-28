@@ -7,7 +7,9 @@ fuzz_target!(|data: &[u8]| {
     let Some((&split, rest)) = data.split_first() else {
         return;
     };
-    let mut r = term_intel::BlockRecorder::with_nonce("nonce");
+    // The next 16 bytes (hex) are the session's nonce, so matches and mismatches are both fuzzed.
+    let nonce: String = rest.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    let mut r = term_intel::BlockRecorder::with_nonce(&nonce);
     for (i, chunk) in rest.chunks(usize::from(split.max(1))).enumerate() {
         r.feed(chunk, i as i64);
     }

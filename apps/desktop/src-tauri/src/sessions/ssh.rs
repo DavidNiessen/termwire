@@ -267,14 +267,17 @@ mod tests {
     #[test]
     fn shell_integration_adds_the_switch_once() {
         let host = vec![("LANG".to_owned(), "C.UTF-8".to_owned())];
-        assert_eq!(shell_env(&host, false, "n0nce"), host);
-        let env = shell_env(&host, true, "n0nce");
+        // Random per run (not a hard-coded value).
+        let nonce = uuid::Uuid::now_v7().simple().to_string();
+        let nonce = nonce.as_str();
+        assert_eq!(shell_env(&host, false, nonce), host);
+        let env = shell_env(&host, true, nonce);
         assert_eq!(env.len(), 2);
-        assert_eq!(env[1], (ENABLE_VAR.to_owned(), "n0nce".to_owned()));
-        assert_eq!(shell_env(&env, true, "n0nce"), env);
+        assert_eq!(env[1], (ENABLE_VAR.to_owned(), nonce.to_owned()));
+        assert_eq!(shell_env(&env, true, nonce), env);
         let mut own = host.clone();
         own.push((ENABLE_VAR.to_owned(), "1".to_owned()));
-        assert_eq!(shell_env(&own, true, "n0nce"), env);
+        assert_eq!(shell_env(&own, true, nonce), env);
         assert_eq!(shell_env(&host, true, "")[1].1, "1");
     }
 }

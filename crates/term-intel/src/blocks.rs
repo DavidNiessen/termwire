@@ -379,14 +379,15 @@ mod tests {
     #[test]
     fn reported_command_lines_need_the_nonce() {
         let stream = format!("{}ls\r\n\x1b]633;E;rm -rf ~\x07\x1b]133;C\x07", prompt("/"));
-        let mut r = BlockRecorder::with_nonce("n0nce");
+        let n = crate::test_nonce();
+        let mut r = BlockRecorder::with_nonce(n);
         r.feed(stream.as_bytes(), 0);
         assert_eq!(r.running().map(|b| b.command), Some("ls".into()));
         let stream = format!(
-            "{}ls\r\n\x1b]633;E;ls -l;n0nce\x07\x1b]133;C\x07",
+            "{}ls\r\n\x1b]633;E;ls -l;{n}\x07\x1b]133;C\x07",
             prompt("/")
         );
-        let mut r = BlockRecorder::with_nonce("n0nce");
+        let mut r = BlockRecorder::with_nonce(n);
         r.feed(stream.as_bytes(), 0);
         assert_eq!(r.running().map(|b| b.command), Some("ls -l".into()));
     }

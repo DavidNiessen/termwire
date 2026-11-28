@@ -360,8 +360,6 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
-    const NONCE: &str = "0123456789abcdef0123456789ABCDEF";
-
     #[test]
     fn windows_shells() {
         assert_eq!(
@@ -385,7 +383,7 @@ mod tests {
             Shell::PowerShell,
             Path::new(r"C:\Users\o'b\vp"),
             None,
-            NONCE,
+            crate::test_nonce(),
         );
         assert_eq!(l.args[..3], ["-NoLogo", "-NoExit", "-Command"]);
         assert!(l.args[3].contains("ReadAllText('"));
@@ -415,28 +413,41 @@ mod tests {
 
     #[test]
     fn nonces() {
-        assert!(valid_nonce(NONCE));
+        assert!(valid_nonce(crate::test_nonce()));
+        let n = crate::test_nonce();
         for bad in [
-            "",
-            "1",
-            "0123456789abcdef'",
-            "0123456789abcdef 0123",
-            &"a".repeat(65),
+            String::new(),
+            n[..1].to_owned(),
+            format!("{}'", &n[..16]),
+            format!("{} {}", &n[..16], &n[..4]),
+            "a".repeat(65),
         ] {
+            let bad = bad.as_str();
             assert!(!valid_nonce(bad), "{bad}");
         }
         assert_eq!(
-            script_with_nonce(Shell::Bash, NONCE),
-            format!("export {ENABLE_VAR}={NONCE}\n{BASH}")
+            script_with_nonce(Shell::Bash, crate::test_nonce()),
+            format!("export {ENABLE_VAR}={}\n{BASH}", crate::test_nonce())
         );
-        assert!(script_with_nonce(Shell::Fish, NONCE).starts_with("set -gx "));
+        assert!(script_with_nonce(Shell::Fish, crate::test_nonce()).starts_with("set -gx "));
         assert!(
-            script_with_nonce(Shell::PowerShell, NONCE)
-                .starts_with(&format!("$env:{ENABLE_VAR} = '{NONCE}'\n"))
+            script_with_nonce(Shell::PowerShell, crate::test_nonce())
+                .starts_with(&format!("$env:{ENABLE_VAR} = '{}'\n", crate::test_nonce()))
         );
-        assert_eq!(script_with_nonce(Shell::Zsh, "x;rm -rf ~"), ZSH);
-        assert_eq!(script_with_nonce(Shell::Cmd, NONCE), "");
-        let l = local_launch(Shell::Bash, Path::new("/x"), None, "bad nonce");
+        assert_eq!(
+            script_with_nonce(
+                Shell::Zsh,
+                &format!("{};rm -rf ~", &crate::test_nonce()[..16])
+            ),
+            ZSH
+        );
+        assert_eq!(script_with_nonce(Shell::Cmd, crate::test_nonce()), "");
+        let l = local_launch(
+            Shell::Bash,
+            Path::new("/x"),
+            None,
+            &format!("bad {}", crate::test_nonce()),
+        );
         assert_eq!(l.env, [(ENABLE_VAR.to_owned(), "1".to_owned())]);
     }
 
@@ -497,10 +508,18 @@ mod tests {
 
     #[test]
     fn local_launch_bash() {
-        let l = local_launch(Shell::Bash, Path::new("/data/it's"), None, NONCE);
+        let l = local_launch(
+            Shell::Bash,
+            Path::new("/data/it's"),
+            None,
+            crate::test_nonce(),
+        );
         let rcfile = joined("/data/it's", "bashrc");
         assert_eq!(l.args, ["--rcfile", rcfile.as_str(), "-i"]);
-        assert_eq!(l.env, [(ENABLE_VAR.to_owned(), NONCE.to_owned())]);
+        assert_eq!(
+            l.env,
+            [(ENABLE_VAR.to_owned(), crate::test_nonce().to_owned())]
+        );
         assert_eq!(files(&l), ["bash.sh", "bashrc"]);
         let rc = file(&l, "bashrc");
         assert!(rc.contains("~/.bash_profile ~/.bash_login ~/.profile"));
@@ -517,7 +536,7 @@ mod tests {
             Shell::Zsh,
             Path::new("/data/si"),
             Some("/home/u/.config/zsh"),
-            NONCE,
+            crate::test_nonce(),
         );
         assert_eq!(l.args, ["-l"]);
         assert!(
@@ -539,13 +558,18 @@ mod tests {
             sh_quote(&joined("/data/si", "zsh.zsh"))
         );
         assert!(rc.ends_with(&source));
-        let l = local_launch(Shell::Zsh, Path::new("/data/si"), None, NONCE);
+        let l = local_launch(Shell::Zsh, Path::new("/data/si"), None, crate::test_nonce());
         assert!(l.env.iter().all(|(k, _)| k != "SSHC_USER_ZDOTDIR"));
     }
 
     #[test]
     fn local_launch_fish() {
-        let l = local_launch(Shell::Fish, Path::new("/data/a\\b"), None, NONCE);
+        let l = local_launch(
+            Shell::Fish,
+            Path::new("/data/a\\b"),
+            None,
+            crate::test_nonce(),
+        );
         let init = format!("source {}", fish_quote(&joined("/data/a\\b", "fish.fish")));
         assert_eq!(l.args, ["-l", "--init-command", init.as_str()]);
         assert_eq!(files(&l), ["fish.fish"]);
@@ -559,7 +583,7 @@ mod tests {
             if !usable(bin) {
                 continue;
             }
-            let l = local_launch(sh, Path::new("/tmp/sshc"), None, NONCE);
+            let l = local_launch(sh, Path::new("/tmp/sshc"), None, crate::test_nonce());
             for (path, body) in &l.files {
                 let Ok(out) = Command::new(bin)
                     .args(["-n", "-c", body])
@@ -604,7 +628,7 @@ mod tests {
             std::fs::create_dir_all(home.join(rc).parent().unwrap()).unwrap();
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(home.join(rc), body).unwrap();
-            let l = local_launch(sh, &dir, None, NONCE);
+            let l = local_launch(sh, &dir, None, crate::test_nonce());
             for (p, b) in &l.files {
                 std::fs::write(p, b).unwrap();
             }
@@ -665,7 +689,7 @@ mod tests {
         std::fs::write(&rc, format!(". {}\n", sh_quote(&script.to_string_lossy()))).unwrap();
         let out = Command::new("bash")
             .args(["--rcfile", &rc.to_string_lossy(), "-i"])
-            .env(ENABLE_VAR, NONCE)
+            .env(ENABLE_VAR, crate::test_nonce())
             .env("HOME", &tmp)
             .env("HISTFILE", tmp.join("history"))
             .env("HISTCONTROL", "ignorespace")
@@ -682,7 +706,7 @@ mod tests {
             });
         let _ = std::fs::remove_dir_all(&tmp);
         let Ok(out) = out else { return };
-        let mut parser = ShellIntegrationParser::with_nonce(NONCE);
+        let mut parser = ShellIntegrationParser::with_nonce(crate::test_nonce());
         let mut commands = Vec::new();
         for ev in parser.feed(&[out.stdout, out.stderr].concat()) {
             if let ShellEvent::CommandExecuted { command: Some(c) } = ev {
@@ -713,7 +737,7 @@ mod tests {
             if !usable(bin) {
                 continue;
             }
-            let script = script_with_nonce(sh, NONCE);
+            let script = script_with_nonce(sh, crate::test_nonce());
             let Ok(mut child) = Command::new(bin)
                 .arg("-n")
                 .stdin(Stdio::piped())
@@ -839,7 +863,7 @@ mod tests {
             return;
         }
         let mut input = line.replace('\r', "\n");
-        for c in base64(script_with_nonce(Shell::Bash, NONCE).as_bytes())
+        for c in base64(script_with_nonce(Shell::Bash, crate::test_nonce()).as_bytes())
             .as_bytes()
             .chunks(512)
         {
@@ -870,7 +894,10 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(all.contains("\x1b]633;P;TermwireReady=bash\x07"), "{all:?}");
-        assert!(all.contains(&format!("si=1 v={NONCE}")), "{all:?}");
+        assert!(
+            all.contains(&format!("si=1 v={}", crate::test_nonce())),
+            "{all:?}"
+        );
         assert!(
             !all.contains("not found") && !all.contains("syntax error"),
             "{all:?}"

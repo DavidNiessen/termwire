@@ -24,6 +24,17 @@
 #![forbid(unsafe_code)]
 
 pub mod blocks;
+
+/// A shell-integration nonce for a test, random per run (not a hard-coded value).
+#[cfg(test)]
+pub(crate) fn test_nonce() -> &'static str {
+    use std::hash::BuildHasher as _;
+    static NONCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let seed = std::collections::hash_map::RandomState::new();
+        format!("{:016x}{:016x}", seed.hash_one(0u8), seed.hash_one(1u8))
+    });
+    &NONCE
+}
 pub mod complete;
 pub mod generators;
 pub mod history;

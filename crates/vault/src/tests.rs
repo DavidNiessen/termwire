@@ -124,11 +124,11 @@ fn vault_files_are_private() {
 fn create_options_do_not_print_the_password() {
     let pw = random_password();
     let printed = format!("{:?}", opts(pw.as_bytes()));
-    assert!(!printed.contains(&pw), "{printed}");
+    assert!(!printed.contains(&pw), "the password is printed");
     // Not as bytes either.
     assert!(
         !printed.contains(&format!("{:?}", pw.as_bytes())),
-        "{printed}"
+        "the password's bytes are printed"
     );
 }
 
