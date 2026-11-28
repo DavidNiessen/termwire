@@ -526,6 +526,32 @@ pub fn apply_remove(vault: &mut Vault, slot_id: Uuid, ks: &dyn KeyStore) -> CmdR
     Ok(removed)
 }
 
+/// Deletes what slot `slot` keeps outside the vault file: its key-store entry (PIN,
+/// auto-unlock, key-store device unlock). Returns whether it also has a device credential
+/// (Windows Hello / Secure Enclave key) for [`DeviceUnlock::remove`]. Used when a whole vault
+/// is deleted.
+pub fn forget_slot(slot: &Slot, vault_id: Uuid, ks: &dyn KeyStore) -> bool {
+    match slot.kind {
+        SlotKind::Pin | SlotKind::AutoUnlock => {
+            if let Ok(a) = slot_account(slot, vault_id) {
+                let _ = ks.delete(&a);
+            }
+            false
+        }
+        SlotKind::Device => {
+            if meta_str(&slot.meta, "type").ok() == Some("keyStore") {
+                if let Ok(a) = meta_str(&slot.meta, "account") {
+                    let _ = ks.delete(a);
+                }
+                false
+            } else {
+                true
+            }
+        }
+        _ => false,
+    }
+}
+
 // ----- state for the UI ----------------------------------------------------------------------
 
 /// A configured passkey.

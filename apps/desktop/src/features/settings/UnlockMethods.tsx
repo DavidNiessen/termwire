@@ -29,6 +29,7 @@ import { Card, Row } from '@/components/ui/misc';
 import { Dialog } from '@/components/ui/overlay';
 import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
 
+import { DeleteVaultDialog } from '../vault-lock/DeleteVaultDialog';
 import { deviceLabelKey } from '../vault-lock/methods';
 
 type Run = (fn: () => Promise<VaultStatus>, ok: string) => Promise<boolean>;
@@ -88,6 +89,7 @@ export function UnlockMethods({
   const [keyPin, setKeyPin] = useState('');
   const [tfPassword, setTfPassword] = useState('');
   const [tfPassword2, setTfPassword2] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const passkeys = m.passkeys.filter((p) => !p.twoFactor);
   const twoFactorKeys = m.passkeys.filter((p) => p.twoFactor);
   const pinOk = pin.length >= 4 && pin === pin2;
@@ -347,6 +349,22 @@ export function UnlockMethods({
       </Card>
 
       <RecoveryCodes status={status} onStatus={onStatus} />
+
+      <Card title={t('vaults.deleteCard')}>
+        <Row label={t('vaults.deleteMenu')} description={t('vaults.deleteCardHint')}>
+          <Button variant="ghost" className="text-danger" onClick={() => setDeleting(true)}>
+            <Trash2 className="size-4" />
+            {t('vaults.delete')}
+          </Button>
+        </Row>
+        {deleting ? (
+          <DeleteVaultDialog
+            status={status}
+            onStatus={onStatus}
+            onClose={() => setDeleting(false)}
+          />
+        ) : null}
+      </Card>
 
       <Card title={t('unlock.autoUnlockTitle')}>
         <Row label={t('unlock.autoUnlock')} description={t('unlock.autoUnlockHint')}>

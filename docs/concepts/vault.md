@@ -43,6 +43,8 @@ On Android, the device key is encrypted with an AES-256-GCM key that is generate
 
 Click the vault card at the top of the sidebar to open the **vault switcher**: it lists the vaults on this device, switches between them, and offers **Create vault**, **Restore from backup**, **Pair with another device** and **Lock vault**. Switching locks and closes the current vault first — its sessions, port forwards and connections end, and nothing of it stays in memory or on screen — then shows the other vault's lock screen, or opens it directly if it has auto-unlock and you have not locked it since Termwire started. Termwire remembers the last selected vault and shows it first when it starts.
 
+**Delete this vault…** in the vault switcher (also **Settings → Security → Delete vault**) removes the open vault from this device: its file, its session logs, its local Git sync copies, and its keys in the system key store, Windows Hello and the Secure Enclave. You type the vault's name and confirm with one of its unlock methods (the master password, a security key, Windows Hello, the PIN or a recovery code); Termwire checks it before anything is deleted. Other devices that have the vault keep their copy, and so does your sync storage.
+
 ## Locking
 
 When the vault locks, decrypted data is wiped from memory and open sessions are closed. Termwire locks the vault:

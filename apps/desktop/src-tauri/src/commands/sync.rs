@@ -111,6 +111,13 @@ fn migrate_config(config: &mut serde_json::Value) {
     }
 }
 
+/// Ids of the vault's sync targets (to delete their local Git working copies).
+pub fn target_ids(v: &Vault) -> Vec<String> {
+    load_targets(v)
+        .map(|l| l.targets.into_iter().map(|t| t.id).collect())
+        .unwrap_or_default()
+}
+
 fn load_targets(v: &Vault) -> CmdResult<TargetList> {
     let Some(mut raw) = v.get_settings(TARGETS)? else {
         return Ok(TargetList::default());

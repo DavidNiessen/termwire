@@ -1185,6 +1185,17 @@
     "create": "Tresor erstellen",
     "locked": "Gesperrt",
     "nameTaken": "Es gibt bereits einen Tresor mit diesem Namen",
-    "switcher": "Tresor {{name}}: Tresor wechseln"
+    "switcher": "Tresor {{name}}: Tresor wechseln",
+    "deleteMenu": "Diesen Tresor löschen…",
+    "delete": "Tresor löschen",
+    "deleteTitle": "Den Tresor „{{name}}“ löschen?",
+    "deleteDescription": "Seine Hosts, Schlüssel, Identitäten, Snippets, Einstellungen und Sitzungsprotokolle werden von diesem Gerät gelöscht. Andere Geräte mit diesem Tresor behalten ihre Kopie. Das lässt sich nicht rückgängig machen.",
+    "deleteTypeName": "Gib {{name}} zur Bestätigung ein",
+    "deleteProve": "Bestätige, dass du es bist, mit",
+    "deleteRecoveryHint": "Der Code wird verbraucht, wie der Tresor.",
+    "deletePrompted": "Du wirst beim Klick auf „Tresor löschen“ zur Bestätigung aufgefordert.",
+    "deleted": "Der Tresor „{{name}}“ wurde von diesem Gerät gelöscht",
+    "deleteCard": "Tresor löschen",
+    "deleteCardHint": "Entfernt diesen Tresor mit allem Inhalt von diesem Gerät, nachdem du mit einer seiner Entsperrmethoden bestätigt hast."
   }
 }

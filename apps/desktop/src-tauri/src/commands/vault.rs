@@ -489,6 +489,98 @@ pub async fn vault_unlock(
     status(&state).await
 }
 
+/// Deletes vault `name` from this device, after the user proves with `request` that they can
+/// open it (any of its unlock methods; a recovery code is used up, like the vault). The proof
+/// runs on a separate handle of the file, so a wrong answer leaves the open vault as it is.
+/// Its key-store entries, Windows Hello / Secure Enclave keys, session logs and local Git
+/// sync copies go with it. Other devices keep their copies of the vault.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_delete(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    request: UnlockRequest,
+) -> CmdResult<VaultStatus> {
+    let path = state.vault_path(&name)?;
+    if !path.exists() {
+        return Err(CmdError::not_found(format!("no vault named {name}")));
+    }
+    let mut check = Vault::open(&path)?;
+    let (slots, vault_id) = (check.slots().to_vec(), check.vault_id());
+    let inputs = match &request {
+        UnlockRequest::RecoveryCode { .. } => None,
+        r => Some(gather(&slots, vault_id, &Method::Ui(r.clone())).await?),
+    };
+    let (check, logs, targets) = tauri::async_runtime::spawn_blocking(move || {
+        match (&request, &inputs) {
+            (UnlockRequest::RecoveryCode { code }, _) => {
+                check.unlock_with_recovery_code(code).map_err(|e| match e {
+                    vault::VaultError::Authentication => CmdError::new(
+                        ErrorCode::Authentication,
+                        "this recovery code is not valid for this vault, or it was used already",
+                    ),
+                    e => e.into(),
+                })?;
+            }
+            (_, Some(inputs)) => {
+                unlock::apply_unlock(&mut check, inputs, platform::key_store().as_ref())?;
+            }
+            (_, None) => return Err(CmdError::internal("missing unlock inputs")),
+        }
+        let logs: Vec<String> = crate::commands::logs::load_index(&check)
+            .map(|i| i.logs.iter().map(|m| m.id.0.to_string()).collect())
+            .unwrap_or_default();
+        let targets = crate::commands::sync::target_ids(&check);
+        check.lock();
+        Ok::<_, CmdError>((check, logs, targets))
+    })
+    .await
+    .map_err(join_err)??;
+    // The slots as they are now (a PIN that was just reset, a re-keyed legacy slot).
+    let slots = check.slots().to_vec();
+    drop(check);
+
+    if state.vault.lock().as_ref().is_some_and(|o| o.name == name) {
+        close_current(&app, &state).await;
+    }
+    let ks = platform::key_store();
+    let device = platform::device();
+    for slot in &slots {
+        if unlock::forget_slot(slot, vault_id, ks.as_ref()) {
+            let _ = device.remove(&slot.meta).await;
+        }
+    }
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut p = path.clone().into_os_string();
+        p.push(suffix);
+        // Only the vault file itself must go; SQLite's side files may not exist.
+        if let Err(e) = std::fs::remove_file(&p)
+            && suffix.is_empty()
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(e.into());
+        }
+    }
+    let logs_dir = crate::commands::logs::logs_dir(&state);
+    for id in logs {
+        let _ = std::fs::remove_file(logs_dir.join(format!("{id}.sshlog")));
+    }
+    for id in targets {
+        if let Ok(dir) = crate::sync_git::repo_dir(&state.data_dir, &id)
+            && dir.exists()
+        {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+    state.locked_by_user.lock().remove(&name);
+    if state.recovered.lock().as_deref() == Some(name.as_str()) {
+        *state.recovered.lock() = None;
+    }
+    state.update_registry(|_| ())?;
+    status(&state).await
+}
+
 /// Emitted after the core locks the vault on its own (e.g. when the computer sleeps).
 pub const VAULT_LOCKED: &str = "vault://locked";
 

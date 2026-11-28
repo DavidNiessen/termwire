@@ -13,9 +13,10 @@ import {
   Server,
   Settings,
   Smartphone,
+  Trash2,
   Vault,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Logo } from '@/components/Logo';
@@ -26,6 +27,7 @@ import { useForwards, useHosts, useKeys, useKnownHosts, useSnippets } from '@/li
 import type { VaultStatus } from '@/lib/ipc';
 import { useApp, type VaultSection } from '@/stores/app';
 
+import { DeleteVaultDialog } from '../features/vault-lock/DeleteVaultDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 
 export const SECTIONS: { id: VaultSection; icon: ReactNode; key: string }[] = [
@@ -57,14 +59,17 @@ function VaultBadge({
   onLock,
   onSwitchVault,
   onVaultFlow,
+  onStatus,
 }: {
   status: VaultStatus;
   compact: boolean;
   onLock: () => void;
   onSwitchVault: (name: string) => void;
   onVaultFlow: (start: LockScreenStart) => void;
+  onStatus: (s: VaultStatus) => void;
 }) {
   const { t } = useTranslation();
+  const [deleting, setDeleting] = useState(false);
   const name = status.active ?? '';
   const items: MenuItemDef[] = [
     ...status.vaults.map((v) => ({
@@ -85,6 +90,7 @@ function VaultBadge({
     { label: t('lock.pairDevice'), icon: <Smartphone />, onSelect: () => onVaultFlow('pair') },
     { separator: true },
     { label: t('lock.lockNow'), icon: <Lock />, onSelect: onLock },
+    { label: t('vaults.deleteMenu'), icon: <Trash2 />, onSelect: () => setDeleting(true) },
   ];
   const trigger = compact ? (
     <button
@@ -115,7 +121,14 @@ function VaultBadge({
       <ChevronsUpDown className="text-subtle size-4 shrink-0" />
     </button>
   );
-  return <DropdownMenu trigger={trigger} items={items} align="start" />;
+  return (
+    <>
+      <DropdownMenu trigger={trigger} items={items} align="start" />
+      {deleting ? (
+        <DeleteVaultDialog status={status} onStatus={onStatus} onClose={() => setDeleting(false)} />
+      ) : null}
+    </>
+  );
 }
 
 /** Left navigation of the Vault tab: labelled on desktop, icon rail on tablets. */
@@ -125,12 +138,14 @@ export function VaultNav({
   onLock,
   onSwitchVault,
   onVaultFlow,
+  onStatus,
 }: {
   compact: boolean;
   status: VaultStatus;
   onLock: () => void;
   onSwitchVault: (name: string) => void;
   onVaultFlow: (start: LockScreenStart) => void;
+  onStatus: (s: VaultStatus) => void;
 }) {
   const { t } = useTranslation();
   const { section, setSection } = useApp();
@@ -201,6 +216,7 @@ export function VaultNav({
         onLock={onLock}
         onSwitchVault={onSwitchVault}
         onVaultFlow={onVaultFlow}
+        onStatus={onStatus}
       />
       {!compact ? (
         <div className="text-subtle mb-1 px-3 text-[11px] font-extrabold tracking-[0.1em] uppercase">

@@ -569,6 +569,34 @@ const handlers: Record<string, Handler> = {
     return vaultState({ active: name, locked: false });
   },
   vault_lock: () => vaultState({ locked: true, needsNewPassword: false }),
+  vault_delete: (a) => {
+    const name = a.name as string;
+    const req = a.request as UnlockRequest;
+    const m = methodsByVault.get(name) ?? NO_METHODS;
+    const ok =
+      req.method === 'password'
+        ? m.password && req.password === 'password'
+        : req.method === 'twoFactor'
+          ? m.twoFactor && req.password === 'password'
+          : req.method === 'recoveryCode'
+            ? (mockRecovery.get(name) ?? []).includes(normalizeCode(req.code))
+            : req.method === 'pin'
+              ? m.pin && req.pin === mockPins.get(name)
+              : req.method === 'device'
+                ? m.device
+                : m.passkeys.some((p) => !p.twoFactor);
+    if (!ok) wrongPassword();
+    methodsByVault.delete(name);
+    mockRecovery.delete(name);
+    mockPins.delete(name);
+    const vaults = vault.vaults.filter((v) => v !== name);
+    return vaultState({
+      vaults,
+      active: vaults[0] ?? null,
+      locked: true,
+      needsNewPassword: false,
+    });
+  },
   vault_set_password: () => {
     const recovering = vault.needsNewPassword;
     vaultState({ needsNewPassword: false });

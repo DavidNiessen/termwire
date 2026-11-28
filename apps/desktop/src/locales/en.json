@@ -1185,6 +1185,17 @@
     "create": "Create vault",
     "locked": "Locked",
     "nameTaken": "A vault with this name already exists",
-    "switcher": "Vault {{name}}: switch vault"
+    "switcher": "Vault {{name}}: switch vault",
+    "deleteMenu": "Delete this vault…",
+    "delete": "Delete vault",
+    "deleteTitle": "Delete the vault “{{name}}”?",
+    "deleteDescription": "Its hosts, keys, identities, snippets, settings and session logs are deleted from this device. Other devices that have this vault keep their copy. This cannot be undone.",
+    "deleteTypeName": "Type {{name}} to confirm",
+    "deleteProve": "Confirm it is you with",
+    "deleteRecoveryHint": "The code is used up, like the vault.",
+    "deletePrompted": "You will be asked to confirm when you press Delete vault.",
+    "deleted": "The vault “{{name}}” was deleted from this device",
+    "deleteCard": "Delete vault",
+    "deleteCardHint": "Removes this vault and everything in it from this device, after you confirm with one of its unlock methods."
   }
 }

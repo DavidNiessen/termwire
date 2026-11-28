@@ -346,6 +346,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
             onLock={onLock}
             onSwitchVault={onSwitchVault}
             onVaultFlow={onVaultFlow}
+            onStatus={onStatus}
           />
           <div className="min-w-0 flex-1">
             <SectionView status={status} onStatus={onStatus} onImport={() => setImportOpen(true)} />

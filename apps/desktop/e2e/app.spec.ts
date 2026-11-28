@@ -371,3 +371,20 @@ test('recovers a vault with a single-use recovery code', async ({ page, isMobile
     'used already',
   );
 });
+
+test('deletes a vault only after the user proves they can open it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the vault switcher is in the desktop sidebar');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Vault personal: switch vault' }).click();
+  await page.getByRole('menuitem', { name: 'Delete this vault…' }).click();
+  const dialog = page.getByRole('dialog', { name: /Delete the vault/ });
+  const confirm = dialog.getByRole('button', { name: 'Delete vault' });
+  await dialog.getByLabel('Type personal to confirm').fill('personal');
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel('Master password', { exact: true }).fill('wrong');
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('wrong password');
+  await dialog.getByLabel('Master password', { exact: true }).fill('password');
+  await confirm.click();
+  await expect(page.getByRole('heading', { name: 'Create your vault' })).toBeVisible();
+});
