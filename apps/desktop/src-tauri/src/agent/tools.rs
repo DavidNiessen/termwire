@@ -793,6 +793,18 @@ impl AgentHandler {
         })
     }
 
+    /// What "Allow for this session" covers: this host, this one terminal or this one
+    /// port-forwarding rule (never every rule at once).
+    fn session_scope(plan: &Plan) -> Option<String> {
+        match plan {
+            Plan::StartForward(r) | Plan::StopForward(r) => Some(format!("forward:{}", r.id)),
+            Plan::ReadTerminal { terminal, .. } | Plan::TypeInTerminal { terminal, .. } => {
+                Some(format!("terminal:{}", terminal.id))
+            }
+            _ => Self::describe(plan).0.map(|h| h.id.to_string()),
+        }
+    }
+
     /// (host, one-line summary, full details for the approval dialog)
     fn describe(plan: &Plan) -> (Option<&Host>, String, String) {
         match plan {
@@ -1352,10 +1364,7 @@ impl mcp_server::Handler for AgentHandler {
                 details,
                 destructive: def.destructive,
             };
-            // "Allow for this session" covers this host, or this one terminal.
-            let host_id = host
-                .map(|h| h.id.to_string())
-                .or_else(|| terminal.as_ref().map(|t| format!("terminal:{}", t.id)));
+            let host_id = Self::session_scope(&plan);
             if !self
                 .state
                 .approve(&self.app, ctx.connection_id, request, host_id.as_deref())
@@ -1462,6 +1471,32 @@ mod tests {
         assert!(s.ends_with("999\n"));
         assert!(s.contains("characters omitted"));
         assert_eq!(shorten("short", 300), ("short".to_owned(), false));
+    }
+
+    #[test]
+    fn session_grants_for_forwards_cover_one_rule() {
+        let rule = |label: &str| PortForwardRule {
+            id: core_model::RuleId::new(),
+            label: label.into(),
+            kind: core_model::ForwardKind::Local,
+            host: core_model::HostId::new(),
+            bind_address: "127.0.0.1".into(),
+            bind_port: 8080,
+            dest_host: Some("localhost".into()),
+            dest_port: Some(80),
+            auto_start: false,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let (a, b) = (rule("a"), rule("b"));
+        let scope = |p: Plan| AgentHandler::session_scope(&p);
+        let start_a = scope(Plan::StartForward(a.clone()));
+        assert_eq!(start_a, Some(format!("forward:{}", a.id)));
+        assert_ne!(start_a, scope(Plan::StartForward(b.clone())));
+        assert_eq!(
+            scope(Plan::StopForward(b.clone())),
+            Some(format!("forward:{}", b.id))
+        );
     }
 
     #[test]
