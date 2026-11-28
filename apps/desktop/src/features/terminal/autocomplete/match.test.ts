@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CompletionItem } from '@/lib/ipc';
 
-import { acceptKeys, ghostFor, ghostWord } from './controller';
+import { acceptKeys, ghostFor, ghostWord, listItems } from './controller';
 import { highlightRuns, matchIndexes, queryFor } from './match';
 
 const item = (p: Partial<CompletionItem>): CompletionItem => ({
@@ -57,5 +57,41 @@ describe('ghost text', () => {
       '\x7f\x7fcheckout ',
     );
     expect(acceptKeys(item({ kind: 'path', text: 'src/', deleteBefore: 1 }))).toBe('\x7fsrc/');
+  });
+});
+
+describe('suggestion list', () => {
+  it('keeps a word typed in full, first and with its description', () => {
+    const pwd = item({
+      text: 'pwd',
+      label: 'pwd',
+      kind: 'command',
+      description: 'Print the current directory (Get-Location)',
+      deleteBefore: 3,
+    });
+    const flyout = item({
+      text: 'PasswordOnWakeSettingFlyout',
+      label: 'PasswordOnWakeSettingFlyout',
+      kind: 'command',
+      deleteBefore: 3,
+    });
+    expect(listItems([flyout, pwd], 'pwd').map((i) => i.text)).toEqual([
+      'pwd',
+      'PasswordOnWakeSettingFlyout',
+    ]);
+    // PowerShell and cmd ignore case.
+    expect(listItems([flyout, pwd], 'PWD')[0]?.text).toBe('pwd');
+    expect(listItems([pwd], 'pwd')).toEqual([pwd]);
+  });
+
+  it('does not open just to repeat the word', () => {
+    const same = item({ text: 'make', label: 'make', kind: 'history' });
+    expect(listItems([same], 'make')).toEqual([]);
+    expect(listItems([], 'make')).toEqual([]);
+  });
+
+  it('shows at most a page of rows', () => {
+    const many = Array.from({ length: 20 }, (_, i) => item({ text: `cmd${String(i)}` }));
+    expect(listItems(many, 'cm')).toHaveLength(8);
   });
 });

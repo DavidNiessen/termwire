@@ -18,9 +18,9 @@
 //! [`Completion::expected`] kind; the app can fetch candidates and merge them with
 //! [`Completion::add_values`].
 //!
-//! Scores are fixed bands (paths 900, values 870, subcommands 860, options 840, commands 800,
-//! snippets 300–700, history 350–850), so ordering is stable and explainable. Ties are broken
-//! by label.
+//! Scores are fixed bands (paths 900, values 870, subcommands 860, options 840, commands 800
+//! or 860 for a command name typed in full, snippets 300–700, history 350–850), so ordering
+//! is stable and explainable. Ties are broken by label.
 
 use crate::history::{HistoryIndex, fuzzy_quality};
 use crate::spec::{ArgKind, CommandSpec, OptionSpec, SpecSet};
@@ -42,6 +42,9 @@ const SCORE_VALUE: f64 = 870.0;
 const SCORE_SUBCOMMAND: f64 = 860.0;
 const SCORE_OPTION: f64 = 840.0;
 const SCORE_COMMAND: f64 = 800.0;
+/// Bonus for a command name typed in full: it ranks first (above every history match) so the
+/// list still names it and shows what it does.
+const EXACT_BONUS: f64 = 60.0;
 
 /// Where a suggestion comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -521,13 +524,19 @@ impl Completer {
         if cur.is_empty() {
             return; // History covers the empty command position.
         }
+        // Windows shells ignore case: `PWD` runs `pwd`.
+        let exact = |name: &str| {
+            name == cur || (ctx.dialect.is_windows() && name.eq_ignore_ascii_case(cur))
+        };
         let mut named: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for (name, spec) in self.specs.names() {
             named.insert(name);
-            if name == cur {
-                continue;
-            }
-            if let Some(bonus) = match_bonus(cur, name) {
+            let bonus = if exact(name) {
+                Some(EXACT_BONUS)
+            } else {
+                match_bonus(cur, name)
+            };
+            if let Some(bonus) = bonus {
                 // A spec'd command that is known to be missing on this machine ranks lower.
                 let missing = !self.commands.is_empty()
                     && self
@@ -538,7 +547,7 @@ impl Completer {
                     text: quote_word(ctx.dialect, ctx.open_quote, name, false),
                     replace: ctx.replace.clone(),
                     label: name.to_owned(),
-                    description: Some(spec.description.clone()),
+                    description: Some(command_description(name, spec)),
                     kind: SuggestionKind::Command,
                     score: SCORE_COMMAND + bonus - if missing { 60.0 } else { 0.0 },
                     snippet_id: None,
@@ -546,10 +555,15 @@ impl Completer {
             }
         }
         for c in &self.commands {
-            if named.contains(c.name.as_str()) || c.name == cur {
+            if named.contains(c.name.as_str()) {
                 continue;
             }
-            if let Some(bonus) = match_bonus(cur, &c.name) {
+            let bonus = if exact(&c.name) {
+                Some(EXACT_BONUS)
+            } else {
+                match_bonus(cur, &c.name)
+            };
+            if let Some(bonus) = bonus {
                 out.suggestions.push(Suggestion {
                     text: quote_word(ctx.dialect, ctx.open_quote, &c.name, false),
                     replace: ctx.replace.clone(),
@@ -784,6 +798,17 @@ impl Completer {
             }
             None => {}
         }
+    }
+}
+
+/// What the list shows for command `name`: the spec's description, and for an alias the
+/// command it stands for (`pwd` in PowerShell is `Get-Location`).
+fn command_description(name: &str, spec: &CommandSpec) -> String {
+    let canonical = spec.name();
+    if name == canonical || name.eq_ignore_ascii_case(canonical) {
+        spec.description.clone()
+    } else {
+        format!("{} ({canonical})", spec.description)
     }
 }
 
@@ -1695,6 +1720,51 @@ mod tests {
         if let (Some(git), Some(gem)) = (git, gem) {
             assert!(git < gem);
         }
+    }
+
+    #[test]
+    fn a_command_typed_in_full_stays_first() {
+        // PowerShell: `pwd` is an alias of Get-Location, and the machine has commands that
+        // only match it fuzzily.
+        let mut comp = ps();
+        comp.set_commands([
+            KnownCommand {
+                name: "PasswordOnWakeSettingFlyout".into(),
+                description: Some(r"C:\WINDOWS\system32\PasswordOnWakeSettingFlyout.exe".into()),
+            },
+            KnownCommand {
+                name: "pwd".into(),
+                description: None,
+            },
+        ]);
+        comp.history_mut().record("pwd", Some(NOW - 10));
+        comp.history_mut().record("pwd | clip", Some(NOW - 5));
+        let c = comp.complete("pwd", 3, NOW);
+        assert_eq!(texts(&c).first(), Some(&"pwd"), "{:?}", labels(&c));
+        assert_eq!(c.suggestions[0].kind, SuggestionKind::Command);
+        assert_eq!(
+            c.suggestions[0].description.as_deref(),
+            Some("Print the current directory (Get-Location)")
+        );
+        assert!(labels(&c).contains(&"PasswordOnWakeSettingFlyout"));
+        // Windows shells ignore case.
+        let c = comp.complete("PWD", 3, NOW);
+        assert_eq!(labels(&c).first(), Some(&"pwd"));
+        // POSIX shells do not, and a command found on the machine counts as well.
+        let mut comp = Completer::new();
+        comp.set_commands([KnownCommand {
+            name: "zoxide".into(),
+            description: Some("executable in /usr/bin".into()),
+        }]);
+        let c = comp.complete("zoxide", 6, NOW);
+        assert_eq!(labels(&c).first(), Some(&"zoxide"));
+        assert!(c.suggestions[0].score >= SCORE_COMMAND + EXACT_BONUS - 1.0);
+        let c = comp.complete("Zoxide", 6, NOW);
+        assert!(
+            c.suggestions
+                .iter()
+                .all(|s| s.score < SCORE_COMMAND + EXACT_BONUS - 1.0)
+        );
     }
 
     #[test]
