@@ -65,6 +65,23 @@ The vault's "unlock with this device" option stores its key through the Secret S
 - **FIDO2 security keys** are accessed over USB HID. Your user needs access to the key's `hidraw` device; most distributions ship suitable udev rules (for example with the `libfido2` package). If enrollment says no device was found, check those rules.
 - **Serial ports** (`/dev/ttyUSB*`, `/dev/ttyACM*`) usually require membership in the `dialout` group (Debian, Ubuntu, Fedora) or `uucp` group (Arch). Log out and back in after `sudo usermod -aG dialout $USER`.
 
+### TPM device keys
+
+[Device keys](/guide/keys#linux-tpm-2-0-device-keys) live in the TPM 2.0 and are used through `/dev/tpmrm0`. On most distributions that device belongs to the `tss` group, so add yourself to it and log out and back in:
+
+```bash
+ls -l /dev/tpmrm0              # crw-rw---- 1 tss tss ... means: join the tss group
+sudo usermod -aG tss $USER
+```
+
+If `/dev/tpmrm0` belongs to `root` only, or the `tss` group does not exist, add a udev rule such as `/etc/udev/rules.d/60-tpm.rules` (create the group first with `sudo groupadd --system tss` if needed):
+
+```text
+KERNEL=="tpmrm[0-9]*", SUBSYSTEM=="tpmrm", GROUP="tss", MODE="0660"
+```
+
+and run `sudo udevadm control --reload && sudo udevadm trigger`. If the device does not exist at all, enable the TPM (often called fTPM, PTT or Security Chip) in the firmware settings. If creating a device key fails, the error message tells you which of these is the problem.
+
 ## iOS and iPadOS
 
 **Requirements:** iOS or iPadOS 16 or later.
