@@ -977,7 +977,9 @@ impl Vault {
     }
 
     /// Applies ops received from another device. Unknown or duplicate ops are ignored; ops that
-    /// fail authentication abort the import (the backend may be hostile).
+    /// fail authentication abort the import (the backend may be hostile), and so do ops dated
+    /// more than [`crate::hlc::MAX_SKEW_MS`] in the future (a broken clock would otherwise win
+    /// every later conflict). The sync engine retries a rejected segment on the next run.
     pub fn apply_remote(&mut self, ops: &[SealedOp]) -> Result<Vec<ChangeEvent>, VaultError> {
         let vault_id = self.header.vault_id;
         let key = self.unlocked()?.key.clone();
@@ -995,6 +997,12 @@ impl Vault {
             let op: Op = serde_json::from_slice(&plain)?;
             if op.id != sealed.id {
                 return Err(VaultError::Corrupt("op id mismatch".into()));
+            }
+            if self.clock.is_too_far_ahead(op.hlc) {
+                return Err(VaultError::Corrupt(format!(
+                    "op {} is dated too far in the future",
+                    op.id
+                )));
             }
             decoded.push((sealed, op));
         }

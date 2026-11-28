@@ -667,6 +667,56 @@ fn hostile_ops_are_rejected() {
 }
 
 #[test]
+fn far_future_ops_are_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(b"pw")).unwrap();
+    let vault_id = v.vault_id();
+    let transfer = SymmetricKey::generate().unwrap();
+    let vk = unwrap_exported_key(
+        &transfer,
+        &v.export_wrapped_key(&transfer).unwrap(),
+        vault_id,
+    )
+    .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    // A peer's op dated `ahead_ms` from now, sealed like a real one.
+    let op_at = |ahead_ms: u64| {
+        let op = crdt::Op {
+            id: uuid::Uuid::now_v7(),
+            hlc: hlc::Hlc {
+                wall_ms: now + ahead_ms,
+                counter: 0,
+                device: hlc::DeviceId(7),
+            },
+            record: "settings:peer".into(),
+            kind: SETTINGS_KIND.into(),
+            change: crdt::Change::Set {
+                path: "/theme".into(),
+                value: serde_json::json!("dark"),
+            },
+        };
+        let aad = format!("termwire/op/v1|{vault_id}|{}", op.id);
+        SealedOp {
+            id: op.id,
+            blob: vk
+                .seal(aad.as_bytes(), &serde_json::to_vec(&op).unwrap())
+                .unwrap(),
+        }
+    };
+    assert!(matches!(
+        v.apply_remote(&[op_at(2 * hlc::MAX_SKEW_MS)]),
+        Err(VaultError::Corrupt(_))
+    ));
+    assert_eq!(v.get_settings("peer").unwrap(), None);
+    // Within the tolerated skew, the op applies.
+    v.apply_remote(&[op_at(60_000)]).unwrap();
+    assert!(v.get_settings("peer").unwrap().is_some());
+}
+
+#[test]
 fn settings_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = Vault::create(dir.path().join("v.db"), &opts(b"pw")).unwrap();
