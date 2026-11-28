@@ -16,6 +16,8 @@ describe('did you mean', () => {
 
   it('finds the closest installed command', () => {
     expect(closestCommand('gti', KNOWN)).toBe('git');
+    // A swap beats a different letter (PowerShell knows `gci` too).
+    expect(closestCommand('gti', ['gci', 'git', 'gc'])).toBe('git');
     expect(closestCommand('dokcer', KNOWN)).toBe('docker');
     expect(closestCommand('systemclt', KNOWN)).toBe('systemctl');
     expect(closestCommand('pyhton3', KNOWN)).toBe('python3');
@@ -36,6 +38,9 @@ describe('did you mean', () => {
     expect(shortenHome('/home/dana/src')).toBe('~/src');
     expect(shortenHome('/Users/dana')).toBe('~');
     expect(shortenHome('/root/x')).toBe('~/x');
+    expect(shortenHome('C:\\Users\\dana\\src')).toBe('~\\src');
+    expect(shortenHome('C:/Users/dana')).toBe('~');
+    expect(shortenHome('D:\\Usersx\\a')).toBe('D:\\Usersx\\a');
     expect(shortenHome('/homework')).toBe('/homework');
   });
 });

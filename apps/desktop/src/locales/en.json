@@ -502,7 +502,7 @@
     "securityPolicy": "Security policy",
     "setPassword": "Set a master password",
     "shellIntegration": "Shell integration",
-    "shellIntegrationHint": "Command blocks, exit codes, the working directory for new tabs and better suggestions. Loaded automatically into local bash, zsh and fish; over SSH, use “Enable command blocks in this session” in the command palette, or the option below.",
+    "shellIntegrationHint": "Command blocks, exit codes, the working directory for new tabs and better suggestions. Loaded automatically into local bash, zsh, fish, PowerShell and cmd; over SSH, use “Enable command blocks in this session” in the command palette, or the option below.",
     "shortcuts": "Shortcuts",
     "sourceCode": "Source code",
     "storedEncrypted": "Settings are stored encrypted in your vault.",
@@ -557,7 +557,7 @@
     "notifyAfterHint": "When a command that ran at least this long finishes while you are elsewhere. 0 turns it off.",
     "seconds": "seconds",
     "sshIntegration": "Shell integration over SSH",
-    "sshIntegrationHint": "Loads it into bash and zsh after you log in, without changing files on the server. The one-line loader is visible in the terminal.",
+    "sshIntegrationHint": "Loads it into bash, zsh, fish, PowerShell or cmd after you log in, without changing files on the server. The one-line loader is visible in the terminal.",
     "sshIntegrationOff": "Ask (command palette)",
     "sshIntegrationAuto": "Automatic",
     "aiHashPrompt": "Ask AI with #",
@@ -864,8 +864,8 @@
     },
     "integration": {
       "already": "Shell integration is already active in this session",
-      "noAnswer": "The shell did not answer. Shell integration works with bash and zsh at a prompt.",
-      "unsupported": "This shell is not supported yet (bash and zsh are)",
+      "noAnswer": "The shell did not answer. Shell integration works with bash, zsh, fish, PowerShell and cmd at a prompt.",
+      "unsupported": "This shell is not supported (bash, zsh, fish, PowerShell and cmd are)",
       "enabled": "Command blocks are on for this {{shell}} session",
       "notAtPrompt": "Run this at a shell prompt, when no command is running."
     },

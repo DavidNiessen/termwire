@@ -11,6 +11,8 @@
  */
 import type { IDecoration, ITheme, Terminal } from '@xterm/xterm';
 
+import type { ShellDialect } from '@/lib/ipc';
+
 import type { Autocomplete } from './autocomplete/controller';
 import { TOKEN_COLOR, tokenizeLine, type Known } from './syntax';
 
@@ -99,6 +101,8 @@ export function attachInputHighlight(
     enabled: () => boolean;
     ac: Autocomplete;
     known: Known;
+    /** The shell's quoting rules. */
+    dialect?: () => ShellDialect;
   },
 ): InputHighlighter {
   let live: IDecoration[] = [];
@@ -145,11 +149,12 @@ export function attachInputHighlight(
       col0 = abs - row0 * term.cols;
     }
     const theme: ITheme = term.options.theme ?? {};
-    const key = `${row0}:${col0}:${input.line}:${input.cursor}:${String(theme.green)}`;
+    const dialect = deps.dialect?.() ?? 'posix';
+    const key = `${row0}:${col0}:${input.line}:${input.cursor}:${dialect}:${String(theme.green)}`;
     if (key === lastKey) return;
     clear();
     lastKey = key;
-    for (const t of tokenizeLine(input.line, deps.known, input.cursor)) {
+    for (const t of tokenizeLine(input.line, deps.known, input.cursor, dialect)) {
       const name = TOKEN_COLOR[t.kind];
       const color = name ? solidColor(theme[name as keyof ITheme] as string | undefined) : null;
       if (!color) continue;

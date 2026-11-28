@@ -145,7 +145,10 @@ export const commands = {
 	termCommands: (req: KnownCommandsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<KnownCommands>("term_commands", { req }, options),
 	/**  Context for the terminal's status bar, read from the machine the shell runs on. */
 	termContext: (req: TermContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermContext_Serialize>("term_context", { req }, options),
-	/**  The bootstrap for loading shell integration into a running bash or zsh. */
+	/**
+	 *  The bootstrap for loading shell integration into a running bash, zsh, fish, PowerShell or
+	 *  cmd.
+	 */
 	termIntegrationBootstrap: (options?: InvokeOptions) => __TAURI_INVOKE<IntegrationBootstrap>("term_integration_bootstrap", undefined, options),
 	/**  Lists a directory (`None` = home directory). */
 	fsList: (source: FsSource, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FsListing_Serialize>("fs_list", { source, path }, options),
@@ -432,6 +435,8 @@ export type CompleteRequest_Deserialize = {
 	paths: PathSource,
 	/**  The terminal session, so remote files are read on its own connection. */
 	sessionId?: string | null,
+	/**  The quoting rules of the shell (POSIX when unknown). */
+	shell?: ShellDialect | null,
 };
 
 export type CompleteRequest_Serialize = {
@@ -445,6 +450,8 @@ export type CompleteRequest_Serialize = {
 	paths: PathSource,
 	/**  The terminal session, so remote files are read on its own connection. */
 	sessionId: string | null,
+	/**  The quoting rules of the shell (POSIX when unknown). */
+	shell: ShellDialect | null,
 };
 
 export type CompletionItem = CompletionItem_Serialize | CompletionItem_Deserialize;
@@ -783,19 +790,32 @@ export type ImportSummary = {
 
 /**
  *  How to load shell integration into a shell that is already running (e.g. over SSH),
- *  without editing its dotfiles: the UI types [`Self::start`]; the shell turns echo off,
- *  reports which shell it is and reads lines until a lone `.`; the UI then sends the chunks
- *  for that shell, which are decoded and evaluated.
+ *  without editing its dotfiles: the UI types [`Self::start`] (or, at a PowerShell prompt,
+ *  [`Self::powershell_start`]); the shell turns echo off, reports which shell it is and reads
+ *  lines until a lone `.`; the UI then sends the chunks for that shell, which are decoded and
+ *  evaluated. cmd has no script: the UI types [`Self::cmd`], which adds the marks to its
+ *  prompt.
  */
 export type IntegrationBootstrap = {
-	/**  The line to type first (starts with a space so most shells keep it out of history). */
+	/**
+	 *  The line to type into bash, zsh or fish (starts with a space so most shells keep it out
+	 *  of history).
+	 */
 	start: string,
+	/**  The line to type into PowerShell. */
+	powershellStart: string,
+	/**  The line to type into cmd.exe. */
+	cmd: string,
 	/**  The marker reported back, see [`INTEGRATION_READY`]. */
 	ready: string,
 	/**  Base64 lines of the bash script. */
 	bash: string[],
 	/**  Base64 lines of the zsh script. */
 	zsh: string[],
+	/**  Base64 lines of the fish script. */
+	fish: string[],
+	/**  Base64 lines of the PowerShell script. */
+	powershell: string[],
 };
 
 /**  Identifier of a [`crate::CloudIntegration`]. */
@@ -1261,6 +1281,15 @@ export type SftpConfig_Serialize = {
 	showHidden: boolean | null,
 	followSymlinks: boolean | null,
 };
+
+/**  The shell a terminal runs, as far as quoting goes (from its shell integration marks). */
+export type ShellDialect = 
+/**  bash, zsh, fish and other Unix shells. */
+"posix" | 
+/**  Windows PowerShell or PowerShell 7. */
+"powerShell" | 
+/**  The Windows command prompt. */
+"cmd";
 
 /**  A named shell script. */
 export type Snippet = Snippet_Serialize | Snippet_Deserialize;

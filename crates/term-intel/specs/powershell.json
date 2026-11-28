@@ -1,0 +1,376 @@
+{
+  "version": 1,
+  "commands": [
+    {
+      "name": "Set-Location",
+      "aliases": ["sl", "cd", "chdir"],
+      "desc": "Change the current directory",
+      "args": ["directory"],
+      "opts": [
+        {"name": "-Path", "desc": "Directory to change to", "arg": "directory"},
+        {"name": "-LiteralPath", "desc": "Directory, without wildcards", "arg": "directory"},
+        {"name": "-PassThru", "desc": "Return the new location"}
+      ]
+    },
+    {
+      "name": "Push-Location",
+      "aliases": ["pushd"],
+      "desc": "Change directory and remember the current one",
+      "args": ["directory"],
+      "opts": [
+        {"name": "-Path", "desc": "Directory to change to", "arg": "directory"},
+        {"name": "-StackName", "desc": "Location stack to use", "arg": "text"}
+      ]
+    },
+    {
+      "name": "Pop-Location",
+      "aliases": ["popd"],
+      "desc": "Go back to the directory remembered by Push-Location",
+      "opts": [{"name": "-StackName", "desc": "Location stack to use", "arg": "text"}]
+    },
+    {
+      "name": "Get-Location",
+      "aliases": ["gl", "pwd"],
+      "desc": "Print the current directory"
+    },
+    {
+      "name": "Get-ChildItem",
+      "aliases": ["gci", "ls", "dir"],
+      "desc": "List files and directories",
+      "args": ["path..."],
+      "opts": [
+        {"name": "-Path", "desc": "Directory or files to list", "arg": "path"},
+        {"name": "-LiteralPath", "desc": "Path, without wildcards", "arg": "path"},
+        {"name": "-Filter", "desc": "Filter names, e.g. *.txt", "arg": "text"},
+        {"name": "-Include", "desc": "Only names matching these patterns", "arg": "text"},
+        {"name": "-Exclude", "desc": "Leave out names matching these patterns", "arg": "text"},
+        {"name": "-Recurse", "desc": "Include subdirectories"},
+        {"name": "-Depth", "desc": "Subdirectory levels to include", "arg": "number"},
+        {"name": "-Force", "desc": "Include hidden and system files"},
+        {"name": "-Name", "desc": "Only print the names"},
+        {"name": "-Directory", "desc": "Only directories"},
+        {"name": "-File", "desc": "Only files"},
+        {"name": "-Hidden", "desc": "Only hidden items"}
+      ]
+    },
+    {
+      "name": "Get-Content",
+      "aliases": ["gc", "cat", "type"],
+      "desc": "Print the content of a file",
+      "args": ["file..."],
+      "opts": [
+        {"name": "-Path", "desc": "File to read", "arg": "file"},
+        {"name": "-Tail", "desc": "Only the last lines", "arg": "number"},
+        {"name": "-TotalCount", "desc": "Only the first lines", "arg": "number"},
+        {"name": "-Wait", "desc": "Keep printing lines as they are added"},
+        {"name": "-Raw", "desc": "Read the file as one string"},
+        {"name": "-Encoding", "desc": "Text encoding", "arg": "enum:utf8,utf8BOM,utf8NoBOM,ascii,unicode,oem,default"}
+      ]
+    },
+    {
+      "name": "Set-Content",
+      "desc": "Write text to a file, replacing its content",
+      "args": ["file"],
+      "opts": [
+        {"name": "-Path", "desc": "File to write", "arg": "file"},
+        {"name": "-Value", "desc": "Text to write", "arg": "text"},
+        {"name": "-Encoding", "desc": "Text encoding", "arg": "enum:utf8,utf8BOM,utf8NoBOM,ascii,unicode,oem,default"},
+        {"name": "-NoNewline", "desc": "Do not add a line break"}
+      ]
+    },
+    {
+      "name": "Add-Content",
+      "aliases": ["ac"],
+      "desc": "Append text to a file",
+      "args": ["file"],
+      "opts": [
+        {"name": "-Path", "desc": "File to append to", "arg": "file"},
+        {"name": "-Value", "desc": "Text to append", "arg": "text"},
+        {"name": "-Encoding", "desc": "Text encoding", "arg": "enum:utf8,utf8BOM,utf8NoBOM,ascii,unicode,oem,default"}
+      ]
+    },
+    {
+      "name": "Copy-Item",
+      "aliases": ["cpi", "cp", "copy"],
+      "desc": "Copy files or directories",
+      "args": ["path", "path"],
+      "opts": [
+        {"name": "-Path", "desc": "What to copy", "arg": "path"},
+        {"name": "-Destination", "desc": "Where to copy it", "arg": "path"},
+        {"name": "-Recurse", "desc": "Copy directories with their content"},
+        {"name": "-Force", "desc": "Overwrite read-only files"},
+        {"name": "-WhatIf", "desc": "Show what would be copied"},
+        {"name": "-Confirm", "desc": "Ask before each copy"}
+      ]
+    },
+    {
+      "name": "Move-Item",
+      "aliases": ["mi", "mv", "move"],
+      "desc": "Move or rename files or directories",
+      "args": ["path", "path"],
+      "opts": [
+        {"name": "-Path", "desc": "What to move", "arg": "path"},
+        {"name": "-Destination", "desc": "Where to move it", "arg": "path"},
+        {"name": "-Force", "desc": "Overwrite existing files"},
+        {"name": "-WhatIf", "desc": "Show what would be moved"},
+        {"name": "-Confirm", "desc": "Ask before each move"}
+      ]
+    },
+    {
+      "name": "Rename-Item",
+      "aliases": ["rni", "ren"],
+      "desc": "Rename a file or directory",
+      "args": ["path", "text"],
+      "opts": [
+        {"name": "-Path", "desc": "What to rename", "arg": "path"},
+        {"name": "-NewName", "desc": "The new name", "arg": "text"},
+        {"name": "-Force", "desc": "Rename hidden or read-only items"}
+      ]
+    },
+    {
+      "name": "Remove-Item",
+      "aliases": ["ri", "rm", "rmdir", "del", "erase", "rd"],
+      "desc": "Delete files or directories",
+      "args": ["path..."],
+      "opts": [
+        {"name": "-Path", "desc": "What to delete", "arg": "path"},
+        {"name": "-Recurse", "desc": "Delete directories with their content"},
+        {"name": "-Force", "desc": "Delete hidden and read-only items too"},
+        {"name": "-Include", "desc": "Only names matching these patterns", "arg": "text"},
+        {"name": "-Exclude", "desc": "Leave out names matching these patterns", "arg": "text"},
+        {"name": "-WhatIf", "desc": "Show what would be deleted"},
+        {"name": "-Confirm", "desc": "Ask before each deletion"}
+      ]
+    },
+    {
+      "name": "New-Item",
+      "aliases": ["ni"],
+      "desc": "Create a file or directory",
+      "args": ["path"],
+      "opts": [
+        {"name": "-Path", "desc": "Where to create it", "arg": "path"},
+        {"name": "-Name", "desc": "Name of the new item", "arg": "text"},
+        {"name": "-ItemType", "desc": "What to create", "arg": "enum:File,Directory,SymbolicLink,Junction,HardLink"},
+        {"name": "-Value", "desc": "Initial content or link target", "arg": "text"},
+        {"name": "-Force", "desc": "Overwrite an existing file"}
+      ]
+    },
+    {
+      "name": "mkdir",
+      "aliases": ["md"],
+      "desc": "Create a directory",
+      "args": ["directory..."],
+      "opts": [{"name": "-Force", "desc": "Do not fail if it exists"}]
+    },
+    {
+      "name": "Get-Item",
+      "aliases": ["gi"],
+      "desc": "Get a file, directory or other item",
+      "args": ["path..."],
+      "opts": [{"name": "-Force", "desc": "Include hidden items"}]
+    },
+    {
+      "name": "Invoke-Item",
+      "aliases": ["ii"],
+      "desc": "Open a file or directory with its default program",
+      "args": ["path..."]
+    },
+    {
+      "name": "Test-Path",
+      "desc": "Whether a path exists",
+      "args": ["path"],
+      "opts": [
+        {"name": "-PathType", "desc": "Kind of item", "arg": "enum:Any,Container,Leaf"}
+      ]
+    },
+    {
+      "name": "Resolve-Path",
+      "aliases": ["rvpa"],
+      "desc": "Print the full path",
+      "args": ["path..."],
+      "opts": [{"name": "-Relative", "desc": "Relative to the current directory"}]
+    },
+    {"name": "Split-Path", "desc": "Part of a path", "args": ["path"], "opts": [
+      {"name": "-Parent", "desc": "The parent directory"},
+      {"name": "-Leaf", "desc": "The last part"},
+      {"name": "-Extension", "desc": "The extension"}
+    ]},
+    {"name": "Join-Path", "desc": "Combine paths", "args": ["path", "text"]},
+    {
+      "name": "Select-String",
+      "aliases": ["sls"],
+      "desc": "Search text and files for a pattern",
+      "args": ["text", "path..."],
+      "opts": [
+        {"name": "-Pattern", "desc": "Regular expression to find", "arg": "text"},
+        {"name": "-Path", "desc": "Files to search", "arg": "path"},
+        {"name": "-SimpleMatch", "desc": "Plain text, not a regular expression"},
+        {"name": "-CaseSensitive", "desc": "Match case"},
+        {"name": "-NotMatch", "desc": "Lines that do not match"},
+        {"name": "-Context", "desc": "Lines around each match", "arg": "number"}
+      ]
+    },
+    {
+      "name": "Get-Process",
+      "aliases": ["gps", "ps"],
+      "desc": "List running processes",
+      "args": ["text..."],
+      "opts": [
+        {"name": "-Name", "desc": "Process name", "arg": "text"},
+        {"name": "-Id", "desc": "Process id", "arg": "process"}
+      ]
+    },
+    {
+      "name": "Stop-Process",
+      "aliases": ["spps", "kill"],
+      "desc": "Stop processes",
+      "opts": [
+        {"name": "-Name", "desc": "Process name", "arg": "text"},
+        {"name": "-Id", "desc": "Process id", "arg": "process"},
+        {"name": "-Force", "desc": "Do not ask"}
+      ]
+    },
+    {
+      "name": "Start-Process",
+      "aliases": ["saps", "start"],
+      "desc": "Start a program, file or URL",
+      "args": ["path"],
+      "opts": [
+        {"name": "-FilePath", "desc": "Program or file to start", "arg": "path"},
+        {"name": "-ArgumentList", "desc": "Arguments for the program", "arg": "text"},
+        {"name": "-WorkingDirectory", "desc": "Directory to start in", "arg": "directory"},
+        {"name": "-Verb", "desc": "How to open it, e.g. RunAs", "arg": "enum:RunAs,Open,Edit,Print"},
+        {"name": "-Wait", "desc": "Wait until it exits"},
+        {"name": "-NoNewWindow", "desc": "Run in this console"}
+      ]
+    },
+    {
+      "name": "Get-Service",
+      "aliases": ["gsv"],
+      "desc": "List services",
+      "args": ["service..."]
+    },
+    {"name": "Start-Service", "aliases": ["sasv"], "desc": "Start a service", "args": ["service..."]},
+    {"name": "Stop-Service", "aliases": ["spsv"], "desc": "Stop a service", "args": ["service..."], "opts": [
+      {"name": "-Force", "desc": "Also stop dependent services"}
+    ]},
+    {"name": "Restart-Service", "desc": "Restart a service", "args": ["service..."]},
+    {
+      "name": "Get-Help",
+      "aliases": ["help", "man"],
+      "desc": "Help for a command",
+      "args": ["command"],
+      "opts": [
+        {"name": "-Examples", "desc": "Only the examples"},
+        {"name": "-Detailed", "desc": "More detail"},
+        {"name": "-Full", "desc": "Everything"},
+        {"name": "-Online", "desc": "Open the help on the web"}
+      ]
+    },
+    {"name": "Get-Command", "aliases": ["gcm"], "desc": "Find commands", "args": ["command"]},
+    {"name": "Get-Alias", "aliases": ["gal"], "desc": "List aliases"},
+    {"name": "Get-Member", "aliases": ["gm"], "desc": "Properties and methods of objects"},
+    {"name": "Get-History", "aliases": ["h", "history", "ghy"], "desc": "Commands run in this session"},
+    {"name": "Clear-Host", "aliases": ["cls", "clear"], "desc": "Clear the screen"},
+    {"name": "Write-Output", "aliases": ["echo", "write"], "desc": "Print objects", "args": ["text..."]},
+    {"name": "Write-Host", "desc": "Print to the console", "args": ["text..."], "opts": [
+      {"name": "-NoNewline", "desc": "No line break at the end"},
+      {"name": "-ForegroundColor", "desc": "Text colour", "arg": "enum:Black,DarkBlue,DarkGreen,DarkCyan,DarkRed,DarkMagenta,DarkYellow,Gray,DarkGray,Blue,Green,Cyan,Red,Magenta,Yellow,White"}
+    ]},
+    {"name": "Select-Object", "aliases": ["select"], "desc": "Pick properties or items", "opts": [
+      {"name": "-First", "desc": "The first items", "arg": "number"},
+      {"name": "-Last", "desc": "The last items", "arg": "number"},
+      {"name": "-Property", "desc": "Properties to keep", "arg": "text"},
+      {"name": "-Unique", "desc": "Drop duplicates"}
+    ]},
+    {"name": "Where-Object", "aliases": ["where", "?"], "desc": "Filter objects"},
+    {"name": "ForEach-Object", "aliases": ["foreach", "%"], "desc": "Run a script block for each object"},
+    {"name": "Sort-Object", "aliases": ["sort"], "desc": "Sort objects", "opts": [
+      {"name": "-Property", "desc": "Properties to sort by", "arg": "text"},
+      {"name": "-Descending", "desc": "Largest first"},
+      {"name": "-Unique", "desc": "Drop duplicates"}
+    ]},
+    {"name": "Measure-Object", "aliases": ["measure"], "desc": "Count, sum or average", "opts": [
+      {"name": "-Line", "desc": "Count lines"},
+      {"name": "-Word", "desc": "Count words"},
+      {"name": "-Sum", "desc": "Sum a property"}
+    ]},
+    {"name": "Format-Table", "aliases": ["ft"], "desc": "Show objects as a table", "opts": [
+      {"name": "-AutoSize", "desc": "Fit columns to their content"}
+    ]},
+    {"name": "Format-List", "aliases": ["fl"], "desc": "Show objects as a list"},
+    {"name": "Out-File", "desc": "Write output to a file", "args": ["file"], "opts": [
+      {"name": "-FilePath", "desc": "File to write", "arg": "file"},
+      {"name": "-Append", "desc": "Add to the end of the file"},
+      {"name": "-Encoding", "desc": "Text encoding", "arg": "enum:utf8,utf8BOM,utf8NoBOM,ascii,unicode,oem,default"}
+    ]},
+    {"name": "Import-Csv", "aliases": ["ipcsv"], "desc": "Read a CSV file", "args": ["file"]},
+    {"name": "Export-Csv", "aliases": ["epcsv"], "desc": "Write objects to a CSV file", "args": ["file"], "opts": [
+      {"name": "-NoTypeInformation", "desc": "Leave out the type header"}
+    ]},
+    {"name": "ConvertTo-Json", "desc": "Convert objects to JSON", "opts": [
+      {"name": "-Depth", "desc": "Levels to include", "arg": "number"},
+      {"name": "-Compress", "desc": "No whitespace"}
+    ]},
+    {"name": "ConvertFrom-Json", "desc": "Parse JSON"},
+    {
+      "name": "Invoke-WebRequest",
+      "aliases": ["iwr", "curl", "wget"],
+      "desc": "Download a web page or file",
+      "args": ["url"],
+      "opts": [
+        {"name": "-Uri", "desc": "Address to request", "arg": "url"},
+        {"name": "-OutFile", "desc": "Save the response to a file", "arg": "file"},
+        {"name": "-Method", "desc": "HTTP method", "arg": "enum:Get,Post,Put,Patch,Delete,Head,Options"},
+        {"name": "-Headers", "desc": "Request headers", "arg": "text"},
+        {"name": "-Body", "desc": "Request body", "arg": "text"},
+        {"name": "-UseBasicParsing", "desc": "Do not parse the page as HTML"}
+      ]
+    },
+    {
+      "name": "Invoke-RestMethod",
+      "aliases": ["irm"],
+      "desc": "Call a REST API",
+      "args": ["url"],
+      "opts": [
+        {"name": "-Uri", "desc": "Address to request", "arg": "url"},
+        {"name": "-Method", "desc": "HTTP method", "arg": "enum:Get,Post,Put,Patch,Delete,Head,Options"},
+        {"name": "-Body", "desc": "Request body", "arg": "text"},
+        {"name": "-ContentType", "desc": "Content type of the body", "arg": "text"}
+      ]
+    },
+    {"name": "Get-FileHash", "desc": "Checksum of a file", "args": ["file..."], "opts": [
+      {"name": "-Algorithm", "desc": "Hash algorithm", "arg": "enum:SHA256,SHA1,SHA384,SHA512,MD5"}
+    ]},
+    {"name": "Expand-Archive", "desc": "Extract a zip file", "args": ["file", "directory"], "opts": [
+      {"name": "-DestinationPath", "desc": "Where to extract", "arg": "directory"},
+      {"name": "-Force", "desc": "Overwrite existing files"}
+    ]},
+    {"name": "Compress-Archive", "desc": "Create a zip file", "args": ["path..."], "opts": [
+      {"name": "-DestinationPath", "desc": "The zip file to create", "arg": "file"},
+      {"name": "-Update", "desc": "Add to an existing zip file"}
+    ]},
+    {"name": "Start-Sleep", "aliases": ["sleep"], "desc": "Wait", "args": ["number"], "opts": [
+      {"name": "-Seconds", "desc": "Seconds to wait", "arg": "number"},
+      {"name": "-Milliseconds", "desc": "Milliseconds to wait", "arg": "number"}
+    ]},
+    {"name": "Get-Date", "desc": "The current date and time", "opts": [
+      {"name": "-Format", "desc": "Format string, e.g. yyyy-MM-dd", "arg": "text"}
+    ]},
+    {"name": "Invoke-Expression", "aliases": ["iex"], "desc": "Run a string as a command"},
+    {"name": "Set-ExecutionPolicy", "desc": "Which scripts may run", "args": ["enum:RemoteSigned,AllSigned,Restricted,Unrestricted,Bypass,Default,Undefined"], "opts": [
+      {"name": "-Scope", "desc": "Who it applies to", "arg": "enum:CurrentUser,LocalMachine,Process"}
+    ]},
+    {"name": "Get-ExecutionPolicy", "desc": "Which scripts may run", "opts": [
+      {"name": "-List", "desc": "The policy of every scope"}
+    ]},
+    {"name": "Enter-PSSession", "aliases": ["etsn"], "desc": "Start an interactive remote session", "args": ["host"], "opts": [
+      {"name": "-ComputerName", "desc": "Remote computer", "arg": "host"},
+      {"name": "-HostName", "desc": "Remote computer over SSH", "arg": "host"}
+    ]},
+    {"name": "Invoke-Command", "aliases": ["icm"], "desc": "Run commands on computers", "opts": [
+      {"name": "-ComputerName", "desc": "Remote computers", "arg": "host"},
+      {"name": "-ScriptBlock", "desc": "Commands to run", "arg": "text"}
+    ]}
+  ]
+}

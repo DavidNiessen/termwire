@@ -22,6 +22,10 @@
 //! * `wrapper: true` marks commands such as `sudo` whose `command` argument starts a new
 //!   command line that is completed with that command's spec.
 //!
+//! `specs/powershell.json` and `specs/cmd.json` (same license) add the commands of the
+//! Windows shells; [`SpecSet::for_dialect`] merges them over the built-in specs, so `ls` is
+//! `Get-ChildItem` in PowerShell.
+//!
 //! Users can load additional specs with [`SpecSet::from_json`] and [`SpecSet::merge`].
 
 use serde::{Deserialize, Serialize};
@@ -322,11 +326,35 @@ static BUILTIN_JSON: &str = include_str!("../specs/commands.json");
 static BUILTIN: LazyLock<SpecSet> =
     LazyLock::new(|| SpecSet::from_json(BUILTIN_JSON).unwrap_or_default());
 
+static POWERSHELL_JSON: &str = include_str!("../specs/powershell.json");
+static CMD_JSON: &str = include_str!("../specs/cmd.json");
+
+fn with_overlay(json: &str) -> SpecSet {
+    let mut set = BUILTIN.clone();
+    set.merge(SpecSet::from_json(json).unwrap_or_default());
+    set
+}
+
+static POWERSHELL: LazyLock<SpecSet> = LazyLock::new(|| with_overlay(POWERSHELL_JSON));
+static CMD: LazyLock<SpecSet> = LazyLock::new(|| with_overlay(CMD_JSON));
+
 impl SpecSet {
     /// The built-in specs (about 300 common commands).
     #[must_use]
     pub fn builtin() -> &'static SpecSet {
         &BUILTIN
+    }
+
+    /// The built-in specs for a shell: [`Self::builtin`] with the PowerShell or cmd
+    /// commands (and their aliases, such as `ls` and `cd`) on top.
+    #[must_use]
+    pub fn for_dialect(dialect: crate::tokenize::Dialect) -> &'static SpecSet {
+        use crate::tokenize::Dialect;
+        match dialect {
+            Dialect::Posix => &BUILTIN,
+            Dialect::PowerShell => &POWERSHELL,
+            Dialect::Cmd => &CMD,
+        }
     }
 
     /// Parses a spec file in the format described in the [module docs](self).
@@ -366,6 +394,19 @@ impl SpecSet {
         self.index.get(name).map(|&i| &self.commands[i])
     }
 
+    /// Looks up a command by name or alias, ignoring ASCII case (Windows shells).
+    #[must_use]
+    pub fn get_ignore_case(&self, name: &str) -> Option<&CommandSpec> {
+        self.get(name).or_else(|| {
+            self.index
+                .iter()
+                .filter(|(n, _)| n.eq_ignore_ascii_case(name))
+                // Deterministic: the alphabetically first spelling wins.
+                .min_by(|a, b| a.0.cmp(b.0))
+                .map(|(_, &i)| &self.commands[i])
+        })
+    }
+
     /// All command names and aliases with the spec they belong to, sorted by name.
     #[must_use]
     pub fn names(&self) -> Vec<(&str, &CommandSpec)> {
@@ -395,6 +436,30 @@ impl SpecSet {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn windows_specs_parse_and_override_aliases() {
+        use crate::tokenize::Dialect;
+        assert!(SpecSet::from_json(POWERSHELL_JSON).is_ok());
+        assert!(SpecSet::from_json(CMD_JSON).is_ok());
+        let ps = SpecSet::for_dialect(Dialect::PowerShell);
+        assert_eq!(ps.get("ls").unwrap().name(), "Get-ChildItem");
+        assert_eq!(ps.get("cd").unwrap().name(), "Set-Location");
+        assert_eq!(
+            ps.get_ignore_case("get-childitem").unwrap().name(),
+            "Get-ChildItem"
+        );
+        assert!(ps.get("git").is_some());
+        let cmd = SpecSet::for_dialect(Dialect::Cmd);
+        assert!(cmd.get("dir").unwrap().option("/s").is_some());
+        assert_eq!(
+            SpecSet::for_dialect(Dialect::Posix)
+                .get("ls")
+                .unwrap()
+                .name(),
+            "ls"
+        );
+    }
 
     #[test]
     fn builtin_specs_parse_and_cover_common_commands() {

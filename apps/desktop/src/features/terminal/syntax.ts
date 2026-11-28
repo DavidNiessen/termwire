@@ -3,7 +3,12 @@
  * A small, forgiving shell lexer for colouring the command line while it is typed: commands
  * (known, unknown, still being typed), options, strings, variables, operators, keywords,
  * assignments, paths and comments. It never fails; odd input just gets fewer colours.
+ *
+ * PowerShell and cmd lines are read with their own rules: a backslash separates directories
+ * (PowerShell escapes with a backtick, cmd with `^`), `$env:NAME` and `%NAME%` are variables,
+ * cmd has no single quotes or comments and its switches start with `/`.
  */
+import type { ShellDialect } from '@/lib/ipc';
 
 export type TokenKind =
   | 'command'
@@ -73,6 +78,36 @@ const KEYWORDS = new Set([
 /** Keywords after which a command follows. */
 const COMMAND_AFTER = new Set(['then', 'else', 'elif', 'do', 'if', 'while', 'until', '!', '{']);
 
+/** PowerShell keywords (compared without case). */
+const PS_KEYWORDS = new Set([
+  'if',
+  'elseif',
+  'else',
+  'foreach',
+  'for',
+  'while',
+  'do',
+  'until',
+  'switch',
+  'function',
+  'filter',
+  'return',
+  'param',
+  'try',
+  'catch',
+  'finally',
+  'throw',
+  'break',
+  'continue',
+  'in',
+  'begin',
+  'process',
+  'end',
+  '{',
+  '}',
+]);
+const PS_COMMAND_AFTER = new Set(['else', 'try', 'finally', 'do', '{', 'begin', 'process', 'end']);
+
 const OPERATORS = [
   '2>&1',
   '1>&2',
@@ -108,8 +143,28 @@ interface Word {
   text: string;
 }
 
+function escapeOf(dialect: ShellDialect): string {
+  return dialect === 'powerShell' ? '`' : dialect === 'cmd' ? '^' : '\\';
+}
+
+/** A path as typed in a Windows shell: `C:\\…`, `.\\…`, `..\\…`, `~\\…`, `\\\\server\\…`. */
+const WIN_PATH = /^([A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]|\\\\|\.{1,2}$|~$)/;
+
+/** Variables in PowerShell (`$name`, `$env:NAME`, `${…}`) or cmd (`%NAME%`). */
+function windowsVariables(dialect: ShellDialect): RegExp {
+  return dialect === 'cmd'
+    ? /%[A-Za-z_][A-Za-z0-9_]*%?/g
+    : /\$(\{[^}]*\}?|(?:env:)?[A-Za-z_][A-Za-z0-9_]*|[?$^_])/gi;
+}
+
 /** Splits a word into string / variable runs; the rest gets `base`. */
-function wordTokens(line: string, w: Word, base: TokenKind): Token[] {
+function wordTokens(
+  line: string,
+  w: Word,
+  base: TokenKind,
+  dialect: ShellDialect = 'posix',
+): Token[] {
+  if (dialect !== 'posix') return windowsWordTokens(line, w, base, dialect);
   const out: Token[] = [];
   let i = w.start;
   let runStart = i;
@@ -158,11 +213,73 @@ function wordTokens(line: string, w: Word, base: TokenKind): Token[] {
   return out;
 }
 
+/** [`wordTokens`] for PowerShell and cmd. */
+function windowsWordTokens(line: string, w: Word, base: TokenKind, dialect: ShellDialect): Token[] {
+  const out: Token[] = [];
+  const esc = escapeOf(dialect);
+  const quotes = dialect === 'cmd' ? '"' : '"\'';
+  let i = w.start;
+  let runStart = i;
+  const flush = (to: number, kind: TokenKind) => {
+    if (to > runStart) out.push({ start: runStart, end: to, kind });
+    runStart = to;
+  };
+  /** Marks variables inside `[from, to)`, the rest as `kind`. */
+  const withVariables = (from: number, to: number, kind: TokenKind) => {
+    const inner = line.slice(from, to);
+    let last = from;
+    for (const m of inner.matchAll(windowsVariables(dialect))) {
+      const s = from + m.index;
+      if (s > last) out.push({ start: last, end: s, kind });
+      out.push({ start: s, end: s + m[0].length, kind: 'variable' });
+      last = s + m[0].length;
+    }
+    if (to > last) out.push({ start: last, end: to, kind });
+    runStart = to;
+  };
+  while (i < w.end) {
+    const c = line[i] ?? '';
+    if (quotes.includes(c)) {
+      flush(i, base);
+      let j = i + 1;
+      while (j < w.end) {
+        if (line[j] === c) {
+          // A doubled quote stays inside the string (PowerShell).
+          if (dialect === 'powerShell' && line[j + 1] === c) {
+            j += 2;
+            continue;
+          }
+          break;
+        }
+        j += dialect === 'powerShell' && c === '"' && line[j] === '`' ? 2 : 1;
+      }
+      i = Math.min(w.end, j + 1);
+      if (c === "'") flush(i, 'string');
+      else withVariables(runStart, i, 'string');
+    } else if (c === esc) {
+      i += 2;
+    } else {
+      i++;
+    }
+  }
+  // Variables outside quotes.
+  const end = Math.min(i, w.end);
+  if (end > runStart) withVariables(runStart, end, base);
+  return out;
+}
+
 /**
  * Tokens of `line`. `known` says whether a command exists (`null`: cannot tell). A command
  * word that ends at `cursor` is still being typed and is never marked unknown.
  */
-export function tokenizeLine(line: string, known: Known, cursor = -1): Token[] {
+export function tokenizeLine(
+  line: string,
+  known: Known,
+  cursor = -1,
+  dialect: ShellDialect = 'posix',
+): Token[] {
+  const windows = dialect !== 'posix';
+  const esc = escapeOf(dialect);
   const tokens: Token[] = [];
   let i = 0;
   let expectCommand = true;
@@ -175,7 +292,7 @@ export function tokenizeLine(line: string, known: Known, cursor = -1): Token[] {
       i++;
       continue;
     }
-    if (c === '#' && (i === 0 || /\s/.test(line[i - 1] ?? ''))) {
+    if (c === '#' && dialect !== 'cmd' && (i === 0 || /\s/.test(line[i - 1] ?? ''))) {
       tokens.push({ start: i, end: n, kind: 'comment' });
       break;
     }
@@ -194,16 +311,16 @@ export function tokenizeLine(line: string, known: Known, cursor = -1): Token[] {
     while (i < n) {
       const ch = line[i] ?? '';
       if (ch === ' ' || ch === '\t') break;
-      if (ch === '\\') {
+      if (ch === esc) {
         i += 2;
         continue;
       }
-      if (ch === "'" || ch === '"') {
+      if (ch === '"' || (ch === "'" && dialect !== 'cmd')) {
         const close = line.indexOf(ch, i + 1);
         i = close < 0 ? n : close + 1;
         continue;
       }
-      if (ch === '$' && line[i + 1] === '(') {
+      if (ch === '$' && line[i + 1] === '(' && dialect !== 'cmd') {
         // Command substitution: colour its inside as a nested line.
         let depth = 0;
         let j = i + 1;
@@ -229,10 +346,33 @@ export function tokenizeLine(line: string, known: Known, cursor = -1): Token[] {
       tokens.push({ start: w.start, end: w.start + 2, kind: 'operator' });
       const closed = w.text.endsWith(')') && w.text.length > 2;
       const inner = line.slice(w.start + 2, closed ? w.end - 1 : w.end);
-      for (const t of tokenizeLine(inner, known, cursor - w.start - 2)) {
+      for (const t of tokenizeLine(inner, known, cursor - w.start - 2, dialect)) {
         tokens.push({ ...t, start: t.start + w.start + 2, end: t.end + w.start + 2 });
       }
       if (closed) tokens.push({ start: w.end - 1, end: w.end, kind: 'operator' });
+      expectCommand = false;
+      continue;
+    }
+
+    if (expectCommand && windows) {
+      const lower = w.text.toLowerCase();
+      if (dialect === 'powerShell' && PS_KEYWORDS.has(lower)) {
+        tokens.push({ start: w.start, end: w.end, kind: 'keyword' });
+        expectCommand = PS_COMMAND_AFTER.has(lower);
+        continue;
+      }
+      // `$x = …` in PowerShell, `set X=…` is a command in cmd.
+      if (dialect === 'powerShell' && w.text.startsWith('$')) {
+        tokens.push(...wordTokens(line, w, 'argument', dialect));
+        expectCommand = false;
+        continue;
+      }
+      let kind: TokenKind = 'command';
+      if (!/["'$`%]/.test(w.text)) {
+        const k = known(w.text);
+        if (k === false && w.end !== cursor) kind = 'unknownCommand';
+      }
+      tokens.push(...wordTokens(line, w, kind, dialect));
       expectCommand = false;
       continue;
     }
@@ -269,14 +409,16 @@ export function tokenizeLine(line: string, known: Known, cursor = -1): Token[] {
 
     let base: TokenKind = 'argument';
     if (w.text.startsWith('-') && w.text.length > 1) base = 'option';
+    else if (dialect === 'cmd' && /^\/[A-Za-z?]/.test(w.text)) base = 'option';
+    else if (windows && WIN_PATH.test(w.text)) base = 'path';
     else if (/^(~|\.{1,2})?\//.test(w.text) || /^\.{1,2}$/.test(w.text) || w.text.startsWith('~'))
       base = 'path';
-    if (base === 'option' && w.text.includes('=')) {
+    if (base === 'option' && w.text.includes('=') && !windows) {
       const eq = w.text.indexOf('=');
       tokens.push({ start: w.start, end: w.start + eq + 1, kind: 'option' });
       tokens.push(...wordTokens(line, { ...w, start: w.start + eq + 1 }, 'argument'));
     } else {
-      tokens.push(...wordTokens(line, w, base));
+      tokens.push(...wordTokens(line, w, base, dialect));
     }
   }
   return tokens.filter((t) => t.end > t.start);
