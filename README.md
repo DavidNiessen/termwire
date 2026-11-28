@@ -173,7 +173,7 @@ docker/test-servers/ OpenSSH and friends for integration tests
 Vaultport is pre-1.0. These parts are not finished yet:
 
 - **Not yet tested on real hardware:**
-  - FIDO2 keys, Secure Enclave, Windows Hello, Android Keystore and serial devices;
+  - FIDO2 keys (including through Windows WebAuthn), Secure Enclave, Windows Hello, Android Keystore, TPM 2.0 device keys on Linux and serial devices (including USB serial adapters on Android);
   - Mosh against a real `mosh-server`;
   - the mobile builds.
 

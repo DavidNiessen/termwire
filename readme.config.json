@@ -389,7 +389,7 @@
           "id": "status",
           "type": "markdown",
           "options": {
-            "text": "## Project status\n\nVaultport is pre-1.0. These parts are not finished yet:\n\n- **Not yet tested on real hardware:**\n  - FIDO2 keys, Secure Enclave, Windows Hello, Android Keystore and serial devices;\n  - Mosh against a real `mosh-server`;\n  - the mobile builds.\n\nIssues and pull requests are welcome.",
+            "text": "## Project status\n\nVaultport is pre-1.0. These parts are not finished yet:\n\n- **Not yet tested on real hardware:**\n  - FIDO2 keys (including through Windows WebAuthn), Secure Enclave, Windows Hello, Android Keystore, TPM 2.0 device keys on Linux and serial devices (including USB serial adapters on Android);\n  - Mosh against a real `mosh-server`;\n  - the mobile builds.\n\nIssues and pull requests are welcome.",
             "align": "left"
           }
         }
