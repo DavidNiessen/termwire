@@ -79,7 +79,6 @@ use ctap_hid_fido2::{FidoKeyHid, FidoKeyHidFactory, HidParam, LibCfg};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
-use crate::cose;
 use crate::error::{Error, Result, fill_random};
 use crate::pin::PinProvider;
 use crate::signer::HardwareSigner;
@@ -785,7 +784,7 @@ async fn enroll_webauthn(options: &EnrollOptions, pin: &dyn PinProvider) -> Resu
     pin.touch_done();
     let made = result?.map_err(|e| e.into_error("enrollment"))?;
 
-    let credential = cose::parse_attested_auth_data(&made.auth_data, &options.application)?;
+    let credential = crate::cose::parse_attested_auth_data(&made.auth_data, &options.application)?;
     if credential.algorithm != options.algorithm {
         return Err(Error::malformed(
             "makeCredential response",
