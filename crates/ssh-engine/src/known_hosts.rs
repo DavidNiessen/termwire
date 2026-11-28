@@ -36,7 +36,8 @@ pub trait KnownHosts: Send + Sync {
     /// Persist a newly trusted key (user chose [`crate::HostKeyDecision::AcceptAndSave`]).
     fn save(&self, entry: KnownHost);
     /// Called before [`Self::save`] when the user accepted a *changed* key: the previously
-    /// trusted entries that no longer match. Default: keep them.
+    /// trusted entries for just this host that no longer match (entries that also name other
+    /// hosts or use wildcards are never passed). Default: keep them.
     fn forget(&self, _previous: &[KnownHost]) {}
 }
 
@@ -142,7 +143,8 @@ pub enum Verdict {
     Trusted(TrustedBy),
     Untrusted {
         status: HostKeyStatus,
-        /// Plain entries that would be replaced if the user accepts a changed key.
+        /// Plain entries that would be replaced if the user accepts a changed key: only those
+        /// naming just this host (multi-host and wildcard entries stay; the new key is added).
         mismatched: Vec<KnownHost>,
         certificate_problem: Option<String>,
     },
@@ -201,6 +203,14 @@ pub fn known_hosts_name(host: &str, port: u16) -> String {
     } else {
         format!("[{host}]:{port}")
     }
+}
+
+/// Whether `entry` (known to match) names only this host: its pattern is exactly the host's
+/// `known_hosts` name, or a hashed name (one host each). Entries for several hosts or with
+/// wildcards also vouch for other hosts, so replacing a changed key must keep them.
+fn names_only(entry: &KnownHost, host: &str, port: u16) -> bool {
+    let pattern = entry.pattern.trim();
+    pattern.starts_with("|1|") || pattern.eq_ignore_ascii_case(&known_hosts_name(host, port))
 }
 
 fn entry_key(entry: &KnownHost) -> Option<KeyData> {
@@ -322,7 +332,11 @@ pub fn evaluate_at(
             status: HostKeyStatus::Changed {
                 previous_fingerprints: plain.iter().map(|e| e.fingerprint.clone()).collect(),
             },
-            mismatched: plain.into_iter().cloned().collect(),
+            mismatched: plain
+                .into_iter()
+                .filter(|e| names_only(e, host, port))
+                .cloned()
+                .collect(),
             certificate_problem,
         }
     }
@@ -535,10 +549,39 @@ mod tests {
                     previous_fingerprints,
                     vec![sha256_fingerprint(pk1.key_data())]
                 );
-                assert_eq!(mismatched.len(), 1);
+                // `h,other` also vouches for `other`: never deleted on replace.
+                assert!(mismatched.is_empty());
             }
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn replacing_a_changed_key_keeps_entries_for_other_hosts() {
+        let old = ed25519();
+        let new = ed25519();
+        let k = old.public_key().key_data();
+        let entries = vec![
+            entry("h", k, None),
+            entry("[H]:2222", k, None),
+            entry("h,other", k, None),
+            entry("*.corp,h", k, None),
+            entry("h*", k, None),
+        ];
+        let replaced = |port| match evaluate(&Presented::Key(new.public_key()), &entries, "h", port)
+        {
+            Verdict::Untrusted {
+                status: HostKeyStatus::Changed { .. },
+                mismatched,
+                ..
+            } => mismatched
+                .into_iter()
+                .map(|e| e.pattern)
+                .collect::<Vec<_>>(),
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_eq!(replaced(22), vec!["h"]);
+        assert_eq!(replaced(2222), vec!["[H]:2222"]);
     }
 
     #[test]
