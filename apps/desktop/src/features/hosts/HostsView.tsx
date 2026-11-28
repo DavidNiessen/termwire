@@ -512,8 +512,18 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                 <ContextMenu key={g.id} items={groupMenu(g)}>
                   <button
                     type="button"
-                    onClick={() => select({ kind: 'group', id: g.id })}
-                    onDoubleClick={() => setCurrentGroup(g.id)}
+                    onClick={() => {
+                      // As for host cards: opening the inspector reflows the grid, so wait
+                      // until a double-click could no longer happen.
+                      if (clickTimer.current) clearTimeout(clickTimer.current);
+                      clickTimer.current = setTimeout(() => {
+                        select({ kind: 'group', id: g.id });
+                      }, 220);
+                    }}
+                    onDoubleClick={() => {
+                      if (clickTimer.current) clearTimeout(clickTimer.current);
+                      setCurrentGroup(g.id);
+                    }}
                     data-host-drop={dropAttr(g.id)}
                     className={cn(
                       'bg-surface-2 border-border hover:border-border-strong hover:bg-text/[0.04] group flex h-16 items-center gap-3 rounded-[var(--radius-card)] border px-3.5 text-left transition-[background-color,border-color,box-shadow] duration-150',
