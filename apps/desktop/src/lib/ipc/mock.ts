@@ -15,6 +15,8 @@ import type {
   Identity,
   KeyMeta,
   KnownHost,
+  PairingEvent,
+  PairingInfo,
   PlatformInfo,
   PortForwardRule,
   Snippet,
@@ -36,6 +38,69 @@ import {
 } from './mockShell';
 
 type Handler = (args: Record<string, unknown>) => unknown;
+
+interface PairingChannel {
+  onmessage: (msg: PairingEvent) => void;
+}
+
+/** The running mock pairing offer; `window.__mockPairingPeer()` plays the other device. */
+let pairingOffer: { id: string; channel: PairingChannel } | null = null;
+
+const MOCK_QR =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1zM10 10h2v2h-2zM14 14h3v3h-3z" fill="#000"/></svg>';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Simulates the other device pairing with the open offer: progress, then done. */
+async function mockPairingPeer(wrong = false): Promise<void> {
+  const offer = pairingOffer;
+  if (!offer) return;
+  if (wrong) {
+    offer.channel.onmessage({ type: 'wrongCode', remaining: 2 });
+    return;
+  }
+  offer.channel.onmessage({ type: 'authenticated' });
+  for (let done = 0; done <= 4; done++) {
+    await sleep(300);
+    offer.channel.onmessage({ type: 'progress', done: done * 256_000, total: 1_024_000 });
+  }
+  offer.channel.onmessage({ type: 'done', items: 1342 });
+  pairingOffer = null;
+}
+
+async function mockAcceptPairing(a: Record<string, unknown>): Promise<null> {
+  const channel = a.events as PairingChannel;
+  const payload = String(a.payload).trim();
+  if (!payload.startsWith('vaultport-pair:2:')) {
+    throw { code: 'invalid', message: 'not a pairing code' };
+  }
+  await sleep(400);
+  if (payload.includes('unreachable')) {
+    throw { code: 'network', message: 'no answer from 192.168.1.20:52814' };
+  }
+  channel.onmessage({ type: 'connected', address: '192.168.1.20:52814' });
+  await sleep(400);
+  if (String(a.code).toUpperCase().replace(/[\s-]/g, '') !== 'K7QM2XPA') {
+    throw { code: 'authentication', message: 'the pairing code is wrong' };
+  }
+  channel.onmessage({ type: 'authenticated' });
+  for (let done = 1; done <= 4; done++) {
+    await sleep(250);
+    channel.onmessage({ type: 'progress', done: done * 256_000, total: 1_024_000 });
+  }
+  channel.onmessage({ type: 'saving' });
+  await sleep(300);
+  const name = a.name as string;
+  db = seed();
+  vault = {
+    vaults: [...new Set([...vault.vaults, name])],
+    active: name,
+    locked: false,
+    hasPassword: true,
+    hasDeviceKey: false,
+  };
+  return null;
+}
 
 interface MockDb {
   hosts: Map<string, Host>;
@@ -418,6 +483,24 @@ const handlers: Record<string, Handler> = {
     return target;
   },
   sync_remove_target: (a) => db.syncTargets.delete(a.id as string),
+  sync_start_pairing: (a): PairingInfo => {
+    const id = crypto.randomUUID();
+    pairingOffer = { id, channel: a.events as PairingChannel };
+    const target = [...db.syncTargets.values()][0];
+    return {
+      id,
+      qrSvg: MOCK_QR,
+      payload: 'vaultport-pair:2:eyJ2ZXJzaW9uIjoyLCJtb2NrIjp0cnVlfQ',
+      code: 'K7QM-2XPA',
+      addresses: ['192.168.1.20:52814', '[fd12::20]:52814'],
+      target: target?.label ?? null,
+    };
+  },
+  sync_cancel_pairing: (a) => {
+    if (pairingOffer?.id === a.id) pairingOffer = null;
+    return null;
+  },
+  sync_accept_pairing: mockAcceptPairing,
   sync_now: (a): SyncSummary => {
     const target = db.syncTargets.get(a.id as string);
     if (target) target.lastSyncAt = Date.now();
@@ -550,7 +633,8 @@ function mockAgentRequest(details = 'systemctl restart nginx'): string {
   return req.id;
 }
 
-const UNLOCKED_ONLY = /^(list_|save_|delete_|resolve_|store_|get_settings|sync_|history_)/;
+const UNLOCKED_ONLY =
+  /^(list_|save_|delete_|resolve_|store_|get_settings|sync_(?!accept_pairing)|history_)/;
 
 /** Registers an additional mock handler (used by feature modules, e.g. terminal sessions). */
 export function registerMockHandler(cmd: string, handler: Handler): void {
@@ -561,6 +645,8 @@ export function installMockIpc(): void {
   mockWindows('main');
   (window as unknown as { __mockAgentRequest: typeof mockAgentRequest }).__mockAgentRequest =
     mockAgentRequest;
+  (window as unknown as { __mockPairingPeer: typeof mockPairingPeer }).__mockPairingPeer =
+    mockPairingPeer;
   mockIPC(
     (cmd, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;

@@ -123,10 +123,20 @@ export const commands = {
 	 *  the same passphrase as the file (it can be changed afterwards).
 	 */
 	syncImportFile: (path: string, passphrase: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("sync_import_file", { path, passphrase, name }, options),
-	/**  Creates a pairing offer for another device: a QR code plus a short code shown separately. */
-	syncStartPairing: (options?: InvokeOptions) => __TAURI_INVOKE<PairingInfo>("sync_start_pairing", undefined, options),
-	/**  Accepts a pairing offer on a new device and creates the local replica `name`. */
-	syncAcceptPairing: (payload: string, code: string, name: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_accept_pairing", { payload, code, name, password }, options),
+	/**
+	 *  Offers the vault to another device: listens on this device's local network addresses
+	 *  (only while the offer runs: until one device paired, 10 minutes passed, three wrong codes
+	 *  were entered or [`sync_cancel_pairing`]) and returns the QR code plus the short code to
+	 *  show separately. Progress arrives on `events`.
+	 */
+	syncStartPairing: (events: Channel<PairingEvent>, options?: InvokeOptions) => __TAURI_INVOKE<PairingInfo_Serialize>("sync_start_pairing", { events }, options),
+	/**
+	 *  Pairs with the device that shows the pairing code: receives the vault over the local
+	 *  network and creates the local replica `name`. Progress arrives on `events`.
+	 */
+	syncAcceptPairing: (payload: string, code: string, name: string, password: string, events: Channel<PairingEvent>, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_accept_pairing", { payload, code, name, password, events }, options),
+	/**  Stops the offer `id` and closes its listener (no-op when it already ended). */
+	syncCancelPairing: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_cancel_pairing", { id }, options),
 	/**  Lists recorded session logs (newest first). */
 	listLogs: (options?: InvokeOptions) => __TAURI_INVOKE<LogInfo_Serialize[]>("list_logs", undefined, options),
 	/**  Bookmarks (keeps) a log, optionally with a comment. */
@@ -1038,11 +1048,51 @@ export type OsKind = "unknown" | "linux" | "ubuntu" | "debian" | "fedora" | "rhe
 /**  Identifier of a [`crate::SnippetPackage`]. */
 export type PackageId = string;
 
-export type PairingInfo = {
+export type PairingEndReason = "tooManyAttempts" | "expired" | "error";
+
+/**  What a pairing session reports to the UI (on both devices). */
+export type PairingEvent = 
+/**  New device: connected to the other device at `address`; checking the code. */
+{ type: "connected"; address: string } | 
+/**  Offering device: someone entered a wrong code. */
+{ type: "wrongCode"; remaining: number } | 
+/**  The code was right; the transfer starts. */
+{ type: "authenticated" } | 
+/**  Bytes of vault data transferred so far (at most 256 MiB). */
+{ type: "progress"; done: number; total: number } | 
+/**  New device: everything arrived; the local vault is being created. */
+{ type: "saving" } | 
+/**  Offering device: the other device received the vault (`items` operations). */
+{ type: "done"; items: number } | 
+/**  Offering device: the session ended without pairing (`message`: details of an error). */
+{ type: "ended"; reason: PairingEndReason; message: string };
+
+export type PairingInfo = PairingInfo_Serialize | PairingInfo_Deserialize;
+
+export type PairingInfo_Deserialize = {
+	/**  Session id for [`sync_cancel_pairing`]. */
+	id: string,
 	/**  Empty when the offer is too large for a QR code (use `payload` instead). */
 	qrSvg: string,
 	payload: string,
 	code: string,
+	/**  `ip:port` the other device connects to. */
+	addresses: string[],
+	/**  Label of the sync target the new device gets; `None`: a one-time copy. */
+	target?: string | null,
+};
+
+export type PairingInfo_Serialize = {
+	/**  Session id for [`sync_cancel_pairing`]. */
+	id: string,
+	/**  Empty when the offer is too large for a QR code (use `payload` instead). */
+	qrSvg: string,
+	payload: string,
+	code: string,
+	/**  `ip:port` the other device connects to. */
+	addresses: string[],
+	/**  Label of the sync target the new device gets; `None`: a one-time copy. */
+	target: string | null,
 };
 
 /**  Where path suggestions come from. */
