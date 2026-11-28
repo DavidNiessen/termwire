@@ -43,8 +43,9 @@
 //! # Cargo features
 //!
 //! * `llama` (default): on-device inference via llama.cpp (built from source; needs CMake and a
-//!   C/C++ toolchain, plus libclang for bindgen). Without it the API stays the same and
-//!   [`Engine::load`] returns [`Error::Unavailable`].
+//!   C/C++ toolchain, plus libclang for bindgen; for Android the NDK). Without it the API
+//!   stays the same and [`Engine::load`] returns [`Error::Unavailable`]. 32-bit Android
+//!   builds (armv7, x86) never include the backend, even with the feature enabled.
 //! * `metal`: Apple GPU offload (enabled automatically on Apple Silicon macOS).
 //! * `vulkan`: Vulkan GPU offload (needs the Vulkan SDK / `glslc` at build time).
 

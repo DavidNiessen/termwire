@@ -243,7 +243,17 @@ jobs:
       - name: Install NDK and Rust targets
         run: |
           sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
-          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          ndk="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          {
+            echo "NDK_HOME=$ndk"
+            # llama.cpp (local AI) is built with CMake and the NDK toolchain file. llama-cpp-sys-2
+            # reads ANDROID_NDK / ANDROID_NDK_ROOT, which the runner image points at its own NDK.
+            echo "ANDROID_NDK=$ndk"
+            echo "ANDROID_NDK_ROOT=$ndk"
+            # Build it for the app's minSdkVersion (26), not the crate's default (28), so the
+            # library never needs libc symbols that older supported devices lack.
+            echo "ANDROID_API_LEVEL=26"
+          } >> "$GITHUB_ENV"
           rustup show active-toolchain || rustup toolchain install
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
           sudo apt-get update && sudo apt-get install -y cmake clang
@@ -278,7 +288,9 @@ jobs:
           } > keystore.properties
       - name: Build APK and AAB
         working-directory: apps/desktop
-        run: pnpm tauri android build --apk --aab -- --no-default-features
+        # Default features include local AI; it is compiled for the 64-bit ABIs only
+        # (crates/local-ai/Cargo.toml), armv7 and x86 builds report it as unavailable.
+        run: pnpm tauri android build --apk --aab
       - name: Upload to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

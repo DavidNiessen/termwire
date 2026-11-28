@@ -22,7 +22,6 @@ vulkan = ["llama", "llama-cpp-2/vulkan"]
 fs4 = { version = "1", default-features = false, features = ["sync"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
-llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -33,8 +32,16 @@ tokio-util = { version = "0.7", default-features = false }
 tracing = "0.1"
 url = "2"
 
-# Android: link llama.cpp against the shared C++ runtime (libc++_shared.so must be bundled).
-[target.'cfg(target_os = "android")'.dependencies]
+# llama.cpp, the inference backend behind the `llama` feature. It is declared per target so that
+# 32-bit Android (armv7, x86) builds leave it out; `engine::is_available` mirrors these cfgs.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true }
+
+# 64-bit Android (arm64-v8a, x86_64): link llama.cpp against the shared C++ runtime. The Tauri
+# CLI sees the `libc++_shared.so` dependency and copies the library from the NDK into the APK.
+# llama-cpp-sys-2 turns OpenMP off on Android and GGML_NATIVE off unless `target-cpu=native`,
+# so the build targets the ABI baseline (armv8-a, x86-64 with SSE4.2) and runs on any device.
+[target.'cfg(all(target_os = "android", target_pointer_width = "64"))'.dependencies]
 llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true, features = ["android-shared-stdcxx"] }
 
 [dev-dependencies]

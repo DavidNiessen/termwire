@@ -20,7 +20,7 @@ Vaultport can turn a plain-language request such as _"find the 10 largest files 
 **Remove model** deletes every file the feature created.
 
 ::: info Android
-Android release builds are currently compiled without the on-device inference engine, so Local AI reports itself as unavailable there. iOS and iPadOS builds include it.
+Android builds include the inference engine on 64-bit devices (`arm64-v8a`, and `x86_64` for emulators and Chromebooks) and use the smaller model, like iPhone and iPad. On 32-bit Android devices (`armeabi-v7a`, `x86`) the engine is not built in and Local AI reports itself as unavailable: those devices rarely have the memory for a language model.
 :::
 
 ## Using it
@@ -60,5 +60,7 @@ AI is never used for autocomplete. Completion is a separate, deterministic engin
 ## Performance
 
 Inference uses [llama.cpp](https://github.com/ggml-org/llama.cpp) on the CPU; Apple silicon builds can offload to the GPU through Metal. Speed depends on your hardware, which is why phones and tablets use the smaller model.
+
+Android builds target the baseline instruction set of each ABI (ARMv8.0 on `arm64-v8a`), so they run on every device, including phones with older Cortex-A53 cores. Newer phones would be faster with the ARMv8.2 dot-product instructions, which the build does not assume.
 
 On Windows on ARM, the engine needs the ARMv8.2 dot-product instructions, which every Windows 11 ARM device has (Snapdragon 850 and later). On a processor without them, Local AI reports itself as unavailable instead of starting.
