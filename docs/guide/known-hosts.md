@@ -37,17 +37,17 @@ Per host or group (inherited like any other setting):
 
 **Known Hosts** lists every trusted key with its host patterns and fingerprint, and can be searched by host or fingerprint. Remove entries you no longer trust.
 
-**Import known_hosts** reads an OpenSSH `known_hosts` file, including hashed entries (`|1|salt|hash`, from `HashKnownHosts yes`), comma-separated names, `[host]:port` entries and `@revoked` lines. Invalid lines are skipped with a warning, and so are entries that would trust a key for hosts they do not name: patterns with wildcards (`*`, `?`) or `!` negations, and `@cert-authority` lines. See also [Importing](/guide/importing).
+**Import known_hosts** reads an OpenSSH `known_hosts` file, including hashed entries (`|1|salt|hash`, from `HashKnownHosts yes`), comma-separated names, `[host]:port` entries, `!` negations and the markers below. Invalid lines are skipped with a warning, and so are entries whose wildcards reach beyond one domain or IPv4 range (such as `*`, `*.com` or `[*]:2222`), so an imported file cannot trust a key for hosts it does not name. See also [Importing](/guide/importing).
 
 ## Certificate authorities
 
-If your organization signs host keys with an SSH certificate authority, Known Hosts can hold the CA's public key as a `@cert-authority` entry:
+If your organization signs host keys with an SSH certificate authority, import a `known_hosts` file that contains the CA's public key as a `@cert-authority` line:
 
 ```text
 @cert-authority *.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… host-ca
 ```
 
-Such an entry vouches for every host its pattern covers, so **importing a `known_hosts` file does not add it**: the line is skipped with a warning. CA entries already in your vault keep working.
+The CA vouches for every host its pattern covers, so keep the pattern to your own domain: lines with broader patterns, such as `@cert-authority *`, are skipped with a warning.
 
 A host certificate is accepted when:
 

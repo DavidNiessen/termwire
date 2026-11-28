@@ -12,7 +12,7 @@ description: Import hosts, groups, keys, port forwards and known hosts from Open
 | Source                | What to choose                                         | What is imported                                                                                      |
 | --------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | OpenSSH `ssh_config`  | `~/.ssh/config` (offered automatically when it exists) | Hosts, `Include`d files, `Host *` defaults as a group, `ProxyJump`, forwards, `IdentityFile` keys     |
-| OpenSSH `known_hosts` | `~/.ssh/known_hosts`                                   | Trusted host keys for named hosts, including hashed entries and `@revoked` (see below)                |
+| OpenSSH `known_hosts` | `~/.ssh/known_hosts`                                   | Trusted host keys, including hashed entries, `@cert-authority` and `@revoked` (see below)             |
 | PuTTY                 | A registry export (see below)                          | SSH and Telnet sessions, tunnels, `.ppk` keys, SOCKS5/HTTP proxies, SSH proxy as jump host, host keys |
 | MobaXterm             | `.mobaconf` or `.mxtsession`                           | SSH and Telnet bookmarks, folders as nested groups, private key paths                                 |
 | SecureCRT             | XML export (_File → Export Settings_)                  | SSH2 and Telnet sessions, folders as nested groups, identity files                                    |
@@ -28,7 +28,7 @@ Private keys referenced by `IdentityFile` are read and stored encrypted in the v
 
 ### OpenSSH known_hosts
 
-Entries for named hosts are imported: plain names, `[host]:port` and hashed `|1|…` entries. Entries that would trust a key for hosts they do not name are skipped with a warning, so an imported file cannot widen trust silently: patterns with wildcards (`*`, `?`) or `!` negations, and `@cert-authority` lines. `@revoked` entries only block keys, so they are imported with any pattern. See [Known hosts](/guide/known-hosts).
+Plain names, `[host]:port`, hashed `|1|…` entries, `!` negations and the `@cert-authority` and `@revoked` markers are imported. So an imported file cannot trust a key or CA for hosts it does not name, wildcards are only imported when they stay inside one domain (`*.example.com`, where the last two labels are literal) or one IPv4 range (`10.0.*`, where the first two octets are literal). Entries with broader patterns, such as `*`, `*.com` or `[*]:2222`, are skipped with a warning. `@revoked` entries only block keys, so they are imported with any pattern. See [Known hosts](/guide/known-hosts).
 
 ### PuTTY
 

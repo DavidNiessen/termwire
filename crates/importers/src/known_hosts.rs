@@ -3,17 +3,19 @@
 //!
 //! Each valid line becomes a [`KnownHost`]: `[@marker] patterns keytype base64-key [comment]`.
 //!
-//! * Patterns are kept verbatim (comma-separated names and `[host]:port`), matching the
-//!   format of [`KnownHost::pattern`].
-//! * Entries that would trust a key for more than the hosts they name are skipped with a
-//!   warning: patterns with wildcards (`*`, `?`) or `!` negations, and `@cert-authority`
-//!   lines (a CA key vouches for every host it signs for). An imported file must not be able
-//!   to widen trust silently. `@revoked` entries only ever block, so they keep any pattern.
+//! * Patterns are kept verbatim (comma-separated names, `[host]:port`, wildcards and `!`
+//!   negations), matching the format of [`KnownHost::pattern`].
+//! * An imported file must not be able to trust a key (or a CA, for `@cert-authority`) for
+//!   hosts it does not name. Wildcards are only imported when they stay inside one domain
+//!   (`*.example.com`: the last two labels are literal) or one IPv4 range (`10.0.*`: the first
+//!   two octets are literal); entries with broader patterns (`*`, `*.com`, `[*]:2222`) are
+//!   skipped with a warning. Negations only exclude hosts, and `@revoked` entries only ever
+//!   block, so those keep any pattern.
 //! * **Hashed** entries (`|1|base64-salt|base64-hmac`, written by `HashKnownHosts yes`) cannot
 //!   be reversed. They are imported as-is: [`KnownHost::matches`] does not understand them,
 //!   but [`entry_matches`] / [`hashed_pattern_matches`] check them by recomputing
 //!   `HMAC-SHA1(salt, hostname)` exactly like OpenSSH does.
-//! * `@revoked` markers are preserved.
+//! * `@cert-authority` and `@revoked` markers are preserved.
 //! * The key blob is validated (base64, embedded key type equals the declared one) and its
 //!   OpenSSH `SHA256:` fingerprint is computed. Invalid lines are skipped with a warning.
 
@@ -61,16 +63,36 @@ pub fn parse(input: &str) -> Result<ImportBundle, ImportError> {
 
 /// Why importing `kh` would trust its key for hosts it does not name, if it would.
 fn widens_trust(kh: &KnownHost) -> Option<&'static str> {
-    match kh.marker {
-        Some(KnownHostMarker::Revoked) => None,
-        Some(KnownHostMarker::CertAuthority) => Some("certificate authorities are not imported"),
-        None => kh
-            .pattern
-            .split(',')
-            .filter(|p| !p.starts_with('|'))
-            .any(|p| p.starts_with('!') || p.contains(['*', '?']))
-            .then_some("host patterns with wildcards or negations are not imported"),
+    if kh.marker == Some(KnownHostMarker::Revoked) {
+        return None;
     }
+    kh.pattern
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.starts_with('|') && !p.starts_with('!'))
+        .any(|p| !is_scoped(p))
+        .then_some("wildcards that match hosts outside one domain or network are not imported")
+}
+
+/// Whether a positive host pattern stays inside one domain or IPv4 range: no wildcard, the
+/// last two DNS labels literal, or the first two IPv4 octets literal digits.
+fn is_scoped(pattern: &str) -> bool {
+    let host = pattern
+        .strip_prefix('[')
+        .and_then(|rest| rest.rsplit_once("]:"))
+        .map_or(pattern, |(host, _port)| host);
+    let wild = |label: &str| label.is_empty() || label.contains(['*', '?']);
+    if !host.contains(['*', '?']) {
+        return true;
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    let n = labels.len();
+    let domain = n >= 3 && !wild(labels[n - 1]) && !wild(labels[n - 2]);
+    let ipv4 = (3..=4).contains(&n)
+        && labels[..2]
+            .iter()
+            .all(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_digit()));
+    domain || ipv4
 }
 
 /// Splits off the first whitespace-delimited token.
@@ -239,13 +261,16 @@ mod tests {
         let hashed = hash_host(&[3u8; 20], "h.example");
         let input = format!(
             "* ssh-ed25519 {GITHUB_ED25519}\n\
-             *.example.com,ok.example ssh-ed25519 {GITHUB_ED25519}\n\
+             *.com ssh-ed25519 {GITHUB_ED25519}\n\
              web?.example ssh-ed25519 {GITHUB_ED25519}\n\
-             !bad.example ssh-ed25519 {GITHUB_ED25519}\n\
              [*]:2222 ssh-ed25519 {GITHUB_ED25519}\n\
-             @cert-authority *.example.com ssh-ed25519 {GITHUB_ED25519} CA\n\
-             @cert-authority ca.example ssh-ed25519 {GITHUB_ED25519} CA\n\
+             *.*.*.* ssh-ed25519 {GITHUB_ED25519}\n\
+             @cert-authority * ssh-ed25519 {GITHUB_ED25519} CA\n\
+             ok.example,*.example ssh-ed25519 {GITHUB_ED25519}\n\
              exact.example,[exact.example]:2222,{hashed} ssh-ed25519 {GITHUB_ED25519}\n\
+             *.example.com,!bad.example.com ssh-ed25519 {GITHUB_ED25519}\n\
+             [web-?.corp.example.com]:2222,10.0.*,192.168.1.? ssh-ed25519 {GITHUB_ED25519}\n\
+             @cert-authority *.example.com ssh-ed25519 {GITHUB_ED25519} CA\n\
              @revoked * ssh-ed25519 {GITHUB_ED25519}\n"
         );
         let b = parse(&input).unwrap();
@@ -254,10 +279,17 @@ mod tests {
             patterns,
             [
                 format!("exact.example,[exact.example]:2222,{hashed}").as_str(),
+                "*.example.com,!bad.example.com",
+                "[web-?.corp.example.com]:2222,10.0.*,192.168.1.?",
+                "*.example.com",
                 "*"
             ]
         );
-        assert_eq!(b.known_hosts[1].marker, Some(KnownHostMarker::Revoked));
+        assert_eq!(
+            b.known_hosts[3].marker,
+            Some(KnownHostMarker::CertAuthority)
+        );
+        assert_eq!(b.known_hosts[4].marker, Some(KnownHostMarker::Revoked));
         assert!(entry_matches(&b.known_hosts[0], "h.example", 22));
         let lines: Vec<Option<usize>> = b.warnings.iter().map(|w| w.line).collect();
         assert_eq!(lines, (1..=7).map(Some).collect::<Vec<_>>());
