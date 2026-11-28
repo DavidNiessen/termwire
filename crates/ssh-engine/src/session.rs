@@ -338,6 +338,182 @@ impl Connection {
     }
 }
 
+/// Maximum stderr kept by an [`ExecStream`] (diagnostics only).
+const MAX_STDERR: usize = 64 * 1024;
+/// Buffer between the channel and the [`ExecStream`] in each direction.
+const STREAM_BUFFER: usize = 256 * 1024;
+
+#[derive(Debug, Default)]
+struct ExecDiagnostics {
+    stderr: Vec<u8>,
+    exit_status: Option<u32>,
+}
+
+/// A command started with [`Connection::exec_stream`]: its stdin and stdout as one
+/// bidirectional byte stream (for protocols spoken over SSH, e.g. `git-upload-pack`).
+///
+/// Shutting down the write side sends EOF to the command; reading returns EOF once the
+/// command closed its output. stderr is collected separately (bounded) for diagnostics.
+pub struct ExecStream {
+    io: tokio::io::DuplexStream,
+    diagnostics: Diagnostics,
+}
+
+impl std::fmt::Debug for ExecStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecStream").finish_non_exhaustive()
+    }
+}
+
+type Diagnostics = std::sync::Arc<std::sync::Mutex<ExecDiagnostics>>;
+
+/// Locks the diagnostics, ignoring poisoning (they are plain data).
+fn lock(d: &Diagnostics) -> std::sync::MutexGuard<'_, ExecDiagnostics> {
+    d.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl ExecDiagnostics {
+    fn stderr(&mut self, data: &[u8]) {
+        let room = MAX_STDERR.saturating_sub(self.stderr.len());
+        self.stderr.extend_from_slice(&data[..data.len().min(room)]);
+    }
+}
+
+impl ExecStream {
+    /// What the command wrote to stderr so far (lossy UTF-8, at most 64 KiB).
+    #[must_use]
+    pub fn stderr(&self) -> String {
+        String::from_utf8_lossy(&lock(&self.diagnostics).stderr).into_owned()
+    }
+
+    /// Returns a function reading the current stderr, usable after the stream was moved.
+    pub fn stderr_reader(&self) -> impl Fn() -> String + Send + Sync + 'static {
+        let d = self.diagnostics.clone();
+        move || String::from_utf8_lossy(&lock(&d).stderr).into_owned()
+    }
+
+    /// The exit status, once the server reported it.
+    #[must_use]
+    pub fn exit_status(&self) -> Option<u32> {
+        lock(&self.diagnostics).exit_status
+    }
+}
+
+impl tokio::io::AsyncRead for ExecStream {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().io).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for ExecStream {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.get_mut().io).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().io).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().io).poll_shutdown(cx)
+    }
+}
+
+impl Connection {
+    /// Starts `cmd` (no PTY) and returns its stdin/stdout as a byte stream. Fails if the
+    /// server refuses to run the command. The channel closes when both sides are done or the
+    /// stream is dropped.
+    pub async fn exec_stream(&self, cmd: &str) -> Result<ExecStream, SshError> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let channel = self.handle().channel_open_session().await?;
+        let (mut read, write) = channel.split();
+        write.exec(true, cmd.as_bytes()).await?;
+        let diagnostics = Diagnostics::default();
+        let (local, remote) = tokio::io::duplex(STREAM_BUFFER);
+        let (mut from_app, mut to_app) = tokio::io::split(remote);
+        // Wait for the reply to the exec request, keeping any early output.
+        let mut early = Vec::new();
+        loop {
+            match read.wait().await {
+                Some(ChannelMsg::Success) => break,
+                Some(ChannelMsg::Failure) => {
+                    return Err(SshError::Refused(
+                        "the server refused to execute the command".into(),
+                    ));
+                }
+                Some(ChannelMsg::Data { data }) => early.extend_from_slice(&data),
+                Some(ChannelMsg::ExtendedData { data, .. }) => lock(&diagnostics).stderr(&data),
+                Some(ChannelMsg::Close) | None => {
+                    return Err(SshError::Refused("the channel was closed".into()));
+                }
+                Some(_) => {}
+            }
+        }
+        // Channel → app: stdout into the stream, stderr and exit status into diagnostics.
+        let diag = diagnostics.clone();
+        tokio::spawn(async move {
+            if to_app.write_all(&early).await.is_err() {
+                return;
+            }
+            while let Some(msg) = read.wait().await {
+                match msg {
+                    ChannelMsg::Data { data } => {
+                        if to_app.write_all(&data).await.is_err() {
+                            return;
+                        }
+                    }
+                    ChannelMsg::ExtendedData { data, .. } => lock(&diag).stderr(&data),
+                    ChannelMsg::ExitStatus { exit_status } => {
+                        lock(&diag).exit_status = Some(exit_status);
+                    }
+                    ChannelMsg::Eof => {
+                        let _ = to_app.shutdown().await;
+                    }
+                    ChannelMsg::Close => break,
+                    _ => {}
+                }
+            }
+            let _ = to_app.shutdown().await;
+        });
+        // App → channel: the stream's writes become stdin; shutdown becomes EOF.
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 32 * 1024];
+            loop {
+                match from_app.read(&mut buf).await {
+                    Ok(0) | Err(_) => {
+                        let _ = write.eof().await;
+                        break;
+                    }
+                    Ok(n) => {
+                        if write.data(&buf[..n]).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        Ok(ExecStream {
+            io: local,
+            diagnostics,
+        })
+    }
+}
+
 fn to_event(msg: ChannelMsg) -> Option<ShellEvent> {
     Some(match msg {
         ChannelMsg::Data { data } => ShellEvent::Data(data.to_vec()),
