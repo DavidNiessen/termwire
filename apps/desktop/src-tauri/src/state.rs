@@ -135,6 +135,7 @@ pub fn list_vault_files(dir: &Path) -> CmdResult<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
