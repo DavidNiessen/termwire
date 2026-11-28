@@ -17,7 +17,6 @@ export interface TerminalSettings {
   bell: 'none' | 'visual' | 'sound';
   osc52: 'allow' | 'ask' | 'deny';
   termType: string;
-  localShell: string;
   shellIntegration: boolean;
   autocomplete: boolean;
   importHistory: boolean;
@@ -70,7 +69,6 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   bell: 'visual',
   osc52: 'ask',
   termType: 'xterm-256color',
-  localShell: '',
   shellIntegration: true,
   autocomplete: true,
   importHistory: false,

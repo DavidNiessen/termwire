@@ -32,6 +32,8 @@ import { formatShortcut, usePlatform } from '@/lib/platform';
 import { SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
 
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
+import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
+import { profileOf } from '../features/terminal/profiles';
 import { duplicate, requestClose, splitPane } from '../features/terminal/tabActions';
 
 import { LinuxControls, WindowsControls, useWindowControls } from './WindowControls';
@@ -81,8 +83,14 @@ function ActivityIcon({ activity }: { activity: Activity }) {
 function TabIcon({ tab }: { tab: Tab }) {
   const cls = 'size-3.5 shrink-0';
   switch (tab.kind) {
-    case 'terminal':
-      return <SquareTerminal className={cls} />;
+    case 'terminal': {
+      const profile = profileOf(tab);
+      return profile ? (
+        <ProfileIcon kind={profile.kind} className="size-3.5" />
+      ) : (
+        <SquareTerminal className={cls} />
+      );
+    }
     case 'workspace':
       return <LayoutGrid className={cls} />;
     case 'log':
@@ -355,6 +363,7 @@ export function TitleBar() {
             <Plus className="size-4" />
           </button>
         </Tooltip>
+        {platform.localTerminal ? <NewTabMenu /> : null}
         <div data-tauri-drag-region className="h-full min-w-6 flex-1" />
       </div>
 

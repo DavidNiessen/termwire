@@ -14,7 +14,10 @@ import { useHosts, useWorkspaces } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
 import { parseQuickConnect } from '../hosts/quickConnect';
+import { ProfileIcon } from '../terminal/ProfileMenu';
+import { useProfiles, visibleProfiles } from '../terminal/profiles';
 import { protocolFor, useSessions } from '../terminal/sessions';
+import { openLocalTerminal } from '../terminal/tabActions';
 
 export function NewTabDialog() {
   const { t } = useTranslation();
@@ -23,6 +26,7 @@ export function NewTabDialog() {
   const hosts = useHosts().data ?? EMPTY;
   const workspaces = useWorkspaces().data ?? EMPTY;
   const sessions = useSessions();
+  const profiles = visibleProfiles(useProfiles());
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const recent = useMemo(
@@ -111,7 +115,7 @@ export function NewTabDialog() {
           className="bg-surface-3 focus:border-accent h-11 w-full rounded-xl border border-transparent pr-3 pl-9 text-sm outline-none"
         />
       </div>
-      {platform.localTerminal ? (
+      {platform.localTerminal && profiles.length === 0 ? (
         <Button
           variant="ghost"
           className="mb-3 w-full justify-start"
@@ -123,6 +127,29 @@ export function NewTabDialog() {
           <SquareTerminal className="size-4" />
           {t('hosts.terminal')}
         </Button>
+      ) : null}
+      {platform.localTerminal && profiles.length > 0 && !query ? (
+        <div className="mb-4">
+          <h3 className="text-subtle mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
+            {t('profiles.local')}
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            {profiles.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="bg-surface-2 hover:bg-surface-3 flex h-9 items-center gap-2 rounded-lg px-3 text-[13px]"
+                onClick={() => {
+                  openLocalTerminal(undefined, p.id);
+                  close();
+                }}
+              >
+                <ProfileIcon kind={p.kind} className="text-muted" />
+                {p.name}
+              </button>
+            ))}
+          </div>
+        </div>
       ) : null}
       {workspaces.length > 0 && !query ? (
         <div className="mb-4">

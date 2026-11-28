@@ -18,7 +18,7 @@ export const OPEN_TABS_DOC = 'openTabs';
 
 type SavedTerminal = Pick<
   TerminalTab,
-  'title' | 'hostId' | 'protocol' | 'quick' | 'serial' | 'cwd' | 'customTitle'
+  'title' | 'hostId' | 'protocol' | 'quick' | 'serial' | 'cwd' | 'profileId' | 'customTitle'
 >;
 
 export type SavedTab =
@@ -39,6 +39,7 @@ function saveTerminal(t: TerminalTab): SavedTerminal {
     quick: t.quick,
     serial: t.serial,
     cwd: t.protocol === 'local' ? (terminalRegistry.get(t.id)?.cwd() ?? t.cwd) : undefined,
+    profileId: t.protocol === 'local' ? t.profileId : undefined,
     customTitle: t.customTitle,
   };
 }

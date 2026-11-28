@@ -213,6 +213,12 @@ export const commands = {
 	fsUploadEdit: (editId: string, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_upload_edit", { editId, force }, options),
 	/**  Serial ports available on this device (attached USB serial adapters on Android). */
 	serialListPorts: (options?: InvokeOptions) => __TAURI_INVOKE<SerialPort_Serialize[]>("serial_list_ports", undefined, options),
+	/**
+	 *  Finds the shells installed on this computer for terminal profiles (none on mobile, which
+	 *  has no local terminals). Runs off the main thread: on Windows it asks `wsl.exe` for its
+	 *  distributions, which is given a few seconds at most.
+	 */
+	terminalProfilesDetect: (options?: InvokeOptions) => __TAURI_INVOKE<TerminalProfile_Serialize[]>("terminal_profiles_detect", undefined, options),
 	/**  Agent settings, connected clients and setup snippets. */
 	agentStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AgentStatus_Serialize>("agent_status", undefined, options),
 	/**  Saves agent settings and starts or stops the local endpoint. */
@@ -1121,6 +1127,39 @@ export type PortForwardRule_Serialize = {
 	updatedAt: number | null,
 };
 
+/**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
+export type ProfileKind = ProfileKind_Serialize | ProfileKind_Deserialize;
+
+/**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
+export type ProfileKind_Deserialize = 
+/**  Windows PowerShell 5.1 (`powershell.exe`). */
+"windowsPowerShell" | 
+/**  PowerShell 7 (`pwsh`). */
+"powerShell" | "cmd" | "gitBash" | 
+/**  A WSL distribution (`wsl.exe -d <name>`). */
+"wsl" | 
+/**  Developer PowerShell for Visual Studio. */
+"devPowerShell" | 
+/**  Developer Command Prompt for Visual Studio. */
+"devCmd" | "bash" | "zsh" | "fish" | 
+/**  Another POSIX shell (sh, dash, ksh, …). */
+"sh" | string;
+
+/**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
+export type ProfileKind_Serialize = 
+/**  Windows PowerShell 5.1 (`powershell.exe`). */
+"windowsPowerShell" | 
+/**  PowerShell 7 (`pwsh`). */
+"powerShell" | "cmd" | "gitBash" | 
+/**  A WSL distribution (`wsl.exe -d <name>`). */
+"wsl" | 
+/**  Developer PowerShell for Visual Studio. */
+"devPowerShell" | 
+/**  Developer Command Prompt for Visual Studio. */
+"devCmd" | "bash" | "zsh" | "fish" | 
+/**  Another POSIX shell (sh, dash, ksh, …). */
+"sh" | "custom";
+
 /**  A keyboard-interactive / password prompt line. */
 export type PromptLine = {
 	text: string,
@@ -1243,9 +1282,15 @@ export type SessionTarget_Deserialize =
 { type: "local"; 
 /**
  *  Directory to start in (e.g. that of the tab it was opened from). Ignored unless it
- *  is an existing directory; the home directory is used otherwise.
+ *  is an existing directory; the home directory is used otherwise. A start directory
+ *  of the profile wins.
  */
-cwd?: string | null } | 
+cwd?: string | null; 
+/**
+ *  Terminal profile to start (Settings → Terminal → Profiles); missing or unknown:
+ *  the default profile, else the system shell.
+ */
+profileId?: string | null } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 
@@ -1259,9 +1304,15 @@ export type SessionTarget_Serialize =
 { type: "local"; 
 /**
  *  Directory to start in (e.g. that of the tab it was opened from). Ignored unless it
- *  is an existing directory; the home directory is used otherwise.
+ *  is an existing directory; the home directory is used otherwise. A start directory
+ *  of the profile wins.
  */
-cwd: string | null } | 
+cwd: string | null; 
+/**
+ *  Terminal profile to start (Settings → Terminal → Profiles); missing or unknown:
+ *  the default profile, else the system shell.
+ */
+profileId: string | null } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 
@@ -1527,6 +1578,51 @@ export type TerminalPrefs_Serialize = {
 	scrollback: number | null,
 	cursorBlink: boolean | null,
 	brightBold: boolean | null,
+};
+
+/**  A local shell a terminal tab can start. */
+export type TerminalProfile = TerminalProfile_Serialize | TerminalProfile_Deserialize;
+
+/**  A local shell a terminal tab can start. */
+export type TerminalProfile_Deserialize = {
+	/**  Stable id: derived from what was found for detected profiles, random for the user's. */
+	id: string,
+	name: string,
+	kind?: ProfileKind_Deserialize,
+	/**  Program to run (absolute path or a name looked up on `PATH`). */
+	program: string,
+	args?: string[],
+	/**
+	 *  Directory to start in; empty or missing: the directory of the tab it is opened from,
+	 *  else the home directory.
+	 */
+	cwd?: string | null,
+	env?: EnvVar[],
+	/**  Found on this computer (rather than added by the user). */
+	detected?: boolean,
+	/**  Left out of the new-tab menus. */
+	hidden?: boolean,
+};
+
+/**  A local shell a terminal tab can start. */
+export type TerminalProfile_Serialize = {
+	/**  Stable id: derived from what was found for detected profiles, random for the user's. */
+	id: string,
+	name: string,
+	kind: ProfileKind_Serialize,
+	/**  Program to run (absolute path or a name looked up on `PATH`). */
+	program: string,
+	args: string[],
+	/**
+	 *  Directory to start in; empty or missing: the directory of the tab it is opened from,
+	 *  else the home directory.
+	 */
+	cwd: string | null,
+	env: EnvVar[],
+	/**  Found on this computer (rather than added by the user). */
+	detected: boolean,
+	/**  Left out of the new-tab menus. */
+	hidden: boolean,
 };
 
 export type Transfer = Transfer_Serialize | Transfer_Deserialize;

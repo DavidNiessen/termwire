@@ -50,9 +50,11 @@ import {
   goToTab,
   moveActive,
   newTab,
+  openProfileAt,
   requestClose,
   splitPane,
 } from '../features/terminal/tabActions';
+import { useProfileSetup } from '../features/terminal/profiles';
 import { useTabRestore } from '../features/terminal/restore';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { SerialDialog } from '../features/terminal/SerialDialog';
@@ -172,6 +174,9 @@ function useShortcuts(onLock: () => void) {
           const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
           const alt = !apple && e.altKey && !e.ctrlKey && !e.metaKey;
           if (digit && !e.shiftKey && ((mod && !e.altKey) || alt)) goToTab(Number(digit));
+          // Mod+Shift+1…9: a new tab with the n-th terminal profile.
+          else if (digit && e.shiftKey && mod && !e.altKey && platform.localTerminal)
+            openProfileAt(Number(digit));
           else handled = false;
         }
       }
@@ -554,7 +559,9 @@ function SftpEntry() {
 
 export function Shell(props: ShellProps) {
   const bp = useBreakpoint();
+  const platform = usePlatform();
   useShortcuts(props.onLock);
   useTabRestore();
+  useProfileSetup(platform.localTerminal);
   return bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />;
 }

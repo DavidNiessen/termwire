@@ -29,8 +29,6 @@ impl Default for SecurityPrefs {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TerminalPrefs {
-    /// Program for local terminals; empty means the system default.
-    pub local_shell: String,
     pub shell_integration: bool,
     pub import_history: bool,
     pub detect_os: bool,
@@ -41,7 +39,6 @@ pub struct TerminalPrefs {
 impl Default for TerminalPrefs {
     fn default() -> Self {
         Self {
-            local_shell: String::new(),
             shell_integration: true,
             import_history: false,
             detect_os: true,
@@ -67,6 +64,9 @@ impl Default for LoggingPrefs {
 pub const SECURITY: &str = "security";
 pub const TERMINAL: &str = "terminal";
 pub const LOGGING: &str = "logging";
+/// Terminal profiles (device-only; see [`crate::sessions::profiles::ProfilesPrefs`]).
+#[cfg_attr(mobile, allow(dead_code))]
+pub const PROFILES: &str = "terminalProfiles";
 
 /// Parses a settings document, falling back to the defaults for anything unreadable.
 pub fn parse<T: DeserializeOwned + Default>(value: Option<serde_json::Value>) -> T {
@@ -98,17 +98,14 @@ mod tests {
         let t = parse::<TerminalPrefs>(None);
         assert_eq!(t, TerminalPrefs::default());
         assert!(t.detect_os && !t.import_history && t.shell_integration && t.autocomplete);
-        assert!(t.local_shell.is_empty());
     }
 
     #[test]
     fn partial_documents_keep_other_defaults() {
         let t: TerminalPrefs = parse(Some(json!({
             "theme": "nord",
-            "localShell": "/usr/bin/fish",
             "importHistory": true,
         })));
-        assert_eq!(t.local_shell, "/usr/bin/fish");
         assert!(t.import_history);
         assert!(t.detect_os);
         assert!(t.shell_integration);

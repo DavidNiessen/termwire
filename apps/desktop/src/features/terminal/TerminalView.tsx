@@ -58,6 +58,7 @@ import {
 } from './shellDialect';
 import { HistorySearch } from './HistorySearch';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
+import { needsIntegrationLoader } from './profiles';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
@@ -865,8 +866,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             setTimeout(() => {
               if (disposed) return;
               if (
-                (tab.protocol === 'ssh' || tab.protocol === 'mosh') &&
-                settingsRef.current.sshIntegration === 'auto' &&
+                (((tab.protocol === 'ssh' || tab.protocol === 'mosh') &&
+                  settingsRef.current.sshIntegration === 'auto') ||
+                  (settingsRef.current.shellIntegration && needsIntegrationLoader(tab))) &&
                 !blocksRef.current?.active() &&
                 term.buffer.active.type === 'normal'
               ) {
@@ -910,7 +912,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       tab.protocol === 'serial' && tab.serial
         ? ({ type: 'serial', ...tab.serial } as const)
         : tab.protocol === 'local'
-          ? ({ type: 'local', cwd: tab.cwd ?? null } as const)
+          ? ({ type: 'local', cwd: tab.cwd ?? null, profileId: tab.profileId ?? null } as const)
           : tab.hostId
             ? ({ type: 'host', hostId: tab.hostId } as const)
             : ({

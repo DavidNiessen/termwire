@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { describe, expect, it } from 'vitest';
+
+import type { TerminalProfile } from '@/lib/ipc';
+
+import {
+  DEFAULT_PROFILES_DOC,
+  blankProfile,
+  defaultProfile,
+  isWsl,
+  joinArgs,
+  mergeDetected,
+  newTabProfile,
+  normalizeProfiles,
+  splitArgs,
+  visibleProfiles,
+  type ProfilesDoc,
+} from './profiles';
+
+function profile(id: string, patch: Partial<TerminalProfile> = {}): TerminalProfile {
+  return { ...blankProfile(id, id.toUpperCase()), program: `/bin/${id}`, ...patch };
+}
+
+const doc = (patch: Partial<ProfilesDoc>): ProfilesDoc => ({ ...DEFAULT_PROFILES_DOC, ...patch });
+
+describe('terminal profiles', () => {
+  it('picks the default: the chosen visible one, else the first visible one', () => {
+    const profiles = [profile('a', { hidden: true }), profile('b'), profile('c')];
+    expect(defaultProfile(doc({ profiles, defaultProfile: 'c' }))?.id).toBe('c');
+    expect(defaultProfile(doc({ profiles, defaultProfile: 'a' }))?.id).toBe('b');
+    expect(defaultProfile(doc({ profiles, defaultProfile: null }))?.id).toBe('b');
+    expect(defaultProfile(DEFAULT_PROFILES_DOC)).toBeUndefined();
+    expect(visibleProfiles(doc({ profiles })).map((p) => p.id)).toEqual(['b', 'c']);
+  });
+
+  it('opens the last used profile unless New tab is set to the default', () => {
+    const profiles = [profile('a'), profile('b'), profile('c', { hidden: true })];
+    const d = doc({ profiles, defaultProfile: 'a', lastUsed: 'b' });
+    expect(newTabProfile(d)?.id).toBe('b');
+    expect(newTabProfile({ ...d, newTab: 'default' })?.id).toBe('a');
+    // A profile that was hidden or removed since falls back to the default.
+    expect(newTabProfile({ ...d, lastUsed: 'c' })?.id).toBe('a');
+    expect(newTabProfile({ ...d, lastUsed: 'gone' })?.id).toBe('a');
+  });
+
+  it('adds only new detected profiles and keeps the user’s changes', () => {
+    const mine = profile('pwsh', { name: 'My pwsh', hidden: true, detected: true });
+    const custom = profile('x');
+    const found = [profile('cmd', { detected: true }), profile('pwsh', { detected: true })];
+    const first = mergeDetected(DEFAULT_PROFILES_DOC, found);
+    expect(first.added).toBe(2);
+    expect(first.doc.detected).toBe(true);
+    expect(first.doc.defaultProfile).toBe('cmd');
+    const again = mergeDetected(doc({ profiles: [custom, mine], defaultProfile: 'x' }), found);
+    expect(again.added).toBe(1);
+    expect(again.doc.profiles.map((p) => p.id)).toEqual(['x', 'pwsh', 'cmd']);
+    expect(again.doc.profiles[1]).toBe(mine);
+    expect(again.doc.defaultProfile).toBe('x');
+  });
+
+  it('reads stored documents leniently', () => {
+    expect(normalizeProfiles(null)).toEqual(DEFAULT_PROFILES_DOC);
+    const d = normalizeProfiles({
+      profiles: [{ id: 'a', name: 'A', program: 'zsh' }, { id: 'broken' }, 'nope'],
+      defaultProfile: 7,
+      newTab: 'default',
+      detected: true,
+    });
+    expect(d.profiles).toEqual([
+      {
+        id: 'a',
+        name: 'A',
+        program: 'zsh',
+        kind: 'custom',
+        args: [],
+        cwd: null,
+        env: [],
+        detected: false,
+        hidden: false,
+      },
+    ]);
+    expect(d.defaultProfile).toBeNull();
+    expect(d.newTab).toBe('default');
+    expect(d.detected).toBe(true);
+    expect(normalizeProfiles({ newTab: 'other' }).newTab).toBe('last');
+  });
+
+  it('splits and joins argument lines', () => {
+    expect(splitArgs('  --login   -i ')).toEqual(['--login', '-i']);
+    expect(splitArgs('/k call "C:\\Program Files (x86)\\VsDevCmd.bat"')).toEqual([
+      '/k',
+      'call',
+      'C:\\Program Files (x86)\\VsDevCmd.bat',
+    ]);
+    expect(splitArgs(`-Command 'Write-Host "hi"' ""`)).toEqual(['-Command', 'Write-Host "hi"', '']);
+    for (const args of [
+      ['-d', 'Ubuntu'],
+      ['-NoExit', '-Command', "& { Import-Module 'C:\\a b\\x.dll' }"],
+      ['say "hi"', '', 'C:\\x\\'],
+    ]) {
+      expect(splitArgs(joinArgs(args))).toEqual(args);
+    }
+  });
+
+  it('recognises WSL profiles', () => {
+    expect(isWsl(profile('u', { kind: 'wsl' }))).toBe(true);
+    expect(isWsl(profile('u', { program: 'C:\\WINDOWS\\System32\\WSL.EXE' }))).toBe(true);
+    expect(isWsl(profile('bash'))).toBe(false);
+    expect(isWsl(undefined)).toBe(false);
+  });
+});

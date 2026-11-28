@@ -444,6 +444,24 @@ fn msys_to_windows(p: &str) -> String {
     p.to_owned()
 }
 
+/// A path inside the WSL distribution `distro` as a Windows path: `/mnt/c/Users` is
+/// `C:/Users`, other absolute paths are under `\\wsl.localhost\<distro>`; relative paths are
+/// returned unchanged.
+fn wsl_to_windows(p: &str, distro: &str) -> String {
+    if let Some(rest) = p.strip_prefix("/mnt")
+        && rest.starts_with('/')
+    {
+        let mapped = msys_to_windows(rest);
+        if mapped != rest {
+            return mapped;
+        }
+    }
+    if p.starts_with('/') {
+        return format!(r"\\wsl.localhost\{distro}{p}");
+    }
+    p.to_owned()
+}
+
 /// Lists a local directory for completion. Unlike the file browser's listing this reads only
 /// what the directory listing itself reports (no extra `stat` per entry, except to see where a
 /// link points), skips entries it cannot read and, on Windows, entries that are both hidden and
@@ -617,8 +635,14 @@ pub async fn term_complete(
     {
         let fs = m.fs.clone();
         let local = m.local;
+        // A local WSL terminal lists its distribution's files.
+        let wsl = req
+            .session_id
+            .as_deref()
+            .and_then(|id| app.state::<crate::sessions::SessionManager>().get(id))
+            .and_then(|(info, _)| info.wsl_distro);
         let listed = tokio::time::timeout(LIST_TIMEOUT, async {
-            let home = if needs.dir.starts_with('~') {
+            let home = if needs.dir.starts_with('~') && wsl.is_none() {
                 fs.home().await.ok()
             } else {
                 None
@@ -626,13 +650,14 @@ pub async fn term_complete(
             let dir = if dialect.is_windows() {
                 resolve_windows_dir(&needs.dir, req.cwd.as_deref(), home.as_deref())?
             } else if local && cfg!(windows) {
-                // A POSIX shell on Windows (Git Bash, MSYS2): `/c/Users` is `C:/Users`.
-                let cwd = req.cwd.as_deref().map(msys_to_windows);
-                resolve_windows_dir(
-                    &msys_to_windows(&needs.dir),
-                    cwd.as_deref(),
-                    home.as_deref(),
-                )?
+                // A POSIX shell on Windows (Git Bash, MSYS2): `/c/Users` is `C:/Users`; in
+                // WSL `/mnt/c/Users` is, and `/home` is `\\wsl.localhost\<distro>\home`.
+                let to_windows = |p: &str| match wsl.as_deref() {
+                    Some(distro) => wsl_to_windows(p, distro),
+                    None => msys_to_windows(p),
+                };
+                let cwd = req.cwd.as_deref().map(to_windows);
+                resolve_windows_dir(&to_windows(&needs.dir), cwd.as_deref(), home.as_deref())?
             } else {
                 resolve_dir(&needs.dir, req.cwd.as_deref(), home.as_deref())?
             };
@@ -984,6 +1009,26 @@ mod tests {
         assert_eq!(
             resolve_windows_dir("src/", Some(&msys_to_windows("/c/Users/me")), None).as_deref(),
             Some(r"C:/Users/me\src/")
+        );
+    }
+
+    #[test]
+    fn wsl_paths_map_to_drives_and_the_distribution() {
+        assert_eq!(wsl_to_windows("/mnt/c/Users/me", "Ubuntu"), "C:/Users/me");
+        assert_eq!(wsl_to_windows("/mnt/d", "Ubuntu"), "D:/");
+        assert_eq!(
+            wsl_to_windows("/home/me/src/", "Ubuntu"),
+            r"\\wsl.localhost\Ubuntu/home/me/src/"
+        );
+        assert_eq!(
+            wsl_to_windows("/mnt/wsl/x", "Ubuntu"),
+            r"\\wsl.localhost\Ubuntu/mnt/wsl/x"
+        );
+        assert_eq!(wsl_to_windows("src/", "Ubuntu"), "src/");
+        assert_eq!(
+            resolve_windows_dir("src/", Some(&wsl_to_windows("/home/me", "Ubuntu")), None)
+                .as_deref(),
+            Some(r"\\wsl.localhost\Ubuntu/home/me\src/")
         );
     }
 

@@ -60,7 +60,7 @@ While connected, the tab's status dot shows the state: connecting, connected (wi
 
 ## The local terminal
 
-On desktop, <kbd>Mod</kbd>+<kbd>L</kbd> opens your local shell in a new tab. It starts your login shell (`$SHELL`, or Windows PowerShell on Windows). To use another program, enter it under **Settings → Terminal → Local shell**, for example `/opt/homebrew/bin/fish` or `pwsh.exe`; leave the field empty for the system default.
+On desktop, <kbd>Mod</kbd>+<kbd>T</kbd> opens a local shell in a new tab, and the **▾** next to the title bar's **+** lists all your [terminal profiles](/guide/terminal#terminal-profiles): Windows PowerShell, PowerShell 7, Command Prompt, Git Bash and WSL distributions on Windows, your login shell and the other installed shells on macOS and Linux, plus any program you add under **Settings → Terminal → Terminal profiles**.
 
 With **Shell integration** on, local bash, zsh, fish, PowerShell and cmd shells load Vaultport's integration script automatically, without changes to your dotfiles. Your usual startup files are still read.
 

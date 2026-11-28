@@ -21,6 +21,7 @@ import type {
   SnippetPackage,
   SyncSummary,
   SyncTarget,
+  TerminalProfile,
   VaultStatus,
   WorkspaceTemplate,
   HostConfig,
@@ -258,6 +259,61 @@ function platform(): PlatformInfo {
   };
 }
 
+/** What terminal profile detection finds on a typical computer of each kind. */
+function mockProfiles(kind: PlatformInfo['kind']): TerminalProfile[] {
+  const p = (
+    id: string,
+    name: string,
+    k: TerminalProfile['kind'],
+    program: string,
+    args: string[] = [],
+  ): TerminalProfile => ({
+    id,
+    name,
+    kind: k,
+    program,
+    args,
+    cwd: null,
+    env: [],
+    detected: true,
+    hidden: false,
+  });
+  switch (kind) {
+    case 'windows':
+      return [
+        p(
+          'windows-powershell',
+          'Windows PowerShell',
+          'windowsPowerShell',
+          'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+          ['-NoLogo'],
+        ),
+        p('pwsh', 'PowerShell', 'powerShell', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', [
+          '-NoLogo',
+        ]),
+        p('cmd', 'Command Prompt', 'cmd', 'C:\\WINDOWS\\system32\\cmd.exe'),
+        p('git-bash', 'Git Bash', 'gitBash', 'C:\\Program Files\\Git\\bin\\bash.exe', [
+          '--login',
+          '-i',
+        ]),
+        p('wsl-Ubuntu', 'Ubuntu', 'wsl', 'C:\\WINDOWS\\System32\\wsl.exe', ['-d', 'Ubuntu']),
+      ];
+    case 'macos':
+      return [
+        p('shell-zsh', 'Zsh', 'zsh', '/bin/zsh', ['-l']),
+        p('shell-bash', 'Bash', 'bash', '/bin/bash', ['-l']),
+        p('shell-fish', 'Fish', 'fish', '/opt/homebrew/bin/fish', ['-l']),
+      ];
+    case 'linux':
+      return [
+        p('shell-bash', 'Bash', 'bash', '/usr/bin/bash', ['-l']),
+        p('shell-zsh', 'Zsh', 'zsh', '/usr/bin/zsh', ['-l']),
+      ];
+    default:
+      return [];
+  }
+}
+
 function crud<T extends { id: string }>(map: () => Map<string, T>, kind: string) {
   return {
     list: () => [...map().values()],
@@ -400,6 +456,7 @@ const handlers: Record<string, Handler> = {
   session_close: mockSessionClose,
   session_respond: () => null,
   serial_list_ports: () => [{ path: '/dev/ttyUSB0', description: 'FTDI USB Serial' }],
+  terminal_profiles_detect: () => mockProfiles(platform().kind),
   prompt_respond: () => null,
   list_logs: () => [],
   forward_status: () => [],
