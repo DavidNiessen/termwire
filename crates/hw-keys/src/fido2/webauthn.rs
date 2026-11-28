@@ -291,13 +291,14 @@ pub(crate) fn make_credential(
     if hr.is_err() {
         return Ok(Err(WebAuthnError(hr.0)));
     }
-    if out.is_null() {
+    // SAFETY: on success `out` is null or points to a valid attestation until it is freed
+    // below; `as_ref` maps null to `None`.
+    let Some(a) = (unsafe { out.cast_const().as_ref() }) else {
         return Err(Error::malformed("makeCredential response", "missing"));
-    }
-    // SAFETY: on success `out` points to a valid attestation until it is freed below;
-    // all lengths describe the buffers next to them.
+    };
+    // SAFETY: `a` stays valid until it is freed below; all lengths describe the buffers next
+    // to them.
     let made = unsafe {
-        let a = &*out;
         let format = if a.pwszFormatType.is_null() {
             String::new()
         } else {
@@ -390,12 +391,13 @@ pub(crate) fn get_assertion(
     if hr.is_err() {
         return Ok(Err(WebAuthnError(hr.0)));
     }
-    if out.is_null() {
+    // SAFETY: on success `out` is null or a valid assertion until freed below; `as_ref` maps
+    // null to `None`.
+    let Some(a) = (unsafe { out.cast_const().as_ref() }) else {
         return Err(Error::malformed("getAssertion response", "missing"));
-    }
-    // SAFETY: on success `out` is a valid assertion until freed below.
+    };
+    // SAFETY: `a` stays valid until it is freed below.
     let assertion = unsafe {
-        let a = &*out;
         let assertion = Assertion {
             auth_data: copy_bytes(a.pbAuthenticatorData, a.cbAuthenticatorData),
             signature: copy_bytes(a.pbSignature, a.cbSignature),
