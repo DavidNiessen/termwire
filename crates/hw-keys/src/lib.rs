@@ -10,8 +10,7 @@
 //!   ([`fido2`]): enrollment, signing, and export to an OpenSSH private key file.
 //! * **Platform-bound keys** ([`platform`]): non-exportable keys gated by biometrics in the
 //!   Secure Enclave (macOS/iOS), Windows Hello, or Android Keystore (through an app-provided
-//!   bridge). Linux has no backend (TPM2 is out of scope) and reports
-//!   [`Error::Unsupported`].
+//!   bridge), and machine-bound keys in a TPM 2.0 on Linux (no per-signature user prompt).
 //!
 //! Format conversions ([`ecdsa`], [`pubkey`], [`sk`]) are pure Rust, strict, never panic on
 //! untrusted input and are tested on every platform.
