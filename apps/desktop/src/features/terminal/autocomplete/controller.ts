@@ -135,6 +135,23 @@ export function ghostFor(input: InputLine, items: CompletionItem[]): string | nu
   return null;
 }
 
+/** Whether `item` is the word as typed (ignoring case, which PowerShell and cmd do). */
+function isExact(item: CompletionItem, word: string): boolean {
+  return item.text === word || item.text.toLowerCase() === word.toLowerCase();
+}
+
+/**
+ * The rows of the list for `word`. A word typed in full stays in the list, first, so it still
+ * shows what the command does (`pwd` is Get-Location). A list that would only repeat the word
+ * without telling anything about it is not worth opening.
+ */
+export function listItems(items: CompletionItem[], word: string): CompletionItem[] {
+  const exact = items.filter((i) => isExact(i, word));
+  const rest = items.filter((i) => !isExact(i, word));
+  if (rest.length === 0 && exact.every((i) => !i.description)) return [];
+  return [...exact, ...rest].slice(0, MAX_ITEMS);
+}
+
 /** The first word of `ghost` (with the spaces before it), for accepting word by word. */
 export function ghostWord(ghost: string): string {
   const m = /^\s*\S+/.exec(ghost);
@@ -296,7 +313,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   };
 
   const show = (items: CompletionItem[], word: string) => {
-    const visible = items.filter((i) => i.text !== word).slice(0, MAX_ITEMS);
+    const visible = listItems(items, word);
     if (visible.length === 0) {
       if (view) setView(null);
       return false;
