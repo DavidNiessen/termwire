@@ -264,6 +264,7 @@ fn parse_header(raw: &str) -> Result<Header, VaultError> {
 }
 
 /// SQLite's side files. They hold recent writes (the header too) until a checkpoint.
+#[cfg(unix)]
 const SIDE_FILES: [&str; 3] = ["-wal", "-shm", "-journal"];
 
 /// Creates the empty vault file, readable only by the user. Fails if it exists.
