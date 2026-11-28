@@ -443,11 +443,19 @@ pub fn connect_options(
 /// Connects according to `plan`, asking the user through `asker`.
 pub async fn connect(app: &AppHandle, plan: &SshPlan, asker: Asker) -> CmdResult<Connection> {
     let opts = connect_options(app, plan, &asker)?;
+    connect_with(app, opts, asker).await.map_err(map_ssh)
+}
+
+/// Connects with prepared options, verifying host keys against Known Hosts and asking the
+/// user through `asker`.
+pub async fn connect_with(
+    app: &AppHandle,
+    opts: ConnectOptions,
+    asker: Asker,
+) -> Result<Connection, ssh_engine::SshError> {
     let interaction = Arc::new(UiInteraction { asker });
     let known = Arc::new(VaultKnownHosts { app: app.clone() });
-    ssh_engine::connect(opts, interaction, known)
-        .await
-        .map_err(map_ssh)
+    ssh_engine::connect(opts, interaction, known).await
 }
 
 pub fn map_ssh(e: ssh_engine::SshError) -> CmdError {

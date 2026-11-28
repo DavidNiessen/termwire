@@ -39,7 +39,7 @@ Yes, through the **synced folder** target: choose a folder that the provider's a
 
 ## Is Git sync supported?
 
-The sync engine includes a Git backend, but the Git-over-SSH transport is not connected in the app yet. Use a folder, WebDAV or S3 target for now.
+Yes. Add a **Git repository over SSH** target (for example `git@github.com:me/vault.git`), choose the key to sign in with — on GitHub a deploy key with write access — and press **Sync now**. Vaultport speaks Git over its own SSH connection, so it also works on phones, and it only writes the dedicated `vaultport-sync` branch. See [Git over SSH](/guide/sync#git-over-ssh).
 
 ## Does it support post-quantum cryptography?
 

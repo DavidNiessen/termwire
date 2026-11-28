@@ -19,6 +19,8 @@ import type {
   PortForwardRule,
   Snippet,
   SnippetPackage,
+  SyncSummary,
+  SyncTarget,
   VaultStatus,
   WorkspaceTemplate,
   HostConfig,
@@ -47,6 +49,7 @@ interface MockDb {
   workspaces: Map<string, WorkspaceTemplate>;
   settings: Map<string, unknown>;
   secrets: Map<string, string>;
+  syncTargets: Map<string, SyncTarget>;
 }
 
 const uuid = (n: number) => `0190f0e0-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -64,6 +67,7 @@ function seed(): MockDb {
     workspaces: new Map(),
     settings: new Map(),
     secrets: new Map(),
+    syncTargets: new Map(),
   };
   const now = Date.now();
   const cfg = (): HostConfig => emptyConfig();
@@ -371,7 +375,25 @@ const handlers: Record<string, Handler> = {
   list_logs: () => [],
   forward_status: () => [],
   transfer_list: () => [],
-  sync_list_targets: () => [],
+  sync_list_targets: () => [...db.syncTargets.values()],
+  sync_add_target: (a) => {
+    const target = {
+      id: crypto.randomUUID(),
+      label: a.label as string,
+      config: a.config,
+      secret: null,
+      lastSyncAt: null,
+      lastError: null,
+    } as SyncTarget;
+    db.syncTargets.set(target.id, target);
+    return target;
+  },
+  sync_remove_target: (a) => db.syncTargets.delete(a.id as string),
+  sync_now: (a): SyncSummary => {
+    const target = db.syncTargets.get(a.id as string);
+    if (target) target.lastSyncAt = Date.now();
+    return { uploaded: 0, applied: 0, issues: [] };
+  },
   history_list: () => MOCK_HISTORY.map((command, i) => ({ command, count: 12 - i * 3 })),
   term_complete: mockTermComplete,
   term_context: () => ({ gitHead: 'main' }),

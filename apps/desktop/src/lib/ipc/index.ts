@@ -46,6 +46,7 @@ export type AuthPromptEvent = Extract<B.SessionEvent_Serialize, { type: 'auth' }
 export type SessionTarget = B.SessionTarget;
 export type SyncTargetConfig = B.SyncTargetConfig;
 export type SyncTarget = B.SyncTarget_Serialize;
+export type SyncSummary = B.SyncSummary;
 export type ImportFormat = B.ImportFormat;
 export type ImportSummary = B.ImportSummary;
 export type FileEntry = B.FileEntry;

@@ -19,15 +19,16 @@
 //! [`LocalRepoTransport`] implements the transport for a second repository reachable through
 //! the file system (a mounted share, tests) by copying objects directly.
 //!
+//! [`SmartTransport`] implements it for real remotes: the Git smart protocol (v0) spoken with
+//! `git-upload-pack` / `git-receive-pack` over any byte stream (see [`smart`]). Packs are
+//! indexed with `gix-pack`; no `git` binary is involved, so it works on mobile too.
+//!
 //! # What the app must provide
 //!
-//! A [`GitTransport`] for the real remote, i.e. Git over SSH. The app owns the SSH engine
-//! (russh, host-key verification, keys in the vault), so it implements `fetch`/`push` by
-//! running `git-upload-pack` / `git-receive-pack` on an SSH channel and speaking the pack
-//! protocol (for example with `gix-protocol`/`gix-transport` over the channel's stdio, or
-//! `gix`'s `Remote` API with a custom transport). Shelling out to `git` is not an option on
-//! mobile. The typical cycle is: `exchange` (pull) → `SyncEngine::sync` on the backend →
-//! `exchange` (push).
+//! A [`GitConnector`] that starts the service on the remote, i.e. runs
+//! [`SshRemote::command`] on an SSH exec channel of its own SSH engine (russh, host-key
+//! verification, keys in the vault) and returns the channel's stdin/stdout. The typical
+//! cycle is: `exchange` (pull) → `SyncEngine::sync` on the backend → `exchange` (push).
 
 use crate::backend::{ObjectInfo, Precondition, SyncBackend, validate_name, validate_prefix};
 use crate::error::SyncError;
@@ -40,6 +41,14 @@ use gix::refs::transaction::PreviousValue;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+mod pack;
+mod pktline;
+pub mod smart;
+
+pub use smart::{
+    GitConnector, GitService, ServiceConnection, ServiceIo, SmartTransport, SshRemote,
+};
 
 /// Default branch used for sync data.
 pub const DEFAULT_BRANCH: &str = "vaultport-sync";
@@ -54,7 +63,8 @@ fn open_repo(path: &Path) -> Result<gix::Repository, SyncError> {
     gix::open_opts(path, gix::open::Options::isolated()).map_err(git_err)
 }
 
-fn check_branch(branch: &str) -> Result<(), SyncError> {
+/// Checks a branch name (short form, e.g. `vaultport-sync`) for use with [`GitBackend`].
+pub fn validate_branch(branch: &str) -> Result<(), SyncError> {
     let ok = !branch.is_empty()
         && branch.len() <= 100
         && branch.split('/').all(|s| {
@@ -149,7 +159,7 @@ impl GitBackend {
 
     /// Uses another branch (short name, e.g. `vault-sync`).
     pub fn with_branch(mut self, branch: &str) -> Result<Self, SyncError> {
-        check_branch(branch)?;
+        validate_branch(branch)?;
         self.refname = format!("refs/heads/{branch}");
         Ok(self)
     }

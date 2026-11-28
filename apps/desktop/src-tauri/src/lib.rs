@@ -25,6 +25,7 @@ mod sessions;
 #[cfg(desktop)]
 mod sleep;
 mod state;
+mod sync_git;
 
 use commands::{
     agent as agent_cmd, ai, complete, data, entities, files, forwarding, keys, logs, platform,

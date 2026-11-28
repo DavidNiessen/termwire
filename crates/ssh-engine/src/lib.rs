@@ -45,8 +45,9 @@
 //!   `mlkem768x25519-sha256` is preferred when enabled.
 //! * A closed connection reports a [`CloseReason`] whose [`CloseCategory`] tells the app
 //!   whether reconnecting makes sense.
-//! * [`Connection`] offers shells, exec, SFTP, local/remote/dynamic forwarding and agent
-//!   forwarding (an in-process, read-only agent serving the target hop's keys).
+//! * [`Connection`] offers shells, exec (also as a byte stream, [`ExecStream`]), SFTP,
+//!   local/remote/dynamic forwarding and agent forwarding (an in-process, read-only agent
+//!   serving the target hop's keys).
 //!
 //! # Secrets
 //!
@@ -81,7 +82,9 @@ pub use known_hosts::{
 };
 pub use options::{AuthMethod, ConnectOptions, ExternalSigner, Hop, SignerError};
 pub use proxy::{Proxy, ProxyAuth, ProxyKind};
-pub use session::{ExecOptions, ExecOutput, ShellEvent, ShellHandle, ShellRequest, Signal};
+pub use session::{
+    ExecOptions, ExecOutput, ExecStream, ShellEvent, ShellHandle, ShellRequest, Signal,
+};
 
 /// Re-exported dependencies whose types appear in the public API.
 pub use russh::keys::ssh_key;
