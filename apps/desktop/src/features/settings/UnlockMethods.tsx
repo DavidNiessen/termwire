@@ -4,7 +4,18 @@
  * wraps the same vault key; at least one method that does not delete itself (everything but
  * the PIN) must remain, which the core enforces.
  */
-import { Fingerprint, Hash, Plus, ShieldCheck, Trash2, TriangleAlert, Usb } from 'lucide-react';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import {
+  Copy,
+  Fingerprint,
+  Hash,
+  LifeBuoy,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  TriangleAlert,
+  Usb,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -13,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { Card, Row } from '@/components/ui/misc';
+import { Dialog } from '@/components/ui/overlay';
 import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
 
 import { deviceLabelKey } from '../vault-lock/methods';
@@ -332,6 +344,8 @@ export function UnlockMethods({
         </div>
       </Card>
 
+      <RecoveryCodes status={status} onStatus={onStatus} />
+
       <Card title={t('unlock.autoUnlockTitle')}>
         <Row label={t('unlock.autoUnlock')} description={t('unlock.autoUnlockHint')}>
           <Switch
@@ -353,5 +367,112 @@ export function UnlockMethods({
         </p>
       </Card>
     </>
+  );
+}
+
+/**
+ * Recovery codes: single-use codes that open the vault without the password or a security
+ * key. A new set replaces the old one and is shown exactly once.
+ */
+function RecoveryCodes({
+  status,
+  onStatus,
+}: {
+  status: VaultStatus;
+  onStatus: (s: VaultStatus) => void;
+}) {
+  const { t } = useTranslation();
+  const [run, busy] = useRun(onStatus);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [saved, setSaved] = useState(false);
+  const count = status.methods.recoveryCodes;
+
+  const create = async () => {
+    if (count > 0 && !window.confirm(t('unlock.recoveryReplaceConfirm'))) return;
+    try {
+      setSaved(false);
+      setCodes(await commands.vaultNewRecoveryCodes());
+      onStatus(await commands.vaultStatus());
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  return (
+    <Card title={t('unlock.recoveryTitle')}>
+      <p className="text-muted text-[13px]">{t('unlock.recoveryHint')}</p>
+      <Row label={count > 0 ? t('unlock.recoveryLeft', { count }) : t('unlock.recoveryNone')}>
+        <div className="flex gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => void create()}>
+            <LifeBuoy className="size-4" />
+            {count > 0 ? t('unlock.recoveryRenew') : t('unlock.recoveryCreate')}
+          </Button>
+          {count > 0 ? (
+            <Button
+              variant="ghost"
+              className="text-danger"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(t('unlock.recoveryRemoveConfirm')))
+                  void run(() => commands.vaultRemoveRecoveryCodes(), t('unlock.recoveryRemoved'));
+              }}
+            >
+              {t('unlock.recoveryRemove')}
+            </Button>
+          ) : null}
+        </div>
+      </Row>
+      {codes ? (
+        <Dialog
+          open
+          // The codes are shown once: closing needs the confirmation.
+          onOpenChange={(open) => {
+            if (!open && saved) setCodes(null);
+          }}
+          title={t('unlock.recoveryDialogTitle')}
+          description={t('unlock.recoveryDialogHint')}
+          footer={
+            <>
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  void writeText(codes.join('\n')).then(
+                    () => toast.success(t('unlock.recoveryCopied')),
+                    (e: unknown) => toast.error(errorMessage(e)),
+                  )
+                }
+              >
+                <Copy className="size-4" />
+                {t('unlock.recoveryCopy')}
+              </Button>
+              <Button variant="primary" disabled={!saved} onClick={() => setCodes(null)}>
+                {t('common.done')}
+              </Button>
+            </>
+          }
+        >
+          <ol
+            className="bg-surface-2 selectable grid gap-1.5 rounded-xl px-5 py-4 font-mono text-[14px]"
+            data-testid="recovery-codes"
+          >
+            {codes.map((c, i) => (
+              <li key={c} className="flex gap-3">
+                <span className="text-subtle w-4 text-right">{i + 1}</span>
+                <span className="tracking-wide whitespace-nowrap">{c}</span>
+              </li>
+            ))}
+          </ol>
+          <label className="mt-4 flex items-start gap-2.5 text-[13px]">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 accent-[var(--accent)]"
+              checked={saved}
+              onChange={(e) => setSaved(e.target.checked)}
+            />
+            <span>{t('unlock.recoverySaved')}</span>
+          </label>
+        </Dialog>
+      ) : null}
+    </Card>
   );
 }

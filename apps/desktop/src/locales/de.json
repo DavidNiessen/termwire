@@ -1086,13 +1086,15 @@
       "password": "Mit Master-Passwort entsperren",
       "pin": "Mit PIN entsperren",
       "passkey": "Mit Sicherheitsschlüssel entsperren",
-      "twoFactor": "Mit Passwort und Sicherheitsschlüssel entsperren"
+      "twoFactor": "Mit Passwort und Sicherheitsschlüssel entsperren",
+      "recoveryCode": "Wiederherstellungscode"
     },
     "short": {
       "password": "Master-Passwort",
       "pin": "PIN",
       "passkey": "Sicherheitsschlüssel",
-      "twoFactor": "Passwort + Sicherheitsschlüssel"
+      "twoFactor": "Passwort + Sicherheitsschlüssel",
+      "recoveryCode": "Wiederherstellungscode"
     },
     "pin": "PIN",
     "newPin": "Neue PIN",
@@ -1140,7 +1142,32 @@
     "autoUnlock": "Auf diesem Gerät automatisch entsperren",
     "autoUnlockHint": "Standardmäßig aus. Öffnet diesen Tresor beim Start von Termwire, ohne nach etwas zu fragen.",
     "autoUnlockWarning": "Wer dieses Benutzerkonto auf diesem Gerät nutzen kann, kann den Tresor ohne Passwort öffnen. Nachdem du den Tresor gesperrt hast, bleibt er bis zum Neustart von Termwire gesperrt.",
-    "autoUnlockWarningWindows": "Wer dieses Windows-Konto nutzen kann, und jedes Programm, das unter deinem Konto läuft, kann den Tresor ohne Passwort öffnen: Der Schlüssel liegt in der Anmeldeinformationsverwaltung. Nachdem du den Tresor gesperrt hast, bleibt er bis zum Neustart von Termwire gesperrt."
+    "autoUnlockWarningWindows": "Wer dieses Windows-Konto nutzen kann, und jedes Programm, das unter deinem Konto läuft, kann den Tresor ohne Passwort öffnen: Der Schlüssel liegt in der Anmeldeinformationsverwaltung. Nachdem du den Tresor gesperrt hast, bleibt er bis zum Neustart von Termwire gesperrt.",
+    "recoveryCode": "Wiederherstellungscode",
+    "recoveryCodeHint_one": "{{count}} unbenutzter Code übrig. Jeder Code funktioniert nur einmal.",
+    "recoveryCodeHint_other": "{{count}} unbenutzte Codes übrig. Jeder Code funktioniert nur einmal.",
+    "useRecoveryCode": "Passwort vergessen oder Sicherheitsschlüssel verloren? Wiederherstellungscode verwenden",
+    "newPasswordTitle": "Neues Master-Passwort festlegen",
+    "newPasswordDescription_one": "Du hast den Tresor mit einem Wiederherstellungscode geöffnet, der nicht noch einmal funktioniert ({{count}} Code übrig). Wähle ein neues Master-Passwort, um fortzufahren.",
+    "newPasswordDescription_other": "Du hast den Tresor mit einem Wiederherstellungscode geöffnet, der nicht noch einmal funktioniert ({{count}} Codes übrig). Wähle ein neues Master-Passwort, um fortzufahren.",
+    "newPasswordTwoFactor": "Die Zwei-Faktor-Entsperrung wird ausgeschaltet: Das neue Passwort ersetzt sie. Du kannst sie in den Einstellungen wieder einschalten.",
+    "setNewPassword": "Neues Passwort festlegen",
+    "recoveryTitle": "Wiederherstellungscodes",
+    "recoveryHint": "Wenn du das Master-Passwort vergisst oder deine Sicherheitsschlüssel verlierst, öffnet ein Wiederherstellungscode den Tresor einmal. Bewahre sie sicher und offline auf, etwa ausgedruckt oder in einem anderen Passwortmanager: Wer einen Code und eine Kopie des Tresors hat, kann ihn öffnen.",
+    "recoveryNone": "Keine Wiederherstellungscodes",
+    "recoveryLeft_one": "{{count}} unbenutzter Code",
+    "recoveryLeft_other": "{{count}} unbenutzte Codes",
+    "recoveryCreate": "Wiederherstellungscodes erstellen",
+    "recoveryRenew": "Neue Codes erstellen",
+    "recoveryRemove": "Entfernen",
+    "recoveryRemoved": "Wiederherstellungscodes entfernt",
+    "recoveryReplaceConfirm": "Neue Wiederherstellungscodes erstellen? Deine bisherigen Codes funktionieren dann nicht mehr.",
+    "recoveryRemoveConfirm": "Alle Wiederherstellungscodes entfernen? Ohne sie lässt sich ein vergessenes Master-Passwort nicht wiederherstellen.",
+    "recoveryDialogTitle": "Deine Wiederherstellungscodes",
+    "recoveryDialogHint": "Jeder Code öffnet diesen Tresor einmal, ohne Passwort oder Sicherheitsschlüssel. Sie werden nur jetzt angezeigt: Speichere sie, bevor du dieses Fenster schließt.",
+    "recoveryCopy": "Codes kopieren",
+    "recoveryCopied": "Wiederherstellungscodes kopiert",
+    "recoverySaved": "Ich habe diese Codes sicher aufbewahrt"
   },
   "vaults": {
     "create": "Tresor erstellen",

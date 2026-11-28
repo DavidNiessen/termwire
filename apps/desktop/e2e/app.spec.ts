@@ -330,3 +330,44 @@ test('configures AI agent access and approves an agent action', async ({ page, i
   await expect(page.getByText('run_command').first()).toBeVisible();
   await expect(page.getByText('Done', { exact: true }).first()).toBeVisible();
 });
+
+test('recovers a vault with a single-use recovery code', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the settings layout differs on phones');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Security', exact: true }).click();
+  page.on('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Create recovery codes' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Your recovery codes' });
+  const codes = await dialog
+    .getByTestId('recovery-codes')
+    .locator('li > span:last-child')
+    .allTextContents();
+  expect(codes).toHaveLength(8);
+  const done = dialog.getByRole('button', { name: 'Done' });
+  await expect(done).toBeDisabled();
+  await dialog.getByLabel('I have saved these codes somewhere safe').check();
+  await done.click();
+  await expect(page.getByText('8 unused codes')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Lock vault' }).first().click();
+  await page.getByRole('button', { name: /Use a recovery code/ }).click();
+  const field = page.getByLabel('Recovery code');
+  await field.fill(codes[2].toLowerCase().replace(/-/g, ' '));
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Set a new master password' })).toBeVisible();
+  await page.getByLabel('Master password', { exact: true }).fill('a new passphrase');
+  await page.getByLabel('Confirm password', { exact: true }).fill('a new passphrase');
+  await page.getByRole('button', { name: 'Set new password' }).click();
+  await page.getByRole('button', { name: 'Security', exact: true }).click();
+  await expect(page.getByText('7 unused codes')).toBeVisible();
+
+  // The code works once.
+  await page.getByRole('button', { name: 'Lock vault' }).first().click();
+  await page.getByRole('button', { name: /Use a recovery code/ }).click();
+  await page.getByLabel('Recovery code').fill(codes[2]);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('alert').or(page.getByText(/used already/))).toContainText(
+    'used already',
+  );
+});

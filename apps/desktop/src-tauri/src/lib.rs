@@ -56,6 +56,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             vault_cmd::vault_add_passkey,
             vault_cmd::vault_remove_unlock_method,
             vault_cmd::vault_set_two_factor,
+            vault_cmd::vault_new_recovery_codes,
+            vault_cmd::vault_remove_recovery_codes,
             vault_cmd::vault_set_auto_unlock,
             entities::list_hosts,
             entities::save_host,

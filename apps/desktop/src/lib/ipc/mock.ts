@@ -304,9 +304,14 @@ const NO_METHODS: MethodsInfo = {
   pinAttemptsLeft: 0,
   passkeys: [],
   autoUnlock: false,
+  recoveryCodes: 0,
 };
 const methodsByVault = new Map<string, MethodsInfo>([['personal', { ...NO_METHODS }]]);
 const mockPins = new Map<string, string>();
+/** Unused recovery codes per mock vault, normalized (upper case, no dashes). */
+const mockRecovery = new Map<string, string[]>();
+const normalizeCode = (c: string) =>
+  c.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 const lastOpened = new Map<string, number>();
 
 let vault: VaultStatus = {
@@ -315,6 +320,7 @@ let vault: VaultStatus = {
   active: 'personal',
   locked: true,
   methods: { ...NO_METHODS },
+  needsNewPassword: false,
   capabilities: {
     device: 'windowsHello',
     deviceAvailable: true,
@@ -543,12 +549,54 @@ const handlers: Record<string, Handler> = {
         methodsByVault.set(name, { ...m, pinAttemptsLeft: 5 });
         break;
       }
+      case 'recoveryCode': {
+        const codes = mockRecovery.get(name) ?? [];
+        const code = normalizeCode(req.code);
+        if (!codes.includes(code))
+          throw {
+            code: 'authentication',
+            message: 'this recovery code is not valid for this vault, or it was used already',
+          };
+        const left = codes.filter((c) => c !== code);
+        mockRecovery.set(name, left);
+        methodsByVault.set(name, { ...m, recoveryCodes: left.length });
+        lastOpened.set(name, Date.now());
+        return vaultState({ active: name, locked: false, needsNewPassword: true });
+      }
     }
     lastOpened.set(name, Date.now());
     return vaultState({ active: name, locked: false });
   },
-  vault_lock: () => vaultState({ locked: true }),
-  vault_set_password: () => setMethods({ password: true }),
+  vault_lock: () => vaultState({ locked: true, needsNewPassword: false }),
+  vault_set_password: () => {
+    const recovering = vault.needsNewPassword;
+    vaultState({ needsNewPassword: false });
+    if (!recovering) return setMethods({ password: true });
+    // After a recovery the new password replaces two-factor unlock.
+    return setMethods({
+      password: true,
+      twoFactor: false,
+      passkeys: vault.methods.passkeys.filter((p) => !p.twoFactor),
+    });
+  },
+  vault_new_recovery_codes: () => {
+    requireUnlocked();
+    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    const codes = Array.from({ length: 8 }, () => {
+      const bytes = crypto.getRandomValues(new Uint8Array(20));
+      return [...bytes]
+        .map((b) => alphabet[b & 31])
+        .join('')
+        .replace(/(.{4})(?=.)/g, '$1-');
+    });
+    mockRecovery.set(vault.active ?? '', codes.map(normalizeCode));
+    setMethods({ recoveryCodes: codes.length });
+    return codes;
+  },
+  vault_remove_recovery_codes: () => {
+    mockRecovery.delete(vault.active ?? '');
+    return setMethods({ recoveryCodes: 0 });
+  },
   vault_remove_password: () => setMethods({ password: false }),
   vault_set_device_unlock: (a) => setMethods({ device: Boolean(a.enabled) }),
   vault_set_pin: (a) => {

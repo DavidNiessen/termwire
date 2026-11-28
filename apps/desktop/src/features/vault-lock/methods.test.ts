@@ -13,6 +13,7 @@ const none: MethodsInfo = {
   pinAttemptsLeft: 0,
   passkeys: [],
   autoUnlock: false,
+  recoveryCodes: 0,
 };
 
 describe('availableMethods', () => {
@@ -27,6 +28,14 @@ describe('availableMethods', () => {
         passkeys: [{ id: '1', label: 'Key', createdAt: 0, twoFactor: false }],
       }),
     ).toEqual(['device', 'pin', 'passkey', 'password']);
+  });
+
+  it('offers recovery codes last, while any are left', () => {
+    expect(availableMethods({ ...none, password: true, recoveryCodes: 3 })).toEqual([
+      'password',
+      'recoveryCode',
+    ]);
+    expect(availableMethods({ ...none, password: true, recoveryCodes: 0 })).toEqual(['password']);
   });
 
   it('never offers auto-unlock and hides a used-up PIN', () => {
