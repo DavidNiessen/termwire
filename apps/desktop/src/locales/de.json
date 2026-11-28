@@ -670,6 +670,11 @@
   },
   "sftp": {
     "actions": "Aktionen",
+    "transferProgress": "{{name}}: {{percent}} %",
+    "cancelTransfer": "Kopieren von {{name}} abbrechen",
+    "downloading_one": "{{count}} Element wird in „Downloads“ geladen",
+    "downloading_other": "{{count}} Elemente werden in „Downloads“ geladen",
+    "transferFailed": "{{name}} konnte nicht kopiert werden",
     "andMore_one": "und {{count}} weiteres",
     "andMore_other": "und {{count}} weitere",
     "back": "Zurück",
@@ -677,7 +682,6 @@
     "chooseHost": "Ort wählen",
     "chooseHostHint": "Durchsuche Dateien auf diesem Gerät oder einem deiner Hosts. Ziehe Dateien zwischen den Bereichen oder aus deinem Dateimanager hierher, um sie zu kopieren.",
     "chooseHostHintTouch": "Durchsuche Dateien auf diesem Gerät oder einem deiner Hosts und kopiere Dateien zwischen ihnen.",
-    "clearFinished": "Abgeschlossene entfernen",
     "clearSelection": "Auswahl aufheben",
     "confirmDelete_one": "Dieses Element löschen? Das kann nicht rückgängig gemacht werden.",
     "confirmDelete_other": "{{count}} Elemente löschen? Das kann nicht rückgängig gemacht werden.",
@@ -740,10 +744,6 @@
       "queued": "Wartend",
       "running": "Läuft"
     },
-    "transferQueued_one": "{{count}} Element eingereiht",
-    "transferQueued_other": "{{count}} Elemente eingereiht",
-    "transfers_one": "{{count}} aktive Übertragung",
-    "transfers_other": "{{count}} aktive Übertragungen",
     "upload": "Hochladen",
     "uploadTo": "Auf {{name}} hochladen",
     "uploaded": "{{name}} hochgeladen"

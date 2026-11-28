@@ -58,7 +58,8 @@ export async function copyInto(
       policy = choice;
     }
     await commands.transferStart(toFsSource(from), paths, toFsSource(to), dir, policy);
-    toast.success(t('sftp.transferQueued', { count: paths.length }));
+    // The rows show the progress: fetch the queue now rather than at the next idle poll.
+    void queryClient.invalidateQueries({ queryKey: ['transfers'] });
     return true;
   } catch (e) {
     toast.error(errorMessage(e));
@@ -131,5 +132,8 @@ export async function downloadEntries(source: PaneSource, entries: FileEntry[]):
       toast.error(errorMessage(err));
     }
   }
-  if (queued > 0) toast.success(t('sftp.transferQueued', { count: queued }));
+  if (queued > 0) {
+    void queryClient.invalidateQueries({ queryKey: ['transfers'] });
+    toast.success(t('sftp.downloading', { count: queued }));
+  }
 }

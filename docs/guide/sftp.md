@@ -54,7 +54,7 @@ If entries with the same names already exist in the target folder, Termwire list
 
 ## Transfers
 
-Drag files between the panes — or select them and choose **Upload to …** / **Download to this device** — to queue a transfer. The transfer list shows the state and progress of every item; you can cancel a transfer, and **Clear finished** tidies the list. The panes refresh when a transfer finishes.
+Drag files between the panes — or select them and choose **Upload to …** / **Download to this device** — to queue a transfer. Its progress is drawn as a ring around the file's icon: on the file you are copying, and on a placeholder row in the folder it goes to until it arrives. Click the ring to cancel. A finished transfer shows a tick for a moment and the panes refresh; if one fails, a notification says why.
 
 - Transfers run in parallel (with a concurrency limit) and pipeline SFTP requests for speed.
 - Data is written to a temporary `<name>.sshc-part` file and renamed when complete, so an interrupted transfer never leaves a truncated file under the real name.

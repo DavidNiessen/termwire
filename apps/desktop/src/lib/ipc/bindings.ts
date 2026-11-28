@@ -1912,6 +1912,17 @@ export type TransferState = "queued" | "running" | "paused" | "done" | "failed" 
 export type Transfer_Deserialize = {
 	id: string,
 	name: string,
+	/**  What is copied (file or directory), on [`Transfer::from_host`]. */
+	sourcePath: string,
+	/**
+	 *  Where it goes, on [`Transfer::to_host`] (the requested path: keeping both copies of a
+	 *  conflicting file may give the copy another name).
+	 */
+	destinationPath: string,
+	/**  Host the source is on; `None`: this device. */
+	fromHost?: string | null,
+	/**  Host the destination is on; `None`: this device. */
+	toHost?: string | null,
 	state: TransferState,
 	done: number | null,
 	total: number | null,
@@ -1922,6 +1933,17 @@ export type Transfer_Deserialize = {
 export type Transfer_Serialize = {
 	id: string,
 	name: string,
+	/**  What is copied (file or directory), on [`Transfer::from_host`]. */
+	sourcePath: string,
+	/**
+	 *  Where it goes, on [`Transfer::to_host`] (the requested path: keeping both copies of a
+	 *  conflicting file may give the copy another name).
+	 */
+	destinationPath: string,
+	/**  Host the source is on; `None`: this device. */
+	fromHost: string | null,
+	/**  Host the destination is on; `None`: this device. */
+	toHost: string | null,
 	state: TransferState,
 	done: number | null,
 	total: number | null,

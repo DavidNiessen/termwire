@@ -670,6 +670,11 @@
   },
   "sftp": {
     "actions": "Actions",
+    "transferProgress": "{{name}}: {{percent}}%",
+    "cancelTransfer": "Cancel copying {{name}}",
+    "downloading_one": "Downloading {{count}} item to Downloads",
+    "downloading_other": "Downloading {{count}} items to Downloads",
+    "transferFailed": "Could not copy {{name}}",
     "andMore_one": "and {{count}} more",
     "andMore_other": "and {{count}} more",
     "back": "Back",
@@ -677,7 +682,6 @@
     "chooseHost": "Choose a location",
     "chooseHostHint": "Browse files on this device or any of your hosts. Drag files between the panes, or in from your file manager, to copy them.",
     "chooseHostHintTouch": "Browse files on this device or any of your hosts, and copy files between them.",
-    "clearFinished": "Clear finished",
     "clearSelection": "Clear selection",
     "confirmDelete_one": "Delete this item? This cannot be undone.",
     "confirmDelete_other": "Delete {{count}} items? This cannot be undone.",
@@ -740,10 +744,6 @@
       "queued": "Queued",
       "running": "Running"
     },
-    "transferQueued_one": "{{count}} item queued",
-    "transferQueued_other": "{{count}} items queued",
-    "transfers_one": "{{count}} active transfer",
-    "transfers_other": "{{count}} active transfers",
     "upload": "Upload",
     "uploadTo": "Upload to {{name}}",
     "uploaded": "{{name}} uploaded"
