@@ -55,16 +55,19 @@ async fn relay() -> std::io::Result<()> {
         )
         .await;
     }
-    let stream = if let Ok(s) = connect(&data_dir).await {
-        s
-    } else {
-        {
+    let refused = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
+    let stream = match connect(&data_dir).await {
+        Ok(s) => s,
+        Err(e) if refused(&e) => return Err(e),
+        Err(_) => {
             launch_app();
             let deadline = tokio::time::Instant::now() + START_TIMEOUT;
             loop {
                 tokio::time::sleep(Duration::from_millis(500)).await;
-                if let Ok(s) = connect(&data_dir).await {
-                    break s;
+                match connect(&data_dir).await {
+                    Ok(s) => break s,
+                    Err(e) if refused(&e) => return Err(e),
+                    Err(_) => {}
                 }
                 if tokio::time::Instant::now() > deadline {
                     return placeholder(
@@ -110,20 +113,42 @@ async fn pipe<S: AsyncRead + AsyncWrite + Send + 'static>(
     }
 }
 
-#[cfg(unix)]
-async fn connect(data_dir: &Path) -> std::io::Result<tokio::net::UnixStream> {
-    tokio::net::UnixStream::connect(endpoint::socket_path(data_dir)).await
+fn not_ours(what: &str) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!("the agent {what} is served by another user; not sending the token"),
+    )
 }
 
+/// Connects to the app. The token is only ever sent to a server running as this user.
+#[cfg(unix)]
+async fn connect(data_dir: &Path) -> std::io::Result<tokio::net::UnixStream> {
+    let path = endpoint::socket_path(data_dir);
+    endpoint::check_socket_owner(&path)?;
+    let stream = tokio::net::UnixStream::connect(&path).await?;
+    if stream.peer_cred()?.uid() != endpoint::current_uid() {
+        return Err(not_ours("socket"));
+    }
+    Ok(stream)
+}
+
+/// Connects to the app. The token is only ever sent to a server running as this user: the
+/// pipe name is predictable, so another user could have created it first.
 #[cfg(windows)]
 async fn connect(
     _data_dir: &Path,
 ) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    use std::os::windows::io::AsRawHandle as _;
     use tokio::net::windows::named_pipe::ClientOptions;
-    let name = endpoint::pipe_name();
+    let name = endpoint::pipe_name()?;
     for _ in 0..20 {
         match ClientOptions::new().open(&name) {
-            Ok(c) => return Ok(c),
+            Ok(c) => {
+                return match super::win_security::served_by_current_user(c.as_raw_handle()) {
+                    Ok(true) => Ok(c),
+                    _ => Err(not_ours("pipe")),
+                };
+            }
             // ERROR_PIPE_BUSY: every instance is in use; the server creates a new one.
             Err(e) if e.raw_os_error() == Some(231) => {
                 tokio::time::sleep(Duration::from_millis(50)).await;

@@ -20,6 +20,8 @@ mod listener;
 #[cfg(desktop)]
 pub mod proxy;
 pub mod tools;
+#[cfg(windows)]
+mod win_security;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};

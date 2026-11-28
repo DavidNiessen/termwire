@@ -166,7 +166,7 @@ Agents cannot do anything while the vault is locked: every call returns "The Ter
 
 ## Security model
 
-- **Local only.** There is no network listener. The app listens on a Unix socket with mode `0600` in your runtime or app data directory (macOS, Linux), or on a per-user named pipe that rejects remote clients (Windows).
+- **Local only.** There is no network listener. The app listens on a Unix socket with mode `0600` in your runtime or app data directory (macOS, Linux), or on a per-user named pipe that rejects remote clients and that only your user account can open (Windows). `termwire mcp` sends its token only to a Termwire running as your user.
 - **Token.** `termwire mcp` must present a random 256-bit token from the file `agent-token` in the app data directory, readable only by you (`0600`). Tokens are compared in constant time; **Reset access** replaces it.
 - **Same user.** On macOS and Linux the app additionally checks the connecting process's user id and drops connections from anyone else.
 - **No secrets.** Tools never return passwords, private keys, passphrases or vault contents; credentials are used inside Termwire only.

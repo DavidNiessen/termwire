@@ -49,19 +49,20 @@ async fn run(app: &AppHandle, state: &Arc<AgentState>) -> io::Result<()> {
     use tokio::net::windows::named_pipe::ServerOptions;
 
     endpoint::load_or_create_token(&state.data_dir)?;
-    let name = endpoint::pipe_name();
-    // `first_pipe_instance` fails if someone else already owns the name; remote clients are
-    // rejected by default.
-    let mut server = ServerOptions::new()
-        .first_pipe_instance(true)
-        .reject_remote_clients(true)
-        .create(&name)?;
+    let name = endpoint::pipe_name()?;
+    // Only the current user (and SYSTEM) may open the pipe. `first_pipe_instance` fails if
+    // someone else already owns the name; remote clients are rejected.
+    let mut security = super::win_security::PipeSecurity::current_user()?;
+    let mut server = security.create(
+        ServerOptions::new()
+            .first_pipe_instance(true)
+            .reject_remote_clients(true),
+        &name,
+    )?;
     loop {
         server.connect().await?;
         let client = server;
-        server = ServerOptions::new()
-            .reject_remote_clients(true)
-            .create(&name)?;
+        server = security.create(ServerOptions::new().reject_remote_clients(true), &name)?;
         let (app, state) = (app.clone(), state.clone());
         tauri::async_runtime::spawn(async move { handle(app, state, client).await });
     }

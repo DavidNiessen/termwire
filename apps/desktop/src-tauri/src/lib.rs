@@ -4,7 +4,8 @@
 //! The Rust side owns every secret and every network connection. The web UI talks to it only
 //! through the typed commands registered below (bindings are generated with tauri-specta).
 
-#![forbid(unsafe_code)]
+// Only `agent/win_security.rs` (Win32 calls for the agent pipe, Windows only) allows it.
+#![deny(unsafe_code)]
 // Tauri commands receive owned arguments and keep uniform `Result` signatures by design;
 // several matched enums come from `#[non_exhaustive]` engine crates.
 #![allow(
