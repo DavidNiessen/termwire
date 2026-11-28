@@ -482,11 +482,38 @@ impl FileSystem for EvilFs {
         Local.read_link(path).await
     }
     async fn open_read(&self, path: &str, offset: u64) -> Result<FileReader, FsError> {
+        // Streams without end, whatever size the listing reported.
+        if path.ends_with("endless") {
+            return Ok(Box::new(tokio::io::repeat(b'A')));
+        }
         Local.open_read(path, offset).await
     }
     async fn open_write(&self, path: &str, mode: WriteMode) -> Result<FileWriter, FsError> {
         Local.open_write(path, mode).await
     }
+}
+
+#[tokio::test]
+async fn endless_source_streams_stop_after_the_listed_size() {
+    let d = tempfile::tempdir().expect("tmp");
+    let src = d.path().join("endless");
+    std::fs::write(&src, b"0123456789").expect("w");
+    let dst = d.path().join("copy");
+    let (q, _rx) = TransferQueue::new(1, None);
+    let id = q.enqueue(TransferRequest {
+        source: Arc::new(EvilFs),
+        source_path: s(&src),
+        destination: local(),
+        destination_path: s(&dst),
+        options: TransferOptions::default(),
+    });
+    let state = tokio::time::timeout(Duration::from_secs(10), q.wait(id))
+        .await
+        .expect("transfer must stop");
+    assert!(matches!(state, Some(TransferState::Failed(_))), "{state:?}");
+    assert!(!dst.exists());
+    let part = d.path().join("copy.sshc-part");
+    assert_eq!(std::fs::metadata(part).expect("part").len(), 11);
 }
 
 #[tokio::test]

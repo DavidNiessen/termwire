@@ -197,7 +197,9 @@ impl FilesState {
                     return Ok(fs.clone());
                 }
                 let sftp = conn.sftp().await.map_err(crate::net::map_ssh)?;
-                let fs: Arc<dyn FileSystem> = Arc::new(Remote::new(sftp));
+                // Listings go through their own channel, read with a size limit.
+                let lister = conn.sftp_raw().await.map_err(crate::net::map_ssh)?;
+                let fs: Arc<dyn FileSystem> = Arc::new(Remote::with_lister(sftp, lister));
                 remotes.insert(host_id.clone(), fs.clone());
                 Ok(fs)
             }

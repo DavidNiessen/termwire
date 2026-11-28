@@ -50,7 +50,10 @@ async fn connect_b_via_a(env: &Env) -> Connection {
 }
 
 async fn remote(conn: &Connection) -> Arc<dyn FileSystem> {
-    Arc::new(Remote::new(conn.sftp().await.unwrap()))
+    Arc::new(Remote::with_lister(
+        conn.sftp().await.unwrap(),
+        conn.sftp_raw().await.unwrap(),
+    ))
 }
 
 fn pattern(len: usize, seed: u8) -> Vec<u8> {

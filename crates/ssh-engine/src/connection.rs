@@ -357,6 +357,16 @@ impl Connection {
         Ok(russh_sftp::client::SftpSession::new_with_config(channel.into_stream(), cfg).await?)
     }
 
+    /// Opens a second, low-level SFTP session (initialized), e.g. for directory listings
+    /// read page by page with a limit (see `sftp_engine::Remote::with_lister`).
+    pub async fn sftp_raw(&self) -> Result<russh_sftp::client::RawSftpSession, SshError> {
+        let channel = self.handle().channel_open_session().await?;
+        channel.request_subsystem(true, "sftp").await?;
+        let raw = russh_sftp::client::RawSftpSession::new(channel.into_stream());
+        raw.init().await?;
+        Ok(raw)
+    }
+
     /// Detects the remote operating system (`/etc/os-release` `ID`, else `uname -s`,
     /// lower-cased). Map it with [`core_model::OsKind::from_os_release_id`].
     pub async fn detect_os(&self) -> Option<String> {

@@ -795,7 +795,13 @@ async fn copy_one(
     let file_start = ctx.bytes_done;
     ctx.bytes_done += offset;
 
-    let reader = ctx.src.open_read(src_path, offset).await?;
+    // One byte past the listed size is enough to see that the source grew (the size check
+    // below then fails); a server streaming without end cannot fill the disk.
+    let reader = ctx
+        .src
+        .open_read(src_path, offset)
+        .await?
+        .take(src.size.saturating_sub(offset).saturating_add(1));
 
     let chunk = ctx.opts.chunk_size.clamp(4 * 1024, 4 * 1024 * 1024);
     let (tx, mut rx) = mpsc::channel::<Result<Vec<u8>, FsError>>(ctx.opts.chunks_in_flight.max(1));

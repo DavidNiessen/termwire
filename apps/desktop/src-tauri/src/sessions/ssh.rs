@@ -121,16 +121,21 @@ async fn run(
     sink.closed(None, false);
 }
 
-/// Opens an SFTP channel on the terminal's own connection so autocomplete can list remote
+/// Opens SFTP channels on the terminal's own connection so autocomplete can list remote
 /// directories and find commands without a second login. Servers without SFTP just get no
 /// remote suggestions.
 fn attach_files(app: &tauri::AppHandle, id: &str, conn: &ssh_engine::Connection) {
     let (app, id, conn) = (app.clone(), id.to_owned(), conn.clone());
     tauri::async_runtime::spawn(async move {
-        match conn.sftp().await {
-            Ok(sftp) => {
+        // Listings go through their own channel, read with a size limit.
+        let channels = match conn.sftp().await {
+            Ok(sftp) => conn.sftp_raw().await.map(|lister| (sftp, lister)),
+            Err(e) => Err(e),
+        };
+        match channels {
+            Ok((sftp, lister)) => {
                 let completions = app.state::<crate::commands::complete::CompletionState>();
-                let fs = std::sync::Arc::new(sftp_engine::Remote::new(sftp));
+                let fs = std::sync::Arc::new(sftp_engine::Remote::with_lister(sftp, lister));
                 completions.attach(&id, fs);
                 // The session may have ended (and been detached) while the channel opened:
                 // check after attaching, so a late attach is undone either way.
