@@ -145,6 +145,65 @@ fn find_key(platform_ref: &str) -> Result<SecKey> {
         .ok_or(Error::KeyNotFound)
 }
 
+/// ECIES with a cofactor ECDH on P-256, ANSI X9.63 KDF (SHA-256) and AES-GCM with a
+/// variable IV: the Secure Enclave decrypts without exporting the private key.
+const ECIES: Algorithm = Algorithm::ECIESEncryptionCofactorVariableIVX963SHA256AESGCM;
+
+impl SecureEnclaveBackend {
+    /// Creates a Secure Enclave P-256 key that wraps a vault unlock secret, with the access
+    /// control `privateKeyUsage | userPresence`: every unwrap asks for Touch ID or the
+    /// device password. Returns its `platform_ref`.
+    pub async fn create_wrapping_key(&self, label: &str) -> Result<String> {
+        let label = format!("vault unlock {}", sanitize_label(label));
+        blocking(move || {
+            create_blocking(&label, AccessPolicy::UserPresence).map(|i| i.platform_ref)
+        })
+        .await
+    }
+
+    /// Encrypts `secret` to the wrapping key's public key (no prompt).
+    pub async fn wrap_secret(&self, platform_ref: &str, secret: &[u8]) -> Result<Vec<u8>> {
+        let platform_ref = platform_ref.to_owned();
+        let secret = zeroize::Zeroizing::new(secret.to_vec());
+        blocking(move || {
+            let key = find_key(&platform_ref)?;
+            let public = key.public_key().ok_or_else(|| {
+                Error::Platform("Secure Enclave key has no public key".to_owned())
+            })?;
+            public
+                .encrypt_data(ECIES, &secret)
+                .map_err(|e| cf_error(&e, "wrapping the secret"))
+        })
+        .await
+    }
+
+    /// Decrypts a secret wrapped by [`Self::wrap_secret`] inside the Secure Enclave. Shows
+    /// the Touch ID / password prompt.
+    pub async fn unwrap_secret(
+        &self,
+        platform_ref: &str,
+        ciphertext: &[u8],
+    ) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+        let platform_ref = platform_ref.to_owned();
+        let ciphertext = ciphertext.to_vec();
+        blocking(move || {
+            let key = find_key(&platform_ref)?;
+            key.decrypt_data(ECIES, &ciphertext)
+                .map(zeroize::Zeroizing::new)
+                .map_err(|e| cf_error(&e, "unwrapping the secret"))
+        })
+        .await
+    }
+
+    /// Deletes a wrapping key; a missing key is not an error.
+    pub async fn delete_wrapping_key(&self, platform_ref: &str) -> Result<()> {
+        match PlatformKeyBackend::delete(self, platform_ref).await {
+            Ok(()) | Err(Error::KeyNotFound) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl PlatformKeyBackend for SecureEnclaveBackend {
     fn name(&self) -> &'static str {

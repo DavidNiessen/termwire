@@ -336,10 +336,8 @@ async fn run_engine(
     let slot = state.vault.clone();
     let id = id.to_owned();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<Result<SyncReport, SyncError>> {
-        let state_ref = AppState {
-            data_dir: std::path::PathBuf::new(),
-            vault: slot,
-        };
+        let mut state_ref = AppState::new(std::path::PathBuf::new());
+        state_ref.vault = slot;
         let mut borrowed = Borrowed::take(&state_ref)?;
         let vault = borrowed.vault();
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -528,6 +526,20 @@ pub async fn sync_export_file(
     .map_err(|e| CmdError::internal(e.to_string()))?
 }
 
+/// Restoring or pairing replaces the selected vault without ending its sessions, so the UI
+/// locks the open vault first (the vault switcher does); refuse otherwise.
+fn ensure_no_unlocked_vault(state: &AppState) -> CmdResult<()> {
+    if state
+        .vault
+        .lock()
+        .as_ref()
+        .is_some_and(|o| !o.vault.is_locked())
+    {
+        return Err(CmdError::invalid("lock the open vault first"));
+    }
+    Ok(())
+}
+
 /// Restores an encrypted `.vaultport` file as a new local vault named `name`, protected by
 /// the same passphrase as the file (it can be changed afterwards).
 #[tauri::command]
@@ -543,6 +555,7 @@ pub async fn sync_import_file(
     if dest.exists() {
         return Err(CmdError::invalid("a vault with this name already exists"));
     }
+    ensure_no_unlocked_vault(&state)?;
     std::fs::create_dir_all(state.vaults_dir())?;
     let bytes = crate::commands::data::read_limited(std::path::Path::new(&path))?;
     let kdf = if cfg!(mobile) {
@@ -551,14 +564,14 @@ pub async fn sync_import_file(
         KdfParams::desktop()
     }?;
     let slot = state.vault.clone();
-    tauri::async_runtime::spawn_blocking(move || -> CmdResult<u32> {
+    let n = tauri::async_runtime::spawn_blocking(move || -> CmdResult<u32> {
         let vault = sync::import_file(
             &bytes,
             passphrase.as_bytes(),
             &dest,
             &CreateOptions {
                 password: Some(passphrase.as_bytes()),
-                device_key: None,
+                slots: Vec::new(),
                 kdf,
             },
         )
@@ -568,7 +581,9 @@ pub async fn sync_import_file(
         Ok(u32::try_from(n).unwrap_or(u32::MAX))
     })
     .await
-    .map_err(|e| CmdError::internal(e.to_string()))?
+    .map_err(|e| CmdError::internal(e.to_string()))??;
+    crate::commands::vault::record_current(&state);
+    Ok(n)
 }
 
 /// Creates a pairing offer for another device: a QR code plus a short code shown separately.
@@ -659,6 +674,7 @@ pub async fn sync_accept_pairing(
     if dest.exists() {
         return Err(CmdError::invalid("a vault with this name already exists"));
     }
+    ensure_no_unlocked_vault(&state)?;
     std::fs::create_dir_all(state.vaults_dir())?;
     let kdf = if cfg!(mobile) {
         KdfParams::mobile()
@@ -676,7 +692,7 @@ pub async fn sync_accept_pairing(
             &accepted.vault_key,
             &CreateOptions {
                 password: Some(password.as_bytes()),
-                device_key: None,
+                slots: Vec::new(),
                 kdf,
             },
         )?;
@@ -708,7 +724,9 @@ pub async fn sync_accept_pairing(
         Ok(())
     })
     .await
-    .map_err(|e| CmdError::internal(e.to_string()))?
+    .map_err(|e| CmdError::internal(e.to_string()))??;
+    crate::commands::vault::record_current(&state);
+    Ok(())
 }
 
 #[cfg(test)]

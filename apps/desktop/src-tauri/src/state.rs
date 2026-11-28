@@ -17,6 +17,13 @@ pub struct OpenVault {
 pub struct AppState {
     pub data_dir: PathBuf,
     pub vault: Arc<Mutex<Option<OpenVault>>>,
+    /// Set once the startup decision (auto-unlock or lock screen) was made in this process.
+    pub startup_done: std::sync::atomic::AtomicBool,
+    /// Serializes changes to the vault registry file.
+    pub registry_lock: Mutex<()>,
+    /// Vaults locked by the user (or by auto-lock / sleep) in this process: they never
+    /// auto-unlock again until the app restarts or the user unlocks them.
+    pub locked_by_user: Mutex<std::collections::HashSet<String>>,
 }
 
 impl AppState {
@@ -24,11 +31,36 @@ impl AppState {
         Self {
             data_dir,
             vault: Arc::new(Mutex::new(None)),
+            startup_done: std::sync::atomic::AtomicBool::new(false),
+            registry_lock: Mutex::new(()),
+            locked_by_user: Mutex::new(std::collections::HashSet::new()),
         }
     }
 
     pub fn vaults_dir(&self) -> PathBuf {
         self.data_dir.join("vaults")
+    }
+
+    /// The registry of vaults known on this device (`vaults.json`).
+    pub fn registry_path(&self) -> PathBuf {
+        self.data_dir.join("vaults.json")
+    }
+
+    /// Loads the registry, reconciled with the vault files on disk, applies `f` and saves it.
+    pub fn update_registry<T>(
+        &self,
+        f: impl FnOnce(&mut crate::unlock::registry::Registry) -> T,
+    ) -> CmdResult<T> {
+        let _guard = self.registry_lock.lock();
+        let path = self.registry_path();
+        let loaded = crate::unlock::registry::Registry::load(&path);
+        let mut reg = loaded.clone();
+        reg.reconcile(&list_vault_files(&self.vaults_dir())?);
+        let out = f(&mut reg);
+        if reg != loaded || !path.exists() {
+            reg.save(&path)?;
+        }
+        Ok(out)
     }
 
     pub fn vault_path(&self, name: &str) -> CmdResult<PathBuf> {

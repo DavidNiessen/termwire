@@ -25,6 +25,9 @@ import type {
   VaultStatus,
   WorkspaceTemplate,
   HostConfig,
+  CreateVaultRequest,
+  MethodsInfo,
+  UnlockRequest,
 } from './index';
 import { emptyConfig } from './index';
 import {
@@ -225,13 +228,63 @@ function seed(): MockDb {
 }
 
 let db = seed();
+
+/** Unlock methods per mock vault (the master password of every mock vault is `password`). */
+const NO_METHODS: MethodsInfo = {
+  password: true,
+  twoFactor: false,
+  device: false,
+  pin: false,
+  pinAttemptsLeft: 0,
+  passkeys: [],
+  autoUnlock: false,
+};
+const methodsByVault = new Map<string, MethodsInfo>([['personal', { ...NO_METHODS }]]);
+const mockPins = new Map<string, string>();
+const lastOpened = new Map<string, number>();
+
 let vault: VaultStatus = {
   vaults: ['personal'],
-  active: null,
+  entries: [{ name: 'personal', lastOpened: null }],
+  active: 'personal',
   locked: true,
-  hasPassword: true,
-  hasDeviceKey: false,
+  methods: { ...NO_METHODS },
+  capabilities: {
+    device: 'windowsHello',
+    deviceAvailable: true,
+    passkeyUnavailable: null,
+    passkeyNeedsPin: false,
+  },
 };
+
+/** Recomputes the derived fields of the mock vault status. */
+function vaultState(patch: Partial<VaultStatus> = {}): VaultStatus {
+  const next = { ...vault, ...patch };
+  const active = next.active ?? next.vaults[0] ?? null;
+  vault = {
+    ...next,
+    active,
+    entries: next.vaults.map((name) => ({ name, lastOpened: lastOpened.get(name) ?? null })),
+    methods: { ...(methodsByVault.get(active ?? '') ?? NO_METHODS) },
+  };
+  return vault;
+}
+
+function setMethods(patch: Partial<MethodsInfo>): VaultStatus {
+  requireUnlocked();
+  const name = vault.active ?? '';
+  methodsByVault.set(name, { ...(methodsByVault.get(name) ?? NO_METHODS), ...patch });
+  return vaultState();
+}
+
+function wrongPassword(): never {
+  throw {
+    code: 'authentication',
+    message: 'wrong password or key, or the data has been tampered with',
+  };
+}
+
+let mockKeyCounter = 0;
 
 function platform(): PlatformInfo {
   const params = new URLSearchParams(window.location.search);
@@ -353,33 +406,119 @@ const workspaces = crud(() => db.workspaces, 'workspace');
 const handlers: Record<string, Handler> = {
   ...fsHandlers,
   platform_info: () => platform(),
-  vault_status: () => vault,
+  vault_status: () => vaultState(),
+  vault_startup: () => vaultState(),
+  vault_select: (a) => {
+    const name = a.name as string;
+    if (!vault.vaults.includes(name)) throw { code: 'notFound', message: `no vault named ${name}` };
+    if (name !== vault.active) db = seed();
+    return vaultState({ active: name, locked: name === vault.active ? vault.locked : true });
+  },
   vault_create: (a) => {
-    const req = a.request as { name: string };
+    const req = a.request as CreateVaultRequest;
+    if (vault.vaults.includes(req.name))
+      throw { code: 'invalid', message: 'a vault with this name already exists' };
     db = seed();
-    vault = {
-      vaults: [...new Set([...vault.vaults, req.name])],
+    methodsByVault.set(req.name, {
+      ...NO_METHODS,
+      password: Boolean(req.password),
+      device: req.deviceUnlock,
+    });
+    lastOpened.set(req.name, Date.now());
+    return vaultState({
+      vaults: [...vault.vaults, req.name].sort(),
       active: req.name,
       locked: false,
-      hasPassword: true,
-      hasDeviceKey: false,
-    };
-    return vault;
+    });
   },
   vault_unlock: (a) => {
-    if (a.password !== null && a.password !== 'password') {
-      throw {
-        code: 'authentication',
-        message: 'wrong password or key, or the data has been tampered with',
-      };
+    const name = a.name as string;
+    const req = a.request as UnlockRequest;
+    const m = methodsByVault.get(name) ?? NO_METHODS;
+    switch (req.method) {
+      case 'password':
+        if (!m.password || req.password !== 'password') wrongPassword();
+        break;
+      case 'twoFactor':
+        if (!m.twoFactor || req.password !== 'password') wrongPassword();
+        break;
+      case 'device':
+        if (!m.device) wrongPassword();
+        break;
+      case 'passkey':
+        if (!m.passkeys.some((p) => !p.twoFactor)) wrongPassword();
+        break;
+      case 'pin': {
+        if (!m.pin) wrongPassword();
+        if (req.pin !== mockPins.get(name)) {
+          const left = m.pinAttemptsLeft - 1;
+          methodsByVault.set(name, { ...m, pin: left > 0, pinAttemptsLeft: Math.max(left, 0) });
+          vaultState({ active: name });
+          if (left <= 0)
+            throw {
+              code: 'authentication',
+              message: 'too many wrong PINs: PIN unlock was removed, use another unlock method',
+            };
+          wrongPassword();
+        }
+        methodsByVault.set(name, { ...m, pinAttemptsLeft: 5 });
+        break;
+      }
     }
-    vault = { ...vault, active: a.name as string, locked: false };
-    return vault;
+    lastOpened.set(name, Date.now());
+    return vaultState({ active: name, locked: false });
   },
-  vault_lock: () => (vault = { ...vault, locked: true }),
-  vault_set_password: () => (vault = { ...vault, hasPassword: true }),
-  vault_remove_password: () => (vault = { ...vault, hasPassword: false }),
-  vault_set_device_unlock: (a) => (vault = { ...vault, hasDeviceKey: Boolean(a.enabled) }),
+  vault_lock: () => vaultState({ locked: true }),
+  vault_set_password: () => setMethods({ password: true }),
+  vault_remove_password: () => setMethods({ password: false }),
+  vault_set_device_unlock: (a) => setMethods({ device: Boolean(a.enabled) }),
+  vault_set_pin: (a) => {
+    const pin = a.pin as string | null;
+    if (pin !== null && pin.length < 4)
+      throw { code: 'invalid', message: 'the PIN must have 4 to 64 characters' };
+    if (pin === null) mockPins.delete(vault.active ?? '');
+    else mockPins.set(vault.active ?? '', pin);
+    return setMethods({ pin: pin !== null, pinAttemptsLeft: pin === null ? 0 : 5 });
+  },
+  vault_add_passkey: (a) => {
+    mockKeyCounter += 1;
+    const passkeys = [
+      ...vault.methods.passkeys,
+      {
+        id: `mock-key-${String(mockKeyCounter)}`,
+        label: (a.label as string) || 'Security key',
+        createdAt: Date.now(),
+        twoFactor: false,
+      },
+    ];
+    return setMethods({ passkeys });
+  },
+  vault_remove_unlock_method: (a) =>
+    setMethods({ passkeys: vault.methods.passkeys.filter((p) => p.id !== a.id) }),
+  vault_set_two_factor: (a) => {
+    if (a.enabled) {
+      mockKeyCounter += 1;
+      return setMethods({
+        password: false,
+        twoFactor: true,
+        passkeys: [
+          ...vault.methods.passkeys,
+          {
+            id: `mock-key-${String(mockKeyCounter)}`,
+            label: (a.label as string) || 'Security key',
+            createdAt: Date.now(),
+            twoFactor: true,
+          },
+        ],
+      });
+    }
+    return setMethods({
+      password: true,
+      twoFactor: false,
+      passkeys: vault.methods.passkeys.filter((p) => !p.twoFactor),
+    });
+  },
+  vault_set_auto_unlock: (a) => setMethods({ autoUnlock: Boolean(a.enabled) }),
   list_hosts: hosts.list,
   save_host: hosts.save,
   delete_host: hosts.remove,

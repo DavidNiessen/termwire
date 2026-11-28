@@ -50,8 +50,10 @@ The threat model and cryptographic design are documented in
 
 - **No servers.** Vaultport has no backend, no accounts and no telemetry.
 - **Secrets never leave the Rust core.** The UI only handles opaque identifiers.
-- **Vault encryption:** XChaCha20-Poly1305 per record, keys wrapped with Argon2id-derived keys
-  and/or the OS key store (Keychain, DPAPI/Credential Manager, Secret Service, Android Keystore).
+- **Vault encryption:** XChaCha20-Poly1305 per record. The vault key is wrapped once per unlock
+  method (key slots): master password (Argon2id), Windows Hello (TPM-bound signature), Touch ID
+  (Secure Enclave), PIN, FIDO2 security keys (hmac-secret), password + security key, and an
+  opt-in no-prompt auto-unlock key in the OS key store.
 - **Strict host key verification** by default, post-quantum key exchange preferred.
 - **Signed, attested releases** with SBOMs and build provenance.
 

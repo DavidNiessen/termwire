@@ -49,7 +49,7 @@ pub use apple::SecureEnclaveBackend;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::WindowsHelloBackend;
+pub use self::windows::{HelloUnlockKey, WindowsHelloBackend};
 
 // Compiled in tests and for fuzzing on every OS: the TPM protocol and backend logic are
 // tested against canned responses; only the device transport is Linux specific.

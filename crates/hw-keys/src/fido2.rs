@@ -85,6 +85,7 @@ use crate::signer::HardwareSigner;
 use crate::sk::{DEFAULT_APPLICATION, SkAlgorithm, SkKey, SkSignature, auth_data_flags, key_flags};
 use crate::task::blocking;
 
+pub mod prf;
 mod resident;
 mod transport;
 #[cfg(windows)]
@@ -778,6 +779,7 @@ async fn enroll_webauthn(options: &EnrollOptions, pin: &dyn PinProvider) -> Resu
             algorithm,
             resident,
             user_verification,
+            hmac_secret: false,
         })
     })
     .await;

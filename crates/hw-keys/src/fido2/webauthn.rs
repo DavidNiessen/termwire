@@ -4,7 +4,8 @@
 //!
 //! `webauthn.dll` is loaded at run time (`LoadLibraryExW` from System32 +
 //! `GetProcAddress`) rather than imported, so the app still starts on Windows versions
-//! without it. Only API version 1 structures and fields are used.
+//! without it. SSH keys only use API version 1 structures and fields; vault unlock passkeys
+//! ([`get_assertion_prf`]) need version 4 for PRF / `hmac-secret` inputs and outputs.
 //!
 //! # Client data
 //!
@@ -28,19 +29,23 @@ use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
 use windows::Win32::Networking::WindowsWebServices::{
-    WEBAUTHN_ASSERTION, WEBAUTHN_ATTESTATION_CONVEYANCE_PREFERENCE_DIRECT,
-    WEBAUTHN_ATTESTATION_DECODE_COMMON, WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM,
+    WEBAUTHN_API_VERSION_4, WEBAUTHN_ASSERTION, WEBAUTHN_ASSERTION_VERSION_3,
+    WEBAUTHN_ATTESTATION_CONVEYANCE_PREFERENCE_DIRECT, WEBAUTHN_ATTESTATION_DECODE_COMMON,
+    WEBAUTHN_AUTHENTICATOR_ATTACHMENT_ANY, WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM,
     WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS,
     WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS_VERSION_1,
+    WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS_VERSION_6,
     WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS,
     WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_1, WEBAUTHN_CLIENT_DATA,
     WEBAUTHN_CLIENT_DATA_CURRENT_VERSION, WEBAUTHN_COMMON_ATTESTATION,
     WEBAUTHN_COSE_CREDENTIAL_PARAMETER, WEBAUTHN_COSE_CREDENTIAL_PARAMETER_CURRENT_VERSION,
-    WEBAUTHN_COSE_CREDENTIAL_PARAMETERS, WEBAUTHN_CREDENTIAL, WEBAUTHN_CREDENTIAL_ATTESTATION,
-    WEBAUTHN_CREDENTIAL_CURRENT_VERSION, WEBAUTHN_CREDENTIAL_TYPE_PUBLIC_KEY, WEBAUTHN_CREDENTIALS,
-    WEBAUTHN_HASH_ALGORITHM_SHA_256, WEBAUTHN_RP_ENTITY_INFORMATION,
-    WEBAUTHN_RP_ENTITY_INFORMATION_CURRENT_VERSION, WEBAUTHN_USER_ENTITY_INFORMATION,
-    WEBAUTHN_USER_ENTITY_INFORMATION_CURRENT_VERSION,
+    WEBAUTHN_COSE_CREDENTIAL_PARAMETERS, WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT, WEBAUTHN_CREDENTIAL,
+    WEBAUTHN_CREDENTIAL_ATTESTATION, WEBAUTHN_CREDENTIAL_CURRENT_VERSION,
+    WEBAUTHN_CREDENTIAL_TYPE_PUBLIC_KEY, WEBAUTHN_CREDENTIALS, WEBAUTHN_EXTENSION,
+    WEBAUTHN_EXTENSIONS, WEBAUTHN_EXTENSIONS_IDENTIFIER_HMAC_SECRET,
+    WEBAUTHN_HASH_ALGORITHM_SHA_256, WEBAUTHN_HMAC_SECRET_SALT, WEBAUTHN_HMAC_SECRET_SALT_VALUES,
+    WEBAUTHN_RP_ENTITY_INFORMATION, WEBAUTHN_RP_ENTITY_INFORMATION_CURRENT_VERSION,
+    WEBAUTHN_USER_ENTITY_INFORMATION, WEBAUTHN_USER_ENTITY_INFORMATION_CURRENT_VERSION,
     WEBAUTHN_USER_VERIFICATION_REQUIREMENT_DISCOURAGED,
     WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED,
     WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED,
@@ -51,7 +56,7 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-use windows::core::{HRESULT, HSTRING, PCWSTR, s, w};
+use windows::core::{BOOL, HRESULT, HSTRING, PCWSTR, s, w};
 
 use crate::error::{Error, Result};
 use crate::sk::SkAlgorithm;
@@ -209,6 +214,8 @@ pub(crate) struct MakeCredential<'a> {
     pub(crate) algorithm: SkAlgorithm,
     pub(crate) resident: bool,
     pub(crate) user_verification: bool,
+    /// Request the CTAP2 `hmac-secret` extension (vault unlock passkeys).
+    pub(crate) hmac_secret: bool,
 }
 
 /// What [`make_credential`] returns, copied out of the API's structures.
@@ -257,9 +264,25 @@ pub(crate) fn make_credential(
         pbClientDataJSON: req.challenge.as_ptr().cast_mut(),
         pwszHashAlgId: WEBAUTHN_HASH_ALGORITHM_SHA_256,
     };
+    // The `hmac-secret` extension input is a BOOL (TRUE) since API version 1.
+    let hmac_secret_flag = BOOL::from(true);
+    let mut hmac_secret_extension = WEBAUTHN_EXTENSION {
+        pwszExtensionIdentifier: WEBAUTHN_EXTENSIONS_IDENTIFIER_HMAC_SECRET,
+        cbExtension: size_of::<BOOL>() as u32,
+        pvExtension: (&raw const hmac_secret_flag).cast_mut().cast(),
+    };
+    let extensions = if req.hmac_secret {
+        WEBAUTHN_EXTENSIONS {
+            cExtensions: 1,
+            pExtensions: &raw mut hmac_secret_extension,
+        }
+    } else {
+        WEBAUTHN_EXTENSIONS::default()
+    };
     let options = WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS {
         dwVersion: WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_1,
         dwTimeoutMilliseconds: TIMEOUT_MS,
+        Extensions: extensions,
         dwAuthenticatorAttachment: WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM,
         bRequireResidentKey: req.resident.into(),
         dwUserVerificationRequirement: if req.user_verification {
@@ -407,6 +430,144 @@ pub(crate) fn get_assertion(
         assertion
     };
     Ok(Ok(assertion))
+}
+
+/// Lowest API version whose `getAssertion` takes PRF / `hmac-secret` inputs
+/// (`WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS_VERSION_6`, `pHmacSecretSaltValues`) and
+/// whose assertion returns the output (`WEBAUTHN_ASSERTION_VERSION_3`, `pHmacSecret`).
+const PRF_API_VERSION: u32 = super::prf::WEBAUTHN_PRF_API_VERSION;
+const _: () = assert!(PRF_API_VERSION == WEBAUTHN_API_VERSION_4);
+
+/// What [`get_assertion_prf`] returns.
+pub(crate) struct PrfAssertion {
+    pub(crate) auth_data: Vec<u8>,
+    pub(crate) credential_id: Vec<u8>,
+    /// First PRF output, if the authenticator returned one.
+    pub(crate) output: Option<zeroize::Zeroizing<Vec<u8>>>,
+}
+
+/// `WebAuthNAuthenticatorGetAssertion` with user verification required and a WebAuthn PRF
+/// input per allowed credential. Windows turns each input into the CTAP `hmac-secret`
+/// salt `SHA-256("WebAuthn PRF" ‖ 0x00 ‖ input)` (we do not set
+/// `WEBAUTHN_AUTHENTICATOR_HMAC_SECRET_VALUES_FLAG`), runs the extension's key agreement
+/// with the authenticator and returns the decrypted output.
+pub(crate) fn get_assertion_prf(
+    rp_id: &str,
+    credentials: &[(&[u8], &[u8; 32])],
+    challenge: &[u8; 32],
+) -> Result<std::result::Result<PrfAssertion, WebAuthnError>> {
+    let api = loaded()?;
+    if api.version < PRF_API_VERSION {
+        return Err(Error::Unsupported(
+            "this version of Windows cannot use passkeys to unlock the vault (the WebAuthn API \
+             needs version 4, Windows 11 22H2 or later); use another unlock method",
+        ));
+    }
+    if credentials.is_empty() {
+        return Err(Error::KeyNotFound);
+    }
+    let rp = HSTRING::from(rp_id);
+    let mut allowed = Vec::with_capacity(credentials.len());
+    for (id, _) in credentials {
+        allowed.push(WEBAUTHN_CREDENTIAL {
+            dwVersion: WEBAUTHN_CREDENTIAL_CURRENT_VERSION,
+            cbId: len_u32(id, "credential id")?,
+            pbId: id.as_ptr().cast_mut(),
+            pwszCredentialType: WEBAUTHN_CREDENTIAL_TYPE_PUBLIC_KEY,
+        });
+    }
+    let mut salts: Vec<WEBAUTHN_HMAC_SECRET_SALT> = credentials
+        .iter()
+        .map(|(_, input)| WEBAUTHN_HMAC_SECRET_SALT {
+            cbFirst: 32,
+            pbFirst: input.as_ptr().cast_mut(),
+            cbSecond: 0,
+            pbSecond: ptr::null_mut(),
+        })
+        .collect();
+    let mut per_credential: Vec<WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT> = credentials
+        .iter()
+        .zip(salts.iter_mut())
+        .map(|((id, _), salt)| {
+            Ok(WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT {
+                cbCredID: len_u32(id, "credential id")?,
+                pbCredID: id.as_ptr().cast_mut(),
+                pHmacSecretSalt: &raw mut *salt,
+            })
+        })
+        .collect::<Result<_>>()?;
+    let mut salt_values = WEBAUTHN_HMAC_SECRET_SALT_VALUES {
+        pGlobalHmacSalt: ptr::null_mut(),
+        cCredWithHmacSecretSaltList: len_u32_count(per_credential.len())?,
+        pCredWithHmacSecretSaltList: per_credential.as_mut_ptr(),
+    };
+    let data = WEBAUTHN_CLIENT_DATA {
+        dwVersion: WEBAUTHN_CLIENT_DATA_CURRENT_VERSION,
+        cbClientDataJSON: 32,
+        pbClientDataJSON: challenge.as_ptr().cast_mut(),
+        pwszHashAlgId: WEBAUTHN_HASH_ALGORITHM_SHA_256,
+    };
+    let options = WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS {
+        dwVersion: WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS_VERSION_6,
+        dwTimeoutMilliseconds: TIMEOUT_MS,
+        CredentialList: WEBAUTHN_CREDENTIALS {
+            cCredentials: len_u32_count(allowed.len())?,
+            pCredentials: allowed.as_mut_ptr(),
+        },
+        // Any authenticator Windows can reach: security keys (USB, NFC, BLE), phones.
+        dwAuthenticatorAttachment: WEBAUTHN_AUTHENTICATOR_ATTACHMENT_ANY,
+        // The hmac-secret output differs with and without user verification; always
+        // requiring it keeps the output stable (and adds the key's PIN as a factor).
+        dwUserVerificationRequirement: WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED,
+        pHmacSecretSaltValues: &raw mut salt_values,
+        ..Default::default()
+    };
+
+    let mut out: *mut WEBAUTHN_ASSERTION = ptr::null_mut();
+    // SAFETY: every pointer refers to a local of this function (`allowed`, `salts`,
+    // `per_credential`, `salt_values`, `data`, `options`, `rp`) or to the caller's
+    // `credentials`, all of which outlive the call; the API does not keep them.
+    let hr = unsafe {
+        (api.get_assertion)(
+            parent_window(),
+            PCWSTR(rp.as_ptr()),
+            &raw const data,
+            &raw const options,
+            &raw mut out,
+        )
+    };
+    if hr.is_err() {
+        return Ok(Err(WebAuthnError(hr.0)));
+    }
+    // SAFETY: on success `out` is null or a valid assertion until freed below.
+    let Some(a) = (unsafe { out.cast_const().as_ref() }) else {
+        return Err(Error::malformed("getAssertion response", "missing"));
+    };
+    // SAFETY: `a` stays valid until it is freed below. `pHmacSecret` exists from assertion
+    // version 3 on and is only read then; its buffers are described by their lengths.
+    let assertion = unsafe {
+        let output = if a.dwVersion >= WEBAUTHN_ASSERTION_VERSION_3 && !a.pHmacSecret.is_null() {
+            let salt = &*a.pHmacSecret;
+            Some(zeroize::Zeroizing::new(copy_bytes(
+                salt.pbFirst,
+                salt.cbFirst,
+            )))
+        } else {
+            None
+        };
+        let assertion = PrfAssertion {
+            auth_data: copy_bytes(a.pbAuthenticatorData, a.cbAuthenticatorData),
+            credential_id: copy_bytes(a.Credential.pbId, a.Credential.cbId),
+            output,
+        };
+        (api.free_assertion)(out);
+        assertion
+    };
+    Ok(Ok(assertion))
+}
+
+fn len_u32_count(n: usize) -> Result<u32> {
+    u32::try_from(n).map_err(|_| Error::malformed("credential list", "too long"))
 }
 
 #[cfg(test)]

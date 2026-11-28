@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The encrypted vault store.
 
+use crate::KdfParams;
 use crate::crdt::{Change, Doc, Op, diff};
-use crate::crypto::{KdfParams, SymmetricKey, random_bytes};
+use crate::crypto::{SymmetricKey, random_bytes};
 use crate::entity::{Entity, SECRET_KIND, SETTINGS_KIND};
 use crate::error::VaultError;
 use crate::hlc::{Clock, DeviceId, Hlc};
+use crate::slots::{
+    MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret, check_remaining, legacy_aad,
+};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use core_model::SecretRef;
@@ -17,8 +21,9 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-/// On-disk format version.
-pub const FORMAT_VERSION: u32 = 1;
+/// On-disk format version. Version 2 introduced key slots; version 1 headers (one password
+/// wrap and/or one device wrap) are still read and upgraded on the first unlock.
+pub const FORMAT_VERSION: u32 = 2;
 
 const SCHEMA: &str = r"
 CREATE TABLE IF NOT EXISTS meta (
@@ -38,43 +43,117 @@ CREATE TABLE IF NOT EXISTS docs (
 ) STRICT;
 ";
 
-/// A key-encryption-key wrapped copy of the vault key.
+/// A format-version-1 wrapped copy of the vault key (read only, for migration).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Wrapped {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+struct LegacyWrapped {
+    #[serde(default)]
     kdf: Option<KdfParams>,
     blob: String,
 }
 
-/// Plaintext vault header. It contains no secrets: wrapped keys are AEAD ciphertexts bound to
-/// the vault id and the unlock method.
+/// Plaintext vault header. It contains no secrets: every slot is an AEAD ciphertext bound to
+/// the vault id, the slot id, its kind and its metadata. The header is per device: slots are
+/// never synced (another device has its own header for the same vault key).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Header {
     version: u32,
     vault_id: Uuid,
     created_at: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    password: Option<Wrapped>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    device: Option<Wrapped>,
+    #[serde(default)]
+    slots: Vec<Slot>,
+    // Format version 1 only: converted to legacy slots on open, never written again.
+    #[serde(default, skip_serializing)]
+    password: Option<LegacyWrapped>,
+    #[serde(default, skip_serializing)]
+    device: Option<LegacyWrapped>,
 }
 
-/// How a vault can be unlocked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UnlockMethods {
-    pub password: bool,
-    pub device_key: bool,
+impl Header {
+    fn new(vault_id: Uuid) -> Self {
+        Self {
+            version: FORMAT_VERSION,
+            vault_id,
+            created_at: now_ms(),
+            slots: Vec::new(),
+            password: None,
+            device: None,
+        }
+    }
+
+    /// Turns the wraps of a version 1 header into legacy slots. A version 1 device wrap (a
+    /// raw key in the OS key store, opened without a prompt) becomes an
+    /// [`SlotKind::AutoUnlock`] slot, which is what it always was.
+    fn upgrade(&mut self) {
+        if let Some(w) = self.password.take() {
+            self.slots.push(Slot::legacy(
+                SlotKind::Password,
+                w.kdf,
+                w.blob,
+                self.created_at,
+            ));
+        }
+        if let Some(w) = self.device.take() {
+            self.slots.push(Slot::legacy(
+                SlotKind::AutoUnlock,
+                None,
+                w.blob,
+                self.created_at,
+            ));
+        }
+        self.version = FORMAT_VERSION;
+    }
+
+    fn slot(&self, id: Uuid) -> Result<&Slot, VaultError> {
+        self.slots
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or(VaultError::NoSuchUnlockMethod)
+    }
 }
 
-/// Options for creating a vault.
+/// Options for creating a vault: an optional master password plus any other slots.
 #[derive(Debug)]
 pub struct CreateOptions<'a> {
     pub password: Option<&'a [u8]>,
-    pub device_key: Option<&'a SymmetricKey>,
+    /// Argon2id parameters for the password slot.
     pub kdf: KdfParams,
+    /// Further slots (device, passkey, ...). At least one slot must result.
+    pub slots: Vec<NewSlot<'a>>,
+}
+
+impl<'a> CreateOptions<'a> {
+    /// A vault protected by a master password only.
+    #[must_use]
+    pub fn with_password(password: &'a [u8], kdf: KdfParams) -> Self {
+        Self {
+            password: Some(password),
+            kdf,
+            slots: Vec::new(),
+        }
+    }
+
+    fn all_slots(&self) -> Vec<NewSlot<'a>> {
+        let mut out = Vec::new();
+        if let Some(pw) = self.password {
+            out.push(NewSlot::password(pw, self.kdf.clone()));
+        }
+        out.extend(self.slots.iter().cloned());
+        out
+    }
+}
+
+/// Outcome of a successful unlock that the app may have to act on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UnlockOutcome {
+    /// Nothing to do.
+    Done,
+    /// A format version 1 key-store wrap was used: the app should store a fresh key in the
+    /// key store and call [`Vault::replace_slot`] for this slot id (a legacy wrap's raw key
+    /// cannot be re-derived by the vault itself).
+    LegacyAutoUnlock(Uuid),
 }
 
 /// Summary of a change applied to the vault, used to notify the UI.
@@ -171,33 +250,45 @@ fn restrict_permissions(_path: &Path) -> Result<(), VaultError> {
 impl Vault {
     /// Creates a new vault at `path`. Fails if a vault already exists there.
     pub fn create(path: impl AsRef<Path>, opts: &CreateOptions<'_>) -> Result<Self, VaultError> {
-        let path = path.as_ref().to_path_buf();
+        let vk = SymmetricKey::generate()?;
+        Self::create_with_key(path.as_ref(), Uuid::new_v4(), vk, opts)
+    }
+
+    /// Creates a local replica of an existing vault on a newly paired device. `vault_key` is
+    /// the key received through the pairing channel; the new device gets its own device id and
+    /// its own key slots.
+    pub fn create_replica(
+        path: impl AsRef<Path>,
+        vault_id: Uuid,
+        vault_key: &SymmetricKey,
+        opts: &CreateOptions<'_>,
+    ) -> Result<Self, VaultError> {
+        Self::create_with_key(path.as_ref(), vault_id, vault_key.clone(), opts)
+    }
+
+    fn create_with_key(
+        path: &Path,
+        vault_id: Uuid,
+        vk: SymmetricKey,
+        opts: &CreateOptions<'_>,
+    ) -> Result<Self, VaultError> {
+        let path = path.to_path_buf();
         if path.exists() {
             return Err(VaultError::Invalid(format!(
                 "{} already exists",
                 path.display()
             )));
         }
-        if opts.password.is_none() && opts.device_key.is_none() {
-            return Err(VaultError::LastUnlockMethod);
+        let mut header = Header::new(vault_id);
+        // Seal every slot before touching the disk, so bad inputs create nothing.
+        for new in opts.all_slots() {
+            header
+                .slots
+                .push(Slot::seal(&vk, vault_id, &new, header.created_at)?);
         }
+        check_remaining(&header.slots)?;
         let conn = open_connection(&path)?;
         restrict_permissions(&path)?;
-        let vault_id = Uuid::new_v4();
-        let vk = SymmetricKey::generate()?;
-        let mut header = Header {
-            version: FORMAT_VERSION,
-            vault_id,
-            created_at: now_ms(),
-            password: None,
-            device: None,
-        };
-        if let Some(pw) = opts.password {
-            header.password = Some(wrap_password(&vk, pw, opts.kdf.clone(), vault_id)?);
-        }
-        if let Some(dk) = opts.device_key {
-            header.device = Some(wrap_device(&vk, dk, vault_id)?);
-        }
         let mut dev = [0u8; 8];
         random_bytes(&mut dev)?;
         let device = DeviceId(u64::from_le_bytes(dev));
@@ -217,59 +308,6 @@ impl Vault {
         })
     }
 
-    /// Creates a local replica of an existing vault on a newly paired device. `vault_key` is
-    /// the key received through the pairing channel; the new device gets its own device id and
-    /// its own unlock wraps.
-    pub fn create_replica(
-        path: impl AsRef<Path>,
-        vault_id: Uuid,
-        vault_key: &SymmetricKey,
-        opts: &CreateOptions<'_>,
-    ) -> Result<Self, VaultError> {
-        let path = path.as_ref().to_path_buf();
-        if path.exists() {
-            return Err(VaultError::Invalid(format!(
-                "{} already exists",
-                path.display()
-            )));
-        }
-        if opts.password.is_none() && opts.device_key.is_none() {
-            return Err(VaultError::LastUnlockMethod);
-        }
-        let conn = open_connection(&path)?;
-        restrict_permissions(&path)?;
-        let mut header = Header {
-            version: FORMAT_VERSION,
-            vault_id,
-            created_at: now_ms(),
-            password: None,
-            device: None,
-        };
-        if let Some(pw) = opts.password {
-            header.password = Some(wrap_password(vault_key, pw, opts.kdf.clone(), vault_id)?);
-        }
-        if let Some(dk) = opts.device_key {
-            header.device = Some(wrap_device(vault_key, dk, vault_id)?);
-        }
-        let mut dev = [0u8; 8];
-        random_bytes(&mut dev)?;
-        let device = DeviceId(u64::from_le_bytes(dev));
-        conn.execute(
-            "INSERT INTO meta (key, value) VALUES ('header', ?1), ('device', ?2)",
-            params![serde_json::to_string(&header)?, device.to_string()],
-        )?;
-        Ok(Self {
-            path,
-            conn,
-            header,
-            clock: Clock::new(device),
-            state: Some(Unlocked {
-                key: vault_key.clone(),
-                docs: HashMap::new(),
-            }),
-        })
-    }
-
     /// Opens an existing vault in the locked state.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, VaultError> {
         let path = path.as_ref().to_path_buf();
@@ -283,9 +321,12 @@ impl Vault {
             })
             .optional()?
             .ok_or_else(|| VaultError::Corrupt("missing header".into()))?;
-        let header: Header = serde_json::from_str(&header)?;
+        let mut header: Header = serde_json::from_str(&header)?;
         if header.version > FORMAT_VERSION {
             return Err(VaultError::UnsupportedVersion(header.version));
+        }
+        if header.version < FORMAT_VERSION {
+            header.upgrade();
         }
         let device: String = conn
             .query_row("SELECT value FROM meta WHERE key = 'device'", [], |r| {
@@ -324,39 +365,114 @@ impl Vault {
         self.state.is_none()
     }
 
+    /// The key slots of this vault on this device (public data only).
     #[must_use]
-    pub fn unlock_methods(&self) -> UnlockMethods {
-        UnlockMethods {
-            password: self.header.password.is_some(),
-            device_key: self.header.device.is_some(),
-        }
+    pub fn slots(&self) -> &[Slot] {
+        &self.header.slots
     }
 
-    /// Unlocks with the master password.
+    /// The first slot of `kind`, if any.
+    #[must_use]
+    pub fn slot_of(&self, kind: SlotKind) -> Option<&Slot> {
+        self.header.slots.iter().find(|s| s.kind == kind)
+    }
+
+    /// Unlocks with the master password (the password-only slot).
     pub fn unlock_with_password(&mut self, password: &[u8]) -> Result<(), VaultError> {
-        let w = self
-            .header
-            .password
-            .as_ref()
-            .ok_or(VaultError::NoSuchUnlockMethod)?;
-        let kdf = w
-            .kdf
-            .as_ref()
-            .ok_or_else(|| VaultError::Corrupt("missing kdf parameters".into()))?;
-        let kek = kdf.derive(password)?;
-        let vk = unwrap(&kek, w, "password", self.header.vault_id)?;
-        self.load(vk)
+        let id = self
+            .slot_of(SlotKind::Password)
+            .ok_or(VaultError::NoSuchUnlockMethod)?
+            .id;
+        self.unlock(id, &SlotSecret::password(password)).map(drop)
     }
 
-    /// Unlocks with the device key held by the OS key store.
-    pub fn unlock_with_device_key(&mut self, device_key: &SymmetricKey) -> Result<(), VaultError> {
-        let w = self
-            .header
-            .device
-            .as_ref()
-            .ok_or(VaultError::NoSuchUnlockMethod)?;
-        let vk = unwrap(device_key, w, "device", self.header.vault_id)?;
-        self.load(vk)
+    /// Unlocks with slot `slot_id`.
+    ///
+    /// PIN slots: the failure counter is raised and persisted *before* the attempt and reset
+    /// on success; the attempt that reaches [`MAX_PIN_ATTEMPTS`] failures deletes the slot
+    /// and returns [`VaultError::SlotWiped`] (the app must then delete the slot's device
+    /// secret from the key store).
+    pub fn unlock(
+        &mut self,
+        slot_id: Uuid,
+        secret: &SlotSecret<'_>,
+    ) -> Result<UnlockOutcome, VaultError> {
+        let slot = self.header.slot(slot_id)?.clone();
+        let pin = slot.kind == SlotKind::Pin;
+        if pin {
+            if slot.failures >= MAX_PIN_ATTEMPTS {
+                self.drop_slot(slot_id)?;
+                return Err(VaultError::SlotWiped);
+            }
+            self.set_failures(slot_id, slot.failures + 1)?;
+        }
+        let vk = match slot.open(self.header.vault_id, secret) {
+            Ok(vk) => vk,
+            Err(VaultError::Authentication) if pin => {
+                if slot.failures + 1 >= MAX_PIN_ATTEMPTS {
+                    self.drop_slot(slot_id)?;
+                    return Err(VaultError::SlotWiped);
+                }
+                return Err(VaultError::Authentication);
+            }
+            Err(e) => return Err(e),
+        };
+        self.load(vk)?;
+        if pin {
+            self.set_failures(slot_id, 0)?;
+        }
+        if slot.legacy {
+            return self.finish_legacy(&slot, secret);
+        }
+        Ok(UnlockOutcome::Done)
+    }
+
+    /// Checks `secret` against slot `slot_id` without unlocking or changing anything, e.g.
+    /// to confirm the master password before turning on two-factor unlock. Not available for
+    /// PIN slots, whose attempts are counted.
+    pub fn verify_slot(&self, slot_id: Uuid, secret: &SlotSecret<'_>) -> Result<(), VaultError> {
+        let slot = self.header.slot(slot_id)?;
+        if slot.kind == SlotKind::Pin {
+            return Err(VaultError::Invalid("PIN slots cannot be verified".into()));
+        }
+        slot.open(self.header.vault_id, secret).map(drop)
+    }
+
+    /// After unlocking through a version 1 wrap: re-wrap what the vault can re-wrap itself
+    /// and persist the version 2 header.
+    fn finish_legacy(
+        &mut self,
+        slot: &Slot,
+        secret: &SlotSecret<'_>,
+    ) -> Result<UnlockOutcome, VaultError> {
+        if let (SlotKind::Password, Some(pw), Some(kdf)) = (slot.kind, secret.password, &slot.kdf) {
+            // Same cost, fresh salt.
+            let kdf = KdfParams::with_cost(kdf.memory_kib, kdf.iterations, kdf.parallelism)?;
+            self.replace_slot(slot.id, &NewSlot::password(pw, kdf))?;
+            return Ok(UnlockOutcome::Done);
+        }
+        let header = self.header.clone();
+        self.write_header(header)?;
+        Ok(UnlockOutcome::LegacyAutoUnlock(slot.id))
+    }
+
+    fn set_failures(&mut self, slot_id: Uuid, failures: u32) -> Result<(), VaultError> {
+        let mut header = self.header.clone();
+        if let Some(s) = header.slots.iter_mut().find(|s| s.id == slot_id) {
+            if s.failures == failures {
+                return Ok(());
+            }
+            s.failures = failures;
+        }
+        self.write_header(header)
+    }
+
+    /// Removes a slot without the "last method" check (a PIN slot is never the last one
+    /// that can stand alone, see [`SlotKind::can_stand_alone`]).
+    fn drop_slot(&mut self, slot_id: Uuid) -> Result<(), VaultError> {
+        let mut header = self.header.clone();
+        header.slots.retain(|s| s.id != slot_id);
+        self.write_header(header)
     }
 
     /// Locks the vault, dropping the vault key and all decrypted records from memory.
@@ -392,46 +508,64 @@ impl Vault {
         self.state.as_ref().ok_or(VaultError::Locked)
     }
 
-    // ----- unlock method management -------------------------------------------------------
+    // ----- key slot management ------------------------------------------------------------
 
-    /// Sets or replaces the master password.
+    /// Adds a slot (requires the vault to be unlocked). Returns its id.
+    pub fn add_slot(&mut self, new: &NewSlot<'_>) -> Result<Uuid, VaultError> {
+        let vault_id = self.header.vault_id;
+        let slot = Slot::seal(&self.unlocked()?.key, vault_id, new, now_ms())?;
+        let id = slot.id;
+        let mut header = self.header.clone();
+        header.slots.push(slot);
+        self.write_header(header)?;
+        Ok(id)
+    }
+
+    /// Replaces slot `slot_id` by `new` in one header write (change the password or PIN,
+    /// turn two-factor unlock on or off). Returns the new slot's id.
+    pub fn replace_slot(&mut self, slot_id: Uuid, new: &NewSlot<'_>) -> Result<Uuid, VaultError> {
+        let vault_id = self.header.vault_id;
+        let slot = Slot::seal(&self.unlocked()?.key, vault_id, new, now_ms())?;
+        let id = slot.id;
+        let mut header = self.header.clone();
+        let pos = header
+            .slots
+            .iter()
+            .position(|s| s.id == slot_id)
+            .ok_or(VaultError::NoSuchUnlockMethod)?;
+        header.slots[pos] = slot;
+        check_remaining(&header.slots)?;
+        self.write_header(header)?;
+        Ok(id)
+    }
+
+    /// Removes slot `slot_id`. At least one slot that can stand alone must remain.
+    pub fn remove_slot(&mut self, slot_id: Uuid) -> Result<Slot, VaultError> {
+        self.unlocked()?;
+        let removed = self.header.slot(slot_id)?.clone();
+        let mut header = self.header.clone();
+        header.slots.retain(|s| s.id != slot_id);
+        check_remaining(&header.slots)?;
+        self.write_header(header)?;
+        Ok(removed)
+    }
+
+    /// Sets or replaces the master password (the password-only slot).
     pub fn set_password(&mut self, password: &[u8], kdf: KdfParams) -> Result<(), VaultError> {
-        let vault_id = self.header.vault_id;
-        let wrapped = wrap_password(&self.unlocked()?.key, password, kdf, vault_id)?;
-        let mut header = self.header.clone();
-        header.password = Some(wrapped);
-        self.write_header(header)
+        let new = NewSlot::password(password, kdf);
+        match self.slot_of(SlotKind::Password).map(|s| s.id) {
+            Some(id) => self.replace_slot(id, &new).map(drop),
+            None => self.add_slot(&new).map(drop),
+        }
     }
 
-    /// Removes the master password (requires a device key to remain).
+    /// Removes the master password slot.
     pub fn remove_password(&mut self) -> Result<(), VaultError> {
-        self.unlocked()?;
-        if self.header.device.is_none() {
-            return Err(VaultError::LastUnlockMethod);
-        }
-        let mut header = self.header.clone();
-        header.password = None;
-        self.write_header(header)
-    }
-
-    /// Sets or replaces the device key.
-    pub fn set_device_key(&mut self, device_key: &SymmetricKey) -> Result<(), VaultError> {
-        let vault_id = self.header.vault_id;
-        let wrapped = wrap_device(&self.unlocked()?.key, device_key, vault_id)?;
-        let mut header = self.header.clone();
-        header.device = Some(wrapped);
-        self.write_header(header)
-    }
-
-    /// Removes the device key (requires a password to remain).
-    pub fn remove_device_key(&mut self) -> Result<(), VaultError> {
-        self.unlocked()?;
-        if self.header.password.is_none() {
-            return Err(VaultError::LastUnlockMethod);
-        }
-        let mut header = self.header.clone();
-        header.device = None;
-        self.write_header(header)
+        let id = self
+            .slot_of(SlotKind::Password)
+            .ok_or(VaultError::NoSuchUnlockMethod)?
+            .id;
+        self.remove_slot(id).map(drop)
     }
 
     fn write_header(&mut self, header: Header) -> Result<(), VaultError> {
@@ -461,10 +595,15 @@ impl Vault {
         Ok(SymmetricKey::from_bytes(*out))
     }
 
-    /// Exports the vault key wrapped with `transfer_key` for device pairing.
+    /// Exports the vault key wrapped with `transfer_key` for device pairing and backups.
+    /// (Same format as version 1 "device" wraps, so existing backups stay readable.)
     pub fn export_wrapped_key(&self, transfer_key: &SymmetricKey) -> Result<String, VaultError> {
-        let w = wrap_device(&self.unlocked()?.key, transfer_key, self.header.vault_id)?;
-        Ok(w.blob)
+        let vk = &self.unlocked()?.key;
+        let blob = transfer_key.seal(
+            legacy_aad("device", self.header.vault_id).as_bytes(),
+            vk.as_bytes(),
+        )?;
+        Ok(B64.encode(blob))
     }
 
     // ----- typed entity access ------------------------------------------------------------
@@ -842,65 +981,15 @@ fn op_aad(vault_id: Uuid, op: Uuid) -> String {
     format!("vaultport/op/v1|{vault_id}|{op}")
 }
 
-fn wrap_aad(method: &str, vault_id: Uuid) -> String {
-    format!("vaultport/vk-wrap/v1|{method}|{vault_id}")
-}
-
-fn wrap_password(
-    vk: &SymmetricKey,
-    password: &[u8],
-    kdf: KdfParams,
-    vault_id: Uuid,
-) -> Result<Wrapped, VaultError> {
-    if password.is_empty() {
-        return Err(VaultError::Invalid("password must not be empty".into()));
-    }
-    let kek = kdf.derive(password)?;
-    let blob = kek.seal(wrap_aad("password", vault_id).as_bytes(), vk.as_bytes())?;
-    Ok(Wrapped {
-        kdf: Some(kdf),
-        blob: B64.encode(blob),
-    })
-}
-
-fn wrap_device(
-    vk: &SymmetricKey,
-    dk: &SymmetricKey,
-    vault_id: Uuid,
-) -> Result<Wrapped, VaultError> {
-    let blob = dk.seal(wrap_aad("device", vault_id).as_bytes(), vk.as_bytes())?;
-    Ok(Wrapped {
-        kdf: None,
-        blob: B64.encode(blob),
-    })
-}
-
-fn unwrap(
-    kek: &SymmetricKey,
-    w: &Wrapped,
-    method: &str,
-    vault_id: Uuid,
-) -> Result<SymmetricKey, VaultError> {
-    let blob = B64
-        .decode(&w.blob)
-        .map_err(|_| VaultError::Corrupt("wrapped key encoding".into()))?;
-    let vk = kek.open(wrap_aad(method, vault_id).as_bytes(), &blob)?;
-    SymmetricKey::from_slice(&vk)
-}
-
 /// Unwraps a vault key exported with [`Vault::export_wrapped_key`] (used during pairing).
 pub fn unwrap_exported_key(
     transfer_key: &SymmetricKey,
     blob: &str,
     vault_id: Uuid,
 ) -> Result<SymmetricKey, VaultError> {
-    unwrap(
-        transfer_key,
-        &Wrapped {
-            kdf: None,
-            blob: blob.to_owned(),
-        },
-        "device",
-        vault_id,
-    )
+    let blob = B64
+        .decode(blob)
+        .map_err(|_| VaultError::Corrupt("wrapped key encoding".into()))?;
+    let vk = transfer_key.open(legacy_aad("device", vault_id).as_bytes(), &blob)?;
+    SymmetricKey::from_slice(&vk)
 }

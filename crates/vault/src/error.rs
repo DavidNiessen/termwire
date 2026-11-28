@@ -13,6 +13,8 @@ pub enum VaultError {
     NoSuchUnlockMethod,
     #[error("the vault must keep at least one unlock method")]
     LastUnlockMethod,
+    #[error("too many wrong PINs: PIN unlock was removed, use another unlock method")]
+    SlotWiped,
     #[error("vault data is corrupt: {0}")]
     Corrupt(String),
     #[error("cryptographic failure: {0}")]

@@ -86,8 +86,9 @@
 
 - **Secrets never reach the web UI.** Keys and passwords live only in the Rust core and are
   zeroised after use.
-- **Vault encryption:** XChaCha20-Poly1305 per record. The vault key is wrapped by an
-  Argon2id-derived key and/or a device key in the OS key store.
+- **Vault encryption:** XChaCha20-Poly1305 per record. The vault key is wrapped once per
+  unlock method: master password (Argon2id), Windows Hello / Touch ID, PIN, FIDO2 security
+  keys (hmac-secret), password + security key, or opt-in auto-unlock.
 - **Hardened app shell:** Tauri isolation pattern, strict CSP, least-privilege capabilities.
 - **Defaults that refuse weak crypto:** legacy algorithms are opt-in per host.
 - **Sync backends only ever see ciphertext.** Hash chains detect rollback and truncation.

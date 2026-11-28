@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { describe, expect, it } from 'vitest';
+
+import type { MethodsInfo } from '@/lib/ipc';
+
+import { availableMethods } from './methods';
+
+const none: MethodsInfo = {
+  password: false,
+  twoFactor: false,
+  device: false,
+  pin: false,
+  pinAttemptsLeft: 0,
+  passkeys: [],
+  autoUnlock: false,
+};
+
+describe('availableMethods', () => {
+  it('orders the most convenient method first', () => {
+    expect(
+      availableMethods({
+        ...none,
+        password: true,
+        device: true,
+        pin: true,
+        pinAttemptsLeft: 5,
+        passkeys: [{ id: '1', label: 'Key', createdAt: 0, twoFactor: false }],
+      }),
+    ).toEqual(['device', 'pin', 'passkey', 'password']);
+  });
+
+  it('never offers auto-unlock and hides a used-up PIN', () => {
+    expect(availableMethods({ ...none, autoUnlock: true, password: true })).toEqual(['password']);
+    expect(availableMethods({ ...none, pin: true, pinAttemptsLeft: 0, password: true })).toEqual([
+      'password',
+    ]);
+  });
+
+  it('keeps two-factor keys out of passkey-only unlock', () => {
+    expect(
+      availableMethods({
+        ...none,
+        twoFactor: true,
+        passkeys: [{ id: '1', label: 'Key', createdAt: 0, twoFactor: true }],
+      }),
+    ).toEqual(['twoFactor']);
+  });
+});

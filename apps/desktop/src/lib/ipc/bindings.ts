@@ -13,21 +13,51 @@ export const commands = {
 	platformInfo: (options?: InvokeOptions) => __TAURI_INVOKE<PlatformInfo_Serialize>("platform_info", undefined, options),
 	/**  Returns the state of all vaults on this device. */
 	vaultStatus: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_status", undefined, options),
-	/**  Creates a new vault and opens it. */
-	vaultCreate: (request: CreateVaultRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_create", { request }, options),
 	/**
-	 *  Opens (if needed) and unlocks a vault with the master password or, when `password` is
-	 *  `None`, with the device key from the system key store.
+	 *  Runs once per process at startup: opens the last selected vault without a prompt if it
+	 *  has an auto-unlock slot (and its key is in the key store); otherwise selects it for the
+	 *  lock screen. Later calls (e.g. after a manual lock and a window reload) only return the
+	 *  status, so a locked vault stays locked until the app restarts.
 	 */
-	vaultUnlock: (name: string, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_unlock", { name, password }, options),
+	vaultStartup: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_startup", undefined, options),
+	/**
+	 *  Switches to another vault: locks and closes the current one, then opens `name` — without
+	 *  a prompt if it has auto-unlock on this device and was not locked by the user since the
+	 *  app started, otherwise locked (lock screen).
+	 */
+	vaultSelect: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_select", { name }, options),
+	/**  Creates a new vault and opens it (locking and closing the current one). */
+	vaultCreate: (request: CreateVaultRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_create", { request }, options),
+	/**  Opens (selecting it if needed) and unlocks vault `name` with one of its unlock methods. */
+	vaultUnlock: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_unlock", { name, request }, options),
 	/**  Locks the open vault and wipes decrypted data from memory. */
 	vaultLock: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", undefined, options),
 	/**  Sets or changes the master password of the open vault. */
 	vaultSetPassword: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_password", { password }, options),
-	/**  Removes the master password (only allowed when device unlock is enabled). */
+	/**  Removes the master password (only allowed when another unlock method remains). */
 	vaultRemovePassword: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_password", undefined, options),
-	/**  Enables or disables unlocking with the system key store on this device. */
+	/**  Turns device unlock (Windows Hello, Touch ID, or the key store) on or off. */
 	vaultSetDeviceUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_device_unlock", { enabled }, options),
+	/**  Sets or changes (`Some`) or removes (`None`) the PIN of this device. */
+	vaultSetPin: (pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_pin", { pin }, options),
+	/**  Registers a passkey / security key that unlocks the vault on its own. */
+	vaultAddPasskey: (label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_add_passkey", { label, pin }, options),
+	/**  Removes one unlock method by slot id (passkeys, two-factor keys, ...). */
+	vaultRemoveUnlockMethod: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_unlock_method", { id }, options),
+	/**
+	 *  Two-factor unlock (master password **and** a security key).
+	 * 
+	 *  * `enabled`: registers a security key and replaces the password-only slot by a combined
+	 *    one (or adds another key when two-factor unlock is already on). The password is
+	 *    checked against the password-only slot when there is one.
+	 *  * not `enabled`: replaces every combined slot by a password-only slot with `password`.
+	 */
+	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin }, options),
+	/**
+	 *  Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). Off
+	 *  deletes the key-store entry.
+	 */
+	vaultSetAutoUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled }, options),
 	listHosts: (options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize[]>("list_hosts", undefined, options),
 	saveHost: (entity: Host_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize>("save_host", { entity }, options),
 	/**  Deletes a host together with its inline secrets and port-forwarding rules. */
@@ -156,12 +186,6 @@ export const commands = {
 	fsMkdir: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_mkdir", { source, path }, options),
 	/**  Renames / moves an entry within one file system. */
 	fsRename: (source: FsSource, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_rename", { source, from, to }, options),
-	/**
-	 *  Moves `paths` into directory `to_dir` on one file system (drag and drop within a pane).
-	 *  `conflict` is `"keepBoth"` (rename to `name (1)`) or anything else to skip existing names.
-	 *  Refuses, before moving anything, to move a folder into itself or one of its subfolders.
-	 */
-	fsMove: (source: FsSource, paths: string[], toDir: string, conflict: string, options?: InvokeOptions) => __TAURI_INVOKE<FsMoveResult>("fs_move", { source, paths, toDir, conflict }, options),
 	/**  Changes Unix permissions. */
 	fsChmod: (source: FsSource, path: string, mode: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_chmod", { source, path, mode }, options),
 	/**  Deletes a file or (recursively, never following symlinks) a directory. */
@@ -219,12 +243,6 @@ export const commands = {
 	fsUploadEdit: (editId: string, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_upload_edit", { editId, force }, options),
 	/**  Serial ports available on this device (attached USB serial adapters on Android). */
 	serialListPorts: (options?: InvokeOptions) => __TAURI_INVOKE<SerialPort_Serialize[]>("serial_list_ports", undefined, options),
-	/**
-	 *  Finds the shells installed on this computer for terminal profiles (none on mobile, which
-	 *  has no local terminals). Runs off the main thread: on Windows it asks `wsl.exe` for its
-	 *  distributions, which is given a few seconds at most.
-	 */
-	terminalProfilesDetect: (options?: InvokeOptions) => __TAURI_INVOKE<TerminalProfile_Serialize[]>("terminal_profiles_detect", undefined, options),
 	/**  Agent settings, connected clients and setup snippets. */
 	agentStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AgentStatus_Serialize>("agent_status", undefined, options),
 	/**  Saves agent settings and starts or stops the local endpoint. */
@@ -512,16 +530,16 @@ export type CreateVaultRequest_Deserialize = {
 	name: string,
 	/**  Master password. Optional, but strongly recommended. */
 	password?: string | null,
-	/**  Also allow unlocking with a key stored in the system key store. */
-	rememberOnDevice: boolean,
+	/**  Also allow unlocking with Windows Hello / Touch ID / the key store on this device. */
+	deviceUnlock: boolean,
 };
 
 export type CreateVaultRequest_Serialize = {
 	name: string,
 	/**  Master password. Optional, but strongly recommended. */
 	password: string | null,
-	/**  Also allow unlocking with a key stored in the system key store. */
-	rememberOnDevice: boolean,
+	/**  Also allow unlocking with Windows Hello / Touch ID / the key store on this device. */
+	deviceUnlock: boolean,
 };
 
 /**  How the client authenticates against an SSH server. */
@@ -540,6 +558,15 @@ export type Credential_Serialize =
 { type: "identity"; id: IdentityId } | 
 /**  Inline credentials. */
 { type: "inline"; username: string | null; password: SecretRef | null; keys: KeyId[] };
+
+/**  What "unlock with this device" means on this platform. */
+export type DeviceKind = 
+/**  Windows Hello (face, fingerprint or Hello PIN), bound to a TPM-backed key. */
+"windowsHello" | 
+/**  Touch ID or the Mac password, bound to a Secure Enclave key. */
+"touchId" | 
+/**  A key in the OS key store (Linux Secret Service, iOS Keychain, Android Keystore). */
+"keyStore";
 
 /**  An environment variable sent on connect (`SendEnv`). The server must `AcceptEnv` it. */
 export type EnvVar = {
@@ -601,16 +628,6 @@ export type FsListing_Deserialize = {
 export type FsListing_Serialize = {
 	path: string,
 	entries: FileEntry_Serialize[],
-};
-
-/**  Result of [`fs_move`]. */
-export type FsMoveResult = {
-	/**  Number of entries moved. */
-	moved: number,
-	/**  Sources left in place (already in the folder, or a skipped name conflict). */
-	skipped: string[],
-	/**  `path: error` for every source that could not be moved. */
-	failed: string[],
 };
 
 export type FsSource = { type: "local" } | { type: "remote"; hostId: string };
@@ -1023,6 +1040,20 @@ export type LogInfo_Serialize = {
 	deviceName: string,
 };
 
+/**  The unlock methods of a vault on this device. */
+export type MethodsInfo = {
+	/**  Password alone. */
+	password: boolean,
+	/**  Password + security key. */
+	twoFactor: boolean,
+	device: boolean,
+	pin: boolean,
+	/**  Wrong PINs left before PIN unlock is removed. */
+	pinAttemptsLeft: number,
+	passkeys: PasskeyInfo[],
+	autoUnlock: boolean,
+};
+
 /**  Mosh settings (layered on top of SSH, which is used for bootstrap). */
 export type MoshConfig = MoshConfig_Serialize | MoshConfig_Deserialize;
 
@@ -1067,13 +1098,14 @@ export type PairingInfo = {
 	code: string,
 };
 
-/**
- *  The pane tree of a workspace: a split holds children with relative sizes, a leaf refers to
- *  a pane of [`WorkspaceTemplate::panes`] by index.
- */
-export type PaneLayout = { type: "leaf"; pane: number } | { type: "split"; direction: SplitDirection; children: PaneLayout[]; 
-/**  Fractions of the split's size, one per child (sum to 1.0). */
-sizes: (number | null)[] };
+/**  A configured passkey. */
+export type PasskeyInfo = {
+	id: string,
+	label: string,
+	createdAt: number | null,
+	/**  Part of two-factor unlock (password + this key). */
+	twoFactor: boolean,
+};
 
 /**  Where path suggestions come from. */
 export type PathSource = 
@@ -1150,39 +1182,6 @@ export type PortForwardRule_Serialize = {
 	createdAt: number | null,
 	updatedAt: number | null,
 };
-
-/**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
-export type ProfileKind = ProfileKind_Serialize | ProfileKind_Deserialize;
-
-/**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
-export type ProfileKind_Deserialize = 
-/**  Windows PowerShell 5.1 (`powershell.exe`). */
-"windowsPowerShell" | 
-/**  PowerShell 7 (`pwsh`). */
-"powerShell" | "cmd" | "gitBash" | 
-/**  A WSL distribution (`wsl.exe -d <name>`). */
-"wsl" | 
-/**  Developer PowerShell for Visual Studio. */
-"devPowerShell" | 
-/**  Developer Command Prompt for Visual Studio. */
-"devCmd" | "bash" | "zsh" | "fish" | 
-/**  Another POSIX shell (sh, dash, ksh, …). */
-"sh" | string;
-
-/**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
-export type ProfileKind_Serialize = 
-/**  Windows PowerShell 5.1 (`powershell.exe`). */
-"windowsPowerShell" | 
-/**  PowerShell 7 (`pwsh`). */
-"powerShell" | "cmd" | "gitBash" | 
-/**  A WSL distribution (`wsl.exe -d <name>`). */
-"wsl" | 
-/**  Developer PowerShell for Visual Studio. */
-"devPowerShell" | 
-/**  Developer Command Prompt for Visual Studio. */
-"devCmd" | "bash" | "zsh" | "fish" | 
-/**  Another POSIX shell (sh, dash, ksh, …). */
-"sh" | "custom";
 
 /**  A keyboard-interactive / password prompt line. */
 export type PromptLine = {
@@ -1306,15 +1305,9 @@ export type SessionTarget_Deserialize =
 { type: "local"; 
 /**
  *  Directory to start in (e.g. that of the tab it was opened from). Ignored unless it
- *  is an existing directory; the home directory is used otherwise. A start directory
- *  of the profile wins.
+ *  is an existing directory; the home directory is used otherwise.
  */
-cwd?: string | null; 
-/**
- *  Terminal profile to start (Settings → Terminal → Profiles); missing or unknown:
- *  the default profile, else the system shell.
- */
-profileId?: string | null } | 
+cwd?: string | null } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 
@@ -1328,15 +1321,9 @@ export type SessionTarget_Serialize =
 { type: "local"; 
 /**
  *  Directory to start in (e.g. that of the tab it was opened from). Ignored unless it
- *  is an existing directory; the home directory is used otherwise. A start directory
- *  of the profile wins.
+ *  is an existing directory; the home directory is used otherwise.
  */
-cwd: string | null; 
-/**
- *  Terminal profile to start (Settings → Terminal → Profiles); missing or unknown:
- *  the default profile, else the system shell.
- */
-profileId: string | null } | 
+cwd: string | null } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 
@@ -1416,9 +1403,6 @@ export type Snippet_Serialize = {
 	createdAt: number | null,
 	updatedAt: number | null,
 };
-
-/**  How a split lays out its children: side by side (`row`) or stacked (`column`). */
-export type SplitDirection = "row" | "column";
 
 /**  SSH protocol settings. */
 export type SshConfig = SshConfig_Serialize | SshConfig_Deserialize;
@@ -1607,51 +1591,6 @@ export type TerminalPrefs_Serialize = {
 	brightBold: boolean | null,
 };
 
-/**  A local shell a terminal tab can start. */
-export type TerminalProfile = TerminalProfile_Serialize | TerminalProfile_Deserialize;
-
-/**  A local shell a terminal tab can start. */
-export type TerminalProfile_Deserialize = {
-	/**  Stable id: derived from what was found for detected profiles, random for the user's. */
-	id: string,
-	name: string,
-	kind?: ProfileKind_Deserialize,
-	/**  Program to run (absolute path or a name looked up on `PATH`). */
-	program: string,
-	args?: string[],
-	/**
-	 *  Directory to start in; empty or missing: the directory of the tab it is opened from,
-	 *  else the home directory.
-	 */
-	cwd?: string | null,
-	env?: EnvVar[],
-	/**  Found on this computer (rather than added by the user). */
-	detected?: boolean,
-	/**  Left out of the new-tab menus. */
-	hidden?: boolean,
-};
-
-/**  A local shell a terminal tab can start. */
-export type TerminalProfile_Serialize = {
-	/**  Stable id: derived from what was found for detected profiles, random for the user's. */
-	id: string,
-	name: string,
-	kind: ProfileKind_Serialize,
-	/**  Program to run (absolute path or a name looked up on `PATH`). */
-	program: string,
-	args: string[],
-	/**
-	 *  Directory to start in; empty or missing: the directory of the tab it is opened from,
-	 *  else the home directory.
-	 */
-	cwd: string | null,
-	env: EnvVar[],
-	/**  Found on this computer (rather than added by the user). */
-	detected: boolean,
-	/**  Left out of the new-tab menus. */
-	hidden: boolean,
-};
-
 export type Transfer = Transfer_Serialize | Transfer_Deserialize;
 
 export type TransferState = "queued" | "running" | "paused" | "done" | "failed" | "cancelled";
@@ -1676,6 +1615,54 @@ export type Transfer_Serialize = {
 	error: string | null,
 };
 
+/**  What this device offers for unlocking. */
+export type UnlockCapabilities = UnlockCapabilities_Serialize | UnlockCapabilities_Deserialize;
+
+/**  What this device offers for unlocking. */
+export type UnlockCapabilities_Deserialize = {
+	/**  What "unlock with this device" uses here. */
+	device: DeviceKind,
+	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
+	deviceAvailable: boolean,
+	/**  Why passkeys cannot be used here, if they cannot. */
+	passkeyUnavailable?: string | null,
+	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */
+	passkeyNeedsPin: boolean,
+};
+
+/**  What this device offers for unlocking. */
+export type UnlockCapabilities_Serialize = {
+	/**  What "unlock with this device" uses here. */
+	device: DeviceKind,
+	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
+	deviceAvailable: boolean,
+	/**  Why passkeys cannot be used here, if they cannot. */
+	passkeyUnavailable: string | null,
+	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */
+	passkeyNeedsPin: boolean,
+};
+
+/**  How to unlock. */
+export type UnlockRequest = UnlockRequest_Serialize | UnlockRequest_Deserialize;
+
+/**  How to unlock. */
+export type UnlockRequest_Deserialize = { method: "password"; password: string } | 
+/**  Password and security key (two-factor unlock). */
+{ method: "twoFactor"; password: string; 
+/**  Security key PIN, when the app asks for it. */
+pin?: string | null } | 
+/**  Windows Hello, Touch ID or the key store. */
+{ method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin?: string | null };
+
+/**  How to unlock. */
+export type UnlockRequest_Serialize = { method: "password"; password: string } | 
+/**  Password and security key (two-factor unlock). */
+{ method: "twoFactor"; password: string; 
+/**  Security key PIN, when the app asks for it. */
+pin: string | null } | 
+/**  Windows Hello, Touch ID or the key store. */
+{ method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin: string | null };
+
 export type UpdateInfo = UpdateInfo_Serialize | UpdateInfo_Deserialize;
 
 export type UpdateInfo_Deserialize = {
@@ -1688,38 +1675,63 @@ export type UpdateInfo_Serialize = {
 	notes: string | null,
 };
 
+/**  A vault known on this device. */
+export type VaultEntry = VaultEntry_Serialize | VaultEntry_Deserialize;
+
+/**  A vault known on this device. */
+export type VaultEntry_Deserialize = {
+	name: string,
+	/**  Milliseconds since the epoch. */
+	lastOpened?: number | null,
+};
+
+/**  A vault known on this device. */
+export type VaultEntry_Serialize = {
+	name: string,
+	/**  Milliseconds since the epoch. */
+	lastOpened: number | null,
+};
+
 export type VaultStatus = VaultStatus_Serialize | VaultStatus_Deserialize;
 
 export type VaultStatus_Deserialize = {
 	/**  Names of all vaults on this device. */
 	vaults: string[],
-	/**  Name of the open vault, if any. */
+	/**  All vaults on this device with registry details. */
+	entries: VaultEntry_Deserialize[],
+	/**  Name of the selected vault, if any. */
 	active?: string | null,
 	locked: boolean,
-	hasPassword: boolean,
-	hasDeviceKey: boolean,
+	/**  Unlock methods of the selected vault on this device. */
+	methods: MethodsInfo,
+	capabilities: UnlockCapabilities_Deserialize,
 };
 
 export type VaultStatus_Serialize = {
 	/**  Names of all vaults on this device. */
 	vaults: string[],
-	/**  Name of the open vault, if any. */
+	/**  All vaults on this device with registry details. */
+	entries: VaultEntry_Serialize[],
+	/**  Name of the selected vault, if any. */
 	active: string | null,
 	locked: boolean,
-	hasPassword: boolean,
-	hasDeviceKey: boolean,
+	/**  Unlock methods of the selected vault on this device. */
+	methods: MethodsInfo,
+	capabilities: UnlockCapabilities_Serialize,
 };
 
 /**  Identifier of a [`crate::WorkspaceTemplate`]. */
 export type WorkspaceId = string;
+
+/**  Workspace layout mode. */
+export type WorkspaceMode = "split" | "focus";
 
 /**  One pane in a workspace template. */
 export type WorkspacePane = WorkspacePane_Serialize | WorkspacePane_Deserialize;
 
 /**  One pane in a workspace template. */
 export type WorkspacePane_Deserialize = {
-	/**  The host to connect to; `None` opens a local terminal. */
-	host?: HostId | null,
+	host: HostId,
 	title?: string | null,
 	cwd?: string | null,
 	command?: string | null,
@@ -1727,8 +1739,7 @@ export type WorkspacePane_Deserialize = {
 
 /**  One pane in a workspace template. */
 export type WorkspacePane_Serialize = {
-	/**  The host to connect to; `None` opens a local terminal. */
-	host: HostId | null,
+	host: HostId,
 	title: string | null,
 	cwd: string | null,
 	command: string | null,
@@ -1741,9 +1752,10 @@ export type WorkspaceTemplate = WorkspaceTemplate_Serialize | WorkspaceTemplate_
 export type WorkspaceTemplate_Deserialize = {
 	id: WorkspaceId,
 	label: string,
+	mode: WorkspaceMode,
 	panes: WorkspacePane_Deserialize[],
-	/**  How the panes are arranged; `None` lays them out in a grid. */
-	layout?: PaneLayout | null,
+	/**  Column fractions for the grid layout (sum to 1.0). */
+	columnSizes?: (number | null)[],
 	createdAt?: number | null,
 	updatedAt?: number | null,
 };
@@ -1752,9 +1764,10 @@ export type WorkspaceTemplate_Deserialize = {
 export type WorkspaceTemplate_Serialize = {
 	id: WorkspaceId,
 	label: string,
+	mode: WorkspaceMode,
 	panes: WorkspacePane_Serialize[],
-	/**  How the panes are arranged; `None` lays them out in a grid. */
-	layout: PaneLayout | null,
+	/**  Column fractions for the grid layout (sum to 1.0). */
+	columnSizes: (number | null)[],
 	createdAt: number | null,
 	updatedAt: number | null,
 };
