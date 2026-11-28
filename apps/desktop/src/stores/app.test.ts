@@ -1,7 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { VAULT_TAB, useApp, type TerminalTab } from './app';
+import { visibleTabs } from '@/features/terminal/tabActions';
+import { gridLayout, leaf } from '@/features/workspaces/paneTree';
+
+import { VAULT_TAB, useApp, type TerminalTab, type WorkspaceTab } from './app';
+
+/** The (first) split tab. */
+function workspace(): WorkspaceTab {
+  const ws = useApp.getState().tabs.find((t) => t.kind === 'workspace');
+  if (ws?.kind !== 'workspace') throw new Error('no split tab');
+  return ws;
+}
+
+/** Ids of the tabs in the tab bar. */
+const visible = () => visibleTabs(useApp.getState().tabs).map((t) => t.id);
 
 function term(id: string, extra: Partial<TerminalTab> = {}): TerminalTab {
   return {
@@ -62,8 +75,9 @@ describe('tab store', () => {
       id: 'w',
       kind: 'workspace',
       title: 'W',
+      layout: gridLayout(['p1', 'p2']) ?? leaf('p1'),
       panes: ['p1', 'p2'],
-      mode: 'split',
+      zoomed: null,
       broadcast: false,
       focused: 'p1',
       templateId: null,
@@ -103,29 +117,54 @@ describe('tab store', () => {
 
   it('splits a tab into panes and turns back into a tab', () => {
     const s = useApp.getState();
-    s.openTab(term('a'));
+    s.openTab(term('a', { hostId: 'h', protocol: 'ssh' }));
     s.openTab(term('b'));
-    expect(s.splitPane('a', 'a2', 'w', '/srv')).toBe('a2');
+    expect(s.splitPane('a', 'right', 'a2', 'w', '/srv')).toBe('a2');
     let st = useApp.getState();
     expect(st.activeTab).toBe('w');
-    // The workspace takes the tab's place; panes are hidden from the tab bar.
+    // The split takes the tab's place; panes are hidden from the tab bar.
     expect(st.tabs.map((t) => t.id)).toEqual(['w', 'a', 'b', 'a2']);
-    const ws = st.tabs[0];
-    expect(ws?.kind === 'workspace' && ws.panes).toEqual(['a', 'a2']);
-    expect(ws?.kind === 'workspace' && ws.focused).toBe('a2');
-    const pane = st.tabs.find((t) => t.id === 'a2');
-    expect(pane?.kind === 'terminal' && pane.cwd).toBe('/srv');
-    // Splitting the workspace adds a pane like the focused one.
-    s.splitPane('w', 'a3', 'unused');
-    st = useApp.getState();
-    expect(st.tabs[0]?.kind === 'workspace' && st.tabs[0].panes).toEqual(['a', 'a2', 'a3']);
-    s.cyclePane('w', 1);
-    expect(
-      useApp.getState().tabs[0]?.kind === 'workspace' && useApp.getState().tabs[0],
-    ).toMatchObject({
-      focused: 'a',
+    let ws = workspace();
+    expect(ws.panes).toEqual(['a', 'a2']);
+    expect(ws.layout).toMatchObject({ type: 'split', direction: 'row' });
+    expect(ws.focused).toBe('a2');
+    // The new pane is a new connection like the source pane.
+    expect(st.tabs.find((t) => t.id === 'a2')).toMatchObject({
+      hostId: 'h',
+      protocol: 'ssh',
+      cwd: '/srv',
+      workspace: 'w',
+      sessionId: null,
     });
+    // Splitting the split tab splits its focused pane, here downwards.
+    s.splitPane('w', 'bottom', 'a3', 'unused');
+    ws = workspace();
+    expect(ws.panes).toEqual(['a', 'a2', 'a3']);
+    expect(ws.layout).toEqual({
+      type: 'split',
+      direction: 'row',
+      sizes: [0.5, 0.5],
+      children: [
+        leaf('a'),
+        {
+          type: 'split',
+          direction: 'column',
+          sizes: [0.5, 0.5],
+          children: [leaf('a2'), leaf('a3')],
+        },
+      ],
+    });
+    s.cyclePane('w', 1);
+    expect(workspace().focused).toBe('a');
+    // Focus moves by geometry.
+    expect(s.focusDirection('w', 'right')).toBe(true);
+    expect(workspace().focused).toBe('a2');
+    expect(s.focusDirection('w', 'down')).toBe(true);
+    expect(workspace().focused).toBe('a3');
+    expect(s.focusDirection('w', 'down')).toBe(false);
+    // Closing the focused pane focuses its sibling.
     s.closePane('w', 'a3');
+    expect(workspace().focused).toBe('a2');
     s.closePane('w', 'a');
     st = useApp.getState();
     expect(st.tabs.map((t) => t.id)).toEqual(['a2', 'b']);
@@ -133,6 +172,78 @@ describe('tab store', () => {
     expect(back?.kind === 'terminal' && back.workspace).toBeUndefined();
     expect(st.activeTab).toBe('a2');
     expect(st.closedTabs.map((t) => t.title)).toEqual(['a', 'a']);
+  });
+
+  it('resizes and maximizes panes', () => {
+    const s = useApp.getState();
+    s.openTab(term('a'));
+    s.splitPane('a', 'right', 'b', 'w');
+    s.focusPane('w', 'a');
+    s.resizeFocused('w', 'right', 0.1);
+    const { layout } = workspace();
+    expect(layout.type === 'split' && layout.sizes.map((x) => x.toFixed(2))).toEqual([
+      '0.60',
+      '0.40',
+    ]);
+    s.toggleZoom('w');
+    expect(workspace().zoomed).toBe('a');
+    // Moving focus out of a maximized pane restores the split.
+    s.focusDirection('w', 'right');
+    expect(workspace()).toMatchObject({ zoomed: null, focused: 'b' });
+  });
+
+  it('drops tabs and panes onto panes, and panes onto the tab bar', () => {
+    const s = useApp.getState();
+    s.openTab(term('a'));
+    s.openTab(term('b'));
+    s.openTab(term('c'));
+    // A tab dropped on the right edge of a plain tab splits it.
+    s.activate('a');
+    s.dropOnPane('b', 'a', 'a', 'right', 'w');
+    expect(useApp.getState().activeTab).toBe('w');
+    expect(visible()).toEqual(['w', 'c']);
+    expect(workspace().panes).toEqual(['a', 'b']);
+    expect(workspace().focused).toBe('b');
+    // The centre swaps: `c` takes `a`'s place, `a` becomes a tab where `c` was.
+    s.dropOnPane('c', 'w', 'a', 'center', 'unused');
+    expect(workspace().panes).toEqual(['c', 'b']);
+    expect(visible()).toEqual(['w', 'a']);
+    // Panes rearrange within the split.
+    s.dropOnPane('b', 'w', 'c', 'top', 'unused');
+    expect(workspace().layout).toEqual({
+      type: 'split',
+      direction: 'column',
+      sizes: [0.5, 0.5],
+      children: [leaf('b'), leaf('c')],
+    });
+    // A pane dragged to the tab bar becomes a tab; a split left with one pane a plain tab.
+    s.detachPane('w', 'b', 'a');
+    const st = useApp.getState();
+    expect(visible()).toEqual(['c', 'b', 'a']);
+    expect(st.activeTab).toBe('b');
+    expect(st.tabs.some((t) => t.kind === 'workspace')).toBe(false);
+    // Reordering tabs.
+    s.placeTab('a', 'c');
+    expect(visible()).toEqual(['a', 'c', 'b']);
+    s.placeTab('a', null);
+    expect(visible()).toEqual(['c', 'b', 'a']);
+  });
+
+  it('moves a whole split into another one', () => {
+    const s = useApp.getState();
+    s.openTab(term('a'));
+    s.splitPane('a', 'right', 'a2', 'w1');
+    s.openTab(term('b'));
+    s.splitPane('b', 'bottom', 'b2', 'w2');
+    s.activate('w1');
+    s.dropOnPane('w2', 'w1', 'a2', 'right', 'unused');
+    expect(visible()).toEqual(['w1']);
+    expect(workspace().panes).toEqual(['a', 'a2', 'b', 'b2']);
+    const terminals = useApp.getState().tabs.filter((t) => t.kind === 'terminal');
+    expect(terminals.every((t) => t.workspace === 'w1')).toBe(true);
+    // Not onto itself.
+    s.dropOnPane('w1', 'w1', 'a', 'left', 'unused');
+    expect(workspace().panes).toEqual(['a', 'a2', 'b', 'b2']);
   });
 
   it('clears finished activity when a tab is shown, but not a running command', () => {

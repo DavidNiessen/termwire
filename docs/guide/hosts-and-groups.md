@@ -54,7 +54,7 @@ Create a group with **New group**, nest it under another group, and move hosts i
 
 ## Connecting
 
-Double-click a host, press <kbd>Enter</kbd> on it, or use **Connect**. Select several hosts and choose **Connect all**, or create a [workspace](/guide/workspaces) from the selection. Use **Open in SFTP** to browse its files instead.
+Double-click a host, press <kbd>Enter</kbd> on it, or use **Connect**. Select several hosts and choose **Connect all**, or tick several hosts in the new-tab dialog to open them as [panes of one tab](/guide/workspaces#splitting). Use **Open in SFTP** to browse its files instead.
 
 While connected, the tab's status dot shows the state: connecting, connected (with an indicator for unread output in background tabs), error or disconnected. If the network drops, Vaultport reconnects automatically (Settings → Terminal → _Reconnect automatically after network loss_), and **Reconnect** is always one click away.
 

@@ -3,11 +3,12 @@
 import { LayoutGrid, Search, SquareTerminal } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/overlay';
-import { newId } from '@/lib/ipc';
+import { newId, type WorkspaceTemplate } from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
 import { usePlatform } from '@/lib/platform';
 import { useHosts, useWorkspaces } from '@/lib/queries';
@@ -18,6 +19,9 @@ import { ProfileIcon } from '../terminal/ProfileMenu';
 import { useProfiles, visibleProfiles } from '../terminal/profiles';
 import { protocolFor, useSessions } from '../terminal/sessions';
 import { openLocalTerminal } from '../terminal/tabActions';
+import { newWorkspace } from '../workspaces/paneOps';
+import { gridLayout } from '../workspaces/paneTree';
+import { tabsForTemplate } from '../workspaces/templates';
 
 export function NewTabDialog() {
   const { t } = useTranslation();
@@ -73,16 +77,21 @@ export function NewTabDialog() {
         ],
       }));
     });
-    openTab({
-      id: wsId,
-      kind: 'workspace',
-      title: t('workspaces.defaultName', { count: picked.length }),
-      panes: paneIds,
-      mode: 'split',
-      broadcast: false,
-      focused: paneIds[0] ?? null,
-      templateId: null,
-    });
+    const layout = gridLayout(paneIds);
+    if (layout) {
+      openTab(newWorkspace(wsId, t('workspaces.defaultName', { count: picked.length }), layout));
+    }
+    close();
+  };
+
+  const openTemplate = (w: WorkspaceTemplate) => {
+    const opened = tabsForTemplate(w, hosts, platform.localTerminal);
+    if (!opened) {
+      toast.error(t('workspaces.nothingToOpen'));
+      return;
+    }
+    useApp.setState((s) => ({ tabs: [...s.tabs, ...opened.tabs] }));
+    useApp.getState().activate(opened.active);
     close();
   };
 
@@ -162,12 +171,7 @@ export function NewTabDialog() {
                 key={w.id}
                 type="button"
                 className="hover:bg-surface-2 flex h-10 items-center gap-3 rounded-lg px-2 text-left text-[13px]"
-                onClick={() => {
-                  window.dispatchEvent(
-                    new CustomEvent('vaultport:restore-workspace', { detail: w.id }),
-                  );
-                  close();
-                }}
+                onClick={() => openTemplate(w)}
               >
                 <LayoutGrid className="text-muted size-4" />
                 <span className="flex-1">{w.label}</span>

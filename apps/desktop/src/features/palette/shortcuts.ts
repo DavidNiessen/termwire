@@ -64,10 +64,19 @@ export type ShortcutId =
   | 'zoomReset'
   | 'paste'
   | 'broadcast'
-  | 'splitMode'
-  | 'splitPane'
+  | 'splitRight'
+  | 'splitDown'
+  | 'focusPaneLeft'
+  | 'focusPaneRight'
+  | 'focusPaneUp'
+  | 'focusPaneDown'
   | 'nextPane'
-  | 'prevPane';
+  | 'prevPane'
+  | 'resizePaneLeft'
+  | 'resizePaneRight'
+  | 'resizePaneUp'
+  | 'resizePaneDown'
+  | 'zoomPane';
 
 const both = (...keys: string[]) => ({ apple: keys, other: keys });
 
@@ -117,7 +126,8 @@ export const SHORTCUTS: Shortcut[] = [
     label: 'shortcuts.nextTab',
     group: 'tabs',
     scope: 'global',
-    apple: ['Ctrl+Tab', 'Mod+Shift+]', 'Mod+Alt+Right'],
+    // ⌘⌥ + arrows move between split panes, as in iTerm.
+    apple: ['Ctrl+Tab', 'Mod+Shift+]'],
     other: ['Ctrl+Tab', 'Ctrl+PageDown'],
   },
   {
@@ -125,7 +135,7 @@ export const SHORTCUTS: Shortcut[] = [
     label: 'shortcuts.prevTab',
     group: 'tabs',
     scope: 'global',
-    apple: ['Ctrl+Shift+Tab', 'Mod+Shift+[', 'Mod+Alt+Left'],
+    apple: ['Ctrl+Shift+Tab', 'Mod+Shift+['],
     other: ['Ctrl+Shift+Tab', 'Ctrl+PageUp'],
   },
   {
@@ -268,20 +278,56 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+Shift+B'),
   },
+  // Split panes: iTerm's keys on Apple platforms; elsewhere Ctrl+Shift (which terminals keep
+  // for themselves) plus Windows Terminal's Alt+Shift keys. Pane focus and resize keys only
+  // act in a split, so outside one Alt+arrows still reach the shell.
   {
-    id: 'splitMode',
-    label: 'shortcuts.splitMode',
+    id: 'splitRight',
+    label: 'shortcuts.splitRight',
     group: 'workspaces',
     scope: 'global',
-    ...both('Mod+Shift+M'),
+    apple: ['Mod+D'],
+    other: ['Ctrl+Shift+D', 'Alt+Shift+='],
   },
   {
-    id: 'splitPane',
-    label: 'shortcuts.splitPane',
+    id: 'splitDown',
+    label: 'shortcuts.splitDown',
     group: 'workspaces',
     scope: 'global',
-    apple: ['Mod+D', 'Mod+Shift+D'],
-    other: ['Ctrl+Shift+D', 'Alt+Shift+D'],
+    apple: ['Mod+Shift+D'],
+    other: ['Ctrl+Alt+Shift+D', 'Alt+Shift+-'],
+  },
+  {
+    id: 'focusPaneLeft',
+    label: 'shortcuts.focusPaneLeft',
+    group: 'workspaces',
+    scope: 'global',
+    apple: ['Mod+Alt+Left'],
+    other: ['Alt+Left'],
+  },
+  {
+    id: 'focusPaneRight',
+    label: 'shortcuts.focusPaneRight',
+    group: 'workspaces',
+    scope: 'global',
+    apple: ['Mod+Alt+Right'],
+    other: ['Alt+Right'],
+  },
+  {
+    id: 'focusPaneUp',
+    label: 'shortcuts.focusPaneUp',
+    group: 'workspaces',
+    scope: 'global',
+    apple: ['Mod+Alt+Up'],
+    other: ['Alt+Up'],
+  },
+  {
+    id: 'focusPaneDown',
+    label: 'shortcuts.focusPaneDown',
+    group: 'workspaces',
+    scope: 'global',
+    apple: ['Mod+Alt+Down'],
+    other: ['Alt+Down'],
   },
   {
     id: 'nextPane',
@@ -298,6 +344,45 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Mod+['],
     other: ['Ctrl+Alt+Left'],
+  },
+  {
+    id: 'resizePaneLeft',
+    label: 'shortcuts.resizePaneLeft',
+    group: 'workspaces',
+    scope: 'global',
+    apple: ['Mod+Ctrl+Left'],
+    other: ['Alt+Shift+Left'],
+  },
+  {
+    id: 'resizePaneRight',
+    label: 'shortcuts.resizePaneRight',
+    group: 'workspaces',
+    scope: 'global',
+    apple: ['Mod+Ctrl+Right'],
+    other: ['Alt+Shift+Right'],
+  },
+  {
+    id: 'resizePaneUp',
+    label: 'shortcuts.resizePaneUp',
+    group: 'workspaces',
+    scope: 'global',
+    apple: ['Mod+Ctrl+Up'],
+    other: ['Alt+Shift+Up'],
+  },
+  {
+    id: 'resizePaneDown',
+    label: 'shortcuts.resizePaneDown',
+    group: 'workspaces',
+    scope: 'global',
+    apple: ['Mod+Ctrl+Down'],
+    other: ['Alt+Shift+Down'],
+  },
+  {
+    id: 'zoomPane',
+    label: 'shortcuts.zoomPane',
+    group: 'workspaces',
+    scope: 'global',
+    ...both('Mod+Shift+Enter'),
   },
 ];
 

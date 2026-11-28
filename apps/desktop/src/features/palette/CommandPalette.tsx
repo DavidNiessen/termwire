@@ -11,10 +11,12 @@ import {
   History,
   KeyRound,
   Lock,
+  Maximize2,
   Moon,
   Pencil,
   Plug,
   Plus,
+  Rows2,
   Search,
   Settings,
   Sparkles,
@@ -271,11 +273,29 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               : null}
             {current?.kind === 'terminal' || current?.kind === 'workspace'
               ? action(
-                  t('shortcuts.splitPane'),
+                  t('shortcuts.splitRight'),
                   <Columns2 />,
-                  () => splitPane(current.id),
-                  ['split', 'pane'],
-                  'splitPane',
+                  () => splitPane(current.id, 'right'),
+                  ['split', 'pane', 'vertical'],
+                  'splitRight',
+                )
+              : null}
+            {current?.kind === 'terminal' || current?.kind === 'workspace'
+              ? action(
+                  t('shortcuts.splitDown'),
+                  <Rows2 />,
+                  () => splitPane(current.id, 'bottom'),
+                  ['split', 'pane', 'horizontal'],
+                  'splitDown',
+                )
+              : null}
+            {current?.kind === 'workspace' && current.panes.length > 1
+              ? action(
+                  t('shortcuts.zoomPane'),
+                  <Maximize2 />,
+                  () => useApp.getState().toggleZoom(current.id),
+                  ['split', 'pane', 'zoom', 'maximize'],
+                  'zoomPane',
                 )
               : null}
             {current?.kind === 'terminal'

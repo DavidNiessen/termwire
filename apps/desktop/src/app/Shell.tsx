@@ -43,6 +43,7 @@ import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer'
 import { AgentApprovals } from '../features/agents/AgentApprovals';
 import { useSessions } from '../features/terminal/sessions';
 import {
+  activeSplit,
   activeTerminal,
   currentTabId,
   cycleTab,
@@ -56,6 +57,8 @@ import {
 } from '../features/terminal/tabActions';
 import { useProfileSetup } from '../features/terminal/profiles';
 import { useTabRestore } from '../features/terminal/restore';
+import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
+import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { SerialDialog } from '../features/terminal/SerialDialog';
 import { GlobalPrompts } from './GlobalPrompts';
@@ -69,6 +72,27 @@ interface ShellProps {
 }
 
 const NO_OVERRIDES: ShortcutOverrides = {};
+
+const PANE_DIRECTION: Record<
+  | 'focusPaneLeft'
+  | 'focusPaneRight'
+  | 'focusPaneUp'
+  | 'focusPaneDown'
+  | 'resizePaneLeft'
+  | 'resizePaneRight'
+  | 'resizePaneUp'
+  | 'resizePaneDown',
+  Direction
+> = {
+  focusPaneLeft: 'left',
+  focusPaneRight: 'right',
+  focusPaneUp: 'up',
+  focusPaneDown: 'down',
+  resizePaneLeft: 'left',
+  resizePaneRight: 'right',
+  resizePaneUp: 'up',
+  resizePaneDown: 'down',
+};
 
 function useShortcuts(onLock: () => void) {
   const platform = usePlatform();
@@ -111,15 +135,44 @@ function useShortcuts(onLock: () => void) {
           } else if (id) requestClose(id);
           break;
         }
-        case 'splitPane': {
+        case 'splitRight':
+        case 'splitDown': {
           const id = currentTabId();
-          if (id) splitPane(id);
+          const kind = s.tabs.find((x) => x.id === id)?.kind;
+          if (id && (kind === 'terminal' || kind === 'workspace')) {
+            splitPane(id, action === 'splitRight' ? 'right' : 'bottom');
+          } else handled = false;
           break;
         }
         case 'nextPane':
         case 'prevPane': {
-          const tab = s.tabs.find((x) => x.id === s.activeTab);
-          if (tab?.kind === 'workspace') s.cyclePane(tab.id, action === 'nextPane' ? 1 : -1);
+          const ws = activeSplit();
+          if (ws) s.cyclePane(ws.id, action === 'nextPane' ? 1 : -1);
+          else handled = false;
+          break;
+        }
+        // Pane keys only act in a split; elsewhere the key goes to the terminal.
+        case 'focusPaneLeft':
+        case 'focusPaneRight':
+        case 'focusPaneUp':
+        case 'focusPaneDown': {
+          const ws = activeSplit();
+          if (ws) s.focusDirection(ws.id, PANE_DIRECTION[action]);
+          else handled = false;
+          break;
+        }
+        case 'resizePaneLeft':
+        case 'resizePaneRight':
+        case 'resizePaneUp':
+        case 'resizePaneDown': {
+          const ws = activeSplit();
+          if (ws) s.resizeFocused(ws.id, PANE_DIRECTION[action], 0.05);
+          else handled = false;
+          break;
+        }
+        case 'zoomPane': {
+          const ws = activeSplit();
+          if (ws) s.toggleZoom(ws.id);
           else handled = false;
           break;
         }
@@ -160,12 +213,6 @@ function useShortcuts(onLock: () => void) {
         case 'broadcast': {
           const ws = s.tabs.find((x) => x.id === s.activeTab);
           if (ws?.kind === 'workspace') s.updateTab(ws.id, { broadcast: !ws.broadcast });
-          break;
-        }
-        case 'splitMode': {
-          const ws = s.tabs.find((x) => x.id === s.activeTab);
-          if (ws?.kind === 'workspace')
-            s.updateTab(ws.id, { mode: ws.mode === 'split' ? 'focus' : 'split' });
           break;
         }
         default: {
@@ -248,7 +295,10 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
           >
             <div className="min-w-0 flex-1">
               {tab.kind === 'terminal' ? (
-                <TerminalSlot id={tab.id} visible={active} className="h-full" />
+                // A tab or pane dragged onto a plain terminal tab splits it.
+                <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="h-full">
+                  <TerminalSlot id={tab.id} visible={active} className="h-full" />
+                </div>
               ) : null}
               {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
               {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
@@ -303,6 +353,7 @@ function DesktopShell({ status, onStatus, onLock }: ShellProps) {
         <SessionArea tabs={tabs} activeTab={activeTab} />
         <TerminalLayer />
       </main>
+      <PaneDragLayer />
       {showInspector && bp !== 'desktop' ? (
         <Sheet open onOpenChange={(o) => !o && select(null)} title="">
           <Inspector />

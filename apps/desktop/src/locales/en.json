@@ -581,7 +581,7 @@
       "tabs": "Tabs",
       "app": "App",
       "terminal": "Terminal",
-      "workspaces": "Workspaces",
+      "workspaces": "Split panes & workspaces",
       "fixed": "Built in"
     },
     "shortcutPress": "Press keys…",
@@ -726,7 +726,6 @@
     "search": "Search in terminal",
     "settings": "Settings",
     "sidePanel": "Toggle side panel",
-    "splitMode": "Toggle split / focus",
     "connect": "Connect to a host…",
     "reopenTab": "Reopen closed tab",
     "duplicateTab": "Duplicate tab",
@@ -745,9 +744,19 @@
     "zoomOut": "Smaller text",
     "zoomReset": "Reset text size",
     "paste": "Paste",
-    "splitPane": "Split pane",
     "nextPane": "Next pane",
-    "prevPane": "Previous pane"
+    "prevPane": "Previous pane",
+    "splitRight": "Split right",
+    "splitDown": "Split down",
+    "focusPaneLeft": "Focus pane on the left",
+    "focusPaneRight": "Focus pane on the right",
+    "focusPaneUp": "Focus pane above",
+    "focusPaneDown": "Focus pane below",
+    "resizePaneLeft": "Move divider left",
+    "resizePaneRight": "Move divider right",
+    "resizePaneUp": "Move divider up",
+    "resizePaneDown": "Move divider down",
+    "zoomPane": "Maximize / restore pane"
   },
   "snippets": {
     "all": "All",
@@ -980,11 +989,37 @@
     "create_other": "Create workspace ({{count}})",
     "defaultName_one": "Workspace",
     "defaultName_other": "Workspace · {{count}} hosts",
-    "focusMode": "Focus",
     "saveTemplate": "Save",
     "saved": "Workspace saved",
     "select": "Select {{host}}",
-    "splitView": "Split view",
-    "templates": "Workspaces"
+    "templates": "Workspaces",
+    "saveHint": "Save these panes and their layout to reopen them from the new-tab dialog",
+    "nothingToSave": "Nothing to save: only saved hosts and local terminals can be part of a workspace.",
+    "nothingToOpen": "None of the hosts of this workspace exist any more."
+  },
+  "panes": {
+    "label": "Panes",
+    "split": "Split",
+    "maximize": "Maximize pane",
+    "restore": "Restore panes",
+    "maximized_one": "Maximized · {{count}} pane",
+    "maximized_other": "Maximized · show all {{count}} panes",
+    "equalize": "Equal sizes",
+    "toNewTab": "Move to new tab",
+    "close": "Close pane",
+    "menu": "Pane actions for {{title}}",
+    "dragHint": "Drag to move this pane: onto another pane’s edge, its centre to swap, or the tab bar for a tab of its own",
+    "divider": "Resize panes",
+    "dividerHint": "Drag to resize, double-click for equal sizes",
+    "full_one": "A tab holds at most {{count}} pane.",
+    "full_other": "A tab holds at most {{count}} panes.",
+    "noRoom": "Not enough room to split this pane. Make the window or pane larger first.",
+    "zone": {
+      "left": "Left",
+      "right": "Right",
+      "top": "Top",
+      "bottom": "Bottom",
+      "center": "Swap"
+    }
   }
 }
