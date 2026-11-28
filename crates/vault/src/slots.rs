@@ -10,8 +10,12 @@
 //! KEK = HKDF-SHA256(salt = "termwire/kek/v2", ikm,
 //!                   info = "<vault id>|<slot id>|<kind>")
 //! blob = XChaCha20-Poly1305(KEK, VK,
-//!        aad = "termwire/vk-wrap/v2|<vault id>|<slot id>|<kind>|" ‖ hex(SHA-256(kdf, meta)))
+//!        aad = "termwire/vk-wrap/v3|<vault id>|<slot id>|<kind>|"
+//!              ‖ hex(SHA-256(kdf, meta, label, created_at)))
 //! ```
+//!
+//! Slots sealed before label and creation time were bound use the `v2` AAD with
+//! `hex(SHA-256(kdf, meta))`; they are still opened.
 //!
 //! | Kind               | Password input        | Factor                                       |
 //! | ------------------ | --------------------- | -------------------------------------------- |
@@ -23,9 +27,10 @@
 //! | `autoUnlock`       | —                     | random key in the OS key store (no prompt)   |
 //! | `recoveryCode`     | —                     | a single-use recovery code ([`crate::recovery`]) |
 //!
-//! The slot's KDF parameters and its public metadata (`meta`: credential ids, salts,
-//! public keys, challenges) are authenticated through the AAD, so they cannot be swapped
-//! or altered without the unwrap failing. The vault crate knows nothing about how a factor
+//! The slot's KDF parameters, its public metadata (`meta`: credential ids, salts, public
+//! keys, challenges), its label and its creation time are authenticated through the AAD, so
+//! they cannot be swapped or altered without the unwrap failing. The header as a whole is not
+//! authenticated: slots can be removed, or replaced by an older copy of themselves. The vault crate knows nothing about how a factor
 //! is obtained; that is the app's job (Windows Hello, Secure Enclave, security keys, key
 //! stores).
 //!
@@ -285,18 +290,20 @@ fn derive_kek(
     Ok(SymmetricKey::from_bytes(*out))
 }
 
-fn slot_aad(
-    vault_id: Uuid,
-    slot_id: Uuid,
-    kind: SlotKind,
-    kdf: Option<&KdfParams>,
-    meta: &Value,
-) -> Result<Vec<u8>, VaultError> {
-    let bound = serde_json::to_vec(&(kdf, meta))?;
+/// The AAD of a slot. `v3` also binds the label and the creation time; slots sealed by older
+/// versions use the `v2` AAD without them.
+fn slot_aad(vault_id: Uuid, slot: &Slot, v3: bool) -> Result<Vec<u8>, VaultError> {
+    let (version, bound) = if v3 {
+        let fields = (&slot.kdf, &slot.meta, &slot.label, slot.created_at);
+        (3, serde_json::to_vec(&fields)?)
+    } else {
+        (2, serde_json::to_vec(&(&slot.kdf, &slot.meta))?)
+    };
     let digest = hex::encode(Sha256::digest(&bound));
     Ok(format!(
-        "termwire/vk-wrap/v2|{vault_id}|{slot_id}|{}|{digest}",
-        kind.as_str()
+        "termwire/vk-wrap/v{version}|{vault_id}|{}|{}|{digest}",
+        slot.id,
+        slot.kind.as_str()
     )
     .into_bytes())
 }
@@ -314,12 +321,8 @@ impl Slot {
         new: &NewSlot<'_>,
         created_at: i64,
     ) -> Result<Self, VaultError> {
-        let id = Uuid::new_v4();
-        let kek = derive_kek(vault_id, id, new.kind, new.kdf.as_ref(), &new.secret)?;
-        let aad = slot_aad(vault_id, id, new.kind, new.kdf.as_ref(), &new.meta)?;
-        let blob = kek.seal(&aad, vk.as_bytes())?;
-        Ok(Self {
-            id,
+        let mut slot = Self {
+            id: Uuid::new_v4(),
             kind: new.kind,
             label: new.label.chars().take(64).collect(),
             created_at,
@@ -327,8 +330,12 @@ impl Slot {
             meta: new.meta.clone(),
             failures: 0,
             legacy: false,
-            blob: B64.encode(blob),
-        })
+            blob: String::new(),
+        };
+        let kek = derive_kek(vault_id, slot.id, new.kind, new.kdf.as_ref(), &new.secret)?;
+        let blob = kek.seal(&slot_aad(vault_id, &slot, true)?, vk.as_bytes())?;
+        slot.blob = B64.encode(blob);
+        Ok(slot)
     }
 
     /// Unwraps the vault key with `secret`.
@@ -352,8 +359,12 @@ impl Slot {
             kek.open(legacy_aad(method, vault_id).as_bytes(), &blob)?
         } else {
             let kek = derive_kek(vault_id, self.id, self.kind, self.kdf.as_ref(), secret)?;
-            let aad = slot_aad(vault_id, self.id, self.kind, self.kdf.as_ref(), &self.meta)?;
-            kek.open(&aad, &blob)?
+            match kek.open(&slot_aad(vault_id, self, true)?, &blob) {
+                Err(VaultError::Authentication) => {
+                    kek.open(&slot_aad(vault_id, self, false)?, &blob)?
+                }
+                r => r?,
+            }
         };
         SymmetricKey::from_slice(&vk)
     }
@@ -477,7 +488,44 @@ mod tests {
                 SlotKind::Device
             };
             assert!(retyped.open(vault_id, &good).is_err());
+            // So are the label and the creation time.
+            let mut relabeled = slot.clone();
+            relabeled.label = "y".into();
+            assert!(relabeled.open(vault_id, &good).is_err());
+            let mut redated = slot.clone();
+            redated.created_at = 1;
+            assert!(redated.open(vault_id, &good).is_err());
         }
+    }
+
+    #[test]
+    fn slots_sealed_with_the_v2_aad_still_open() {
+        let vk = SymmetricKey::generate().unwrap();
+        let vault_id = Uuid::new_v4();
+        let mut slot = Slot::seal(&vk, vault_id, &NewSlot::password(b"pw", kdf()), 5).unwrap();
+        let kek = derive_kek(
+            vault_id,
+            slot.id,
+            slot.kind,
+            slot.kdf.as_ref(),
+            &SlotSecret::password(b"pw"),
+        )
+        .unwrap();
+        // The AAD as earlier versions computed it.
+        let bound = serde_json::to_vec(&(slot.kdf.as_ref(), &slot.meta)).unwrap();
+        let aad = format!(
+            "termwire/vk-wrap/v2|{vault_id}|{}|password|{}",
+            slot.id,
+            hex::encode(Sha256::digest(&bound))
+        );
+        let blob = kek.seal(aad.as_bytes(), vk.as_bytes()).unwrap();
+        slot.blob = B64.encode(blob);
+        let opened = slot.open(vault_id, &SlotSecret::password(b"pw")).unwrap();
+        assert_eq!(opened.as_bytes(), vk.as_bytes());
+        // Their label is not bound.
+        slot.label = "renamed".into();
+        slot.open(vault_id, &SlotSecret::password(b"pw")).unwrap();
+        assert!(slot.open(vault_id, &SlotSecret::password(b"px")).is_err());
     }
 
     #[test]
