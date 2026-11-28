@@ -1110,7 +1110,7 @@
     "noMethods": "No unlock method for this vault is set up on this device. Restore a backup or pair with another device.",
     "twoFactorHint": "You will confirm with your security key next.",
     "deviceHint": {
-      "windowsHello": "Face, fingerprint or Windows Hello PIN. The unlock key is bound to a Windows Hello key in this PC's TPM; nothing in Credential Manager opens the vault.",
+      "windowsHello": "Face, fingerprint or Windows Hello PIN. The unlock key is bound to a Windows Hello key in this PC's TPM; nothing in Credential Manager opens the vault. Turning it on asks twice, once to create the key and once to confirm it; unlocking asks once.",
       "touchId": "Touch ID or your Mac password. The unlock key is sealed by a key in the Secure Enclave.",
       "keyStore": "Keeps an unlock key in the system key store of this device."
     },

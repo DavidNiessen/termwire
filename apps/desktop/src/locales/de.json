@@ -1110,7 +1110,7 @@
     "noMethods": "Für diesen Tresor ist auf diesem Gerät keine Entsperrmethode eingerichtet. Stelle ein Backup wieder her oder kopple ein anderes Gerät.",
     "twoFactorHint": "Danach bestätigst du mit deinem Sicherheitsschlüssel.",
     "deviceHint": {
-      "windowsHello": "Gesicht, Fingerabdruck oder Windows-Hello-PIN. Der Entsperrschlüssel ist an einen Windows-Hello-Schlüssel im TPM dieses PCs gebunden; nichts in der Anmeldeinformationsverwaltung öffnet den Tresor.",
+      "windowsHello": "Gesicht, Fingerabdruck oder Windows-Hello-PIN. Der Entsperrschlüssel ist an einen Windows-Hello-Schlüssel im TPM dieses PCs gebunden; nichts in der Anmeldeinformationsverwaltung öffnet den Tresor. Beim Einschalten fragt Windows zweimal, einmal zum Erstellen des Schlüssels und einmal zur Bestätigung; beim Entsperren nur einmal.",
       "touchId": "Touch ID oder dein Mac-Passwort. Der Entsperrschlüssel ist mit einem Schlüssel in der Secure Enclave versiegelt.",
       "keyStore": "Bewahrt einen Entsperrschlüssel im System-Schlüsselspeicher dieses Geräts auf."
     },
