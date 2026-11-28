@@ -340,6 +340,35 @@ const handlers: Record<string, Handler> = {
   list_keys: keys.list,
   save_key_meta: keys.save,
   delete_key_meta: keys.remove,
+  // Simulates one resident ed25519-sk key on the security key.
+  key_import_fido2_resident: (a) => {
+    const id = uuid(310);
+    if (db.keys.has(id)) return { imported: 0, skipped: 1 };
+    const now = Date.now();
+    db.keys.set(id, {
+      id,
+      label: a.label as string,
+      algorithm: 'skEd25519',
+      publicKey:
+        'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAINSoElFleH+nN83FoLqqepJjN+y7Gs5lrn7qXjBqQZyuAAAABHNzaDo= security-key',
+      fingerprint: 'SHA256:mock-resident-security-key',
+      storage: {
+        type: 'fido2',
+        secret: uuid(311),
+        application: 'ssh:',
+        require_pin: false,
+        require_presence: true,
+      },
+      encrypted: false,
+      bits: null,
+      passphrase: null,
+      certificate: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    emit('key');
+    return { imported: 1, skipped: 0 };
+  },
   list_snippets: snippets.list,
   save_snippet: snippets.save,
   delete_snippet: snippets.remove,

@@ -87,6 +87,12 @@ export const commands = {
 	/**  Enrolls a FIDO2 security key (touch and, if configured, PIN on the device). */
 	keyEnrollFido2: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_enroll_fido2", { label }, options),
 	/**
+	 *  Imports the resident SSH keys stored on a FIDO2 security key, like `ssh-keygen -K`.
+	 *  Asks for the security key PIN through the usual prompt; keys already in the vault (same
+	 *  fingerprint) are skipped. `label` names keys created with the default application.
+	 */
+	keyImportFido2Resident: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<ResidentImport>("key_import_fido2_resident", { label }, options),
+	/**
 	 *  Creates a non-exportable key in the device's secure hardware (Secure Enclave, Windows
 	 *  Hello / TPM, Android Keystore).
 	 */
@@ -1136,6 +1142,14 @@ export type ProxyConfig_Serialize = {
 
 /**  HTTP / SOCKS proxy kinds. SOCKS4 is intentionally unsupported (no auth, no IPv6, no DNS). */
 export type ProxyKind = "http" | "socks5";
+
+/**  Outcome of [`key_import_fido2_resident`]. */
+export type ResidentImport = {
+	/**  Keys added to the vault. */
+	imported: number,
+	/**  SSH keys on the security key that were already in the vault. */
+	skipped: number,
+};
 
 /**  The effective configuration of a host after inheritance, plus provenance information. */
 export type ResolvedConfig = ResolvedConfig_Serialize | ResolvedConfig_Deserialize;
