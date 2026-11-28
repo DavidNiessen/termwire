@@ -26,6 +26,7 @@ use gix::ObjectId;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::path::Path;
+use std::time::Duration;
 use tokio::io::{
     AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadHalf,
     WriteHalf,
@@ -33,6 +34,13 @@ use tokio::io::{
 
 /// Most `have` lines sent while fetching.
 const MAX_HAVES: usize = 256;
+/// Most refs (lines) accepted in an advertisement or a push report.
+const MAX_REFS: usize = 10_000;
+/// Most bytes accepted in an advertisement or a push report.
+const MAX_LISTING_BYTES: usize = 8 << 20;
+/// Time allowed for the advertisement, and for a whole fetch or push.
+const ADVERTISEMENT_TIMEOUT: Duration = Duration::from_secs(120);
+const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const ZERO_ID: &str = "0000000000000000000000000000000000000000";
 
 /// The two Git services used by sync.
@@ -126,7 +134,7 @@ impl<C: GitConnector> SmartTransport<C> {
     /// The current value of `refname` on the remote, from a fresh advertisement.
     async fn remote_ref(&self, refname: &str) -> Result<Option<ObjectId>, SyncError> {
         let mut s = self.open(GitService::ReceivePack).await?;
-        let adv = s.reader.advertisement().await?;
+        let adv = s.advertisement().await?;
         s.finish().await;
         Ok(adv.refs.get(refname).copied())
     }
@@ -389,7 +397,7 @@ struct Session {
 
 impl Reader {
     /// A reader over a canned response (the fuzz targets feed it arbitrary bytes).
-    #[cfg(feature = "fuzzing")]
+    #[cfg(any(test, feature = "fuzzing"))]
     pub(super) fn from_bytes(data: Vec<u8>) -> Self {
         let io: Box<dyn ServiceIo> = Box::new(std::io::Cursor::new(data));
         let (read, _write) = tokio::io::split(io);
@@ -424,10 +432,16 @@ impl Reader {
     pub(super) async fn advertisement(&mut self) -> Result<Advertisement, SyncError> {
         let mut adv = Advertisement::default();
         let mut first = true;
+        let (mut lines, mut bytes) = (0usize, 0usize);
         loop {
             match self.packet().await? {
                 Packet::Flush => break,
                 Packet::Data(d) => {
+                    lines += 1;
+                    bytes += d.len();
+                    if lines > MAX_REFS || bytes > MAX_LISTING_BYTES {
+                        return Err(proto("the remote advertised too many refs"));
+                    }
                     if first && pktline::trim(&d) == b"version 1" {
                         continue;
                     }
@@ -528,7 +542,12 @@ impl Reader {
                 }
             }
         } else {
+            let mut bytes = 0usize;
             while let Packet::Data(d) = self.packet().await? {
+                bytes += d.len();
+                if lines.len() >= MAX_REFS || bytes > MAX_LISTING_BYTES {
+                    return Err(proto("the push report is too long"));
+                }
                 lines.push(d);
             }
         }
@@ -537,6 +556,13 @@ impl Reader {
 }
 
 impl Session {
+    /// Reads the advertisement, which every server sends at once.
+    async fn advertisement(&mut self) -> Result<Advertisement, SyncError> {
+        tokio::time::timeout(ADVERTISEMENT_TIMEOUT, self.reader.advertisement())
+            .await
+            .map_err(|_| proto("no ref advertisement from the remote in time"))?
+    }
+
     async fn send(&mut self, data: &[u8]) -> Result<(), SyncError> {
         let res = async {
             self.write.write_all(data).await?;
@@ -585,11 +611,37 @@ fn parse_id(hex: &str) -> Result<ObjectId, SyncError> {
     ObjectId::from_hex(hex.as_bytes()).map_err(git_err)
 }
 
+/// Bounds a whole fetch or push, so that a stalling remote cannot hold up sync forever.
+async fn exchange<T>(
+    what: &str,
+    f: impl Future<Output = Result<T, SyncError>>,
+) -> Result<T, SyncError> {
+    tokio::time::timeout(EXCHANGE_TIMEOUT, f)
+        .await
+        .map_err(|_| SyncError::Backend(format!("git: the {what} did not finish in time")))?
+}
+
 #[async_trait]
 impl<C: GitConnector> GitTransport for SmartTransport<C> {
     async fn fetch(&self, repo: &Path, refname: &str) -> Result<Option<String>, SyncError> {
+        exchange("fetch", self.fetch_inner(repo, refname)).await
+    }
+
+    async fn push(
+        &self,
+        repo: &Path,
+        refname: &str,
+        expected: Option<&str>,
+        new: &str,
+    ) -> Result<bool, SyncError> {
+        exchange("push", self.push_inner(repo, refname, expected, new)).await
+    }
+}
+
+impl<C: GitConnector> SmartTransport<C> {
+    async fn fetch_inner(&self, repo: &Path, refname: &str) -> Result<Option<String>, SyncError> {
         let mut s = self.open(GitService::UploadPack).await?;
-        let adv = s.reader.advertisement().await?;
+        let adv = s.advertisement().await?;
         let Some(remote) = adv.refs.get(refname).copied() else {
             s.finish().await;
             return Ok(None);
@@ -644,7 +696,7 @@ impl<C: GitConnector> GitTransport for SmartTransport<C> {
         Ok(Some(remote.to_string()))
     }
 
-    async fn push(
+    async fn push_inner(
         &self,
         repo: &Path,
         refname: &str,
@@ -654,7 +706,7 @@ impl<C: GitConnector> GitTransport for SmartTransport<C> {
         let expected = expected.map(parse_id).transpose()?;
         let new = parse_id(new)?;
         let mut s = self.open(GitService::ReceivePack).await?;
-        let adv = s.reader.advertisement().await?;
+        let adv = s.advertisement().await?;
         if !adv.has("report-status") {
             s.finish().await;
             return Err(SyncError::Unsupported(
@@ -837,6 +889,34 @@ mod tests {
             empty.check_object_format(),
             Err(SyncError::Unsupported(_))
         ));
+    }
+
+    fn packets(lines: impl Iterator<Item = String>) -> Vec<u8> {
+        let mut out = Vec::new();
+        for l in lines {
+            pktline::line(&mut out, &l).unwrap();
+        }
+        pktline::flush(&mut out);
+        out
+    }
+
+    #[tokio::test]
+    async fn advertisements_and_reports_are_bounded() {
+        let id = "1111111111111111111111111111111111111111";
+        let refs = |n: usize| (0..n).map(move |i| format!("{id} refs/heads/b{i}"));
+        let mut r = Reader::from_bytes(packets(refs(MAX_REFS)));
+        assert_eq!(r.advertisement().await.unwrap().refs.len(), MAX_REFS);
+        let mut r = Reader::from_bytes(packets(refs(MAX_REFS + 1)));
+        assert!(r.advertisement().await.is_err());
+        let long = (0..200).map(|_| format!("{id} refs/heads/{}", "x".repeat(60_000)));
+        let mut r = Reader::from_bytes(packets(long));
+        assert!(r.advertisement().await.is_err());
+
+        let ok = || std::iter::once("unpack ok".to_owned());
+        let mut r = Reader::from_bytes(packets(ok().chain(refs(10))));
+        assert_eq!(r.report(false).await.unwrap().len(), 11);
+        let mut r = Reader::from_bytes(packets(ok().chain(refs(MAX_REFS))));
+        assert!(r.report(false).await.is_err());
     }
 
     #[test]
