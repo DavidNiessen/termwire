@@ -1,6 +1,6 @@
 ---
 title: Sync protocol
-description: How Vaultport replicates the vault through untrusted user-owned storage with encrypted segment files, per-device hash chains, integrity issues, compaction, export and pairing.
+description: How Vaultport replicates the vault through untrusted user-owned storage with encrypted segment files, per-device hash chains, integrity issues, compaction, export, and device pairing over the local network.
 ---
 
 # Sync protocol
@@ -72,10 +72,57 @@ payload = XChaCha20-Poly1305(export key, "vaultport/export/v1|" ‖ SHA-256(head
 
 ## Device pairing
 
-1. The unlocked device creates an offer: a QR payload and, shown separately, an 8-character code (40 bits of OS randomness, e.g. `K7QM-2XPA`) that expires after 10 minutes.
-2. `transfer key = Argon2id(code, salt ‖ SHA-256(vault id | expiry | backend config)[..16])`. The vault key — and, if the app includes it, the backend secret — are wrapped with the transfer key.
-3. The new device scans the payload, the user types the code, and the device unwraps the key, creates its replica and syncs.
+Pairing copies the vault from the device that has it (the **offering device**, A) to a new device (the **joining device**, B) directly over the local network. No sync storage is involved; if A has a sync target, its settings and secret travel along so B keeps syncing.
 
-Because the expiry and backend configuration are part of the salt, editing them in the QR payload makes the code useless. An attacker needs **both** the QR payload and the code; with the payload alone, every guess of the code costs one Argon2id evaluation (64 MiB by default). Expiry is enforced by honest clients only, which is why code entropy and KDF cost matter. Someone who sees both halves (shoulder surfing, screen recording) obtains the vault key — pair in private.
+### Offer
 
-No full PAKE is used because both halves are displayed locally on the same, already trusted device.
+A binds a TCP listener on a random port on its LAN addresses (private IPv4 first, then IPv6 unique-local and global; loopback, link-local and container/VM adapters are left out; at most six) **only while the pairing screen is open**: it closes after one successful transfer, after 10 minutes, after three wrong codes, or when the screen is closed. A shows:
+
+- a **QR payload** (also available as copyable pairing text): `vaultport-pair:2:` ‖ base64url(JSON `{ version, vaultId, nonce, expiresAt, port, addrs }`). It contains **no key material**.
+- separately, an 8-character **pairing code** (40 bits of OS randomness, e.g. `K7QM-2XPA`).
+
+### Handshake
+
+B connects to all advertised addresses at once and uses the first that answers (trying the next if a connection turns out not to be A). Every frame is `u32 length ‖ body`.
+
+```text
+binding = SHA-256("vaultport/pairing/v2/offer" ‖ version ‖ vault id ‖ nonce ‖ expiry ‖ port ‖ addresses)
+pw      = HKDF-SHA256(salt = binding, ikm = code, info = "vaultport/pairing/v2/password")
+
+B → A  "VPPAIR" ‖ 0x02 ‖ nonce ‖ SPAKE2(pw) message
+A → B  0x00 ‖ SPAKE2(pw) message ‖ confirm_A            (0x01: unknown or expired offer)
+B → A  confirm_B
+
+th      = SHA-256("vaultport/pairing/v2/transcript" ‖ binding ‖ hello ‖ A's message)
+keys    = HKDF-SHA256(salt = th, ikm = SPAKE2 key) → confirm_A, confirm_B, key A→B, key B→A
+```
+
+SPAKE2 (Ed25519 group, RustCrypto `spake2`) is a password-authenticated key exchange: both sides derive the same key only if they used the same code and the same QR payload, and neither the transcript nor a confirmation lets anyone test other codes offline. Confirmations are compared in constant time. B stops at a wrong `confirm_A`; A reads nothing from the vault before `confirm_B` checks out.
+
+### Transfer
+
+Every later frame is `ChaCha20-Poly1305(key of its direction, nonce = 0⁴ ‖ frame counter, type ‖ body)`:
+
+```text
+A → B  MANIFEST  { vaultId, vaultKey, opCount, totalBytes, backend, backendSecret }
+A → B  OPS       json([SealedOp])   ≈ 512 KiB each
+A → B  DONE
+B → A  ACK
+```
+
+The ops are the vault's own sealed operations — the same format as sync segments and `.vaultport` exports, still encrypted with the vault key — so B becomes a replica of the same vault (same vault id, its own device id) that can sync with A through any target later. Only syncable operations are sent: data marked device-local (device-local secrets and settings, such as each device's sync targets and their credentials) never leaves A, except the sync target secret the app includes explicitly.
+
+B treats everything as untrusted, also after authentication: frames are at most 1 MiB, the manifest at most 256 KiB and the transfer at most 256 MiB (10 million ops), checked before allocating; the vault id must match the QR payload; byte and op counts must match the manifest exactly; duplicate ops are refused; the data counts only after `DONE`. Building the replica authenticates every op with the vault key, and nothing is stored if any check fails.
+
+### Threat model
+
+| Attacker                                                   | Outcome                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Passive, on the network (sees all traffic and the QR code) | Learns nothing: the payload has no key material, and SPAKE2 session keys cannot be computed from a transcript, even with the code                                                                                                                                 |
+| Active, on the network or impostor (also saw the QR code)  | One online guess of the 40-bit code per connection. A counts a guess whenever it answered a hello without receiving a valid `confirm_B` and stops listening after **three**; B stops at the first wrong confirmation. Success probability: a few in 2⁴⁰ (≈ 10⁻¹²) |
+| Edits the QR payload (addresses, expiry, nonce)            | Changes the binding, so the handshake fails. Redirecting B to itself gives the attacker one guess                                                                                                                                                                 |
+| Tampers with, replays, reorders or truncates frames        | Detected by the AEAD with per-direction counters and the explicit end message                                                                                                                                                                                     |
+| Sees both the QR code and the code (shoulder surfing)      | Can pair instead of your device if it reaches A first. Pair in private; codes expire after 10 minutes and A stops after one transfer                                                                                                                              |
+| Floods A with connections                                  | Delays pairing (one connection at a time, 15 s handshake timeout); garbage does not count as a guess                                                                                                                                                              |
+
+Expiry is checked by both devices. A connection whose nonce belongs to an older offer is told so without using up a guess.

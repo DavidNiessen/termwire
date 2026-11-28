@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by the Tauri CLI into the generated iOS app's Info.plist (src-tauri/gen/apple). -->
+<plist version="1.0">
+<dict>
+  <!-- Device pairing connects directly to (or accepts a connection from) the other device
+       on the local network; iOS asks the user for permission with this text. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Vaultport connects directly to your other device on the local network to pair it and copy your encrypted vault.</string>
+</dict>
+</plist>

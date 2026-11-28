@@ -92,7 +92,7 @@ Encrypted, chunked asciicast v2 recording with tamper detection, search, export,
 
 ### `sync`
 
-Serverless sync through folder, WebDAV, S3 and Git backends with encrypted, hash-chained segment files, integrity issue reporting and compaction; encrypted `.vaultport` export; QR-code pairing. See [Sync protocol](/security/sync).
+Serverless sync through folder, WebDAV, S3 and Git backends with encrypted, hash-chained segment files, integrity issue reporting and compaction; encrypted `.vaultport` export; QR-code pairing that copies the vault over the local network (SPAKE2 + ChaCha20-Poly1305). See [Sync protocol](/security/sync).
 
 ### `importers`
 

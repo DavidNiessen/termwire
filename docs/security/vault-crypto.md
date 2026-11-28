@@ -28,7 +28,7 @@ passkey PRF output ───────┼─HKDF─▶ KEK (per slot) ──wr
 Windows Hello signature ──┤                                       │
 Secure Enclave secret ────┘                                       ├──▶ encrypts records and ops
                                                                   └──HKDF──▶ subkeys: session logs,
-                                                                             sync segments, exports, pairing
+                                                                             sync segments, exports
 ```
 
 - The **vault key** (VK) is generated randomly when the vault is created and never stored in the clear.
@@ -152,7 +152,9 @@ Passwords, private keys and tokens are separate secret records. They are decrypt
 Other components never use the VK directly. They derive domain-separated subkeys with HKDF-SHA256 (`info = "vaultport/subkey/v1|<purpose>"` or `"vaultport/sync/<purpose>/v1"`, `salt = vault id`):
 
 - **session logs** — see [Session logs](/guide/session-logs),
-- **sync segments**, **exports** and **pairing** — see [Sync protocol](/security/sync).
+- **sync segments** and **exports** — see [Sync protocol](/security/sync).
+
+[Device pairing](/security/sync#device-pairing) sends the VK itself to the new device, inside a channel keyed by SPAKE2 over the pairing code (an export carries it wrapped with the passphrase).
 
 Subkeys cannot decrypt vault records.
 

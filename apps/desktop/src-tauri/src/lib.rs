@@ -110,6 +110,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             sync_cmd::sync_import_file,
             sync_cmd::sync_start_pairing,
             sync_cmd::sync_accept_pairing,
+            sync_cmd::sync_cancel_pairing,
             logs::list_logs,
             logs::log_bookmark,
             logs::log_delete,

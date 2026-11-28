@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Encrypted export/import and device pairing.
+//! Encrypted export/import (pairing is in `pairing.rs`).
 
 #![forbid(unsafe_code)]
 #![allow(clippy::unwrap_used)]
@@ -7,11 +7,7 @@
 mod common;
 
 use common::{add_host, labels, new_vault, opts};
-use sync::backends::FolderBackend;
-use sync::pairing::{PAIRING_TTL_MS, PairingKdf, PairingPayload, accept_offer_at, create_offer_at};
-use sync::{
-    SyncEngine, SyncError, SyncState, export_file, export_file_with, import_file, inspect_file,
-};
+use sync::{SyncError, export_file, export_file_with, import_file, inspect_file};
 use vault::{KdfParams, Vault};
 
 #[test]
@@ -87,105 +83,4 @@ fn export_with_default_kdf() {
     let file = export_file(&a, b"pass").unwrap();
     let b = import_file(&file, b"pass", &tmp.path().join("b.db"), &opts()).unwrap();
     assert_eq!(labels(&b), vec!["web"]);
-}
-
-fn cheap() -> PairingKdf {
-    PairingKdf {
-        memory_kib: 64,
-        iterations: 1,
-        parallelism: 1,
-    }
-}
-
-#[tokio::test]
-async fn pairing_roundtrip_then_sync() {
-    let tmp = tempfile::tempdir().unwrap();
-    let storage = FolderBackend::new(tmp.path().join("storage"));
-    let mut a = new_vault(tmp.path(), "a.db");
-    add_host(&mut a, "web");
-    let mut sa = SyncState::new(a.vault_id());
-    SyncEngine::default()
-        .sync(&mut a, &storage, &mut sa)
-        .await
-        .unwrap();
-
-    let now = 1_800_000_000_000;
-    let backend = serde_json::json!({"type": "folder", "path": "/Users/me/iCloud/vaultport"});
-    let offer =
-        create_offer_at(&a, backend.clone(), Some(b"webdav-password"), cheap(), now).unwrap();
-    assert_eq!(offer.code().len(), 9);
-    assert!(!format!("{offer:?}").contains(offer.code()));
-    let qr = offer.payload.to_qr_string().unwrap();
-    assert!(qr.starts_with("vaultport-pair:1:"));
-
-    // Device B scans the QR code and types the code (any case, without the dash).
-    let scanned = PairingPayload::from_qr_string(&qr).unwrap();
-    let typed = offer.code().replace('-', " ").to_lowercase();
-    let accepted = accept_offer_at(&scanned, &typed, now + 60_000).unwrap();
-    assert_eq!(accepted.vault_id, a.vault_id());
-    assert_eq!(accepted.backend, backend);
-    assert_eq!(
-        accepted.backend_secret.as_deref().map(Vec::as_slice),
-        Some(&b"webdav-password"[..])
-    );
-
-    let mut b = Vault::create_replica(
-        tmp.path().join("b.db"),
-        accepted.vault_id,
-        &accepted.vault_key,
-        &opts(),
-    )
-    .unwrap();
-    let mut sb = SyncState::new(b.vault_id());
-    let r = SyncEngine::default()
-        .sync(&mut b, &storage, &mut sb)
-        .await
-        .unwrap();
-    assert!(r.is_clean());
-    assert_eq!(labels(&b), vec!["web"]);
-}
-
-#[test]
-fn pairing_rejects_wrong_codes_expiry_and_tampering() {
-    let tmp = tempfile::tempdir().unwrap();
-    let a = new_vault(tmp.path(), "a.db");
-    let now = 1_800_000_000_000;
-    let offer = create_offer_at(&a, serde_json::json!({"type": "s3"}), None, cheap(), now).unwrap();
-    let p = &offer.payload;
-
-    let wrong = if offer.code().starts_with('A') {
-        "BBBB-BBBB"
-    } else {
-        "AAAA-AAAA"
-    };
-    assert!(matches!(
-        accept_offer_at(p, wrong, now),
-        Err(SyncError::Authentication)
-    ));
-    assert!(matches!(
-        accept_offer_at(p, "short", now),
-        Err(SyncError::Authentication)
-    ));
-    assert!(matches!(
-        accept_offer_at(p, offer.code(), now + PAIRING_TTL_MS + 1),
-        Err(SyncError::Expired)
-    ));
-
-    // Extending the expiry or redirecting the backend invalidates the code.
-    let mut extended = p.clone();
-    extended.expires_at = now + PAIRING_TTL_MS + 1;
-    assert!(matches!(
-        accept_offer_at(&extended, offer.code(), now + PAIRING_TTL_MS),
-        Err(SyncError::Authentication)
-    ));
-    let mut redirected = p.clone();
-    redirected.backend = serde_json::json!({"type": "s3", "endpoint": "https://evil.example"});
-    assert!(matches!(
-        accept_offer_at(&redirected, offer.code(), now),
-        Err(SyncError::Authentication)
-    ));
-    assert!(accept_offer_at(p, offer.code(), now).is_ok());
-
-    assert!(PairingPayload::from_qr_string("https://example.com").is_err());
-    assert!(PairingPayload::from_qr_string("vaultport-pair:1:!!!").is_err());
 }

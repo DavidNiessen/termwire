@@ -133,3 +133,10 @@ path = "fuzz_targets/tpm_response.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "pairing_protocol"
+path = "fuzz_targets/pairing_protocol.rs"
+test = false
+doc = false
+bench = false

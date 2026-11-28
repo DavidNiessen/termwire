@@ -17,7 +17,15 @@ import { Logo } from '@/components/Logo';
 import { Button } from '@/components/ui/button';
 import { Select, Switch } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
-import { commands, errorMessage, type UnlockRequest, type VaultStatus } from '@/lib/ipc';
+import { JoinStatus, joinErrorMessage, pairingChannel } from '@/features/sync/pairing';
+import {
+  commands,
+  errorMessage,
+  type PairingEvent,
+  type UnlockRequest,
+  type VaultStatus,
+} from '@/lib/ipc';
+import { usePlatform } from '@/lib/platform';
 
 import { availableMethods, deviceLabelKey, type LockMethod } from './methods';
 
@@ -96,9 +104,12 @@ function RestoreOrPair({
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pairing, setPairing] = useState<PairingEvent | null>(null);
   const run = async () => {
     setBusy(true);
     setError(null);
+    setPairing(null);
+    let last: PairingEvent | null = null;
     try {
       if (mode === 'restore') {
         const { open } = await import('@tauri-apps/plugin-dialog');
@@ -108,12 +119,21 @@ function RestoreOrPair({
         if (typeof path !== 'string') return;
         await commands.syncImportFile(path, secret, name);
       } else {
-        await commands.syncAcceptPairing(payload, code, name, secret);
+        await commands.syncAcceptPairing(
+          payload,
+          code,
+          name,
+          secret,
+          pairingChannel((e) => {
+            last = e;
+            setPairing(e);
+          }),
+        );
       }
       setSecret('');
       onDone(await commands.vaultStatus());
     } catch (e) {
-      setError(errorMessage(e));
+      setError(mode === 'pair' ? joinErrorMessage(e, t, last) : errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -137,7 +157,7 @@ function RestoreOrPair({
                 id={id}
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
-                placeholder="vaultport-pair:1:…"
+                placeholder="vaultport-pair:2:…"
               />
             )}
           </Field>
@@ -161,6 +181,7 @@ function RestoreOrPair({
           <PasswordInput id={id} value={secret} onChange={(e) => setSecret(e.target.value)} />
         )}
       </Field>
+      {mode === 'pair' && busy ? <JoinStatus event={pairing} /> : null}
       <div className="flex gap-2">
         <Button variant="ghost" onClick={onBack}>
           {t('common.back')}

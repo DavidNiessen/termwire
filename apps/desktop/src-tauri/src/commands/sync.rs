@@ -11,6 +11,7 @@ use sync::backends::{
     WebDavBackend, WebDavCredentials, validate_branch,
 };
 use sync::{SyncBackend, SyncEngine, SyncError, SyncReport, SyncState};
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, State};
 use vault::{CreateOptions, KdfParams, Vault};
 use zeroize::Zeroizing;
@@ -78,15 +79,6 @@ pub struct SyncSummary {
     pub uploaded: u32,
     pub applied: u32,
     pub issues: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct PairingInfo {
-    /// Empty when the offer is too large for a QR code (use `payload` instead).
-    pub qr_svg: String,
-    pub payload: String,
-    pub code: String,
 }
 
 fn now_ms() -> i64 {
@@ -586,75 +578,311 @@ pub async fn sync_import_file(
     Ok(n)
 }
 
-/// Creates a pairing offer for another device: a QR code plus a short code shown separately.
-#[tauri::command]
-#[specta::specta]
-pub fn sync_start_pairing(state: State<'_, AppState>) -> CmdResult<PairingInfo> {
-    state.with_vault(|v| {
-        let targets = load_targets(v)?;
-        let first = targets.targets.first();
-        let mut backend = first.map_or(serde_json::Value::Null, |t| {
-            serde_json::to_value(&t.config).unwrap_or_default()
-        });
-        let secret = match first {
-            // The key is a vault entity the new device only gets by syncing, so a bootstrap
-            // copy travels with the offer, as do the server's trusted host keys.
-            Some(SyncTarget {
-                config:
-                    SyncTargetConfig::Git {
-                        remote, credential, ..
-                    },
-                secret,
-                ..
-            }) => {
-                let known = crate::sync_git::known_hosts_for(v, remote)?;
-                if !known.is_empty()
-                    && let Some(obj) = backend.as_object_mut()
-                {
-                    obj.insert(
-                        PAIRED_KNOWN_HOSTS.into(),
-                        serde_json::to_value(known).unwrap_or_default(),
-                    );
-                }
-                crate::sync_git::pairing_secret(v, credential.as_ref(), *secret)?
-            }
-            Some(t) => match t.secret {
-                Some(r) => Some(v.get_secret(r)?),
-                None => None,
+/// The sync target that travels with a pairing offer (the first one), its secret and, for
+/// Git, the server's trusted host keys. `Null` without a target.
+fn pairing_target(v: &Vault) -> CmdResult<(serde_json::Value, Option<Zeroizing<Vec<u8>>>)> {
+    let targets = load_targets(v)?;
+    let first = targets.targets.first();
+    let mut backend = first.map_or(serde_json::Value::Null, |t| {
+        serde_json::to_value(&t.config).unwrap_or_default()
+    });
+    let secret = match first {
+        // The key is used before the new device has synced, so a bootstrap copy travels
+        // with the offer, as do the server's trusted host keys.
+        Some(SyncTarget {
+            config: SyncTargetConfig::Git {
+                remote, credential, ..
             },
+            secret,
+            ..
+        }) => {
+            let known = crate::sync_git::known_hosts_for(v, remote)?;
+            if !known.is_empty()
+                && let Some(obj) = backend.as_object_mut()
+            {
+                obj.insert(
+                    PAIRED_KNOWN_HOSTS.into(),
+                    serde_json::to_value(known).unwrap_or_default(),
+                );
+            }
+            crate::sync_git::pairing_secret(v, credential.as_ref(), *secret)?
+        }
+        Some(t) => match t.secret {
+            Some(r) => Some(v.get_secret(r)?),
             None => None,
-        };
-        let offer = sync::pairing::create_offer(
-            v,
-            backend,
-            secret.as_deref().map(|s| &s[..]),
-            sync::pairing::PairingKdf::default(),
-        )
-        .map_err(map_sync)?;
-        let payload = offer.payload.to_qr_string().map_err(map_sync)?;
-        // A large key (e.g. RSA 4096 for a Git target) can exceed what a QR code holds;
-        // the pairing text still works then (`qr_svg` is empty).
-        let svg = match qrcode::QrCode::with_error_correction_level(
-            payload.as_bytes(),
-            qrcode::EcLevel::M,
-        ) {
-            Ok(qr) => qr
-                .render::<qrcode::render::svg::Color<'_>>()
-                .min_dimensions(256, 256)
-                .quiet_zone(true)
-                .build(),
-            Err(qrcode::types::QrError::DataTooLong) => String::new(),
-            Err(e) => return Err(CmdError::internal(e.to_string())),
-        };
-        Ok(PairingInfo {
-            qr_svg: svg,
-            payload,
-            code: offer.code().to_owned(),
-        })
-    })
+        },
+        None => None,
+    };
+    Ok((backend, secret))
 }
 
-/// Accepts a pairing offer on a new device and creates the local replica `name`.
+/// What a pairing session reports to the UI (on both devices).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum PairingEvent {
+    /// New device: connected to the other device at `address`; checking the code.
+    Connected { address: String },
+    /// Offering device: someone entered a wrong code.
+    WrongCode { remaining: u32 },
+    /// The code was right; the transfer starts.
+    Authenticated,
+    /// Bytes of vault data transferred so far (at most 256 MiB).
+    Progress { done: u32, total: u32 },
+    /// New device: everything arrived; the local vault is being created.
+    Saving,
+    /// Offering device: the other device received the vault (`items` operations).
+    Done { items: u32 },
+    /// Offering device: the session ended without pairing (`message`: details of an error).
+    Ended {
+        reason: PairingEndReason,
+        message: String,
+    },
+}
+
+fn clamp_u32(n: u64) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PairingEndReason {
+    TooManyAttempts,
+    Expired,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingInfo {
+    /// Session id for [`sync_cancel_pairing`].
+    pub id: String,
+    /// Empty when the offer is too large for a QR code (use `payload` instead).
+    pub qr_svg: String,
+    pub payload: String,
+    pub code: String,
+    /// `ip:port` the other device connects to.
+    pub addresses: Vec<String>,
+    /// Label of the sync target the new device gets; `None`: a one-time copy.
+    pub target: Option<String>,
+}
+
+/// The running offer (at most one): session id and the task serving it.
+static PAIRING: std::sync::Mutex<Option<(String, tauri::async_runtime::JoinHandle<()>)>> =
+    std::sync::Mutex::new(None);
+
+fn active_pairing()
+-> std::sync::MutexGuard<'static, Option<(String, tauri::async_runtime::JoinHandle<()>)>> {
+    PAIRING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn qr_svg(payload: &str) -> CmdResult<String> {
+    match qrcode::QrCode::with_error_correction_level(payload.as_bytes(), qrcode::EcLevel::M) {
+        Ok(qr) => Ok(qr
+            .render::<qrcode::render::svg::Color<'_>>()
+            .min_dimensions(256, 256)
+            .quiet_zone(true)
+            .build()),
+        Err(qrcode::types::QrError::DataTooLong) => Ok(String::new()),
+        Err(e) => Err(CmdError::internal(e.to_string())),
+    }
+}
+
+/// What the offering device sends, read from the vault when the other device has proved it
+/// knows the code (so it is current, and nothing is read for a wrong code).
+fn pairing_content(
+    slot: &parking_lot::Mutex<Option<OpenVault>>,
+    vault_id: uuid::Uuid,
+) -> Result<sync::pairing::PairingContent, SyncError> {
+    let guard = slot.lock();
+    let Some(open) = guard
+        .as_ref()
+        .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
+    else {
+        return Err(SyncError::Vault(vault::VaultError::Locked));
+    };
+    let (backend, secret) =
+        pairing_target(&open.vault).map_err(|e| SyncError::Format(e.message))?;
+    sync::pairing::PairingContent::from_vault(
+        &open.vault,
+        backend,
+        secret.as_deref().map(|s| &s[..]),
+    )
+}
+
+/// Offers the vault to another device: listens on this device's local network addresses
+/// (only while the offer runs: until one device paired, 10 minutes passed, three wrong codes
+/// were entered or [`sync_cancel_pairing`]) and returns the QR code plus the short code to
+/// show separately. Progress arrives on `events`.
+#[tauri::command]
+#[specta::specta]
+pub async fn sync_start_pairing(
+    state: State<'_, AppState>,
+    events: Channel<PairingEvent>,
+) -> CmdResult<PairingInfo> {
+    let (vault_id, target) = state.with_vault(|v| {
+        let targets = load_targets(v)?;
+        Ok((
+            v.vault_id(),
+            targets.targets.first().map(|t| t.label.clone()),
+        ))
+    })?;
+    let addrs = sync::pairing::lan_addresses();
+    if addrs.is_empty() {
+        return Err(CmdError::new(
+            ErrorCode::Network,
+            "this device is not connected to a network",
+        ));
+    }
+    let listener = sync::pairing::PairingListener::bind(&addrs)
+        .await
+        .map_err(map_sync)?;
+    let offer = sync::pairing::create_offer(vault_id, listener.addrs(), listener.port())
+        .map_err(map_sync)?;
+    let payload = offer.payload.to_qr_string().map_err(map_sync)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let info = PairingInfo {
+        id: id.clone(),
+        qr_svg: qr_svg(&payload)?,
+        payload,
+        code: offer.code().to_owned(),
+        addresses: offer
+            .payload
+            .candidates()
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        target,
+    };
+    let slot = state.vault.clone();
+    let session = id.clone();
+    let task = tauri::async_runtime::spawn(async move {
+        let outcome = sync::pairing::serve(
+            listener,
+            &offer,
+            || pairing_content(&slot, vault_id),
+            |e| {
+                let _ = events.send(match e {
+                    sync::pairing::ServeEvent::WrongCode { remaining } => {
+                        PairingEvent::WrongCode { remaining }
+                    }
+                    sync::pairing::ServeEvent::Progress(p) => PairingEvent::Progress {
+                        done: clamp_u32(p.done),
+                        total: clamp_u32(p.total),
+                    },
+                    _ => PairingEvent::Authenticated,
+                });
+            },
+        )
+        .await;
+        let ended = |reason, message| PairingEvent::Ended { reason, message };
+        let _ = events.send(match outcome {
+            Ok(sync::pairing::ServeOutcome::Paired { ops }) => PairingEvent::Done {
+                items: clamp_u32(ops as u64),
+            },
+            Ok(sync::pairing::ServeOutcome::TooManyAttempts) => {
+                ended(PairingEndReason::TooManyAttempts, String::new())
+            }
+            Ok(_) => ended(PairingEndReason::Expired, String::new()),
+            Err(e) => ended(PairingEndReason::Error, e.to_string()),
+        });
+        let mut active = active_pairing();
+        if active.as_ref().is_some_and(|(a, _)| *a == session) {
+            *active = None;
+        }
+    });
+    // A new offer replaces a running one.
+    if let Some((_, old)) = active_pairing().replace((id, task)) {
+        old.abort();
+    }
+    Ok(info)
+}
+
+/// Stops the offer `id` and closes its listener (no-op when it already ended).
+#[tauri::command]
+#[specta::specta]
+pub fn sync_cancel_pairing(id: String) -> CmdResult<()> {
+    let mut active = active_pairing();
+    if active.as_ref().is_some_and(|(a, _)| *a == id)
+        && let Some((_, task)) = active.take()
+    {
+        task.abort();
+    }
+    Ok(())
+}
+
+fn map_pairing(e: SyncError) -> CmdError {
+    match e {
+        SyncError::Authentication => {
+            CmdError::new(ErrorCode::Authentication, "the pairing code is wrong")
+        }
+        SyncError::Expired => CmdError::new(
+            ErrorCode::Timeout,
+            "this pairing code has expired or was replaced; start pairing again on the other device",
+        ),
+        SyncError::Unreachable(m) => CmdError::new(ErrorCode::Network, m),
+        SyncError::PeerAborted(m) => CmdError::new(ErrorCode::Cancelled, m),
+        SyncError::Backend(m) => CmdError::new(
+            ErrorCode::Network,
+            format!("the connection to the other device was lost: {m}"),
+        ),
+        SyncError::Format(m) => CmdError::invalid(m),
+        other => map_sync(other),
+    }
+}
+
+/// Creates the paired device's local vault (a replica of the received vault) protected by
+/// `password`. The only place where pairing creates a vault.
+fn create_paired_replica(
+    dest: &std::path::Path,
+    received: &sync::pairing::ReceivedVault,
+    password: &[u8],
+    kdf: KdfParams,
+) -> CmdResult<Vault> {
+    received
+        .create_replica(
+            dest,
+            &CreateOptions::with_password(password, kdf),
+        )
+        .map_err(map_sync)
+}
+
+/// Saves the sync target that came with the vault (with its secret and Git host keys) as
+/// this device's own target, so the new device keeps syncing.
+fn adopt_paired_target(
+    vault: &mut Vault,
+    received: &sync::pairing::ReceivedVault,
+) -> CmdResult<()> {
+    let mut backend = received.backend().clone();
+    migrate_config(&mut backend);
+    let Ok(config) = serde_json::from_value::<SyncTargetConfig>(backend) else {
+        return Ok(());
+    };
+    if let Some(known) = received.backend().get(PAIRED_KNOWN_HOSTS) {
+        crate::sync_git::import_known_hosts(vault, known)?;
+    }
+    let secret = match received.backend_secret() {
+        Some(s) => Some(vault.put_secret(s, true)?),
+        None => None,
+    };
+    save_targets(
+        vault,
+        &TargetList {
+            targets: vec![SyncTarget {
+                id: uuid::Uuid::now_v7().to_string(),
+                label: "Paired storage".into(),
+                config,
+                secret,
+                last_sync_at: None,
+                last_error: None,
+            }],
+        },
+    )
+}
+
+/// Pairs with the device that shows the pairing code: receives the vault over the local
+/// network and creates the local replica `name`. Progress arrives on `events`.
 #[tauri::command]
 #[specta::specta]
 pub async fn sync_accept_pairing(
@@ -663,6 +891,7 @@ pub async fn sync_accept_pairing(
     code: String,
     name: String,
     password: String,
+    events: Channel<PairingEvent>,
 ) -> CmdResult<()> {
     let password = Zeroizing::new(password);
     if password.chars().count() < 8 {
@@ -681,45 +910,27 @@ pub async fn sync_accept_pairing(
     } else {
         KdfParams::desktop()
     }?;
+    let payload =
+        sync::pairing::PairingPayload::from_qr_string(payload.trim()).map_err(map_pairing)?;
+    let received = sync::pairing::join(&payload, code.trim(), |e| {
+        let _ = events.send(match e {
+            sync::pairing::JoinEvent::Connected(addr) => PairingEvent::Connected {
+                address: addr.to_string(),
+            },
+            sync::pairing::JoinEvent::Progress(p) => PairingEvent::Progress {
+                done: clamp_u32(p.done),
+                total: clamp_u32(p.total),
+            },
+            _ => PairingEvent::Authenticated,
+        });
+    })
+    .await
+    .map_err(map_pairing)?;
+    let _ = events.send(PairingEvent::Saving);
     let slot = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
-        let payload =
-            sync::pairing::PairingPayload::from_qr_string(payload.trim()).map_err(map_sync)?;
-        let accepted = sync::pairing::accept_offer(&payload, code.trim()).map_err(map_sync)?;
-        let mut vault = Vault::create_replica(
-            &dest,
-            accepted.vault_id,
-            &accepted.vault_key,
-            &CreateOptions {
-                password: Some(password.as_bytes()),
-                slots: Vec::new(),
-                kdf,
-            },
-        )?;
-        let mut backend = accepted.backend.clone();
-        migrate_config(&mut backend);
-        if let Ok(config) = serde_json::from_value::<SyncTargetConfig>(backend) {
-            if let Some(known) = accepted.backend.get(PAIRED_KNOWN_HOSTS) {
-                crate::sync_git::import_known_hosts(&mut vault, known)?;
-            }
-            let secret = match &accepted.backend_secret {
-                Some(s) => Some(vault.put_secret(s, true)?),
-                None => None,
-            };
-            save_targets(
-                &mut vault,
-                &TargetList {
-                    targets: vec![SyncTarget {
-                        id: uuid::Uuid::now_v7().to_string(),
-                        label: "Paired storage".into(),
-                        config,
-                        secret,
-                        last_sync_at: None,
-                        last_error: None,
-                    }],
-                },
-            )?;
-        }
+        let mut vault = create_paired_replica(&dest, &received, password.as_bytes(), kdf)?;
+        adopt_paired_target(&mut vault, &received)?;
         *slot.lock() = Some(OpenVault { name, vault });
         Ok(())
     })
