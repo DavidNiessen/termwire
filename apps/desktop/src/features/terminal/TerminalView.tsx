@@ -75,7 +75,18 @@ import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
-import { cellWidth, clipboardKey, editorKey, macEditingKeys } from './keys';
+import {
+  cellWidth,
+  clipboardKey,
+  deleteSelectionKeys,
+  editorKey,
+  indexAtCell,
+  macEditingKeys,
+  nextWordStart,
+  prevWordStart,
+  stepGrapheme,
+  type LineSelection,
+} from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 
 /** Where path suggestions can be listed for this tab. */
@@ -523,31 +534,80 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (current?.kind === 'terminal' && current.customTitle) return;
       if (title && settingsRef.current.remoteTitles) updateTab(tab.id, { title });
     });
-    /** The selection is the command at the prompt, made by Ctrl+A. */
-    let inputSelected = false;
-    let selecting = false;
-    term.onSelectionChange(() => {
-      if (!selecting) inputSelected = false;
-    });
-    /** Selects the command being typed, or everything when there is none. */
-    const selectInput = () => {
+    /**
+     * The command at the prompt with where it starts on screen (absolute cell index), for
+     * text-field style selections. `null` when there is no prompt line to edit.
+     */
+    const promptLine = () => {
       const input = ac.phase() === 'input' ? ac.input() : null;
       const buf = term.buffer.active;
-      if (!input?.line.trim() || buf.type !== 'normal') {
-        term.selectAll();
-        return;
-      }
+      if (!input || buf.type !== 'normal') return null;
       const cols = term.cols;
-      const cursor = (buf.baseY + buf.cursorY) * cols + buf.cursorX;
-      const start = cursor - cellWidth(input.line.slice(0, input.cursor));
-      if (start < 0) {
+      const cursorCell = (buf.baseY + buf.cursorY) * cols + buf.cursorX;
+      const start = cursorCell - cellWidth(input.line.slice(0, input.cursor));
+      return start < 0 ? null : { input, start, cols };
+    };
+    type PromptLine = NonNullable<ReturnType<typeof promptLine>>;
+    /** A selection made with the keyboard: its fixed and moving ends, as offsets into the line. */
+    let keySel: { anchor: number; focus: number } | null = null;
+    let selecting = false;
+    term.onSelectionChange(() => {
+      if (!selecting) keySel = null;
+    });
+    /** Shows the part of the command between offsets `a` and `b` as selected. */
+    const showSelection = (p: PromptLine, a: number, b: number) => {
+      const { line } = p.input;
+      const from = Math.min(a, b);
+      const to = Math.max(a, b);
+      selecting = true;
+      if (from === to) {
+        term.clearSelection();
+      } else {
+        const cell = p.start + cellWidth(line.slice(0, from));
+        term.select(cell % p.cols, Math.floor(cell / p.cols), cellWidth(line.slice(from, to)));
+      }
+      selecting = false;
+    };
+    /** The selected part of the command, if the selection (keyboard or mouse) lies inside it. */
+    const selectionInLine = (p: PromptLine): LineSelection | null => {
+      if (!term.hasSelection()) return null;
+      if (keySel) {
+        const start = Math.min(keySel.anchor, keySel.focus);
+        const end = Math.max(keySel.anchor, keySel.focus);
+        return start === end ? null : { start, end };
+      }
+      const pos = term.getSelectionPosition();
+      const text = term.getSelection();
+      if (!pos || !text) return null;
+      const { line } = p.input;
+      // xterm has reported these positions both 0- and 1-based: accept the one that matches.
+      for (const base of [0, 1]) {
+        const cell = (pos.start.y - base) * p.cols + (pos.start.x - base) - p.start;
+        if (cell < 0) continue;
+        const start = indexAtCell(line, cell);
+        if (line.startsWith(text, start)) return { start, end: start + text.length };
+      }
+      return null;
+    };
+    /** Selects the command being typed, or everything when there is none. */
+    const selectInput = () => {
+      const p = promptLine();
+      if (!p?.input.line.trim()) {
         term.selectAll();
         return;
       }
-      selecting = true;
-      term.select(start % cols, Math.floor(start / cols), cellWidth(input.line));
-      selecting = false;
-      inputSelected = true;
+      showSelection(p, 0, p.input.line.length);
+      keySel = { anchor: 0, focus: p.input.line.length };
+    };
+    /** Text-field editing applies (Settings → Terminal → Text-editor shortcuts). */
+    const editing = () => settingsRef.current.editorShortcuts && !useKeymap.getState().apple;
+    /** Deletes the selected part of the command (as Backspace presses). */
+    const deleteSelection = (p: PromptLine, sel: LineSelection) => {
+      const keys = deleteSelectionKeys(p.input, sel);
+      keySel = null;
+      term.clearSelection();
+      ac.noteInput(keys);
+      send(keys);
     };
     term.attachCustomKeyEventHandler((e) => {
       if (ac.handleKey(e)) return false;
@@ -590,26 +650,71 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           void writeText(term.getSelection());
           term.clearSelection();
           return false;
-        case 'paste':
+        case 'paste': {
           // Not typed as ^V: the browser's paste event follows, and xterm pastes it (with
-          // bracketed paste when the program asked for it), as ⌘V does on macOS.
+          // bracketed paste when the program asked for it), as ⌘V does on macOS. Over a
+          // selected part of the command, that part goes first.
+          const p = editing() ? promptLine() : null;
+          const sel = p ? selectionInLine(p) : null;
+          if (p && sel) deleteSelection(p, sel);
           return false;
+        }
         default:
           break;
       }
-      // The typed command selected with Ctrl+A acts like selected text in a field: typing
-      // replaces it, Backspace and Delete remove it.
-      if (inputSelected && term.hasSelection() && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const printable = e.key.length === 1;
-        if (printable || e.key === 'Backspace' || e.key === 'Delete') {
-          inputSelected = false;
-          term.clearSelection();
-          const clear = clearLineKeys(dialectRef.current());
-          ac.noteInput(clear);
-          send(clear);
-          if (printable) return true;
+      // The command at the prompt edits like a text field: Shift (+Ctrl) with the arrows,
+      // Home and End select in it; typing replaces the selection, Backspace and Delete remove
+      // it, Ctrl+X cuts it and Escape drops it.
+      const p = editing() ? promptLine() : null;
+      if (p) {
+        const { line, cursor } = p.input;
+        const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+        if (
+          e.shiftKey &&
+          !e.altKey &&
+          !e.metaKey &&
+          ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)
+        ) {
+          const anchor = keySel?.anchor ?? cursor;
+          const from = keySel?.focus ?? cursor;
+          const left = e.key === 'ArrowLeft';
+          const focus =
+            e.key === 'Home'
+              ? 0
+              : e.key === 'End'
+                ? line.length
+                : e.ctrlKey
+                  ? left
+                    ? prevWordStart(line, from)
+                    : nextWordStart(line, from)
+                  : stepGrapheme(line, from, left ? -1 : 1);
+          showSelection(p, anchor, focus);
+          keySel = { anchor, focus };
           e.preventDefault();
           return false;
+        }
+        const sel = selectionInLine(p);
+        if (sel) {
+          const printable = plain && e.key.length === 1;
+          const cut =
+            e.ctrlKey &&
+            !e.shiftKey &&
+            !e.altKey &&
+            !e.metaKey &&
+            (e.key === 'x' || e.code === 'KeyX');
+          if (printable || cut || (plain && (e.key === 'Backspace' || e.key === 'Delete'))) {
+            if (cut) void writeText(line.slice(sel.start, sel.end));
+            deleteSelection(p, sel);
+            if (printable) return true;
+            e.preventDefault();
+            return false;
+          }
+          if (plain && e.key === 'Escape') {
+            keySel = null;
+            term.clearSelection();
+            e.preventDefault();
+            return false;
+          }
         }
       }
       if (!apple && settingsRef.current.editorShortcuts) {

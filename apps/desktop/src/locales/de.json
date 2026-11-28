@@ -587,7 +587,7 @@
     "never": "Nie",
     "optionAsMeta": "Wahltaste als Meta-Taste verwenden",
     "editorKeys": "Tastenkürzel wie im Texteditor",
-    "editorKeysHint": "Strg+A markiert den Befehl, den du tippst (Tippen ersetzt ihn, Rücktaste löscht ihn), Strg+Rücktaste und Strg+Entf löschen ein Wort, Strg+←/→ springen wortweise. Vollbildprogramme wie vim oder tmux bekommen diese Tasten weiterhin.",
+    "editorKeysHint": "Der Befehl am Prompt lässt sich wie ein Textfeld bearbeiten: Strg+A oder Umschalt mit Pfeilen, Pos1 und Ende markieren; Tippen ersetzt die Markierung, Rücktaste löscht sie, Strg+X schneidet sie aus. Strg+Rücktaste/Entf löschen ein Wort, Strg+←/→ springen wortweise. Vollbildprogramme wie vim oder tmux bekommen diese Tasten weiterhin.",
     "osc52": "Zwischenablage-Schreiben durch Server (OSC 52)",
     "osc52Hint": "Erlaubt Programmen wie tmux und vim, in deine Zwischenablage zu kopieren",
     "passwordChanged": "Master-Passwort geändert",
