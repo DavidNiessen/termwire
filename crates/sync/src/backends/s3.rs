@@ -21,6 +21,8 @@ use url::Url;
 
 const MAX_BODY: usize = 512 * 1024 * 1024;
 const MAX_PAGES: usize = 10_000;
+/// Most objects accepted from one listing.
+const MAX_ENTRIES: usize = 1_000_000;
 
 /// Bucket addressing style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -240,6 +242,9 @@ impl SyncBackend for S3Backend {
                     size: c.size,
                     etag: c.etag,
                 });
+            }
+            if out.len() > MAX_ENTRIES {
+                return Err(SyncError::Backend("S3 listing: too many objects".into()));
             }
             match (page.is_truncated, page.next_continuation_token) {
                 (true, Some(t)) if token.as_deref() != Some(t.as_str()) => token = Some(t),
