@@ -18,7 +18,10 @@
 use windows::Security::Credentials::{
     KeyCredential, KeyCredentialCreationOption, KeyCredentialManager, KeyCredentialStatus,
 };
-use windows::Security::Cryptography::Core::CryptographicPublicKeyBlobType;
+use windows::Security::Cryptography::Core::{
+    AsymmetricAlgorithmNames, AsymmetricKeyAlgorithmProvider, CryptographicEngine,
+    CryptographicPublicKeyBlobType,
+};
 use windows::Security::Cryptography::CryptographicBuffer;
 use windows::Storage::Streams::IBuffer;
 use windows::core::{Array, HSTRING};
@@ -149,6 +152,109 @@ fn sign_blocking(name: &str, data: &[u8]) -> Result<PlatformSignature> {
     )?))
 }
 
+/// Verifies an RSASSA-PKCS1-v1_5 / SHA-256 signature over `data` against a
+/// `BCRYPT_RSAPUBLIC_BLOB`, with Windows CNG (no RSA code of our own).
+pub(crate) fn verify_rsa_pkcs1_sha256(
+    public_blob: &[u8],
+    data: &[u8],
+    signature: &[u8],
+) -> Result<()> {
+    let provider = AsymmetricKeyAlgorithmProvider::OpenAlgorithm(
+        &AsymmetricAlgorithmNames::RsaSignPkcs1Sha256().map_err(|e| win_error(&e, "verifying"))?,
+    )
+    .map_err(|e| win_error(&e, "verifying"))?;
+    let key = provider
+        .ImportPublicKeyWithBlobType(
+            &CryptographicBuffer::CreateFromByteArray(public_blob)
+                .map_err(|e| win_error(&e, "verifying"))?,
+            CryptographicPublicKeyBlobType::BCryptPublicKey,
+        )
+        .map_err(|_| Error::malformed("BCRYPT_RSAPUBLIC_BLOB", "rejected by Windows"))?;
+    let ok = CryptographicEngine::VerifySignature(
+        &key,
+        &CryptographicBuffer::CreateFromByteArray(data).map_err(|e| win_error(&e, "verifying"))?,
+        &CryptographicBuffer::CreateFromByteArray(signature)
+            .map_err(|e| win_error(&e, "verifying"))?,
+    )
+    .unwrap_or(false);
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::InvalidSignature)
+    }
+}
+
+/// A Windows Hello key created to unlock a vault (see [`WindowsHelloBackend::create_unlock_key`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelloUnlockKey {
+    /// The `KeyCredentialManager` credential name.
+    pub name: String,
+    /// The key's `BCRYPT_RSAPUBLIC_BLOB`, used to verify every signature.
+    pub public_blob: Vec<u8>,
+}
+
+impl WindowsHelloBackend {
+    /// Creates a Windows Hello key used only to unlock a vault (shows the Hello prompt).
+    ///
+    /// The vault's wrapping key is derived from this key's RSASSA-PKCS1-v1_5 signature over
+    /// a fixed random challenge (see [`Self::sign_unlock_challenge`]). PKCS#1 v1.5 signatures
+    /// are deterministic, so the same challenge always yields the same signature, and only
+    /// the TPM-held private key, released by a Hello gesture, can produce it.
+    pub async fn create_unlock_key(&self, label: &str) -> Result<HelloUnlockKey> {
+        let label = format!("vault unlock {}", sanitize_label(label));
+        blocking(move || {
+            let info = create_blocking(&label)?;
+            let credential = open(&info.platform_ref)?;
+            let buffer = credential
+                .RetrievePublicKeyWithBlobType(CryptographicPublicKeyBlobType::BCryptPublicKey)
+                .map_err(|e| win_error(&e, "retrieving the public key"))?;
+            Ok(HelloUnlockKey {
+                name: info.platform_ref,
+                public_blob: buffer_to_vec(&buffer)?,
+            })
+        })
+        .await
+    }
+
+    /// Signs `challenge` with the unlock key `name` (shows the Hello prompt) and returns the
+    /// raw signature after verifying it against `public_blob`, the public key recorded when
+    /// the key was created. Fails with [`Error::InvalidSignature`] if Windows returns
+    /// anything else (a different key under the same name, a non-PKCS#1 signature).
+    pub async fn sign_unlock_challenge(
+        &self,
+        name: &str,
+        challenge: &[u8],
+        public_blob: &[u8],
+    ) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+        let name = name.to_owned();
+        let challenge = challenge.to_vec();
+        let public_blob = public_blob.to_vec();
+        blocking(move || {
+            let PlatformSignature::RsaPkcs1Sha256(signature) = sign_blocking(&name, &challenge)?
+            else {
+                return Err(Error::InvalidSignature);
+            };
+            let signature = zeroize::Zeroizing::new(signature);
+            verify_rsa_pkcs1_sha256(&public_blob, &challenge, &signature)?;
+            Ok(signature)
+        })
+        .await
+    }
+
+    /// Deletes an unlock key; a missing key is not an error.
+    pub async fn delete_unlock_key(&self, name: &str) -> Result<()> {
+        match PlatformKeyBackend::delete(self, name).await {
+            Ok(()) | Err(Error::KeyNotFound) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether Windows Hello is set up for this user.
+    pub async fn is_set_up(&self) -> bool {
+        blocking(|| Ok(is_supported())).await.unwrap_or(false)
+    }
+}
+
 #[async_trait::async_trait]
 impl PlatformKeyBackend for WindowsHelloBackend {
     fn name(&self) -> &'static str {
@@ -185,5 +291,57 @@ impl PlatformKeyBackend for WindowsHelloBackend {
     async fn public_key(&self, platform_ref: &str) -> Result<PublicKey> {
         let name = platform_ref.to_owned();
         blocking(move || public_key_of(&open(&name)?)).await
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+
+    // An RSA-2048 key (BCRYPT_RSAPUBLIC_BLOB) and its PKCS#1 v1.5 / SHA-256 signature over
+    // `DATA`, generated with .NET's `RSA.SignData`.
+    const BLOB: &str = "UlNBMQAIAAADAAAAAAEAAAAAAAAAAAAAAQABtX0+7dbZW8FTkzAmUj4TCssvrJf5ajKwYl8eknxE8b/WR+oahNm30KG08M1fI3OaJfKnfyqr95CVIxGqFg/qQrY/Rj6H/PBPFX9fZ8DwAjy/p9eR7bLq1IgUACqsZ8f1R5IHh4qt/WhiNdjFIcSpZWKT41eb6ZchSehKOFsI6b7XHg3x1Uxe7hzGP22Ido7J5Mbxl/p2iHBYk/Z9i8lP2EEMpD6H5VwKGNRjZmDG+9304Iu5dHXd71cJDGz+2RQ62ZQM7aOm8/05hr5EJcP5Gf73J0QoTK9E5CfLPKkWj0QEypMaYk1zCxF11xHOu2UhtJVudnTFFYzYlw7uUlQKGQ==";
+    const SIG: &str = "XGqt7CGs0EYR+sZqeCOoEVBRgZE+L/kuVhHjFTwKR/PVlDGgW95keoDFa0jxjYFZegzLXvIBCnNPPssa4hgrr3eff7oaFhUIoHcx2d2VKtYOEc9f9m+ukgloOdOurWetvnpbt5W5F/LuVAMTyo/qHgqKaQy5b3wxV8QrCLg99NjqoNLrWVHYXGunGQRbN95EYwbmfdlUvk26QryxcHsZXA4z2xqepyU4eJ7MXY1/VIoUpVh9GqnsKKwtP5/rpc/FHZFKnQVP3mLQgXdEYpO/Rmwx6zJr04MA5volvMjpajt5tn1tmoyVCd8Z54rNcFVH4NYm49HCpFlFZExtBtG3hA==";
+    const DATA: &[u8] = b"vaultport/vault-unlock/windows-hello/v1 test";
+
+    #[test]
+    fn verifies_pkcs1_signatures_with_cng() {
+        let blob = STANDARD.decode(BLOB).unwrap();
+        let sig = STANDARD.decode(SIG).unwrap();
+        verify_rsa_pkcs1_sha256(&blob, DATA, &sig).unwrap();
+        assert!(matches!(
+            verify_rsa_pkcs1_sha256(&blob, b"other data", &sig),
+            Err(Error::InvalidSignature)
+        ));
+        let mut bad = sig.clone();
+        bad[10] ^= 1;
+        assert!(matches!(
+            verify_rsa_pkcs1_sha256(&blob, DATA, &bad),
+            Err(Error::InvalidSignature)
+        ));
+        assert!(verify_rsa_pkcs1_sha256(&blob[..20], DATA, &sig).is_err());
+    }
+
+    /// Needs Windows Hello and a person: `cargo test -p hw-keys -- --ignored hello_unlock`.
+    /// Creates a key (Hello prompt), signs twice (two prompts), checks that the signatures
+    /// are identical, then deletes the key.
+    #[tokio::test]
+    #[ignore = "needs Windows Hello and a person to approve three prompts"]
+    async fn hello_unlock_key_is_deterministic() {
+        let backend = WindowsHelloBackend::new();
+        let key = backend.create_unlock_key("test").await.unwrap();
+        let a = backend
+            .sign_unlock_challenge(&key.name, b"challenge", &key.public_blob)
+            .await
+            .unwrap();
+        let b = backend
+            .sign_unlock_challenge(&key.name, b"challenge", &key.public_blob)
+            .await
+            .unwrap();
+        assert_eq!(*a, *b);
+        backend.delete_unlock_key(&key.name).await.unwrap();
     }
 }
