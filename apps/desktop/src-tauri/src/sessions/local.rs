@@ -237,7 +237,17 @@ pub fn spawn(
         integration_env = with_integration(app, &mut shell, kind);
     }
     let label = profile.map_or_else(|| shell.program.clone(), |p| p.name);
-    spawn_pty(app, id, shell, integration_env, &label, cols, rows, input, sink)
+    spawn_pty(
+        app,
+        id,
+        shell,
+        integration_env,
+        &label,
+        cols,
+        rows,
+        input,
+        sink,
+    )
 }
 
 /// Checks a program to run in a local terminal before it is started.
