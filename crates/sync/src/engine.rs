@@ -23,9 +23,12 @@
 //! * [`Issue::Fork`]: two different segments claim the same position in a device's chain
 //!   (e.g. a device restored from an old backup).
 //!
-//! Processing of the affected device stops at the problem; other devices continue. If this
-//! device's own uploads were rolled back, the next upload is a full snapshot that re-seeds
-//! the storage.
+//! Processing of the affected device stops at the problem; other devices continue. A file
+//! that fails authentication never counts as part of a chain: a rollback is detected by the
+//! head's own file having gone, and a fork needs two segments that both verify. If this
+//! device's own chain was rolled back or holds a bad or missing segment above its head, the
+//! next upload is a full snapshot that re-seeds the storage, numbered above every segment
+//! name listed for this device so that readers skip whatever the storage put there.
 //!
 //! Tail truncation (hiding the newest segments of a device) cannot be detected by a device
 //! that has never seen them; a device that has seen them reports a rollback.
@@ -54,7 +57,7 @@ use crate::segment::{
     self, SEGMENT_FORMAT, SegmentBody, SegmentKind, SegmentName, file_hash, segments_prefix,
 };
 use crate::state::{Head, SyncState};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use uuid::Uuid;
 use vault::hlc::DeviceId;
@@ -78,6 +81,7 @@ pub enum Issue {
         visible: u64,
     },
     Tampered {
+        device: DeviceId,
         name: String,
         reason: String,
     },
@@ -88,14 +92,14 @@ pub enum Issue {
 }
 
 impl Issue {
-    /// The device the issue concerns, if known.
+    /// The device the issue concerns.
     #[must_use]
-    pub fn device(&self) -> Option<DeviceId> {
+    pub fn device(&self) -> DeviceId {
         match self {
             Self::Gap { device, .. }
             | Self::Rollback { device, .. }
-            | Self::Fork { device, .. } => Some(*device),
-            Self::Tampered { .. } => None,
+            | Self::Tampered { device, .. }
+            | Self::Fork { device, .. } => *device,
         }
     }
 }
@@ -119,7 +123,9 @@ impl fmt::Display for Issue {
                 f,
                 "device {device}: storage shows segment {visible} but {expected} was already seen (rollback)"
             ),
-            Self::Tampered { name, reason } => write!(f, "segment {name} rejected: {reason}"),
+            Self::Tampered { name, reason, .. } => {
+                write!(f, "segment {name} rejected: {reason}")
+            }
             Self::Fork { device, counter } => {
                 write!(
                     f,
@@ -223,6 +229,14 @@ impl Listing {
     }
 }
 
+/// A downloaded segment.
+enum Fetched {
+    Valid(Vec<u8>, SegmentBody),
+    Bad(String),
+    /// Deleted between list and get (concurrent compaction); retried next time.
+    Vanished,
+}
+
 struct Ctx<'a> {
     key: SymmetricKey,
     vault_id: Uuid,
@@ -284,9 +298,55 @@ impl SyncEngine {
         Ok(listing)
     }
 
+    /// Downloads and authenticates one segment.
+    async fn fetch(ctx: &Ctx<'_>, seg: &SegmentName, size: u64) -> Result<Fetched, SyncError> {
+        if size > MAX_SEGMENT_BYTES {
+            return Ok(Fetched::Bad("segment too large".into()));
+        }
+        let bytes = match ctx.backend.get(&seg.name).await {
+            Ok(b) => b,
+            Err(SyncError::NotFound(_)) => {
+                tracing::info!(name = %seg.name, "segment vanished during sync");
+                return Ok(Fetched::Vanished);
+            }
+            Err(e) => return Err(e),
+        };
+        // The listed size is the storage's word only.
+        if bytes.len() as u64 > MAX_SEGMENT_BYTES {
+            return Ok(Fetched::Bad("segment too large".into()));
+        }
+        Ok(match segment::open(&ctx.key, ctx.vault_id, seg, &bytes) {
+            Ok(body) => Fetched::Valid(bytes, body),
+            Err(e) => Fetched::Bad(e.to_string()),
+        })
+    }
+
+    /// [`Self::fetch`] once per name, reporting a bad segment.
+    async fn fetch_cached<'s>(
+        ctx: &Ctx<'_>,
+        cache: &mut HashMap<&'s str, Fetched>,
+        device: DeviceId,
+        seg: &'s SegmentName,
+        size: u64,
+        issues: &mut Vec<Issue>,
+    ) -> Result<(), SyncError> {
+        if !cache.contains_key(seg.name.as_str()) {
+            let f = Self::fetch(ctx, seg, size).await?;
+            if let Fetched::Bad(reason) = &f {
+                issues.push(Issue::Tampered {
+                    device,
+                    name: seg.name.clone(),
+                    reason: reason.clone(),
+                });
+            }
+            cache.insert(&seg.name, f);
+        }
+        Ok(())
+    }
+
     /// Downloads and applies new segments of one device. Returns `true` if a snapshot
     /// advanced the head of another device.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     async fn read_device(
         ctx: &Ctx<'_>,
         vault: &mut Vault,
@@ -296,98 +356,91 @@ impl SyncEngine {
         report: &mut SyncReport,
         issues: &mut Vec<Issue>,
     ) -> Result<bool, SyncError> {
-        if let Some(Head {
-            counter,
-            name: Some(seen),
-            ..
-        }) = state.head(device)
+        let mut cache: HashMap<&str, Fetched> = HashMap::new();
+        let start = state.head(device).map_or(0, |h| h.counter);
+        // The head's file is gone but another one sits at its position: a fork if that one
+        // verifies, junk otherwise (reported unless the chain moves past it).
+        let mut at_head = Vec::new();
+        if let Some(seen) = state.head(device).and_then(|h| h.name.clone())
+            && !segs.iter().any(|(s, _)| s.name == seen)
         {
-            let mut at = segs
+            for (s, size) in segs
                 .iter()
-                .filter(|(s, _)| s.counter == *counter)
-                .peekable();
-            if at.peek().is_some() && !at.any(|(s, _)| &s.name == seen) {
-                issues.push(Issue::Fork {
-                    device,
-                    counter: *counter,
-                });
-                return Ok(false);
+                .filter(|(s, _)| s.counter == start && s.name != seen)
+            {
+                Self::fetch_cached(ctx, &mut cache, device, s, *size, &mut at_head).await?;
+                if matches!(cache.get(s.name.as_str()), Some(Fetched::Valid(..))) {
+                    issues.push(Issue::Fork {
+                        device,
+                        counter: start,
+                    });
+                    return Ok(false);
+                }
             }
         }
-        let start = state.head(device).map_or(0, |h| h.counter);
-        let mut pending: Vec<&(SegmentName, u64)> =
-            segs.iter().filter(|(s, _)| s.counter > start).collect();
-        if let Some(w) = pending
-            .windows(2)
-            .find(|w| w[0].0.counter == w[1].0.counter)
-        {
-            issues.push(Issue::Fork {
-                device,
-                counter: w[0].0.counter,
-            });
-            return Ok(false);
-        }
-        // Everything before the newest snapshot is contained in it.
-        if let Some(i) = pending
-            .iter()
-            .rposition(|(s, _)| s.kind == SegmentKind::Snapshot)
-        {
-            pending.drain(..i);
+        let mut pending = &segs[segs.partition_point(|(s, _)| s.counter <= start)..];
+        // Everything before the newest snapshot is contained in it, so start there, but only
+        // at one that verifies; otherwise try the next older one, then the delta chain.
+        for (s, size) in pending.iter().rev() {
+            if s.kind != SegmentKind::Snapshot {
+                continue;
+            }
+            Self::fetch_cached(ctx, &mut cache, device, s, *size, issues).await?;
+            if matches!(cache.get(s.name.as_str()), Some(Fetched::Valid(..))) {
+                pending = &pending[pending.partition_point(|(p, _)| p.counter < s.counter)..];
+                break;
+            }
         }
 
         let mut advanced_others = false;
-        for (seg, size) in pending {
+        while let Some((first, _)) = pending.first() {
+            let counter = first.counter;
+            let (group, rest) =
+                pending.split_at(pending.partition_point(|(s, _)| s.counter == counter));
+            pending = rest;
             let head = state.head(device).cloned();
             let current = head.as_ref().map_or(0, |h| h.counter);
-            if seg.counter <= current {
-                continue;
+            let contiguous = counter == current + 1;
+            if !contiguous && group.iter().all(|(s, _)| s.kind == SegmentKind::Delta) {
+                issues.push(Issue::Gap {
+                    device,
+                    expected: current + 1,
+                    found: counter,
+                });
+                break;
             }
-            let contiguous = seg.counter == current + 1;
+            let mut valid = Vec::new();
+            for (s, size) in group {
+                Self::fetch_cached(ctx, &mut cache, device, s, *size, issues).await?;
+                if let Some(Fetched::Valid(bytes, body)) = cache.remove(s.name.as_str()) {
+                    valid.push((s, bytes, body));
+                }
+            }
+            if valid.len() > 1 {
+                issues.push(Issue::Fork { device, counter });
+                break;
+            }
+            // Nothing authentic here: junk (already reported) or vanished.
+            let Some((seg, bytes, body)) = valid.pop() else {
+                break;
+            };
             if seg.kind == SegmentKind::Delta && !contiguous {
                 issues.push(Issue::Gap {
                     device,
                     expected: current + 1,
-                    found: seg.counter,
+                    found: counter,
                 });
                 break;
             }
-            if *size > MAX_SEGMENT_BYTES {
-                issues.push(Issue::Tampered {
-                    name: seg.name.clone(),
-                    reason: "segment too large".into(),
-                });
-                break;
-            }
-            let bytes = match ctx.backend.get(&seg.name).await {
-                Ok(b) => b,
-                Err(SyncError::NotFound(_)) => {
-                    // Deleted between list and get (concurrent compaction); retry next time.
-                    tracing::info!(name = %seg.name, "segment vanished during sync");
-                    break;
-                }
-                Err(e) => return Err(e),
-            };
-            let body = match segment::open(&ctx.key, ctx.vault_id, seg, &bytes) {
-                Ok(b) => b,
-                Err(e) => {
-                    issues.push(Issue::Tampered {
-                        name: seg.name.clone(),
-                        reason: e.to_string(),
-                    });
-                    break;
-                }
-            };
             if contiguous && body.prev != head.as_ref().map(|h| h.hash.clone()) {
-                issues.push(Issue::Fork {
-                    device,
-                    counter: seg.counter,
-                });
+                issues.push(Issue::Fork { device, counter });
                 break;
             }
             match vault.apply_remote(&body.ops) {
                 Ok(events) => report.changes.extend(events),
                 Err(e) if is_data_error(&e) => {
                     issues.push(Issue::Tampered {
+                        device,
                         name: seg.name.clone(),
                         reason: e.to_string(),
                     });
@@ -434,6 +487,9 @@ impl SyncEngine {
                 },
             );
         }
+        if state.head(device).map_or(0, |h| h.counter) == start {
+            issues.extend(at_head);
+        }
         Ok(advanced_others)
     }
 
@@ -465,14 +521,29 @@ impl SyncEngine {
             let Some(device) = parse_device(dev_hex) else {
                 continue;
             };
-            let visible = listing.max_counter(device);
             let covered = state
                 .coverage
                 .values()
                 .filter_map(|m| m.get(dev_hex).copied())
                 .max()
                 .unwrap_or(0);
-            if visible.max(covered) < head.counter {
+            // Only the head's own file proves the storage still has that state; any other
+            // name can be planted. Heads without a name (older states) fall back to counters.
+            let present = match &head.name {
+                Some(name) => listing.names.contains(name),
+                None => listing.max_counter(device) >= head.counter,
+            };
+            if !present && covered < head.counter {
+                let visible = listing
+                    .by_device
+                    .get(&device)
+                    .and_then(|v| {
+                        v.iter()
+                            .map(|(s, _)| s.counter)
+                            .filter(|c| *c < head.counter)
+                            .max()
+                    })
+                    .unwrap_or(0);
                 issues.push(Issue::Rollback {
                     device,
                     expected: head.counter,
@@ -489,10 +560,16 @@ impl SyncEngine {
         state: &mut SyncState,
         kind: SegmentKind,
         ops: Vec<SealedOp>,
+        above: u64,
     ) -> Result<Uploaded, SyncError> {
         let own = vault.device_id();
         let head = state.head(own).cloned();
-        let counter = head.as_ref().map_or(0, |h| h.counter) + 1;
+        let counter = head
+            .as_ref()
+            .map_or(0, |h| h.counter)
+            .max(above)
+            .checked_add(1)
+            .ok_or_else(|| SyncError::Format("segment counter overflow".into()))?;
         let covers: BTreeMap<String, Head> = match kind {
             SegmentKind::Delta => BTreeMap::new(),
             SegmentKind::Snapshot => state
@@ -579,28 +656,31 @@ impl SyncEngine {
         }
 
         if self.options.upload {
-            let own_rollback = report
+            // Two authentic segments at one position need a human; a rollback, a gap or a
+            // bad file in our own chain is repaired by re-seeding.
+            let own_fork = report
                 .issues
                 .iter()
-                .any(|i| matches!(i, Issue::Rollback { device, .. } if *device == own));
-            let own_blocked = report
-                .issues
-                .iter()
-                .any(|i| i.device() == Some(own) && !matches!(i, Issue::Rollback { .. }));
-            if own_blocked {
+                .any(|i| matches!(i, Issue::Fork { device, .. } if *device == own));
+            let reseed = report.issues.iter().any(|i| i.device() == own);
+            // No counter is left above a name at the very top.
+            let above = listing.max_counter(own);
+            if own_fork || (reseed && above == u64::MAX) {
                 report.upload_blocked = true;
             } else {
                 let (ops, cursor) = vault.local_ops_since(state.cursor)?;
-                if own_rollback {
-                    // Re-seed the storage with everything we have.
+                if reseed {
+                    // Re-seed the storage with everything we have, numbered above every name
+                    // listed for this device so that readers skip it all.
                     let all = vault.all_syncable_ops()?;
                     report.uploaded = Some(
-                        Self::write_segment(&ctx, vault, state, SegmentKind::Snapshot, all).await?,
+                        Self::write_segment(&ctx, vault, state, SegmentKind::Snapshot, all, above)
+                            .await?,
                     );
                     state.cursor = cursor;
                 } else if !ops.is_empty() {
                     report.uploaded = Some(
-                        Self::write_segment(&ctx, vault, state, SegmentKind::Delta, ops).await?,
+                        Self::write_segment(&ctx, vault, state, SegmentKind::Delta, ops, 0).await?,
                     );
                     state.cursor = cursor;
                 }
@@ -626,7 +706,7 @@ impl SyncEngine {
             sync,
             ..CompactReport::default()
         };
-        if out.sync.upload_blocked || out.sync.issues.iter().any(|i| i.device() == Some(own)) {
+        if out.sync.upload_blocked || out.sync.issues.iter().any(|i| i.device() == own) {
             return Ok(out);
         }
         let vault_id = vault.vault_id();
@@ -639,7 +719,7 @@ impl SyncEngine {
         drop(vk);
         let all = vault.all_syncable_ops()?;
         let (_, cursor) = vault.local_ops_since(state.cursor)?;
-        let snap = Self::write_segment(&ctx, vault, state, SegmentKind::Snapshot, all).await?;
+        let snap = Self::write_segment(&ctx, vault, state, SegmentKind::Snapshot, all, 0).await?;
         state.cursor = cursor;
         let covered: BTreeMap<String, u64> =
             state.coverage.get(&snap.name).cloned().unwrap_or_default();

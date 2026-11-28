@@ -39,11 +39,13 @@ For each device, the engine remembers the newest verified `(counter, hash)`. Whi
 | Issue        | Meaning                                                                                           |
 | ------------ | ------------------------------------------------------------------------------------------------- |
 | **Gap**      | A segment is missing in the middle of a device's chain (truncation, or a file not yet propagated) |
-| **Rollback** | The storage shows an older state of a device than this device has already seen                    |
+| **Rollback** | The newest segment this device has seen from a device is gone and no snapshot covers it           |
 | **Tampered** | A segment fails authentication or validation                                                      |
-| **Fork**     | Two different segments claim the same position in a device's chain (e.g. a restored backup)       |
+| **Fork**     | Two different segments that both verify claim the same position in a device's chain               |
 
-Other devices continue to sync. If this device's own uploads were rolled back, its next upload is a full snapshot that re-seeds the storage.
+Other devices continue to sync. File names are unauthenticated, so the engine never trusts one it has not verified: a rollback is detected by the remembered head's own file having gone, not by the highest counter listed; another file at a position only counts as a fork if it verifies, junk there is reported as tampered; and a reader starts at the newest snapshot that verifies, falling back to older snapshots and then the delta chain.
+
+If this device's own chain was rolled back, or holds a gap or a bad file above its head, its next upload is a full snapshot that re-seeds the storage. The snapshot is numbered above every name listed for this device, so readers skip whatever the storage put there. Only a fork of its own chain (two authentic segments, e.g. a restored backup still running) blocks uploading.
 
 **Limitation:** hiding the newest segments of a device (tail truncation) cannot be detected by a device that has never seen them; a device that has seen them reports a rollback.
 
