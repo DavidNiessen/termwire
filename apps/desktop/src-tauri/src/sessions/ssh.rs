@@ -278,6 +278,7 @@ mod tests {
         let mut own = host.clone();
         own.push((ENABLE_VAR.to_owned(), "1".to_owned()));
         assert_eq!(shell_env(&own, true, nonce), env);
-        assert_eq!(shell_env(&host, true, "")[1].1, "1");
+        let no_nonce = String::new();
+        assert_eq!(shell_env(&host, true, &no_nonce)[1].1, "1");
     }
 }

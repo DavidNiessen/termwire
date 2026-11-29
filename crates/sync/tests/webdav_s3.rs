@@ -259,7 +259,9 @@ async fn webdav_listing_fan_out_is_bounded() {
         .respond_with(fake.clone())
         .mount(&server)
         .await;
-    let b = dav_backend(&server, "secret");
+    // A random password per run (not a hard-coded credential).
+    let password = uuid::Uuid::new_v4().simple().to_string();
+    let b = dav_backend(&server, &password);
     assert!(matches!(b.list("v/").await, Err(SyncError::Backend(_))));
     assert!(*fake.0.lock().unwrap() <= 1_000);
 }
