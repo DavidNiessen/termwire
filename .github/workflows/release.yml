@@ -274,7 +274,8 @@ jobs:
               if path.is_file():
                   with path.open("rb") as f:
                       digests.append(hashlib.file_digest(f, "sha256").hexdigest())
-          out.write_text("\n".join(digests) + "\n")
+          # Bytes, so Windows does not write CRLF line endings the check would not match.
+          out.write_bytes(("\n".join(digests) + "\n").encode())
           print(f"{len(digests)} files")
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -466,7 +467,7 @@ jobs:
       # release has a digest no build job recorded.
       - name: Check the release assets against the built files
         run: |
-          sort -u digests/*.txt > expected-digests.txt
+          cat digests/*.txt | tr -d '\r' | sort -u > expected-digests.txt
           bad=0
           for f in dist/*; do
             name=$(basename -- "$f")
