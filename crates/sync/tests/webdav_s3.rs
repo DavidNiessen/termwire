@@ -232,6 +232,40 @@ async fn two_devices_sync_over_webdav() {
     assert_eq!(labels(&b), labels(&a));
 }
 
+/// Answers every `PROPFIND` with four more subcollections.
+#[derive(Clone, Default)]
+struct EndlessDav(Arc<Mutex<usize>>);
+
+impl Respond for EndlessDav {
+    fn respond(&self, req: &Request) -> ResponseTemplate {
+        *self.0.lock().unwrap() += 1;
+        let path = req.url.path().trim_end_matches('/');
+        let mut xml = String::from(r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">"#);
+        for i in 0..4 {
+            xml.push_str(&format!(
+                "<d:response><d:href>{path}/d{i}/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>"
+            ));
+        }
+        xml.push_str("</d:multistatus>");
+        ResponseTemplate::new(207).set_body_string(xml)
+    }
+}
+
+#[tokio::test]
+async fn webdav_listing_fan_out_is_bounded() {
+    let server = MockServer::start().await;
+    let fake = EndlessDav::default();
+    Mock::given(any())
+        .respond_with(fake.clone())
+        .mount(&server)
+        .await;
+    // A random password per run (not a hard-coded credential).
+    let password = uuid::Uuid::new_v4().simple().to_string();
+    let b = dav_backend(&server, &password);
+    assert!(matches!(b.list("v/").await, Err(SyncError::Backend(_))));
+    assert!(*fake.0.lock().unwrap() <= 1_000);
+}
+
 // ----- fake S3 server -----------------------------------------------------------------------
 
 const BUCKET: &str = "sync-bucket";

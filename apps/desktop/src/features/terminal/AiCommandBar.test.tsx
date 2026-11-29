@@ -39,6 +39,10 @@ describe('AI command bar', () => {
     const onRun = vi.fn();
     renderBar(onRun);
     await screen.findByText('echo hello world', { selector: 'code' });
+    // The prompt gets focus in an effect, which can land after the answer is shown.
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-bar').contains(document.activeElement)).toBe(true);
+    });
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter', ctrlKey: true });
     expect(onRun).toHaveBeenCalledWith('echo hello world');
   });

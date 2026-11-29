@@ -14,7 +14,7 @@ use crate::slots::{
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use core_model::SecretRef;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -115,13 +115,22 @@ impl Header {
 }
 
 /// Options for creating a vault: an optional master password plus any other slots.
-#[derive(Debug)]
 pub struct CreateOptions<'a> {
     pub password: Option<&'a [u8]>,
     /// Argon2id parameters for the password slot.
     pub kdf: KdfParams,
     /// Further slots (device, passkey, ...). At least one slot must result.
     pub slots: Vec<NewSlot<'a>>,
+}
+
+impl std::fmt::Debug for CreateOptions<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateOptions")
+            .field("password", &self.password.map(|_| "<redacted>"))
+            .field("kdf", &self.kdf)
+            .field("slots", &self.slots)
+            .finish()
+    }
 }
 
 impl<'a> CreateOptions<'a> {
@@ -199,6 +208,9 @@ pub struct Vault {
     path: PathBuf,
     conn: Connection,
     header: Header,
+    /// The header as last read from or written to the database, to notice changes made
+    /// through another handle of the same file.
+    header_raw: String,
     clock: Clock,
     state: Option<Unlocked>,
 }
@@ -232,10 +244,61 @@ fn open_connection(path: &Path) -> Result<Connection, VaultError> {
     Ok(conn)
 }
 
+fn read_header_raw(conn: &Connection) -> Result<String, VaultError> {
+    conn.query_row("SELECT value FROM meta WHERE key = 'header'", [], |r| {
+        r.get(0)
+    })
+    .optional()?
+    .ok_or_else(|| VaultError::Corrupt("missing header".into()))
+}
+
+fn parse_header(raw: &str) -> Result<Header, VaultError> {
+    let mut header: Header = serde_json::from_str(raw)?;
+    if header.version > FORMAT_VERSION {
+        return Err(VaultError::UnsupportedVersion(header.version));
+    }
+    if header.version < FORMAT_VERSION {
+        header.upgrade();
+    }
+    Ok(header)
+}
+
+/// SQLite's side files. They hold recent writes (the header too) until a checkpoint.
+#[cfg(unix)]
+const SIDE_FILES: [&str; 3] = ["-wal", "-shm", "-journal"];
+
+/// Creates the empty vault file, readable only by the user. Fails if it exists.
+fn create_file(path: &Path) -> Result<(), VaultError> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    match options.open(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(VaultError::Invalid(
+            format!("{} already exists", path.display()),
+        )),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Makes the vault file and its side files readable only by the user.
 #[cfg(unix)]
 fn restrict_permissions(path: &Path) -> Result<(), VaultError> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    let mode = std::fs::Permissions::from_mode(0o600);
+    std::fs::set_permissions(path, mode.clone())?;
+    for suffix in SIDE_FILES {
+        let mut side = path.as_os_str().to_owned();
+        side.push(suffix);
+        match std::fs::set_permissions(&side, mode.clone()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            r => r?,
+        }
+    }
     Ok(())
 }
 
@@ -274,6 +337,7 @@ impl Vault {
         opts: &CreateOptions<'_>,
     ) -> Result<Self, VaultError> {
         let path = path.to_path_buf();
+        // Early, before the slots are sealed; `create_file` checks again atomically.
         if path.exists() {
             return Err(VaultError::Invalid(format!(
                 "{} already exists",
@@ -288,19 +352,23 @@ impl Vault {
                 .push(Slot::seal(&vk, vault_id, &new, header.created_at)?);
         }
         check_remaining(&header.slots)?;
+        // SQLite gives its side files the mode of the database file.
+        create_file(&path)?;
         let conn = open_connection(&path)?;
         restrict_permissions(&path)?;
         let mut dev = [0u8; 8];
         random_bytes(&mut dev)?;
         let device = DeviceId(u64::from_le_bytes(dev));
+        let header_raw = serde_json::to_string(&header)?;
         conn.execute(
             "INSERT INTO meta (key, value) VALUES ('header', ?1), ('device', ?2)",
-            params![serde_json::to_string(&header)?, device.to_string()],
+            params![header_raw, device.to_string()],
         )?;
         Ok(Self {
             path,
             conn,
             header,
+            header_raw,
             clock: Clock::new(device),
             state: Some(Unlocked {
                 key: vk,
@@ -315,20 +383,13 @@ impl Vault {
         if !path.exists() {
             return Err(VaultError::NotFound(path.display().to_string()));
         }
+        // Vaults created by older versions may have readable side files.
+        if let Err(e) = restrict_permissions(&path) {
+            tracing::warn!(error = %e, "could not restrict the vault file's permissions");
+        }
         let conn = open_connection(&path)?;
-        let header: String = conn
-            .query_row("SELECT value FROM meta WHERE key = 'header'", [], |r| {
-                r.get(0)
-            })
-            .optional()?
-            .ok_or_else(|| VaultError::Corrupt("missing header".into()))?;
-        let mut header: Header = serde_json::from_str(&header)?;
-        if header.version > FORMAT_VERSION {
-            return Err(VaultError::UnsupportedVersion(header.version));
-        }
-        if header.version < FORMAT_VERSION {
-            header.upgrade();
-        }
+        let header_raw = read_header_raw(&conn)?;
+        let header = parse_header(&header_raw)?;
         let device: String = conn
             .query_row("SELECT value FROM meta WHERE key = 'device'", [], |r| {
                 r.get(0)
@@ -341,6 +402,7 @@ impl Vault {
             path,
             conn,
             header,
+            header_raw,
             clock: Clock::new(DeviceId(device)),
             state: None,
         })
@@ -392,34 +454,16 @@ impl Vault {
     /// PIN slots: the failure counter is raised and persisted *before* the attempt and reset
     /// on success; the attempt that reaches [`MAX_PIN_ATTEMPTS`] failures deletes the slot
     /// and returns [`VaultError::SlotWiped`] (the app must then delete the slot's device
-    /// secret from the key store).
+    /// secret from the key store). The counter lives in the database, so every handle of
+    /// the file counts against the same limit.
     pub fn unlock(
         &mut self,
         slot_id: Uuid,
         secret: &SlotSecret<'_>,
     ) -> Result<UnlockOutcome, VaultError> {
-        let slot = self.header.slot(slot_id)?.clone();
-        let pin = slot.kind == SlotKind::Pin;
-        if pin {
-            if slot.failures >= MAX_PIN_ATTEMPTS {
-                self.drop_slot(slot_id)?;
-                return Err(VaultError::SlotWiped);
-            }
-            self.set_failures(slot_id, slot.failures + 1)?;
-        }
-        let vk = match slot.open(self.header.vault_id, secret) {
-            Ok(vk) => vk,
-            Err(VaultError::Authentication) if pin => {
-                if slot.failures + 1 >= MAX_PIN_ATTEMPTS {
-                    self.drop_slot(slot_id)?;
-                    return Err(VaultError::SlotWiped);
-                }
-                return Err(VaultError::Authentication);
-            }
-            Err(e) => return Err(e),
-        };
+        let (slot, vk) = self.open_slot(slot_id, secret)?;
         self.load(vk)?;
-        if pin {
+        if slot.kind == SlotKind::Pin {
             self.set_failures(slot_id, 0)?;
         }
         if slot.legacy {
@@ -439,6 +483,33 @@ impl Vault {
         slot.open(self.header.vault_id, secret).map(drop)
     }
 
+    /// Checks that `secret` opens slot `slot_id`, without unlocking or loading anything: proof
+    /// that the user can open the vault, asked before sensitive changes. PIN attempts are
+    /// counted (and a PIN slot wiped) as by [`Self::unlock`]; a legacy slot is not re-keyed.
+    pub fn prove(&mut self, slot_id: Uuid, secret: &SlotSecret<'_>) -> Result<(), VaultError> {
+        let (slot, vk) = self.open_slot(slot_id, secret)?;
+        self.check_same_key(&vk)?;
+        if slot.kind == SlotKind::Pin {
+            self.set_failures(slot_id, 0)?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::prove`] with a recovery code, which is used up. Returns how many are left.
+    pub fn prove_with_recovery_code(&mut self, code: &str) -> Result<usize, VaultError> {
+        let vk = self.take_recovery_code(code)?;
+        self.check_same_key(&vk)?;
+        Ok(self.recovery_codes_left())
+    }
+
+    /// When unlocked: a slot that opens must give the loaded vault key.
+    fn check_same_key(&self, vk: &SymmetricKey) -> Result<(), VaultError> {
+        match &self.state {
+            Some(s) if s.key.as_bytes() != vk.as_bytes() => Err(VaultError::Authentication),
+            _ => Ok(()),
+        }
+    }
+
     /// After unlocking through a version 1 wrap: re-wrap what the vault can re-wrap itself
     /// and persist the version 2 header.
     fn finish_legacy(
@@ -452,28 +523,77 @@ impl Vault {
             self.replace_slot(slot.id, &NewSlot::password(pw, kdf))?;
             return Ok(UnlockOutcome::Done);
         }
-        let header = self.header.clone();
-        self.write_header(header)?;
+        // Persist the version 2 header.
+        self.update_header(|_| Ok(()))?;
         Ok(UnlockOutcome::LegacyAutoUnlock(slot.id))
     }
 
-    fn set_failures(&mut self, slot_id: Uuid, failures: u32) -> Result<(), VaultError> {
-        let mut header = self.header.clone();
-        if let Some(s) = header.slots.iter_mut().find(|s| s.id == slot_id) {
-            if s.failures == failures {
-                return Ok(());
-            }
-            s.failures = failures;
+    /// Opens slot `slot_id` with `secret`, counting the attempt if it is a PIN slot.
+    fn open_slot(
+        &mut self,
+        slot_id: Uuid,
+        secret: &SlotSecret<'_>,
+    ) -> Result<(Slot, SymmetricKey), VaultError> {
+        if self.header.slot(slot_id)?.kind != SlotKind::Pin {
+            let slot = self.header.slot(slot_id)?.clone();
+            let vk = slot.open(self.header.vault_id, secret)?;
+            return Ok((slot, vk));
         }
-        self.write_header(header)
+        // Raise the counter in the database (not in this handle's copy of the header) and
+        // decide from the stored value.
+        let slot = self.update_header(|h| {
+            let pos = h
+                .slots
+                .iter()
+                .position(|s| s.id == slot_id)
+                .ok_or(VaultError::NoSuchUnlockMethod)?;
+            if h.slots[pos].failures >= MAX_PIN_ATTEMPTS {
+                h.slots.remove(pos);
+                return Ok(None);
+            }
+            h.slots[pos].failures += 1;
+            Ok(Some(h.slots[pos].clone()))
+        })?;
+        let slot = slot.ok_or(VaultError::SlotWiped)?;
+        match slot.open(self.header.vault_id, secret) {
+            Ok(vk) => Ok((slot, vk)),
+            Err(VaultError::Authentication) if slot.failures >= MAX_PIN_ATTEMPTS => {
+                self.drop_slot(slot_id)?;
+                Err(VaultError::SlotWiped)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn set_failures(&mut self, slot_id: Uuid, failures: u32) -> Result<(), VaultError> {
+        self.update_header(|h| {
+            if let Some(s) = h.slots.iter_mut().find(|s| s.id == slot_id) {
+                s.failures = failures;
+            }
+            Ok(())
+        })
     }
 
     /// Removes a slot without the "last method" check (a PIN slot is never the last one
-    /// that can stand alone, see [`SlotKind::can_stand_alone`]).
-    fn drop_slot(&mut self, slot_id: Uuid) -> Result<(), VaultError> {
-        let mut header = self.header.clone();
-        header.slots.retain(|s| s.id != slot_id);
-        self.write_header(header)
+    /// that can stand alone, see [`SlotKind::can_stand_alone`]). Returns whether it was
+    /// still there.
+    fn drop_slot(&mut self, slot_id: Uuid) -> Result<bool, VaultError> {
+        self.update_header(|h| {
+            let before = h.slots.len();
+            h.slots.retain(|s| s.id != slot_id);
+            Ok(h.slots.len() != before)
+        })
+    }
+
+    /// Re-reads the header if another handle of the file changed it (e.g. a PIN attempt or a
+    /// slot change made through a second [`Vault::open`]).
+    pub fn refresh(&mut self) -> Result<(), VaultError> {
+        let raw = read_header_raw(&self.conn)?;
+        if raw != self.header_raw {
+            self.header = parse_header(&raw)?;
+            self.header_raw = raw;
+        }
+        Ok(())
     }
 
     /// Locks the vault, dropping the vault key and all decrypted records from memory.
@@ -516,9 +636,10 @@ impl Vault {
         let vault_id = self.header.vault_id;
         let slot = Slot::seal(&self.unlocked()?.key, vault_id, new, now_ms())?;
         let id = slot.id;
-        let mut header = self.header.clone();
-        header.slots.push(slot);
-        self.write_header(header)?;
+        self.update_header(|h| {
+            h.slots.push(slot);
+            Ok(())
+        })?;
         Ok(id)
     }
 
@@ -528,27 +649,29 @@ impl Vault {
         let vault_id = self.header.vault_id;
         let slot = Slot::seal(&self.unlocked()?.key, vault_id, new, now_ms())?;
         let id = slot.id;
-        let mut header = self.header.clone();
-        let pos = header
-            .slots
-            .iter()
-            .position(|s| s.id == slot_id)
-            .ok_or(VaultError::NoSuchUnlockMethod)?;
-        header.slots[pos] = slot;
-        check_change(&self.header.slots, &header.slots)?;
-        self.write_header(header)?;
+        self.update_header(|h| {
+            let before = h.slots.clone();
+            let pos = h
+                .slots
+                .iter()
+                .position(|s| s.id == slot_id)
+                .ok_or(VaultError::NoSuchUnlockMethod)?;
+            h.slots[pos] = slot;
+            check_change(&before, &h.slots)
+        })?;
         Ok(id)
     }
 
     /// Removes slot `slot_id`. At least one slot that can stand alone must remain.
     pub fn remove_slot(&mut self, slot_id: Uuid) -> Result<Slot, VaultError> {
         self.unlocked()?;
-        let removed = self.header.slot(slot_id)?.clone();
-        let mut header = self.header.clone();
-        header.slots.retain(|s| s.id != slot_id);
-        check_change(&self.header.slots, &header.slots)?;
-        self.write_header(header)?;
-        Ok(removed)
+        self.update_header(|h| {
+            let before = h.slots.clone();
+            let removed = h.slot(slot_id)?.clone();
+            h.slots.retain(|s| s.id != slot_id);
+            check_change(&before, &h.slots)?;
+            Ok(removed)
+        })
     }
 
     /// Replaces the vault's recovery codes by a fresh set of [`crate::RECOVERY_CODE_COUNT`]
@@ -557,8 +680,7 @@ impl Vault {
     pub fn new_recovery_codes(&mut self) -> Result<Vec<Zeroizing<String>>, VaultError> {
         let vault_id = self.header.vault_id;
         let key = &self.unlocked()?.key;
-        let mut header = self.header.clone();
-        header.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
+        let mut slots = Vec::with_capacity(crate::RECOVERY_CODE_COUNT);
         let mut codes = Vec::with_capacity(crate::RECOVERY_CODE_COUNT);
         for _ in 0..crate::RECOVERY_CODE_COUNT {
             let code = crate::recovery::generate_code()?;
@@ -571,27 +693,45 @@ impl Vault {
                 kdf: None,
                 secret: SlotSecret::factor(factor.as_bytes()),
             };
-            header
-                .slots
-                .push(Slot::seal(key, vault_id, &new, now_ms())?);
+            slots.push(Slot::seal(key, vault_id, &new, now_ms())?);
             codes.push(code);
         }
-        self.write_header(header)?;
+        self.update_header(|h| {
+            h.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
+            h.slots.extend(slots);
+            Ok(())
+        })?;
         Ok(codes)
     }
 
     /// Removes every recovery code (requires the vault to be unlocked).
     pub fn remove_recovery_codes(&mut self) -> Result<(), VaultError> {
         self.unlocked()?;
-        let mut header = self.header.clone();
-        header.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
-        self.write_header(header)
+        self.update_header(|h| {
+            h.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
+            Ok(())
+        })
     }
 
     /// Unlocks with a recovery code and deletes it, so it works only once. The code's slot is
     /// deleted (and the header written) before the vault is loaded: a failure afterwards costs
     /// the code rather than leaving it usable again. Returns how many codes are left.
     pub fn unlock_with_recovery_code(&mut self, code: &str) -> Result<usize, VaultError> {
+        let vk = self.take_recovery_code(code)?;
+        self.load(vk)?;
+        Ok(self.recovery_codes_left())
+    }
+
+    fn recovery_codes_left(&self) -> usize {
+        self.header
+            .slots
+            .iter()
+            .filter(|s| s.kind == SlotKind::RecoveryCode)
+            .count()
+    }
+
+    /// Finds the recovery slot that `code` opens and deletes it. Returns the vault key.
+    fn take_recovery_code(&mut self, code: &str) -> Result<SymmetricKey, VaultError> {
         let factor = crate::recovery::normalize_code(code).ok_or(VaultError::Authentication)?;
         let secret = SlotSecret::factor(factor.as_bytes());
         let vault_id = self.header.vault_id;
@@ -605,14 +745,11 @@ impl Vault {
         for slot in candidates {
             match slot.open(vault_id, &secret) {
                 Ok(vk) => {
-                    self.drop_slot(slot.id)?;
-                    self.load(vk)?;
-                    return Ok(self
-                        .header
-                        .slots
-                        .iter()
-                        .filter(|s| s.kind == SlotKind::RecoveryCode)
-                        .count());
+                    // Used up through another handle in the meantime.
+                    if !self.drop_slot(slot.id)? {
+                        return Err(VaultError::Authentication);
+                    }
+                    return Ok(vk);
                 }
                 Err(VaultError::Authentication) => {}
                 Err(e) => return Err(e),
@@ -639,13 +776,41 @@ impl Vault {
         self.remove_slot(id).map(drop)
     }
 
-    fn write_header(&mut self, header: Header) -> Result<(), VaultError> {
-        self.conn.execute(
-            "UPDATE meta SET value = ?1 WHERE key = 'header'",
-            params![serde_json::to_string(&header)?],
-        )?;
+    /// Changes the header with `f` in one write transaction. `f` sees the header as stored
+    /// now (re-read if another handle changed it), so changes made elsewhere are neither
+    /// lost nor undone. Nothing is written if `f` fails.
+    fn update_header<R>(
+        &mut self,
+        f: impl FnOnce(&mut Header) -> Result<R, VaultError>,
+    ) -> Result<R, VaultError> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let raw = read_header_raw(&tx)?;
+        let current = if raw == self.header_raw {
+            self.header.clone()
+        } else {
+            parse_header(&raw)?
+        };
+        let mut header = current.clone();
+        let out = match f(&mut header) {
+            Ok(out) => out,
+            Err(e) => {
+                drop(tx);
+                self.header = current;
+                self.header_raw = raw;
+                return Err(e);
+            }
+        };
+        let new_raw = serde_json::to_string(&header)?;
+        if new_raw != raw {
+            tx.execute(
+                "UPDATE meta SET value = ?1 WHERE key = 'header'",
+                params![new_raw],
+            )?;
+        }
+        tx.commit()?;
         self.header = header;
-        Ok(())
+        self.header_raw = new_raw;
+        Ok(out)
     }
 
     /// Derives a purpose-specific 256-bit subkey from the vault key with HKDF-SHA256
@@ -657,13 +822,13 @@ impl Vault {
         let vk = &self.unlocked()?.key;
         let hk =
             hkdf::Hkdf::<sha2::Sha256>::new(Some(self.header.vault_id.as_bytes()), vk.as_bytes());
-        let mut out = zeroize::Zeroizing::new([0u8; crate::crypto::KEY_LEN]);
+        let mut subkey = SymmetricKey::zeroed();
         hk.expand(
             format!("termwire/subkey/v1|{purpose}").as_bytes(),
-            out.as_mut(),
+            subkey.as_mut_bytes(),
         )
         .map_err(|_| VaultError::Crypto("hkdf expand".into()))?;
-        Ok(SymmetricKey::from_bytes(*out))
+        Ok(subkey)
     }
 
     /// Exports the vault key wrapped with `transfer_key` for device pairing and backups.
@@ -858,7 +1023,9 @@ impl Vault {
     }
 
     /// Applies ops received from another device. Unknown or duplicate ops are ignored; ops that
-    /// fail authentication abort the import (the backend may be hostile).
+    /// fail authentication abort the import (the backend may be hostile), and so do ops dated
+    /// more than [`crate::hlc::MAX_SKEW_MS`] in the future (a broken clock would otherwise win
+    /// every later conflict). The sync engine retries a rejected segment on the next run.
     pub fn apply_remote(&mut self, ops: &[SealedOp]) -> Result<Vec<ChangeEvent>, VaultError> {
         let vault_id = self.header.vault_id;
         let key = self.unlocked()?.key.clone();
@@ -876,6 +1043,12 @@ impl Vault {
             let op: Op = serde_json::from_slice(&plain)?;
             if op.id != sealed.id {
                 return Err(VaultError::Corrupt("op id mismatch".into()));
+            }
+            if self.clock.is_too_far_ahead(op.hlc) {
+                return Err(VaultError::Corrupt(format!(
+                    "op {} is dated too far in the future",
+                    op.id
+                )));
             }
             decoded.push((sealed, op));
         }

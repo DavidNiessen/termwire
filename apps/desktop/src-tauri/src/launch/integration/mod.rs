@@ -35,6 +35,12 @@ pub fn set(id: OsIntegration, enabled: bool) -> Result<(), String> {
     return macos::set(id, enabled);
 }
 
+/// Brings registrations made by older versions up to date (run once at startup).
+pub fn upgrade() {
+    #[cfg(windows)]
+    windows::upgrade();
+}
+
 /// The OS page where the user confirms a default app, if there is one.
 pub fn os_settings_url() -> Option<&'static str> {
     // Windows 11 opens Termwire's own page in Default apps.

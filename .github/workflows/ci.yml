@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -43,6 +45,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -63,6 +67,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install system dependencies
         run: |
           sudo apt-get update
@@ -70,11 +76,11 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --exclude termwire -- -D warnings
-      - run: cargo clippy -p termwire --all-targets $APP_FEATURES -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets --exclude termwire -- -D warnings
+      - run: cargo clippy --locked -p termwire --all-targets $APP_FEATURES -- -D warnings
       - name: Generated TypeScript bindings are up to date
         run: |
-          cargo test -p termwire $APP_FEATURES export_bindings
+          cargo test -p termwire --locked $APP_FEATURES export_bindings
           git diff --exit-code -- apps/desktop/src/lib/ipc/bindings.ts
 
   rust-test:
@@ -86,6 +92,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install system dependencies
         if: runner.os == 'Linux'
         run: |
@@ -95,13 +103,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Test core crates
         shell: bash
-        run: cargo test --workspace --exclude termwire --exclude local-ai
+        run: cargo test --locked --workspace --exclude termwire --exclude local-ai
       - name: Test local-ai without llama.cpp
         shell: bash
-        run: cargo test -p local-ai --no-default-features
+        run: cargo test --locked -p local-ai --no-default-features
       - name: Test app core
         shell: bash
-        run: cargo test -p termwire $APP_FEATURES
+        run: cargo test --locked -p termwire $APP_FEATURES
 
   supply-chain:
     name: Supply chain (cargo-deny, audit, secrets)
@@ -109,9 +117,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
+          command: check advisories bans licenses sources
+      - name: cargo-deny (fuzz workspace)
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
+        with:
+          manifest-path: fuzz/Cargo.toml
           command: check advisories bans licenses sources
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -131,6 +145,8 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
@@ -143,6 +159,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: wagoid/commitlint-github-action@b948419dd99f3fd78a6548d48f94e3df7f6bf3ed # v6.2.1
         with:

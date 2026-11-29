@@ -3,7 +3,9 @@
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let mut p = term_intel::shell::ShellIntegrationParser::new();
+    // The first 16 bytes (hex) are the session's nonce, so matches and mismatches are both fuzzed.
+    let nonce: String = data.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    let mut p = term_intel::shell::ShellIntegrationParser::with_nonce(&nonce);
     for chunk in data.chunks(7) {
         let _ = p.feed(chunk);
     }

@@ -364,3 +364,130 @@ async fn conflict_copies_and_foreign_files_are_ignored() {
     assert_eq!(r.ignored.len(), 1, "{:?}", r.ignored);
     assert_eq!(labels(&bdev.vault), vec!["one"]);
 }
+
+/// Writes an unauthenticated file under a well-formed segment name of `device`.
+fn plant(b: &FolderBackend, v: &Vault, device: &Vault, first: u64, last: u64) -> String {
+    let name = format!(
+        "{}{}/{first:016x}-{last:016x}-00.seg",
+        segments_prefix(v.vault_id()),
+        device.device_id()
+    );
+    let p = b.root().join(&name);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, b"junk").unwrap();
+    name
+}
+
+#[tokio::test]
+async fn planted_junk_does_not_hide_a_rollback() {
+    let (tmp, b) = setup();
+    let mut a = Device::new(new_vault(dir(&tmp), "a.db"));
+    let mut bdev = Device::new(replica(&a.vault, dir(&tmp), "b.db"));
+    for l in ["one", "two", "three"] {
+        add_host(&mut a.vault, l);
+        a.sync(&b).await;
+    }
+    bdev.sync(&b).await;
+    let own = a.vault.device_id();
+
+    // The storage deletes A's chain and plants a junk name above it.
+    for (_, p) in segment_files(&b, &a.vault, &a.vault).await {
+        std::fs::remove_file(p).unwrap();
+    }
+    let junk = plant(&b, &a.vault, &a.vault, 4, 4);
+    add_host(&mut a.vault, "four");
+    let r = a.sync(&b).await;
+    assert!(
+        r.issues.contains(&Issue::Rollback {
+            device: own,
+            expected: 3,
+            visible: 0
+        }),
+        "{:?}",
+        r.issues
+    );
+    assert!(r.issues.iter().any(
+        |i| matches!(i, Issue::Tampered { device, name, .. } if *device == own && *name == junk)
+    ));
+    // A re-seeds above the junk instead of chaining a delta onto it.
+    let up = r.uploaded.unwrap();
+    assert_eq!((up.kind, up.counter), (SegmentKind::Snapshot, 5));
+    assert!(a.sync(&b).await.is_clean());
+
+    // Other devices, old and new, skip the junk and converge.
+    let r = bdev.sync(&b).await;
+    assert!(r.is_clean(), "{:?}", r.issues);
+    assert_eq!(labels(&bdev.vault), vec!["four", "one", "three", "two"]);
+    let mut c = Device::new(replica(&a.vault, dir(&tmp), "c.db"));
+    let r = c.sync(&b).await;
+    assert!(r.is_clean(), "{:?}", r.issues);
+    assert_eq!(labels(&c.vault).len(), 4);
+}
+
+#[tokio::test]
+async fn junk_at_the_head_position_is_not_a_fork() {
+    let (tmp, b) = setup();
+    let mut a = Device::new(new_vault(dir(&tmp), "a.db"));
+    let mut bdev = Device::new(replica(&a.vault, dir(&tmp), "b.db"));
+    add_host(&mut a.vault, "one");
+    a.sync(&b).await;
+    add_host(&mut a.vault, "two");
+    a.sync(&b).await;
+    bdev.sync(&b).await;
+    let own = a.vault.device_id();
+
+    // Head file replaced by junk at the same position: a rollback, repaired by A.
+    std::fs::remove_file(&segment_files(&b, &a.vault, &a.vault).await[1].1).unwrap();
+    plant(&b, &a.vault, &a.vault, 2, 2);
+    let r = bdev.sync(&b).await;
+    assert!(!r.issues.iter().any(|i| matches!(i, Issue::Fork { .. })));
+    assert!(r.issues.contains(&Issue::Rollback {
+        device: own,
+        expected: 2,
+        visible: 1
+    }));
+    let r = a.sync(&b).await;
+    assert!(!r.upload_blocked, "{:?}", r.issues);
+    let up = r.uploaded.unwrap();
+    assert_eq!((up.kind, up.counter), (SegmentKind::Snapshot, 3));
+    assert!(bdev.sync(&b).await.is_clean());
+
+    // Junk next to a real delta is reported once and skipped, not taken for a fork.
+    add_host(&mut a.vault, "three");
+    assert_eq!(a.sync(&b).await.uploaded.unwrap().counter, 4);
+    plant(&b, &a.vault, &a.vault, 4, 4);
+    let r = bdev.sync(&b).await;
+    assert!(
+        matches!(&r.issues[..], [Issue::Tampered { device, .. }] if *device == own),
+        "{:?}",
+        r.issues
+    );
+    assert_eq!(labels(&bdev.vault), vec!["one", "three", "two"]);
+    assert!(bdev.sync(&b).await.is_clean());
+}
+
+#[tokio::test]
+async fn a_bad_newest_snapshot_falls_back_to_the_chain() {
+    let (tmp, b) = setup();
+    let mut a = Device::new(new_vault(dir(&tmp), "a.db"));
+    add_host(&mut a.vault, "one");
+    a.sync(&b).await;
+    add_host(&mut a.vault, "two");
+    a.sync(&b).await;
+    let own = a.vault.device_id();
+    let junk = plant(&b, &a.vault, &a.vault, 0, 9);
+
+    let mut c = Device::new(replica(&a.vault, dir(&tmp), "c.db"));
+    let r = c.sync(&b).await;
+    assert_eq!(labels(&c.vault), vec!["one", "two"], "deltas still applied");
+    assert!(
+        matches!(&r.issues[..], [Issue::Tampered { device, name, .. }] if *device == own && *name == junk),
+        "{:?}",
+        r.issues
+    );
+    // The owner re-seeds above the junk; readers then skip it.
+    let up = a.sync(&b).await.uploaded.unwrap();
+    assert_eq!((up.kind, up.counter), (SegmentKind::Snapshot, 10));
+    let r = c.sync(&b).await;
+    assert!(r.is_clean(), "{:?}", r.issues);
+}

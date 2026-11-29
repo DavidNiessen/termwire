@@ -91,9 +91,10 @@ impl<'de> Deserialize<'de> for Hlc {
     }
 }
 
-/// Maximum tolerated clock skew of a remote timestamp (1 day). Timestamps further in the future
-/// are clamped so a device with a broken clock cannot win every future conflict.
-const MAX_SKEW_MS: u64 = 24 * 60 * 60 * 1000;
+/// Maximum tolerated clock skew of a remote timestamp (1 day). The vault rejects remote ops
+/// further in the future ([`Clock::is_too_far_ahead`]), so a device with a broken clock cannot
+/// win every future conflict; [`Clock::observe`] also clamps them.
+pub const MAX_SKEW_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// A clock issuing monotonically increasing [`Hlc`] timestamps for one device.
 #[derive(Debug, Clone)]
@@ -142,15 +143,28 @@ impl Clock {
                 counter: 0,
                 device: self.device,
             }
+        } else if self.last.counter == u32::MAX {
+            // The counter is exhausted: move on to the next millisecond.
+            Hlc {
+                wall_ms: self.last.wall_ms.saturating_add(1),
+                counter: 0,
+                device: self.device,
+            }
         } else {
             Hlc {
                 wall_ms: self.last.wall_ms,
-                counter: self.last.counter.saturating_add(1),
+                counter: self.last.counter + 1,
                 device: self.device,
             }
         };
         self.last = next;
         next
+    }
+
+    /// Whether a remote timestamp is more than [`MAX_SKEW_MS`] ahead of this clock's wall time.
+    #[must_use]
+    pub fn is_too_far_ahead(&self, remote: Hlc) -> bool {
+        remote.wall_ms > (self.now)().saturating_add(MAX_SKEW_MS)
     }
 
     /// Incorporates a timestamp received from another device.
@@ -204,6 +218,33 @@ mod tests {
             device: DeviceId(2),
         });
         assert!(c.tick().wall_ms <= 1000 + MAX_SKEW_MS);
+    }
+
+    #[test]
+    fn exhausted_counter_moves_to_the_next_millisecond() {
+        let mut c = Clock::with_time_source(DeviceId(1), || 1000);
+        c.observe(Hlc {
+            wall_ms: 1000,
+            counter: u32::MAX - 1,
+            device: DeviceId(2),
+        });
+        let a = c.tick();
+        let b = c.tick();
+        assert_eq!((a.wall_ms, a.counter), (1000, u32::MAX));
+        assert_eq!((b.wall_ms, b.counter), (1001, 0));
+        assert!(b > a);
+    }
+
+    #[test]
+    fn far_future_timestamps_are_detected() {
+        let c = Clock::with_time_source(DeviceId(1), || 1000);
+        let at = |wall_ms| Hlc {
+            wall_ms,
+            counter: 0,
+            device: DeviceId(2),
+        };
+        assert!(!c.is_too_far_ahead(at(1000 + MAX_SKEW_MS)));
+        assert!(c.is_too_far_ahead(at(1001 + MAX_SKEW_MS)));
     }
 
     #[test]

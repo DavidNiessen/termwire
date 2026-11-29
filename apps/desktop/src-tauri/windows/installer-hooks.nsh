@@ -16,7 +16,8 @@
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\termwire.exe"
     ; The ssh scheme itself only if it still opens this installation.
     ReadRegStr $0 HKCU "Software\Classes\ssh\shell\open\command" ""
-    ${If} $0 == '"$INSTDIR\termwire.exe" "%1"'
+    ${If} $0 == '"$INSTDIR\termwire.exe" --ssh-url "%1"'
+    ${OrIf} $0 == '"$INSTDIR\termwire.exe" "%1"'
       DeleteRegKey HKCU "Software\Classes\ssh"
     ${EndIf}
   ${EndIf}

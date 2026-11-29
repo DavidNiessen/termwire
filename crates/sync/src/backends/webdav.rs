@@ -24,6 +24,9 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 const MAX_BODY: usize = 512 * 1024 * 1024;
 const MAX_DEPTH: usize = 8;
+/// Most collections (`PROPFIND` requests) and entries walked by one listing.
+const MAX_COLLECTIONS: usize = 1_000;
+const MAX_ENTRIES: usize = 1_000_000;
 const PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getetag/></d:prop></d:propfind>"#;
 
@@ -202,9 +205,13 @@ impl WebDavBackend {
             if e.collection {
                 dirs.push(format!("{rel}/"));
             } else {
+                if e.size.is_none() {
+                    tracing::debug!(name = rel, "no size listed; checked after download");
+                }
                 files.push(ObjectInfo {
                     name: rel.to_owned(),
-                    size: e.size,
+                    // Unknown sizes pass the engine's pre-check; it checks the download.
+                    size: e.size.unwrap_or(0),
                     etag: e.etag,
                 });
             }
@@ -217,7 +224,8 @@ impl WebDavBackend {
 struct DavEntry {
     href: String,
     collection: bool,
-    size: u64,
+    /// `None` if missing or unparseable.
+    size: Option<u64>,
     etag: Option<String>,
 }
 
@@ -291,7 +299,7 @@ fn parse_multistatus(body: &[u8]) -> Result<Vec<DavEntry>, SyncError> {
             _ => {}
         }
         buf.clear();
-        if out.len() > 1_000_000 {
+        if out.len() > MAX_ENTRIES {
             return Err(SyncError::Backend("PROPFIND response too large".into()));
         }
     }
@@ -307,7 +315,7 @@ fn append_text(current: Option<&mut DavEntry>, element: Option<&String>, text: &
     };
     match el.as_str() {
         "href" => c.href.push_str(text),
-        "getcontentlength" => c.size = text.trim().parse().unwrap_or(0),
+        "getcontentlength" => c.size = text.trim().parse().ok(),
         "getetag" => c.etag.get_or_insert_with(String::new).push_str(text),
         _ => {}
     }
@@ -322,8 +330,21 @@ impl SyncBackend for WebDavBackend {
             .map_or(String::new(), |(d, _)| format!("{d}/"));
         let mut out = Vec::new();
         let mut stack = vec![(start, 0usize)];
+        let (mut requests, mut entries) = (0usize, 0usize);
         while let Some((dir, depth)) = stack.pop() {
+            requests += 1;
+            if requests > MAX_COLLECTIONS {
+                return Err(SyncError::Backend(
+                    "WebDAV listing: too many collections".into(),
+                ));
+            }
             let (files, dirs) = self.propfind(&dir).await?;
+            entries += files.len() + dirs.len();
+            if entries > MAX_ENTRIES {
+                return Err(SyncError::Backend(
+                    "WebDAV listing: too many entries".into(),
+                ));
+            }
             out.extend(files.into_iter().filter(|f| f.name.starts_with(prefix)));
             if depth < MAX_DEPTH {
                 stack.extend(dirs.into_iter().map(|d| (d, depth + 1)));
@@ -413,7 +434,8 @@ mod tests {
         assert_eq!(e.len(), 3);
         assert!(e[0].collection);
         assert_eq!(e[1].href, "/dav/root/a/x%2Dy.seg");
-        assert_eq!(e[1].size, 42);
+        assert_eq!(e[1].size, Some(42));
+        assert_eq!(e[0].size, None);
         assert_eq!(e[1].etag.as_deref(), Some("\"abc\""));
         assert!(!e[1].collection);
         assert!(e[2].collection);

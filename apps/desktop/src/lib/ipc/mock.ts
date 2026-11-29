@@ -361,6 +361,31 @@ function wrongPassword(): never {
   };
 }
 
+/** Checks proof that the user can open vault `name`, like the core. A recovery code is used up. */
+function checkProof(name: string, req: UnlockRequest | null) {
+  if (!req) throw { code: 'invalid', message: 'confirm with one of the unlock methods' };
+  const m = methodsByVault.get(name) ?? NO_METHODS;
+  const codes = mockRecovery.get(name) ?? [];
+  const ok =
+    req.method === 'password'
+      ? m.password && req.password === 'password'
+      : req.method === 'twoFactor'
+        ? m.twoFactor && req.password === 'password'
+        : req.method === 'recoveryCode'
+          ? codes.includes(normalizeCode(req.code))
+          : req.method === 'pin'
+            ? m.pin && req.pin === mockPins.get(name)
+            : req.method === 'device'
+              ? m.device
+              : m.passkeys.some((p) => !p.twoFactor);
+  if (!ok) wrongPassword();
+  if (req.method === 'recoveryCode') {
+    const left = codes.filter((c) => c !== normalizeCode(req.code));
+    mockRecovery.set(name, left);
+    methodsByVault.set(name, { ...m, recoveryCodes: left.length });
+  }
+}
+
 let mockKeyCounter = 0;
 
 function platform(): PlatformInfo {
@@ -576,21 +601,7 @@ const handlers: Record<string, Handler> = {
   vault_lock: () => vaultState({ locked: true, needsNewPassword: false }),
   vault_delete: (a) => {
     const name = a.name as string;
-    const req = a.request as UnlockRequest;
-    const m = methodsByVault.get(name) ?? NO_METHODS;
-    const ok =
-      req.method === 'password'
-        ? m.password && req.password === 'password'
-        : req.method === 'twoFactor'
-          ? m.twoFactor && req.password === 'password'
-          : req.method === 'recoveryCode'
-            ? (mockRecovery.get(name) ?? []).includes(normalizeCode(req.code))
-            : req.method === 'pin'
-              ? m.pin && req.pin === mockPins.get(name)
-              : req.method === 'device'
-                ? m.device
-                : m.passkeys.some((p) => !p.twoFactor);
-    if (!ok) wrongPassword();
+    checkProof(name, a.request as UnlockRequest);
     methodsByVault.delete(name);
     mockRecovery.delete(name);
     mockPins.delete(name);
@@ -602,8 +613,9 @@ const handlers: Record<string, Handler> = {
       needsNewPassword: false,
     });
   },
-  vault_set_password: () => {
+  vault_set_password: (a) => {
     const recovering = vault.needsNewPassword;
+    if (!recovering) checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     vaultState({ needsNewPassword: false });
     if (!recovering) return setMethods({ password: true });
     // After a recovery the new password replaces two-factor unlock.
@@ -613,9 +625,10 @@ const handlers: Record<string, Handler> = {
       passkeys: vault.methods.passkeys.filter((p) => !p.twoFactor),
     });
   },
-  vault_save_recovery_codes: () => null,
-  vault_new_recovery_codes: () => {
+  vault_save_recovery_codes: () => true,
+  vault_new_recovery_codes: (a) => {
     requireUnlocked();
+    checkProof(vault.active ?? '', a.proof as UnlockRequest);
     const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
     const codes = Array.from({ length: 8 }, () => {
       const bytes = crypto.getRandomValues(new Uint8Array(20));
@@ -633,16 +646,21 @@ const handlers: Record<string, Handler> = {
     return setMethods({ recoveryCodes: 0 });
   },
   vault_remove_password: () => setMethods({ password: false }),
-  vault_set_device_unlock: (a) => setMethods({ device: Boolean(a.enabled) }),
+  vault_set_device_unlock: (a) => {
+    if (a.enabled) checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
+    return setMethods({ device: Boolean(a.enabled) });
+  },
   vault_set_pin: (a) => {
     const pin = a.pin as string | null;
     if (pin !== null && pin.length < 4)
       throw { code: 'invalid', message: 'the PIN must have 4 to 64 characters' };
+    if (pin !== null) checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     if (pin === null) mockPins.delete(vault.active ?? '');
     else mockPins.set(vault.active ?? '', pin);
     return setMethods({ pin: pin !== null, pinAttemptsLeft: pin === null ? 0 : 5 });
   },
   vault_add_passkey: (a) => {
+    checkProof(vault.active ?? '', a.proof as UnlockRequest);
     mockKeyCounter += 1;
     const passkeys = [
       ...vault.methods.passkeys,
@@ -680,7 +698,10 @@ const handlers: Record<string, Handler> = {
       passkeys: vault.methods.passkeys.filter((p) => !p.twoFactor),
     });
   },
-  vault_set_auto_unlock: (a) => setMethods({ autoUnlock: Boolean(a.enabled) }),
+  vault_set_auto_unlock: (a) => {
+    if (a.enabled) checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
+    return setMethods({ autoUnlock: Boolean(a.enabled) });
+  },
   list_hosts: hosts.list,
   save_host: hosts.save,
   delete_host: hosts.remove,

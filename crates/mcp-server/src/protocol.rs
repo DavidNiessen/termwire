@@ -23,9 +23,23 @@ pub struct ClientInfo {
     pub version: String,
 }
 
+/// Longest [`ClientInfo::display_name`], in characters.
+pub const MAX_CLIENT_NAME_CHARS: usize = 64;
+
 impl ClientInfo {
-    /// A human-readable name ("Claude Code 2.1").
+    /// A human-readable name ("Claude Code 2.1"), at most [`MAX_CLIENT_NAME_CHARS`] long.
+    /// It is self-reported by the client, so never proof of who is connected.
     pub fn display_name(&self) -> String {
+        let full = self.full_name();
+        if full.chars().count() <= MAX_CLIENT_NAME_CHARS {
+            return full;
+        }
+        let mut cut: String = full.chars().take(MAX_CLIENT_NAME_CHARS - 1).collect();
+        cut.push('…');
+        cut
+    }
+
+    fn full_name(&self) -> String {
         let name =
             self.title
                 .as_deref()
@@ -166,5 +180,13 @@ mod tests {
         };
         assert_eq!(c.display_name(), "Claude Code 2.1");
         assert_eq!(ClientInfo::default().display_name(), "An AI agent");
+        let long = ClientInfo {
+            name: "x".repeat(10_000),
+            title: None,
+            version: "1".into(),
+        };
+        let shown = long.display_name();
+        assert_eq!(shown.chars().count(), MAX_CLIENT_NAME_CHARS);
+        assert!(shown.ends_with('…'));
     }
 }

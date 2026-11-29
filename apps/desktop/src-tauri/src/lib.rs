@@ -4,7 +4,8 @@
 //! The Rust side owns every secret and every network connection. The web UI talks to it only
 //! through the typed commands registered below (bindings are generated with tauri-specta).
 
-#![forbid(unsafe_code)]
+// Only `agent/win_security.rs` (Win32 calls for the agent pipe, Windows only) allows it.
+#![deny(unsafe_code)]
 // Tauri commands receive owned arguments and keep uniform `Result` signatures by design;
 // several matched enums come from `#[non_exhaustive]` engine crates.
 #![allow(
@@ -100,7 +101,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             session_cmd::session_respond,
             keys::key_generate,
             keys::key_import,
-            keys::read_key_file,
+            keys::key_pick_file,
+            keys::key_import_picked,
+            keys::key_discard_picked,
             keys::key_enroll_fido2,
             keys::key_import_fido2_resident,
             keys::key_create_hardware,
@@ -288,6 +291,7 @@ pub fn run() {
                 .map(|d| d.to_string_lossy().into_owned())
                 .unwrap_or_default();
             launch::handle_args(app.handle(), &argv, &cwd);
+            std::thread::spawn(launch::integration::upgrade);
             configure_window(app);
             sleep::start(app.handle());
         }

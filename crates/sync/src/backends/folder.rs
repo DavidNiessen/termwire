@@ -9,15 +9,20 @@
 //!
 //! Conflict copies created by sync tools and anything that is not a valid object name are
 //! skipped during listing (and logged).
+//!
+//! Whoever else writes to the folder (a sync tool, another machine) is untrusted: no
+//! symbolic link below the root is ever followed, so objects can only be read, written and
+//! deleted inside it.
 
 use crate::backend::{
     ObjectInfo, Precondition, SyncBackend, is_conflict_copy, validate_name, validate_prefix,
 };
+use crate::engine::MAX_SEGMENT_BYTES;
 use crate::error::SyncError;
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Prefix of temporary files.
 const TMP_PREFIX: &str = ".tmp-";
@@ -48,6 +53,45 @@ impl FolderBackend {
             p.push(seg);
         }
         Ok(p)
+    }
+
+    /// [`Self::path_of`], refusing a symbolic link in any existing component below the root.
+    async fn checked_path(&self, name: &str) -> Result<PathBuf, SyncError> {
+        let path = self.path_of(name)?;
+        let mut p = self.root.clone();
+        for seg in name.split('/') {
+            p.push(seg);
+            match tokio::fs::symlink_metadata(&p).await {
+                Ok(m) if m.file_type().is_symlink() => return Err(symlink_err(name)),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(path)
+    }
+}
+
+fn symlink_err(name: &str) -> SyncError {
+    SyncError::Backend(format!("refusing to follow a symbolic link at {name}"))
+}
+
+/// Whether the open file `f` is the regular file at `path` (and not something a link,
+/// swapped in after the check, pointed to).
+async fn is_same_file(f: &tokio::fs::File, path: &Path) -> Result<bool, SyncError> {
+    let opened = f.metadata().await?;
+    let at = tokio::fs::symlink_metadata(path).await?;
+    if !opened.is_file() || !at.is_file() {
+        return Ok(false);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(opened.dev() == at.dev() && opened.ino() == at.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(true)
     }
 }
 
@@ -139,14 +183,21 @@ impl SyncBackend for FolderBackend {
     }
 
     async fn get(&self, name: &str) -> Result<Vec<u8>, SyncError> {
-        let path = self.path_of(name)?;
-        match tokio::fs::read(&path).await {
-            Ok(b) => Ok(b),
+        let path = self.checked_path(name).await?;
+        let f = match tokio::fs::File::open(&path).await {
+            Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Err(SyncError::NotFound(name.to_owned()))
+                return Err(SyncError::NotFound(name.to_owned()));
             }
-            Err(e) => Err(e.into()),
+            Err(e) => return Err(e.into()),
+        };
+        if !is_same_file(&f, &path).await? {
+            return Err(symlink_err(name));
         }
+        // One byte more than any segment may have, so that the engine sees it is too large.
+        let mut out = Vec::new();
+        f.take(MAX_SEGMENT_BYTES + 1).read_to_end(&mut out).await?;
+        Ok(out)
     }
 
     async fn put(
@@ -155,12 +206,18 @@ impl SyncBackend for FolderBackend {
         bytes: &[u8],
         precondition: Option<Precondition>,
     ) -> Result<String, SyncError> {
-        let path = self.path_of(name)?;
+        let path = self.checked_path(name).await?;
         let dir = path
             .parent()
             .ok_or_else(|| SyncError::InvalidName(name.to_owned()))?
             .to_path_buf();
         tokio::fs::create_dir_all(&dir).await?;
+        // A link may have been swapped in while the directories were created.
+        self.checked_path(name).await?;
+        let root = tokio::fs::canonicalize(&self.root).await?;
+        if !tokio::fs::canonicalize(&dir).await?.starts_with(&root) {
+            return Err(symlink_err(name));
+        }
         if let Some(Precondition::IfMatch(etag)) = &precondition {
             let current = match tokio::fs::read(&path).await {
                 Ok(b) => etag_of(&b),
@@ -199,7 +256,7 @@ impl SyncBackend for FolderBackend {
     }
 
     async fn delete(&self, name: &str) -> Result<(), SyncError> {
-        let path = self.path_of(name)?;
+        let path = self.checked_path(name).await?;
         match tokio::fs::remove_file(&path).await {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -264,5 +321,38 @@ mod tests {
             b.get("../x").await,
             Err(SyncError::InvalidName(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlinks_below_the_root_are_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.seg"), b"secret").unwrap();
+        let b = FolderBackend::new(dir.path().join("root"));
+        b.put("v/a.seg", b"x", None).await.unwrap();
+        let root = b.root().to_path_buf();
+
+        // A linked directory: nothing is read, written or deleted through it.
+        std::os::unix::fs::symlink(&outside, root.join("v/linked")).unwrap();
+        assert!(b.get("v/linked/secret.seg").await.is_err());
+        assert!(b.put("v/linked/new.seg", b"x", None).await.is_err());
+        assert!(b.put("v/linked/d/new.seg", b"x", None).await.is_err());
+        assert!(b.delete("v/linked/secret.seg").await.is_err());
+        assert!(!outside.join("new.seg").exists() && !outside.join("d").exists());
+        assert!(outside.join("secret.seg").exists());
+
+        // A linked file is not read either, and listing skips both links.
+        std::os::unix::fs::symlink(outside.join("secret.seg"), root.join("v/b.seg")).unwrap();
+        assert!(b.get("v/b.seg").await.is_err());
+        let names: Vec<String> = b
+            .list("v/")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|o| o.name)
+            .collect();
+        assert_eq!(names, vec!["v/a.seg".to_owned()]);
     }
 }

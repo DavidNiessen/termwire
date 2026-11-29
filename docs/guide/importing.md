@@ -12,7 +12,7 @@ description: Import hosts, groups, keys, port forwards and known hosts from Open
 | Source                | What to choose                                         | What is imported                                                                                      |
 | --------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | OpenSSH `ssh_config`  | `~/.ssh/config` (offered automatically when it exists) | Hosts, `Include`d files, `Host *` defaults as a group, `ProxyJump`, forwards, `IdentityFile` keys     |
-| OpenSSH `known_hosts` | `~/.ssh/known_hosts`                                   | Trusted host keys, including hashed entries, `@cert-authority` and `@revoked`                         |
+| OpenSSH `known_hosts` | `~/.ssh/known_hosts`                                   | Trusted host keys, including hashed entries, `@cert-authority` and `@revoked` (see below)             |
 | PuTTY                 | A registry export (see below)                          | SSH and Telnet sessions, tunnels, `.ppk` keys, SOCKS5/HTTP proxies, SSH proxy as jump host, host keys |
 | MobaXterm             | `.mobaconf` or `.mxtsession`                           | SSH and Telnet bookmarks, folders as nested groups, private key paths                                 |
 | SecureCRT             | XML export (_File → Export Settings_)                  | SSH2 and Telnet sessions, folders as nested groups, identity files                                    |
@@ -26,6 +26,10 @@ Not supported, with a warning: `Match` blocks other than `Match all`, and `Proxy
 
 Private keys referenced by `IdentityFile` are read and stored encrypted in the vault; encrypted keys stay encrypted and ask for their passphrase on first use.
 
+### OpenSSH known_hosts
+
+Plain names, `[host]:port`, hashed `|1|…` entries, `!` negations and the `@cert-authority` and `@revoked` markers are imported. So an imported file cannot trust a key or CA for hosts it does not name, wildcards are only imported when they stay inside one domain (`*.example.com`, where the last two labels are literal) or one IPv4 range (`10.0.*`, where the first two octets are literal). Entries with broader patterns, such as `*`, `*.com` or `[*]:2222`, are skipped with a warning. `@revoked` entries only block keys, so they are imported with any pattern. See [Known hosts](/guide/known-hosts).
+
 ### PuTTY
 
 Export your sessions on Windows with:
@@ -34,7 +38,7 @@ Export your sessions on Windows with:
 reg export HKCU\Software\SimonTatham\PuTTY putty.reg
 ```
 
-`PortForwardings` (for example `L8080=localhost:80,R2222=localhost:22,D1080`) become [port-forwarding rules](/guide/port-forwarding), PuTTY's cached `SshHostKeys` become known hosts, and a proxy password becomes an encrypted vault secret.
+`PortForwardings` (for example `L8080=localhost:80,R2222=localhost:22,D1080`) become [port-forwarding rules](/guide/port-forwarding), PuTTY's cached `SshHostKeys` become known hosts (entries whose host name contains `*`, `?`, `!`, `[` or `]` are skipped with a warning: PuTTY treats these literally, but in Termwire they would be patterns), and a proxy password becomes an encrypted vault secret.
 
 ### MobaXterm and SecureCRT
 

@@ -7,7 +7,8 @@ use crate::commands::entities::{VAULT_CHANGED, VaultChanged};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::sessions::resolve::{HopPlan, SshPlan};
 use crate::sessions::{
-    EventSink, HostKeyStatus as UiHostKeyStatus, PromptLine, PromptResponse, SessionEvent,
+    EventSink, HostKeyStatus as UiHostKeyStatus, PromptLine, PromptOrigin, PromptResponse,
+    SessionEvent,
 };
 use crate::state::AppState;
 use async_trait::async_trait;
@@ -105,6 +106,30 @@ fn take_answers(resp: Option<PromptResponse>) -> Option<Vec<Zeroizing<String>>> 
     }
 }
 
+/// Server-provided prompt text without control characters (line breaks and tabs stay) and
+/// without bidi overrides or invisible format characters, so it cannot reorder or hide what
+/// the dialog shows. Capped at 4096 characters.
+fn server_text(s: &str) -> String {
+    s.chars()
+        .filter(|&c| {
+            (!c.is_control() || c == '\n' || c == '\t')
+                && !matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{180E}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2060}'..='\u{206F}'
+                        | '\u{FEFF}'
+                        | '\u{FFF9}'..='\u{FFFB}'
+                        | '\u{E0000}'..='\u{E007F}'
+                )
+        })
+        .take(4096)
+        .collect()
+}
+
 impl UiInteraction {
     async fn secret_prompt(
         &self,
@@ -120,6 +145,7 @@ impl UiInteraction {
             .ask(move |prompt_id| SessionEvent::Auth {
                 prompt_id,
                 target,
+                origin: PromptOrigin::Local,
                 name,
                 instructions: String::new(),
                 prompts: vec![PromptLine { text, echo: false }],
@@ -175,12 +201,12 @@ impl Interaction for UiInteraction {
         prompts: &[Prompt],
     ) -> Option<Vec<Zeroizing<String>>> {
         let target = hop.to_owned();
-        let name = name.to_owned();
-        let instructions = instructions.to_owned();
+        let name = server_text(name);
+        let instructions = server_text(instructions);
         let prompts: Vec<PromptLine> = prompts
             .iter()
             .map(|p| PromptLine {
-                text: p.text.clone(),
+                text: server_text(&p.text),
                 echo: p.echo,
             })
             .collect();
@@ -189,6 +215,7 @@ impl Interaction for UiInteraction {
             .ask(move |prompt_id| SessionEvent::Auth {
                 prompt_id,
                 target,
+                origin: PromptOrigin::Server,
                 name,
                 instructions,
                 prompts,
@@ -222,6 +249,7 @@ impl Interaction for UiInteraction {
             .ask(move |prompt_id| SessionEvent::Auth {
                 prompt_id,
                 target,
+                origin: PromptOrigin::Local,
                 name: "Agent forwarding".into(),
                 instructions: String::new(),
                 prompts: vec![PromptLine { text, echo: true }],
@@ -519,4 +547,18 @@ pub fn prompt_respond(
     response: PromptResponse,
 ) -> CmdResult<()> {
     broker.respond(&prompt_id, response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_text_cannot_reorder_or_hide_text() {
+        assert_eq!(
+            server_text("Pass\u{202E}word\u{200B} for\u{1b}[2J\nkey\tx\u{7}"),
+            "Password for[2J\nkey\tx"
+        );
+        assert_eq!(server_text(&"a".repeat(10_000)).len(), 4096);
+    }
 }

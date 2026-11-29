@@ -435,6 +435,41 @@ fn timeout(secs: Option<u64>) -> Duration {
     )
 }
 
+/// Characters that are invisible or reorder text ("Trojan Source"): shown as `\u{…}` in the
+/// approval dialog, so that what the user approves is what runs. Line breaks and tabs stay.
+fn is_hidden_char(c: char) -> bool {
+    (c.is_control() && c != '\n' && c != '\t')
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+/// Agent-controlled text for display, with hidden characters made visible.
+fn visible(text: &str) -> String {
+    use std::fmt::Write as _;
+    if !text.chars().any(is_hidden_char) {
+        return text.to_owned();
+    }
+    text.chars()
+        .fold(String::with_capacity(text.len()), |mut s, c| {
+            if is_hidden_char(c) {
+                let _ = write!(s, "\\u{{{:X}}}", u32::from(c));
+            } else {
+                s.push(c);
+            }
+            s
+        })
+}
+
 /// Keeps the start and the end of long output.
 fn shorten(text: &str, max: usize) -> (String, bool) {
     let count = text.chars().count();
@@ -791,6 +826,18 @@ impl AgentHandler {
             }
             other => return Err(format!("unknown tool {other}")),
         })
+    }
+
+    /// What "Allow for this session" covers: this host, this one terminal or this one
+    /// port-forwarding rule (never every rule at once).
+    fn session_scope(plan: &Plan) -> Option<String> {
+        match plan {
+            Plan::StartForward(r) | Plan::StopForward(r) => Some(format!("forward:{}", r.id)),
+            Plan::ReadTerminal { terminal, .. } | Plan::TypeInTerminal { terminal, .. } => {
+                Some(format!("terminal:{}", terminal.id))
+            }
+            _ => Self::describe(plan).0.map(|h| h.id.to_string()),
+        }
     }
 
     /// (host, one-line summary, full details for the approval dialog)
@@ -1289,7 +1336,8 @@ impl mcp_server::Handler for AgentHandler {
     }
 
     async fn call(&self, ctx: CallContext, name: String, arguments: Value) -> ToolResult {
-        let client = ctx.client.display_name();
+        // Self-reported by the agent (and capped in length): display only, never trusted.
+        let client = visible(&ctx.client.display_name());
         self.state.connected_name(ctx.connection_id, &client);
         let settings = self.state.settings();
         let Some(def) = DEFS.iter().find(|d| d.name == name) else {
@@ -1327,6 +1375,8 @@ impl mcp_server::Handler for AgentHandler {
             }
         };
         let (host, summary, details) = Self::describe(&plan);
+        // Arguments come from the agent: show hidden characters in the dialog and the log.
+        let (summary, details) = (visible(&summary), visible(&details));
         let terminal = match &plan {
             Plan::ReadTerminal { terminal, .. } | Plan::TypeInTerminal { terminal, .. } => {
                 Some(terminal.clone())
@@ -1335,7 +1385,8 @@ impl mcp_server::Handler for AgentHandler {
         };
         entry.host = host
             .map(label)
-            .or_else(|| terminal.as_ref().map(|t| t.info.label.clone()));
+            .or_else(|| terminal.as_ref().map(|t| t.info.label.clone()))
+            .map(|h| visible(&h));
         entry.summary.clone_from(&summary);
         // Local shells, ad-hoc connections and serial consoles are not saved hosts the user
         // scoped agents to, so reading or typing into them always asks.
@@ -1352,20 +1403,26 @@ impl mcp_server::Handler for AgentHandler {
                 details,
                 destructive: def.destructive,
             };
-            // "Allow for this session" covers this host, or this one terminal.
-            let host_id = host
-                .map(|h| h.id.to_string())
-                .or_else(|| terminal.as_ref().map(|t| format!("terminal:{}", t.id)));
-            if !self
+            let host_id = Self::session_scope(&plan);
+            match self
                 .state
                 .approve(&self.app, ctx.connection_id, request, host_id.as_deref())
                 .await
             {
-                entry.outcome = AuditOutcome::Denied;
-                self.state.record(&self.app, entry);
-                return ToolResult::error(
-                    "The user denied this action in Termwire. Do not retry it unchanged.",
-                );
+                Ok(true) => {}
+                Ok(false) => {
+                    entry.outcome = AuditOutcome::Denied;
+                    self.state.record(&self.app, entry);
+                    return ToolResult::error(
+                        "The user denied this action in Termwire. Do not retry it unchanged.",
+                    );
+                }
+                Err(e) => {
+                    entry.outcome = AuditOutcome::Denied;
+                    entry.message = Some(e.to_owned());
+                    self.state.record(&self.app, entry);
+                    return ToolResult::error(e);
+                }
             }
         }
         match Box::pin(self.execute(plan)).await {
@@ -1462,6 +1519,45 @@ mod tests {
         assert!(s.ends_with("999\n"));
         assert!(s.contains("characters omitted"));
         assert_eq!(shorten("short", 300), ("short".to_owned(), false));
+    }
+
+    #[test]
+    fn session_grants_for_forwards_cover_one_rule() {
+        let rule = |label: &str| PortForwardRule {
+            id: core_model::RuleId::new(),
+            label: label.into(),
+            kind: core_model::ForwardKind::Local,
+            host: core_model::HostId::new(),
+            bind_address: "127.0.0.1".into(),
+            bind_port: 8080,
+            dest_host: Some("localhost".into()),
+            dest_port: Some(80),
+            auto_start: false,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let (a, b) = (rule("a"), rule("b"));
+        let scope = |p: Plan| AgentHandler::session_scope(&p);
+        let start_a = scope(Plan::StartForward(a.clone()));
+        assert_eq!(start_a, Some(format!("forward:{}", a.id)));
+        assert_ne!(start_a, scope(Plan::StartForward(b.clone())));
+        assert_eq!(
+            scope(Plan::StopForward(b.clone())),
+            Some(format!("forward:{}", b.id))
+        );
+    }
+
+    #[test]
+    fn hidden_characters_are_shown_as_escapes() {
+        assert_eq!(visible("ls -la\n\tok"), "ls -la\n\tok");
+        assert_eq!(visible("café ✓"), "café ✓");
+        assert_eq!(
+            visible("rm -rf /tmp/x\u{202E}txt.exe"),
+            r"rm -rf /tmp/x\u{202E}txt.exe"
+        );
+        assert_eq!(visible("a\u{200B}b\u{FEFF}"), r"a\u{200B}b\u{FEFF}");
+        assert_eq!(visible("x\ry\u{1b}[2J"), r"x\u{D}y\u{1B}[2J");
+        assert_eq!(visible("\u{2066}\u{E0041}"), r"\u{2066}\u{E0041}");
     }
 
     #[test]

@@ -8382,6 +8382,7 @@ dependencies = [
  "parking_lot",
  "portable-pty",
  "qrcode",
+ "rustix",
  "serde",
  "serde_json",
  "serial-io",
@@ -8413,6 +8414,7 @@ dependencies = [
  "uuid",
  "vault",
  "window-vibrancy",
+ "windows",
  "windows-registry",
  "zeroize",
 ]

@@ -7,8 +7,10 @@
 //!
 //! 1. Conflict check on the final name (policy or [`ConflictResolver`]).
 //! 2. Data is written to `<name>.sshc-part`. With `resume`, an existing part file whose tail
-//!    (last 64 KiB) matches the source at the same offset is continued from its size;
-//!    otherwise it is rewritten.
+//!    (last 64 KiB) matches the source at the same offset is continued from its size, as long
+//!    as it is still the same regular file (never a symlink); otherwise it is removed and a
+//!    new one is created exclusively (`O_EXCL`), falling back to a random
+//!    `.<name>.<random>.sshc-part` when the name cannot be freed.
 //! 3. A reader task streams `chunk_size` chunks into a bounded channel
 //!    (`chunks_in_flight` deep) consumed by the writer, so both sides run concurrently; the
 //!    SFTP client additionally pipelines up to 16 requests per direction.
@@ -758,8 +760,31 @@ async fn copy_one(
             ConflictDecision::Cancel => return Ok(Flow::Cancelled),
         }
     }
-    let part = format!("{dst_path}{PART_SUFFIX}");
-    let offset = resume_offset(ctx, src, src_path, &part).await?;
+    let mut part = format!("{dst_path}{PART_SUFFIX}");
+    let mut offset = resume_offset(ctx, src, src_path, &part).await?;
+    // `Resume` refuses anything but the regular file just checked (no symlinks).
+    let resumed = match offset {
+        0 => None,
+        _ => match ctx
+            .dst
+            .open_write(&part, WriteMode::Resume { offset })
+            .await
+        {
+            Ok(w) => Some(w),
+            Err(e) => {
+                tracing::info!("not resuming {part}: {e}");
+                offset = 0;
+                None
+            }
+        },
+    };
+    let mut writer = if let Some(w) = resumed {
+        w
+    } else {
+        let (p, w) = create_part(&*ctx.dst, &dst_path).await?;
+        part = p;
+        w
+    };
     if offset > 0 {
         ctx.emit(TransferEvent::FileResumed {
             id: ctx.id,
@@ -770,13 +795,13 @@ async fn copy_one(
     let file_start = ctx.bytes_done;
     ctx.bytes_done += offset;
 
-    let reader = ctx.src.open_read(src_path, offset).await?;
-    let mode = if offset > 0 {
-        WriteMode::Resume { offset }
-    } else {
-        WriteMode::Truncate
-    };
-    let mut writer = ctx.dst.open_write(&part, mode).await?;
+    // One byte past the listed size is enough to see that the source grew (the size check
+    // below then fails); a server streaming without end cannot fill the disk.
+    let reader = ctx
+        .src
+        .open_read(src_path, offset)
+        .await?
+        .take(src.size.saturating_sub(offset).saturating_add(1));
 
     let chunk = ctx.opts.chunk_size.clamp(4 * 1024, 4 * 1024 * 1024);
     let (tx, mut rx) = mpsc::channel::<Result<Vec<u8>, FsError>>(ctx.opts.chunks_in_flight.max(1));
@@ -865,6 +890,68 @@ async fn copy_one(
     });
     ctx.progress(&dst_path, true);
     Ok(Flow::Continue)
+}
+
+/// A fresh name for a part file next to `name`: `.{name}.{random}.sshc-part`.
+pub(crate) fn random_part_name(name: &str) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    // `RandomState` is seeded from the OS's random source: other users on the server cannot
+    // guess the name and plant a symlink there first.
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+    if let Ok(t) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        h.write_u128(t.as_nanos());
+    }
+    format!(".{name}.{:016x}{PART_SUFFIX}", h.finish())
+}
+
+/// Creates a new, empty part file for `dst_path` with `O_EXCL` semantics, so a symlink or
+/// file planted under the name is never followed or reused. Tries `<name>.sshc-part` first
+/// (it can be resumed later); if that exists, removes it (a stale part file, or just the
+/// link itself) and tries again, then falls back to random names.
+pub(crate) async fn create_part(
+    fs: &dyn FileSystem,
+    dst_path: &str,
+) -> Result<(String, crate::fs::FileWriter), FsError> {
+    let fixed = format!("{dst_path}{PART_SUFFIX}");
+    match fs.open_write(&fixed, WriteMode::CreateNew).await {
+        Ok(w) => return Ok((fixed, w)),
+        Err(FsError::AlreadyExists(_)) => {}
+        Err(e) => return Err(e),
+    }
+    if matches!(fs.lstat(&fixed).await, Ok(e) if e.kind != EntryKind::Dir)
+        && fs.remove_file(&fixed).await.is_ok()
+    {
+        match fs.open_write(&fixed, WriteMode::CreateNew).await {
+            Ok(w) => return Ok((fixed, w)),
+            Err(FsError::AlreadyExists(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    create_random_part(fs, dst_path).await
+}
+
+/// Creates a part file with a random name next to `dst_path` (`O_EXCL`, retried).
+pub(crate) async fn create_random_part(
+    fs: &dyn FileSystem,
+    dst_path: &str,
+) -> Result<(String, crate::fs::FileWriter), FsError> {
+    let name = fs
+        .file_name(dst_path)
+        .ok_or_else(|| FsError::UnsafePath(dst_path.to_owned()))?;
+    let parent = fs.parent(dst_path).unwrap_or_default();
+    for _ in 0..8 {
+        let path = fs.join(&parent, &random_part_name(&name))?;
+        match fs.open_write(&path, WriteMode::CreateNew).await {
+            Ok(w) => return Ok((path, w)),
+            Err(FsError::AlreadyExists(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(FsError::LimitExceeded(format!(
+        "no free part file name for {dst_path}"
+    )))
 }
 
 /// Offset at which an existing part file can be continued (0 = start over).

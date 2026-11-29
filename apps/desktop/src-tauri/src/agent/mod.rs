@@ -20,6 +20,8 @@ mod listener;
 #[cfg(desktop)]
 pub mod proxy;
 pub mod tools;
+#[cfg(windows)]
+mod win_security;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -45,6 +47,8 @@ pub const OPEN_TERMINAL_EVENT: &str = "agent://open-terminal";
 
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 const AUDIT_CAPACITY: usize = 500;
+/// Approval requests one connection may have open at once.
+const MAX_PENDING_PER_CONNECTION: usize = 4;
 
 /// When the user is asked before an agent acts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -170,7 +174,8 @@ pub struct AgentState {
     data_dir: PathBuf,
     settings: Mutex<AgentSettings>,
     audit: Mutex<VecDeque<AuditEntry>>,
-    pending: Mutex<HashMap<String, oneshot::Sender<AgentDecision>>>,
+    /// Open approval requests by id, with the connection that asked.
+    pending: Mutex<HashMap<String, (u64, oneshot::Sender<AgentDecision>)>>,
     /// `(connection, tool, host id)` allowed for the rest of a connection.
     grants: Mutex<HashSet<(u64, String, String)>>,
     clients: Mutex<HashMap<u64, AgentClient>>,
@@ -231,16 +236,21 @@ impl AgentState {
     /// Drops every agent connection and pending request.
     pub fn disconnect_all(&self) {
         self.epoch.send_modify(|e| *e += 1);
-        self.grants.lock().clear();
-        for (id, tx) in self.pending.lock().drain() {
-            let _ = tx.send(AgentDecision::Deny);
-            let _ = id;
-        }
+        self.on_vault_locked();
     }
 
-    /// Forgets "allow for this session" grants (on vault lock).
-    pub fn clear_grants(&self) {
+    /// Forgets "allow for this session" grants and denies every open approval request: what
+    /// was asked before the lock must not run after the next unlock.
+    pub fn on_vault_locked(&self) {
         self.grants.lock().clear();
+        self.deny_pending();
+    }
+
+    /// Denies every open approval request (each waiting call then cleans up after itself).
+    fn deny_pending(&self) {
+        for (_, (_, tx)) in self.pending.lock().drain() {
+            let _ = tx.send(AgentDecision::Deny);
+        }
     }
 
     #[cfg_attr(mobile, allow(dead_code))]
@@ -274,29 +284,53 @@ impl AgentState {
         self.pending
             .lock()
             .remove(id)
-            .is_some_and(|tx| tx.send(decision).is_ok())
+            .is_some_and(|(_, tx)| tx.send(decision).is_ok())
     }
 
-    /// Asks the user; resolves to `false` when denied, timed out or disconnected.
+    /// Registers an approval request of `connection`, unless it already has the most open.
+    fn add_pending(&self, connection: u64) -> Option<(String, oneshot::Receiver<AgentDecision>)> {
+        let mut pending = self.pending.lock();
+        let open = pending.values().filter(|(c, _)| *c == connection).count();
+        if open >= MAX_PENDING_PER_CONNECTION {
+            return None;
+        }
+        let id = uuid::Uuid::now_v7().to_string();
+        let (tx, rx) = oneshot::channel();
+        pending.insert(id.clone(), (connection, tx));
+        Some((id, rx))
+    }
+
+    /// Asks the user; resolves to `Ok(false)` when denied, timed out or disconnected, and to
+    /// an error when the connection already waits for too many answers.
     async fn approve(
         &self,
         app: &AppHandle,
         connection: u64,
         mut request: AgentApprovalRequest,
         host_id: Option<&str>,
-    ) -> bool {
+    ) -> Result<bool, &'static str> {
         let grant = (
             connection,
             request.tool.clone(),
             host_id.unwrap_or_default().to_owned(),
         );
         if self.grants.lock().contains(&grant) {
-            return true;
+            return Ok(true);
         }
-        let id = uuid::Uuid::now_v7().to_string();
+        let Some((id, rx)) = self.add_pending(connection) else {
+            return Err(
+                "Too many actions are waiting for the user's approval. Wait for an answer \
+                 before asking again.",
+            );
+        };
         request.id.clone_from(&id);
-        let (tx, rx) = oneshot::channel();
-        self.pending.lock().insert(id.clone(), tx);
+        // Removes the request and closes its dialog however this call ends, also when the
+        // agent cancels it (the task is then dropped while waiting).
+        let _done = PendingGuard {
+            state: self,
+            app,
+            id: &id,
+        };
         let _ = app.emit(APPROVAL_EVENT, request);
         #[cfg(desktop)]
         if let Some(w) = app.get_webview_window("main") {
@@ -305,16 +339,14 @@ impl AgentState {
             let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical));
         }
         let decision = tokio::time::timeout(APPROVAL_TIMEOUT, rx).await;
-        self.pending.lock().remove(&id);
-        let _ = app.emit(APPROVAL_DONE_EVENT, &id);
-        match decision {
+        Ok(match decision {
             Ok(Ok(AgentDecision::AllowOnce)) => true,
             Ok(Ok(AgentDecision::AllowSession)) => {
                 self.grants.lock().insert(grant);
                 true
             }
             _ => false,
-        }
+        })
     }
 
     #[cfg_attr(mobile, allow(dead_code))]
@@ -340,6 +372,20 @@ impl AgentState {
     fn disconnected(&self, id: u64) {
         self.clients.lock().remove(&id);
         self.grants.lock().retain(|g| g.0 != id);
+    }
+}
+
+/// Forgets an approval request and tells the UI it is no longer open.
+struct PendingGuard<'a> {
+    state: &'a AgentState,
+    app: &'a AppHandle,
+    id: &'a str,
+}
+
+impl Drop for PendingGuard<'_> {
+    fn drop(&mut self) {
+        self.state.pending.lock().remove(self.id);
+        let _ = self.app.emit(APPROVAL_DONE_EVENT, self.id);
     }
 }
 
@@ -424,4 +470,36 @@ pub fn status(app: &AppHandle) -> AgentStatus {
 fn set_listener_error(state: &AgentState, error: String) {
     log::warn!("agent listener: {error}");
     state.listener.lock().error = Some(error);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_approvals_are_capped_per_connection_and_denied_on_lock() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let state = AgentState::new(dir.path());
+        let mut waiting: Vec<_> = (0..MAX_PENDING_PER_CONNECTION)
+            .map(|_| state.add_pending(1).map(|(_, rx)| rx))
+            .collect::<Option<_>>()
+            .unwrap_or_else(|| panic!("below the cap"));
+        assert!(state.add_pending(1).is_none());
+        // Other connections have their own allowance.
+        let (other_id, mut other) = state.add_pending(2).unwrap_or_else(|| panic!("cap"));
+        assert!(state.respond(&other_id, AgentDecision::AllowOnce));
+        assert_eq!(other.try_recv().ok(), Some(AgentDecision::AllowOnce));
+
+        state
+            .grants
+            .lock()
+            .insert((1, "run_command".into(), "h".into()));
+        state.on_vault_locked();
+        assert!(state.grants.lock().is_empty());
+        assert!(state.pending.lock().is_empty());
+        for rx in &mut waiting {
+            assert_eq!(rx.try_recv().ok(), Some(AgentDecision::Deny));
+        }
+        assert!(state.add_pending(1).is_some());
+    }
 }

@@ -84,15 +84,46 @@ pub fn prepare_socket_dir(data_dir: &Path, socket: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The per-user named pipe.
+/// The per-user named pipe, named after the user's SID (user names can be shared across
+/// domains and lose characters when filtered). The name is not secret: the pipe's DACL and
+/// the relay's check of the serving process protect it.
 #[cfg(windows)]
-pub fn pipe_name() -> String {
-    let user: String = std::env::var("USERNAME")
-        .unwrap_or_default()
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect();
-    format!(r"\\.\pipe\{IDENTIFIER}.agent.{user}")
+pub fn pipe_name() -> io::Result<String> {
+    let sid = super::win_security::current_user_sid()?;
+    Ok(format!(r"\\.\pipe\{IDENTIFIER}.agent.{sid}"))
+}
+
+/// The relay sends the token only to a socket owned by the current user, in a directory
+/// owned by the current user that others cannot write to.
+#[cfg(unix)]
+pub fn check_socket_owner(socket: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
+    let uid = current_uid();
+    let foreign = |p: &Path| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is not owned by the current user; not connecting",
+                p.display()
+            ),
+        )
+    };
+    if let Some(dir) = socket.parent() {
+        let d = std::fs::symlink_metadata(dir)?;
+        if !d.is_dir() || d.uid() != uid || d.mode() & 0o002 != 0 {
+            return Err(foreign(dir));
+        }
+    }
+    let s = std::fs::symlink_metadata(socket)?;
+    if !s.file_type().is_socket() || s.uid() != uid {
+        return Err(foreign(socket));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+pub fn current_uid() -> u32 {
+    rustix::process::getuid().as_raw()
 }
 
 /// Writes a file only the current user can read.
@@ -266,6 +297,36 @@ mod tests {
         ));
         assert!(socket_path(&long).as_os_str().len() <= MAX_SOCKET_PATH);
         assert_eq!(socket_path(&long), socket_path(&long));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_relay_only_trusts_its_own_sockets() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let path = dir.path().join(SOCKET_FILE);
+        // Not there yet: the relay keeps waiting for the app.
+        assert_eq!(
+            check_socket_owner(&path).map_err(|e| e.kind()),
+            Err(io::ErrorKind::NotFound)
+        );
+        let _listener =
+            std::os::unix::net::UnixListener::bind(&path).unwrap_or_else(|e| panic!("{e}"));
+        assert!(check_socket_owner(&path).is_ok());
+        // A regular file (or anything else) in its place is refused.
+        let other = dir.path().join("not-a-socket");
+        std::fs::write(&other, b"").unwrap_or_default();
+        assert_eq!(
+            check_socket_owner(&other).map_err(|e| e.kind()),
+            Err(io::ErrorKind::PermissionDenied)
+        );
+        // So is a directory everyone can write to.
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o777))
+            .unwrap_or_default();
+        assert_eq!(
+            check_socket_owner(&path).map_err(|e| e.kind()),
+            Err(io::ErrorKind::PermissionDenied)
+        );
     }
 
     #[test]

@@ -26,9 +26,10 @@ pub fn random_bytes(buf: &mut [u8]) -> Result<(), VaultError> {
     getrandom::fill(buf).map_err(|e| VaultError::Crypto(format!("os rng failure: {e}")))
 }
 
-/// A 256-bit symmetric key that is wiped from memory on drop.
+/// A 256-bit symmetric key that is wiped from memory on drop. The bytes live on the heap, so
+/// moving a key does not leave copies of it behind.
 #[derive(Clone)]
-pub struct SymmetricKey(Zeroizing<[u8; KEY_LEN]>);
+pub struct SymmetricKey(Box<Zeroizing<[u8; KEY_LEN]>>);
 
 impl std::fmt::Debug for SymmetricKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -37,25 +38,32 @@ impl std::fmt::Debug for SymmetricKey {
 }
 
 impl SymmetricKey {
+    /// An all-zero key to fill in place (see [`Self::as_mut_bytes`]).
+    pub(crate) fn zeroed() -> Self {
+        Self(Box::new(Zeroizing::new([0u8; KEY_LEN])))
+    }
+
     /// Generates a fresh random key.
     pub fn generate() -> Result<Self, VaultError> {
-        let mut k = Zeroizing::new([0u8; KEY_LEN]);
-        random_bytes(k.as_mut())?;
-        Ok(Self(k))
+        let mut k = Self::zeroed();
+        random_bytes(k.as_mut_bytes())?;
+        Ok(k)
     }
 
     /// Wraps existing key bytes.
     #[must_use]
     pub fn from_bytes(bytes: [u8; KEY_LEN]) -> Self {
-        Self(Zeroizing::new(bytes))
+        Self(Box::new(Zeroizing::new(bytes)))
     }
 
     /// Builds a key from a slice, failing if the length is wrong.
     pub fn from_slice(bytes: &[u8]) -> Result<Self, VaultError> {
-        let arr: [u8; KEY_LEN] = bytes
-            .try_into()
-            .map_err(|_| VaultError::Crypto("invalid key length".into()))?;
-        Ok(Self::from_bytes(arr))
+        if bytes.len() != KEY_LEN {
+            return Err(VaultError::Crypto("invalid key length".into()));
+        }
+        let mut k = Self::zeroed();
+        k.as_mut_bytes().copy_from_slice(bytes);
+        Ok(k)
     }
 
     #[must_use]
@@ -63,8 +71,12 @@ impl SymmetricKey {
         &self.0
     }
 
+    pub(crate) fn as_mut_bytes(&mut self) -> &mut [u8; KEY_LEN] {
+        &mut self.0
+    }
+
     fn cipher(&self) -> XChaCha20Poly1305 {
-        XChaCha20Poly1305::new(self.0.as_ref().into())
+        XChaCha20Poly1305::new(self.as_bytes().into())
     }
 
     /// Encrypts `plaintext`, authenticating `aad`.
@@ -112,6 +124,11 @@ impl SymmetricKey {
             .map_err(|_| VaultError::Authentication)
     }
 }
+
+/// Upper bounds for Argon2id parameters read from a file (1 GiB, 16 passes, 8 lanes).
+const MAX_KDF_MEMORY_KIB: u32 = 1024 * 1024;
+const MAX_KDF_ITERATIONS: u32 = 16;
+const MAX_KDF_PARALLELISM: u32 = 8;
 
 /// Argon2id parameters, stored alongside password-wrapped keys.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,14 +182,18 @@ impl KdfParams {
         })
     }
 
-    /// Rejects parameters that are too weak to be accepted from a (possibly attacker-modified)
-    /// header. Test parameters are allowed only in debug builds.
+    /// Rejects parameters that are too weak, or too costly to run before the password is even
+    /// checked, to be accepted from a (possibly attacker-modified) header or export. Test
+    /// parameters are allowed only in debug builds.
     pub fn check_strength(&self) -> Result<(), VaultError> {
         let min_mem = if cfg!(debug_assertions) { 8 } else { 19 * 1024 };
         if self.memory_kib < min_mem || self.iterations < 1 || self.parallelism < 1 {
             return Err(VaultError::Corrupt("KDF parameters below minimum".into()));
         }
-        if self.memory_kib > 4 * 1024 * 1024 || self.iterations > 64 || self.parallelism > 16 {
+        if self.memory_kib > MAX_KDF_MEMORY_KIB
+            || self.iterations > MAX_KDF_ITERATIONS
+            || self.parallelism > MAX_KDF_PARALLELISM
+        {
             return Err(VaultError::Corrupt("KDF parameters above maximum".into()));
         }
         Ok(())
@@ -193,11 +214,11 @@ impl KdfParams {
         )
         .map_err(|e| VaultError::Crypto(format!("argon2 params: {e}")))?;
         let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-        let mut out = Zeroizing::new([0u8; KEY_LEN]);
+        let mut key = SymmetricKey::zeroed();
         argon
-            .hash_password_into(password, &salt, out.as_mut())
+            .hash_password_into(password, &salt, key.as_mut_bytes())
             .map_err(|e| VaultError::Crypto(format!("argon2: {e}")))?;
-        Ok(SymmetricKey(out))
+        Ok(key)
     }
 }
 
@@ -241,6 +262,17 @@ mod tests {
     }
 
     #[test]
+    fn keys_from_slices() -> Result<(), VaultError> {
+        let k = SymmetricKey::generate()?;
+        assert_ne!(k.as_bytes(), &[0u8; KEY_LEN]);
+        let copy = SymmetricKey::from_slice(k.as_bytes())?;
+        assert_eq!(copy.as_bytes(), k.as_bytes());
+        assert!(SymmetricKey::from_slice(&[1u8; KEY_LEN - 1]).is_err());
+        assert!(SymmetricKey::from_slice(&[1u8; KEY_LEN + 1]).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn nonces_are_unique() -> Result<(), VaultError> {
         let k = SymmetricKey::generate()?;
         let a = k.seal(b"", b"same")?;
@@ -260,6 +292,35 @@ mod tests {
         let mut weak = p.clone();
         weak.memory_kib = 1;
         assert!(weak.derive(b"x").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn kdf_bounds() -> Result<(), VaultError> {
+        // The parameters Termwire uses itself (master password, PIN, exports) are accepted.
+        for (m, t, p) in [
+            (256 * 1024, 3, 1),
+            (64 * 1024, 3, 1),
+            (512 * 1024, 4, 1),
+            (128 * 1024, 4, 1),
+        ] {
+            KdfParams::with_cost(m, t, p)?.check_strength()?;
+        }
+        KdfParams::with_cost(MAX_KDF_MEMORY_KIB, MAX_KDF_ITERATIONS, MAX_KDF_PARALLELISM)?
+            .check_strength()?;
+        for (m, t, p) in [
+            (MAX_KDF_MEMORY_KIB + 1, 3, 1),
+            (64 * 1024, MAX_KDF_ITERATIONS + 1, 1),
+            (64 * 1024, 3, MAX_KDF_PARALLELISM + 1),
+            (64 * 1024, 0, 1),
+        ] {
+            let params = KdfParams::with_cost(m, t, p)?;
+            assert!(matches!(
+                params.check_strength(),
+                Err(VaultError::Corrupt(_))
+            ));
+            assert!(params.derive(uuid::Uuid::new_v4().as_bytes()).is_err());
+        }
         Ok(())
     }
 }

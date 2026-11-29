@@ -98,7 +98,8 @@ pub enum WriteMode {
     Truncate,
     /// Fail if the file exists.
     CreateNew,
-    /// Keep the content and continue writing at `offset` (resume).
+    /// Keep the content and continue writing at `offset` (resume). The file must exist and be
+    /// a regular file; a symlink is refused ([`FsError::UnsafePath`]).
     Resume { offset: u64 },
 }
 

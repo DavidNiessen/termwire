@@ -81,6 +81,18 @@ fn hidden_attr(_m: &Metadata) -> bool {
     false
 }
 
+/// Whether two metadata snapshots describe the same file (swapped for a symlink in between?).
+#[cfg(unix)]
+fn same_file(a: &Metadata, b: &Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(a: &Metadata, b: &Metadata) -> bool {
+    a.len() == b.len() && a.modified().ok() == b.modified().ok()
+}
+
 fn name_of(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.to_string_lossy().into_owned(),
@@ -302,13 +314,28 @@ impl FileSystem for Local {
             WriteMode::CreateNew => {
                 o.create_new(true);
             }
-            WriteMode::Resume { .. } => {
-                o.create(true);
-            }
+            WriteMode::Resume { .. } => {}
         }
+        // Resume only continues a regular file, never a symlink planted under its name.
+        let before = match mode {
+            WriteMode::Resume { .. } => {
+                let m = tokio::fs::symlink_metadata(path)
+                    .await
+                    .map_err(|e| FsError::io(&e, path))?;
+                if !m.file_type().is_file() {
+                    return Err(FsError::UnsafePath(format!("{path} is not a regular file")));
+                }
+                Some(m)
+            }
+            _ => None,
+        };
         let mut f = o.open(path).await.map_err(|e| FsError::io(&e, path))?;
-        if let WriteMode::Resume { offset } = mode {
-            let len = f.metadata().await.map_err(|e| FsError::io(&e, path))?.len();
+        if let (WriteMode::Resume { offset }, Some(before)) = (mode, before) {
+            let m = f.metadata().await.map_err(|e| FsError::io(&e, path))?;
+            if !same_file(&before, &m) {
+                return Err(FsError::UnsafePath(format!("{path} changed while opening")));
+            }
+            let len = m.len();
             if len < offset {
                 return Err(FsError::Io(format!(
                     "{path}: cannot resume at {offset}, file has {len} bytes"

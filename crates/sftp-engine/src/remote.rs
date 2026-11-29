@@ -5,8 +5,9 @@ use crate::error::FsError;
 use crate::fs::{Entry, EntryKind, FileReader, FileSystem, FileWriter, FsKind, WriteMode};
 use crate::path::{remote_file_name, remote_join, remote_parent, validate_name};
 use async_trait::async_trait;
-use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags};
+use russh_sftp::client::error::Error as SftpError;
+use russh_sftp::client::{RawSftpSession, SftpSession};
+use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags, StatusCode};
 use std::io::SeekFrom;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -14,11 +15,16 @@ use tokio::io::AsyncSeekExt;
 
 /// Maximum number of symlinks resolved (one `stat` each) per directory listing.
 const MAX_LINK_RESOLVES: usize = 256;
+/// Most entries (and bytes of names) one listing reads before giving up, so a hostile server
+/// streaming endless `READDIR` answers cannot exhaust memory.
+pub const MAX_LIST_ENTRIES: usize = 250_000;
+const MAX_LIST_NAME_BYTES: usize = 64 * 1024 * 1024;
 
 /// An SFTP session as a [`FileSystem`]. Cheap to clone.
 #[derive(Clone)]
 pub struct Remote {
     session: Arc<SftpSession>,
+    lister: Option<Arc<RawSftpSession>>,
 }
 
 impl std::fmt::Debug for Remote {
@@ -28,16 +34,29 @@ impl std::fmt::Debug for Remote {
 }
 
 impl Remote {
+    /// A remote file system on `session`. Listings use `russh-sftp`'s `read_dir`, which reads
+    /// until the server says it is done; use [`Self::with_lister`] for untrusted servers.
     #[must_use]
     pub fn new(session: SftpSession) -> Self {
-        Self {
-            session: Arc::new(session),
-        }
+        Self::from_arc(Arc::new(session))
     }
 
     #[must_use]
     pub fn from_arc(session: Arc<SftpSession>) -> Self {
-        Self { session }
+        Self {
+            session,
+            lister: None,
+        }
+    }
+
+    /// Like [`Self::new`], with a second (initialized) SFTP session on its own channel that
+    /// reads listings page by page and stops after [`MAX_LIST_ENTRIES`] entries.
+    #[must_use]
+    pub fn with_lister(session: SftpSession, lister: RawSftpSession) -> Self {
+        Self {
+            session: Arc::new(session),
+            lister: Some(Arc::new(lister)),
+        }
     }
 
     /// The underlying session (for operations not covered by [`FileSystem`]).
@@ -83,6 +102,45 @@ fn entry_from(name: String, path: String, a: &FileAttributes) -> Entry {
     }
 }
 
+/// Reads a directory page by page (`OPENDIR`/`READDIR`), giving up with
+/// [`FsError::LimitExceeded`] after [`MAX_LIST_ENTRIES`] entries or 64 MiB of names.
+async fn read_dir_capped(
+    raw: &RawSftpSession,
+    path: &str,
+) -> Result<Vec<(String, FileAttributes)>, FsError> {
+    let handle = raw
+        .opendir(path)
+        .await
+        .map_err(|e| FsError::sftp(&e, path))?
+        .handle;
+    let mut out = Vec::new();
+    let mut bytes = 0usize;
+    let result = loop {
+        match raw.readdir(&handle).await {
+            Ok(page) => {
+                for f in page.files {
+                    if f.filename == "." || f.filename == ".." {
+                        continue;
+                    }
+                    bytes += f.filename.len();
+                    out.push((f.filename, f.attrs));
+                }
+                if out.len() > MAX_LIST_ENTRIES || bytes > MAX_LIST_NAME_BYTES {
+                    break Err(FsError::LimitExceeded(format!(
+                        "{path} has more than {MAX_LIST_ENTRIES} entries"
+                    )));
+                }
+            }
+            Err(SftpError::Status(s)) if s.status_code == StatusCode::Eof => break Ok(()),
+            Err(e) => break Err(FsError::sftp(&e, path)),
+        }
+    };
+    if let Err(e) = raw.close(&handle).await {
+        tracing::debug!("closing directory {path}: {e}");
+    }
+    result.map(|()| out)
+}
+
 fn name_for(path: &str) -> String {
     remote_file_name(path).unwrap_or_else(|| path.to_owned())
 }
@@ -106,22 +164,26 @@ impl FileSystem for Remote {
     }
 
     async fn list(&self, path: &str) -> Result<Vec<Entry>, FsError> {
-        let rd = self
-            .session
-            .read_dir(path)
-            .await
-            .map_err(|e| FsError::sftp(&e, path))?;
+        let rd: Vec<(String, FileAttributes)> = match &self.lister {
+            Some(raw) => read_dir_capped(raw, path).await?,
+            None => self
+                .session
+                .read_dir(path)
+                .await
+                .map_err(|e| FsError::sftp(&e, path))?
+                .map(|de| (de.file_name(), de.metadata()))
+                .collect(),
+        };
         let mut out = Vec::new();
         let mut resolved = 0usize;
-        for de in rd {
-            let name = de.file_name();
+        for (name, attrs) in rd {
             // Never trust server-provided names: drop anything that is not a plain component.
             if let Err(e) = validate_name(&name) {
                 tracing::warn!(dir = %path, "ignoring unsafe entry name from server: {e}");
                 continue;
             }
             let full = remote_join(path, &name)?;
-            let mut e = entry_from(name, full, &de.metadata());
+            let mut e = entry_from(name, full, &attrs);
             if e.kind == EntryKind::Symlink && resolved < MAX_LINK_RESOLVES {
                 resolved += 1;
                 e.link_target_kind = self
@@ -279,26 +341,47 @@ impl FileSystem for Remote {
         let flags = match mode {
             WriteMode::Truncate => OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
             WriteMode::CreateNew => OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
-            WriteMode::Resume { .. } => OpenFlags::CREATE | OpenFlags::WRITE,
+            WriteMode::Resume { .. } => OpenFlags::WRITE,
         };
-        let mut f = self
-            .session
-            .open_with_flags(path, flags)
-            .await
-            .map_err(|e| {
-                if mode == WriteMode::CreateNew {
-                    FsError::AlreadyExists(path.to_owned())
-                } else {
-                    FsError::sftp(&e, path)
+        // Resume only continues a regular file, never a symlink planted under its name.
+        let before = match mode {
+            WriteMode::Resume { .. } => {
+                let a = self
+                    .session
+                    .symlink_metadata(path)
+                    .await
+                    .map_err(|e| FsError::sftp(&e, path))?;
+                if a.file_type() != FileType::File {
+                    return Err(FsError::UnsafePath(format!("{path} is not a regular file")));
                 }
-            })?;
-        if let WriteMode::Resume { offset } = mode {
-            let size = f
-                .metadata()
-                .await
-                .map_err(|e| FsError::sftp(&e, path))?
-                .size
-                .unwrap_or(0);
+                Some(a)
+            }
+            _ => None,
+        };
+        let mut f = match self.session.open_with_flags(path, flags).await {
+            Ok(f) => f,
+            // SFTP v3 reports "exists" as a generic failure.
+            Err(_)
+                if mode == WriteMode::CreateNew
+                    && self.session.symlink_metadata(path).await.is_ok() =>
+            {
+                return Err(FsError::AlreadyExists(path.to_owned()));
+            }
+            Err(e) => return Err(FsError::sftp(&e, path)),
+        };
+        if let (WriteMode::Resume { offset }, Some(before)) = (mode, before) {
+            let a = f.metadata().await.map_err(|e| FsError::sftp(&e, path))?;
+            // Swapped for a symlink between the check and the open: the handle then
+            // describes another file.
+            let same = a.size == before.size
+                && a.mtime == before.mtime
+                && a.uid == before.uid
+                && a.gid == before.gid
+                && a.permissions == before.permissions;
+            if !same {
+                return Err(FsError::UnsafePath(format!("{path} changed while opening")));
+            }
+            let size = a.size.unwrap_or(0);
             if size < offset {
                 return Err(FsError::Io(format!(
                     "{path}: cannot resume at {offset}, file has {size} bytes"

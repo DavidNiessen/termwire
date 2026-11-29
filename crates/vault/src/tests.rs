@@ -25,6 +25,35 @@ fn random_password() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
+// Test secrets, random per run (not hard-coded credentials). The PINs differ from each other.
+static PW: std::sync::LazyLock<String> = std::sync::LazyLock::new(random_password);
+static OTHER_PW: std::sync::LazyLock<String> = std::sync::LazyLock::new(random_password);
+static PINS: std::sync::LazyLock<[String; 3]> = std::sync::LazyLock::new(|| {
+    let base = u32::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..4].try_into().unwrap()) % 9000;
+    std::array::from_fn(|i| (1000 + (base + i as u32 * 3) % 9000).to_string())
+});
+static SECRET: std::sync::LazyLock<[u8; 32]> = std::sync::LazyLock::new(random_bytes);
+static DEVICE: std::sync::LazyLock<[u8; 32]> = std::sync::LazyLock::new(random_bytes);
+
+fn random_bytes() -> [u8; 32] {
+    let mut out = [0u8; 32];
+    out[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    out[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    out
+}
+
+fn pin() -> &'static [u8] {
+    PINS[0].as_bytes()
+}
+
+fn wrong_pin() -> &'static [u8] {
+    PINS[1].as_bytes()
+}
+
+fn new_pin() -> &'static [u8] {
+    PINS[2].as_bytes()
+}
+
 fn pin_slot<'a>(pin: &'a [u8], secret: &'a [u8]) -> NewSlot<'a> {
     NewSlot {
         kind: SlotKind::Pin,
@@ -58,10 +87,55 @@ fn create_unlock_lock_cycle() {
     assert!(v.get::<Host>(&host.id.to_string()).is_err());
 }
 
+#[cfg(unix)]
+#[test]
+fn vault_files_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let file = |suffix: &str| {
+        let mut p = path.clone().into_os_string();
+        p.push(suffix);
+        std::path::PathBuf::from(p)
+    };
+    let mode = |suffix: &str| {
+        std::fs::metadata(file(suffix))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    v.put(&Group::new("prod")).unwrap();
+    for suffix in ["", "-wal", "-shm"] {
+        assert_eq!(mode(suffix), 0o600, "{suffix}");
+    }
+    // Opening tightens side files left readable by older versions.
+    std::fs::set_permissions(file("-wal"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    let _other = Vault::open(&path).unwrap();
+    assert_eq!(mode("-wal"), 0o600);
+    assert!(matches!(
+        Vault::create(&path, &opts(PW.as_bytes())),
+        Err(VaultError::Invalid(_))
+    ));
+}
+
+#[test]
+fn create_options_do_not_print_the_password() {
+    let pw = random_password();
+    let printed = format!("{:?}", opts(pw.as_bytes()));
+    assert!(!printed.contains(&pw), "the password is printed");
+    // Not as bytes either.
+    assert!(
+        !printed.contains(&format!("{:?}", pw.as_bytes())),
+        "the password's bytes are printed"
+    );
+}
+
 #[test]
 fn validation_is_enforced() {
     let dir = tempfile::tempdir().unwrap();
-    let mut v = Vault::create(dir.path().join("v.db"), &opts(b"pw")).unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
     let bad = Host::new("", "not a host");
     assert!(matches!(v.put(&bad), Err(VaultError::Validation(_))));
 }
@@ -70,11 +144,11 @@ fn validation_is_enforced() {
 fn slot_management() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");
-    let device = [9u8; 32];
+    let device = *DEVICE;
     let passkey = [5u8; 32];
     let device_id;
     {
-        let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+        let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
         v.put(&Group::new("prod")).unwrap();
         device_id = v.add_slot(&factor_slot(SlotKind::Device, &device)).unwrap();
         v.add_slot(&factor_slot(SlotKind::Passkey, &passkey))
@@ -91,7 +165,7 @@ fn slot_management() {
     assert_eq!(v.slots().len(), 1);
     assert_eq!(v.slots()[0].kind, SlotKind::Passkey);
     assert!(matches!(
-        v.unlock_with_password(b"pw"),
+        v.unlock_with_password(PW.as_bytes()),
         Err(VaultError::NoSuchUnlockMethod)
     ));
     assert!(matches!(
@@ -250,22 +324,21 @@ fn recovery_codes_work_once() {
 fn pin_attempts_are_limited() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");
-    let secret = [4u8; 32];
+    let secret = *SECRET;
     let pin_id = {
-        let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
-        v.add_slot(&pin_slot(b"2468", &secret)).unwrap()
+        let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+        v.add_slot(&pin_slot(pin(), &secret)).unwrap()
     };
     let mut v = Vault::open(&path).unwrap();
     // A correct PIN resets the counter.
     for _ in 0..3 {
         assert!(matches!(
-            v.unlock(pin_id, &SlotSecret::both(b"0000", &secret)),
+            v.unlock(pin_id, &SlotSecret::both(wrong_pin(), &secret)),
             Err(VaultError::Authentication)
         ));
     }
     assert_eq!(v.slots()[1].failures, 3);
-    v.unlock(pin_id, &SlotSecret::both(b"2468", &secret))
-        .unwrap();
+    v.unlock(pin_id, &SlotSecret::both(pin(), &secret)).unwrap();
     assert_eq!(v.slots()[1].failures, 0);
     v.lock();
     // The counter survives reopening (it is persisted before each attempt).
@@ -288,12 +361,12 @@ fn pin_attempts_are_limited() {
     ));
     assert_eq!(v.slots().len(), 1);
     assert!(matches!(
-        v.unlock(pin_id, &SlotSecret::both(b"2468", &secret)),
+        v.unlock(pin_id, &SlotSecret::both(pin(), &secret)),
         Err(VaultError::NoSuchUnlockMethod)
     ));
     // The PIN slot can never be the last one.
-    v.unlock_with_password(b"pw").unwrap();
-    let pin_id = v.add_slot(&pin_slot(b"2468", &secret)).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    let pin_id = v.add_slot(&pin_slot(pin(), &secret)).unwrap();
     let pw_id = v.slot_of(SlotKind::Password).unwrap().id;
     assert!(matches!(
         v.remove_slot(pw_id),
@@ -303,11 +376,129 @@ fn pin_attempts_are_limited() {
 }
 
 #[test]
+fn pin_attempts_are_counted_across_handles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let secret = *SECRET;
+    let pin_id = {
+        let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+        v.add_slot(&pin_slot(pin(), &secret)).unwrap()
+    };
+    let mut a = Vault::open(&path).unwrap();
+    let mut b = Vault::open(&path).unwrap();
+    let wrong = SlotSecret::both(wrong_pin(), &secret);
+    let mut failed = 0;
+    let wiped = loop {
+        let v = if failed % 2 == 0 { &mut a } else { &mut b };
+        match v.unlock(pin_id, &wrong) {
+            Err(VaultError::Authentication) => failed += 1,
+            other => break other,
+        }
+        assert!(failed < 10, "the limit was not enforced");
+    };
+    assert!(matches!(wiped, Err(VaultError::SlotWiped)));
+    assert_eq!(failed, MAX_PIN_ATTEMPTS - 1);
+    // The handle that saw the slot last does not bring it back.
+    assert!(matches!(
+        b.unlock(pin_id, &SlotSecret::both(pin(), &secret)),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    assert_eq!(Vault::open(&path).unwrap().slots().len(), 1);
+}
+
+#[test]
+fn proofs_check_a_method_without_unlocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let secret = *SECRET;
+    let (pin_id, codes) = {
+        let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+        let pin_id = v.add_slot(&pin_slot(pin(), &secret)).unwrap();
+        (pin_id, v.new_recovery_codes().unwrap())
+    };
+    let mut v = Vault::open(&path).unwrap();
+    let pw_id = v.slot_of(SlotKind::Password).unwrap().id;
+    v.prove(pw_id, &SlotSecret::password(PW.as_bytes()))
+        .unwrap();
+    assert!(v.is_locked());
+    assert!(matches!(
+        v.prove(pw_id, &SlotSecret::password(OTHER_PW.as_bytes())),
+        Err(VaultError::Authentication)
+    ));
+    // A recovery code is used up.
+    assert_eq!(
+        v.prove_with_recovery_code(&codes[0]).unwrap(),
+        RECOVERY_CODE_COUNT - 1
+    );
+    assert!(matches!(
+        v.prove_with_recovery_code(&codes[0]),
+        Err(VaultError::Authentication)
+    ));
+    // PIN proofs count against the limit; a right PIN resets it.
+    let wrong = SlotSecret::both(wrong_pin(), &secret);
+    assert!(v.prove(pin_id, &wrong).is_err());
+    v.prove(pin_id, &SlotSecret::both(pin(), &secret)).unwrap();
+    assert_eq!(v.slot_of(SlotKind::Pin).unwrap().failures, 0);
+    for _ in 1..MAX_PIN_ATTEMPTS {
+        assert!(matches!(
+            v.prove(pin_id, &wrong),
+            Err(VaultError::Authentication)
+        ));
+    }
+    assert!(matches!(
+        v.prove(pin_id, &wrong),
+        Err(VaultError::SlotWiped)
+    ));
+    // Proofs work on an unlocked vault too.
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    v.prove(pw_id, &SlotSecret::password(PW.as_bytes()))
+        .unwrap();
+}
+
+#[test]
+fn stale_handles_do_not_undo_header_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let secret = *SECRET;
+    let device = *DEVICE;
+    let pin_id = {
+        let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+        v.add_slot(&pin_slot(pin(), &secret)).unwrap()
+    };
+    let mut stale = Vault::open(&path).unwrap();
+    stale.unlock_with_password(PW.as_bytes()).unwrap();
+    let mut other = Vault::open(&path).unwrap();
+    for _ in 0..MAX_PIN_ATTEMPTS {
+        let _ = other.unlock(pin_id, &SlotSecret::both(wrong_pin(), &secret));
+    }
+    // A slot change through the stale handle keeps the wipe and adds its slot.
+    stale
+        .add_slot(&factor_slot(SlotKind::Device, &device))
+        .unwrap();
+    let kinds: Vec<_> = Vault::open(&path)
+        .unwrap()
+        .slots()
+        .iter()
+        .map(|s| s.kind)
+        .collect();
+    assert_eq!(kinds, [SlotKind::Password, SlotKind::Device]);
+    assert_eq!(stale.slots().len(), 2);
+    // A change to a slot that is gone fails instead of writing it back.
+    assert!(matches!(
+        stale.replace_slot(pin_id, &pin_slot(new_pin(), &secret)),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    // `refresh` picks up changes made elsewhere.
+    other.refresh().unwrap();
+    assert_eq!(other.slots().len(), 2);
+}
+
+#[test]
 fn replace_slot_turns_on_two_factor() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");
     let prf = [6u8; 32];
-    let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
     let pw_id = v.slot_of(SlotKind::Password).unwrap().id;
     let combined = v
         .replace_slot(
@@ -317,23 +508,27 @@ fn replace_slot_turns_on_two_factor() {
                 label: "YubiKey".into(),
                 meta: serde_json::json!({ "credentialId": "AAEC" }),
                 kdf: Some(KdfParams::insecure_for_tests()),
-                secret: SlotSecret::both(b"pw", &prf),
+                secret: SlotSecret::both(PW.as_bytes(), &prf),
             },
         )
         .unwrap();
     assert_eq!(v.slots().len(), 1);
     v.lock();
     assert!(matches!(
-        v.unlock_with_password(b"pw"),
+        v.unlock_with_password(PW.as_bytes()),
         Err(VaultError::NoSuchUnlockMethod)
     ));
-    assert!(v.unlock(combined, &SlotSecret::password(b"pw")).is_err());
+    assert!(
+        v.unlock(combined, &SlotSecret::password(PW.as_bytes()))
+            .is_err()
+    );
     assert!(v.unlock(combined, &SlotSecret::factor(&prf)).is_err());
     assert!(matches!(
-        v.unlock(combined, &SlotSecret::both(b"px", &prf)),
+        v.unlock(combined, &SlotSecret::both(OTHER_PW.as_bytes(), &prf)),
         Err(VaultError::Authentication)
     ));
-    v.unlock(combined, &SlotSecret::both(b"pw", &prf)).unwrap();
+    v.unlock(combined, &SlotSecret::both(PW.as_bytes(), &prf))
+        .unwrap();
 }
 
 /// Writes a format version 1 header (password and device wrap) for `v`.
@@ -373,12 +568,12 @@ fn version_1_headers_are_upgraded() {
     {
         let mut v = Vault::create(&path, &opts(b"other")).unwrap();
         v.put(&Group::new("old")).unwrap();
-        write_v1_header(&v, &path, b"pw", &dk);
+        write_v1_header(&v, &path, PW.as_bytes(), &dk);
     }
     let mut v = Vault::open(&path).unwrap();
     assert_eq!(v.slots().len(), 2);
     assert!(v.slots().iter().all(|s| s.legacy));
-    v.unlock_with_password(b"pw").unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
     assert_eq!(v.list::<Group>().unwrap().len(), 1);
     // The password wrap was replaced by a version 2 slot.
     let pw = v.slot_of(SlotKind::Password).unwrap();
@@ -387,7 +582,7 @@ fn version_1_headers_are_upgraded() {
     drop(v);
 
     let mut v = Vault::open(&path).unwrap();
-    v.unlock_with_password(b"pw").unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
     v.lock();
     // The old device wrap is an auto-unlock slot the app must re-key.
     let legacy = v.slot_of(SlotKind::AutoUnlock).unwrap().clone();
@@ -409,7 +604,7 @@ fn version_1_headers_are_upgraded() {
 fn secrets_are_stored_encrypted_and_not_cached() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");
-    let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
     let id = v.put_secret(b"super-secret-password", false).unwrap();
     assert_eq!(&*v.get_secret(id).unwrap(), b"super-secret-password");
     v.update_secret(id, b"rotated", false).unwrap();
@@ -432,7 +627,7 @@ fn tampered_records_fail_authentication() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");
     {
-        let mut v = Vault::create(&path, &opts(b"pw")).unwrap();
+        let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
         v.put(&Host::new("a", "a.example")).unwrap();
         v.put(&Host::new("b", "b.example")).unwrap();
     }
@@ -454,7 +649,7 @@ fn tampered_records_fail_authentication() {
     }
     let mut v = Vault::open(&path).unwrap();
     assert!(matches!(
-        v.unlock_with_password(b"pw"),
+        v.unlock_with_password(PW.as_bytes()),
         Err(VaultError::Authentication)
     ));
 }
@@ -462,7 +657,7 @@ fn tampered_records_fail_authentication() {
 #[test]
 fn delete_and_resurrect() {
     let dir = tempfile::tempdir().unwrap();
-    let mut v = Vault::create(dir.path().join("v.db"), &opts(b"pw")).unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
     let h = Host::new("a", "a.example");
     v.put(&h).unwrap();
     assert!(v.delete::<Host>(&h.id.to_string()).unwrap());
@@ -477,7 +672,7 @@ fn two_devices_converge() {
     let dir = tempfile::tempdir().unwrap();
     let pa = dir.path().join("a.db");
     let pb = dir.path().join("b.db");
-    let mut a = Vault::create(&pa, &opts(b"pw")).unwrap();
+    let mut a = Vault::create(&pa, &opts(PW.as_bytes())).unwrap();
 
     let mut host = Host::new("web", "10.0.0.1");
     a.put(&host).unwrap();
@@ -516,7 +711,7 @@ fn two_devices_converge() {
 #[test]
 fn device_local_records_are_not_replicated() {
     let dir = tempfile::tempdir().unwrap();
-    let mut v = Vault::create(dir.path().join("v.db"), &opts(b"pw")).unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
     let key = KeyMeta {
         id: KeyId::new(),
         label: "Secure Enclave".into(),
@@ -544,8 +739,8 @@ fn device_local_records_are_not_replicated() {
 #[test]
 fn hostile_ops_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    let mut a = Vault::create(dir.path().join("a.db"), &opts(b"pw")).unwrap();
-    let mut b = Vault::create(dir.path().join("b.db"), &opts(b"pw")).unwrap();
+    let mut a = Vault::create(dir.path().join("a.db"), &opts(PW.as_bytes())).unwrap();
+    let mut b = Vault::create(dir.path().join("b.db"), &opts(PW.as_bytes())).unwrap();
     a.put(&Host::new("x", "x.example")).unwrap();
     let (mut ops, _) = a.local_ops_since(0).unwrap();
     // Ops from another vault (different key) must fail.
@@ -565,9 +760,59 @@ fn hostile_ops_are_rejected() {
 }
 
 #[test]
+fn far_future_ops_are_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
+    let vault_id = v.vault_id();
+    let transfer = SymmetricKey::generate().unwrap();
+    let vk = unwrap_exported_key(
+        &transfer,
+        &v.export_wrapped_key(&transfer).unwrap(),
+        vault_id,
+    )
+    .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    // A peer's op dated `ahead_ms` from now, sealed like a real one.
+    let op_at = |ahead_ms: u64| {
+        let op = crdt::Op {
+            id: uuid::Uuid::now_v7(),
+            hlc: hlc::Hlc {
+                wall_ms: now + ahead_ms,
+                counter: 0,
+                device: hlc::DeviceId(7),
+            },
+            record: "settings:peer".into(),
+            kind: SETTINGS_KIND.into(),
+            change: crdt::Change::Set {
+                path: "/theme".into(),
+                value: serde_json::json!("dark"),
+            },
+        };
+        let aad = format!("termwire/op/v1|{vault_id}|{}", op.id);
+        SealedOp {
+            id: op.id,
+            blob: vk
+                .seal(aad.as_bytes(), &serde_json::to_vec(&op).unwrap())
+                .unwrap(),
+        }
+    };
+    assert!(matches!(
+        v.apply_remote(&[op_at(2 * hlc::MAX_SKEW_MS)]),
+        Err(VaultError::Corrupt(_))
+    ));
+    assert_eq!(v.get_settings("peer").unwrap(), None);
+    // Within the tolerated skew, the op applies.
+    v.apply_remote(&[op_at(60_000)]).unwrap();
+    assert!(v.get_settings("peer").unwrap().is_some());
+}
+
+#[test]
 fn settings_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
-    let mut v = Vault::create(dir.path().join("v.db"), &opts(b"pw")).unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
     let s = serde_json::json!({"theme": "dark", "terminal": {"fontSize": 14}});
     v.put_settings("app", &s, false).unwrap();
     assert_eq!(v.get_settings("app").unwrap(), Some(s));
@@ -577,7 +822,7 @@ fn settings_roundtrip() {
 #[test]
 fn subkeys_are_deterministic_and_distinct() {
     let dir = tempfile::tempdir().unwrap();
-    let mut v = Vault::create(dir.path().join("v.db"), &opts(b"pw")).unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
     let a = v.derive_subkey("session-log").unwrap();
     let b = v.derive_subkey("session-log").unwrap();
     let c = v.derive_subkey("other").unwrap();

@@ -17,6 +17,8 @@ interface FakeSession {
   cwd: string;
   /** Inside an escape sequence sent by the terminal. */
   escape: boolean;
+  /** Shell integration nonce, appended to reported command lines. */
+  nonce: string;
 }
 
 const sessions = new Map<string, FakeSession>();
@@ -148,8 +150,10 @@ export function mockSessionOpen(
     user: req.target.username ?? 'deploy',
     cwd: '~',
     escape: false,
+    nonce: crypto.randomUUID().replace(/-/g, ''),
   };
   sessions.set(id, s);
+  channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
   setTimeout(() => {
     channel.onmessage({ type: 'status', status: 'connected' });
     out(s, MOTD(host));
@@ -166,7 +170,8 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     if (ch === '\r') {
       out(s, '\r\n');
       const line = s.line;
-      if (line.trim()) out(s, `${OSC(`633;E;${line.replace(/;/g, '\\x3b')}`)}${OSC('133;C')}`);
+      if (line.trim())
+        out(s, `${OSC(`633;E;${line.replace(/;/g, '\\x3b')};${s.nonce}`)}${OSC('133;C')}`);
       const { alive, exit } = run(s, line);
       if (line.trim()) out(s, OSC(`133;D;${String(exit)}`));
       s.line = '';

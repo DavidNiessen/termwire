@@ -17,36 +17,58 @@ pub fn validate_name(name: &str) -> Result<(), FsError> {
         || name.contains('/')
         || name.contains('\\')
         || name.contains('\0')
-        || name.chars().any(char::is_control);
+        || name.chars().any(|c| c.is_control() || is_format_char(c));
     if bad {
         return Err(FsError::UnsafePath(name.to_owned()));
     }
     Ok(())
 }
 
+/// Unicode format characters (general category `Cf`): bidi overrides and isolates could
+/// make `evil\u{202E}txt.exe` display as `evilexe.txt`, and invisible ones hide parts of a
+/// name. The zero-width (non-)joiners stay allowed: emoji and some scripts need them and they
+/// cannot reorder text.
+fn is_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{061C}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
+            | '\u{180E}'
+            | '\u{200B}'
+            | '\u{200E}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
+    )
+}
+
 /// Additional restrictions for names written to the local file system.
 fn validate_local_name(name: &str) -> Result<(), FsError> {
     validate_name(name)?;
-    if cfg!(windows) {
-        let stem = name
-            .split('.')
-            .next()
-            .unwrap_or_default()
-            .to_ascii_uppercase();
-        let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-                && stem.len() == 4
-                && stem.as_bytes()[3].is_ascii_digit());
-        if reserved
+    if cfg!(windows)
+        && (is_windows_device_name(name)
             || name.contains(':')
             || name.ends_with('.')
             || name.ends_with(' ')
             || name
                 .chars()
-                .any(|c| matches!(c, '<' | '>' | '"' | '|' | '?' | '*'))
-        {
-            return Err(FsError::UnsafePath(name.to_owned()));
-        }
+                .any(|c| matches!(c, '<' | '>' | '"' | '|' | '?' | '*')))
+    {
+        return Err(FsError::UnsafePath(name.to_owned()));
     }
     // Belt and braces: the platform must see exactly one normal component.
     let mut comps = Path::new(name).components();
@@ -54,6 +76,31 @@ fn validate_local_name(name: &str) -> Result<(), FsError> {
         (Some(Component::Normal(_)), None) => Ok(()),
         _ => Err(FsError::UnsafePath(name.to_owned())),
     }
+}
+
+/// Whether Windows maps `name` to a device (`NUL`, `COM1`, `CONIN$`, ...), with any
+/// extension. Windows ignores trailing spaces and dots of the part before the extension, so
+/// `NUL .txt` is a device too.
+fn is_windows_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.trim_end_matches([' ', '.']).to_ascii_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+    ) {
+        return true;
+    }
+    let Some(n) = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+    else {
+        return false;
+    };
+    let mut chars = n.chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some('0'..='9' | '¹' | '²' | '³'), None)
+    )
 }
 
 /// Joins an untrusted entry `name` to a local directory.
@@ -125,6 +172,11 @@ mod tests {
             "dir\\file",
             "nul\0byte",
             "line\nbreak",
+            "evil\u{202E}txt.exe",
+            "a\u{2066}b",
+            "rtl\u{200F}mark",
+            "zero\u{200B}width",
+            "bom\u{FEFF}",
         ] {
             assert!(safe_local_join(base, evil).is_err(), "{evil:?} accepted");
             assert!(
@@ -140,6 +192,37 @@ mod tests {
             safe_local_join(base, "a b.txt").expect("ok"),
             base.join("a b.txt")
         );
+        // Emoji sequences (zero-width joiner) and non-Latin names are fine.
+        for ok in ["\u{1F468}\u{200D}\u{1F469}.png", "файл.txt", "ملف.txt"] {
+            assert!(remote_join("/srv", ok).is_ok(), "{ok:?} rejected");
+        }
+    }
+
+    #[test]
+    fn windows_device_names() {
+        for dev in [
+            "CON",
+            "nul",
+            "Aux.txt",
+            "prn.tar.gz",
+            "COM1",
+            "lpt9.log",
+            "COM¹",
+            "lpt³.txt",
+            "CONIN$",
+            "conout$.x",
+            "CLOCK$",
+            "NUL .txt",
+            "con..txt",
+            "COM1 ",
+        ] {
+            assert!(is_windows_device_name(dev), "{dev:?} not reserved");
+        }
+        for ok in [
+            "CONSOLE", "nul1", "COM10", "LPT", "COM", "xCON", "COM1x", "a.nul", "CON$", ".con",
+        ] {
+            assert!(!is_windows_device_name(ok), "{ok:?} reserved");
+        }
     }
 
     #[test]

@@ -3,11 +3,12 @@
 
 use crate::entities::{Host, PortForwardRule, Snippet};
 use crate::error::ModelError;
-use crate::{ForwardKind, Group, Identity};
+use crate::{Credential, ForwardKind, Group, HostConfig, Identity};
 use std::net::IpAddr;
 
 const MAX_LABEL: usize = 256;
 const MAX_HOSTNAME: usize = 253;
+const MAX_USERNAME: usize = 256;
 const MAX_SCRIPT: usize = 1024 * 1024;
 
 /// Entities that can validate their own invariants before being persisted.
@@ -36,19 +37,37 @@ pub fn validate_label(label: &str) -> Result<(), ModelError> {
 }
 
 /// Validates a hostname (RFC 1123, also accepting `_` which is common in internal DNS),
-/// an IPv4 address or an IPv6 address (optionally in brackets, optionally with a zone id).
+/// an IPv4 address or an IPv6 address (optionally in brackets, optionally with a zone id of
+/// letters, digits, `.`, `_` and `-`). Surrounding whitespace is not allowed.
 pub fn validate_hostname(host: &str) -> Result<(), ModelError> {
     let h = host.trim();
     if h.is_empty() {
         return Err(ModelError::Required { field: "address" });
     }
+    if h != host {
+        return Err(ModelError::InvalidHost(host.to_owned()));
+    }
     let unbracketed = h
         .strip_prefix('[')
         .and_then(|s| s.strip_suffix(']'))
         .unwrap_or(h);
-    let without_zone = unbracketed.split('%').next().unwrap_or(unbracketed);
-    if without_zone.parse::<IpAddr>().is_ok() {
-        return Ok(());
+    let (without_zone, zone) = match unbracketed.split_once('%') {
+        Some((addr, zone)) => (addr, Some(zone)),
+        None => (unbracketed, None),
+    };
+    if let Ok(ip) = without_zone.parse::<IpAddr>() {
+        let zone_ok = zone.is_none_or(|z| {
+            ip.is_ipv6()
+                && !z.is_empty()
+                && z.len() <= 64
+                && z.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        });
+        return if zone_ok {
+            Ok(())
+        } else {
+            Err(ModelError::InvalidHost(h.to_owned()))
+        };
     }
     if h.len() > MAX_HOSTNAME {
         return Err(ModelError::InvalidHost(h.to_owned()));
@@ -67,6 +86,58 @@ pub fn validate_hostname(host: &str) -> Result<(), ModelError> {
     } else {
         Err(ModelError::InvalidHost(h.to_owned()))
     }
+}
+
+/// Validates a login name: not empty, at most [`MAX_USERNAME`] characters, no control
+/// characters, no whitespace but single spaces inside (Windows accounts such as `John Doe`),
+/// and not starting with `-` (which `ssh` and other programs would read as an option).
+/// `DOMAIN\user` and `user@realm` are fine.
+pub fn validate_username(username: &str) -> Result<(), ModelError> {
+    let invalid = |reason: &str| {
+        Err(ModelError::Invalid {
+            field: "username",
+            reason: reason.into(),
+        })
+    };
+    if username.is_empty() {
+        return Err(ModelError::Required { field: "username" });
+    }
+    if username.chars().count() > MAX_USERNAME {
+        return Err(ModelError::TooLong {
+            field: "username",
+            max: MAX_USERNAME,
+        });
+    }
+    if username
+        .chars()
+        .any(|c| c.is_control() || (c.is_whitespace() && c != ' '))
+        || username != username.trim()
+        || username.contains("  ")
+    {
+        return invalid(
+            "control characters and whitespace other than single spaces are not allowed",
+        );
+    }
+    if username.starts_with('-') {
+        return invalid("must not start with '-'");
+    }
+    Ok(())
+}
+
+/// [`validate_username`] for an optional login name, where empty means none.
+fn validate_optional_username(username: Option<&str>) -> Result<(), ModelError> {
+    match username {
+        Some(u) if !u.is_empty() => validate_username(u),
+        _ => Ok(()),
+    }
+}
+
+/// Validates the login names in `config`: of inline SSH credentials and of Telnet.
+fn validate_config_usernames(config: &HostConfig) -> Result<(), ModelError> {
+    if let Some(Credential::Inline { username, .. }) = &config.ssh.credential {
+        validate_optional_username(username.as_deref())?;
+    }
+    validate_optional_username(config.telnet.username.as_deref())
 }
 
 /// Validates a TCP/UDP port (1-65535).
@@ -105,6 +176,7 @@ impl Validate for Host {
             validate_hostname(&proxy.host)?;
             validate_port(proxy.port)?;
         }
+        validate_config_usernames(&self.config)?;
         if let Some(env) = &self.config.ssh.env {
             for v in env {
                 let valid = !v.name.is_empty()
@@ -134,7 +206,7 @@ impl Validate for Group {
         if self.parent == Some(self.id) {
             return Err(ModelError::GroupCycle);
         }
-        Ok(())
+        validate_config_usernames(&self.config)
     }
 }
 
@@ -144,7 +216,7 @@ impl Validate for Identity {
         if self.username.trim().is_empty() {
             return Err(ModelError::Required { field: "username" });
         }
-        Ok(())
+        validate_username(&self.username)
     }
 }
 
@@ -209,9 +281,73 @@ mod tests {
             "a..b",
             "spaces here",
             "x;rm -rf",
+            " example.com",
+            "example.com\n",
+            "fe80::1%",
+            "[fe80::1%eth0;id]",
+            "fe80::1%eth0 -oProxyCommand=x",
+            "fe80::1%\u{7}",
+            "10.0.0.1%eth0",
         ] {
-            assert!(validate_hostname(bad).is_err(), "{bad}");
+            assert!(validate_hostname(bad).is_err(), "{bad:?}");
         }
+        assert!(validate_hostname("fe80::1%en0.1_a-b").is_ok());
+    }
+
+    #[test]
+    fn usernames() {
+        for ok in [
+            "root",
+            "DOMAIN\\user",
+            "user@realm.example",
+            "ä-ö_1.x$",
+            "John Doe",
+        ] {
+            assert!(validate_username(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "-oProxyCommand=sh",
+            " a",
+            "a ",
+            "a  b",
+            "a\u{a0}b",
+            "a\tb",
+            "a\nb",
+            "a\u{1b}b",
+            "a\u{9b}b",
+            &"x".repeat(257),
+        ] {
+            assert!(validate_username(bad).is_err(), "{bad:?}");
+        }
+        let mut i = Identity {
+            id: crate::IdentityId::new(),
+            label: "prod".into(),
+            username: "deploy".into(),
+            password: None,
+            keys: Vec::new(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        assert!(i.validate().is_ok());
+        i.username = "-l root".into();
+        assert!(i.validate().is_err());
+        let mut h = Host::new("a", "a.example");
+        h.config.ssh.credential = Some(Credential::Inline {
+            username: Some(String::new()),
+            password: None,
+            keys: Vec::new(),
+        });
+        assert!(h.validate().is_ok(), "empty means no username");
+        h.config.ssh.credential = Some(Credential::Inline {
+            username: Some("-oProxyCommand=sh".into()),
+            password: None,
+            keys: Vec::new(),
+        });
+        assert!(h.validate().is_err());
+        h.config.ssh.credential = None;
+        h.config.telnet.username = Some("admin\r\n".into());
+        assert!(h.validate().is_err());
     }
 
     #[test]

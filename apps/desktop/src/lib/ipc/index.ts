@@ -18,6 +18,7 @@ export type Credential = B.Credential_Serialize;
 export type ProxyConfig = B.ProxyConfig_Serialize;
 export type Identity = B.Identity_Serialize;
 export type KeyMeta = B.KeyMeta_Serialize;
+export type PickedKeyFile = B.PickedKeyFile;
 export type KeyStorage = B.KeyStorage;
 export type KeyAlgorithm = B.KeyAlgorithm;
 export type Snippet = B.Snippet_Serialize;

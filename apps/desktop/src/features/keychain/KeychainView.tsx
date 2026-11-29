@@ -23,7 +23,14 @@ import { Badge, Segmented, Select, Switch } from '@/components/ui/controls';
 import { Field, Input, PasswordInput, Textarea } from '@/components/ui/input';
 import { EmptyState, PageHeader } from '@/components/ui/misc';
 import { ContextMenu, Dialog, DropdownMenu } from '@/components/ui/overlay';
-import { commands, errorMessage, newId, type Identity, type KeyMeta } from '@/lib/ipc';
+import {
+  commands,
+  errorMessage,
+  newId,
+  type Identity,
+  type KeyMeta,
+  type PickedKeyFile,
+} from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
 import {
   useDeleteIdentity,
@@ -153,31 +160,42 @@ function ImportDialog({
   const [pem, setPem] = useState('');
   const [cert, setCert] = useState('');
   const [passphrase, setPassphrase] = useState('');
+  // A key file chosen in the native dialog: its contents stay in the core.
+  const [picked, setPicked] = useState<PickedKeyFile | null>(null);
   const [busy, setBusy] = useState(false);
+  const close = (o: boolean) => {
+    if (!o) {
+      setPicked(null);
+      void commands.keyDiscardPicked();
+    }
+    onOpenChange(o);
+  };
   const pickFile = async () => {
-    const { open: openDialog } = await import('@tauri-apps/plugin-dialog');
-    const path = await openDialog({ multiple: false, directory: false });
-    if (typeof path === 'string') {
-      try {
-        setPem(await commands.readKeyFile(path));
-        if (!label) setLabel(path.split(/[\\/]/).pop() ?? '');
-      } catch (e) {
-        toast.error(errorMessage(e));
+    try {
+      const file = await commands.keyPickFile(t('keychain.chooseFile'));
+      if (file) {
+        setPicked(file);
+        setPem('');
+        if (!label) setLabel(file.name);
       }
+    } catch (e) {
+      toast.error(errorMessage(e));
     }
   };
   const submit = async () => {
     setBusy(true);
     try {
-      await commands.keyImport({
+      const options = {
         label: label || 'Imported key',
-        privateKey: pem,
         passphrase: passphrase || null,
         certificate: cert || null,
         savePassphrase: Boolean(passphrase),
-      });
+      };
+      if (picked) await commands.keyImportPicked(options);
+      else await commands.keyImport({ ...options, privateKey: pem });
       setPem('');
       setPassphrase('');
+      setPicked(null);
       toast.success(t('keychain.imported'));
       onOpenChange(false);
     } catch (e) {
@@ -189,18 +207,18 @@ function ImportDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={close}
       title={t('keychain.importTitle')}
       description={t('keychain.importDescription')}
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={() => close(false)}>
             {t('common.cancel')}
           </Button>
           <Button
             variant="primary"
             loading={busy}
-            disabled={!pem.trim()}
+            disabled={!picked && !pem.trim()}
             onClick={() => void submit()}
           >
             {t('keychain.import')}
@@ -215,14 +233,34 @@ function ImportDialog({
         <Field label={t('keychain.privateKey')}>
           {(id) => (
             <div className="grid gap-2">
-              <Textarea
-                id={id}
-                className="font-mono text-[11px]"
-                rows={6}
-                value={pem}
-                onChange={(e) => setPem(e.target.value)}
-                placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-              />
+              {picked ? (
+                <div className="flex items-center gap-2 text-[13px]">
+                  <FileKey className="size-4" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {t('keychain.chosenFile', { name: picked.name })}
+                  </span>
+                  {picked.encrypted ? <Badge>{t('keychain.passphrase')}</Badge> : null}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setPicked(null);
+                      void commands.keyDiscardPicked();
+                    }}
+                  >
+                    {t('common.remove')}
+                  </Button>
+                </div>
+              ) : (
+                <Textarea
+                  id={id}
+                  className="font-mono text-[11px]"
+                  rows={6}
+                  value={pem}
+                  onChange={(e) => setPem(e.target.value)}
+                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                />
+              )}
               <Button
                 size="sm"
                 variant="ghost"

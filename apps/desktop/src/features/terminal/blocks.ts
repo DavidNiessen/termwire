@@ -9,7 +9,7 @@
  */
 import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
-import { pathOfFileUrl, pathOfOsc9 } from './shellDialect';
+import { pathOfCwdProperty, pathOfFileUrl, pathOfOsc9 } from './shellDialect';
 
 /** Blocks kept (older ones are dropped with their decorations). */
 const MAX_BLOCKS = 500;
@@ -40,6 +40,8 @@ export interface BlockEvents {
   /** Colours for the decorations (`#rrggbb`). */
   colors: () => { ok: string; fail: string; separator: string };
   enabled: () => boolean;
+  /** The session's shell integration nonce; without it reported command lines are ignored. */
+  nonce?: () => string | null;
 }
 
 export interface BlockTracker {
@@ -80,6 +82,15 @@ export function badgeText(exit: number | null, ms: number | null): string {
 /** A command block as plain text for the clipboard. */
 export function blockText(command: string, output: string, prompt = '$'): string {
   return output ? `${prompt} ${command}\n${output}` : `${prompt} ${command}`;
+}
+
+/** Control characters other than tab and newline (C0, DEL, C1). */
+// eslint-disable-next-line no-control-regex
+const UNSAFE_CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+
+/** Whether a command line has control characters that would do more than they show. */
+export function hasUnsafeControls(s: string): boolean {
+  return UNSAFE_CONTROLS.test(s);
 }
 
 /** Decodes the `\xHH` and `\\` escapes of an OSC 633;E command line. */
@@ -305,12 +316,19 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         }
         break;
       }
-      case 'E':
-        if (vscode) pendingCommand = unescapeCommand(rest.join(';'));
+      case 'E': {
+        // `E;<command>;<nonce>`: anything can print the sequence, so only a command line with
+        // the session's nonce (which only the integration scripts know) is the shell's.
+        const nonce = ev.nonce?.() ?? null;
+        if (vscode && nonce && rest[1] === nonce) {
+          const command = unescapeCommand(rest[0] ?? '');
+          if (!hasUnsafeControls(command)) pendingCommand = command;
+        }
         break;
+      }
       case 'P': {
         const prop = rest.join(';');
-        if (vscode && prop.startsWith('Cwd=')) cwd = unescapeCommand(prop.slice(4)) || null;
+        if (vscode && prop.startsWith('Cwd=')) cwd = pathOfCwdProperty(prop.slice(4));
         break;
       }
     }

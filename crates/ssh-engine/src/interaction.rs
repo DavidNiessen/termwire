@@ -10,7 +10,8 @@ use zeroize::Zeroizing;
 pub enum HostKeyDecision {
     /// Abort the connection.
     Reject,
-    /// Trust the key for this connection only.
+    /// Trust the key for this connection only. Not for a changed key, which is only accepted
+    /// by replacing the old one ([`Self::AcceptAndSave`]); there it counts as [`Self::Reject`].
     AcceptOnce,
     /// Trust the key and persist it through [`crate::KnownHosts::save`].
     AcceptAndSave,

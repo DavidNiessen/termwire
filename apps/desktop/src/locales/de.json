@@ -33,8 +33,8 @@
       "denied": "Abgelehnt"
     },
     "approval": {
-      "title": "{{client}} möchte handeln",
-      "description": "Ein mit Termwire verbundener KI-Agent bittet um Erlaubnis.",
+      "title": "Ein KI-Agent möchte handeln",
+      "description": "Er nennt sich „{{client}}“ (ein vom Agenten selbst gemeldeter, nicht geprüfter Name).",
       "on": "auf {{host}}",
       "changes": "Nimmt Änderungen vor",
       "deny": "Ablehnen",
@@ -93,6 +93,9 @@
   },
   "auth": {
     "continue": "Weiter",
+    "serverNotice": "Diese Abfrage kommt vom Server, nicht von Termwire. Termwire fragt Passphrasen von Schlüsseln und PINs von Sicherheitsschlüsseln nie so ab.",
+    "serverText": "Text vom Server",
+    "serverTitle": "{{target}} fragt",
     "title": "Anmeldung bei {{target}}"
   },
   "common": {
@@ -319,6 +322,7 @@
     "certificate": "Zertifikat",
     "certificateOptional": "OpenSSH-Zertifikat (optional)",
     "chooseFile": "Datei wählen …",
+    "chosenFile": "Schlüsseldatei: {{name}}",
     "copyPublic": "Öffentlichen Schlüssel kopieren",
     "editIdentity": "Identität bearbeiten",
     "emptyIdentities": "Keine Identitäten",
@@ -973,6 +977,12 @@
     "next": "Nächster Treffer",
     "noHistory": "Noch kein Befehlsverlauf",
     "osc52Request": "Ein Programm auf dem Server möchte {{count}} Zeichen in deine Zwischenablage kopieren",
+    "pasteLines": {
+      "title_one": "{{count}} Zeile einfügen?",
+      "title_other": "{{count}} Zeilen einfügen?",
+      "description": "Das Programm nutzt kein Bracketed Paste: Jeder Zeilenumbruch führt die Zeile davor aus.",
+      "confirm": "Einfügen"
+    },
     "previous": "Vorheriger Treffer",
     "reconnect": "Neu verbinden",
     "search": "Ausgabe durchsuchen",
@@ -1191,7 +1201,11 @@
     "recoverySaved": "Ich habe diese Codes sicher aufbewahrt",
     "recoveryRemoveTitle": "Wiederherstellungscodes entfernen?",
     "recoverySave": "Als Datei speichern",
-    "recoveryFileSaved": "Wiederherstellungscodes gespeichert"
+    "recoveryFileSaved": "Wiederherstellungscodes gespeichert",
+    "turnOn": "Einschalten",
+    "proveDescription": "Bestätige mit einer der Entsperrmethoden des Tresors, dass du es bist.",
+    "proveRecoveryHint": "Der Code wird verbraucht.",
+    "provePrompted": "Du wirst beim Klick auf „{{action}}“ zur Bestätigung aufgefordert."
   },
   "vaults": {
     "create": "Tresor erstellen",

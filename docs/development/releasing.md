@@ -48,7 +48,9 @@ To rebuild an existing tag by hand, run **Actions → Release → Run workflow**
 
 The desktop jobs use [`tauri-action`](https://github.com/tauri-apps/tauri-action), which uploads the bundles to the release under the names above. When updater signing is configured they also produce updater bundles with `.sig` files (for example `termwire_universal.app.tar.gz.sig`) and a `latest.json` manifest; the Windows entries in `latest.json` point to the NSIS installer.
 
-The final job runs once the desktop builds succeed (mobile failures do not block it). It downloads every release asset, then:
+Before anything is built, a `verify` job checks that the tag is `v<version>` and exists. The build jobs check out `refs/tags/<tag>`, build without caches, and record the SHA-256 digest of every file they produce as a workflow artifact.
+
+The final job runs once the desktop builds succeed (mobile failures do not block it). It downloads every release asset, refuses to continue if any asset (other than `latest.json`) has a digest no build job of this run recorded, then:
 
 1. generates an SPDX **SBOM** of the source tree with Syft (`anchore/sbom-action`) → `sbom.spdx.json`;
 2. writes **`SHA256SUMS.txt`** for every asset except `latest.json`;
@@ -60,7 +62,14 @@ The [download page](/download) recognizes exactly these file names, so keep them
 
 ## Repository secrets
 
-Every secret is optional: without it the corresponding signing step is skipped and the artifacts are published unsigned (checksums, Sigstore signature, SBOM and attestations are always produced). Configure them under **Settings → Secrets and variables → Actions**; `release-please.yml` passes them to `release.yml` with `secrets: inherit`.
+Every secret is optional: without it the corresponding signing step is skipped and the artifacts are published unsigned (checksums, Sigstore signature, SBOM and attestations are always produced). `release-please.yml` passes them to `release.yml` with `secrets: inherit`.
+
+The build jobs run in a deployment environment named `release`. Store the signing secrets there, not as repository secrets, so no other workflow or branch can read them:
+
+1. Under **Settings → Environments**, create `release`.
+2. Under **Deployment branches and tags**, allow only the tag pattern `v*` (and `main`, which release-please runs from).
+3. Optionally add yourself as a required reviewer, so every signed build waits for approval.
+4. Add the secrets below as **environment secrets** of `release` and delete any repository-level copies.
 
 | Secret                                                                                       | Used by             | Purpose                                                                                        |
 | -------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------- |

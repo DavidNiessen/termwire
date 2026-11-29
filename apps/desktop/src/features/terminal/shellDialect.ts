@@ -65,14 +65,25 @@ export function unescape633(s: string): string {
 }
 
 /**
+ * Whether `p` starts like a UNC or device path (`\\server`, `//server`, `/\server`, `\\?\…`).
+ * On Windows, looking at one connects to the server and sends the user's NTLM credentials, so
+ * a working directory the terminal reports is never one.
+ */
+export function isUncPath(p: string): boolean {
+  return /^[\\/]{2}/.test(p);
+}
+
+/**
  * The path in an `OSC 7` URL. `file://host/C:/Users/me` on Windows is `C:/Users/me`, not
- * `/C:/Users/me`.
+ * `/C:/Users/me`. The host is the shell's machine and is ignored, but a path that names
+ * another one (`file:////server/share`) is not a local path: `null`.
  */
 export function pathOfFileUrl(data: string): string | null {
   try {
     const url = new URL(data);
     if (url.protocol !== 'file:') return null;
     const path = decodeURIComponent(url.pathname);
+    if (isUncPath(path)) return null;
     if (/^\/[A-Za-z]:([/\\]|$)/.test(path)) return path.slice(1);
     return path || null;
   } catch {
@@ -84,7 +95,13 @@ export function pathOfFileUrl(data: string): string | null {
 export function pathOfOsc9(data: string): string | null {
   if (!data.startsWith('9;')) return null;
   const p = data.slice(2).trim().replace(/^"|"$/g, '');
-  return p || null;
+  return p && !isUncPath(p) ? p : null;
+}
+
+/** The working directory in `OSC 633 ; P ; Cwd=<path>` (`null`: none, or a UNC path). */
+export function pathOfCwdProperty(value: string): string | null {
+  const p = unescape633(value);
+  return p && !isUncPath(p) ? p : null;
 }
 
 /** Command names that exist on a machine, compared the way its shell does. */

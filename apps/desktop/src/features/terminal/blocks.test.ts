@@ -8,8 +8,9 @@ import { attachBlocks, type BlockTracker } from './blocks';
 // with a portable-pty probe (100×30).
 const A = '\x1b]633;A\x07\x1b]633;P;Shell=powershell\x07\x1b]633;P;Cwd=C:\\\\Users\\\\me\x07';
 const PROMPT = `${A}PS C:\\Users\\me> \x1b]633;B\x07`;
-const run = (cmd: string, out: string) =>
-  `\x1b[93m${cmd}\r\n\x1b[?25h\x1b]633;E;${cmd}\x07\x1b[m\x1b]633;C\x07${out}\x1b]633;D;0\x07${PROMPT}`;
+const NONCE = '0123456789abcdef0123456789abcdef';
+const run = (cmd: string, out: string, reported = cmd, nonce = NONCE) =>
+  `\x1b[93m${cmd}\r\n\x1b[?25h\x1b]633;E;${reported};${nonce}\x07\x1b[m\x1b]633;C\x07${out}\x1b]633;D;0\x07${PROMPT}`;
 /** ConPTY's repaint of an empty screen: `\x1b[K` on every row, cursor home. */
 const blankScreen = (rows: number) =>
   `\x1b[H${Array.from({ length: rows }, () => '\x1b[K').join('\r\n')}\x1b[H`;
@@ -32,6 +33,7 @@ async function setup(rows = 30) {
     enabled: () => true,
     colors: () => ({ ok: '#00ff00', fail: '#ff0000', separator: '#888888' }),
     onFinished: (b) => done.push([b.command, b.exit]),
+    nonce: () => NONCE,
   });
   await write(t, PROMPT);
   await write(t, run('echo one', 'one\r\n'));
@@ -53,6 +55,19 @@ describe('command blocks', () => {
     const { blocks } = await setup();
     expect(finished(blocks).map((b) => b.command)).toEqual(['echo one', 'echo two']);
     expect(finished(blocks).every((b) => b.decorations.length === 2)).toBe(true);
+  });
+
+  it('takes reported command lines only with the session nonce', async () => {
+    const { t, blocks } = await setup();
+    await write(t, run('echo a', '', 'echo shown'));
+    await write(t, run('echo b', '', 'rm -rf ~', 'guess'));
+    await write(t, run('echo c', '', 'rm -rf ~', ''));
+    await write(t, run('echo d', '', 'ls\\x0d rm -rf ~'));
+    expect(
+      finished(blocks)
+        .slice(-4)
+        .map((b) => b.command),
+    ).toEqual(['echo shown', 'echo b', 'echo c', 'echo d']);
   });
 
   it('forgets the blocks Clear-Host / cls cleared through ConPTY', async () => {

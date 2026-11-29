@@ -340,12 +340,24 @@ impl<'de> Deserialize<'de> for HistoryIndex {
         let mut idx = Self::with_capacity(repr.capacity);
         let mut items = repr.items;
         items.sort_by_key(|i| i.seq);
-        for it in items {
+        // Stored and synced entries from before such commands were refused are dropped.
+        for it in items
+            .into_iter()
+            .filter(|i| !has_unsafe_controls(&i.command))
+        {
             idx.merge_item(it);
         }
         idx.enforce_capacity();
         Ok(idx)
     }
+}
+
+/// Whether `command` has control characters other than tab and newline: a carriage return or
+/// escape sequence in a command that is later typed into a shell runs or shows something else.
+fn has_unsafe_controls(command: &str) -> bool {
+    command
+        .chars()
+        .any(|c| c.is_control() && c != '\t' && c != '\n')
 }
 
 /// Recency weight of a use `age` seconds ago (unknown age gets the lowest weight).
@@ -408,13 +420,14 @@ impl HistoryIndex {
     /// Records one use of `command` at `timestamp` (unix seconds).
     ///
     /// Commands starting with a space are ignored (the `HISTCONTROL=ignorespace` convention
-    /// for keeping a command out of history), as are empty and over-long commands.
+    /// for keeping a command out of history), as are empty and over-long commands and those
+    /// with control characters other than tab and newline (history is typed into shells).
     pub fn record(&mut self, command: &str, timestamp: Option<i64>) {
         if command.starts_with(' ') {
             return;
         }
         let command = command.trim_end();
-        if command.is_empty() || command.len() > MAX_COMMAND_LEN {
+        if command.is_empty() || command.len() > MAX_COMMAND_LEN || has_unsafe_controls(command) {
             return;
         }
         let seq = self.next_seq;
@@ -646,6 +659,9 @@ mod tests {
         idx.record("git stash", Some(now - 60));
         idx.record("git log", Some(now - 10 * 86_400));
         idx.record(" secret --token x", Some(now));
+        idx.record("ls\r rm -rf ~", Some(now));
+        idx.record("ls\x1b[2K", Some(now));
+        idx.record("ls\u{9b}2K", Some(now));
         assert_eq!(idx.len(), 3);
         assert_eq!(idx.get("git status").unwrap().count, 6);
         let m: Vec<_> = idx.prefix_matches("git s", now, 10);
@@ -671,6 +687,12 @@ mod tests {
         let back: HistoryIndex = serde_json::from_str(&json).unwrap();
         assert_eq!(back.len(), idx.len());
         assert_eq!(back.get("cmd 99"), idx.get("cmd 99"));
+        let forged: HistoryIndex = serde_json::from_str(
+            r#"{"items":[{"command":"a\rb","count":1},{"command":"a\nb","count":1}]}"#,
+        )
+        .unwrap();
+        assert_eq!(forged.len(), 1);
+        assert!(forged.get("a\nb").is_some());
         let empty: HistoryIndex = serde_json::from_str("{}").unwrap();
         assert!(empty.is_empty());
     }

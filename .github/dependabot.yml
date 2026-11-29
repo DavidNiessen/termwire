@@ -3,6 +3,7 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 10
     commit-message: { prefix: 'build(deps)' }
     groups:
@@ -11,6 +12,7 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 10
     commit-message: { prefix: 'build(deps)' }
     groups:
@@ -19,11 +21,21 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
     commit-message: { prefix: 'ci(deps)' }
     groups:
       actions:
         patterns: ['*']
-  - package-ecosystem: gradle
-    directory: /apps/desktop/src-tauri/gen/android
+  - package-ecosystem: cargo
+    directory: /fuzz
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: 'build(deps)' }
+    groups:
+      fuzz:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directory: /docker/test-servers/sshd
     schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
     commit-message: { prefix: 'build(deps)' }

@@ -25,7 +25,7 @@ pub use error::ModelError;
 pub use id::*;
 pub use omnibox::{QuickConnect, parse_quick_connect};
 pub use resolve::{ResolvedConfig, Resolver};
-pub use validate::{Validate, validate_hostname, validate_label, validate_port};
+pub use validate::{Validate, validate_hostname, validate_label, validate_port, validate_username};
 
 #[cfg(feature = "specta")]
 pub use specta;

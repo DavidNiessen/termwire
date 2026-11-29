@@ -56,15 +56,93 @@ fn notify_all(app: &AppHandle) {
     }
 }
 
-pub(crate) fn read_limited(path: &Path) -> CmdResult<Vec<u8>> {
-    let meta = std::fs::metadata(path)?;
-    if !meta.is_file() {
+/// `\\server\share`, `//server/share`, `\\?\…`, `\\.\…` and `\??\…`: on Windows these open a
+/// network share (sending the user's NTLM credentials to the server) or a raw device.
+pub(crate) fn is_unc_or_device_path(path: &str) -> bool {
+    let sep = |c: Option<char>| matches!(c, Some('\\' | '/'));
+    let mut chars = path.chars();
+    (sep(chars.next()) && sep(chars.next())) || path.starts_with(r"\??\")
+}
+
+/// Refuses paths that Windows would resolve to a network share or a device.
+pub(crate) fn check_local_path(path: &Path) -> CmdResult<()> {
+    if cfg!(windows) && is_unc_or_device_path(&path.to_string_lossy()) {
+        return Err(CmdError::invalid(
+            "network and device paths are not supported",
+        ));
+    }
+    Ok(())
+}
+
+/// Reads a regular local file of at most `max` bytes. The limit is enforced while reading:
+/// some files (e.g. under /proc) report a length of 0.
+pub(crate) fn read_bounded(path: &Path, max: u64) -> CmdResult<Vec<u8>> {
+    use std::io::Read as _;
+    check_local_path(path)?;
+    // Checked before opening, so that FIFOs and devices are never opened.
+    if !std::fs::metadata(path)?.is_file() {
         return Err(CmdError::invalid("not a file"));
     }
-    if meta.len() > MAX_FILE {
-        return Err(CmdError::invalid("the file is too large (max 16 MiB)"));
+    let file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(CmdError::invalid("not a file"));
     }
-    Ok(std::fs::read(path)?)
+    let mut bytes = Vec::new();
+    file.take(max + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max {
+        return Err(CmdError::invalid(format!(
+            "the file is too large (max {} KiB)",
+            max / 1024
+        )));
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn read_limited(path: &Path) -> CmdResult<Vec<u8>> {
+    read_bounded(path, MAX_FILE)
+}
+
+/// Asks for a file to open in the native dialog, so the path comes from the user and never
+/// from the UI. `None` when cancelled.
+pub(crate) async fn pick_open_path(window: &tauri::Window, title: &str) -> Option<PathBuf> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    file_dialog(window, title).pick_file(move |p| {
+        let _ = tx.send(p);
+    });
+    rx.await.ok().flatten().and_then(|p| p.into_path().ok())
+}
+
+/// Asks for a destination in the native save dialog (see [`pick_open_path`]).
+pub(crate) async fn pick_save_path(
+    window: &tauri::Window,
+    title: &str,
+    file_name: &str,
+    filter: (&str, &[&str]),
+) -> Option<PathBuf> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    file_dialog(window, title)
+        .set_file_name(file_name)
+        .add_filter(filter.0, filter.1)
+        .save_file(move |p| {
+            let _ = tx.send(p);
+        });
+    rx.await.ok().flatten().and_then(|p| p.into_path().ok())
+}
+
+fn file_dialog(
+    window: &tauri::Window,
+    title: &str,
+) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    use tauri_plugin_dialog::DialogExt as _;
+    let title: String = title
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect();
+    let builder = window.dialog().file().set_title(title);
+    #[cfg(desktop)]
+    let builder = builder.set_parent(window);
+    builder
 }
 
 fn ssh_dir() -> Option<PathBuf> {
@@ -296,4 +374,48 @@ pub async fn cloud_sync(app: AppHandle, state: State<'_, AppState>, id: String) 
     })?;
     notify_all(&app);
     Ok(count)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unc_and_device_paths_are_recognised() {
+        for p in [
+            r"\\server\share\id_ed25519",
+            "//server/share/config",
+            r"\/server\x",
+            r"\\?\C:\Users\me\.ssh\id",
+            r"\\?\UNC\server\share",
+            r"\\.\pipe\x",
+            r"\??\C:\x",
+        ] {
+            assert!(is_unc_or_device_path(p), "{p}");
+        }
+        for p in [
+            r"C:\Users\me\.ssh\id",
+            "/home/me/.ssh/id",
+            r"\Users\me",
+            "id_rsa",
+        ] {
+            assert!(!is_unc_or_device_path(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn bounded_reads_stop_at_the_limit() {
+        let dir = std::env::temp_dir().join(format!("termwire-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("f");
+        std::fs::write(&file, [7u8; 10]).unwrap();
+        assert_eq!(read_bounded(&file, 10).unwrap().len(), 10);
+        assert!(read_bounded(&file, 9).is_err());
+        assert!(read_bounded(&dir, 100).is_err());
+        // procfs reports a length of 0 for files that are not empty.
+        #[cfg(target_os = "linux")]
+        assert!(read_bounded(Path::new("/proc/self/maps"), 1).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

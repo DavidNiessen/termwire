@@ -46,6 +46,23 @@ struct Handle {
     prompts: PromptMap,
     info: SessionInfo,
     blocks: Blocks,
+    nonce: String,
+}
+
+/// A random nonce for a new session (32 hex digits). The shell integration scripts append it
+/// to the command lines they report, so command lines printed by anything else (`cat`, a
+/// remote banner) are not taken for commands the user ran.
+fn new_nonce() -> String {
+    let mut b = [0u8; 16];
+    if getrandom::fill(&mut b).is_err() {
+        // Without randomness no command line is trusted.
+        return String::new();
+    }
+    b.iter().fold(String::with_capacity(32), |mut s, x| {
+        use std::fmt::Write as _;
+        let _ = write!(s, "{x:02x}");
+        s
+    })
 }
 
 /// Command blocks of a session, recorded from its output (see [`term_intel::BlockRecorder`]).
@@ -122,10 +139,16 @@ pub struct EventSink {
     output: mpsc::UnboundedSender<Vec<u8>>,
     prompts: PromptMap,
     blocks: Blocks,
+    nonce: Arc<str>,
 }
 
 impl EventSink {
-    fn new(channel: Channel<SessionEvent>, prompts: PromptMap, blocks: Blocks) -> Self {
+    fn new(
+        channel: Channel<SessionEvent>,
+        prompts: PromptMap,
+        blocks: Blocks,
+        nonce: Arc<str>,
+    ) -> Self {
         let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let out_channel = channel.clone();
         tauri::async_runtime::spawn(async move {
@@ -152,7 +175,13 @@ impl EventSink {
             output: tx,
             prompts,
             blocks,
+            nonce,
         }
+    }
+
+    /// The session's shell integration nonce (empty: no command line is trusted).
+    pub fn nonce(&self) -> &str {
+        &self.nonce
     }
 
     /// Queues terminal output.
@@ -198,8 +227,18 @@ impl SessionManager {
         let id = uuid::Uuid::now_v7().to_string();
         let (tx, rx) = mpsc::unbounded_channel();
         let prompts: PromptMap = Arc::default();
-        let blocks: Blocks = Arc::default();
-        let sink = EventSink::new(channel, prompts.clone(), blocks.clone());
+        let nonce = new_nonce();
+        let blocks: Blocks = Arc::new(Mutex::new(term_intel::BlockRecorder::with_nonce(&nonce)));
+        // First, so the UI knows it before any output.
+        let _ = channel.send(SessionEvent::ShellNonce {
+            nonce: nonce.clone(),
+        });
+        let sink = EventSink::new(
+            channel,
+            prompts.clone(),
+            blocks.clone(),
+            Arc::from(nonce.as_str()),
+        );
         self.sessions.lock().insert(
             id.clone(),
             Handle {
@@ -207,6 +246,7 @@ impl SessionManager {
                 prompts,
                 info,
                 blocks,
+                nonce,
             },
         );
         (id, rx, sink)
@@ -230,6 +270,11 @@ impl SessionManager {
             .lock()
             .get(id)
             .map(|h| (h.info.clone(), h.blocks.clone()))
+    }
+
+    /// The shell integration nonce of session `id`.
+    pub fn nonce(&self, id: &str) -> Option<String> {
+        self.sessions.lock().get(id).map(|h| h.nonce.clone())
     }
 
     pub fn remove(&self, id: &str) {

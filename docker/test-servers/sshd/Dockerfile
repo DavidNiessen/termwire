@@ -7,7 +7,7 @@
 # Behind a TLS-intercepting proxy, pass its CA as a build secret:
 #         docker build --secret id=ca,src=/path/to/ca.crt --network host \
 #           --build-arg https_proxy=$https_proxy -t termwire-test-sshd:1 docker/test-servers/sshd
-ARG ALPINE_IMAGE=alpine:3.22
+ARG ALPINE_IMAGE=alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 FROM ${ALPINE_IMAGE}
 
 RUN --mount=type=secret,id=ca,required=false \

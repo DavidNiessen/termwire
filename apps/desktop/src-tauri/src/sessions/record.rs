@@ -40,12 +40,14 @@ pub struct Recorder {
 
 impl Recorder {
     /// Starts recording if session logging is enabled (Settings → Security → Session logs).
+    /// Only command lines that carry the session's `nonce` go to the history.
     pub fn start(
         app: &AppHandle,
         host_id: Option<HostId>,
         host_label: &str,
         cols: u16,
         rows: u16,
+        nonce: &str,
     ) -> Self {
         let id = LogId::new();
         let started_at = now_ms();
@@ -79,14 +81,14 @@ impl Recorder {
             writer,
             id,
             started_at,
-            parser: ShellIntegrationParser::new(),
+            parser: ShellIntegrationParser::with_nonce(nonce),
             history: Vec::new(),
         }
     }
 
     /// Records only the commands that run (for history and autocomplete), never a session
     /// log: used for local terminals, which session logging does not cover.
-    pub fn history_only(app: &AppHandle, label: &str) -> Self {
+    pub fn history_only(app: &AppHandle, label: &str, nonce: &str) -> Self {
         Self {
             app: app.clone(),
             host_id: None,
@@ -94,7 +96,7 @@ impl Recorder {
             writer: None,
             id: LogId::new(),
             started_at: now_ms(),
-            parser: ShellIntegrationParser::new(),
+            parser: ShellIntegrationParser::with_nonce(nonce),
             history: Vec::new(),
         }
     }

@@ -250,17 +250,13 @@ function PassphraseDialog({ mode, onClose }: { mode: 'export' | 'import'; onClos
   const run = async () => {
     setBusy(true);
     try {
-      const dialog = await import('@tauri-apps/plugin-dialog');
       if (mode === 'export') {
-        const path = await dialog.save({
-          defaultPath: 'vault.termwire',
-          filters: [{ name: 'Termwire vault', extensions: ['termwire'] }],
-        });
-        if (path) {
-          await commands.syncExportFile(path, pw);
+        // The core asks for the destination in the native save dialog.
+        if (await commands.syncExportFile(pw, t('sync.exportTitle'))) {
           toast.success(t('sync.exported'));
         }
       } else {
+        const dialog = await import('@tauri-apps/plugin-dialog');
         const path = await dialog.open({
           filters: [{ name: 'Termwire vault', extensions: ['termwire'] }],
         });

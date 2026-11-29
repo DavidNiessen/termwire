@@ -77,8 +77,9 @@ export function AgentApprovals() {
     <Dialog
       open
       onOpenChange={(o) => !o && answer('deny')}
-      title={t('agents.approval.title', { client: current.client })}
-      description={t('agents.approval.description')}
+      title={t('agents.approval.title')}
+      // The client name is whatever the agent reports; it is shown as such, not as the title.
+      description={t('agents.approval.description', { client: current.client })}
       footer={
         <>
           <Button variant="ghost" onClick={() => answer('deny')}>

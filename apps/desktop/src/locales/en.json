@@ -33,8 +33,8 @@
       "denied": "Denied"
     },
     "approval": {
-      "title": "{{client}} wants to act",
-      "description": "An AI agent connected to Termwire asks for permission.",
+      "title": "An AI agent wants to act",
+      "description": "It calls itself “{{client}}” (a name the agent reports itself, not verified).",
       "on": "on {{host}}",
       "changes": "Makes changes",
       "deny": "Deny",
@@ -93,6 +93,9 @@
   },
   "auth": {
     "continue": "Continue",
+    "serverNotice": "The server asks for this, not Termwire. Termwire never asks for key passphrases or security key PINs this way.",
+    "serverText": "Text from the server",
+    "serverTitle": "{{target}} asks",
     "title": "Authentication for {{target}}"
   },
   "common": {
@@ -319,6 +322,7 @@
     "certificate": "Certificate",
     "certificateOptional": "OpenSSH certificate (optional)",
     "chooseFile": "Choose file…",
+    "chosenFile": "Key file: {{name}}",
     "copyPublic": "Copy public key",
     "editIdentity": "Edit identity",
     "emptyIdentities": "No identities",
@@ -973,6 +977,12 @@
     "next": "Next match",
     "noHistory": "No command history yet",
     "osc52Request": "A remote program wants to copy {{count}} characters to your clipboard",
+    "pasteLines": {
+      "title_one": "Paste {{count}} line?",
+      "title_other": "Paste {{count}} lines?",
+      "description": "The program does not use bracketed paste: every line break runs the line before it.",
+      "confirm": "Paste"
+    },
     "previous": "Previous match",
     "reconnect": "Reconnect",
     "search": "Search output",
@@ -1191,7 +1201,11 @@
     "recoverySaved": "I have saved these codes somewhere safe",
     "recoveryRemoveTitle": "Remove recovery codes?",
     "recoverySave": "Save as file",
-    "recoveryFileSaved": "Recovery codes saved"
+    "recoveryFileSaved": "Recovery codes saved",
+    "turnOn": "Turn on",
+    "proveDescription": "Confirm with one of the vault's unlock methods that it is you.",
+    "proveRecoveryHint": "The code is used up.",
+    "provePrompted": "You will be asked to confirm when you press {{action}}."
   },
   "vaults": {
     "create": "Create vault",

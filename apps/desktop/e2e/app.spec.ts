@@ -323,7 +323,8 @@ test('configures AI agent access and approves an agent action', async ({ page, i
     ),
   );
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Claude Code 2.1 wants to act');
+  await expect(dialog).toContainText('An AI agent wants to act');
+  await expect(dialog).toContainText('“Claude Code 2.1”');
   await expect(dialog.getByTestId('agent-approval')).toContainText('systemctl restart nginx');
   await dialog.getByRole('button', { name: 'Allow once' }).click();
   await expect(dialog).toHaveCount(0);
@@ -338,6 +339,13 @@ test('recovers a vault with a single-use recovery code', async ({ page, isMobile
   await page.getByRole('button', { name: 'Security', exact: true }).click();
   page.on('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Create recovery codes' }).click();
+  // Creating codes needs proof that it is you.
+  const proof = page.getByRole('dialog', { name: 'Create recovery codes' });
+  await proof.getByLabel('Master password').fill('nope');
+  await proof.getByRole('button', { name: 'Create recovery codes' }).click();
+  await expect(proof.getByRole('alert')).toContainText('wrong password');
+  await proof.getByLabel('Master password').fill('password');
+  await proof.getByRole('button', { name: 'Create recovery codes' }).click();
   const dialog = page.getByRole('dialog', { name: 'Your recovery codes' });
   const codes = await dialog
     .getByTestId('recovery-codes')
@@ -370,6 +378,33 @@ test('recovers a vault with a single-use recovery code', async ({ page, isMobile
   await expect(page.getByRole('alert').or(page.getByText(/used already/))).toContainText(
     'used already',
   );
+});
+
+test('asks for proof before adding a PIN or a security key', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the settings layout differs on phones');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Security', exact: true }).click();
+  await page.getByLabel('PIN', { exact: true }).fill('2468');
+  await page.getByLabel('Confirm PIN', { exact: true }).fill('2468');
+  await page.getByRole('button', { name: 'Set PIN' }).click();
+  const proof = page.getByRole('dialog', { name: 'Set PIN' });
+  await proof.getByLabel('Master password').fill('nope');
+  await proof.getByRole('button', { name: 'Set PIN' }).click();
+  await expect(proof.getByRole('alert')).toContainText('wrong password');
+  await proof.getByLabel('Master password').fill('password');
+  await proof.getByRole('button', { name: 'Set PIN' }).click();
+  await expect(proof).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Change PIN' })).toBeVisible();
+
+  // The new PIN is one of the methods that can prove it is you.
+  await page.getByRole('button', { name: 'Add security key' }).click();
+  const key = page.getByRole('dialog', { name: 'Add security key' });
+  await key.getByLabel('Confirm it is you with').selectOption({ label: 'PIN' });
+  await key.getByLabel('PIN', { exact: true }).fill('2468');
+  await key.getByRole('button', { name: 'Add security key' }).click();
+  await expect(key).toHaveCount(0);
+  await expect(page.getByText('Security key added')).toBeVisible();
 });
 
 test('deletes a vault only after the user proves they can open it', async ({ page, isMobile }) => {

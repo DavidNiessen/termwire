@@ -8,10 +8,15 @@
 //! |---|---|
 //! | `OSC 7 ; file://host/path` | working directory (percent-decoded) |
 //! | `OSC 133 ; A` / `B` / `C` / `D [; exit]` | prompt start, command start, executed, finished |
-//! | `OSC 133 ; C ; cmdline_url=…` | executed, with percent-encoded command line |
-//! | `OSC 633 ; A`–`D`, `E ; cmdline`, `P ; Cwd=…` | VS Code variant |
+//! | `OSC 133 ; C ; cmdline_url=… ; nonce=…` | executed, with percent-encoded command line |
+//! | `OSC 633 ; A`–`D`, `E ; cmdline ; nonce`, `P ; Cwd=…` | VS Code variant |
 //! | `OSC 1337 ; CurrentDir=…` | iTerm2 working directory |
 //! | `OSC 9 ; 4 ; state ; percent` | ConEmu / Windows Terminal progress |
+//!
+//! Any program can print these sequences, so a reported command line is only trusted when it
+//! carries the session's nonce (see [`ShellIntegrationParser::with_nonce`]), which only the
+//! integration scripts know; without a nonce command lines are ignored. Command lines with
+//! control characters (other than tab and newline) are ignored too.
 //!
 //! In addition, the last visible output line is checked after every chunk for a password
 //! prompt (see [`is_password_prompt`]). [`ShellEvent::PasswordPrompt`] is emitted once per
@@ -80,6 +85,7 @@ pub struct ShellIntegrationParser {
     line: LineBuf,
     pending_command: Option<String>,
     password_active: bool,
+    nonce: Option<String>,
 }
 
 impl Default for ShellIntegrationParser {
@@ -89,7 +95,8 @@ impl Default for ShellIntegrationParser {
 }
 
 impl ShellIntegrationParser {
-    /// Creates a parser.
+    /// Creates a parser that trusts no reported command line (`CommandExecuted` always has
+    /// `command: None`).
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -97,6 +104,17 @@ impl ShellIntegrationParser {
             line: LineBuf::new(512),
             pending_command: None,
             password_active: false,
+            nonce: None,
+        }
+    }
+
+    /// Creates a parser that takes command lines only from `OSC 633 ; E ; cmd ; <nonce>` (or
+    /// `OSC 133 ; C ; cmdline_url=… ; nonce=<nonce>`). An empty nonce trusts nothing.
+    #[must_use]
+    pub fn with_nonce(nonce: &str) -> Self {
+        Self {
+            nonce: (!nonce.is_empty()).then(|| nonce.to_owned()),
+            ..Self::new()
         }
     }
 
@@ -114,6 +132,7 @@ impl ShellIntegrationParser {
             line,
             pending_command,
             password_active,
+            nonce,
         } = self;
         scanner.feed(data, |ev| match ev {
             VtEvent::Print(t) => line.print(t, &mut |_| {}),
@@ -126,7 +145,7 @@ impl ShellIntegrationParser {
                 }
             }
             VtEvent::Osc(payload) => {
-                if let Some(e) = parse_osc(payload, pending_command) {
+                if let Some(e) = parse_osc(payload, pending_command, nonce.as_deref()) {
                     if *password_active
                         && matches!(
                             e,
@@ -168,11 +187,12 @@ impl ShellIntegrationParser {
 pub(crate) fn parse_osc(
     payload: &[u8],
     pending_command: &mut Option<String>,
+    nonce: Option<&str>,
 ) -> Option<ShellEvent> {
     let (code, rest) = split_once(payload, b';').unwrap_or((payload, &[]));
-    match code {
+    let event = match code {
         b"7" => parse_file_url(rest).map(ShellEvent::Cwd),
-        b"133" | b"633" => parse_semantic(rest, code == b"633", pending_command),
+        b"133" | b"633" => parse_semantic(rest, code == b"633", pending_command, nonce),
         b"1337" => rest
             .strip_prefix(b"CurrentDir=")
             .filter(|p| !p.is_empty())
@@ -188,24 +208,42 @@ pub(crate) fn parse_osc(
                 .or_else(|| if rest == b"4" { Some(&[][..]) } else { None })?,
         ),
         _ => None,
-    }
+    };
+    // Looking at a UNC or device path (`//server/share`, `\\?\…`) on Windows connects to the
+    // server and sends the user's NTLM credentials: such a reported cwd is ignored.
+    event.filter(|e| !matches!(e, ShellEvent::Cwd(p) if is_unc_path(p)))
+}
+
+/// Whether `p` starts with two path separators (`\\server`, `//server`, `\/`, `\\?\`, …).
+#[must_use]
+pub fn is_unc_path(p: &str) -> bool {
+    let b = p.as_bytes();
+    b.len() >= 2 && matches!(b[0], b'\\' | b'/') && matches!(b[1], b'\\' | b'/')
 }
 
 fn parse_semantic(
     rest: &[u8],
     vscode: bool,
     pending_command: &mut Option<String>,
+    nonce: Option<&str>,
 ) -> Option<ShellEvent> {
+    let trusted = |n: Option<&[u8]>| nonce.is_some_and(|nonce| n == Some(nonce.as_bytes()));
     let (kind, params) = split_once(rest, b';').unwrap_or((rest, &[]));
     match kind {
         b"A" => Some(ShellEvent::PromptStart),
         b"B" => Some(ShellEvent::CommandStart),
         b"C" => {
             let mut command = pending_command.take();
+            let (mut url, mut n) = (None, None);
             for kv in params.split(|&b| b == b';') {
                 if let Some(v) = kv.strip_prefix(b"cmdline_url=") {
-                    command = Some(truncate_command(percent_decode(v)));
+                    url = Some(v);
+                } else if let Some(v) = kv.strip_prefix(b"nonce=") {
+                    n = Some(v);
                 }
+            }
+            if let Some(url) = url.filter(|_| trusted(n)) {
+                command = clean_command(percent_decode(url));
             }
             Some(ShellEvent::CommandExecuted { command })
         }
@@ -217,8 +255,11 @@ fn parse_semantic(
             Some(ShellEvent::CommandFinished { exit })
         }
         b"E" if vscode => {
-            let line = params.split(|&b| b == b';').next().unwrap_or_default();
-            *pending_command = Some(truncate_command(vscode_unescape(line)));
+            let mut it = params.split(|&b| b == b';');
+            let line = it.next().unwrap_or_default();
+            if trusted(it.next()) {
+                *pending_command = clean_command(vscode_unescape(line));
+            }
             None
         }
         b"P" if vscode => {
@@ -255,7 +296,13 @@ fn split_once(b: &[u8], sep: u8) -> Option<(&[u8], &[u8])> {
     Some((&b[..i], &b[i + 1..]))
 }
 
-fn truncate_command(mut s: String) -> String {
+/// `s` cut to [`MAX_COMMAND_LEN`], or `None` if it holds control characters other than tab
+/// and newline (a carriage return or escape sequence in a command line that is later typed
+/// into the shell would run or do something else than it shows).
+fn clean_command(mut s: String) -> Option<String> {
+    if s.chars().any(|c| c.is_control() && c != '\t' && c != '\n') {
+        return None;
+    }
     if s.len() > MAX_COMMAND_LEN {
         let mut cut = MAX_COMMAND_LEN;
         while !s.is_char_boundary(cut) {
@@ -263,7 +310,7 @@ fn truncate_command(mut s: String) -> String {
         }
         s.truncate(cut);
     }
-    s
+    Some(s)
 }
 
 /// Parses `file://host/path` (or `kitty-shell-cwd://host/path`, or a bare absolute path) and
@@ -425,9 +472,34 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    /// Feeds `chunks` to a parser with a random nonce; `;nonce` and `=nonce` in them stand
+    /// for that nonce.
     fn feed_all(chunks: &[&[u8]]) -> Vec<ShellEvent> {
-        let mut p = ShellIntegrationParser::new();
-        chunks.iter().flat_map(|c| p.feed(c)).collect()
+        let n = crate::test_nonce();
+        let mut p = ShellIntegrationParser::with_nonce(n);
+        chunks
+            .iter()
+            .flat_map(|c| {
+                let c = replace_bytes(c, b";nonce\x07", format!(";{n}\x07").as_bytes());
+                let c = replace_bytes(&c, b"=nonce\x07", format!("={n}\x07").as_bytes());
+                p.feed(&c)
+            })
+            .collect()
+    }
+
+    fn replace_bytes(hay: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(hay.len());
+        let mut i = 0;
+        while i < hay.len() {
+            if hay[i..].starts_with(from) {
+                out.extend_from_slice(to);
+                i += from.len();
+            } else {
+                out.push(hay[i]);
+                i += 1;
+            }
+        }
+        out
     }
 
     fn cwd(p: &str) -> ShellEvent {
@@ -483,7 +555,7 @@ mod tests {
                 ShellEvent::CommandExecuted { command: None },
             ]
         );
-        let ev = feed_all(&[b"\x1b]133;C;cmdline_url=ls%20-la\x07"]);
+        let ev = feed_all(&[b"\x1b]133;C;cmdline_url=ls%20-la;nonce=nonce\x07"]);
         assert_eq!(
             ev,
             [ShellEvent::CommandExecuted {
@@ -493,9 +565,73 @@ mod tests {
     }
 
     #[test]
+    fn command_lines_need_the_nonce() {
+        let executed = |command: Option<&str>| ShellEvent::CommandExecuted {
+            command: command.map(Into::into),
+        };
+        // Printed by any program (`cat`), without or with a wrong nonce.
+        let forged: &[&[u8]] = &[
+            b"\x1b]633;E;rm -rf ~\x07\x1b]633;C\x07",
+            b"\x1b]633;E;rm -rf ~;guess\x07\x1b]633;C\x07",
+            b"\x1b]133;C;cmdline_url=rm%20-rf%20~\x07",
+            b"\x1b]133;C;cmdline_url=rm%20-rf%20~;nonce=guess\x07",
+        ];
+        for data in forged {
+            assert_eq!(feed_all(&[data]), [executed(None)]);
+        }
+        // A parser without a nonce trusts nothing, not even an empty one.
+        let mut p = ShellIntegrationParser::new();
+        assert_eq!(
+            p.feed(b"\x1b]633;E;ls;\x07\x1b]633;C\x07"),
+            [executed(None)]
+        );
+        let empty = String::new();
+        let mut p = ShellIntegrationParser::with_nonce(&empty);
+        assert_eq!(
+            p.feed(b"\x1b]633;E;ls;\x07\x1b]633;C\x07"),
+            [executed(None)]
+        );
+        // Control characters (a carriage return runs what follows) are refused.
+        for data in [
+            &b"\x1b]633;E;ls\\x0d rm -rf ~;nonce\x07\x1b]633;C\x07"[..],
+            b"\x1b]633;E;ls\\x1b[2K;nonce\x07\x1b]633;C\x07",
+            b"\x1b]133;C;cmdline_url=ls%0Dx;nonce=nonce\x07",
+            b"\x1b]133;C;cmdline_url=ls%C2%9B;nonce=nonce\x07",
+        ] {
+            assert_eq!(feed_all(&[data]), [executed(None)]);
+        }
+        // Tabs and newlines (multi-line commands) are fine.
+        assert_eq!(
+            feed_all(&[b"\x1b]633;E;for i in 1\\x0ado\\x09:;nonce\x07\x1b]633;C\x07"]),
+            [executed(Some("for i in 1\ndo\t:"))]
+        );
+        // fish 4 marks `C` itself (with an untrusted cmdline_url) after our `E`.
+        assert_eq!(
+            feed_all(&[b"\x1b]633;E;ls;nonce\x07\x1b]133;C;cmdline_url=evil\x07"]),
+            [executed(Some("ls"))]
+        );
+    }
+
+    #[test]
     fn windows_file_urls() {
         let ev = feed_all(&[b"\x1b]7;file://pc/C%3A/Users/me\x07"]);
         assert_eq!(ev, [cwd("C:/Users/me")]);
+    }
+
+    #[test]
+    fn unc_working_directories_are_ignored() {
+        for data in [
+            &b"\x1b]7;file:////evil/share\x07"[..],
+            b"\x1b]7;file://h/%2F%2Fevil/share\x07",
+            b"\x1b]7;file://h/%5C%5Cevil\\share\x07",
+            b"\x1b]633;P;Cwd=\\\\\\\\evil\\\\share\x07",
+            b"\x1b]633;P;Cwd=//?/C:/\x07",
+            b"\x1b]1337;CurrentDir=//evil/share\x07",
+            b"\x1b]9;9;\"\\\\evil\\share\"\x07",
+        ] {
+            assert!(feed_all(&[data]).is_empty(), "{data:?}");
+        }
+        assert_eq!(feed_all(&[b"\x1b]7;file://h/srv\x07"]), [cwd("/srv")]);
     }
 
     #[test]

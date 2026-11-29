@@ -414,6 +414,32 @@ mod llama {
         prompt::format_chatml(messages)
     }
 
+    /// Tokenizes the chat so that only the template's own text can contain special tokens:
+    /// message contents are tokenized as plain text and cannot open or close turns.
+    fn tokenize_prompt(
+        model: &LlamaModel,
+        template: Option<&LlamaChatTemplate>,
+        messages: &[ChatMessage],
+    ) -> Vec<LlamaToken> {
+        let vocab = model.vocab();
+        let rendered = render(model, template, &prompt::placeholder_messages(messages));
+        if let Some(segments) = prompt::split_rendered(&rendered, messages) {
+            let mut tokens = Vec::new();
+            for (i, segment) in segments.iter().enumerate() {
+                let (text, special) = match segment {
+                    prompt::Segment::Template(t) => (t, true),
+                    prompt::Segment::Content(t) => (t, false),
+                };
+                // BOS (if the model wants one) only at the very start.
+                tokens.extend(vocab.tokenize(text.as_bytes(), i == 0, special));
+            }
+            return tokens;
+        }
+        tracing::debug!("the chat template changed the content placeholders");
+        let text = render(model, template, messages);
+        vocab.tokenize(text.as_bytes(), true, true)
+    }
+
     #[allow(clippy::needless_pass_by_value)]
     fn infer(what: &str, e: impl std::fmt::Display) -> Error {
         Error::Inference(format!("{what}: {e}"))
@@ -463,9 +489,8 @@ mod llama {
 
         let mut messages = job.messages.clone();
         prompt::strip_special_markers(&mut messages);
-        let text = render(model, template, &messages);
+        let tokens = tokenize_prompt(model, template, &messages);
         let vocab = model.vocab();
-        let tokens = vocab.tokenize(text.as_bytes(), true, true);
         let max_new = match job.mode {
             Mode::Command => options.max_tokens,
             Mode::Snippet => options.snippet_max_tokens,

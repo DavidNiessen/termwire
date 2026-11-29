@@ -47,6 +47,7 @@ import {
   type ShortcutOverrides,
 } from '../palette/shortcuts';
 import { SyncSettings } from '../sync/SyncSettings';
+import { ProofDialog } from '../vault-lock/Proof';
 import { isValidPattern } from '../terminal/highlight';
 import { ProfilesSettings } from '../terminal/ProfilesSettings';
 import {
@@ -489,6 +490,7 @@ function Security({
   const logging = useSettings<LoggingSettings>('logging', DEFAULT_LOGGING_SETTINGS);
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
+  const [proving, setProving] = useState(false);
   const run = async (fn: () => Promise<VaultStatus>, ok: string) => {
     try {
       onStatus(await fn());
@@ -569,14 +571,7 @@ function Security({
           <Button
             variant="primary"
             disabled={pw.length < 8 || pw !== pw2 || status.methods.twoFactor}
-            onClick={() =>
-              void run(() => commands.vaultSetPassword(pw), t('settings.passwordChanged')).then(
-                () => {
-                  setPw('');
-                  setPw2('');
-                },
-              )
-            }
+            onClick={() => setProving(true)}
           >
             {t('common.save')}
           </Button>
@@ -593,6 +588,25 @@ function Security({
             </Button>
           ) : null}
         </div>
+        {proving ? (
+          <ProofDialog
+            status={status}
+            title={
+              status.methods.password || status.methods.twoFactor
+                ? t('settings.changePassword')
+                : t('settings.setPassword')
+            }
+            description={t('unlock.proveDescription')}
+            confirm={t('common.save')}
+            onConfirm={async (proof) => {
+              onStatus(await commands.vaultSetPassword(pw, proof));
+              toast.success(t('settings.passwordChanged'));
+              setPw('');
+              setPw2('');
+            }}
+            onClose={() => setProving(false)}
+          />
+        ) : null}
       </Card>
     </>
   );

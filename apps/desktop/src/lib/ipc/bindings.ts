@@ -32,16 +32,28 @@ export const commands = {
 	vaultUnlock: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_unlock", { name, request }, options),
 	/**  Locks the open vault and wipes decrypted data from memory. */
 	vaultLock: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", undefined, options),
-	/**  Sets or changes the master password of the open vault. */
-	vaultSetPassword: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_password", { password }, options),
+	/**
+	 *  Sets or changes the master password of the open vault, after `proof` that the user can
+	 *  open it. Right after an unlock with a recovery code no proof is needed: the code was it.
+	 */
+	vaultSetPassword: (password: string, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_password", { password, proof }, options),
 	/**  Removes the master password (only allowed when another unlock method remains). */
 	vaultRemovePassword: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_password", undefined, options),
-	/**  Turns device unlock (Windows Hello, Touch ID, or the key store) on or off. */
-	vaultSetDeviceUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_device_unlock", { enabled }, options),
-	/**  Sets or changes (`Some`) or removes (`None`) the PIN of this device. */
-	vaultSetPin: (pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_pin", { pin }, options),
-	/**  Registers a passkey / security key that unlocks the vault on its own. */
-	vaultAddPasskey: (label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_add_passkey", { label, pin }, options),
+	/**
+	 *  Turns device unlock (Windows Hello, Touch ID, or the key store) on or off. On (also a
+	 *  re-enrollment) needs `proof` that the user can open the vault.
+	 */
+	vaultSetDeviceUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_device_unlock", { enabled, proof }, options),
+	/**
+	 *  Sets or changes (`Some`, after `proof` that the user can open the vault) or removes
+	 *  (`None`) the PIN of this device.
+	 */
+	vaultSetPin: (pin: string | null, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_pin", { pin, proof }, options),
+	/**
+	 *  Registers a passkey / security key that unlocks the vault on its own, after `proof` that
+	 *  the user can open the vault. `pin` is the security key's PIN, where the app asks for it.
+	 */
+	vaultAddPasskey: (label: string, pin: string | null, proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_add_passkey", { label, pin, proof }, options),
 	/**  Removes one unlock method by slot id (passkeys, two-factor keys, ...). */
 	vaultRemoveUnlockMethod: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_unlock_method", { id }, options),
 	/**
@@ -54,18 +66,19 @@ export const commands = {
 	 */
 	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin }, options),
 	/**
-	 *  Creates a new set of recovery codes (replacing any earlier set) and returns them. They are
-	 *  shown once: the vault keeps only their wraps.
+	 *  Creates a new set of recovery codes (replacing any earlier set), after `proof` that the
+	 *  user can open the vault, and returns them. They are shown once: the vault keeps only their
+	 *  wraps.
 	 */
-	vaultNewRecoveryCodes: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("vault_new_recovery_codes", undefined, options),
+	vaultNewRecoveryCodes: (proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("vault_new_recovery_codes", { proof }, options),
 	/**  Removes every recovery code of the open vault. */
 	vaultRemoveRecoveryCodes: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_remove_recovery_codes", undefined, options),
 	/**
-	 *  Saves recovery codes the user was just shown to a text file at `path` (chosen in the save
-	 *  dialog). Only well-formed codes are accepted and the file holds nothing else, so this
-	 *  cannot be used to write arbitrary content.
+	 *  Saves recovery codes the user was just shown to a text file the user picks in the system
+	 *  save dialog, which asks before it replaces a file. Only well-formed codes are accepted and
+	 *  the file holds nothing else. Returns `false` if the dialog was cancelled.
 	 */
-	vaultSaveRecoveryCodes: (path: string, codes: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("vault_save_recovery_codes", { path, codes }, options),
+	vaultSaveRecoveryCodes: (codes: string[], options?: InvokeOptions) => __TAURI_INVOKE<boolean>("vault_save_recovery_codes", { codes }, options),
 	/**
 	 *  Deletes vault `name` from this device, after the user proves with `request` that they can
 	 *  open it (any of its unlock methods; a recovery code is used up, like the vault). The proof
@@ -75,10 +88,10 @@ export const commands = {
 	 */
 	vaultDelete: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_delete", { name, request }, options),
 	/**
-	 *  Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). Off
-	 *  deletes the key-store entry.
+	 *  Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). On
+	 *  needs `proof` that the user can open the vault; off deletes the key-store entry.
 	 */
-	vaultSetAutoUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled }, options),
+	vaultSetAutoUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled, proof }, options),
 	listHosts: (options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize[]>("list_hosts", undefined, options),
 	saveHost: (entity: Host_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize>("save_host", { entity }, options),
 	/**  Deletes a host together with its inline secrets and port-forwarding rules. */
@@ -133,8 +146,18 @@ export const commands = {
 	keyGenerate: (request: GenerateKeyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_generate", { request }, options),
 	/**  Imports a private key (OpenSSH, PEM or PuTTY). */
 	keyImport: (request: ImportKeyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_import", { request }, options),
-	/**  Reads a key file chosen by the user (max 64 KiB). */
-	readKeyFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_key_file", { path }, options),
+	/**
+	 *  Lets the user choose a private key file in the native dialog and reads it. `None` when
+	 *  cancelled. Import it with [`key_import_picked`].
+	 */
+	keyPickFile: (title: string, options?: InvokeOptions) => __TAURI_INVOKE<PickedKeyFile | null>("key_pick_file", { title }, options),
+	/**
+	 *  Imports the key file chosen with [`key_pick_file`]. On an error (e.g. a wrong passphrase)
+	 *  the file stays chosen, so the import can be retried.
+	 */
+	keyImportPicked: (request: ImportOptions_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_import_picked", { request }, options),
+	/**  Forgets the key file chosen with [`key_pick_file`]. */
+	keyDiscardPicked: (options?: InvokeOptions) => __TAURI_INVOKE<void>("key_discard_picked", undefined, options),
 	/**  Enrolls a FIDO2 security key (touch and, if configured, PIN on the device). */
 	keyEnrollFido2: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_enroll_fido2", { label }, options),
 	/**
@@ -167,8 +190,11 @@ export const commands = {
 	syncRemoveTarget: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_remove_target", { id }, options),
 	/**  Runs a sync with one target. */
 	syncNow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<SyncSummary>("sync_now", { id }, options),
-	/**  Exports the vault to an encrypted `.termwire` file. */
-	syncExportFile: (path: string, passphrase: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_export_file", { path, passphrase }, options),
+	/**
+	 *  Exports the vault to an encrypted `.termwire` file. The destination is chosen in the
+	 *  native save dialog, never by the UI; returns `false` when the user cancels.
+	 */
+	syncExportFile: (passphrase: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("sync_export_file", { passphrase, title }, options),
 	/**
 	 *  Restores an encrypted `.termwire` file as a new local vault named `name`, protected by
 	 *  the same passphrase as the file (it can be changed afterwards).
@@ -196,7 +222,10 @@ export const commands = {
 	logDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("log_delete", { id }, options),
 	/**  Decrypts a log for replay in a read-only terminal tab. */
 	logRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LogContent>("log_read", { id }, options),
-	/**  Exports a decrypted `.cast` file next to the user's downloads. */
+	/**
+	 *  Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
+	 *  to `exports` in the app data directory; never a shared temporary directory).
+	 */
 	logExport: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("log_export", { id }, options),
 	/**  Recently used commands for a host (from shell integration), most frequent first. */
 	historyList: (hostId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryItem[]>("history_list", { hostId, limit }, options),
@@ -208,9 +237,10 @@ export const commands = {
 	termContext: (req: TermContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermContext_Serialize>("term_context", { req }, options),
 	/**
 	 *  The bootstrap for loading shell integration into a running bash, zsh, fish, PowerShell or
-	 *  cmd.
+	 *  cmd, in session `session_id`: the scripts carry the session's nonce (sent with echo off),
+	 *  so the command lines they report are trusted.
 	 */
-	termIntegrationBootstrap: (options?: InvokeOptions) => __TAURI_INVOKE<IntegrationBootstrap>("term_integration_bootstrap", undefined, options),
+	termIntegrationBootstrap: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<IntegrationBootstrap>("term_integration_bootstrap", { sessionId }, options),
 	/**  Lists a directory (`None` = home directory). */
 	fsList: (source: FsSource, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FsListing_Serialize>("fs_list", { source, path }, options),
 	/**  Creates a directory. */
@@ -230,6 +260,8 @@ export const commands = {
 	/**
 	 *  Opens a file in the default local application. Remote files are downloaded to a private
 	 *  temp folder and watched; when they change an `sftp://edited` event offers to upload them.
+	 *  Remote files that are not text, source or config files open in a plain text editor
+	 *  (Windows, macOS) or are refused (elsewhere), so a server cannot make this run a program.
 	 */
 	fsEdit: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_edit", { source, path }, options),
 	/**  Downloads a remote file into the Downloads folder (via the transfer queue). */
@@ -808,9 +840,12 @@ export type HostId = string;
 
 /**  Host-key policy for a connection. */
 export type HostKeyPolicy = 
-/**  Ask on first use, reject on change (default). */
+/**
+ *  Ask on first use; refuse a changed key unless the user deliberately replaces the
+ *  trusted one (default).
+ */
 "ask" | 
-/**  Only connect to hosts already in Known Hosts. */
+/**  Only connect to hosts already in Known Hosts with an unchanged key. */
 "strict";
 
 export type HostKeyStatus = "unknown" | "changed" | "revoked";
@@ -896,6 +931,25 @@ export type ImportKeyRequest_Deserialize = {
 export type ImportKeyRequest_Serialize = {
 	label: string,
 	privateKey: string,
+	passphrase: string | null,
+	certificate: string | null,
+	savePassphrase: boolean,
+};
+
+/**  Options for importing a key file picked with [`key_pick_file`]. */
+export type ImportOptions = ImportOptions_Serialize | ImportOptions_Deserialize;
+
+/**  Options for importing a key file picked with [`key_pick_file`]. */
+export type ImportOptions_Deserialize = {
+	label: string,
+	passphrase?: string | null,
+	certificate?: string | null,
+	savePassphrase: boolean,
+};
+
+/**  Options for importing a key file picked with [`key_pick_file`]. */
+export type ImportOptions_Serialize = {
+	label: string,
 	passphrase: string | null,
 	certificate: string | null,
 	savePassphrase: boolean,
@@ -1356,6 +1410,15 @@ export type PathSource =
 /**  The saved host, through an SFTP session that is already open. */
 "remote";
 
+/**
+ *  A key file chosen with [`key_pick_file`]. Only its name and whether it is encrypted reach
+ *  the UI; the contents stay in the core until imported or discarded.
+ */
+export type PickedKeyFile = {
+	name: string,
+	encrypted: boolean,
+};
+
 export type PlatformInfo = PlatformInfo_Serialize | PlatformInfo_Deserialize;
 
 export type PlatformInfo_Deserialize = {
@@ -1472,6 +1535,13 @@ export type PromptLine = {
 	echo: boolean,
 };
 
+/**  Who wrote an auth prompt's text. */
+export type PromptOrigin = 
+/**  Termwire itself (password, key passphrase, security key PIN, agent confirmation). */
+"local" | 
+/**  The server (keyboard-interactive): shown as the server's text, never as Termwire's. */
+"server";
+
 /**  The user's answer to a prompt. */
 export type PromptResponse = PromptResponse_Serialize | PromptResponse_Deserialize;
 
@@ -1562,14 +1632,24 @@ export type SessionEvent = SessionEvent_Serialize | SessionEvent_Deserialize;
 /**  Events streamed from the core to a terminal tab. */
 export type SessionEvent_Deserialize = 
 /**  Terminal output, base64 encoded (batched). */
-{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | 
+/**
+ *  Sent first: the nonce the shell integration scripts append to the command lines they
+ *  report (`OSC 633 ; E ; cmd ; nonce`). Command lines without it are not trusted.
+ */
+{ type: "shellNonce"; nonce: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason?: string | null; error: boolean };
 
 /**  Events streamed from the core to a terminal tab. */
 export type SessionEvent_Serialize = 
 /**  Terminal output, base64 encoded (batched). */
-{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | 
+/**
+ *  Sent first: the nonce the shell integration scripts append to the command lines they
+ *  report (`OSC 633 ; E ; cmd ; nonce`). Command lines without it are not trusted.
+ */
+{ type: "shellNonce"; nonce: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason: string | null; error: boolean };
 

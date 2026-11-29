@@ -130,13 +130,15 @@ Agents can see what happens in the terminals you have open — for example to ex
 
 ## Approvals
 
-When an agent wants to do something that needs approval, Termwire comes to the front and shows **"&lt;agent&gt; wants to act"** with the tool, the host and the exact details: the full command, the path, or a preview of the content to write. Destructive actions are marked **Makes changes**.
+When an agent wants to do something that needs approval, Termwire comes to the front and shows **"An AI agent wants to act"** with the tool, the host and the exact details: the full command, the path, or a preview of the content to write. Destructive actions are marked **Makes changes**. Invisible and direction-changing characters (zero-width spaces, bidi overrides, control characters) are shown as `\u{…}` escapes, so what you see is what runs.
+
+The agent's name is shown as the agent reports it ("It calls itself …"). Any program that has the access token can claim any name, so do not rely on it to tell agents apart.
 
 - **Deny** — the agent is told that you declined and not to retry unchanged.
 - **Allow once** — only this call.
 - **Allow for this session** — this tool on this host is allowed until the agent disconnects or the vault locks.
 
-If you do not answer within **5 minutes**, the request is denied.
+If you do not answer within **5 minutes**, the request is denied. Locking the vault denies every open request, and an agent can have at most 4 requests waiting at once.
 
 **Ask before** decides which calls need approval:
 
@@ -164,7 +166,7 @@ Agents cannot do anything while the vault is locked: every call returns "The Ter
 
 ## Security model
 
-- **Local only.** There is no network listener. The app listens on a Unix socket with mode `0600` in your runtime or app data directory (macOS, Linux), or on a per-user named pipe that rejects remote clients (Windows).
+- **Local only.** There is no network listener. The app listens on a Unix socket with mode `0600` in your runtime or app data directory (macOS, Linux), or on a per-user named pipe that rejects remote clients and that only your user account can open (Windows). `termwire mcp` sends its token only to a Termwire running as your user.
 - **Token.** `termwire mcp` must present a random 256-bit token from the file `agent-token` in the app data directory, readable only by you (`0600`). Tokens are compared in constant time; **Reset access** replaces it.
 - **Same user.** On macOS and Linux the app additionally checks the connecting process's user id and drops connections from anyone else.
 - **No secrets.** Tools never return passwords, private keys, passphrases or vault contents; credentials are used inside Termwire only.

@@ -7,12 +7,13 @@ on:
     - cron: '17 2 * * *'
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - readme.config.json
       - .github/workflows/readme-studio.yml
 
 permissions:
-  contents: write
+  contents: read
 
 # One run per branch: a push to another branch must not cancel the run that publishes
 # from the default branch.
@@ -25,10 +26,14 @@ jobs:
     name: Render the README
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Pushes the rendered assets branch and the README commit.
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      # The action pushes the README commit with the checkout's credentials.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: DavidNiessen/readme-studio@v1
+      - uses: DavidNiessen/readme-studio@6d151506ead49eac47971dea4b78eadceb4524d5 # v1
         with:
           config: readme.config.json
           asset-branch: readme-studio

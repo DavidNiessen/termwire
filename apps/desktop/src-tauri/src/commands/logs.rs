@@ -6,7 +6,7 @@ use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use session_log::{LogId, LogMetadata, LogReader};
 use specta::Type;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::State;
 
 pub const LOG_INDEX: &str = "logIndex";
@@ -214,23 +214,76 @@ pub fn log_read(state: State<'_, AppState>, id: String) -> CmdResult<LogContent>
     })
 }
 
-/// Exports a decrypted `.cast` file next to the user's downloads.
+/// Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
+/// to `exports` in the app data directory; never a shared temporary directory).
 #[tauri::command]
 #[specta::specta]
 pub fn log_export(state: State<'_, AppState>, id: String) -> CmdResult<String> {
     let lid = parse_id(&id)?;
     let reader = open_reader(&state, lid)?;
-    let dir = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|h| PathBuf::from(h).join("Downloads"))
-        .filter(|p| p.is_dir())
-        .unwrap_or_else(std::env::temp_dir);
-    let path = dir.join(format!("session-{}.cast", lid.0));
-    let file = std::fs::File::create(&path)?;
+    let downloads = dirs::download_dir()
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|h| PathBuf::from(h).join("Downloads"))
+        })
+        .filter(|p| p.is_dir());
+    let dir = if let Some(d) = downloads {
+        d
+    } else {
+        let d = state.data_dir.join("exports");
+        create_private_dir(&d)?;
+        d
+    };
+    let (path, file) = create_private_file(&dir, &format!("session-{}", lid.0), "cast")?;
     reader
         .export_cast(std::io::BufWriter::new(file))
         .map_err(|e| CmdError::internal(e.to_string()))?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
+}
+
+/// Creates `<stem>.<ext>` in `dir` (or `<stem>-2.<ext>`, … if taken) readable only by the
+/// user. Never opens an existing file or follows a symlink planted under that name.
+fn create_private_file(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+) -> std::io::Result<(PathBuf, std::fs::File)> {
+    for n in 1..=100 {
+        let name = if n == 1 {
+            format!("{stem}.{ext}")
+        } else {
+            format!("{stem}-{n}.{ext}")
+        };
+        let path = dir.join(name);
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
+        }
+        match opts.open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "too many exports of this log already exist",
+    ))
 }
 
 /// Recently used commands for a host (from shell integration), most frequent first.
@@ -264,4 +317,35 @@ pub fn history_list(
             })
             .collect())
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exports_are_new_private_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _) = create_private_file(dir.path(), "session-x", "cast").unwrap();
+        let (b, _) = create_private_file(dir.path(), "session-x", "cast").unwrap();
+        assert_eq!(a, dir.path().join("session-x.cast"));
+        assert_eq!(b, dir.path().join("session-x-2.cast"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&a).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+            // A planted symlink is not followed.
+            let target = dir.path().join("target");
+            std::os::unix::fs::symlink(&target, dir.path().join("session-y.cast")).unwrap();
+            let (c, _) = create_private_file(dir.path(), "session-y", "cast").unwrap();
+            assert_eq!(c, dir.path().join("session-y-2.cast"));
+            assert!(!target.exists());
+            let sub = dir.path().join("exports");
+            create_private_dir(&sub).unwrap();
+            let mode = std::fs::metadata(&sub).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+    }
 }

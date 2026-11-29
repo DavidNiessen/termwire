@@ -199,17 +199,50 @@ pub fn key_import(
     request: ImportKeyRequest,
 ) -> CmdResult<String> {
     let pem = Zeroizing::new(request.private_key);
-    let passphrase = request
+    let options = ImportOptions {
+        label: request.label,
+        passphrase: request.passphrase,
+        certificate: request.certificate,
+        save_passphrase: request.save_passphrase,
+    };
+    import_pem(&app, &state, &pem, options)
+}
+
+/// Options for importing a key file picked with [`key_pick_file`].
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOptions {
+    pub label: String,
+    pub passphrase: Option<String>,
+    pub certificate: Option<String>,
+    pub save_passphrase: bool,
+}
+
+impl std::fmt::Debug for ImportOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImportOptions")
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+fn import_pem(
+    app: &AppHandle,
+    state: &AppState,
+    pem: &Zeroizing<String>,
+    options: ImportOptions,
+) -> CmdResult<String> {
+    let passphrase = options
         .passphrase
         .map(Zeroizing::new)
         .filter(|p| !p.is_empty());
     if let Some((key, comment)) =
-        security_key_from_file(&pem, passphrase.as_ref()).map_err(map_hw)?
+        security_key_from_file(pem, passphrase.as_ref()).map_err(map_hw)?
     {
-        let label = if request.label.trim().is_empty() {
+        let label = if options.label.trim().is_empty() {
             comment
         } else {
-            request.label
+            options.label
         };
         let id = state.with_vault(|v| {
             let secret = v.put_secret(key.key_handle(), false)?;
@@ -217,32 +250,92 @@ pub fn key_import(
             v.put(&meta)?;
             Ok(meta.id.to_string())
         })?;
-        notify(&app);
+        notify(app);
         return Ok(id);
     }
     let id = store_imported(
-        &state,
-        &request.label,
-        &pem,
+        state,
+        &options.label,
+        pem,
         passphrase.as_ref(),
-        request.save_passphrase,
-        request.certificate,
+        options.save_passphrase,
+        options.certificate,
         None,
     )?;
-    notify(&app);
+    notify(app);
     Ok(id)
 }
 
-/// Reads a key file chosen by the user (max 64 KiB).
+const MAX_KEY_FILE: u64 = 64 * 1024;
+
+/// Reads a private key file (max 64 KiB; no network or device paths).
+fn read_key_file(path: &std::path::Path) -> CmdResult<Zeroizing<String>> {
+    let bytes = Zeroizing::new(crate::commands::data::read_bounded(path, MAX_KEY_FILE)?);
+    let text =
+        std::str::from_utf8(&bytes).map_err(|_| CmdError::invalid("the key file is not text"))?;
+    Ok(Zeroizing::new(text.to_owned()))
+}
+
+/// A key file chosen with [`key_pick_file`]. Only its name and whether it is encrypted reach
+/// the UI; the contents stay in the core until imported or discarded.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedKeyFile {
+    pub name: String,
+    pub encrypted: bool,
+}
+
+static PICKED_KEY: parking_lot::Mutex<Option<Zeroizing<String>>> = parking_lot::const_mutex(None);
+
+/// Lets the user choose a private key file in the native dialog and reads it. `None` when
+/// cancelled. Import it with [`key_import_picked`].
 #[tauri::command]
 #[specta::specta]
-pub fn read_key_file(path: String) -> CmdResult<String> {
-    let p = std::path::Path::new(&path);
-    let meta = std::fs::metadata(p)?;
-    if !meta.is_file() || meta.len() > 64 * 1024 {
-        return Err(CmdError::invalid("not a key file"));
-    }
-    String::from_utf8(std::fs::read(p)?).map_err(|_| CmdError::invalid("the key file is not text"))
+pub async fn key_pick_file(
+    window: tauri::Window,
+    title: String,
+) -> CmdResult<Option<PickedKeyFile>> {
+    let Some(path) = crate::commands::data::pick_open_path(&window, &title).await else {
+        return Ok(None);
+    };
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let pem = tauri::async_runtime::spawn_blocking(move || read_key_file(&path))
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))??;
+    let info = k::inspect_private_key(&pem, None).map_err(map_key)?;
+    *PICKED_KEY.lock() = Some(pem);
+    Ok(Some(PickedKeyFile {
+        name,
+        encrypted: info.encrypted,
+    }))
+}
+
+/// Imports the key file chosen with [`key_pick_file`]. On an error (e.g. a wrong passphrase)
+/// the file stays chosen, so the import can be retried.
+#[tauri::command]
+#[specta::specta]
+pub fn key_import_picked(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ImportOptions,
+) -> CmdResult<String> {
+    let pem = PICKED_KEY
+        .lock()
+        .clone()
+        .ok_or_else(|| CmdError::invalid("choose a key file first"))?;
+    let id = import_pem(&app, &state, &pem, request)?;
+    *PICKED_KEY.lock() = None;
+    Ok(id)
+}
+
+/// Forgets the key file chosen with [`key_pick_file`].
+#[tauri::command]
+#[specta::specta]
+pub fn key_discard_picked() {
+    *PICKED_KEY.lock() = None;
 }
 
 /// Maps a security key error to a command error the UI can act on.
@@ -524,7 +617,7 @@ pub fn import_key_file(state: &AppState, key: &importers::ImportedKey) -> CmdRes
                         .unwrap_or_default()
                 },
             );
-            Zeroizing::new(read_key_file(expanded.to_string_lossy().into_owned())?)
+            read_key_file(&expanded)?
         }
         _ => return Err(CmdError::invalid("only private keys can be imported")),
     };
@@ -619,6 +712,21 @@ mod tests {
                 .is_none()
         );
         assert!(security_key_from_file("not a key", None).unwrap().is_none());
+    }
+
+    #[test]
+    fn key_files_are_bounded_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = dir.path().join("id");
+        std::fs::write(&ok, "-----BEGIN OPENSSH PRIVATE KEY-----").unwrap();
+        assert!(read_key_file(&ok).unwrap().starts_with("-----BEGIN"));
+        let big = dir.path().join("big");
+        std::fs::write(&big, vec![b'a'; MAX_KEY_FILE as usize + 1]).unwrap();
+        assert!(read_key_file(&big).is_err());
+        let binary = dir.path().join("bin");
+        std::fs::write(&binary, [0xff, 0xfe]).unwrap();
+        assert!(read_key_file(&binary).is_err());
+        assert!(read_key_file(dir.path()).is_err());
     }
 
     #[test]
