@@ -138,19 +138,30 @@ jobs:
             echo "::notice::Updater signing key not configured; building without updater artifacts."
             echo "json=false" >> "$GITHUB_OUTPUT"
           fi
-      # tauri-action rewrites the body of an existing release with `releaseBody`, which would clear
-      # the notes release-please wrote. Pass it the same changelog section instead.
-      - name: Read the release notes
-        id: notes
+      # tauri-action gets only the id of the release, never its notes: action inputs reach every
+      # process of the build as environment variables, and on Windows a variable over 32,767
+      # characters makes MSBuild's worker nodes crash (the 0.2.0 notes are about 33,000). With an
+      # id, tauri-action uploads to the release and leaves the notes release-please wrote alone.
+      # A manually rebuilt tag without a release gets one with its changelog section.
+      - name: Find or create the release
+        id: release
         shell: bash
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
           VERSION: ${{ inputs.version }}
         run: |
-          notes=$(awk -v v="$VERSION" '
-            /^## / { if (found) exit; if (index($0, "[" v "]") || index($0, "## " v " ") == 1) { found = 1; next } }
-            found' CHANGELOG.md)
-          eof="EOF_NOTES_${RANDOM}${RANDOM}${RANDOM}"
-          printf 'body<<%s\n%s\n%s\n' "$eof" "$notes" "$eof" >> "$GITHUB_OUTPUT"
+          if ! id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id 2>/dev/null); then
+            awk -v v="$VERSION" '
+              /^## / { if (found) exit; if (index($0, "[" v "]") || index($0, "## " v " ") == 1) { found = 1; next } }
+              found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+            # Several build jobs may get here at once; whichever loses the race reads the winner's.
+            gh release create "$TAG" --repo "$REPO" --verify-tag --title "Termwire $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" || true
+            id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
       # llama.cpp builds portably for Windows on ARM only with clang: MSVC needs GGML_NATIVE=ON,
       # which would tie the binary to the runner's CPU. Build it with clang-cl and Ninja in the
       # native ARM64 developer environment. llama-cpp-sys-2 forwards the CMAKE_* variables, and
@@ -241,10 +252,9 @@ jobs:
         with:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
-          tagName: ${{ inputs.tag }}
-          releaseName: Termwire ${{ inputs.version }}
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
+          releaseId: ${{ steps.release.outputs.id }}
+          # Only the update notice in latest.json uses this; the release keeps its own notes.
+          releaseBody: Termwire ${{ inputs.version }} - https://github.com/${{ github.repository }}/releases/tag/${{ inputs.tag }}
           uploadUpdaterJson: ${{ steps.updater.outputs.json == 'true' }}
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }} ${{ steps.updater.outputs.args }} ${{ runner.os == 'Windows' && hashFiles('apps/desktop/src-tauri/tauri.windows-signing.json') != '' && '--config apps/desktop/src-tauri/tauri.windows-signing.json' || '' }}
