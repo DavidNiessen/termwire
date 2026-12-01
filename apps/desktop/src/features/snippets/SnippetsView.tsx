@@ -332,12 +332,23 @@ export function SnippetsView() {
         </div>
       </div>
       {packages.length > 0 ? (
-        <div className="flex gap-1.5 overflow-x-auto px-4 pt-4 sm:px-8">
-          <button type="button" onClick={() => setPkg(null)}>
+        <div className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto px-4 pt-4 sm:px-8">
+          <button
+            type="button"
+            aria-pressed={pkg === null}
+            onClick={() => setPkg(null)}
+            className="flex items-center pointer-coarse:min-h-11"
+          >
             <Badge tone={pkg === null ? 'accent' : 'neutral'}>{t('snippets.all')}</Badge>
           </button>
           {packages.map((p) => (
-            <button key={p.id} type="button" onClick={() => setPkg(p.id)}>
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={pkg === p.id}
+              onClick={() => setPkg(p.id)}
+              className="flex items-center pointer-coarse:min-h-11"
+            >
               <Badge tone={pkg === p.id ? 'accent' : 'neutral'}>{p.label}</Badge>
             </button>
           ))}

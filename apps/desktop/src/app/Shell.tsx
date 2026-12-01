@@ -494,7 +494,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
             <div
               key={tab.id}
               className={cn(
-                'flex h-9 shrink-0 items-center rounded-full border text-[13px] font-bold transition-colors',
+                'flex h-10 shrink-0 items-center rounded-full border text-[13px] font-bold transition-colors',
                 selected
                   ? 'bg-accent text-accent-fg border-transparent'
                   : 'bg-surface-2 text-muted border-border',
@@ -513,7 +513,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
                 type="button"
                 aria-label={t('tabs.close', { title: tab.title })}
                 onClick={() => requestClose(tab.id)}
-                className="flex h-full w-9 items-center justify-center rounded-full"
+                className="flex h-full w-10 items-center justify-center rounded-full"
               >
                 <X className="size-3.5" />
               </button>
