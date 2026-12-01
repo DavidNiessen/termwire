@@ -1097,6 +1097,11 @@ const handlers: Record<string, Handler> = {
       a,
       (id) => db.hosts.get(id)?.label,
       (id) => db.hosts.get(id)?.config.ssh.shellIntegration,
+      // Termwire draws the prompt with `?prompt=termwire` in the page's address (the mock's
+      // other tests read the shell's prompt), unless the setting says the shell's.
+      () =>
+        new URLSearchParams(window.location.search).get('prompt') === 'termwire' &&
+        (db.settings.get('terminal') as { prompt?: string } | undefined)?.prompt !== 'shell',
     ),
   session_write: mockSessionWrite,
   session_has_password: () => true,

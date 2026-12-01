@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { DEFAULT_CHIPS, type ChipId } from './promptChips';
 import type { TriggerRule } from './triggers';
 
 /** Terminal preferences stored (encrypted) in the vault settings document `terminal`. */
@@ -71,6 +72,13 @@ export interface TerminalSettings {
   passwordAutofill: boolean;
   /** Draw `tmux -CC` windows and panes natively. */
   tmuxIntegration: boolean;
+  /**
+   * Who draws the prompt: Termwire, with context chips above the line typed on (as Warp), or
+   * the shell (`PS1`). Read by the core when a session starts (needs shell integration).
+   */
+  prompt: 'termwire' | 'shell';
+  /** The context chips of Termwire's prompt, in order. */
+  promptChips: ChipId[];
 }
 
 /** A user-defined output highlighting rule. */
@@ -127,6 +135,8 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   triggers: [],
   passwordAutofill: true,
   tmuxIntegration: true,
+  prompt: 'termwire',
+  promptChips: DEFAULT_CHIPS,
 };
 
 /**

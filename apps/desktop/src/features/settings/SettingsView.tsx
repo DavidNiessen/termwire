@@ -50,6 +50,8 @@ import { SyncSettings } from '../sync/SyncSettings';
 import { ProofDialog } from '../vault-lock/Proof';
 import { isValidPattern } from '../terminal/highlight';
 import { ProfilesSettings } from '../terminal/ProfilesSettings';
+import { normalizeChips } from '../terminal/promptChips';
+import { PromptSettings } from '../terminal/PromptSettings';
 import type { TriggerAction, TriggerRule } from '../terminal/triggers';
 import {
   DEFAULT_TERMINAL_SETTINGS,
@@ -275,6 +277,14 @@ function Terminal() {
           />
         </Row>
       </Card>
+      <PromptSettings
+        prompt={settings.prompt}
+        chips={normalizeChips(settings.promptChips)}
+        theme={settings.theme}
+        fontFamily={settings.fontFamily}
+        onPrompt={(prompt) => update({ prompt })}
+        onChips={(promptChips) => update({ promptChips })}
+      />
       {platform.localTerminal ? <ProfilesSettings /> : null}
       <Card title={t('settings.suggestions')}>
         {toggle('autocomplete', t('settings.autocomplete'), t('settings.autocompleteHint'))}

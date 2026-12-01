@@ -33,6 +33,8 @@ export interface Block {
 }
 
 export interface BlockEvents {
+  /** The shell drew a prompt (OSC 133;A): `block` is the new current block. */
+  onPrompt?: (block: Block) => void;
   /** A command started running. */
   onStarted?: (block: Block) => void;
   /** A command finished. */
@@ -324,6 +326,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         }
         current = b;
         pendingCommand = null;
+        ev.onPrompt?.(b);
         break;
       }
       case 'B': {

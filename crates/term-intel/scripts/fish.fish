@@ -33,6 +33,35 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         set -l nonce (string replace -ra -- '[^A-Za-z0-9]' '' "$TERMWIRE_SHELL_INTEGRATION")
         printf '\e]633;P;Files=%s;%s;%s%s\a' "$nonce" "$dir" "$home" (string join -- '' $out)
     end
+    # Termwire draws the prompt (TERMWIRE_PROMPT=1): what its context chips show.
+    function __sshc_prop
+        set -l v (string replace -a -- '\\' '\\\\' "$argv[2]" | string replace -a -- ';' '\\x3b')
+        printf '\e]633;P;%s=%s\a' $argv[1] "$v"
+    end
+    function __sshc_ctx
+        test "$TERMWIRE_PROMPT" = 1; or return 0
+        set -q __sshc_user; or set -g __sshc_user (test -n "$USER"; and echo $USER; or id -un 2>/dev/null)
+        __sshc_prop User "$__sshc_user"
+        __sshc_prop Host (string split -m1 . -- $hostname)[1]
+        __sshc_prop Shell fish
+        __sshc_prop Venv (string replace -r '.*/' '' -- "$VIRTUAL_ENV")
+        __sshc_prop Conda "$CONDA_DEFAULT_ENV"
+        set -l cfg (string split -m1 : -- "$KUBECONFIG")[1]
+        test -n "$cfg"; or set cfg "$HOME/.kube/config"
+        set -l kube
+        if test -r "$cfg"
+            set kube (string replace -a '"' '' -- (sed -n 's/^current-context:[[:space:]]*//p' "$cfg" 2>/dev/null))[1]
+        end
+        __sshc_prop Kube "$kube"
+        set -l branch
+        set -l changes
+        if command -q git; and git rev-parse --is-inside-work-tree >/dev/null 2>&1
+            set branch (git symbolic-ref --short -q HEAD 2>/dev/null; or git rev-parse --short HEAD 2>/dev/null)
+            set changes (git status --porcelain 2>/dev/null | count)
+        end
+        __sshc_prop Git "$branch"
+        __sshc_prop GitChanges "$changes"
+    end
     function __sshc_restore_status
         return $argv[1]
     end
@@ -62,15 +91,29 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
     end
     if functions -q fish_prompt
         functions -c fish_prompt __sshc_orig_prompt
+        if functions -q fish_right_prompt
+            functions -c fish_right_prompt __sshc_orig_right_prompt
+        end
+        # Termwire draws the prompt: nothing on the right either.
+        function fish_right_prompt
+            test "$TERMWIRE_PROMPT" = 1; and return
+            functions -q __sshc_orig_right_prompt; and __sshc_orig_right_prompt
+        end
         function fish_prompt
             set -l ec $status
             __sshc_osc7
             __sshc_list
+            __sshc_ctx
             if not string match -qr '^[4-9]' -- $version
                 printf '\e]133;A\a\e]633;P;Redraw=prompt\a'
             end
             __sshc_restore_status $ec
-            __sshc_orig_prompt
+            if test "$TERMWIRE_PROMPT" = 1
+                # An empty line for the chips, then the line typed on.
+                printf '\n'
+            else
+                __sshc_orig_prompt
+            end
             if not string match -qr '^[4-9]' -- $version
                 printf '\e]133;B\a'
             end

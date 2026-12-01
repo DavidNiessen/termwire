@@ -68,6 +68,40 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     printf '\e]633;P;Files=%s;%s;%s%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" \
       "$dir" "$home" "$out"
   }
+  # Termwire draws the prompt (TERMWIRE_PROMPT=1): what its context chips show.
+  __sshc_prop() {
+    local REPLY
+    __sshc_esc "$2"
+    printf '\e]633;P;%s=%s\a' "$1" "$REPLY"
+  }
+  __sshc_ctx() {
+    [[ ${TERMWIRE_PROMPT-} == 1 ]] || return 0
+    [[ -n ${__sshc_user-} ]] || __sshc_user=${USER:-$(id -un 2>/dev/null)}
+    __sshc_prop User "$__sshc_user"
+    __sshc_prop Host "${HOSTNAME%%.*}"
+    __sshc_prop Shell bash
+    __sshc_prop Venv "${VIRTUAL_ENV##*/}"
+    __sshc_prop Conda "${CONDA_DEFAULT_ENV-}"
+    local cfg=${KUBECONFIG%%:*} kube= branch= changes=
+    cfg=${cfg:-${HOME-}/.kube/config}
+    if [[ -r $cfg ]]; then
+      kube=$(sed -n 's/^current-context:[[:space:]]*//p' "$cfg" 2>/dev/null)
+      kube=${kube%%$'\n'*} kube=${kube//\"/}
+    fi
+    __sshc_prop Kube "$kube"
+    if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)
+      changes=$(git status --porcelain 2>/dev/null | wc -l)
+      changes=${changes//[^0-9]/}
+    fi
+    __sshc_prop Git "$branch"
+    __sshc_prop GitChanges "$changes"
+  }
+  # Last in PROMPT_COMMAND (after themes): an empty line for the chips, then the line typed on.
+  __sshc_ps1() {
+    [[ ${TERMWIRE_PROMPT-} == 1 ]] && PS1='\n\[\e]133;B\a\]'
+    return 0
+  }
   __sshc_prompt() {
     local ec=$?
     __sshc_hn=$(__sshc_histno)
@@ -75,6 +109,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_first=
     __sshc_osc7
     __sshc_list
+    __sshc_ctx
     printf '\e]133;A\a'
     # The prompt's line can be drawn again under output of a background process.
     [[ -n ${__sshc_redraw-} ]] && printf '\e]633;P;Redraw=line\a'
@@ -86,6 +121,6 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     bind -m "$__sshc_km" '"\e[2425~": redraw-current-line' 2>/dev/null && __sshc_redraw=1
   done
   unset __sshc_km
-  PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+  PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND};__sshc_ps1"
   PS0='$(__sshc_preexec)\e]133;C\a'"${PS0-}"
 fi

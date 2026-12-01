@@ -21,6 +21,8 @@ import { cn } from '@/lib/cn';
 import { badgeText, formatDuration } from '../blocks';
 import { filterLines } from '../blockTools';
 import { findMatches } from '../hints';
+import { PromptChips } from '../PromptChips';
+import type { ChipId } from '../promptChips';
 import type { Card } from './controller';
 import { resolveColour, type ColourScheme, type RunStyle, type StyledLine } from './snapshot';
 
@@ -200,6 +202,13 @@ function filtered(card: Card, filter: string): number[] {
   return filterLines(card.outputText, filter).map((l) => l.n - 1);
 }
 
+/** Blank lines at the start of a prompt (the line Termwire's prompt draws its chips on). */
+function leadingBlank(lines: StyledLine[]): number {
+  let n = 0;
+  while (n < lines.length - 1 && !lines[n]?.runs.some((r) => r.text.trim())) n++;
+  return n;
+}
+
 const BlockCard = memo(function BlockCard({
   card,
   folded,
@@ -207,6 +216,7 @@ const BlockCard = memo(function BlockCard({
   bookmarked,
   filter,
   showStatus,
+  chips,
   matches,
   current,
   actions,
@@ -218,12 +228,18 @@ const BlockCard = memo(function BlockCard({
   /** The filter of its output (`undefined`: none). */
   filter: string | undefined;
   showStatus: boolean;
+  /** The chips of Termwire's prompt, shown for a card captured with them. */
+  chips: ChipId[];
   matches: CardMatch[];
   current: CardMatch | null;
   actions: CardActions;
 }) {
   const { t } = useTranslation();
+  const scheme = useContext(SchemeContext);
   const [expanded, setExpanded] = useState(false);
+  const withChips = card.context !== undefined && chips.length > 0;
+  // The empty line under the chips is left out.
+  const skip = card.context ? leadingBlank(card.prompt) : 0;
   const failed = card.exit !== null && card.exit !== 0;
   const ms =
     card.startedAt !== null && card.finishedAt !== null ? card.finishedAt - card.startedAt : null;
@@ -317,9 +333,17 @@ const BlockCard = memo(function BlockCard({
           title={folded ? t('terminal.blockView.unfold') : t('terminal.blockView.fold')}
         >
           <div className="min-w-0 flex-1">
+            {withChips && card.context ? (
+              <PromptChips
+                chips={chips}
+                ctx={card.context}
+                palette={scheme.palette}
+                className="vp-card-chips"
+              />
+            ) : null}
             <Lines
-              lines={card.prompt}
-              offset={-card.prompt.length}
+              lines={skip ? card.prompt.slice(skip) : card.prompt}
+              offset={skip - card.prompt.length}
               matches={headMatches}
               current={isCurrent && current.line < 0 ? current : null}
             />
@@ -418,6 +442,7 @@ export function BlockList({
   bookmarks,
   filters,
   showStatus,
+  chips,
   matches,
   current,
   actions,
@@ -434,6 +459,8 @@ export function BlockList({
   filters: ReadonlyMap<number, string>;
   /** Show exit status and duration (a setting). */
   showStatus: boolean;
+  /** The chips of Termwire's prompt (a setting). */
+  chips: ChipId[];
   matches: CardMatch[];
   current: CardMatch | null;
   actions: CardActions;
@@ -474,6 +501,7 @@ export function BlockList({
             bookmarked={bookmarks.has(c.key)}
             filter={filters.get(c.key)}
             showStatus={showStatus}
+            chips={chips}
             actions={actions}
           />
         ))}
@@ -565,7 +593,12 @@ export function LiveHeader({
         }
       >
         <div className="min-w-0 flex-1 text-left">
-          <Lines lines={prompt} offset={-prompt.length} matches={[]} current={null} />
+          <Lines
+            lines={prompt.slice(leadingBlank(prompt))}
+            offset={leadingBlank(prompt) - prompt.length}
+            matches={[]}
+            current={null}
+          />
         </div>
         <div className="vp-card-meta">
           <span className="text-muted flex items-center gap-1.5">

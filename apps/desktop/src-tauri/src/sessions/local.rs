@@ -236,6 +236,10 @@ pub fn spawn(
         && let Some(kind) = kind
     {
         integration_env = with_integration(app, &mut shell, kind, sink.nonce());
+        // Termwire draws the prompt: the scripts leave the line for its chips.
+        if !integration_env.is_empty() && prefs.prompt == crate::prefs::PromptStyle::Termwire {
+            integration_env.push((term_intel::scripts::PROMPT_VAR.to_owned(), "1".to_owned()));
+        }
     }
     let label = profile.map_or_else(|| shell.program.clone(), |p| p.name);
     spawn_pty(

@@ -34,6 +34,8 @@ interface FakeSession {
    */
   marks: boolean;
   loading: 'script' | null;
+  /** Termwire draws the prompt: the scripts' empty line, and what its chips show. */
+  chips: boolean;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -63,6 +65,18 @@ function prompt(s: FakeSession) {
   const path = s.cwd === '~' ? `/home/${s.user}` : s.cwd;
   if (!s.marks) {
     out(s, `${s.user}@${s.host}:${s.cwd}$ `);
+    return;
+  }
+  if (s.chips) {
+    // As the scripts with TERMWIRE_PROMPT: what the chips show, an empty line for them.
+    const props = { User: s.user, Host: s.host, Shell: 'bash', Git: 'main', GitChanges: '2' };
+    const report = Object.entries(props)
+      .map(([k, v]) => OSC(`633;P;${k}=${v}`))
+      .join('');
+    out(
+      s,
+      `${OSC(`7;file://${s.host}${path}`)}${report}${OSC('133;A')}${OSC('633;P;Redraw=line')}\r\n${OSC('133;B')}`,
+    );
     return;
   }
   // As bash's script: its line can be drawn again (readline's redraw-current-line).
@@ -212,6 +226,7 @@ export function mockSessionOpen(
   hostLabel: (id: string) => string | undefined = () => undefined,
   /** The saved host's shell integration setting (unset: Ask). */
   integration: (id: string) => 'ask' | 'on' | 'off' | null | undefined = () => undefined,
+  termwirePrompt: () => boolean = () => false,
 ): string {
   const id = crypto.randomUUID();
   const channel = args.events as MockChannel;
@@ -236,6 +251,7 @@ export function mockSessionOpen(
     follow: null,
     marks: !PLAIN_SHELLS.includes(host),
     loading: null,
+    chips: termwirePrompt(),
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
@@ -330,7 +346,8 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (/[A-Za-z~]/.test(ch) && ch !== '[') {
         s.escape = false;
         // The key the integration binds to drawing the line again.
-        if (s.seq === '[2425~' && s.marks) out(s, `\r\x1b[K\r${promptText(s)}${s.line}`);
+        if (s.seq === '[2425~' && s.marks)
+          out(s, `\r\x1b[K\r${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
       }
     } else if (ch === '\x1b') {
       s.escape = true;
