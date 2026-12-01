@@ -76,6 +76,14 @@ define_id!(
     PackageId
 );
 define_id!(
+    /// Identifier of a [`crate::Runbook`].
+    RunbookId
+);
+define_id!(
+    /// Identifier of a [`crate::RunbookRun`].
+    RunbookRunId
+);
+define_id!(
     /// Identifier of a [`crate::PortForwardRule`].
     RuleId
 );
