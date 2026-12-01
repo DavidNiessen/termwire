@@ -48,6 +48,8 @@ export interface TerminalSettings {
   highlightRules: HighlightRule[];
   /** Ask before pasting a command the core rates as high or critical risk at a shell prompt. */
   pasteGuard: boolean;
+  /** Show the notifications programs send with OSC 9 / OSC 777. */
+  programNotifications: boolean;
 }
 
 /** A user-defined output highlighting rule. */
@@ -92,4 +94,5 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   restoreTabs: false,
   highlightRules: [],
   pasteGuard: true,
+  programNotifications: true,
 };

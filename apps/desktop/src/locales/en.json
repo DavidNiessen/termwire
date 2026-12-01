@@ -696,7 +696,9 @@
     "search": "Search settings",
     "searchNone": "No settings match “{{query}}”.",
     "pasteGuard": "Check risky pastes",
-    "pasteGuardHint": "Before pasting a high-risk command at a shell prompt (curl … | sh, rm -rf /, mkfs, a force push), show what it does and ask."
+    "pasteGuardHint": "Before pasting a high-risk command at a shell prompt (curl … | sh, rm -rf /, mkfs, a force push), show what it does and ask.",
+    "programNotifications": "Notifications from programs",
+    "programNotificationsHint": "Show messages that programs send with OSC 9 or OSC 777, such as printf '\\e]9;Build done\\a'."
   },
   "sftp": {
     "actions": "Actions",

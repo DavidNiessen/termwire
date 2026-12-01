@@ -696,7 +696,9 @@
     "search": "Einstellungen durchsuchen",
     "searchNone": "Keine Einstellung passt zu „{{query}}“.",
     "pasteGuard": "Riskantes Einfügen prüfen",
-    "pasteGuardHint": "Vor dem Einfügen eines riskanten Befehls an einer Shell-Eingabe (curl … | sh, rm -rf /, mkfs, Force-Push) zeigen, was er tut, und nachfragen."
+    "pasteGuardHint": "Vor dem Einfügen eines riskanten Befehls an einer Shell-Eingabe (curl … | sh, rm -rf /, mkfs, Force-Push) zeigen, was er tut, und nachfragen.",
+    "programNotifications": "Benachrichtigungen von Programmen",
+    "programNotificationsHint": "Nachrichten anzeigen, die Programme mit OSC 9 oder OSC 777 senden, etwa printf '\\e]9;Build fertig\\a'."
   },
   "sftp": {
     "actions": "Aktionen",

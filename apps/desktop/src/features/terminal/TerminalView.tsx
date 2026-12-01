@@ -81,6 +81,7 @@ import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
 import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { confirmAndOpen, linkHandler } from './links';
 import { plainTerminalText, sanitizePaste, stripControls, visibleControls } from './sanitize';
+import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
 import { reviewPaste } from './pasteGuard';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
@@ -348,6 +349,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         });
       return true;
     });
+
+    // Notifications programs ask for (OSC 9 / OSC 777), as plain text and rate-limited.
+    const allowNotification = rateLimiter();
+    const notify = (n: ProgramNotification | null) => {
+      if (!n || !settingsRef.current.programNotifications || !allowNotification(Date.now())) {
+        return false;
+      }
+      const self = useApp.getState().tabs.find((x) => x.id === tab.id);
+      const where = self?.title ?? tab.title;
+      toast(n.title ?? where, {
+        description: n.title ? `${n.body} · ${where}` : n.body,
+        action: {
+          label: t('terminal.block.show'),
+          onClick: () => useApp.getState().activate(tab.id),
+        },
+      });
+      const { activeTab, tabs } = useApp.getState();
+      const ws = tabs.find((x) => x.id === activeTab);
+      const visible =
+        activeTab === tab.id || (ws?.kind === 'workspace' && ws.panes.includes(tab.id));
+      if (self?.kind === 'terminal' && self.activity !== 'running' && !visible) {
+        updateTab(tab.id, { activity: 'bell' });
+      }
+      return false;
+    };
+    // Other handlers (the working directory in ConEmu's `OSC 9 ; 9`) still see the sequence.
+    term.parser.registerOscHandler(9, (data) => notify(parseOsc9(data)));
+    term.parser.registerOscHandler(777, (data) => notify(parseOsc777(data)));
 
     // The browser's paste event (Ctrl+Shift+V, ⌘V, middle click) goes through safePaste:
     // caught on the way down, before xterm's own handlers on its textarea and element.

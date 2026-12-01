@@ -357,6 +357,11 @@ function Terminal() {
         {toggle('remoteTitles', t('settings.remoteTitles'))}
         {toggle('importHistory', t('settings.importHistory'), t('settings.execChannelsHint'))}
         {toggle('detectOs', t('settings.detectOs'), t('settings.execChannelsHint'))}
+        {toggle(
+          'programNotifications',
+          t('settings.programNotifications'),
+          t('settings.programNotificationsHint'),
+        )}
         <Row label={t('settings.bell')}>
           <Select
             aria-label={t('settings.bell')}
