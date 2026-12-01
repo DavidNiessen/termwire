@@ -590,9 +590,40 @@ test('output of a background job is a block of its own, as in Warp', async ({ pa
   await expect(command).not.toContainText('build finished');
   // In order: the job's command, its output, then the command typed meanwhile.
   const kinds = await cards.evaluateAll((els) =>
-    els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent ?? ''}`),
+    els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
   );
   expect(kinds[0]).toMatch(/^command:.*echo build finished/);
   expect(kinds[1]).toBe('background:build finished');
   expect(kinds[2]).toMatch(/^command:.*git status/);
+});
+
+test('the prompt stays at the bottom while scrolling back through the blocks', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.insertText(`printf '${'line\\n'.repeat(80)}'`);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('block-card').filter({ hasText: "printf 'line" })).toHaveCount(1);
+  const scroll = page.getByTestId('terminal-scroll');
+  const live = page.locator('.vp-live');
+  await expect(live).toHaveClass(/vp-live-sticky/);
+  await scroll.hover();
+  await page.mouse.wheel(0, -800);
+  await expect
+    .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeGreaterThan(300);
+  // Scrolled back, the prompt is still at the bottom of the view.
+  const gap = async () => {
+    const a = await scroll.boundingBox();
+    const b = await live.boundingBox();
+    return a && b ? Math.abs(a.y + a.height - (b.y + b.height)) : 99;
+  };
+  await expect.poll(gap).toBeLessThan(2);
+  // A running command is not pinned: its output is the live part.
+  await page.keyboard.type('tail -f /var/log/syslog\r');
+  await expect(live).not.toHaveClass(/vp-live-sticky/);
+  await page.keyboard.press('Control+c');
+  await expect(live).toHaveClass(/vp-live-sticky/);
 });

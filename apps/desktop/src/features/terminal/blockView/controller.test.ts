@@ -235,10 +235,14 @@ describe('background blocks', () => {
     await s.write(`${A}${LINE}user$ ${B}`);
     await s.write('git st');
     await s.write('BG1\r\nBG2\r\n');
+    // Meanwhile the prompt shows as it was, without the output that came through it.
+    expect(text(s.view.held() ?? [])).toEqual(['user$ git st']);
     await settled();
     expect(redraws).toEqual([REDRAW_KEY]);
+    expect(text(s.view.held() ?? [])).toEqual(['user$ git st']);
     // bash draws the line again where the cursor is.
     await s.write(`\r\x1b[K\ruser$ ${B}git st`);
+    expect(s.view.held()).toBeNull();
     const bg = s.cards[s.cards.length - 1];
     expect(bg?.kind).toBe('background');
     expect(bg?.outputText).toBe('BG1\nBG2');

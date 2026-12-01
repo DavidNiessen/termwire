@@ -166,7 +166,8 @@ const blankTail = (run: StyledRun) => run.style.bg === undefined && !run.text.tr
 /**
  * The rows `from` to `to` (exclusive, absolute buffer rows) as logical lines: a row the
  * terminal wrapped continues the line before it. Blank cells at the end of a line are left out.
- * The first row starts at column `fromCol` (output that began after a prompt on the same row).
+ * The first row starts at column `fromCol` (output that began after a prompt on the same row),
+ * and the last one ends before column `toCol` (where such output began).
  */
 export function snapshotLines(
   buf: IBuffer,
@@ -174,6 +175,7 @@ export function snapshotLines(
   to: number,
   o: SnapshotOptions,
   fromCol = 0,
+  toCol?: number,
 ): StyledLine[] {
   const lines: StyledLine[] = [];
   const cell = buf.getNullCell();
@@ -227,7 +229,8 @@ export function snapshotLines(
       }
       open = next;
     }
-    for (let x = y === from ? fromCol : 0; x < row.length; x++) {
+    const end = y === to - 1 && toCol !== undefined ? Math.min(toCol, row.length) : row.length;
+    for (let x = y === from ? fromCol : 0; x < end; x++) {
       row.getCell(x, cell);
       // The second cell of a wide character is empty.
       if (cell.getWidth() === 0) continue;

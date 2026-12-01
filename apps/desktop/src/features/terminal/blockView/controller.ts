@@ -18,7 +18,8 @@
  * card of its own between the commands. Once it is quiet, the shell is asked to draw its
  * prompt again under it (a key the integration scripts bind, see `REDRAW_KEY`), and the
  * prompt's block starts there; a shell that draws its prompt again by itself (zsh and fish
- * after a job finished) needs no asking.
+ * after a job finished) needs no asking. Meanwhile the prompt shows as it was before the output
+ * ([`BlockView.held`]), so the output never runs through the line being typed.
  */
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
@@ -79,6 +80,8 @@ export const REDRAW_KEY = '\x1b[2425~';
 const TYPED_MS = 1000;
 /** Background output is taken as a block once quiet for this long. */
 const QUIET_MS = 150;
+/** The prompt is held at most this long for the shell to draw it again. */
+const HOLD_MS = 1500;
 
 /**
  * How the shell draws its prompt again on `REDRAW_KEY` (`OSC 633;P;Redraw=…`): `line` redraws
@@ -113,6 +116,11 @@ export interface BlockView {
   window: () => LiveWindow;
   /** The first buffer row that is not a card (the terminal does not scroll above it). */
   firstLiveRow: () => number;
+  /**
+   * The prompt as it was before background output came through it, shown instead of the
+   * terminal until the shell has drawn it again under the output (`null` otherwise).
+   */
+  held: () => StyledLine[] | null;
   /** The command that runs while its prompt is scrolled out of the terminal's view. */
   runningOutOfView: () => Block | null;
   /** The prompt and command line of a block, as shown. */
@@ -161,6 +169,19 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   let writePrompt: IMarker | null = null;
   let writeInput: IMarker | null = null;
   let background: Background | null = null;
+  /** The prompt shown while background output settles (see `held`). */
+  let hold: { lines: StyledLine[]; timer: ReturnType<typeof setTimeout> | null } | null = null;
+  /** The shell was asked to draw its prompt again: the hold ends when it did. */
+  let awaitingRedraw = false;
+  let releaseAfterWrite = false;
+
+  const release = () => {
+    if (!hold) return;
+    if (hold.timer) clearTimeout(hold.timer);
+    hold = null;
+    awaitingRedraw = false;
+    deps.onChange();
+  };
 
   const mode = (): ViewMode => {
     if (!deps.enabled() || !promptSeen) return 'classic';
@@ -305,8 +326,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     deps.onClear();
   };
 
-  const dropBackground = () => {
+  const dropBackground = (keepHold = false) => {
     const b = background;
+    if (!keepHold) release();
     if (!b) return;
     background = null;
     if (b.timer) clearTimeout(b.timer);
@@ -336,10 +358,10 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     }
     const cursor = () => term.buffer.active.baseY + term.buffer.active.cursorY;
     /** The prompt starts at `top` now: what came before it is the background block. */
-    const settle = (top: number) => {
+    const settle = (top: number, redrawn: boolean) => {
       const from = b.start.line;
       const col = b.col;
-      dropBackground();
+      dropBackground(!redrawn);
       const card = top > from ? textCard(from, top, 'background', col) : null;
       deps.tracker.movePrompt(top);
       floor?.dispose();
@@ -350,11 +372,11 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     };
     // The shell drew its prompt again by itself.
     if (b.prompt && !b.prompt.isDisposed) {
-      settle(b.prompt.line);
+      settle(b.prompt.line, true);
       return;
     }
     if (b.input && !b.input.isDisposed) {
-      settle(Math.max(b.start.line, b.input.line - b.depth));
+      settle(Math.max(b.start.line, b.input.line - b.depth), true);
       return;
     }
     // Room for the prompt under the output, on a line of its own: a shell that draws all of
@@ -367,7 +389,12 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
         dropBackground();
         return;
       }
-      settle(cursor() - depth);
+      awaitingRedraw = true;
+      if (hold) {
+        if (hold.timer) clearTimeout(hold.timer);
+        hold.timer = setTimeout(release, HOLD_MS);
+      }
+      settle(cursor() - depth, false);
     };
     if (room) term.write(room, ask);
     else ask();
@@ -393,6 +420,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       writePrompt?.dispose();
       writePrompt = term.registerMarker(0);
     } else if (data.startsWith('B')) {
+      if (awaitingRedraw) releaseAfterWrite = true;
       inputAt?.dispose();
       inputAt = term.registerMarker(0);
       writeInput?.dispose();
@@ -452,6 +480,20 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
           input: null,
           timer: setTimeout(settleBackground, QUIET_MS),
         };
+        // The prompt as it was: its rows up to where the output began.
+        if (current) {
+          const lines = trimEnd(
+            snapshotLines(
+              buf,
+              current.prompt.line,
+              lastCursor.line + 1,
+              deps.options(),
+              0,
+              lastCol,
+            ),
+          );
+          hold = { lines, timer: null };
+        }
         lastCursor = null;
       }
       // The shell drew its prompt again after background output (zsh and fish do when a job
@@ -489,6 +531,10 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       }
       feeds = 0;
       commandMarked = false;
+      if (releaseAfterWrite) {
+        releaseAfterWrite = false;
+        release();
+      }
       // The prompt is drawn again under background output: it is captured once settled.
       if (pendingCapture && !background) captureNow();
       deps.onChange();
@@ -525,6 +571,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       return { skip, rows: Math.max(1, last - skip + 1) };
     },
     firstLiveRow: floorLine,
+    held: () => hold?.lines ?? null,
     runningOutOfView: () => {
       const buf = term.buffer.active;
       if (buf.type !== 'normal') return null;

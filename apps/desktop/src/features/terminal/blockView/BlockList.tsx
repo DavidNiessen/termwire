@@ -496,6 +496,44 @@ function Elapsed({ since }: { since: number }) {
  * The header of the command that runs, over the live terminal while its prompt is scrolled
  * out of view (its output fills the screen).
  */
+/**
+ * The prompt as it was before output of a background process came through it, over the live
+ * terminal until the shell has drawn it again under that output.
+ */
+export function HeldPrompt({
+  lines,
+  font,
+  scheme,
+  background,
+}: {
+  lines: StyledLine[];
+  font: BlockFont;
+  scheme: ColourScheme;
+  background: string;
+}) {
+  return (
+    <SchemeContext.Provider value={scheme}>
+      <div
+        data-testid="held-prompt"
+        aria-hidden
+        className="vp-held-prompt"
+        style={
+          {
+            background,
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            letterSpacing: font.letterSpacing ? `${String(font.letterSpacing)}px` : undefined,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        <Lines lines={lines} offset={0} matches={[]} current={null} />
+      </div>
+    </SchemeContext.Provider>
+  );
+}
+
 export function LiveHeader({
   prompt,
   startedAt,
