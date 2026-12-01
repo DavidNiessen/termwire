@@ -1235,7 +1235,8 @@
       "toCommand": "Zum Befehl scrollen",
       "running": "Läuft",
       "lines_one": "{{count}} Zeile",
-      "lines_other": "{{count}} Zeilen"
+      "lines_other": "{{count}} Zeilen",
+      "background": "Ausgabe im Hintergrund"
     },
     "blockMenu": {
       "copy": "Kopieren",

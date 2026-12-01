@@ -73,7 +73,13 @@ import {
 } from './autocomplete/controller';
 import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView/blockMenu';
 import { BlockList, LiveHeader, type CardActions, type CardMatch } from './blockView/BlockList';
-import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
+import {
+  attachBlockView,
+  REDRAW_KEY,
+  type BlockView,
+  type Card,
+  type ViewMode,
+} from './blockView/controller';
 import { searchCards, searchRows, type RowMatch } from './blockView/search';
 import { colourCommand } from './blockView/commandColour';
 import {
@@ -450,6 +456,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const bootRef = useRef<{ mute: BootstrapMute; queue: string[] } | null>(null);
   /** When the user last typed and output last arrived, to load integration only when idle. */
   const lastTypedRef = useRef(0);
+  /** When anything was last sent to the shell (keys, a placed command), in ms. */
+  const lastSentRef = useRef(0);
   const lastOutputRef = useRef(0);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
   const aiRef = useRef(ai);
@@ -797,7 +805,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }
             : { ...c, branch },
         );
-        let next = [...cardsRef.current, ...added];
+        let next = [...cardsRef.current];
+        // Background output in a row is one block, as in Warp (processes may mix in it).
+        const prev = next[next.length - 1];
+        const [first, ...others] = added;
+        if (prev?.kind === 'background' && first?.kind === 'background') {
+          next[next.length - 1] = {
+            ...prev,
+            output: [...prev.output, ...first.output],
+            outputText: `${prev.outputText}\n${first.outputText}`,
+          };
+          next.push(...others);
+        } else next.push(...added);
         // The cards keep as many lines as the terminal's scrollback would.
         let lines = next.reduce((n, c) => n + c.output.length + c.prompt.length, 0);
         while (next.length > 1 && lines > limit) {
@@ -825,6 +844,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       onChange: () => {
         measureLive();
         followBottomRef.current();
+      },
+      typedAt: () => lastSentRef.current,
+      redraw: () => {
+        const id = sessionRef.current;
+        if (!id) return false;
+        // What the shell draws now answers the key.
+        lastSentRef.current = Date.now();
+        void commands.sessionWrite(id, REDRAW_KEY).catch(() => undefined);
+        return true;
       },
     });
     blockViewRef.current = blockView;
@@ -936,9 +964,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onWriteParsed(scheduleSticky);
     term.onCursorMove(scheduleSticky);
     term.onResize(scheduleSticky);
+    // Shells draw their prompt again on a resize: that is not output of a background process.
+    term.onResize(() => {
+      lastSentRef.current = Date.now();
+    });
 
     term.onData((data) => {
       lastTypedRef.current = Date.now();
+      lastSentRef.current = lastTypedRef.current;
       // Typing shows the prompt (block rendering scrolls back down to it).
       stuckRef.current = true;
       if (selectedCardRef.current !== null) {
@@ -1332,6 +1365,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** Writes to this terminal's session only (never broadcast). */
   const writeSession = useCallback((data: string) => {
     const id = sessionRef.current;
+    lastSentRef.current = Date.now();
     if (id) void commands.sessionWrite(id, data).catch(() => undefined);
   }, []);
 

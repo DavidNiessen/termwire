@@ -289,6 +289,8 @@ const BlockCard = memo(function BlockCard({
       data-testid="block-card"
       data-key={card.key}
       data-block={card.blockId ?? undefined}
+      data-kind={card.kind}
+      title={card.kind === 'background' ? t('terminal.blockView.background') : undefined}
       data-failed={failed || undefined}
       data-selected={selected || undefined}
       data-folded={folded || undefined}
@@ -297,7 +299,7 @@ const BlockCard = memo(function BlockCard({
       className={cn(
         'vp-card group',
         failed && 'vp-card-failed',
-        card.kind === 'text' && 'vp-card-text',
+        card.kind !== 'command' && 'vp-card-text',
       )}
       onClick={(e) => {
         // A click selects the block (and on its command line folds it); dragging selects
