@@ -365,6 +365,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const scrollRef = useRef<HTMLDivElement>(null);
   const liveRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);
+  /** When the user last scrolled block rendering (wheel, touch), and a pointer is down. */
+  const userScrollRef = useRef(0);
+  const pointerDownRef = useRef(false);
   /** Scrolls block rendering to the bottom, when it follows the bottom. */
   const followBottomRef = useRef<() => void>(() => undefined);
   const markStuckRef = useRef<() => void>(() => undefined);
@@ -1115,6 +1118,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       ) {
         e.preventDefault();
         const page = sc.clientHeight * 0.9;
+        userScrollRef.current = Date.now();
         sc.scrollTop += e.key === 'PageUp' ? -page : page;
         return false;
       }
@@ -1892,6 +1896,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     followBottomRef.current();
     markStuckRef.current();
   }, [cards, liveHeight, paneHeight, viewMode, folded]);
+  // The cards also grow after they are rendered (bodies laid out when they come into view,
+  // images loading): the bottom is followed then too.
+  const hasCards = cards.length > 0;
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      followBottomRef.current();
+      markStuckRef.current();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasCards, viewMode]);
   // Leaving block rendering (a full-screen program, or the setting): the terminal fills it.
   useLayoutEffect(() => {
     if (viewMode !== 'blocks') stuckRef.current = true;
@@ -1918,6 +1935,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       e.stopPropagation();
       const unit =
         e.deltaMode === 1 ? cardFont.lineHeight : e.deltaMode === 2 ? sc.clientHeight : 1;
+      userScrollRef.current = Date.now();
       sc.scrollTop += e.deltaY * unit;
     };
     el.addEventListener('wheel', onWheel, { capture: true, passive: false });
@@ -2863,17 +2881,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             blockMode ? 'overflow-x-hidden overflow-y-auto' : 'overflow-hidden',
           )}
           style={blockColors}
+          onWheelCapture={() => {
+            userScrollRef.current = Date.now();
+          }}
+          onTouchMoveCapture={() => {
+            userScrollRef.current = Date.now();
+          }}
+          onPointerDownCapture={() => {
+            pointerDownRef.current = true;
+          }}
+          onPointerUpCapture={() => {
+            pointerDownRef.current = false;
+          }}
           onScroll={(e) => {
             const el = e.currentTarget;
-            // Just after typing, the prompt stays in view (a wheel scroll still running
-            // does not take it away).
-            if (Date.now() - lastTypedRef.current < 400 && blockMode) {
-              stuckRef.current = true;
+            markStuck();
+            // Only the user scrolling (wheel, touch, the scrollbar, selecting text) leaves
+            // the bottom: content growing or shrinking keeps following the prompt.
+            // Typing since then takes back to the prompt (a smooth scroll still running does
+            // not count).
+            const user =
+              pointerDownRef.current ||
+              (Date.now() - userScrollRef.current < 500 &&
+                userScrollRef.current > lastTypedRef.current);
+            if (!user) {
               followBottomRef.current();
               return;
             }
             stuckRef.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
-            markStuck();
           }}
         >
           {blockMode && cards.length > 0 ? (

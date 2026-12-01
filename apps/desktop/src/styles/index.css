@@ -695,6 +695,8 @@
 }
 .vp-card-body {
   content-visibility: auto;
+  /* Keeps its height once laid out while it is out of view. */
+  contain-intrinsic-size: auto 200px;
 }
 .vp-card-more {
   display: block;

@@ -376,9 +376,7 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
     .toBeLessThan(80);
   await page.screenshot({ path: 'test-results/block-rendering.png' });
 
-  // Scrolling back through the output keeps its command on top (right after typing, the
-  // prompt stays in view for a moment).
-  await page.waitForTimeout(500);
+  // Scrolling back through the output keeps its command on top.
   await scroll.hover();
   await page.mouse.wheel(0, -600);
   const top = (await scroll.boundingBox())?.y ?? 0;
