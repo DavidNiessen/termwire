@@ -9,6 +9,7 @@ import {
   indexAtCell,
   nextWordStart,
   prevWordStart,
+  selectionKey,
   stepGrapheme,
 } from './keys';
 
@@ -52,9 +53,52 @@ describe('clipboard keys', () => {
     expect(clipboardKey(key('c', { meta: true }), true, false)).toBeNull();
     expect(clipboardKey(key('c', { ctrl: true }), true, true)).toBeNull();
     expect(clipboardKey(key('C', { ctrl: true, shift: true }), true, true)).toBe('copy');
-    // ⌘V is the browser's own paste.
-    expect(clipboardKey(key('v', { meta: true }), true, false)).toBeNull();
+    // ⌘V pastes (through the browser's paste event).
+    expect(clipboardKey(key('v', { meta: true }), true, false)).toBe('paste');
     expect(clipboardKey(key('v', { ctrl: true }), true, false)).toBeNull();
+  });
+});
+
+describe('selection keys', () => {
+  const arrow = (k: string, mods: Partial<Record<'ctrl' | 'shift' | 'alt' | 'meta', boolean>>) => ({
+    ...key(k, mods),
+    code: k,
+  });
+
+  it('selects by character, word and line on Windows and Linux', () => {
+    expect(selectionKey(arrow('ArrowLeft', { shift: true }), false)).toEqual({
+      dir: -1,
+      by: 'char',
+    });
+    expect(selectionKey(arrow('ArrowRight', { shift: true, ctrl: true }), false)).toEqual({
+      dir: 1,
+      by: 'word',
+    });
+    expect(selectionKey(arrow('Home', { shift: true }), false)).toEqual({ dir: -1, by: 'line' });
+    expect(selectionKey(arrow('End', { shift: true }), false)).toEqual({ dir: 1, by: 'line' });
+    expect(selectionKey(arrow('ArrowLeft', {}), false)).toBeNull();
+    expect(selectionKey(arrow('ArrowLeft', { shift: true, alt: true }), false)).toBeNull();
+  });
+
+  it('selects with the macOS keys: ⇧ by character, ⌥⇧ by word, ⌘⇧ to the line ends', () => {
+    expect(selectionKey(arrow('ArrowRight', { shift: true }), true)).toEqual({
+      dir: 1,
+      by: 'char',
+    });
+    expect(selectionKey(arrow('ArrowLeft', { shift: true, alt: true }), true)).toEqual({
+      dir: -1,
+      by: 'word',
+    });
+    expect(selectionKey(arrow('ArrowLeft', { shift: true, meta: true }), true)).toEqual({
+      dir: -1,
+      by: 'line',
+    });
+    expect(selectionKey(arrow('End', { shift: true }), true)).toEqual({ dir: 1, by: 'line' });
+    // ⌃⇧ arrows and ⌘⌥⇧ arrows belong to shortcuts.
+    expect(selectionKey(arrow('ArrowLeft', { shift: true, ctrl: true }), true)).toBeNull();
+    expect(
+      selectionKey(arrow('ArrowLeft', { shift: true, alt: true, meta: true }), true),
+    ).toBeNull();
   });
 });
 

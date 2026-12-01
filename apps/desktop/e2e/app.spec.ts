@@ -510,6 +510,33 @@ test('Ctrl+A selects the typed command and typing replaces it', async ({ page, i
   expect(await text()).not.toContain('Linux router');
 });
 
+test('Shift with the arrows selects in the typed command on macOS', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=macos');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  // ⇧← by character: typing replaces the selection.
+  await page.keyboard.type('whoamiXY');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await expect.poll(text).toContain('deploy\n');
+  // ⌘⇧← to the start of the line.
+  await page.keyboard.type('uname -a');
+  await page.keyboard.press('Meta+Shift+ArrowLeft');
+  await page.keyboard.type('whoami\r');
+  await expect.poll(text).toMatch(/deploy\n[^]*deploy\n/);
+  expect(await text()).not.toContain('Linux router');
+});
+
 test('Ctrl+C copies selected text and interrupts otherwise', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);

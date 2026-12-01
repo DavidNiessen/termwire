@@ -99,6 +99,7 @@ import {
   macEditingKeys,
   nextWordStart,
   prevWordStart,
+  selectionKey,
   stepGrapheme,
   type LineSelection,
 } from './keys';
@@ -654,8 +655,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       showSelection(p, 0, p.input.line.length);
       keySel = { anchor: 0, focus: p.input.line.length };
     };
-    /** Text-field editing applies (Settings → Terminal → Text-editor shortcuts). */
-    const editing = () => settingsRef.current.editorShortcuts && !useKeymap.getState().apple;
+    /**
+     * The command at the prompt edits like a text field: always on macOS, elsewhere with
+     * Settings → Terminal → Text-editor shortcuts.
+     */
+    const editing = () => useKeymap.getState().apple || settingsRef.current.editorShortcuts;
     /** Deletes the selected part of the command (as Backspace presses). */
     const deleteSelection = (p: PromptLine, sel: LineSelection) => {
       const keys = deleteSelectionKeys(p.input, sel);
@@ -719,8 +723,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           return false;
         case 'paste': {
           // Not typed as ^V: the browser's paste event follows, and safePaste pastes it (with
-          // bracketed paste when the program asked for it), as ⌘V does on macOS. Over a
-          // selected part of the command, that part goes first.
+          // bracketed paste when the program asked for it). Over a selected part of the
+          // command, that part goes first.
           const p = editing() ? promptLine() : null;
           const sel = p ? selectionInLine(p) : null;
           if (p && sel) deleteSelection(p, sel);
@@ -729,32 +733,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         default:
           break;
       }
-      // The command at the prompt edits like a text field: Shift (+Ctrl) with the arrows,
-      // Home and End select in it; typing replaces the selection, Backspace and Delete remove
-      // it, Ctrl+X cuts it and Escape drops it.
+      // The command at the prompt edits like a text field: Shift with the arrows, Home and End
+      // selects in it (see selectionKey); typing replaces the selection, Backspace and Delete
+      // remove it, Ctrl+X (⌘X) cuts it and Escape drops it.
       const p = editing() ? promptLine() : null;
       if (p) {
         const { line, cursor } = p.input;
         const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-        if (
-          e.shiftKey &&
-          !e.altKey &&
-          !e.metaKey &&
-          ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)
-        ) {
+        const step = selectionKey(e, apple);
+        if (step) {
           const anchor = keySel?.anchor ?? cursor;
           const from = keySel?.focus ?? cursor;
-          const left = e.key === 'ArrowLeft';
           const focus =
-            e.key === 'Home'
-              ? 0
-              : e.key === 'End'
-                ? line.length
-                : e.ctrlKey
-                  ? left
-                    ? prevWordStart(line, from)
-                    : nextWordStart(line, from)
-                  : stepGrapheme(line, from, left ? -1 : 1);
+            step.by === 'line'
+              ? step.dir < 0
+                ? 0
+                : line.length
+              : step.by === 'word'
+                ? step.dir < 0
+                  ? prevWordStart(line, from)
+                  : nextWordStart(line, from)
+                : stepGrapheme(line, from, step.dir);
           showSelection(p, anchor, focus);
           keySel = { anchor, focus };
           e.preventDefault();
@@ -764,10 +763,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (sel) {
           const printable = plain && e.key.length === 1;
           const cut =
-            e.ctrlKey &&
+            (apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) &&
             !e.shiftKey &&
             !e.altKey &&
-            !e.metaKey &&
             (e.key === 'x' || e.code === 'KeyX');
           if (printable || cut || (plain && (e.key === 'Backspace' || e.key === 'Delete'))) {
             if (cut) void writeText(line.slice(sel.start, sel.end));

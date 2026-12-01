@@ -85,6 +85,8 @@ On Windows and Linux, **Text-editor shortcuts** (on by default, in **Settings �
 
 Text selected with the mouse inside the command works the same way. The keys work in every shell, cmd and PowerShell included, because Termwire turns them into plain key presses for the line at the prompt; full-screen programs (vim, tmux, less, …) still receive them unchanged. <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> keep their shell meaning (suspend, yank). Turn the setting off to get the shell's own meaning back for the others, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> jumping to the start of the line in bash and zsh.
 
+On macOS the command at the prompt always selects like a text field: <kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> by character, <kbd>⌥</kbd>+<kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> by word, and <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> or <kbd>⇧</kbd>+<kbd>Home</kbd>/<kbd>End</kbd> to the start or end of the command. Typing, <kbd>⌫</kbd> and <kbd>Delete</kbd> replace or remove the selection, <kbd>⌘</kbd>+<kbd>X</kbd> / <kbd>C</kbd> / <kbd>V</kbd> cut, copy or paste over it, and <kbd>Esc</kbd> drops it.
+
 ## SFTP
 
 With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
