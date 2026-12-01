@@ -830,7 +830,8 @@
     "resizePaneRight": "Trennlinie nach rechts",
     "resizePaneUp": "Trennlinie nach oben",
     "resizePaneDown": "Trennlinie nach unten",
-    "zoomPane": "Bereich maximieren / wiederherstellen"
+    "zoomPane": "Bereich maximieren / wiederherstellen",
+    "hints": "Text per Hinweis auswählen"
   },
   "snippets": {
     "all": "Alle",
@@ -1100,6 +1101,13 @@
       "diskTitle": "Datenträger des Arbeitsverzeichnisses: {{free}} von {{total}} frei",
       "up": "läuft {{value}}",
       "upTitle": "Zeit seit dem Start der Maschine"
+    },
+    "hints": {
+      "copy": "Kürzel: kopieren",
+      "insert": "+ Kürzel: einfügen / Link öffnen",
+      "cancel": "abbrechen",
+      "none": "Nichts auf dem Bildschirm auszuwählen",
+      "copied": "{{text}} kopiert"
     }
   },
   "window": {

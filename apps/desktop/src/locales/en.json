@@ -830,7 +830,8 @@
     "resizePaneRight": "Move divider right",
     "resizePaneUp": "Move divider up",
     "resizePaneDown": "Move divider down",
-    "zoomPane": "Maximize / restore pane"
+    "zoomPane": "Maximize / restore pane",
+    "hints": "Select text by hint"
   },
   "snippets": {
     "all": "All",
@@ -1100,6 +1101,13 @@
       "diskTitle": "Disk of the working directory: {{free}} free of {{total}}",
       "up": "up {{value}}",
       "upTitle": "Time since the machine started"
+    },
+    "hints": {
+      "copy": "label: copy",
+      "insert": "+ label: insert / open link",
+      "cancel": "cancel",
+      "none": "Nothing to select on screen",
+      "copied": "Copied {{text}}"
     }
   },
   "window": {

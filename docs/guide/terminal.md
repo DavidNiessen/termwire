@@ -116,6 +116,10 @@ On Linux hosts (and local shells on Linux) it also shows **host vitals**: the lo
 
 <kbd>Ctrl</kbd>+<kbd>R</kbd> opens a search over every command you ran on this host, newest and most frequent first, matching words in any order and fuzzy abbreviations. <kbd>Enter</kbd> puts the command on the prompt to edit, <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it. While a command or a full-screen program runs, <kbd>Ctrl</kbd>+<kbd>R</kbd> goes to it as usual.
 
+## Hint mode
+
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd> on macOS) labels everything worth grabbing on screen — links, IP addresses (with ports), file paths (with `:line:column`), UUIDs, git commits and other hex ids — with a letter or two, home row first. Type a label to **copy** that text; hold <kbd>Shift</kbd> on the last letter to **type it at the prompt** instead, or, for a link, to open it. The same text gets the same label everywhere on screen. <kbd>Backspace</kbd> takes back a letter and <kbd>Esc</kbd> leaves; clicking a label works too.
+
 ## Command editor
 
 <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> opens a text editor for long or multi-line commands, starting with what you typed. <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it; <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> puts it on the prompt. Multi-line text is sent as one bracketed paste, so the shell does not run the lines one by one.

@@ -72,6 +72,8 @@ import {
   type ShellDialect,
 } from './shellDialect';
 import { HistorySearch } from './HistorySearch';
+import { cellGeometry, HintOverlay, type CellGeometry } from './HintOverlay';
+import { hintsFor, screenLines, type Hint } from './hints';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
@@ -198,6 +200,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** The AI request answered inline under the prompt. */
   const [inlineAi, setInlineAi] = useState<InlineAiState | null>(null);
   const inlineAiId = useRef(0);
+  /** Hint mode: the labelled matches on screen and what was typed of a label. */
+  const [hintMode, setHintMode] = useState<{
+    hints: Hint[];
+    typed: string;
+    geometry: CellGeometry;
+  } | null>(null);
+  /**
+   * While a mode takes over the keyboard (hints, copy mode), every key goes to it and none
+   * to the shell.
+   */
+  const modalKeysRef = useRef<((e: KeyboardEvent) => void) | null>(null);
   /** Keys for the inline panel shown under the prompt (AI or "did you mean"), if any. */
   const inlineKeysRef = useRef<InlineKeys | null>(null);
   /** Selected text when the AI shortcut started a question, given to the model as context. */
@@ -699,6 +712,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       send(keys);
     };
     term.attachCustomKeyEventHandler((e) => {
+      // Hint mode or copy mode: every key is theirs.
+      const modal = modalKeysRef.current;
+      if (modal) {
+        if (e.type === 'keydown') modal(e);
+        e.preventDefault();
+        return false;
+      }
       // A panel under the prompt (AI answer, "did you mean") takes its keys first.
       if (e.type === 'keydown' && inlineKeysRef.current?.(e)) {
         e.preventDefault();
@@ -1207,6 +1227,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       case 'installIntegration':
         void installIntegration(false);
         return true;
+      case 'hints': {
+        const geometry = cellGeometry(term, rootRef.current);
+        const hints = geometry
+          ? hintsFor(screenLines(term.buffer.active, term.rows), term.rows)
+          : [];
+        if (!geometry || hints.length === 0) {
+          toast(t('terminal.hints.none'));
+          return true;
+        }
+        acRef.current?.close();
+        setHintMode({ hints, typed: '', geometry });
+        return true;
+      }
       default:
         return false;
     }
@@ -1503,6 +1536,55 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
   }, [showsInline]);
 
+  /** Uses a hint: copies its text, or with `alternate` opens a link / types it at the prompt. */
+  const pickHint = (hint: Hint, alternate: boolean) => {
+    setHintMode(null);
+    termRef.current?.focus();
+    if (alternate && hint.kind === 'url') {
+      // The terminal gets the keyboard back once the question is answered.
+      void confirmAndOpen(hint.text).finally(() => termRef.current?.focus());
+    } else if (alternate) {
+      writeSession(stripControls(hint.text));
+    } else {
+      void writeText(hint.text).then(() =>
+        toast.success(t('terminal.hints.copied', { text: hint.text.slice(0, 60) })),
+      );
+    }
+  };
+
+  // Hint mode takes the keyboard: letters narrow down the labels, Backspace takes one back,
+  // Escape leaves. Scrolling or resizing moves the text away from the labels, so it ends too.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!hintMode || !term) return;
+    modalKeysRef.current = (e) => {
+      if (MODIFIER_KEYS.has(e.key)) return;
+      if (e.key === 'Escape') {
+        setHintMode(null);
+        return;
+      }
+      if (e.key === 'Backspace') {
+        setHintMode((h) => (h ? { ...h, typed: h.typed.slice(0, -1) } : h));
+        return;
+      }
+      if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+      const typed = hintMode.typed + e.key.toLowerCase();
+      const exact = hintMode.hints.find((h) => h.label === typed);
+      if (exact) {
+        pickHint(exact, e.shiftKey);
+        return;
+      }
+      if (hintMode.hints.some((h) => h.label.startsWith(typed))) {
+        setHintMode({ ...hintMode, typed });
+      }
+    };
+    const subs = [term.onScroll(() => setHintMode(null)), term.onResize(() => setHintMode(null))];
+    return () => {
+      modalKeysRef.current = null;
+      for (const d of subs) d.dispose();
+    };
+  });
+
   // "Did you mean": Mod+Enter runs the correction, Tab puts it on the prompt to edit, Esc
   // dismisses it. Typing anything else dismisses it as well (see `onData`).
   useEffect(() => {
@@ -1697,6 +1779,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               onSelect: () => runActionRef.current('clear'),
             },
           ]}
+        />
+      ) : null}
+
+      {hintMode ? (
+        <HintOverlay
+          hints={hintMode.hints}
+          typed={hintMode.typed}
+          geometry={hintMode.geometry}
+          fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
+          fontSize={fontSize}
+          onPick={pickHint}
         />
       ) : null}
 

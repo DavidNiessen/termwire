@@ -50,6 +50,10 @@ describe('shortcuts', () => {
 
   it('understands named and shifted keys', () => {
     expect(matches(key(' ', 'Space', { ctrlKey: true }), 'Ctrl+Space', false)).toBe(true);
+    // Shift+Space is a different key press, not a shifted symbol.
+    expect(matches(key(' ', 'Space', { ctrlKey: true, shiftKey: true }), 'Ctrl+Space', false)).toBe(
+      false,
+    );
     expect(matches(key('ArrowUp', 'ArrowUp', { metaKey: true }), 'Mod+Up', true)).toBe(true);
     expect(matches(key('+', 'Equal', { ctrlKey: true, shiftKey: true }), 'Mod++', false)).toBe(
       true,

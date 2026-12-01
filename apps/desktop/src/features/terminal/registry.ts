@@ -28,7 +28,8 @@ export type TerminalAction =
   | 'zoomOut'
   | 'zoomReset'
   | 'paste'
-  | 'installIntegration';
+  | 'installIntegration'
+  | 'hints';
 
 export const terminalRegistry = new Map<string, TerminalHandle>();
 

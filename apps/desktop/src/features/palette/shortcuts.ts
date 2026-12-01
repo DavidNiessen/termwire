@@ -59,6 +59,7 @@ export type ShortcutId =
   | 'prevBlock'
   | 'nextBlock'
   | 'copyLastOutput'
+  | 'hints'
   | 'zoomIn'
   | 'zoomOut'
   | 'zoomReset'
@@ -240,6 +241,13 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'terminal',
     scope: 'terminal',
     ...both('Mod+Shift+O'),
+  },
+  {
+    id: 'hints',
+    label: 'shortcuts.hints',
+    group: 'terminal',
+    scope: 'terminal',
+    ...both('Mod+Shift+Space'),
   },
   {
     id: 'zoomIn',
@@ -532,7 +540,9 @@ export function matches(e: KeyboardEvent, keys: string, apple: boolean): boolean
   // Shift changes the produced character ("+" is Shift+= on many layouts), so a binding
   // without Shift that names a shifted symbol still matches.
   if (e.shiftKey !== b.shift) {
-    const shiftedSymbol = e.shiftKey && !b.shift && !/^[a-z0-9]$/.test(b.key) && b.key.length === 1;
+    // Space is no symbol: Ctrl+Shift+Space is its own binding, not Ctrl+Space.
+    const shiftedSymbol =
+      e.shiftKey && !b.shift && !/^[a-z0-9 ]$/.test(b.key) && b.key.length === 1;
     if (!shiftedSymbol || normalizeKey(e.key) !== b.key) return false;
   }
   return keysOf.includes(b.key);
