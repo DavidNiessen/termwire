@@ -35,15 +35,15 @@ const CHAPTERS: Chapter[] = [
   {
     id: 'terminal',
     kicker: 'Terminal',
-    title: 'A terminal that floats on light.',
-    text: 'The default Pulse theme is see-through: your session sits on a slow, living glow, and so does the side panel with your snippets, history, themes and local AI.',
+    title: 'Everything you reach for, beside the prompt.',
+    text: 'Snippets, command history, themes and the local AI live in a side panel next to your session. Run a snippet in one tab or all of them, or bring back an old command with Ctrl+R.',
     points: [
       'Tabs and splits with ⌘/Ctrl+T, D and W, every shortcut rebindable',
       'Autocomplete from what is installed, with inline suggestions',
       'Command blocks, syntax highlighting and Ctrl+R history search',
     ],
     image: 'terminal',
-    alt: 'A terminal session in the see-through Pulse theme with the snippets side panel open',
+    alt: 'A terminal session with the snippets side panel open',
     hotspot: { x: 80.2, y: 5.6, w: 19.2, h: 59, label: 'Side panel' },
     link: { text: 'The terminal', href: '/guide/terminal' },
   },
