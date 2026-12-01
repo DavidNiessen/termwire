@@ -89,7 +89,7 @@ const DEVICES = [
 <template>
   <section class="sync">
     <div class="container">
-      <div class="head">
+      <div v-parallax="0.14" class="head">
         <p class="eyebrow" v-reveal>Serverless sync</p>
         <h2 class="h-section" v-reveal="80">Your devices talk through your storage.</h2>
         <p class="lede" v-reveal="160">
@@ -208,7 +208,7 @@ const DEVICES = [
             <span class="storage-note mono">sees ciphertext only</span>
           </div>
 
-          <div class="nocloud" aria-label="No Termwire servers">
+          <div v-parallax="-0.3" class="nocloud" aria-label="No Termwire servers">
             <Cloud :size="20" />
             <span>Termwire servers</span>
             <b class="mono">none</b>

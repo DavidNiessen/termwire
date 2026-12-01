@@ -114,7 +114,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 
 <template>
   <section id="tour" class="tour">
-    <div class="head container">
+    <div v-parallax="0.14" class="head container">
       <p class="eyebrow" v-reveal>Take the tour</p>
       <h2 class="h-section" v-reveal="80">
         Built like a native app. <span class="h-soft">Because it is one.</span>

@@ -55,7 +55,7 @@ function move(e: PointerEvent) {
 
 <template>
   <section class="cta">
-    <div ref="box" class="box container" @pointermove="move">
+    <div ref="box" v-parallax="0.08" class="box container" @pointermove="move">
       <div class="glow" aria-hidden="true" />
       <h2 ref="headline" class="big">
         <span class="sr-only">Take back your keys.</span>

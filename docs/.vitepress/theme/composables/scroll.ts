@@ -23,7 +23,7 @@
  * and never animate, Lenis stays off, and CSS lays pinned sections out as ordinary flow.
  */
 import type Lenis from 'lenis';
-import { onBeforeUnmount, onMounted, type Ref } from 'vue';
+import { onBeforeUnmount, onMounted, type Directive, type Ref } from 'vue';
 
 import { prefersReducedMotion } from './motion';
 
@@ -177,6 +177,31 @@ export function useScene(target: Ref<HTMLElement | null | undefined>, options: S
   });
   onBeforeUnmount(() => remove?.());
 }
+
+/* --------------------------------------------------------------- parallax */
+
+const parallaxRemovers = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * `v-parallax="0.12"`: the element drifts against the page as it scrolls through the viewport.
+ * Positive values lag behind (farther away), negative ones run ahead (nearer); 0.1 is about
+ * ±1.5% of the viewport height. It uses the `translate` property, so it composes with any
+ * `transform` the element already animates (reveals, hover lifts, tilts).
+ */
+export const vParallax: Directive<HTMLElement, number | undefined> = {
+  getSSRProps: () => ({}),
+  mounted(el, binding) {
+    el.classList.add('parallax');
+    el.style.setProperty('--plx-speed', String(binding.value ?? 0.1));
+    parallaxRemovers.set(el, addScene(el, { mode: 'through', prop: '--plx', rest: 0.5 }));
+  },
+  updated(el, binding) {
+    el.style.setProperty('--plx-speed', String(binding.value ?? 0.1));
+  },
+  beforeUnmount(el) {
+    parallaxRemovers.get(el)?.();
+  },
+};
 
 /** Recomputes every scene on the next frame (after layout changes the engine cannot see). */
 export function refreshScenes() {
