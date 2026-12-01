@@ -54,6 +54,8 @@ export interface TerminalSettings {
   hostVitals: boolean;
   /** Keep an accessible copy of the output for screen readers (xterm's screen reader mode). */
   screenReader: boolean;
+  /** Draw Sixel and iTerm2 (IIP) images in the terminal. */
+  inlineImages: boolean;
 }
 
 /** A user-defined output highlighting rule. */
@@ -101,4 +103,5 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   programNotifications: true,
   hostVitals: true,
   screenReader: false,
+  inlineImages: true,
 };

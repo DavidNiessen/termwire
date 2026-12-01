@@ -705,7 +705,9 @@
     "hostVitals": "Host-Werte",
     "hostVitalsHint": "Last, CPU, Arbeitsspeicher, Datenträger und Laufzeit von Linux-Hosts in der Kontextleiste anzeigen. Sie werden alle paar Sekunden über den SFTP-Kanal der Sitzung aus /proc gelesen; auf dem Server wird nichts ausgeführt.",
     "screenReader": "Screenreader-Unterstützung",
-    "screenReaderHint": "Lässt Screenreader wie NVDA, JAWS, VoiceOver und Orca die Ausgabe des Terminals lesen und neue Zeilen ansagen. Braucht etwas mehr Speicher und CPU."
+    "screenReaderHint": "Lässt Screenreader wie NVDA, JAWS, VoiceOver und Orca die Ausgabe des Terminals lesen und neue Zeilen ansagen. Braucht etwas mehr Speicher und CPU.",
+    "inlineImages": "Bilder im Terminal",
+    "inlineImagesHint": "Bilder zeigen, die Programme mit Sixel oder dem iTerm2-Bildprotokoll ausgeben (imgcat, chafa, timg, Plots aus Python). Bilder belegen bis zu 64 MB pro Terminal; ältere werden verworfen."
   },
   "sftp": {
     "actions": "Aktionen",

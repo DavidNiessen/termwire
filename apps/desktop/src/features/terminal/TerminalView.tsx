@@ -6,6 +6,7 @@
 import { Channel } from '@tauri-apps/api/core';
 import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { FitAddon } from '@xterm/addon-fit';
+import { ImageAddon } from '@xterm/addon-image';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -131,6 +132,9 @@ interface InlineAiState {
   request: AiRequest;
   selection: string;
 }
+
+/** Memory images may use per terminal, in MB (the oldest are dropped beyond it). */
+const IMAGE_STORAGE_MB = 64;
 
 /** Command blocks kept in the block panel at most. */
 const MAX_PINNED = 50;
@@ -1293,6 +1297,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     blockFinishedRef.current = onBlockFinished;
     contextRef.current = () => void refreshContext();
   });
+
+  // Inline images (Sixel, iTerm2): loaded while the setting is on, dropped with their memory
+  // when it is turned off.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term || !settings.inlineImages) return;
+    const images = new ImageAddon({ storageLimit: IMAGE_STORAGE_MB });
+    term.loadAddon(images);
+    return () => images.dispose();
+  }, [settings.inlineImages]);
 
   // Live theme / font updates.
   useEffect(() => {

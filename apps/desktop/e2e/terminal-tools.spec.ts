@@ -190,3 +190,34 @@ test('pins command blocks, filters their output and compares two runs', async ({
     .fill('zzz');
   await expect(entries.nth(1)).toContainText('No lines match');
 });
+
+test('draws an inline image sent with the iTerm2 image protocol', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  // A 40×20 red PNG.
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAM0lEQVR4nO3OMREAAAjEMDS9fwG4AhVcGTpkT3UynxUdMGiQDhg0SAcMGqQDBg3SAYPXFiG3xrv7PjW0AAAAAElFTkSuQmCC';
+  await page.keyboard.type(`printf '\\e]1337;File=inline=1;size=108:${png}\\a\\n'\r`);
+  await expect(page.locator('.xterm-image-layer')).toHaveCount(1);
+  await page.waitForTimeout(300);
+  const shot = await page.locator('.terminal-host').screenshot();
+  // Some pixels on screen are the image's red.
+  const red = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) return 0;
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if ((d[i] ?? 0) > 180 && (d[i + 1] ?? 255) < 90 && (d[i + 2] ?? 255) < 90) n++;
+    }
+    return n;
+  }, shot.toString('base64'));
+  expect(red).toBeGreaterThan(200);
+});
