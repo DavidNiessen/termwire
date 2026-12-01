@@ -31,6 +31,58 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   },
 );
 
+/**
+ * A whole number between `min` and `max`. What is typed stays in the field while it is being
+ * typed (`1` on the way to `16` is not turned into the minimum); it applies as soon as it is
+ * in range, and is brought into range when the field is left or Enter is pressed.
+ */
+export function NumberInput({
+  value,
+  min,
+  max,
+  onValue,
+  onBlur,
+  onKeyDown,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  value: number;
+  min: number;
+  max: number;
+  onValue: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const parse = (text: string) => {
+    const n = Number(text.trim());
+    return text.trim() !== '' && Number.isFinite(n) ? Math.round(n) : null;
+  };
+  const commit = () => {
+    if (draft === null) return;
+    const n = parse(draft);
+    if (n !== null) onValue(Math.min(max, Math.max(min, n)));
+    setDraft(null);
+  };
+  return (
+    <Input
+      {...props}
+      inputMode="numeric"
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = parse(e.target.value);
+        if (n !== null && n >= min && n <= max) onValue(n);
+      }}
+      onBlur={(e) => {
+        commit();
+        onBlur?.(e);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+        onKeyDown?.(e);
+      }}
+    />
+  );
+}
+
 export const Textarea = forwardRef<
   HTMLTextAreaElement,
   TextareaHTMLAttributes<HTMLTextAreaElement>
