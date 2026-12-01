@@ -1147,6 +1147,7 @@
       "keyStore": "Bewahrt einen Entsperrschlüssel im System-Schlüsselspeicher dieses Geräts auf."
     },
     "deviceUnavailable": "{{method}} ist auf diesem Gerät nicht eingerichtet.",
+    "deviceUnsignedBuild": "{{method}} benötigt eine signierte Version von Termwire. Dieser Build hat nicht die dafür nötige Schlüsselbund-Berechtigung.",
     "methodsTitle": "Entsperrmethoden auf diesem Gerät",
     "methodsIntro": "Jede Methode öffnet denselben Tresor. Methoden werden nur auf diesem Gerät gespeichert, richte sie also auf jedem Gerät ein. Mindestens eine Methode außer der PIN bleibt immer bestehen.",
     "pinTitle": "PIN",

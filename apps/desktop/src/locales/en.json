@@ -1147,6 +1147,7 @@
       "keyStore": "Keeps an unlock key in the system key store of this device."
     },
     "deviceUnavailable": "{{method}} is not set up on this device.",
+    "deviceUnsignedBuild": "{{method}} needs a signed release of Termwire. This build is not signed with the keychain permission it requires.",
     "methodsTitle": "Unlock methods on this device",
     "methodsIntro": "Every method opens the same vault. Methods are stored on this device only, so set them up on each device. At least one method besides the PIN always remains.",
     "pinTitle": "PIN",

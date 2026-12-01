@@ -329,6 +329,7 @@ let vault: VaultStatus = {
   capabilities: {
     device: 'windowsHello',
     deviceAvailable: true,
+    deviceUnavailable: null,
     passkeyUnavailable: null,
     passkeyNeedsPin: false,
   },

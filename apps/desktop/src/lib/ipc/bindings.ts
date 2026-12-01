@@ -673,6 +673,16 @@ export type DeviceKind =
 /**  A key in the OS key store (Linux Secret Service, iOS Keychain, Android Keystore). */
 "keyStore";
 
+/**  Why "unlock with this device" cannot be set up here. */
+export type DeviceUnavailable = 
+/**  The platform feature is not configured (e.g. Windows Hello has no PIN yet). */
+"notSetUp" | 
+/**
+ *  This build of the app is not signed for it (macOS: no provisioning profile that grants
+ *  the keychain entitlement the Secure Enclave needs).
+ */
+"unsignedBuild";
+
 /**  An environment variable sent on connect (`SendEnv`). The server must `AcceptEnv` it. */
 export type EnvVar = {
 	name: string,
@@ -2077,6 +2087,8 @@ export type UnlockCapabilities_Deserialize = {
 	device: DeviceKind,
 	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
 	deviceAvailable: boolean,
+	/**  Why device unlock cannot be set up, if it cannot. */
+	deviceUnavailable?: DeviceUnavailable | null,
 	/**  Why passkeys cannot be used here, if they cannot. */
 	passkeyUnavailable?: string | null,
 	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */
@@ -2089,6 +2101,8 @@ export type UnlockCapabilities_Serialize = {
 	device: DeviceKind,
 	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
 	deviceAvailable: boolean,
+	/**  Why device unlock cannot be set up, if it cannot. */
+	deviceUnavailable: DeviceUnavailable | null,
 	/**  Why passkeys cannot be used here, if they cannot. */
 	passkeyUnavailable: string | null,
 	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */

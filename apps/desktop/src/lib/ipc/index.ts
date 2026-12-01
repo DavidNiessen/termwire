@@ -39,6 +39,7 @@ export type VaultEntry = B.VaultEntry_Serialize;
 export type MethodsInfo = B.MethodsInfo;
 export type PasskeyInfo = B.PasskeyInfo;
 export type DeviceKind = B.DeviceKind;
+export type DeviceUnavailable = B.DeviceUnavailable;
 export type UnlockCapabilities = B.UnlockCapabilities_Serialize;
 export type UnlockRequest = B.UnlockRequest_Deserialize;
 export type CreateVaultRequest = B.CreateVaultRequest_Deserialize;

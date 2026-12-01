@@ -27,7 +27,7 @@ import {
   type VaultStatus,
 } from '@/lib/ipc';
 
-import { availableMethods, deviceLabelKey, type LockMethod } from './methods';
+import { availableMethods, deviceLabelKey, deviceUnavailableKey, type LockMethod } from './methods';
 
 /** Rough password strength estimate (0-4) for user feedback only. */
 export function passwordStrength(pw: string): number {
@@ -692,7 +692,7 @@ function CreateForm({
           <span className="text-subtle block text-xs">
             {caps.deviceAvailable
               ? t(`unlock.deviceHint.${caps.device}`)
-              : t('unlock.deviceUnavailable', { method: deviceName })}
+              : t(deviceUnavailableKey(caps.deviceUnavailable), { method: deviceName })}
           </span>
         </span>
         <Switch
