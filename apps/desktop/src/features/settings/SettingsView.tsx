@@ -353,6 +353,11 @@ function Terminal() {
         {toggle('copyOnSelect', t('settings.copyOnSelect'))}
         {toggle('rightClickPaste', t('settings.rightClickPaste'))}
         {toggle('pasteGuard', t('settings.pasteGuard'), t('settings.pasteGuardHint'))}
+        {toggle(
+          'passwordAutofill',
+          t('settings.passwordAutofill'),
+          t('settings.passwordAutofillHint'),
+        )}
         {toggle('cursorBlink', t('settings.cursorBlink'))}
         {toggle('brightBold', t('settings.brightBold'))}
         {toggle('optionAsMeta', t('settings.optionAsMeta'))}

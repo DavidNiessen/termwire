@@ -717,7 +717,9 @@
     "triggerChooseSnippet": "Snippet",
     "triggerHosts": "Hosts (name or tag, empty: all)",
     "addTrigger": "Add trigger",
-    "removeTrigger": "Remove trigger"
+    "removeTrigger": "Remove trigger",
+    "passwordAutofill": "Offer saved passwords at password prompts",
+    "passwordAutofillHint": "When a command such as sudo asks for a password on a saved host, offer to type the host's saved password. Termwire types it straight from the vault, only after you confirm, and only while a password prompt is showing."
   },
   "sftp": {
     "actions": "Actions",
@@ -1171,6 +1173,11 @@
       "done_other": "Uploaded {{count}} items to {{dir}}",
       "failed": "Upload of {{name}} failed",
       "notConnected": "The session is not connected"
+    },
+    "password": {
+      "offer": "Fill the password saved for {{host}}?",
+      "label": "Password prompt",
+      "fill": "Fill"
     }
   },
   "window": {

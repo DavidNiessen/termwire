@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Terminal session commands.
 
-use crate::error::{CmdError, CmdResult};
+use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::sessions::{
     self, Input, OpenSessionRequest, PromptResponse, SessionEvent, SessionManager,
 };
@@ -67,6 +67,71 @@ pub fn session_write(
         return Err(CmdError::invalid("input too large"));
     }
     manager.send(&id, Input::Data(data.into_bytes()))
+}
+
+/// The password saved for the host of a session (its own or its identity's, after group
+/// inheritance), if it has one.
+fn saved_password(
+    app: &AppHandle,
+    info: &sessions::SessionInfo,
+) -> CmdResult<Option<core_model::SecretRef>> {
+    let Some(host_id) = info.host_id.as_deref() else {
+        return Ok(None);
+    };
+    Ok(match sessions::resolve::plan_for_host(app, host_id)? {
+        sessions::resolve::Plan::Ssh(plan) => plan.hops.last().and_then(|h| h.password),
+        sessions::resolve::Plan::Telnet(_) => None,
+    })
+}
+
+/// Whether the host of session `id` has a saved password the terminal can offer at a
+/// password prompt. Never returns the password.
+#[tauri::command]
+#[specta::specta]
+pub fn session_has_password(
+    app: AppHandle,
+    manager: State<'_, SessionManager>,
+    id: String,
+) -> bool {
+    manager
+        .get(&id)
+        .is_some_and(|(info, _)| saved_password(&app, &info).ok().flatten().is_some())
+}
+
+/// Types the password saved for the session's host into the session, followed by Enter, when
+/// its last line is a password prompt (`[sudo] password for me:`). The password goes from
+/// the vault straight to the session and never reaches the web UI. Refused at the shell's
+/// own prompt (with shell integration), where it would end up on the command line.
+#[tauri::command]
+#[specta::specta]
+pub fn session_fill_password(
+    app: AppHandle,
+    manager: State<'_, SessionManager>,
+    id: String,
+) -> CmdResult<()> {
+    let (info, blocks) = manager
+        .get(&id)
+        .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "session not found"))?;
+    {
+        let b = blocks.lock();
+        if b.has_integration() && !b.is_running() {
+            return Err(CmdError::invalid("no command is waiting for a password"));
+        }
+        let last = b.tail(1).pop().unwrap_or_default();
+        if !term_intel::password_prompt::is_password_prompt(&last) {
+            return Err(CmdError::invalid(
+                "the terminal is not asking for a password",
+            ));
+        }
+    }
+    let secret = saved_password(&app, &info)?
+        .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "no password is saved for this host"))?;
+    let mut data = app
+        .state::<crate::state::AppState>()
+        .with_vault(|v| Ok(v.get_secret(secret)?))?;
+    data.push(b'\r');
+    // Moved, not copied: the only copy left is the one the session writes (as typed input).
+    manager.send(&id, Input::Data(std::mem::take(&mut *data)))
 }
 
 /// Resizes the remote pseudo terminal.

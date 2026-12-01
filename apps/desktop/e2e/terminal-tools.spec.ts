@@ -264,3 +264,24 @@ test('uploads a file dropped on an SSH terminal into its directory', async ({ pa
   await expect(page.getByText('Uploaded notes.md to ~')).toBeVisible();
   await expect(page.getByTestId('upload-drop')).toHaveCount(0);
 });
+
+test('offers the saved password at a sudo prompt and types it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('sudo whoami\r');
+  const offer = page.getByTestId('password-offer');
+  await expect(offer).toContainText('Fill the password saved for router?');
+  await page.keyboard.press('Control+Enter');
+  await expect(offer).toHaveCount(0);
+  await expect.poll(() => text(page)).toMatch(/password for deploy: \n+root\n/);
+  // The password itself never shows in the terminal.
+  await expect.poll(() => text(page)).not.toContain('hunter22');
+
+  // Escape dismisses the offer; typing answers the prompt as usual.
+  await page.keyboard.type('sudo whoami\r');
+  await expect(offer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(offer).toHaveCount(0);
+  await page.keyboard.type('wrong\r');
+  await expect.poll(() => text(page)).toContain('Sorry, try again.');
+});

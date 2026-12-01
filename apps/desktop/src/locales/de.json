@@ -717,7 +717,9 @@
     "triggerChooseSnippet": "Snippet",
     "triggerHosts": "Hosts (Name oder Tag, leer: alle)",
     "addTrigger": "Auslöser hinzufügen",
-    "removeTrigger": "Auslöser entfernen"
+    "removeTrigger": "Auslöser entfernen",
+    "passwordAutofill": "Gespeicherte Passwörter bei Passwortabfragen anbieten",
+    "passwordAutofillHint": "Wenn ein Befehl wie sudo auf einem gespeicherten Host nach einem Passwort fragt, anbieten, das gespeicherte Passwort des Hosts einzugeben. Termwire tippt es direkt aus dem Tresor, nur nach deiner Bestätigung und nur, solange eine Passwortabfrage zu sehen ist."
   },
   "sftp": {
     "actions": "Aktionen",
@@ -1171,6 +1173,11 @@
       "done_other": "{{count}} Elemente nach {{dir}} hochgeladen",
       "failed": "Hochladen von {{name}} fehlgeschlagen",
       "notConnected": "Die Sitzung ist nicht verbunden"
+    },
+    "password": {
+      "offer": "Das für {{host}} gespeicherte Passwort eintragen?",
+      "label": "Passwortabfrage",
+      "fill": "Eintragen"
     }
   },
   "window": {

@@ -43,6 +43,7 @@ import {
   mockSessionClose,
   mockSessionOpen,
   mockSessionWrite,
+  mockFillPassword,
   mockTermComplete,
 } from './mockShell';
 import { fsHandlers, installMockFs } from './mockFs';
@@ -892,6 +893,8 @@ const handlers: Record<string, Handler> = {
   delete_secret: (a) => db.secrets.delete(a.id as string),
   session_open: (a) => mockSessionOpen(a, (id) => db.hosts.get(id)?.label),
   session_write: mockSessionWrite,
+  session_has_password: () => true,
+  session_fill_password: mockFillPassword,
   session_resize: () => null,
   session_close: mockSessionClose,
   session_respond: () => null,

@@ -21,6 +21,7 @@ import {
   ClipboardPaste,
   Copy,
   Eraser,
+  KeyRound,
   Lightbulb,
   Loader2,
   RotateCw,
@@ -99,6 +100,7 @@ import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { confirmAndOpen, linkHandler } from './links';
 import { plainTerminalText, sanitizePaste, stripControls, visibleControls } from './sanitize';
 import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
+import { isPasswordPrompt } from './passwordPrompt';
 import { reviewPaste } from './pasteGuard';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } from './triggers';
@@ -217,6 +219,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [vitals, setVitals] = useState<Vitals | null>(null);
   /** Refreshes the context bar (directory changed, a command finished). */
   const contextRef = useRef<() => void>(() => undefined);
+  /** A password prompt is showing and the host has a saved password to offer. */
+  const [passwordOffer, setPasswordOffer] = useState(false);
+  /** Whether the session's host has a saved password (`null`: not known yet). */
+  const hasPasswordRef = useRef<boolean | null>(null);
+  /** The row of a password prompt the user dismissed the offer for. */
+  const passwordDismissedRef = useRef<number | null>(null);
   /** A corrected command line after "command not found". */
   const [didYouMean, setDidYouMean] = useState<string | null>(null);
   /** The AI request answered inline under the prompt. */
@@ -641,6 +649,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
     term.onData((data) => {
       setDidYouMean(null);
+      // Typing at the prompt answers it: the offer goes away.
+      setPasswordOffer(false);
       // Typing or pasting edits the line again: an answer under it no longer applies.
       setInlineAi(null);
       if (data === '\r') aiArmedRef.current = false;
@@ -708,6 +718,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       scanFrom = term.registerMarker(y - cursorRow);
     };
     term.onWriteParsed(scanTriggers);
+    // A password prompt on the cursor's line: offer the host's saved password.
+    let passwordFrame = 0;
+    const checkPassword = () => {
+      passwordFrame = 0;
+      const buf = term.buffer.active;
+      const row = buf.baseY + buf.cursorY;
+      const show =
+        settingsRef.current.passwordAutofill &&
+        hasPasswordRef.current === true &&
+        buf.type === 'normal' &&
+        passwordDismissedRef.current !== row &&
+        isPasswordPrompt(buf.getLine(row)?.translateToString(true, 0, buf.cursorX) ?? '');
+      setPasswordOffer((cur) => (cur === show ? cur : show));
+    };
+    term.onWriteParsed(() => {
+      if (!passwordFrame) passwordFrame = requestAnimationFrame(checkPassword);
+    });
     term.onTitleChange((title) => {
       const current = useApp.getState().tabs.find((x) => x.id === tab.id);
       if (current?.kind === 'terminal' && current.customTitle) return;
@@ -1503,6 +1530,32 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (!active || !settings.autocomplete) acRef.current?.close();
   }, [active, settings.autocomplete]);
 
+  // Whether the host has a saved password to offer at password prompts (asked per session).
+  useEffect(() => {
+    hasPasswordRef.current = null;
+    const sid = tab.sessionId;
+    if (!sid || !tab.hostId) return;
+    let stale = false;
+    void commands
+      .sessionHasPassword(sid)
+      .then((v) => {
+        if (!stale) hasPasswordRef.current = v;
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [tab.sessionId, tab.hostId]);
+
+  /** Types the saved password at the prompt (the core does, straight from the vault). */
+  const fillPassword = () => {
+    const sid = sessionRef.current;
+    setPasswordOffer(false);
+    termRef.current?.focus();
+    if (!sid) return;
+    void commands.sessionFillPassword(sid).catch((e: unknown) => toast.error(errorMessage(e)));
+  };
+
   // Files dropped from the OS on an SSH terminal on screen are uploaded into the shell's
   // working directory, over the session's own SFTP channel.
   const uploadsOn =
@@ -1670,7 +1723,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
   // While a panel sits under the prompt, follow the prompt line: it moves as the shell redraws
   // it, the terminal scrolls or resizes, or the window changes size.
-  const showsInline = inlineAi !== null || didYouMean !== null;
+  const showsInline = inlineAi !== null || didYouMean !== null || passwordOffer;
   useEffect(() => {
     const term = termRef.current;
     const root = rootRef.current;
@@ -1902,6 +1955,30 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       sub.dispose();
     };
   }, [copyMode, t]);
+
+  // The password offer: Mod+Enter fills it, Escape dismisses it for this prompt.
+  useEffect(() => {
+    if (!passwordOffer || inlineAi || didYouMean) return;
+    const handler: InlineKeys = (e) => {
+      if (MODIFIER_KEYS.has(e.key)) return false;
+      const mod = isApple(platform) ? e.metaKey : e.ctrlKey;
+      if (e.key === 'Enter' && mod) {
+        fillPassword();
+        return true;
+      }
+      if (e.key === 'Escape') {
+        const buf = termRef.current?.buffer.active;
+        passwordDismissedRef.current = buf ? buf.baseY + buf.cursorY : null;
+        setPasswordOffer(false);
+        return true;
+      }
+      return false;
+    };
+    inlineKeysRef.current = handler;
+    return () => {
+      if (inlineKeysRef.current === handler) inlineKeysRef.current = null;
+    };
+  });
 
   // "Did you mean": Mod+Enter runs the correction, Tab puts it on the prompt to edit, Esc
   // dismisses it. Typing anything else dismisses it as well (see `onData`).
@@ -2208,6 +2285,43 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 label={t('terminal.dismiss')}
                 onClick={() => {
                   setDidYouMean(null);
+                  termRef.current?.focus();
+                }}
+              />
+            </div>
+          </div>
+        </InlinePanel>
+      ) : null}
+
+      {passwordOffer && !inlineAi && !didYouMean && !overlay && anchor ? (
+        <InlinePanel
+          anchor={anchor}
+          tone="accent"
+          label={t('terminal.password.label')}
+          testId="password-offer"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
+            <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
+              <KeyRound className="text-accent-text size-4 shrink-0" aria-hidden />
+              <span className="text-muted min-w-0 truncate">
+                {t('terminal.password.offer', { host: host?.label ?? tab.title })}
+              </span>
+            </div>
+            <div className="-mr-1 flex shrink-0 items-center gap-0.5">
+              <KeyHint
+                primary
+                testId="password-fill"
+                keys={formatShortcut(platform, 'Mod+↵')}
+                label={t('terminal.password.fill')}
+                onClick={fillPassword}
+              />
+              <KeyHint
+                keys="Esc"
+                label={t('terminal.dismiss')}
+                onClick={() => {
+                  const buf = termRef.current?.buffer.active;
+                  passwordDismissedRef.current = buf ? buf.baseY + buf.cursorY : null;
+                  setPasswordOffer(false);
                   termRef.current?.focus();
                 }}
               />

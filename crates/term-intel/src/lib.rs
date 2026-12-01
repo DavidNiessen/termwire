@@ -38,6 +38,7 @@ pub(crate) fn test_nonce() -> &'static str {
 pub mod complete;
 pub mod generators;
 pub mod history;
+pub mod password_prompt;
 pub mod redact;
 pub mod risk;
 pub mod scripts;

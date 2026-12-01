@@ -100,6 +100,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             entities::save_settings,
             session_cmd::session_open,
             session_cmd::session_write,
+            session_cmd::session_has_password,
+            session_cmd::session_fill_password,
             session_cmd::session_resize,
             session_cmd::session_close,
             session_cmd::session_respond,

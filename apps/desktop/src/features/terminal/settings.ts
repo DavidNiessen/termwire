@@ -60,6 +60,8 @@ export interface TerminalSettings {
   inlineImages: boolean;
   /** Rules that act on matching lines of output. */
   triggers: TriggerRule[];
+  /** Offer the host's saved password at a password prompt (`[sudo] password for me:`). */
+  passwordAutofill: boolean;
 }
 
 /** A user-defined output highlighting rule. */
@@ -109,4 +111,5 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   screenReader: false,
   inlineImages: true,
   triggers: [],
+  passwordAutofill: true,
 };
