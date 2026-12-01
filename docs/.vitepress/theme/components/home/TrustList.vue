@@ -34,7 +34,7 @@ const ROWS = [
 </script>
 
 <template>
-  <section class="trust">
+  <section class="trust" data-rail="Trust">
     <div class="container">
       <div class="head">
         <p class="eyebrow" v-reveal>Security model</p>

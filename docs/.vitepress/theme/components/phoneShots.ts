@@ -5,12 +5,12 @@
  */
 export const PHONE_SHOTS = {
   'phone-hosts': {
-    top: 'linear-gradient(90deg, rgb(27 23 45), rgb(43 42 81), rgb(20 23 35))',
-    bottom: 'rgb(21 20 27)',
+    top: 'linear-gradient(90deg, rgb(20 17 36), rgb(13 11 21), rgb(12 13 22))',
+    bottom: 'linear-gradient(90deg, rgb(12 11 16), rgb(8 7 12) 50%, rgb(22 31 48))',
   },
   'phone-terminal': {
-    top: 'rgb(21 20 27)',
-    bottom: 'linear-gradient(90deg, rgb(21 20 27), rgb(31 29 42) 12%)',
+    top: 'linear-gradient(90deg, rgb(18 17 38), rgb(15 13 25), rgb(11 12 19))',
+    bottom: 'linear-gradient(90deg, rgb(12 11 16), rgb(27 26 31) 12%, rgb(31 32 39))',
   },
 } as const;
 

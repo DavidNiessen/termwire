@@ -3,7 +3,8 @@
 /**
  * A scroll-driven tour of the real app. The screenshot stage stays pinned while the chapters
  * scroll past; each chapter cross-fades to its screenshot and moves a pulsing hotspot onto the
- * part of the UI it talks about. On narrow screens every chapter shows its own screenshot.
+ * part of the UI it talks about. Screens change with a 3D page turn: the outgoing one tilts back
+ * and sinks, the next rises into place. On narrow screens every chapter shows its own screenshot.
  */
 import { withBase } from 'vitepress';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -43,7 +44,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'terminal',
     alt: 'A terminal session in the see-through Pulse theme with the snippets side panel open',
-    hotspot: { x: 78.2, y: 5.9, w: 21.4, h: 45.8, label: 'Side panel' },
+    hotspot: { x: 80.2, y: 5.6, w: 19.2, h: 59, label: 'Side panel' },
     link: { text: 'The terminal', href: '/guide/terminal' },
   },
   {
@@ -58,7 +59,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'hosts',
     alt: 'The hosts view with groups, tagged host cards and the omnibox',
-    hotspot: { x: 18.7, y: 17.6, w: 69.35, h: 5.44, label: 'Omnibox' },
+    hotspot: { x: 17, y: 16.3, w: 72.4, h: 3.8, label: 'Omnibox' },
     link: { text: 'Hosts & groups', href: '/guide/hosts-and-groups' },
   },
   {
@@ -69,7 +70,7 @@ const CHAPTERS: Chapter[] = [
     points: ['Split and focus modes', 'Broadcast to every pane', 'Saved workspace templates'],
     image: 'workspace',
     alt: 'A workspace with four terminals side by side and broadcast input turned on',
-    hotspot: { x: 79.1, y: 5.44, w: 8.3, h: 4.16, label: 'Broadcast' },
+    hotspot: { x: 77.4, y: 5, w: 7.6, h: 3.2, label: 'Broadcast' },
     link: { text: 'Workspaces & broadcast', href: '/guide/workspaces' },
   },
   {
@@ -85,23 +86,8 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'agent',
     alt: 'An approval dialog for a command that Claude Code wants to run on a host',
-    hotspot: { x: 31.9, y: 33.4, w: 36.2, h: 33.1, label: 'Your call' },
+    hotspot: { x: 33.4, y: 33.8, w: 32.2, h: 31.4, label: 'Your call' },
     link: { text: 'AI agents (MCP)', href: '/guide/ai-agents' },
-  },
-  {
-    id: 'mobile',
-    kicker: 'Phones & tablets',
-    title: 'The same vault, in your pocket.',
-    text: 'A touch-first layout with a terminal key bar on iOS, iPadOS and Android. Pair a phone with a QR code and it syncs through your own storage.',
-    points: [
-      'Accessory key bar with Ctrl, Esc and arrows',
-      'Biometric unlock',
-      'QR-code device pairing',
-    ],
-    image: 'phone-hosts',
-    alt: 'The hosts list and a terminal session on a phone',
-    phones: true,
-    link: { text: 'Phones & tablets', href: '/guide/mobile' },
   },
 ];
 
@@ -127,7 +113,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 </script>
 
 <template>
-  <section id="tour" class="tour">
+  <section id="tour" class="tour" data-rail="Tour">
     <div class="head container">
       <p class="eyebrow" v-reveal>Take the tour</p>
       <h2 class="h-section" v-reveal="80">
@@ -189,14 +175,18 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
           </div>
           <div class="screen">
             <template v-for="(c, i) in CHAPTERS" :key="c.id">
-              <div v-if="c.phones" class="shot phones" :class="{ on: i === active }">
+              <div
+                v-if="c.phones"
+                class="shot phones"
+                :class="{ on: i === active, past: i < active }"
+              >
                 <PhoneMockup shot="phone-hosts" class="ph" />
                 <PhoneMockup shot="phone-terminal" class="ph" />
               </div>
               <img
                 v-else
                 class="shot"
-                :class="{ on: i === active }"
+                :class="{ on: i === active, past: i < active }"
                 :src="src(c.image)"
                 :alt="i === active ? c.alt : ''"
                 loading="lazy"
@@ -363,6 +353,9 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   overflow: hidden;
   isolation: isolate;
 }
+.screen {
+  perspective: 1600px;
+}
 .shot {
   position: absolute;
   inset: 0;
@@ -371,17 +364,21 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   object-fit: cover;
   background: #0d0c12;
   opacity: 0;
-  transform: scale(1.04);
-  filter: blur(8px);
+  /* Waiting below: tipped forward, a little large. */
+  transform: translate3d(0, 14%, 0) rotateX(-14deg) scale(1.04);
+  transform-origin: 50% 100%;
   transition:
-    opacity 0.7s var(--ease-out),
-    transform 0.9s var(--ease-out),
-    filter 0.7s var(--ease-out);
+    opacity 0.6s var(--ease-out),
+    transform 1s var(--ease-out);
 }
 .shot.on {
   opacity: 1;
   transform: none;
-  filter: none;
+}
+/* Gone: tilted back and sunk away. */
+.shot.past {
+  transform: translate3d(0, -10%, -120px) rotateX(18deg) scale(0.9);
+  transform-origin: 50% 0%;
 }
 .shot.phones {
   display: flex;

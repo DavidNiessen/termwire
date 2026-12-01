@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="lens-section">
+  <section class="lens-section" data-rail="Vault">
     <div class="container grid">
       <div class="copy">
         <p class="eyebrow" v-reveal>The vault</p>

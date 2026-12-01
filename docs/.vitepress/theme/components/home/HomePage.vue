@@ -1,23 +1,34 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
+/**
+ * The landing page, told as one story: the promise in the hero, one connection followed end to
+ * end, the app itself, what we promise, how the vault seals things, everything it does, every
+ * device, how sync works, a cipher to break, why to trust it, and the way in.
+ */
 import AppTour from './AppTour.vue';
 import CipherPlayground from './CipherPlayground.vue';
 import DecryptLens from './DecryptLens.vue';
+import DeviceParallax from './DeviceParallax.vue';
 import FeatureGrid from './FeatureGrid.vue';
 import FeatureMarquee from './FeatureMarquee.vue';
 import FinalCta from './FinalCta.vue';
 import HeroSection from './HeroSection.vue';
+import Manifesto from './Manifesto.vue';
 import SyncFlow from './SyncFlow.vue';
 import TrustList from './TrustList.vue';
+import WireJourney from './WireJourney.vue';
 </script>
 
 <template>
   <div class="home">
     <HeroSection />
     <FeatureMarquee />
+    <WireJourney />
     <AppTour />
+    <Manifesto />
     <DecryptLens />
     <FeatureGrid />
+    <DeviceParallax />
     <SyncFlow />
     <CipherPlayground />
     <TrustList />
