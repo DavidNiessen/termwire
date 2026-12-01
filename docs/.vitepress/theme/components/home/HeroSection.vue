@@ -243,36 +243,43 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
       <ShaderBackdrop />
       <div class="floor" aria-hidden="true" />
 
+      <div class="haze" aria-hidden="true" />
       <div class="copy container">
         <h1 class="display headline">
-          <span class="line">
+          <span class="line plx" style="--k: 1">
             <span v-for="(w, i) in words" :key="i" class="word" :style="{ '--i': i }"
               >{{ w }}&nbsp;</span
             >
           </span>
-          <span class="line serif accent-line">
+          <span class="line serif accent-line plx" style="--k: 0.78">
             <KeyReveal text="Nobody else’s." :delay="700" :duration="1300" />
           </span>
         </h1>
-        <p class="lede sub" v-reveal="300">
-          An SSH and SFTP client with a terminal that keeps up: command blocks, autocomplete for
-          about 300 tools and on-device AI. End-to-end encrypted, no account, no telemetry.
-        </p>
-        <div class="ctas" v-reveal="420">
-          <a v-magnetic="0.25" :href="withBase('/download')" class="btn btn-primary btn-lg">
-            <Download aria-hidden="true" />
-            <span>{{ downloadLabel }}</span>
-          </a>
-          <a v-magnetic="0.25" :href="withBase('/guide/')" class="btn btn-lg btn-glass">
-            <BookOpen aria-hidden="true" />
-            Read the docs
-            <ArrowRight class="btn-arrow" aria-hidden="true" />
-          </a>
+        <div class="plx" style="--k: 0.56">
+          <p class="lede sub" v-reveal="300">
+            An SSH and SFTP client with a terminal that keeps up: command blocks, autocomplete for
+            about 300 tools and on-device AI. End-to-end encrypted, no account, no telemetry.
+          </p>
         </div>
-        <p class="platforms" v-reveal="520">
-          Windows, macOS, Linux, iOS and Android.
-          <a :href="REPO_URL" target="_blank" rel="noreferrer">GPL-3.0 on GitHub.</a>
-        </p>
+        <div class="plx" style="--k: 0.4">
+          <div class="ctas" v-reveal="420">
+            <a v-magnetic="0.25" :href="withBase('/download')" class="btn btn-primary btn-lg">
+              <Download aria-hidden="true" />
+              <span>{{ downloadLabel }}</span>
+            </a>
+            <a v-magnetic="0.25" :href="withBase('/guide/')" class="btn btn-lg btn-glass">
+              <BookOpen aria-hidden="true" />
+              Read the docs
+              <ArrowRight class="btn-arrow" aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+        <div class="plx" style="--k: 0.28">
+          <p class="platforms" v-reveal="520">
+            Windows, macOS, Linux, iOS and Android.
+            <a :href="REPO_URL" target="_blank" rel="noreferrer">GPL-3.0 on GitHub.</a>
+          </p>
+        </div>
       </div>
 
       <div class="stage" aria-label="The Termwire app">
@@ -318,6 +325,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
               '--z': `${c.z}px`,
               '--d': c.d,
               '--act2': c.act === 2 ? 1 : 0,
+              '--depth': c.z / 100,
             }"
             aria-hidden="true"
           >
@@ -376,6 +384,8 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   z-index: -2;
   height: 100%;
   opacity: calc(1 - var(--b) * 0.55);
+  /* The farthest layer: barely moves. */
+  transform: translate3d(0, calc(var(--p) * -6vh), 0) scale(1.08);
 }
 /* A perspective grid that recedes as the window stands up. */
 .floor {
@@ -405,9 +415,40 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   align-items: center;
   padding-top: calc(var(--nav-h) + clamp(28px, 6vh, 72px));
   text-align: center;
-  transform: translate3d(0, calc(var(--ae) * -22vh), 0) scale(calc(1 - var(--ae) * 0.1));
-  opacity: clamp(0, 1 - var(--a) * 3.4, 1);
+}
+/*
+ * The header in layers: each part (--k, its depth) rises faster the nearer it is and drifts
+ * against the pointer by its depth, so the copy peels away in strata instead of leaving as one
+ * block.
+ */
+.plx {
+  --k: 0.5;
+  transform: translate3d(
+    calc(var(--tx) * var(--k) * -3px),
+    calc(var(--ae) * var(--k) * -40vh + var(--ty) * var(--k) * 3px),
+    0
+  );
+  /* Lower layers (smaller --k) are reached by the rising window first, so they fade first. */
+  opacity: clamp(0, 1 - var(--a) * (4 + (1 - var(--k)) * 2.5), 1);
   will-change: transform, opacity;
+}
+h1 .plx {
+  display: block;
+}
+/* A soft light behind the headline, the slowest layer of the header. */
+.haze {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  z-index: 0;
+  width: min(1100px, 90vw);
+  height: 60vh;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(var(--glow-1) / 0.22), transparent);
+  transform: translate3d(calc(-50% + var(--tx) * -1.5px), calc(-50% + var(--p) * -14vh), 0)
+    scale(calc(1 + var(--a) * 0.25));
+  opacity: calc(1 - var(--b));
+  pointer-events: none;
 }
 .headline {
   font-size: clamp(46px, 8.4vw, 124px);
@@ -627,7 +668,19 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   color: #f3f2f8;
   font-size: 13px;
   white-space: nowrap;
+  /*
+   * Parallax: each chip drifts with the scroll by its depth around the middle of its act, and
+   * leans with the pointer by its depth.
+   */
   transform: translate(-50%, -50%)
+    translate3d(
+      calc(var(--tx) * var(--depth) * 3px),
+      calc(
+        (0.35 + var(--act2) * 0.45 - var(--p)) * var(--depth) * 16vh + var(--ty) * var(--depth) *
+          -3px
+      ),
+      0
+    )
     translate3d(
       calc(var(--dx) * var(--out) * 1vw),
       calc(var(--dy) * var(--out) * 1vh + (1 - var(--in)) * 24px),
@@ -733,7 +786,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
 
 /* ------------------------------------------------------- smaller screens */
 /* Short viewports: the window already peeks in, the cue would only crowd it. */
-@media (max-height: 860px) {
+@media (max-height: 980px) {
   .cue {
     display: none;
   }
@@ -838,7 +891,8 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
     overflow: visible;
     padding-bottom: 64px;
   }
-  .copy {
+  .plx,
+  .haze {
     transform: none;
     opacity: 1;
   }
