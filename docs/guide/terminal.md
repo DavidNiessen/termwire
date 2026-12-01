@@ -119,6 +119,22 @@ With **block rendering** (on by default, **Settings → Terminal → Command blo
 - `clear`, `cls`, `Clear-Host`, `reset` (and anything that clears the scrollback) and **Clear** remove the cards. Cards keep the colours of the current theme when you switch themes. Full-screen programs (`vim`, `htop`, `less`) get the whole terminal while they run, and the cards come back when they exit.
 - The terminal itself does not change: rows that became cards are only hidden, so the shell (and Windows' ConPTY, which redraws the screen at fixed positions) sees it exactly as before, and turning the setting off shows everything in the terminal again. cmd reports no command lines, so it keeps classic rendering.
 
+### Prompt
+
+As in Warp, Termwire can draw the prompt itself: **context chips** on a line of their own, with the line you type on under them, starting at the left edge. Finished blocks keep the chips they had when the command ran. Choose in **Settings → Terminal → Prompt**:
+
+- **Termwire prompt** (the default): pick the chips and their order. Click a chip under **Add a chip** to add it, drag chips to reorder them (or focus one and press <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>), and click a chip's × to remove it. **Restore default** goes back to the working directory, git branch and git changes. The chips are:
+  - working directory, from your home folder as `~`;
+  - git branch, and git changes as `± 3` (the count of `git status --porcelain` lines);
+  - user, host, and user with host;
+  - Python virtualenv and conda environment;
+  - Kubernetes context (`current-context` of `$KUBECONFIG` or `~/.kube/config`);
+  - shell;
+  - date and time.
+- **Shell prompt (PS1)**: your shell's own prompt, as configured in its startup files (Starship, Powerlevel10k, oh-my-posh, …).
+
+The Termwire prompt needs [shell integration](#shell-integration) (bash, zsh, fish and PowerShell; cmd keeps its own prompt). With it, the integration replaces the shell's prompt with an empty line for the chips and reports the chips' values before each prompt; your startup files are not changed. A change applies to sessions started after it. Prompt themes that redraw the prompt by themselves after it appears (Powerlevel10k's asynchronous segments) can show through; choose the shell prompt for those.
+
 ### Block menu
 
 Right-click a block (with block rendering), click its `⋮`, or click its badge (without) for the same menu as in Warp:
