@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import {
   commands,
   errorMessage,
+  onRunbookRun,
   onVaultChanged,
   type Group,
   type Host,
@@ -20,6 +21,8 @@ import {
   type KeyMeta,
   type KnownHost,
   type PortForwardRule,
+  type Runbook,
+  type RunbookRun,
   type Snippet,
   type SnippetPackage,
   type WorkspaceTemplate,
@@ -42,6 +45,8 @@ const kindToKey: Record<string, string[]> = {
   identity: ['identities'],
   key: ['keys'],
   snippet: ['snippets'],
+  runbook: ['runbooks'],
+  runbookRun: ['runbookRuns'],
   package: ['packages'],
   forward: ['forwards'],
   knownHost: ['knownHosts'],
@@ -57,6 +62,7 @@ export function useVaultEvents(enabled: boolean): void {
     if (!enabled) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
+    let unlistenRuns: (() => void) | undefined;
     void onVaultChanged((e) => {
       const key = kindToKey[e.kind];
       void qc.invalidateQueries(key ? { queryKey: key } : undefined);
@@ -64,9 +70,19 @@ export function useVaultEvents(enabled: boolean): void {
       if (cancelled) u();
       else unlisten = u;
     });
+    // Runs in progress update the cached list in place.
+    void onRunbookRun((run) => {
+      qc.setQueryData<RunbookRun[]>(['runbookRuns'], (old) =>
+        old ? [run, ...old.filter((r) => r.id !== run.id)] : old,
+      );
+    }).then((u) => {
+      if (cancelled) u();
+      else unlistenRuns = u;
+    });
     return () => {
       cancelled = true;
       unlisten?.();
+      unlistenRuns?.();
     };
   }, [qc, enabled]);
 }
@@ -81,6 +97,9 @@ export const useIdentities = () => useList<Identity>('identities', () => command
 export const useKeys = () => useList<KeyMeta>('keys', () => commands.listKeys());
 export const useSnippets = () => useList<Snippet>('snippets', () => commands.listSnippets());
 export const usePackages = () => useList<SnippetPackage>('packages', () => commands.listPackages());
+export const useRunbooks = () => useList<Runbook>('runbooks', () => commands.listRunbooks());
+export const useRunbookRuns = () =>
+  useList<RunbookRun>('runbookRuns', () => commands.listRunbookRuns(null));
 export const useForwards = () =>
   useList<PortForwardRule>('forwards', () => commands.listForwards());
 export const useKnownHosts = () =>
@@ -120,6 +139,9 @@ export const useSaveKey = () => useSave<KeyMeta>('keys', (e) => commands.saveKey
 export const useDeleteKey = () => useDelete('keys', (id) => commands.deleteKeyMeta(id));
 export const useSaveSnippet = () => useSave<Snippet>('snippets', (e) => commands.saveSnippet(e));
 export const useDeleteSnippet = () => useDelete('snippets', (id) => commands.deleteSnippet(id));
+export const useSaveRunbook = () => useSave<Runbook>('runbooks', (e) => commands.saveRunbook(e));
+export const useDeleteRunbook = () =>
+  useDelete('runbooks', (id) => commands.deleteRunbook(id), ['runbookRuns']);
 export const useSavePackage = () =>
   useSave<SnippetPackage>('packages', (e) => commands.savePackage(e));
 export const useDeletePackage = () => useDelete('packages', (id) => commands.deletePackage(id));
