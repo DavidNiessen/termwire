@@ -20,6 +20,10 @@
 //! * Linux, iOS, Android — [`KeyStoreDevice`]: 32 random bytes in the OS key store (Secret
 //!   Service, iOS Keychain this-device-only, Android Keystore), as before.
 //!
+//! **Stored PINs** (PIN unlock not tied to the session) keep their device secret in the TPM on
+//! Windows ([`PcpTpm`], `hw_keys::platform::pcp`) and in the OS key store elsewhere, or where
+//! Windows has no TPM.
+//!
 //! **Passkeys** use `hw_keys::fido2::prf` on desktop; mobile has no passkey support yet.
 
 use std::sync::Arc;
@@ -62,6 +66,48 @@ pub fn passkeys() -> Arc<dyn PasskeyAuth> {
 /// The OS key store.
 pub fn key_store() -> Arc<dyn KeyStore> {
     Arc::new(OsKeyStore)
+}
+
+/// The TPM through Windows' Platform Crypto Provider: holds stored PINs' device secrets.
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PcpTpm;
+
+#[cfg(windows)]
+impl super::PinTpm for PcpTpm {
+    fn available(&self) -> bool {
+        hw_keys::platform::pcp::available()
+    }
+
+    fn seal(&self, name: &str, pin: &str, secret: &[u8]) -> CmdResult<Vec<u8>> {
+        Ok(hw_keys::platform::pcp::seal(name, pin, secret)?)
+    }
+
+    fn unseal(
+        &self,
+        name: &str,
+        pin: &str,
+        wrapped: &[u8],
+    ) -> CmdResult<Option<Zeroizing<Vec<u8>>>> {
+        use hw_keys::platform::pcp::Unsealed;
+        match hw_keys::platform::pcp::unseal(name, pin, wrapped) {
+            Ok(Unsealed::Secret(secret)) => Ok(Some(secret)),
+            Ok(Unsealed::WrongPin) => Ok(None),
+            Err(hw_keys::Error::PinBlocked) => Err(CmdError::new(
+                ErrorCode::Authentication,
+                "the TPM is locked after too many wrong PINs; wait a while or use another unlock method",
+            )),
+            Err(hw_keys::Error::KeyNotFound) => Err(CmdError::new(
+                ErrorCode::Authentication,
+                "the PIN's TPM key is missing; use another unlock method",
+            )),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn delete(&self, name: &str) -> CmdResult<()> {
+        Ok(hw_keys::platform::pcp::delete(name)?)
+    }
 }
 
 /// Device unlock through a key in the OS key store (no prompt of its own; on iOS and

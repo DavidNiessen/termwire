@@ -123,10 +123,13 @@ Turned off, PIN and device unlock open the vault right after a restart, and the 
 
 This is the PIN when **Ask for the master password after Termwire starts** is off.
 
-The KEK combines `Argon2id(PIN)` with a random 32-byte device secret held in the OS key store (on Windows in Credential Manager: binding the PIN to Windows Hello would turn every PIN entry into a Hello prompt). PINs have at least 4 characters; digits and letters are allowed.
+The KEK combines `Argon2id(PIN)` with a random 32-byte device secret. PINs have at least 4 characters; digits and letters are allowed. Where the device secret is kept:
+
+- **Windows with a TPM:** sealed by the TPM. Termwire creates a per-user RSA-2048 decryption key in the TPM through the Microsoft Platform Crypto Provider (NCrypt), with the PIN as the key's usage authorization, and stores in the slot only the device secret encrypted to that key (`meta = { type: "tpm", key, wrapped }`). To unlock, the TPM must decrypt it, and it does so only for the right PIN. Every wrong PIN counts against the TPM's dictionary-attack protection, which locks the TPM for a while after too many failures, and nothing on disk or in Credential Manager allows guessing the PIN offline. A wrong PIN is also counted by the vault as below. (Binding the PIN to Windows Hello instead would turn every PIN entry into a Hello prompt.) **This path is compiled and reviewed but has not yet been run on Windows.**
+- **Elsewhere, and on Windows without a TPM:** in the OS key store (Keychain, Secret Service, Android Keystore, Credential Manager).
 
 - The **attempt limit is enforced by the app**: the failure counter is raised in the vault file in one write transaction _before_ each attempt (so killing the app mid-attempt does not save a guess, and every handle of the file counts against the same limit), reset on success, and the 5th wrong PIN deletes the slot and its device secret.
-- That limit protects against someone at the keyboard. Someone with full access to your user account can copy the vault file **and** the device secret before trying, and then guess offline. Against that, only Argon2id helps: PINs use 512 MiB and 4 passes on desktop (128 MiB on phones), roughly a second per guess on a fast CPU — a 4-digit PIN falls within hours, a 6-character alphanumeric PIN takes far longer. Use a longer PIN, or no PIN, if that matters to you.
+- That limit protects against someone at the keyboard. Where the device secret is in the OS key store, someone with full access to your user account can copy the vault file **and** the device secret before trying, and then guess offline. Against that, only Argon2id helps: PINs use 512 MiB and 4 passes on desktop (128 MiB on phones), roughly a second per guess on a fast CPU — a 4-digit PIN falls within hours, a 6-character alphanumeric PIN takes far longer. Use a longer PIN, or no PIN, if that matters to you.
 
 ### Passkeys and security keys (`passkey`)
 

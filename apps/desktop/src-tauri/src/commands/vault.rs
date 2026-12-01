@@ -528,7 +528,15 @@ async fn gather(state: &AppState, snap: &Snapshot, method: &Method) -> CmdResult
             .await
         }
         UnlockRequest::Device => unlock::device_input(slots, platform::device().as_ref()).await,
-        UnlockRequest::Pin { pin } => unlock::pin_input(slots, ks.as_ref(), vault_id, pin),
+        UnlockRequest::Pin { pin } => {
+            // May ask the TPM, which takes a moment.
+            let (slots, pin) = (slots.to_vec(), Zeroizing::new(pin.clone()));
+            tauri::async_runtime::spawn_blocking(move || {
+                unlock::pin_input(&slots, ks.as_ref(), vault_id, &pin)
+            })
+            .await
+            .map_err(join_err)?
+        }
         UnlockRequest::Passkey { pin } => {
             unlock::passkey_input(slots, platform::passkeys().as_ref(), None, pin.as_deref()).await
         }
@@ -1032,6 +1040,7 @@ pub async fn vault_set_password(
             password: Some(Zeroizing::new(password.as_bytes().to_vec())),
             factor: None,
             account: None,
+            tpm_key: None,
         };
         add(&state, prepared, combined).await?;
     }
@@ -1142,10 +1151,10 @@ pub async fn vault_set_pin(
             // The replaced slot's device secret is no longer needed.
             let ks = platform::key_store();
             for s in old {
-                if let Ok(a) = unlock::meta_str(&s.meta, "account") {
-                    let _ = ks.delete(a);
-                }
+                let _ = unlock::forget_secret(&s, vault_id, ks.as_ref());
             }
+            // Nor is a session PIN.
+            forget_session_pin(&state)?;
         }
         None => {
             remove(&state, existing).await?;
@@ -1411,6 +1420,7 @@ pub async fn vault_set_two_factor(
             password: Some(Zeroizing::new(password.as_bytes().to_vec())),
             factor: None,
             account: None,
+            tpm_key: None,
         };
         add(&state, prepared, combined).await?;
     }

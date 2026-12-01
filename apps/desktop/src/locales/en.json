@@ -1151,7 +1151,7 @@
     "methodsTitle": "Unlock methods on this device",
     "methodsIntro": "Every method opens the same vault. Methods are stored on this device only, so set them up on each device. At least one method besides the PIN always remains.",
     "pinTitle": "PIN",
-    "pinHint": "A short PIN for this device: at least 4 digits or letters. After 5 wrong PINs, PIN unlock is removed and you need another method. Prefer 6 or more characters: someone who copies both the vault and this account's key store could guess PINs offline.",
+    "pinHint": "A short PIN for this device: at least 4 digits or letters. After 5 wrong PINs, PIN unlock is removed and you need another method. It works right after a restart. On a Windows PC with a TPM, the TPM checks the PIN and locks itself after too many wrong ones; elsewhere prefer 6 or more characters: someone who copies both the vault and this account's key store could guess PINs offline.",
     "sessionPinHint": "A short PIN for this device: at least 4 digits or letters. It opens the vault only after you have unlocked it with your master password or a security key since Termwire started, and only while Termwire runs: the vault file keeps it encrypted with the vault key, so nobody can guess it from a copy. After 5 wrong PINs it needs your master password again.",
     "sessionBound": "Ask for the master password after Termwire starts",
     "sessionBoundHint": "Recommended. The PIN and {{device}} work only after you have unlocked with your master password or a security key since Termwire started (unless the vault has neither). Off: they open the vault right after a restart, and the PIN is stored next to a secret in the system key store, where someone who copies both can guess it offline.",
