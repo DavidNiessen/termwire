@@ -57,7 +57,13 @@ function setup(rows = 8) {
   };
   const run = (cmd: string, out: string, code = 0) =>
     write(`${cmd}\r\n${E(cmd)}${C}${out}${D(code)}${A}$ ${B}`);
-  return { t, view, cards, modes, write, shown, run, cleared: () => cleared };
+  const lastBlock = () => {
+    const all = tracker.blocks();
+    const b = all[all.length - 1];
+    if (!b) throw new Error('no block');
+    return b;
+  };
+  return { t, view, cards, modes, write, shown, run, lastBlock, cleared: () => cleared };
 }
 
 describe('block view', () => {
@@ -148,8 +154,12 @@ describe('block view', () => {
     await s.run('dir', 'a\r\nb\r\n');
     // Clear-Host through ConPTY: the cursor goes home and the rows are blanked one by one.
     const blank = Array.from({ length: 24 }, (_, i) => `\x1b[${String(i + 1)};1H\x1b[K`).join('');
-    await s.write(`cls\r\n${E('cls')}${C}${blank}\x1b[H${D(0)}${A}PS> ${B}`);
+    await s.write(`cls\r\n${E('cls')}${C}${blank}\x1b[H${D(0)}`);
+    s.view.finished(s.lastBlock());
+    await s.write(`${A}PS> ${B}`);
     expect(s.shown()).toBe('PS>');
+    // cls clears the cards too, as clear does.
+    expect(s.cards).toEqual([]);
     await s.run('echo hi', 'hi\r\n');
     expect(s.cards.at(-1)?.command).toBe('echo hi');
     expect(s.shown()).toBe('$');

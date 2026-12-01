@@ -82,6 +82,9 @@ export interface BlockView {
   dispose: () => void;
 }
 
+/** Commands that clear the terminal. */
+const CLEAR_COMMAND = /^\s*(clear|cls|clear-host|reset|tput\s+(clear|reset))\s*$/i;
+
 export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView {
   const disposables: IDisposable[] = [];
   let promptSeen = false;
@@ -309,6 +312,12 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       return trimEnd(snap(b.prompt.line, end));
     },
     finished: (b) => {
+      // A clear command clears the cards too, also where the screen is cleared without
+      // clearing the scrollback (ConPTY redraws Clear-Host in place).
+      if (b.exit === 0 && CLEAR_COMMAND.test(b.command)) {
+        clear();
+        return;
+      }
       if (!carded.has(b.id)) finishedBlocks.set(b.id, b);
     },
     clearCards: clear,
