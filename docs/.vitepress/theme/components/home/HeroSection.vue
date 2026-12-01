@@ -45,10 +45,10 @@ import { useScene } from '../../composables/scroll';
 import PhoneMockup from '../PhoneMockup.vue';
 import AcceptLine from './AcceptLine.vue';
 import DecryptLine from './DecryptLine.vue';
-import FlapText from './FlapText.vue';
 import LIFTS from './heroLifts.json';
 import ShaderBackdrop from './ShaderBackdrop.vue';
 import StreamText from './StreamText.vue';
+import { useTypist } from './useTypist';
 
 const platform = usePlatform();
 const downloadLabel = computed(() => {
@@ -112,20 +112,29 @@ const lifts = SCREENS.flatMap(({ name, act }) =>
 const ACTS = [
   {
     kicker: 'The terminal',
+    cmd: 'open terminal',
     lines: ['A terminal that', 'thinks ahead.'],
     text: 'Command blocks, autocomplete for about 300 tools, history search and on-device AI, on every server you open.',
   },
   {
     kicker: 'The vault',
+    cmd: 'open vault',
     lines: ['Every host,', 'one sealed vault.'],
     text: 'Groups pass their settings down, the omnibox connects to anything you type, and your old setup comes along.',
   },
   {
     kicker: 'SFTP',
+    cmd: 'open sftp',
     lines: ['And a full', 'SFTP client.'],
     text: 'Files side by side, this device and any server. Transfers resume, and edits upload when you save.',
   },
 ];
+
+/** The words beneath the window, edited like a terminal line when the act changes. */
+const { shown, cursor, busy } = useTypist(
+  computed(() => [current.value.cmd, ...current.value.lines, current.value.text]),
+  ['type', 'type', 'type', 'output'],
+);
 
 /**
  * Chips: where each one rests on the window (percent of its box), how far it flies out when its
@@ -480,37 +489,28 @@ const LEDE =
           </div>
         </div>
         <div class="acts">
-          <div class="act">
+          <div class="act" :class="{ typing: busy }">
             <div class="act-head">
               <p class="act-kicker">
-                <FlapText class="act-count" :lines="[`0${act} / 03`]" />
+                <span class="mono act-count">0{{ act }} / 03</span>
                 <span class="act-bars" aria-hidden="true">
                   <i v-for="n in 3" :key="n" :style="{ '--f': `var(--f${n})` }" />
                 </span>
-                <FlapText :lines="[current.kicker]" :width="[12]" />
+                <span class="mono act-cmd" aria-hidden="true"
+                  ><span class="prompt">~ ❯</span> {{ shown[0] }}<i v-if="cursor === 0" class="cur"
+                /></span>
               </p>
-              <h2 class="act-title">
+              <h2 class="act-title mono">
                 <span class="sr-only">{{ current.lines.join(' ') }}</span>
-                <FlapText
-                  aria-hidden="true"
-                  tiles
-                  :lines="current.lines"
-                  :width="[15, 17]"
-                  :accent="[1]"
-                />
+                <span v-for="k in [1, 2]" :key="k" class="tl" :class="`tl-${k}`" aria-hidden="true"
+                  >{{ shown[k] }}<i v-if="cursor === k" class="cur"
+                /></span>
               </h2>
             </div>
-            <div class="act-texts">
-              <p
-                v-for="(t, i) in ACTS"
-                :key="t.kicker"
-                class="act-text"
-                :class="{ on: act === i + 1, prev: prevAct === i + 1 }"
-                :aria-hidden="act !== i + 1"
-              >
-                {{ t.text }}
-              </p>
-            </div>
+            <p class="act-text">
+              <span class="sr-only">{{ current.text }}</span>
+              <span aria-hidden="true">{{ shown[3] }}<i v-if="cursor === 3" class="cur" /></span>
+            </p>
           </div>
         </div>
       </div>
@@ -901,11 +901,11 @@ h1 .plx {
 }
 /* ------------------------------------------------------------ act text */
 /*
- * The words beneath the window: one band that stays for the whole scene and changes with it. A
- * counter and the act's name flip like a departure board, three bars fill with the scroll, the
- * headline is a split-flap board whose letters flip through to the next act's (shared letters
- * stay put), and the detail is rewritten by a scan line sweeping across it. --s: the band's
- * arrival as the window lands.
+ * The words beneath the window: one band that stays for the whole scene and is edited like a
+ * terminal when the act changes. A prompt runs the next act's command, the headline is
+ * backspaced to what the two share and the rest typed behind a block cursor, and the detail
+ * prints like command output. Three bars fill with the scroll. --s: the band's arrival as the
+ * window lands.
  */
 .acts {
   position: absolute;
@@ -938,7 +938,6 @@ h1 .plx {
   gap: 12px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--accent);
 }
 .act-count {
   color: var(--text-3);
@@ -963,88 +962,64 @@ h1 .plx {
   transform-origin: left;
   transform: scaleX(var(--f));
 }
+.act-cmd {
+  color: var(--text);
+  white-space: pre;
+}
+.prompt {
+  color: var(--ok);
+}
 .act-title {
-  margin-top: 14px;
-  font-size: clamp(22px, 2.6vw, 38px);
-  line-height: 1.1;
-  letter-spacing: 0;
+  margin-top: 12px;
+  font-size: clamp(22px, 2.7vw, 40px);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
   font-weight: 600;
 }
-
-/* The detail: the new text is painted in behind a scan line while the old is wiped away. */
-@property --wipe {
-  syntax: '<percentage>';
-  inherits: false;
-  initial-value: 0%;
+.tl {
+  display: block;
+  min-height: 1.12em;
+  white-space: pre;
 }
-.act-texts {
-  display: grid;
+.tl-2 {
+  color: color-mix(in oklab, var(--accent) 80%, var(--text));
+}
+/* The block cursor: solid while typing, blinking when idle. */
+.cur {
+  display: inline-block;
+  width: 0.58em;
+  height: 1em;
+  margin-left: 0.06em;
+  vertical-align: -0.14em;
+  border-radius: 0.08em;
+  background: var(--accent);
+  box-shadow: 0 0 0.5em rgb(var(--glow-1) / 0.7);
+  animation: cur-blink 1.05s steps(1) infinite;
+}
+.typing .cur {
+  animation: none;
+}
+@keyframes cur-blink {
+  50% {
+    opacity: 0;
+  }
 }
 .act-text {
-  grid-area: 1 / 1;
-  position: relative;
   max-width: 420px;
+  min-height: calc(1.55em * 3);
   padding-bottom: 0.3em;
   font-size: 16px;
   line-height: 1.55;
   color: var(--text-2);
-  opacity: 0;
   transform: translate3d(0, calc((1 - var(--s)) * 16px), 0);
 }
-.act-text.on,
-.act-text.prev {
-  opacity: 1;
+.act-text .cur {
+  width: 0.5em;
+  height: 0.95em;
+  background: var(--text-3);
+  box-shadow: none;
 }
-.act-text.on {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--wipe) - 18%), transparent var(--wipe));
-  mask-image: linear-gradient(90deg, #000 calc(var(--wipe) - 18%), transparent var(--wipe));
-  animation: wipe-in 1s var(--ease-in-out) 0.15s both;
-}
-.act-text.prev {
-  -webkit-mask-image: linear-gradient(90deg, transparent calc(var(--wipe) - 18%), #000 var(--wipe));
-  mask-image: linear-gradient(90deg, transparent calc(var(--wipe) - 18%), #000 var(--wipe));
-  animation: wipe-out 1s var(--ease-in-out) both;
-}
-/* The scan line itself, riding the edge of the new text. */
-.act-text.on::after {
-  content: '';
-  position: absolute;
-  top: -4px;
-  bottom: 0;
-  left: calc(var(--wipe) - 9%);
-  width: 2px;
-  border-radius: 2px;
-  background: var(--accent-2);
-  box-shadow: 0 0 14px 2px rgb(var(--glow-2) / 0.8);
-  animation:
-    wipe-in 1s var(--ease-in-out) 0.15s both,
-    scan-fade 1.15s linear both;
-}
-@keyframes wipe-in {
-  from {
-    --wipe: 0%;
-  }
-  to {
-    --wipe: 118%;
-  }
-}
-@keyframes wipe-out {
-  from {
-    --wipe: 0%;
-  }
-  to {
-    --wipe: 118%;
-  }
-}
-@keyframes scan-fade {
-  0%,
-  80% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
+
 .cue {
   position: absolute;
   left: 50%;
@@ -1082,19 +1057,20 @@ h1 .plx {
   .device {
     --w: min(1160px, 92vw, calc((100svh - 330px) * 1.6));
   }
+  /* Left-aligned like a terminal, in a box as wide as the longest line so it never shifts. */
   .act {
     display: block;
-    width: min(92vw, 560px);
-    text-align: center;
+    width: max-content;
+    max-width: 92vw;
+  }
+  .tl {
+    min-width: 17ch;
   }
   .act-text {
     display: none;
   }
-  .act-kicker {
-    justify-content: center;
-  }
   .act-title {
-    font-size: clamp(18px, 4.4vw, 30px);
+    font-size: clamp(20px, 5.4vw, 30px);
   }
 }
 
