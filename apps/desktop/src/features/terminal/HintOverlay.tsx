@@ -57,7 +57,13 @@ export function HintOverlay({
     <div className="absolute inset-0 z-20" data-testid="hint-overlay">
       {hints.map((h, i) => {
         const live = h.label.startsWith(typed);
-        const width = Math.min(cellWidth(h.text), cols - h.col) * cw;
+        // In the terminal by cell, in a card by its box.
+        const box = h.box ?? {
+          left: left + h.col * cw,
+          top: top + h.row * ch,
+          width: Math.min(cellWidth(h.text), cols - h.col) * cw,
+          height: ch,
+        };
         return (
           <div key={`${String(i)}-${h.label}`}>
             <div
@@ -66,7 +72,7 @@ export function HintOverlay({
                 'pointer-events-none absolute rounded-[3px] border',
                 live ? 'border-accent bg-accent/15' : 'border-transparent',
               )}
-              style={{ left: left + h.col * cw, top: top + h.row * ch, width, height: ch }}
+              style={box}
             />
             <button
               type="button"
@@ -81,12 +87,12 @@ export function HintOverlay({
                 live ? 'bg-warning text-black' : 'bg-surface-3 text-subtle opacity-40',
               )}
               style={{
-                left: left + h.col * cw,
-                top: top + h.row * ch,
-                height: ch,
+                left: box.left,
+                top: box.top,
+                height: box.height,
                 fontFamily,
                 fontSize: Math.max(9, fontSize - 2),
-                lineHeight: `${String(ch)}px`,
+                lineHeight: `${String(box.height)}px`,
               }}
             >
               <span className="opacity-50">{h.label.slice(0, typed.length)}</span>

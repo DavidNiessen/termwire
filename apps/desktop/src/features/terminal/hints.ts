@@ -25,6 +25,8 @@ export interface Hint {
   /** Viewport row and column of the first cell. */
   row: number;
   col: number;
+  /** Where it is outside the terminal (a card of block rendering), relative to the overlay. */
+  box?: { left: number; top: number; width: number; height: number };
 }
 
 /** Labels are typed with these keys, home row first. */
@@ -184,14 +186,22 @@ export function hintsFor(lines: ScreenLine[], rows: number): Hint[] {
       if (p && p.row >= 0 && p.row < rows) found.push({ m, row: p.row, col: p.col });
     }
   }
+  return labelHints(found);
+}
+
+/** Labels for matches (on screen or elsewhere): one per distinct text. */
+export function labelHints(
+  found: { m: Match; row: number; col: number; box?: Hint['box'] }[],
+): Hint[] {
   const distinct = [...new Set(found.map((f) => f.m.text))];
   const labels = makeLabels(distinct.length);
   const byText = new Map(distinct.map((text, i) => [text, labels[i] ?? '']));
-  return found.map(({ m, row, col }) => ({
+  return found.map(({ m, row, col, box }) => ({
     label: byText.get(m.text) ?? '',
     kind: m.kind,
     text: m.text,
     row,
     col,
+    ...(box ? { box } : {}),
   }));
 }
