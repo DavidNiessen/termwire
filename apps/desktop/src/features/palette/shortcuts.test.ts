@@ -95,6 +95,21 @@ describe('shortcuts', () => {
     }
   });
 
+  it('finds with Ctrl+F when the text editor shortcuts are on', () => {
+    const ctrlF = key('f', 'KeyF', { ctrlKey: true });
+    // Off: Ctrl+F goes to the shell (readline's forward-char).
+    expect(actionFor(ctrlF, buildKeymap(false), false, 'terminal')).toBeNull();
+    const editor = buildKeymap(false, {}, true);
+    expect(editor.search).toEqual(['Ctrl+Shift+F', 'Ctrl+F']);
+    expect(actionFor(ctrlF, editor, false, 'terminal')).toBe('search');
+    // A changed shortcut is kept as set; macOS has ⌘F already.
+    expect(buildKeymap(false, { search: ['Ctrl+Shift+F'] }, true).search).toEqual(['Ctrl+Shift+F']);
+    expect(buildKeymap(true, {}, true).search).toEqual(['Mod+F', 'Mod+Shift+F']);
+    expect(actionFor(key('b', 'KeyB', { ctrlKey: true }), editor, false, 'terminal')).toBe(
+      'bookmarkBlock',
+    );
+  });
+
   it('records bindings from key presses', () => {
     expect(bindingFromEvent(key('t', 'KeyT', { metaKey: true, shiftKey: true }), true)).toBe(
       'Mod+Shift+T',

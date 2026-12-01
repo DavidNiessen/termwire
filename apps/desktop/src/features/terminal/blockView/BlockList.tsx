@@ -22,7 +22,7 @@ import { badgeText, formatDuration } from '../blocks';
 import { filterLines } from '../blockTools';
 import { findMatches } from '../hints';
 import { PromptChips } from '../PromptChips';
-import type { ChipId } from '../promptChips';
+import type { ChipId } from '../promptContext';
 import type { Card } from './controller';
 import { resolveColour, type ColourScheme, type RunStyle, type StyledLine } from './snapshot';
 

@@ -32,7 +32,8 @@ export type TerminalAction =
   | 'paste'
   | 'installIntegration'
   | 'hints'
-  | 'copyMode';
+  | 'copyMode'
+  | 'bookmarkBlock';
 
 export const terminalRegistry = new Map<string, TerminalHandle>();
 

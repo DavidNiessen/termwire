@@ -610,7 +610,7 @@
     "never": "Never",
     "optionAsMeta": "Use Option as Meta key",
     "editorKeys": "Text-editor shortcuts",
-    "editorKeysHint": "The command at the prompt edits like a text field: Ctrl+A or Shift with the arrows, Home and End select; typing replaces the selection, Backspace deletes it, Ctrl+X cuts it. Ctrl+Backspace/Delete delete a word, Ctrl+←/→ move by word. Full-screen programs such as vim or tmux still get these keys.",
+    "editorKeysHint": "The command at the prompt edits like a text field: Ctrl+A or Shift with the arrows, Home and End select; typing replaces the selection, Backspace deletes it, Ctrl+X cuts it. Ctrl+Backspace/Delete delete a word, Ctrl+←/→ move by word, Ctrl+F finds. Full-screen programs such as vim or tmux still get these keys.",
     "osc52": "Remote clipboard writes (OSC 52)",
     "osc52Hint": "Lets programs like tmux and vim copy to your clipboard",
     "passwordChanged": "Master password changed",
@@ -759,7 +759,11 @@
       "date": "Date",
       "time": "Time"
     },
-    "promptMoveHint": "Drag to move, or Alt+←/→"
+    "promptMoveHint": "Drag to move, or Alt+←/→",
+    "shortcutProfileAt": "New tab with terminal profile 1–9",
+    "shortcutToPrompt": "Back down to the prompt (scrolled up in block rendering)",
+    "shortcutSelectAll": "Select the command line (text editor shortcuts)",
+    "shortcutDeleteWord": "Delete the previous / next word"
   },
   "sftp": {
     "actions": "Actions",
@@ -888,7 +892,8 @@
     "resizePaneDown": "Move divider down",
     "zoomPane": "Maximize / restore pane",
     "hints": "Select text by hint",
-    "copyMode": "Copy mode"
+    "copyMode": "Copy mode",
+    "bookmarkBlock": "Bookmark the selected block"
   },
   "snippets": {
     "all": "All",

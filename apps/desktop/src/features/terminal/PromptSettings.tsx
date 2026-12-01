@@ -17,7 +17,7 @@ import { useApp } from '@/stores/app';
 
 import { palette } from './blockView/snapshot';
 import { Chip, chipColour, PromptChips } from './PromptChips';
-import { CHIP_IDS, chipText, DEFAULT_CHIPS, SAMPLE_CONTEXT, type ChipId } from './promptChips';
+import { CHIP_IDS, chipText, DEFAULT_CHIPS, SAMPLE_CONTEXT, type ChipId } from './promptContext';
 import { terminalBackdrop, themeColors } from './themes';
 
 /** `list` with the item at `from` moved to `to`. */

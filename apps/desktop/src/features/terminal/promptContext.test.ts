@@ -11,7 +11,7 @@ import {
   normalizeChips,
   shortPath,
   type PromptContext,
-} from './promptChips';
+} from './promptContext';
 
 describe('prompt chips', () => {
   it('reads what the scripts report', () => {

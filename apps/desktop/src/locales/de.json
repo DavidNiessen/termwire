@@ -610,7 +610,7 @@
     "never": "Nie",
     "optionAsMeta": "Wahltaste als Meta-Taste verwenden",
     "editorKeys": "Tastenkürzel wie im Texteditor",
-    "editorKeysHint": "Der Befehl am Prompt lässt sich wie ein Textfeld bearbeiten: Strg+A oder Umschalt mit Pfeilen, Pos1 und Ende markieren; Tippen ersetzt die Markierung, Rücktaste löscht sie, Strg+X schneidet sie aus. Strg+Rücktaste/Entf löschen ein Wort, Strg+←/→ springen wortweise. Vollbildprogramme wie vim oder tmux bekommen diese Tasten weiterhin.",
+    "editorKeysHint": "Der Befehl am Prompt lässt sich wie ein Textfeld bearbeiten: Strg+A oder Umschalt mit Pfeilen, Pos1 und Ende markieren; Tippen ersetzt die Markierung, Rücktaste löscht sie, Strg+X schneidet sie aus. Strg+Rücktaste/Entf löschen ein Wort, Strg+←/→ springen wortweise, Strg+F sucht. Vollbildprogramme wie vim oder tmux bekommen diese Tasten weiterhin.",
     "osc52": "Zwischenablage-Schreiben durch Server (OSC 52)",
     "osc52Hint": "Erlaubt Programmen wie tmux und vim, in deine Zwischenablage zu kopieren",
     "passwordChanged": "Master-Passwort geändert",
@@ -759,7 +759,11 @@
       "date": "Datum",
       "time": "Uhrzeit"
     },
-    "promptMoveHint": "Zum Verschieben ziehen, oder Alt+←/→"
+    "promptMoveHint": "Zum Verschieben ziehen, oder Alt+←/→",
+    "shortcutProfileAt": "Neuer Tab mit Terminalprofil 1–9",
+    "shortcutToPrompt": "Zurück zum Prompt (in der Blockdarstellung hochgescrollt)",
+    "shortcutSelectAll": "Befehlszeile markieren (Texteditor-Kürzel)",
+    "shortcutDeleteWord": "Vorheriges / nächstes Wort löschen"
   },
   "sftp": {
     "actions": "Aktionen",
@@ -888,7 +892,8 @@
     "resizePaneDown": "Trennlinie nach unten",
     "zoomPane": "Bereich maximieren / wiederherstellen",
     "hints": "Text per Hinweis auswählen",
-    "copyMode": "Kopiermodus"
+    "copyMode": "Kopiermodus",
+    "bookmarkBlock": "Ausgewählten Block markieren"
   },
   "snippets": {
     "all": "Alle",

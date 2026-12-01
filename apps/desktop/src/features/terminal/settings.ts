@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { DEFAULT_CHIPS, type ChipId } from './promptChips';
+import { DEFAULT_CHIPS, type ChipId } from './promptContext';
 import type { TriggerRule } from './triggers';
 
 /** Terminal preferences stored (encrypted) in the vault settings document `terminal`. */

@@ -73,6 +73,7 @@ import {
 } from '../features/terminal/tabActions';
 import { useProfileSetup } from '../features/terminal/profiles';
 import { useTabRestore } from '../features/terminal/restore';
+import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/terminal/settings';
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
 import { useTerminalFocusReturn } from '../features/terminal/focusReturn';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
@@ -121,10 +122,15 @@ function useShortcuts(onLock: () => void) {
   const platform = usePlatform();
   const sessions = useSessions();
   const { settings: overrides } = useSettings<ShortcutOverrides>(SHORTCUTS_DOC, NO_OVERRIDES);
+  const { settings: terminal } = useSettings<TerminalSettings>(
+    'terminal',
+    DEFAULT_TERMINAL_SETTINGS,
+  );
+  const editorShortcuts = terminal.editorShortcuts;
   const apple = isApple(platform);
   useEffect(() => {
-    useKeymap.getState().set(apple, overrides);
-  }, [apple, overrides]);
+    useKeymap.getState().set(apple, overrides, editorShortcuts);
+  }, [apple, overrides, editorShortcuts]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.type !== 'keydown' || e.isComposing) return;

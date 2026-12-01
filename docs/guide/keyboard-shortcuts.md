@@ -53,6 +53,7 @@ The pinned Vault and SFTP tabs count as tabs 1 and 2. **New terminal tab** opens
 | Select text by hint           | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>                           | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd>              |
 | Copy mode                     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd>                  |
 | Search in terminal            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                               | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
+| Bookmark the selected block   | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                | <kbd>⌘</kbd>+<kbd>B</kbd>                               |
 | Clear terminal                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
 | Larger / smaller / reset text | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                  | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 | Copy selection                | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
@@ -84,6 +85,7 @@ On Windows and Linux, **Text-editor shortcuts** (on by default, in **Settings �
 | <kbd>Esc</kbd>                                                                                         | Drop the selection                                               |
 | <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> / <kbd>Delete</kbd>                                               | Delete the previous or next word                                 |
 | <kbd>Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd>                                                              | Move by word                                                     |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd>                                                                           | Search in the terminal (also in **Settings → Shortcuts**)        |
 
 Text selected with the mouse inside the command works the same way. The keys work in every shell, cmd and PowerShell included, because Termwire turns them into plain key presses for the line at the prompt; full-screen programs (vim, tmux, less, …) still receive them unchanged. <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> keep their shell meaning (suspend, yank). Turn the setting off to get the shell's own meaning back for the others, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> jumping to the start of the line in bash and zsh.
 

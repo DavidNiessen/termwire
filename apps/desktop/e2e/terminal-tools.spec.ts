@@ -686,3 +686,47 @@ test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isM
   await expect(card.locator('header .vp-card-line').first()).toHaveText('echo hi');
   await page.screenshot({ path: 'test-results/termwire-prompt.png' });
 });
+
+test('Ctrl+F finds with the text editor shortcuts, and block shortcuts follow the settings', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('echo marked\r');
+  const card = page.getByTestId('block-card').filter({ hasText: 'echo marked' });
+  await expect(card).toHaveCount(1);
+  // Ctrl+F opens the search, as in a text editor (the text editor shortcuts are on).
+  await page.keyboard.press('Control+f');
+  const find = page.getByRole('textbox', { name: 'Search output' });
+  await expect(find).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(find).toBeHidden();
+  // Ctrl+B bookmarks the selected block.
+  await card.locator('.vp-card-line').last().click();
+  await expect(card).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('Control+b');
+  await expect(card).toHaveAttribute('data-bookmarked', 'true');
+  await page.keyboard.press('Control+b');
+  await expect(card).not.toHaveAttribute('data-bookmarked', 'true');
+  // Settings → Shortcuts shows both, and changing one changes the key.
+  await page.getByRole('tab', { name: /Vault/ }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove Ctrl+F' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Remove Mod+B' }).click();
+  await page
+    .getByRole('button', { name: 'Add a shortcut for Bookmark the selected block' })
+    .click();
+  await page.keyboard.press('Control+Alt+b');
+  await page.getByRole('button', { name: 'Hosts', exact: true }).click();
+  await page
+    .getByRole('tab', { name: /router/ })
+    .first()
+    .click();
+  await card.locator('.vp-card-line').last().click();
+  await page.keyboard.press('Control+b');
+  await expect(card).not.toHaveAttribute('data-bookmarked', 'true');
+  await page.keyboard.press('Control+Alt+b');
+  await expect(card).toHaveAttribute('data-bookmarked', 'true');
+});

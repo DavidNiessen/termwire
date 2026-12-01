@@ -41,6 +41,7 @@ import {
   SHORTCUTS_DOC,
   SHORTCUT_GROUPS,
   bindingFromEvent,
+  defaultBindings,
   conflicts,
   useKeymap,
   type ShortcutId,
@@ -50,7 +51,7 @@ import { SyncSettings } from '../sync/SyncSettings';
 import { ProofDialog } from '../vault-lock/Proof';
 import { isValidPattern } from '../terminal/highlight';
 import { ProfilesSettings } from '../terminal/ProfilesSettings';
-import { normalizeChips } from '../terminal/promptChips';
+import { normalizeChips } from '../terminal/promptContext';
 import { PromptSettings } from '../terminal/PromptSettings';
 import type { TriggerAction, TriggerRule } from '../terminal/triggers';
 import {
@@ -808,6 +809,7 @@ function Shortcuts() {
   } = useSettings<ShortcutOverrides>(SHORTCUTS_DOC, NO_OVERRIDES);
   const keymap = useKeymap((s) => s.keymap);
   const apple = useKeymap((s) => s.apple);
+  const editorShortcuts = useKeymap((s) => s.editorShortcuts);
   const [recording, setRecording] = useState<ShortcutId | null>(null);
   const clashes = conflicts(keymap);
   const set = (id: ShortcutId, keys: string[]) => update({ ...overrides, [id]: keys });
@@ -823,7 +825,7 @@ function Shortcuts() {
           {SHORTCUTS.filter((s) => s.group === group).map((s) => {
             const keys = keymap[s.id];
             const custom = overrides[s.id] !== undefined;
-            const defaults = apple ? s.apple : s.other;
+            const defaults = defaultBindings(s, apple, editorShortcuts);
             return (
               <Row key={s.id} label={t(s.label)}>
                 <span className="flex flex-wrap items-center justify-end gap-1.5">
@@ -904,6 +906,31 @@ function Shortcuts() {
         <Row label={t('settings.shortcutGoTo')}>
           <KeyCaps binding="Mod+1" />
         </Row>
+        <Row label={t('settings.shortcutProfileAt')}>
+          <KeyCaps binding="Mod+Shift+1" />
+        </Row>
+        <Row label={t('settings.shortcutToPrompt')}>
+          <KeyCaps binding="Esc" />
+        </Row>
+        {!apple && editorShortcuts ? (
+          <>
+            <Row label={t('settings.shortcutSelectAll')}>
+              <KeyCaps binding="Ctrl+A" />
+            </Row>
+            <Row label={t('settings.shortcutWordJump')}>
+              <span className="flex gap-2">
+                <KeyCaps binding="Ctrl+←" />
+                <KeyCaps binding="Ctrl+→" />
+              </span>
+            </Row>
+            <Row label={t('settings.shortcutDeleteWord')}>
+              <span className="flex gap-2">
+                <KeyCaps binding="Ctrl+⌫" />
+                <KeyCaps binding="Ctrl+Del" />
+              </span>
+            </Row>
+          </>
+        ) : null}
         {apple ? (
           <>
             <Row label={t('settings.shortcutLineStartEnd')}>
