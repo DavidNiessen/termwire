@@ -518,7 +518,7 @@ function RunDialog({ runId, onClose }: { runId: string; onClose: () => void }) {
           <table className="w-full border-separate border-spacing-0 text-[12.5px]">
             <thead>
               <tr>
-                <th className="text-muted sticky left-0 py-1.5 pr-3 text-left font-medium">
+                <th className="text-muted py-1.5 pr-3 text-left font-medium">
                   {t('runbooks.host')}
                 </th>
                 {run.stepLabels.map((l, i) => (
@@ -533,7 +533,7 @@ function RunDialog({ runId, onClose }: { runId: string; onClose: () => void }) {
             <tbody>
               {run.hosts.map((h, hi) => (
                 <tr key={h.host}>
-                  <td className="sticky left-0 py-1 pr-3 font-bold whitespace-nowrap">{h.label}</td>
+                  <td className="py-1 pr-3 font-bold whitespace-nowrap">{h.label}</td>
                   {h.steps.map((s, si) => (
                     <td key={si} className="px-1 py-1">
                       <button
