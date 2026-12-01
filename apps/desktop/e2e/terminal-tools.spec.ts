@@ -98,7 +98,7 @@ test('shows a notification a program sends with OSC 9', async ({ page, isMobile 
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
   await page.keyboard.type("printf '\\e]9;Build done\\a'\r");
-  await expect(page.getByText('Build done')).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]').getByText('Build done')).toBeVisible();
 });
 
 test('copy mode moves through the output and selects with the keyboard', async ({
@@ -414,6 +414,29 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   await page.keyboard.type("printf '\\e[?1049l'\r");
   await expect(scroll).toHaveAttribute('data-view', 'blocks');
   await expect(long).toHaveCount(1);
+
+  // Ctrl+Shift+↑ selects the last block, ↑ the one before; Escape goes back to the prompt.
+  await page.keyboard.press('Control+Shift+ArrowUp');
+  const selected = page.locator('[data-testid="block-card"][data-selected]');
+  await expect(selected).toHaveAttribute(
+    'data-key',
+    (await cards.last().getAttribute('data-key')) ?? '',
+  );
+  await page.keyboard.press('ArrowUp');
+  await expect(selected).toHaveAttribute(
+    'data-key',
+    (await cards.nth(-2).getAttribute('data-key')) ?? '',
+  );
+  await page.keyboard.press('Escape');
+  await expect(selected).toHaveCount(0);
+  // A click selects a block, Ctrl+C copies it, typing goes on at the prompt.
+  await long.locator('header').click({ position: { x: 40, y: 8 } });
+  await expect(long).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('Control+c');
+  await expect(page.getByText('Copied', { exact: true })).toBeVisible();
+  await page.keyboard.type('x');
+  await expect(selected).toHaveCount(0);
+  await page.keyboard.press('Backspace');
 
   // clear empties the blocks, as it empties the scrollback.
   await page.keyboard.type('clear\r');
