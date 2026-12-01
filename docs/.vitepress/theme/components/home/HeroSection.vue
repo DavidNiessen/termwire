@@ -47,6 +47,7 @@ import AcceptLine from './AcceptLine.vue';
 import DecryptLine from './DecryptLine.vue';
 import LIFTS from './heroLifts.json';
 import ShaderBackdrop from './ShaderBackdrop.vue';
+import StreamText from './StreamText.vue';
 
 const platform = usePlatform();
 const downloadLabel = computed(() => {
@@ -347,6 +348,9 @@ onBeforeUnmount(() => {
 /** The headline, accepted like an autocomplete suggestion, then the second line decrypts. */
 const HEADLINE = 'SSH, SFTP and a terminal';
 const decryptAt = 760 + 60 + 24 * (HEADLINE.length - 1) + 200;
+/** The lede streams in like an answer from the local AI; key phrases then light up. */
+const LEDE =
+  'Connect to your servers over [SSH|cyan], move files over [SFTP|mint] and work in a [terminal|iris] with command blocks, autocomplete for about 300 tools and on-device AI. Hosts and keys live in an [end-to-end encrypted vault|rose]. No account, no telemetry.';
 </script>
 
 <template>
@@ -366,10 +370,8 @@ const decryptAt = 760 + 60 + 24 * (HEADLINE.length - 1) + 200;
           </span>
         </h1>
         <div class="plx" style="--k: 0.56">
-          <p class="lede sub" v-reveal="1100">
-            Connect to your servers over SSH, move files over SFTP and work in a terminal with
-            command blocks, autocomplete for about 300 tools and on-device AI. Hosts and keys live
-            in an end-to-end encrypted vault. No account, no telemetry.
+          <p class="lede sub">
+            <StreamText :source="LEDE" :start="1180" :step="26" />
           </p>
         </div>
         <div class="plx" style="--k: 0.4">
