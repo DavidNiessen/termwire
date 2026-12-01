@@ -121,8 +121,8 @@
     "ok": "OK"
   },
   "defaultTerminal": {
-    "appPaths": "Über „Ausführen“ starten",
-    "appPathsHint": "termwire in „Ausführen“ (Win+R) eingeben oder in einem Terminal mit start termwire starten.",
+    "appPaths": "Über „Ausführen“ und Explorer starten",
+    "appPathsHint": "termwire oder tw in die Adressleiste des Explorers oder in „Ausführen“ (Win+R) eingeben, um einen Tab in diesem Ordner zu öffnen, oder in einem Terminal start tw verwenden.",
     "confirmScript": "{{program}} ausführen? Die Datei wurde aus dem Internet geladen.",
     "contextMenu": "„In Termwire öffnen“ für Ordner",
     "contextMenuHint": "Fügt den Eintrag zum Explorer-Menü von Ordnern und Laufwerken hinzu. Unter Windows 11 steht er unter „Weitere Optionen anzeigen“.",
@@ -197,6 +197,8 @@
     "address": "Adresse",
     "agentForwarding": "Agent-Weiterleitung",
     "agentForwardingHint": "Erlaubt diesem Server, deine Schlüssel für weitere Verbindungen zu nutzen. Nur für vertrauenswürdige Server aktivieren.",
+    "x11Forwarding": "X11-Weiterleitung",
+    "x11ForwardingHint": "Zeigt grafische Programme, die auf diesem Server gestartet werden, auf deinem Bildschirm an. Sie können deine anderen Fenster und Tastatureingaben sehen, daher nur für vertrauenswürdige Server aktivieren. Braucht einen X-Server auf diesem Computer (XQuartz unter macOS, VcXsrv oder X410 unter Windows).",
     "allHosts": "Alle Hosts",
     "appearance": "Darstellung",
     "breadcrumb": "Gruppenpfad",
@@ -295,6 +297,7 @@
   },
   "import": {
     "addIntegration": "Hinzufügen und synchronisieren",
+    "another": "Weiteren Import starten",
     "cloudNote": "Zugangsdaten bleiben auf diesem Gerät und werden nie synchronisiert. Verwende nur Lesezugriff.",
     "cloudSynced_one": "{{count}} Host importiert",
     "cloudSynced_other": "{{count}} Hosts importiert",
@@ -303,7 +306,7 @@
     "detect": "Datei wählen und Format erkennen …",
     "fromCloud": "Cloud",
     "fromFile": "Datei",
-    "knownHosts": "Vertrauenswürdige Host-Schlüssel inklusive @cert-authority",
+    "knownHosts": "Vertrauenswürdige Host-Schlüssel inklusive @cert-authority. Legt keine Hosts an: dafür ~/.ssh/config importieren",
     "moba": "Lesezeichen und Ordner aus MobaXterm",
     "openssh": "Hosts, Jump-Hosts, Weiterleitungen und Schlüsseldateien aus ~/.ssh/config",
     "provider": "Anbieter",
@@ -455,10 +458,13 @@
     "noConnectionsHint": "Tippe auf einen Host in deinem Tresor, um dich zu verbinden.",
     "settings": "Einstellungen",
     "snippets": "Snippets",
+    "runbooks": "Runbooks",
     "unlocked": "Entsperrt",
     "vault": "Tresor",
     "collapse": "Seitenleiste einklappen",
-    "expand": "Seitenleiste ausklappen"
+    "expand": "Seitenleiste ausklappen",
+    "main": "Hauptnavigation",
+    "openConnections": "{{count}} offen"
   },
   "palette": {
     "actions": "Aktionen",
@@ -560,6 +566,7 @@
     "ask": "Nachfragen",
     "autoLock": "Nach Inaktivität sperren",
     "autoLockHint": "Entfernt entschlüsselte Daten aus dem Speicher",
+    "autoLockHintAutoUnlock": "Entfernt entschlüsselte Daten aus dem Speicher und schließt Sitzungen. Mit automatischem Entsperren öffnet ein Klick den Tresor wieder: Die Sperre verbirgt ihn, hält aber niemanden fern.",
     "autoReconnect": "Nach Netzverlust automatisch neu verbinden",
     "autocomplete": "Autovervollständigung",
     "autocompleteHint": "Vorschläge aus Verlauf, Snippets, den auf dem Rechner installierten Befehlen, Pfaden, Git-Branches, Skripten und rund 300 Befehlsbeschreibungen. Entfernte Dateien werden über einen SFTP-Kanal derselben Verbindung gelesen. Keine KI.",
@@ -586,6 +593,8 @@
     "lockOnBackgroundHint": "Smartphones und Tablets",
     "lockOnSleep": "Sperren, wenn der Computer in den Ruhezustand geht",
     "lockOnSleepHint": "Sperrt, sobald der Computer wieder aufwacht",
+    "lockOnScreenLock": "Sperren, wenn der Bildschirm gesperrt wird",
+    "lockOnScreenLockHint": "Sperrt, sobald das Betriebssystem den Bildschirm sperrt",
     "minutes_one": "{{count}} Minute",
     "minutes_other": "{{count}} Minuten",
     "never": "Nie",
@@ -659,7 +668,7 @@
     "ghostText": "Inline-Vorschlag aus dem Verlauf",
     "ghostTextHint": "Zeigt den Rest eines passenden Befehls in Grau; → oder Ende übernimmt ihn, Strg+→ (⌥→ unter macOS) ein Wort.",
     "syntaxHighlight": "Befehlszeile hervorheben",
-    "syntaxHighlightHint": "Färbt Befehle, Optionen, Zeichenketten und Variablen beim Tippen; nicht installierte Befehle werden rot.",
+    "syntaxHighlightHint": "Färbt Befehle, Unterbefehle, Optionen und Variablen beim Tippen in den Farben deines Terminal-Themes; nicht installierte Befehle werden rot gestrichelt unterstrichen. Benötigt die Shell-Integration.",
     "commandBlocks": "Befehlsblöcke",
     "commandBlocksHint": "Trennlinien, Exit-Status und Dauer je Befehl, Springen zwischen Befehlen und Kopieren ihrer Ausgabe. Braucht die Shell-Integration.",
     "notifyAfter": "Bei langen Befehlen benachrichtigen",
@@ -843,6 +852,56 @@
     "targets": "Ziel-Hosts",
     "variablesHint": "Nutze {{a}} oder {{b}} für Werte, die vor dem Ausführen abgefragt werden"
   },
+  "runbooks": {
+    "addStep": "Schritt hinzufügen",
+    "asks": "Fragt vorher",
+    "confirm": "Vor diesem Schritt fragen",
+    "continue": "Weiter",
+    "continueOnError": "Bei Fehler weitermachen",
+    "deleteRun": "Diesen Lauf löschen",
+    "description": "Beschreibung",
+    "edit": "Runbook bearbeiten",
+    "empty": "Keine Runbooks",
+    "emptyDescription": "Verkette Befehle zu Schritten, führe sie auf vielen Hosts gleichzeitig aus und behalte ein Protokoll jedes Laufs.",
+    "exit": "Exit {{code}}",
+    "expect": "Erwartete Ausgabe",
+    "expectPlaceholder": "Erwartete Ausgabe (optional), z. B. active (running)",
+    "history": "Verlauf",
+    "historyHint": "Läufe werden auf diesem Gerät gespeichert, die letzten 20 je Runbook.",
+    "historyTitle": "Läufe von „{{label}}“",
+    "host": "Host",
+    "hostCount_one": "{{count}} Host",
+    "hostCount_other": "{{count}} Hosts",
+    "intro": "Schritte laufen im Gleichschritt auf vielen Hosts, mit Prüfungen, Rückfragen und Protokoll.",
+    "moreSteps_one": "und {{count}} weiterer Schritt",
+    "moreSteps_other": "und {{count}} weitere Schritte",
+    "name": "Name",
+    "namePlaceholder": "z. B. Web-App ausrollen",
+    "new": "Neues Runbook",
+    "noOutput": "Keine Ausgabe",
+    "noRuns": "Dieses Runbook lief auf diesem Gerät noch nicht.",
+    "noTerminal": "Schritte laufen ohne Terminal, wie ssh host 'skript': Programme, die nach Eingaben fragen (sudo mit Passwort, Rückfragen), schlagen fehl. Nutze sudo -n oder beantworte Fragen nicht-interaktiv.",
+    "pickCell": "Wähle einen Schritt eines Hosts, um seine Ausgabe zu sehen.",
+    "removeStep": "Schritt entfernen",
+    "search": "Runbooks durchsuchen",
+    "status": {
+      "cancelled": "Gestoppt",
+      "failed": "Fehlgeschlagen",
+      "pending": "Ausstehend",
+      "running": "Läuft",
+      "skipped": "Übersprungen",
+      "succeeded": "Erfolgreich",
+      "waiting": "Wartet"
+    },
+    "stepLabel": "Name von Schritt {{n}}",
+    "stepLabelPlaceholder": "Name des Schritts, z. B. Neue Version holen",
+    "stepScript": "Skript von Schritt {{n}}",
+    "steps": "Schritte",
+    "stop": "Stoppen",
+    "timeout": "Zeitlimit in Sekunden",
+    "timeoutPlaceholder": "Zeitlimit (s)",
+    "waiting": "„{{step}}“ wartet auf dich, bevor er auf allen Hosts läuft."
+  },
   "status": {
     "connected": "Verbunden",
     "connecting": "Verbinde",
@@ -925,7 +984,10 @@
     "secretKey": "Secret Access Key",
     "syncNow": "Jetzt synchronisieren",
     "title": "Synchronisierung",
-    "type": "Speichertyp"
+    "type": "Speichertyp",
+    "exportProve": "Mit ihrer Passphrase öffnet die Datei diesen Tresor. Bestätige zuerst, dass du ihn öffnen kannst:",
+    "pairProve": "Das andere Gerät erhält diesen Tresor und seinen Schlüssel. Bestätige zuerst, dass du den Tresor öffnen kannst:",
+    "pairShowCode": "Kopplungscode anzeigen"
   },
   "tabs": {
     "close": "{{title}} schließen",
@@ -949,7 +1011,8 @@
       "bell": "Die Glocke hat geläutet"
     },
     "confirmClose": "Hier läuft noch ein Befehl. Trotzdem schließen? Der Befehl wird beendet.",
-    "confirmCloseTitle": "Diesen Tab schließen?"
+    "confirmCloseTitle": "Diesen Tab schließen?",
+    "actions": "Tab-Aktionen"
   },
   "terminal": {
     "autocomplete": {
@@ -1005,17 +1068,20 @@
     },
     "ai": {
       "title": "KI nach einem Befehl fragen",
-      "placeholder": "Beschreibe, was du tun willst, z. B. „Dateien über 1 GB finden“",
-      "disabled": "Die lokale KI ist aus. Schalte sie unter Einstellungen → Lokale KI ein, um Befehle aus einer Beschreibung zu erhalten; das Modell läuft auf diesem Gerät.",
       "openSettings": "Einstellungen öffnen",
       "fixing": "Sehe mir den letzten fehlgeschlagenen Befehl an…",
-      "local": "Auf diesem Gerät erzeugt · wird nie ohne dich ausgeführt",
       "risk": {
         "low": "Geringes Risiko",
         "medium": "Mittleres Risiko",
         "high": "Hohes Risiko",
         "critical": "Kritisch"
-      }
+      },
+      "thinking": "Befehl wird erstellt…",
+      "retry": "Erneut versuchen",
+      "back": "Zurück",
+      "runAnyway": "Trotzdem ausführen",
+      "confirmRisk": "{{risk}}: Prüfe den Befehl und drücke dann erneut Enter, um ihn auszuführen.",
+      "disabledShort": "Die lokale KI ist aus."
     },
     "composer": {
       "title": "Befehlseditor",
@@ -1058,7 +1124,8 @@
     "searchWord": "Ganzes Wort",
     "searchRegex": "Regulärer Ausdruck",
     "openLinkTitle": "Diesen Link im Browser öffnen?",
-    "openLink": "Link öffnen"
+    "openLink": "Link öffnen",
+    "dismiss": "Verwerfen"
   },
   "window": {
     "close": "Schließen",
@@ -1114,6 +1181,7 @@
     "keyStore": "diesem Gerät",
     "unlockWith": "Mit {{method}} entsperren",
     "method": {
+      "autoUnlock": "Entsperren",
       "password": "Mit Master-Passwort entsperren",
       "pin": "Mit PIN entsperren",
       "passkey": "Mit Sicherheitsschlüssel entsperren",
@@ -1121,6 +1189,7 @@
       "recoveryCode": "Wiederherstellungscode"
     },
     "short": {
+      "autoUnlock": "Automatisch entsperren",
       "password": "Master-Passwort",
       "pin": "PIN",
       "passkey": "Sicherheitsschlüssel",
@@ -1133,6 +1202,8 @@
     "pinMismatch": "Die PINs stimmen nicht überein",
     "pinAttemptsLeft_one": "Noch {{count}} Versuch, dann wird das Entsperren per PIN entfernt",
     "pinAttemptsLeft_other": "Noch {{count}} Versuche, dann wird das Entsperren per PIN entfernt",
+    "sessionPinAttemptsLeft_one": "Noch {{count}} Versuch, bevor die PIN wieder dein Master-Passwort braucht",
+    "sessionPinAttemptsLeft_other": "Noch {{count}} Versuche, bevor die PIN wieder dein Master-Passwort braucht",
     "keyPin": "PIN des Sicherheitsschlüssels",
     "keyPinHint": "Bei Schlüsseln mit Fingerabdrucksensor leer lassen.",
     "touchKey": "Berühre deinen Sicherheitsschlüssel …",
@@ -1146,10 +1217,16 @@
       "keyStore": "Bewahrt einen Entsperrschlüssel im System-Schlüsselspeicher dieses Geräts auf."
     },
     "deviceUnavailable": "{{method}} ist auf diesem Gerät nicht eingerichtet.",
+    "deviceUnsignedBuild": "{{method}} benötigt eine signierte Version von Termwire. Dieser Build hat nicht die dafür nötige Schlüsselbund-Berechtigung.",
     "methodsTitle": "Entsperrmethoden auf diesem Gerät",
     "methodsIntro": "Jede Methode öffnet denselben Tresor. Methoden werden nur auf diesem Gerät gespeichert, richte sie also auf jedem Gerät ein. Mindestens eine Methode außer der PIN bleibt immer bestehen.",
     "pinTitle": "PIN",
-    "pinHint": "Eine kurze PIN für dieses Gerät: mindestens 4 Ziffern oder Buchstaben. Nach 5 falschen PINs wird das Entsperren per PIN entfernt und du brauchst eine andere Methode. Besser 6 oder mehr Zeichen: Wer den Tresor und den Schlüsselspeicher dieses Kontos kopiert, könnte PINs offline durchprobieren.",
+    "pinHint": "Eine kurze PIN für dieses Gerät: mindestens 4 Ziffern oder Buchstaben. Nach 5 falschen PINs wird das Entsperren per PIN entfernt und du brauchst eine andere Methode. Sie funktioniert direkt nach einem Neustart. Auf einem Windows-PC mit TPM prüft das TPM die PIN und sperrt sich nach zu vielen falschen; sonst besser 6 oder mehr Zeichen: Wer den Tresor und den Schlüsselspeicher dieses Kontos kopiert, könnte PINs offline durchprobieren.",
+    "sessionPinHint": "Eine kurze PIN für dieses Gerät: mindestens 4 Ziffern oder Buchstaben. Sie öffnet den Tresor erst, nachdem du ihn seit dem Start von Termwire mit deinem Master-Passwort oder einem Sicherheitsschlüssel entsperrt hast, und nur solange Termwire läuft: Die Tresordatei enthält sie nur mit dem Tresorschlüssel verschlüsselt, niemand kann sie aus einer Kopie erraten. Nach 5 falschen PINs braucht sie wieder dein Master-Passwort.",
+    "sessionBound": "Nach dem Start von Termwire nach dem Master-Passwort fragen",
+    "sessionBoundHint": "Empfohlen. Die PIN und {{device}} funktionieren erst, nachdem du seit dem Start von Termwire mit deinem Master-Passwort oder einem Sicherheitsschlüssel entsperrt hast (außer der Tresor hat keins von beiden). Aus: Sie öffnen den Tresor direkt nach einem Neustart, und die PIN wird neben einem Geheimnis im Schlüsselspeicher des Systems gespeichert, wo jemand, der beides kopiert, sie offline erraten kann.",
+    "sessionBoundRemovesPin": "Die PIN wird in beiden Modi unterschiedlich gespeichert und deshalb entfernt. Lege sie danach neu fest.",
+    "quickAfterUnlock": "Die PIN und {{device}} funktionieren wieder, nachdem du mit deinem Master-Passwort oder einem Sicherheitsschlüssel entsperrt hast.",
     "on": "An",
     "setPin": "PIN festlegen",
     "changePin": "PIN ändern",
@@ -1202,7 +1279,19 @@
     "recoveryRemoveTitle": "Wiederherstellungscodes entfernen?",
     "recoverySave": "Als Datei speichern",
     "recoveryFileSaved": "Wiederherstellungscodes gespeichert",
+    "rotateTitle": "Tresorschlüssel",
+    "rotateHint": "Beim Rotieren wird alles in diesem Tresor mit einem neuen Schlüssel neu verschlüsselt. Tu das, nachdem du ein Passwort, einen Sicherheitsschlüssel oder Wiederherstellungscodes entfernt hast, die jemand anderes kennen könnte, oder wenn ein Gerät oder eine Kopie des Tresors offengelegt sein könnte: Danach kann niemand, der den alten Schlüssel hatte, den Tresor lesen, auch nicht mit einer alten Kopie der Datei.",
+    "rotateSuggested": "Du hast einen Zugang zu diesem Tresor entfernt oder ersetzt. Wer ihn kannte und eine alte Kopie der Tresordatei hat, kann den Tresor entschlüsseln, bis du seinen Schlüssel rotierst.",
+    "rotateConsequences": "Master-Passwort, automatisches Entsperren, die PIN und Wiederherstellungscodes (ein neuer Satz) bleiben. Geräte-Entsperrung, Sicherheitsschlüssel und eine gespeicherte PIN werden entfernt: Richte sie neu ein. Der Tresor bekommt eine neue Identität: Kopple deine anderen Geräte neu. Die Synchronisierung beginnt in deinem Speicher neu; die alte Kopie bleibt dort, bis du sie löschst. Frühere Backups behalten den alten Schlüssel. Offene Sitzungen müssen geschlossen sein.",
+    "rotateButton": "Tresorschlüssel rotieren",
+    "rotateDone": "Der Tresorschlüssel wurde rotiert",
+    "rotateLogsLost_one": "{{count}} Sitzungsprotokoll konnte nicht neu verschlüsselt werden und lässt sich nicht mehr öffnen",
+    "rotateLogsLost_other": "{{count}} Sitzungsprotokolle konnten nicht neu verschlüsselt werden und lassen sich nicht mehr öffnen",
+    "rotateNeedsPassword": "Zum Rotieren des Tresorschlüssels braucht es ein Master-Passwort. Ist die Zwei-Faktor-Entsperrung an, schalte sie zuerst aus.",
+    "integrityTitle": "Änderungen an diesem Tresor",
+    "integrityWarning": "Termwire hat in der Tresordatei Entsperrmethoden oder Einstellungen gefunden, die es nicht selbst angelegt hat, und sie rückgängig gemacht. Jemand könnte Zugriff auf dieses Gerät gehabt haben; erwäge, den Tresorschlüssel zu rotieren.",
     "turnOn": "Einschalten",
+    "turnOff": "Ausschalten",
     "proveDescription": "Bestätige mit einer der Entsperrmethoden des Tresors, dass du es bist.",
     "proveRecoveryHint": "Der Code wird verbraucht.",
     "provePrompted": "Du wirst beim Klick auf „{{action}}“ zur Bestätigung aufgefordert."

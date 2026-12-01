@@ -7,12 +7,14 @@ import {
   KeyRound,
   LifeBuoy,
   Lock,
+  LockOpen,
   RefreshCw,
   ShieldCheck,
   Usb,
 } from 'lucide-react';
 import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
 import { Logo } from '@/components/Logo';
 import { Button } from '@/components/ui/button';
@@ -27,7 +29,13 @@ import {
   type VaultStatus,
 } from '@/lib/ipc';
 
-import { availableMethods, deviceLabelKey, type LockMethod } from './methods';
+import {
+  availableMethods,
+  deviceLabelKey,
+  deviceUnavailableKey,
+  type LockMethod,
+  quickUnlockWaiting,
+} from './methods';
 
 /** Rough password strength estimate (0-4) for user feedback only. */
 export function passwordStrength(pw: string): number {
@@ -86,7 +94,7 @@ function Promises() {
 }
 
 const panel =
-  'bg-surface-1/80 border-border-strong flex flex-col gap-4 rounded-[24px] border p-6 shadow-[var(--shadow)] backdrop-blur-xl sm:p-7';
+  'bg-surface-1 glass border-glass-border flex flex-col gap-4 rounded-[28px] border p-6 shadow-[var(--shadow)] sm:p-7';
 
 function RestoreOrPair({
   mode,
@@ -204,6 +212,7 @@ function RestoreOrPair({
 export type LockScreenStart = 'create' | 'restore' | 'pair';
 
 const methodIcon: Record<LockMethod, ReactNode> = {
+  autoUnlock: <LockOpen className="size-4" />,
   device: <Fingerprint className="size-4" />,
   pin: <Hash className="size-4" />,
   passkey: <Usb className="size-4" />,
@@ -247,6 +256,8 @@ function UnlockForm({
       setPin('');
       setKeyPin('');
       setCode('');
+      // Details are listed in Settings → Security.
+      if (next.integrityIssues.length > 0) toast.warning(t('unlock.integrityWarning'));
       onChange(next);
     } catch (err) {
       setError(errorMessage(err));
@@ -272,6 +283,9 @@ function UnlockForm({
     if (busy || !method) return;
     const keyPinOrNull = caps.passkeyNeedsPin && keyPin ? keyPin : null;
     switch (method) {
+      case 'autoUnlock':
+        void unlock({ method: 'autoUnlock' });
+        break;
       case 'device':
         void unlock({ method: 'device' });
         break;
@@ -294,8 +308,10 @@ function UnlockForm({
   };
 
   const attemptsHint =
-    status.methods.pin && status.methods.pinAttemptsLeft < 5
-      ? t('unlock.pinAttemptsLeft', { count: status.methods.pinAttemptsLeft })
+    status.methods.pinReady && status.methods.pinAttemptsLeft < 5
+      ? t(status.methods.sessionPin ? 'unlock.sessionPinAttemptsLeft' : 'unlock.pinAttemptsLeft', {
+          count: status.methods.pinAttemptsLeft,
+        })
       : undefined;
 
   const keyPinField =
@@ -347,6 +363,12 @@ function UnlockForm({
       {method === null ? (
         <p className="text-muted text-[13px]" role="alert">
           {error ?? t('unlock.noMethods')}
+        </p>
+      ) : null}
+
+      {quickUnlockWaiting(status.methods) ? (
+        <p className="text-subtle text-xs" role="note">
+          {t('unlock.quickAfterUnlock', { device: t(deviceLabelKey(caps.device)) })}
         </p>
       ) : null}
 
@@ -412,7 +434,7 @@ function UnlockForm({
 
       {keyPinField}
 
-      {(method === 'device' || method === 'passkey') && error ? (
+      {(method === 'device' || method === 'passkey' || method === 'autoUnlock') && error ? (
         <p className="text-danger text-xs" role="alert">
           {error}
         </p>
@@ -425,7 +447,7 @@ function UnlockForm({
           size="lg"
           loading={busy}
           disabled={!canSubmit}
-          autoFocus={method === 'device' || method === 'passkey'}
+          autoFocus={method === 'device' || method === 'passkey' || method === 'autoUnlock'}
         >
           {methodIcon[method]}
           {method === 'password' || method === 'pin' || method === 'recoveryCode'
@@ -612,7 +634,10 @@ function CreateForm({
   const canCreate =
     /^[A-Za-z0-9_-]{1,64}$/.test(name) &&
     !taken &&
-    (password.length === 0 ? device : password.length >= 8 && password === confirm);
+    (password.length === 0
+      ? // A key-store device key alone would leave the vault on one prompt-less entry.
+        device && caps.device !== 'keyStore'
+      : password.length >= 8 && password === confirm);
 
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
@@ -692,7 +717,7 @@ function CreateForm({
           <span className="text-subtle block text-xs">
             {caps.deviceAvailable
               ? t(`unlock.deviceHint.${caps.device}`)
-              : t('unlock.deviceUnavailable', { method: deviceName })}
+              : t(deviceUnavailableKey(caps.deviceUnavailable), { method: deviceName })}
           </span>
         </span>
         <Switch

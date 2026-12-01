@@ -33,6 +33,7 @@ pub struct SshPlan {
     pub proxy: Option<ProxyConfig>,
     pub agent_forwarding: bool,
     pub agent_confirm: bool,
+    pub x11_forwarding: bool,
     pub env: Vec<(String, String)>,
     pub startup_script: Option<String>,
     pub keepalive: Option<Duration>,
@@ -132,6 +133,7 @@ fn ssh_plan(snap: &Snapshot, target: &Host) -> CmdResult<SshPlan> {
         proxy: cfg.ssh.proxy.clone(),
         agent_forwarding: cfg.ssh.agent_forwarding.unwrap_or(false),
         agent_confirm: cfg.ssh.agent_confirm.unwrap_or(true),
+        x11_forwarding: cfg.ssh.x11_forwarding.unwrap_or(false),
         env: cfg
             .ssh
             .env
@@ -224,6 +226,7 @@ pub fn plan_for_quick(
         proxy: None,
         agent_forwarding: false,
         agent_confirm: true,
+        x11_forwarding: false,
         env: Vec::new(),
         startup_script: None,
         keepalive: Some(Duration::from_secs(u64::from(Defaults::KEEPALIVE_SECS))),

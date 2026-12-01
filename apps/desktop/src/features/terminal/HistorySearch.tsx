@@ -60,7 +60,7 @@ export function HistorySearch({
       role="dialog"
       aria-label={t('terminal.historySearch.title')}
       data-testid="history-search"
-      className="bg-surface-2/95 border-border animate-fade-in absolute inset-x-3 bottom-3 z-30 flex max-h-[60%] flex-col overflow-hidden rounded-xl border shadow-[var(--shadow)] backdrop-blur-md"
+      className="glass-pop animate-fade-in absolute inset-x-3 bottom-3 z-30 flex max-h-[60%] flex-col overflow-hidden rounded-xl border"
     >
       <div className="border-border flex items-center gap-2 border-b px-3">
         <Search className="text-subtle size-4 shrink-0" aria-hidden />

@@ -23,6 +23,8 @@ mod launch;
 mod mobile;
 mod net;
 mod prefs;
+#[cfg(desktop)]
+mod screen_lock;
 mod sessions;
 #[cfg(desktop)]
 mod sleep;
@@ -32,8 +34,8 @@ mod unlock;
 
 use commands::{
     agent as agent_cmd, ai, complete, data, entities, files, forwarding, keys,
-    launch as launch_cmd, logs, platform, sessions as session_cmd, sync as sync_cmd, update,
-    vault as vault_cmd,
+    launch as launch_cmd, logs, platform, runbooks, sessions as session_cmd, sync as sync_cmd,
+    update, vault as vault_cmd,
 };
 use state::AppState;
 use tauri::Manager;
@@ -62,6 +64,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             vault_cmd::vault_save_recovery_codes,
             vault_cmd::vault_delete,
             vault_cmd::vault_set_auto_unlock,
+            vault_cmd::vault_set_session_unlock,
+            vault_cmd::vault_rotate_key,
             entities::list_hosts,
             entities::save_host,
             entities::delete_host,
@@ -90,6 +94,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             entities::list_workspaces,
             entities::save_workspace,
             entities::delete_workspace,
+            entities::list_runbooks,
+            entities::save_runbook,
+            runbooks::delete_runbook,
+            runbooks::list_runbook_runs,
+            runbooks::delete_runbook_run,
+            runbooks::runbook_start,
+            runbooks::runbook_respond,
+            runbooks::runbook_cancel,
             entities::store_secret,
             entities::delete_secret,
             entities::get_settings,
@@ -128,6 +140,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             logs::history_list,
             complete::term_complete,
             complete::term_commands,
+            complete::term_command_shapes,
             complete::term_context,
             complete::term_integration_bootstrap,
             files::fs_list,
@@ -151,6 +164,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ai::ai_remove,
             ai::ai_generate_command,
             ai::ai_fix_command,
+            ai::ai_cancel_request,
             ai::ai_generate_snippet,
             update::update_check,
             update::update_install,
@@ -172,6 +186,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         ])
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()
+        .typ::<runbooks::RunbookRunEvent>()
 }
 
 /// Path of the generated TypeScript bindings, relative to the crate root.
@@ -276,6 +291,7 @@ pub fn run() {
         app.manage(forwarding::ForwardManager::default());
         app.manage(files::FilesState::new());
         app.manage(complete::CompletionState::default());
+        app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());
         app.manage(ai::AiManager::new(&app.path().app_data_dir()?));
         mobile::init(app.handle());

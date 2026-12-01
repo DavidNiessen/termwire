@@ -1,9 +1,15 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
-/** Closing call to action: a headline lit by the pointer and a magnetic download button. */
+/**
+ * Closing call to action. The headline assembles as it scrolls in: every letter starts scattered
+ * (its own deterministic offset, spin and blur) and settles into place with the scroll, then
+ * the pointer lights it. Magnetic download and source buttons below.
+ */
 import { ArrowRight, Download } from '@lucide/vue';
 import { withBase } from 'vitepress';
 import { computed, ref } from 'vue';
+
+import { useScene } from '../../composables/scroll';
 
 import { REPO_URL } from '../../../site';
 import { OS_LABEL, usePlatform } from '../../composables/platform';
@@ -15,6 +21,29 @@ const label = computed(() =>
 );
 
 const box = ref<HTMLElement | null>(null);
+const headline = ref<HTMLElement | null>(null);
+useScene(headline, { mode: 'enter', enterEnd: 0.42 });
+
+/** Letters with a scatter that is the same on server and client. */
+let seed = 7;
+const rand = () => {
+  seed = (seed * 16807) % 2147483647;
+  return seed / 2147483647 - 0.5;
+};
+const lines = [
+  { text: 'Take back', serif: false },
+  { text: 'your keys.', serif: true },
+].map((line) => ({
+  ...line,
+  chars: [...line.text].map((c, k) => ({
+    c,
+    k,
+    sx: Math.round(rand() * 900),
+    sy: Math.round(rand() * 520 + 160),
+    sr: Math.round(rand() * 220),
+    lag: Math.abs(rand()) * 0.5,
+  })),
+}));
 function move(e: PointerEvent) {
   const el = box.value;
   if (!el) return;
@@ -26,9 +55,26 @@ function move(e: PointerEvent) {
 
 <template>
   <section class="cta">
-    <div ref="box" class="box container" @pointermove="move">
+    <div ref="box" v-parallax="0.08" class="box container" @pointermove="move">
       <div class="glow" aria-hidden="true" />
-      <h2 class="big" v-reveal>Take back<br /><span class="serif">your keys.</span></h2>
+      <h2 ref="headline" class="big">
+        <span class="sr-only">Take back your keys.</span>
+        <span
+          v-for="line in lines"
+          :key="line.text"
+          class="line"
+          :class="{ serif: line.serif }"
+          :style="{ '--len': line.chars.length }"
+          aria-hidden="true"
+          ><span
+            v-for="ch in line.chars"
+            :key="ch.k"
+            class="ch"
+            :style="{ '--sx': ch.sx, '--sy': ch.sy, '--sr': ch.sr, '--lag': ch.lag, '--k': ch.k }"
+            >{{ ch.c === ' ' ? '\u00a0' : ch.c }}</span
+          ></span
+        >
+      </h2>
       <p class="lede" v-reveal="100">
         Free and open source on Windows, macOS, Linux, iOS and Android. No sign-up, ever.
       </p>
@@ -107,18 +153,44 @@ function move(e: PointerEvent) {
   font-weight: 650;
   letter-spacing: -0.06em;
   padding-bottom: 0.12em;
-  background: radial-gradient(
-    420px circle at var(--cx) var(--cy),
-    var(--iris-300),
-    var(--text) 60%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
 }
-.big .serif {
+.line {
+  display: block;
+  white-space: nowrap;
+}
+.line.serif {
   font-weight: 400;
   letter-spacing: -0.03em;
+  padding: 0 0.06em;
+}
+/*
+ * --p comes from the scroll engine (0 → 1 as the box scrolls in). Each letter waits for its
+ * own lag, then glides home from its scatter: offset, spin and blur all shrink to nothing.
+ */
+.big {
+  --p: 1;
+}
+.ch {
+  --e0: clamp(0, (var(--p) - var(--lag) * 0.6) / 0.55, 1);
+  --e: calc(1 - (1 - var(--e0)) * (1 - var(--e0)) * (1 - var(--e0)));
+  display: inline-block;
+  color: var(--text);
+  transform: translate3d(
+      calc(var(--sx) * (1 - var(--e)) * 1px),
+      calc(var(--sy) * (1 - var(--e)) * 1px),
+      0
+    )
+    rotate(calc(var(--sr) * (1 - var(--e)) * 1deg));
+  opacity: calc(0.1 + var(--e) * 0.9);
+  will-change: transform, opacity;
+}
+.line.serif .ch {
+  color: transparent;
+  background: var(--grad-text);
+  background-size: calc(var(--len) * 100%) 100%;
+  background-position: calc(var(--k) / (var(--len) - 1) * 100%) 0;
+  -webkit-background-clip: text;
+  background-clip: text;
 }
 .lede {
   max-width: 520px;

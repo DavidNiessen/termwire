@@ -30,7 +30,7 @@ mod writer;
 
 pub use cast::{CastEvent, CastHeader, EventKind};
 pub use error::LogError;
-pub use format::{LogSummary, read_log_id};
+pub use format::{LogSummary, read_log_id, rekey};
 pub use meta::{LogId, LogMetadata, RetentionPolicy, select_for_deletion};
 pub use reader::{LogReader, MAX_MATCHES, Match};
 pub use writer::{LogWriter, WriterOptions};

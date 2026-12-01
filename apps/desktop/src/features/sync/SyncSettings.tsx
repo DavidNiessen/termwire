@@ -28,11 +28,14 @@ import {
   type PairingEndReason,
   type PairingInfo,
   type SyncTargetConfig,
+  type UnlockRequest,
+  type VaultStatus,
 } from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
 import { usePlatform } from '@/lib/platform';
 import { useIdentities, useKeys } from '@/lib/queries';
 
+import { ProofFields, useProof } from '../vault-lock/Proof';
 import { PairingProgress, pairingChannel, pairingPercent } from './pairing';
 
 type Kind = SyncTargetConfig['type'];
@@ -243,16 +246,27 @@ function AddTargetDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function PassphraseDialog({ mode, onClose }: { mode: 'export' | 'import'; onClose: () => void }) {
+function PassphraseDialog({
+  mode,
+  status,
+  onClose,
+}: {
+  mode: 'export' | 'import';
+  status: VaultStatus;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
+  // An export carries the vault key: the core asks for proof that the user can open the vault.
+  const proof = useProof(status);
   const run = async () => {
     setBusy(true);
     try {
       if (mode === 'export') {
+        if (!proof.request) return;
         // The core asks for the destination in the native save dialog.
-        if (await commands.syncExportFile(pw, t('sync.exportTitle'))) {
+        if (await commands.syncExportFile(pw, t('sync.exportTitle'), proof.request)) {
           toast.success(t('sync.exported'));
         }
       } else {
@@ -291,7 +305,7 @@ function PassphraseDialog({ mode, onClose }: { mode: 'export' | 'import'; onClos
         <Button
           variant="primary"
           loading={busy}
-          disabled={mode === 'export' ? pw.length < 8 : pw.length === 0}
+          disabled={mode === 'export' ? pw.length < 8 || !proof.request : pw.length === 0}
           onClick={() => void run()}
         >
           {mode === 'export' ? t('sync.export') : t('sync.import')}
@@ -306,6 +320,16 @@ function PassphraseDialog({ mode, onClose }: { mode: 'export' | 'import'; onClos
           <PasswordInput id={id} autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
         )}
       </Field>
+      {mode === 'export' ? (
+        <div className="mt-3 grid gap-3">
+          <p className="text-muted text-xs">{t('sync.exportProve')}</p>
+          <ProofFields
+            proof={proof}
+            recoveryHint={t('unlock.proveRecoveryHint')}
+            prompted={t('unlock.provePrompted', { action: t('sync.export') })}
+          />
+        </div>
+      ) : null}
     </Dialog>
   );
 }
@@ -317,7 +341,16 @@ type OfferState =
   | { phase: 'ended'; reason: PairingEndReason; message: string };
 
 /** One pairing offer; remounted (with a new code) for "Start again". */
-function OfferPanel({ onRestart, onClose }: { onRestart: () => void; onClose: () => void }) {
+function OfferPanel({
+  proof,
+  onRestart,
+  onClose,
+}: {
+  /** Proof that the user can open the vault: the paired device receives its key. */
+  proof: UnlockRequest;
+  onRestart: () => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const [info, setInfo] = useState<PairingInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -349,7 +382,7 @@ function OfferPanel({ onRestart, onClose }: { onRestart: () => void; onClose: ()
           break;
       }
     });
-    commands.syncStartPairing(channel).then(
+    commands.syncStartPairing(channel, proof).then(
       (i) => {
         id = i.id;
         if (active) setInfo(i);
@@ -363,6 +396,8 @@ function OfferPanel({ onRestart, onClose }: { onRestart: () => void; onClose: ()
       active = false;
       if (id) void commands.syncCancelPairing(id);
     };
+    // One offer per mount: a new proof remounts the panel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const finished = state.phase === 'done' || state.phase === 'ended';
@@ -465,9 +500,12 @@ function OfferPanel({ onRestart, onClose }: { onRestart: () => void; onClose: ()
   );
 }
 
-function PairingDialog({ onClose }: { onClose: () => void }) {
+function PairingDialog({ status, onClose }: { status: VaultStatus; onClose: () => void }) {
   const { t } = useTranslation();
   const [attempt, setAttempt] = useState(0);
+  // Asked before every offer ("Start again" asks again); dropped once the offer started.
+  const [confirmed, setConfirmed] = useState<UnlockRequest | null>(null);
+  const proof = useProof(status);
   return (
     <Dialog
       open
@@ -477,12 +515,44 @@ function PairingDialog({ onClose }: { onClose: () => void }) {
       title={t('sync.pairTitle')}
       description={t('sync.pairDescription')}
     >
-      <OfferPanel key={attempt} onRestart={() => setAttempt((n) => n + 1)} onClose={onClose} />
+      {confirmed ? (
+        <OfferPanel
+          key={attempt}
+          proof={confirmed}
+          onRestart={() => {
+            setConfirmed(null);
+            setAttempt((n) => n + 1);
+          }}
+          onClose={onClose}
+        />
+      ) : (
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (proof.request) setConfirmed(proof.request);
+          }}
+        >
+          <p className="text-muted text-[13px]">{t('sync.pairProve')}</p>
+          <ProofFields
+            proof={proof}
+            autoFocus
+            recoveryHint={t('unlock.proveRecoveryHint')}
+            prompted={t('unlock.provePrompted', { action: t('sync.pairShowCode') })}
+          />
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" disabled={!proof.request}>
+              <QrCode className="size-4" />
+              {t('sync.pairShowCode')}
+            </Button>
+          </div>
+        </form>
+      )}
     </Dialog>
   );
 }
 
-export function SyncSettings() {
+export function SyncSettings({ status }: { status: VaultStatus }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const targets =
@@ -530,7 +600,10 @@ export function SyncSettings() {
         ) : null}
         <div className="grid gap-2">
           {targets.map((tg) => (
-            <div key={tg.id} className="bg-surface-3 flex items-center gap-3 rounded-xl p-3">
+            <div
+              key={tg.id}
+              className="bg-surface-3 flex min-w-0 items-center gap-3 rounded-xl p-3"
+            >
               <span className="text-accent-text [&>svg]:size-5">{icon(tg.config.type)}</span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 text-[13px] font-medium">
@@ -541,12 +614,21 @@ export function SyncSettings() {
                     <Badge tone="success">{t('sync.ok')}</Badge>
                   ) : null}
                 </div>
-                <div className="text-subtle truncate text-xs">
-                  {tg.lastError ??
-                    (tg.lastSyncAt
+                {tg.lastError ? (
+                  // Git errors can carry the whole stderr; keep the row's actions reachable.
+                  <div
+                    className="text-subtle selectable line-clamp-2 text-xs break-all"
+                    title={tg.lastError}
+                  >
+                    {tg.lastError}
+                  </div>
+                ) : (
+                  <div className="text-subtle truncate text-xs">
+                    {tg.lastSyncAt
                       ? t('sync.lastSync', { time: new Date(tg.lastSyncAt).toLocaleString() })
-                      : t('sync.never'))}
-                </div>
+                      : t('sync.never')}
+                  </div>
+                )}
               </div>
               <Button
                 size="icon-sm"
@@ -595,9 +677,9 @@ export function SyncSettings() {
       </Card>
       {dialog === 'add' ? <AddTargetDialog onClose={() => setDialog(null)} /> : null}
       {dialog === 'export' || dialog === 'import' ? (
-        <PassphraseDialog mode={dialog} onClose={() => setDialog(null)} />
+        <PassphraseDialog mode={dialog} status={status} onClose={() => setDialog(null)} />
       ) : null}
-      {dialog === 'pair' ? <PairingDialog onClose={() => setDialog(null)} /> : null}
+      {dialog === 'pair' ? <PairingDialog status={status} onClose={() => setDialog(null)} /> : null}
     </>
   );
 }

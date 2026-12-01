@@ -298,6 +298,68 @@ test('creates a snippet', async ({ page, isMobile }) => {
   await expect(page.getByText('Show uptime').first()).toBeVisible();
 });
 
+test('runs a runbook on two hosts, waits for a confirmation and keeps the log', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'covered by the desktop layout');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Runbooks', exact: true }).click();
+  await page.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const start = page.getByRole('dialog', { name: 'Run “Deploy the web app”' });
+  await expect(start.getByLabel('branch')).toHaveValue('main');
+  await start.getByLabel('branch').fill('release');
+  await expect(start.getByText('git pull --ff-only origin release')).toBeVisible();
+  await start.getByRole('button', { name: 'Run on 2 hosts' }).click();
+
+  const run = page.getByRole('dialog', { name: 'Deploy the web app' });
+  await expect(run.getByRole('alert')).toContainText('Restart the service');
+  await expect(
+    run.getByRole('button', { name: 'api-prod-eu-1 · Pull the release' }).getByRole('img', {
+      name: 'Succeeded',
+    }),
+  ).toBeVisible();
+  await run.getByRole('button', { name: 'Continue' }).click();
+  await expect(run.getByText('Succeeded', { exact: true }).first()).toBeVisible();
+  await run.getByRole('button', { name: 'web-staging · Health check' }).click();
+  await expect(run.getByText('curl -fsS localhost:8080/health')).toBeVisible();
+  await run.getByRole('button', { name: 'Close' }).first().click();
+
+  await page.getByRole('button', { name: 'History' }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Runs of “Deploy the web app”' })).toContainText(
+    '2 hosts',
+  );
+});
+
+test('creates a runbook and stops a failing run', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'covered by the desktop layout');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Runbooks', exact: true }).click();
+  await page.getByRole('button', { name: 'New runbook' }).first().click();
+  const editor = page.getByRole('dialog', { name: 'New runbook' });
+  await editor.getByLabel('Name', { exact: true }).fill('Check disks');
+  await editor.getByLabel('Name of step 1').fill('Fail');
+  await editor.getByLabel('Script of step 1').fill('exit 3');
+  await editor.getByRole('button', { name: 'Add step' }).click();
+  await editor.getByLabel('Name of step 2').fill('Never');
+  await editor.getByLabel('Script of step 2').fill('df -h');
+  await editor.getByRole('button', { name: 'Save' }).click();
+
+  await page
+    .getByText('Check disks')
+    .locator('xpath=ancestor::div[contains(@class,"flex-col")][1]')
+    .getByRole('button', { name: 'Run', exact: true })
+    .click();
+  const start = page.getByRole('dialog', { name: 'Run “Check disks”' });
+  await start.getByRole('checkbox', { name: 'nas' }).check();
+  await start.getByRole('button', { name: 'Run on 1 host' }).click();
+  const run = page.getByRole('dialog', { name: 'Check disks' });
+  await expect(run.getByText('Failed', { exact: true })).toBeVisible();
+  await expect(
+    run.getByRole('button', { name: 'nas · Never' }).getByRole('img', { name: 'Skipped' }),
+  ).toBeVisible();
+});
+
 test('has no critical accessibility violations', async ({ page }) => {
   await unlock(page);
   const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
@@ -441,6 +503,58 @@ test('offers the local AI once after unlocking', async ({ page, isMobile }) => {
   await expect(offer).toHaveCount(0);
 });
 
+test('answers a # question inline under the prompt', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__.invoke('save_settings', {
+      name: 'ai',
+      value: { enabled: true },
+      sync: false,
+    }),
+  );
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+
+  // While it works, Esc cancels and the question stays on the prompt.
+  await page.keyboard.type('# find big files');
+  await page.keyboard.press('Enter');
+  const panel = page.getByTestId('ai-inline');
+  await expect(page.getByTestId('ai-inline-loading')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect.poll(text).toContain('$ # find big files');
+
+  // The answer is pasted onto the prompt in place of the question; Enter runs it.
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('ai-inline-result')).toContainText('Low risk');
+  await expect.poll(text).toContain('$ find . -type f -size +100M -exec ls -lh {} +');
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveCount(0);
+  await expect.poll(text).toContain('find: command not found');
+
+  // A risky command holds back the first Enter; Esc puts the question back.
+  await page.keyboard.type('# delete the build folder');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('ai-inline-result')).toContainText('High risk');
+  await expect.poll(text).toMatch(/\$ rm -rf \.\/build\s*$/);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('press Enter again');
+  await expect.poll(text).not.toContain('rm: command not found');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect.poll(text).toMatch(/\$ # delete the build folder\s*$/);
+});
+
 test('Ctrl+A selects the typed command and typing replaces it', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);
@@ -456,6 +570,75 @@ test('Ctrl+A selects the typed command and typing replaces it', async ({ page, i
   await page.keyboard.type('whoami\r');
   await expect.poll(text).toContain('deploy\n');
   expect(await text()).not.toContain('Linux router');
+});
+
+test('Shift with the arrows selects in the typed command on macOS', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=macos');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  // ⇧← by character: typing replaces the selection.
+  await page.keyboard.type('whoamiXY');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await expect.poll(text).toContain('deploy\n');
+  // ⌘⇧← to the start of the line.
+  await page.keyboard.type('uname -a');
+  await page.keyboard.press('Meta+Shift+ArrowLeft');
+  await page.keyboard.type('whoami\r');
+  await expect.poll(text).toMatch(/deploy\n[^]*deploy\n/);
+  expect(await text()).not.toContain('Linux router');
+});
+
+test('opens the terminal side panel in a narrow window', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the phone layout has no side panel');
+  await page.setViewportSize({ width: 800, height: 700 });
+  await unlock(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await page.getByRole('button', { name: 'Side panel', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Side panel' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Snippets' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(panel).toHaveCount(0);
+});
+
+test('Ctrl+C copies selected text and interrupts otherwise', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  const interrupts = async () => (await text()).match(/\^C/g)?.length ?? 0;
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  await page.keyboard.type('sleep 10');
+  await page.keyboard.press('Control+c');
+  await expect.poll(interrupts).toBe(1);
+
+  // A click that moves a little selects only blank cells: Ctrl+C still interrupts.
+  const screen = await page.locator('.terminal-host .xterm-screen').boundingBox();
+  if (!screen) throw new Error('no terminal');
+  await page.mouse.move(screen.x + 300, screen.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(screen.x + 304, screen.y + 200);
+  await page.mouse.up();
+  await page.keyboard.press('Control+c');
+  await expect.poll(interrupts).toBe(2);
 });
 
 test('right-click opens the app menus instead of the browser menu', async ({ page, isMobile }) => {
@@ -526,4 +709,68 @@ test('selects part of the command with Shift and replaces or cuts it', async ({
   const all = await text();
   expect(all).not.toContain('zzz');
   expect(all).not.toContain('yyyuptime');
+});
+
+test('reaches the vault menu, palette, SFTP and session tools from a phone', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, 'checks the phone layout');
+  await unlock(page);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+
+  // Vault switcher with lock, create, restore and pair.
+  await page
+    .getByRole('button', { name: /personal/ })
+    .first()
+    .click();
+  await expect(page.getByRole('menuitem', { name: 'Lock vault' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Pair with another device' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Command palette from the top bar.
+  await page.getByRole('button', { name: 'Command palette' }).click();
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // SFTP is its own destination.
+  await nav.getByRole('button', { name: /SFTP/ }).click();
+  await expect(nav.getByRole('button', { name: /SFTP/ })).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('button', { name: /Vault/ }).click();
+
+  // A session: tab actions and the side panel (as a sheet).
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .click();
+  await page.getByRole('button', { name: 'Tab actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Split right' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Rename tab' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Side panel' }).click();
+  await expect(page.getByRole('dialog', { name: 'Side panel' })).toBeVisible();
+  await expect(page.getByPlaceholder('Search snippets')).toBeVisible();
+});
+
+test('keeps every vault section within the phone screen', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'checks the phone layout');
+  await unlock(page);
+  for (const name of [
+    'Hosts',
+    'Keychain',
+    'Port Forwarding',
+    'Snippets',
+    'Runbooks',
+    'Known Hosts',
+    'Logs',
+  ]) {
+    await page.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+    const overflow = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      return [...document.querySelectorAll('main button')]
+        .filter((el) => !el.closest('[role=tablist], [aria-hidden=true]'))
+        .some((el) => el.getBoundingClientRect().right > vw + 1);
+    });
+    expect(overflow, `${name} has buttons off screen`).toBe(false);
+  }
 });

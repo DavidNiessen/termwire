@@ -73,7 +73,7 @@ export function LogsView() {
       />
       <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
         <Input
-          className="max-w-xs"
+          className="sm:max-w-xs"
           aria-label={t('common.search')}
           placeholder={t('logs.search')}
           value={query}

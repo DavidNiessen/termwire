@@ -22,11 +22,20 @@ export type PickedKeyFile = B.PickedKeyFile;
 export type KeyStorage = B.KeyStorage;
 export type KeyAlgorithm = B.KeyAlgorithm;
 export type Snippet = B.Snippet_Serialize;
+export type Runbook = B.Runbook_Serialize;
+export type RunbookStep = B.RunbookStep_Serialize;
+export type RunbookRun = B.RunbookRun_Serialize;
+export type RunbookRunEvent = B.RunbookRunEvent_Serialize;
+export type HostRunResult = B.HostRunResult_Serialize;
+export type StepResult = B.StepResult_Serialize;
+export type StepStatus = B.StepStatus;
+export type RunStatus = B.RunStatus;
 export type CompletionItem = B.CompletionItem_Serialize;
 export type CompletionKind = B.CompletionKind;
 export type AiSuggestion = B.AiSuggestion;
 export type PathSource = B.PathSource;
 export type ShellDialect = B.ShellDialect;
+export type CommandShape = B.CommandShape;
 export type SnippetPackage = B.SnippetPackage_Serialize;
 export type PortForwardRule = B.PortForwardRule_Serialize;
 export type ForwardKind = B.ForwardKind;
@@ -39,6 +48,7 @@ export type VaultEntry = B.VaultEntry_Serialize;
 export type MethodsInfo = B.MethodsInfo;
 export type PasskeyInfo = B.PasskeyInfo;
 export type DeviceKind = B.DeviceKind;
+export type DeviceUnavailable = B.DeviceUnavailable;
 export type UnlockCapabilities = B.UnlockCapabilities_Serialize;
 export type UnlockRequest = B.UnlockRequest_Deserialize;
 export type CreateVaultRequest = B.CreateVaultRequest_Deserialize;
@@ -108,6 +118,15 @@ export interface VaultChanged {
 export async function onVaultChanged(cb: (e: VaultChanged) => void): Promise<UnlistenFn> {
   return listen<VaultChanged>(VAULT_CHANGED, (event) => {
     cb(event.payload);
+  });
+}
+
+export const RUNBOOK_RUN = 'runbook://run';
+
+/** Subscribes to progress of runbook runs. */
+export async function onRunbookRun(cb: (run: RunbookRun) => void): Promise<UnlistenFn> {
+  return listen<RunbookRunEvent>(RUNBOOK_RUN, (event) => {
+    cb(event.payload.run);
   });
 }
 

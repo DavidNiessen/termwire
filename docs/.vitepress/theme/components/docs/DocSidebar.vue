@@ -4,32 +4,16 @@
  * Docs navigation. Sections collapse, and a glowing marker glides to the current page whenever
  * the route changes.
  */
-import {
-  BookOpen,
-  ChevronDown,
-  Code2,
-  Compass,
-  LifeBuoy,
-  Lightbulb,
-  ShieldCheck,
-} from '@lucide/vue';
+import { BookOpen, ChevronDown } from '@lucide/vue';
 import { useRoute, withBase } from 'vitepress';
-import { nextTick, onMounted, reactive, ref, watch, type Component } from 'vue';
+import { nextTick, onMounted, reactive, ref, watch } from 'vue';
 
 import { sections } from '../../../nav';
+import { SECTION_ICONS } from './sectionIcons';
 
 const route = useRoute();
 const root = ref<HTMLElement | null>(null);
 const marker = reactive({ y: 0, h: 0, visible: false });
-
-const ICONS: Record<string, Component> = {
-  'Getting started': Compass,
-  Concepts: Lightbulb,
-  Guides: BookOpen,
-  Security: ShieldCheck,
-  Development: Code2,
-  Help: LifeBuoy,
-};
 
 const collapsed = reactive<Record<string, boolean>>({});
 
@@ -97,7 +81,7 @@ watch(
         @click="toggle(s.text)"
       >
         <component
-          :is="ICONS[s.text] ?? BookOpen"
+          :is="SECTION_ICONS[s.text] ?? BookOpen"
           :size="15"
           class="group-icon"
           aria-hidden="true"

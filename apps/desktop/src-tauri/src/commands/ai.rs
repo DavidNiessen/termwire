@@ -7,6 +7,7 @@ use local_ai::{CancellationToken, CommandContext, EngineOptions, ModelManager, M
 use parking_lot::Mutex;
 use serde::Serialize;
 use specta::Type;
+use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::State;
 
@@ -44,6 +45,8 @@ pub struct AiSuggestion {
 pub struct AiManager {
     manager: Option<Arc<ModelManager>>,
     cancel: Mutex<Option<CancellationToken>>,
+    /// Running generations by the id the UI gave them, so it can cancel one.
+    requests: Mutex<HashMap<String, CancellationToken>>,
     progress: Arc<Mutex<Option<(u64, u64)>>>,
     error: Arc<Mutex<Option<String>>>,
 }
@@ -53,6 +56,7 @@ impl AiManager {
         Self {
             manager: ModelManager::new(data_dir).ok().map(Arc::new),
             cancel: Mutex::new(None),
+            requests: Mutex::default(),
             progress: Arc::default(),
             error: Arc::default(),
         }
@@ -230,17 +234,43 @@ fn session_context(app: &tauri::AppHandle, session_id: Option<&str>) -> CommandC
     ctx
 }
 
+/// Removes a generation's cancellation token once it is done, however it ends.
+struct RequestGuard<'a> {
+    ai: &'a AiManager,
+    id: Option<String>,
+}
+
+impl Drop for RequestGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = &self.id {
+            self.ai.requests.lock().remove(id);
+        }
+    }
+}
+
 async fn suggest(
     ai: &AiManager,
     prompt: String,
     context: CommandContext,
+    request_id: Option<String>,
 ) -> CmdResult<AiSuggestion> {
+    let token = CancellationToken::new();
+    if let Some(id) = &request_id {
+        ai.requests.lock().insert(id.clone(), token.clone());
+    }
+    let _guard = RequestGuard { ai, id: request_id };
     let engine = engine(ai).await?;
+    if token.is_cancelled() {
+        return Err(CmdError::new(ErrorCode::Cancelled, "cancelled"));
+    }
     let request = local_ai::GenerateRequest { prompt, context };
     let s = engine
-        .generate(&request, &CancellationToken::new())
+        .generate(&request, &token)
         .await
-        .map_err(|e| CmdError::internal(e.to_string()))?;
+        .map_err(|e| match e {
+            local_ai::Error::Cancelled => CmdError::new(ErrorCode::Cancelled, "cancelled"),
+            e => CmdError::internal(e.to_string()),
+        })?;
     Ok(AiSuggestion {
         risk: risk(&s.command),
         command: s.command,
@@ -250,6 +280,7 @@ async fn suggest(
 
 /// Generates one shell command for a natural-language request. Never executes anything.
 /// With `session_id`, the terminal's OS, directory and recent commands are given as context.
+/// With `request_id`, [`ai_cancel_request`] can stop it (it then fails as cancelled).
 #[tauri::command]
 #[specta::specta]
 pub async fn ai_generate_command(
@@ -258,10 +289,20 @@ pub async fn ai_generate_command(
     prompt: String,
     session_id: Option<String>,
     selection: Option<String>,
+    request_id: Option<String>,
 ) -> CmdResult<AiSuggestion> {
     let mut context = session_context(&app, session_id.as_deref());
     context.selection = selection.filter(|s| !s.trim().is_empty());
-    suggest(&ai, prompt, context).await
+    suggest(&ai, prompt, context, request_id).await
+}
+
+/// Stops a command generation started with this `request_id`, if it is still running.
+#[tauri::command]
+#[specta::specta]
+pub fn ai_cancel_request(ai: State<'_, AiManager>, request_id: String) {
+    if let Some(token) = ai.requests.lock().remove(&request_id) {
+        token.cancel();
+    }
 }
 
 /// Lines of a failed command's output given to the model.
@@ -275,6 +316,7 @@ pub async fn ai_fix_command(
     app: tauri::AppHandle,
     ai: State<'_, AiManager>,
     session_id: String,
+    request_id: Option<String>,
 ) -> CmdResult<AiSuggestion> {
     use tauri::Manager;
     let (_, blocks) = app
@@ -299,7 +341,7 @@ pub async fn ai_fix_command(
     );
     let mut context = session_context(&app, Some(&session_id));
     context.selection = Some(tail).filter(|t| !t.trim().is_empty());
-    suggest(&ai, prompt, context).await
+    suggest(&ai, prompt, context, request_id).await
 }
 
 /// Generates a snippet script from a description.

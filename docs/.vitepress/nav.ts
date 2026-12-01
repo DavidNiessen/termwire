@@ -36,6 +36,7 @@ export const sections: DocSection[] = [
       { text: 'SFTP', link: '/guide/sftp' },
       { text: 'Split panes & workspaces', link: '/guide/workspaces' },
       { text: 'Snippets & autocomplete', link: '/guide/snippets' },
+      { text: 'Runbooks', link: '/guide/runbooks' },
       { text: 'Mosh', link: '/guide/mosh' },
       { text: 'Telnet', link: '/guide/telnet' },
       { text: 'Serial consoles', link: '/guide/serial' },

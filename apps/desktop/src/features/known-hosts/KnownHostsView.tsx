@@ -37,13 +37,13 @@ export function KnownHostsView({ onImport }: { onImport: () => void }) {
       />
       <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
         <Input
-          className="max-w-xs"
+          className="sm:max-w-xs"
           aria-label={t('common.search')}
           placeholder={t('knownHosts.search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <Button variant="secondary" className="ml-auto" onClick={onImport}>
+        <Button variant="secondary" className="sm:ml-auto" onClick={onImport}>
           <Upload className="size-4" />
           {t('knownHosts.import')}
         </Button>

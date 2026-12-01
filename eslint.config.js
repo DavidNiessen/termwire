@@ -14,6 +14,7 @@ export default tseslint.config(
       '**/target/**',
       '**/node_modules/**',
       '**/dist/**',
+      '**/dist-e2e/**',
       '**/coverage/**',
       '**/gen/**',
       'apps/desktop/src/lib/ipc/bindings.ts',
@@ -30,6 +31,11 @@ export default tseslint.config(
   {
     files: ['apps/desktop/isolation/**/*.js'],
     languageOptions: { globals: { ...globals.browser } },
+  },
+  {
+    // Playwright scripts: Node code whose callbacks run in the page.
+    files: ['apps/desktop/scripts/**/*.mjs'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
     files: ['apps/**/*.{ts,tsx}'],

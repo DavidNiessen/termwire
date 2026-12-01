@@ -158,6 +158,14 @@ export const ASSET_KINDS: AssetKind[] = [
     detail: 'iPhone & iPad · sideload',
     pattern: /_ios\.ipa$/i,
   },
+  {
+    id: 'ios-ipa-unsigned',
+    os: 'ios',
+    arch: 'universal',
+    label: 'Unsigned IPA',
+    detail: 'iPhone & iPad · re-sign with AltStore or SideStore',
+    pattern: /_ios-unsigned\.ipa$/i,
+  },
 ];
 
 export interface MatchedAsset {

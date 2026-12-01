@@ -28,6 +28,8 @@ Private keys referenced by `IdentityFile` are read and stored encrypted in the v
 
 ### OpenSSH known_hosts
 
+A `known_hosts` file lists the host keys you trust, so importing it fills [Known hosts](/guide/known-hosts) and does not create hosts: it holds no user names or aliases and usually no ports, often has several lines for one machine (its name and each address), and with `HashKnownHosts yes` (the default on Debian and Ubuntu) the names cannot be read at all. To add your hosts, import `~/.ssh/config` as well.
+
 Plain names, `[host]:port`, hashed `|1|…` entries, `!` negations and the `@cert-authority` and `@revoked` markers are imported. So an imported file cannot trust a key or CA for hosts it does not name, wildcards are only imported when they stay inside one domain (`*.example.com`, where the last two labels are literal) or one IPv4 range (`10.0.*`, where the first two octets are literal). Entries with broader patterns, such as `*`, `*.com` or `[*]:2222`, are skipped with a warning. `@revoked` entries only block keys, so they are imported with any pattern. See [Known hosts](/guide/known-hosts).
 
 ### PuTTY

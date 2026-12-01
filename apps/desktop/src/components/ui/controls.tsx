@@ -23,6 +23,8 @@ export const Switch = forwardRef<
       aria-label={label}
       className={cn(
         'data-[state=checked]:bg-accent bg-surface-4 border-border-strong relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 disabled:opacity-50 data-[state=checked]:border-transparent',
+        // Touch: a 44px hit area around the 24px track.
+        "pointer-coarse:before:absolute pointer-coarse:before:-inset-x-1 pointer-coarse:before:-inset-y-2.5 pointer-coarse:before:content-['']",
         className,
       )}
       {...props}
@@ -147,7 +149,7 @@ export function Tooltip({
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}
-          className="bg-surface-4 text-text animate-fade-in z-50 rounded-lg px-2.5 py-1 text-xs font-bold shadow-[var(--shadow)]"
+          className="glass-pop text-text animate-fade-in z-50 rounded-lg border px-2.5 py-1 text-xs font-bold"
         >
           {content}
         </TooltipPrimitive.Content>

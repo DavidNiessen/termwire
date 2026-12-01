@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Input validation for user-editable entities.
 
-use crate::entities::{Host, PortForwardRule, Snippet};
+use crate::entities::{Host, PortForwardRule, Runbook, Snippet};
 use crate::error::ModelError;
 use crate::{Credential, ForwardKind, Group, HostConfig, Identity};
 use std::net::IpAddr;
@@ -236,6 +236,51 @@ impl Validate for Snippet {
     }
 }
 
+/// Most steps a runbook may have.
+const MAX_STEPS: usize = 200;
+
+impl Validate for Runbook {
+    fn validate(&self) -> Result<(), ModelError> {
+        validate_label(&self.label)?;
+        validate_tags(&self.tags)?;
+        if self.description.len() > MAX_SCRIPT {
+            return Err(ModelError::TooLong {
+                field: "description",
+                max: MAX_SCRIPT,
+            });
+        }
+        if self.steps.is_empty() {
+            return Err(ModelError::Required { field: "steps" });
+        }
+        if self.steps.len() > MAX_STEPS {
+            return Err(ModelError::TooLong {
+                field: "steps",
+                max: MAX_STEPS,
+            });
+        }
+        let total: usize = self.steps.iter().map(|s| s.script.len()).sum();
+        if total > MAX_SCRIPT {
+            return Err(ModelError::TooLong {
+                field: "script",
+                max: MAX_SCRIPT,
+            });
+        }
+        for step in &self.steps {
+            validate_label(&step.label)?;
+            if step.script.trim().is_empty() {
+                return Err(ModelError::Required { field: "script" });
+            }
+            if step.timeout_secs == Some(0) {
+                return Err(ModelError::Invalid {
+                    field: "timeoutSecs",
+                    reason: "must be at least one second".into(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Validate for PortForwardRule {
     fn validate(&self) -> Result<(), ModelError> {
         validate_label(&self.label)?;
@@ -363,5 +408,44 @@ mod tests {
         let mut h = Host::new("a", "a.example");
         h.config.ssh.jump_chain = Some(vec![h.id]);
         assert_eq!(h.validate(), Err(ModelError::ChainCycle));
+    }
+
+    #[test]
+    fn runbooks_need_valid_steps() {
+        use crate::{Runbook, RunbookId, RunbookStep};
+        let step = RunbookStep {
+            label: "Uptime".into(),
+            script: "uptime".into(),
+            confirm: false,
+            continue_on_error: false,
+            expect: None,
+            timeout_secs: None,
+        };
+        let mut rb = Runbook {
+            id: RunbookId::new(),
+            label: "Check".into(),
+            description: String::new(),
+            steps: vec![step.clone()],
+            tags: Vec::new(),
+            targets: Vec::new(),
+            run_count: 0,
+            created_at: 0,
+            updated_at: 0,
+        };
+        assert!(rb.validate().is_ok());
+        rb.steps[0].script = "  ".into();
+        assert!(rb.validate().is_err());
+        rb.steps[0] = RunbookStep {
+            timeout_secs: Some(0),
+            ..step.clone()
+        };
+        assert!(rb.validate().is_err());
+        rb.steps[0] = RunbookStep {
+            label: String::new(),
+            ..step
+        };
+        assert!(rb.validate().is_err());
+        rb.steps.clear();
+        assert!(rb.validate().is_err());
     }
 }

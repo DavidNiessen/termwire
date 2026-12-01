@@ -27,10 +27,10 @@ Android builds include the inference engine on 64-bit devices (`arm64-v8a`, and 
 
 In the terminal:
 
-- press <kbd>Ctrl</kbd>+<kbd>&#96;</kbd> to open the **AI command bar**, or type `# what you want` at the prompt and press <kbd>Enter</kbd>;
+- type `# what you want` at the prompt and press <kbd>Enter</kbd> (<kbd>Ctrl</kbd>+<kbd>&#96;</kbd> puts the `# ` there for you);
 - after a command fails, click its exit-status badge and choose **Fix with AI**: the model sees the command, its exit status and the end of its output, and suggests a corrected command.
 
-<kbd>Tab</kbd> puts the suggestion on the prompt, <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it — nothing runs unless you choose to. See [The terminal](/guide/terminal#ai-in-the-terminal).
+The command is pasted onto the prompt in place of your question, and nothing runs until you press <kbd>Enter</kbd> on it. See [The terminal](/guide/terminal#ai-in-the-terminal).
 
 Or open the terminal side panel (<kbd>Mod</kbd>+<kbd>.</kbd>) and choose **AI**:
 

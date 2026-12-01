@@ -121,8 +121,8 @@
     "ok": "OK"
   },
   "defaultTerminal": {
-    "appPaths": "Start from Run",
-    "appPathsHint": "Type termwire in Run (Win+R), or start termwire from a terminal.",
+    "appPaths": "Start from Run and Explorer",
+    "appPathsHint": "Type termwire or tw in Explorer's address bar or in Run (Win+R) to open a tab in that folder, or use start tw in a terminal.",
     "confirmScript": "Run {{program}}? It was downloaded from the internet.",
     "contextMenu": "“Open in Termwire” for folders",
     "contextMenuHint": "Adds the entry to the Explorer menu of folders and drives. On Windows 11 it is under “Show more options”.",
@@ -197,6 +197,8 @@
     "address": "Address",
     "agentForwarding": "Agent forwarding",
     "agentForwardingHint": "Lets this server use your keys for onward connections. Only enable for servers you trust.",
+    "x11Forwarding": "X11 forwarding",
+    "x11ForwardingHint": "Shows graphical programs started on this server on your screen. They can see your other windows and keystrokes, so only enable for servers you trust. Needs an X server on this computer (XQuartz on macOS, VcXsrv or X410 on Windows).",
     "allHosts": "All hosts",
     "appearance": "Appearance",
     "breadcrumb": "Group path",
@@ -295,6 +297,7 @@
   },
   "import": {
     "addIntegration": "Add and sync",
+    "another": "Import another",
     "cloudNote": "Credentials stay on this device and are never synced. Use read-only credentials.",
     "cloudSynced_one": "Imported {{count}} host",
     "cloudSynced_other": "Imported {{count}} hosts",
@@ -303,7 +306,7 @@
     "detect": "Choose a file and detect the format…",
     "fromCloud": "Cloud",
     "fromFile": "File",
-    "knownHosts": "Trusted host keys, including @cert-authority entries",
+    "knownHosts": "Trusted host keys, including @cert-authority entries. Adds no hosts: import ~/.ssh/config for those",
     "moba": "Bookmarks and folders from MobaXterm",
     "openssh": "Hosts, jump hosts, forwards and identity files from ~/.ssh/config",
     "provider": "Provider",
@@ -455,10 +458,13 @@
     "noConnectionsHint": "Tap a host in your vault to connect.",
     "settings": "Settings",
     "snippets": "Snippets",
+    "runbooks": "Runbooks",
     "unlocked": "Unlocked",
     "vault": "Vault",
     "collapse": "Collapse sidebar",
-    "expand": "Expand sidebar"
+    "expand": "Expand sidebar",
+    "main": "Main navigation",
+    "openConnections": "{{count}} open"
   },
   "palette": {
     "actions": "Actions",
@@ -560,6 +566,7 @@
     "ask": "Ask",
     "autoLock": "Lock after inactivity",
     "autoLockHint": "Wipes decrypted data from memory",
+    "autoLockHintAutoUnlock": "Wipes decrypted data from memory and closes sessions. With auto-unlock on, one click opens the vault again: the lock hides it but does not keep anyone out.",
     "autoReconnect": "Reconnect automatically after network loss",
     "autocomplete": "Autocomplete",
     "autocompleteHint": "Suggestions from history, snippets, the commands installed on the machine, paths, git branches, scripts and about 300 command specs. Remote files are read over an SFTP channel of the same connection. No AI.",
@@ -586,6 +593,8 @@
     "lockOnBackgroundHint": "Phones and tablets",
     "lockOnSleep": "Lock when the computer sleeps",
     "lockOnSleepHint": "Locks as soon as the computer wakes up",
+    "lockOnScreenLock": "Lock when the screen locks",
+    "lockOnScreenLockHint": "Locks as soon as the operating system locks the screen",
     "minutes_one": "{{count}} minute",
     "minutes_other": "{{count}} minutes",
     "never": "Never",
@@ -659,7 +668,7 @@
     "ghostText": "Inline suggestion from history",
     "ghostTextHint": "Shows the rest of a matching command in grey; → or End accepts it, Ctrl+→ (⌥→ on macOS) one word.",
     "syntaxHighlight": "Highlight the command line",
-    "syntaxHighlightHint": "Colours commands, options, strings and variables while you type; commands that are not installed turn red.",
+    "syntaxHighlightHint": "Colours commands, subcommands, options and variables while you type, from your terminal theme; commands that are not installed get a dashed red underline. Needs shell integration.",
     "commandBlocks": "Command blocks",
     "commandBlocksHint": "Separators, exit status and duration per command, jumping between commands and copying their output. Needs shell integration.",
     "notifyAfter": "Notify when long commands finish",
@@ -843,6 +852,56 @@
     "targets": "Target hosts",
     "variablesHint": "Use {{a}} or {{b}} for values you are asked for before running"
   },
+  "runbooks": {
+    "addStep": "Add step",
+    "asks": "Asks first",
+    "confirm": "Ask before this step",
+    "continue": "Continue",
+    "continueOnError": "Continue on error",
+    "deleteRun": "Delete this run",
+    "description": "Description",
+    "edit": "Edit runbook",
+    "empty": "No runbooks",
+    "emptyDescription": "Chain commands into steps, run them on many hosts at once and keep a log of every run.",
+    "exit": "exit {{code}}",
+    "expect": "Expected output",
+    "expectPlaceholder": "Expected output (optional), e.g. active (running)",
+    "history": "History",
+    "historyHint": "Runs are kept on this device, the last 20 of each runbook.",
+    "historyTitle": "Runs of “{{label}}”",
+    "host": "Host",
+    "hostCount_one": "{{count}} host",
+    "hostCount_other": "{{count}} hosts",
+    "intro": "Steps run on many hosts in lockstep, with checks, confirmations and a log.",
+    "moreSteps_one": "and {{count}} more step",
+    "moreSteps_other": "and {{count}} more steps",
+    "name": "Name",
+    "namePlaceholder": "e.g. Deploy the web app",
+    "new": "New runbook",
+    "noOutput": "No output",
+    "noRuns": "This runbook has not run on this device yet.",
+    "noTerminal": "Steps run without a terminal, like ssh host 'script': programs that ask for input (sudo with a password, confirmations) fail. Use sudo -n or answer non-interactively.",
+    "pickCell": "Choose a step of a host to see its output.",
+    "removeStep": "Remove step",
+    "search": "Search runbooks",
+    "status": {
+      "cancelled": "Stopped",
+      "failed": "Failed",
+      "pending": "Pending",
+      "running": "Running",
+      "skipped": "Skipped",
+      "succeeded": "Succeeded",
+      "waiting": "Waiting"
+    },
+    "stepLabel": "Name of step {{n}}",
+    "stepLabelPlaceholder": "Step name, e.g. Pull the new version",
+    "stepScript": "Script of step {{n}}",
+    "steps": "Steps",
+    "stop": "Stop",
+    "timeout": "Timeout in seconds",
+    "timeoutPlaceholder": "Timeout (s)",
+    "waiting": "“{{step}}” waits for you before it runs on every host."
+  },
   "status": {
     "connected": "Connected",
     "connecting": "Connecting",
@@ -925,7 +984,10 @@
     "secretKey": "Secret access key",
     "syncNow": "Sync now",
     "title": "Sync",
-    "type": "Storage type"
+    "type": "Storage type",
+    "exportProve": "The file can open this vault with its passphrase. Confirm first that you can open it:",
+    "pairProve": "The other device receives this vault and its key. Confirm first that you can open the vault:",
+    "pairShowCode": "Show pairing code"
   },
   "tabs": {
     "close": "Close {{title}}",
@@ -949,7 +1011,8 @@
       "bell": "The bell rang"
     },
     "confirmClose": "A command is still running here. Close it anyway? The command will be stopped.",
-    "confirmCloseTitle": "Close this tab?"
+    "confirmCloseTitle": "Close this tab?",
+    "actions": "Tab actions"
   },
   "terminal": {
     "autocomplete": {
@@ -1005,17 +1068,20 @@
     },
     "ai": {
       "title": "Ask AI for a command",
-      "placeholder": "Describe what you want to do, e.g. “find files over 1 GB”",
-      "disabled": "Local AI is off. Turn it on in Settings → Local AI to get commands from a description; the model runs on this device.",
       "openSettings": "Open settings",
       "fixing": "Looking at the last command that failed…",
-      "local": "Generated on this device · never run without you",
       "risk": {
         "low": "Low risk",
         "medium": "Medium risk",
         "high": "High risk",
         "critical": "Critical"
-      }
+      },
+      "thinking": "Generating a command…",
+      "retry": "Try again",
+      "back": "Back",
+      "runAnyway": "Run anyway",
+      "confirmRisk": "{{risk}}: check the command, then press Enter again to run it.",
+      "disabledShort": "Local AI is off."
     },
     "composer": {
       "title": "Command editor",
@@ -1058,7 +1124,8 @@
     "searchWord": "Whole word",
     "searchRegex": "Regular expression",
     "openLinkTitle": "Open this link in your browser?",
-    "openLink": "Open link"
+    "openLink": "Open link",
+    "dismiss": "Dismiss"
   },
   "window": {
     "close": "Close",
@@ -1114,6 +1181,7 @@
     "keyStore": "this device",
     "unlockWith": "Unlock with {{method}}",
     "method": {
+      "autoUnlock": "Unlock",
       "password": "Unlock with master password",
       "pin": "Unlock with PIN",
       "passkey": "Unlock with a security key",
@@ -1121,6 +1189,7 @@
       "recoveryCode": "Recovery code"
     },
     "short": {
+      "autoUnlock": "Auto-unlock",
       "password": "Master password",
       "pin": "PIN",
       "passkey": "Security key",
@@ -1133,6 +1202,8 @@
     "pinMismatch": "PINs do not match",
     "pinAttemptsLeft_one": "{{count}} attempt left before PIN unlock is removed",
     "pinAttemptsLeft_other": "{{count}} attempts left before PIN unlock is removed",
+    "sessionPinAttemptsLeft_one": "{{count}} attempt left before the PIN needs your master password again",
+    "sessionPinAttemptsLeft_other": "{{count}} attempts left before the PIN needs your master password again",
     "keyPin": "Security key PIN",
     "keyPinHint": "Leave empty for keys with a fingerprint reader.",
     "touchKey": "Touch your security key…",
@@ -1146,10 +1217,16 @@
       "keyStore": "Keeps an unlock key in the system key store of this device."
     },
     "deviceUnavailable": "{{method}} is not set up on this device.",
+    "deviceUnsignedBuild": "{{method}} needs a signed release of Termwire. This build is not signed with the keychain permission it requires.",
     "methodsTitle": "Unlock methods on this device",
     "methodsIntro": "Every method opens the same vault. Methods are stored on this device only, so set them up on each device. At least one method besides the PIN always remains.",
     "pinTitle": "PIN",
-    "pinHint": "A short PIN for this device: at least 4 digits or letters. After 5 wrong PINs, PIN unlock is removed and you need another method. Prefer 6 or more characters: someone who copies both the vault and this account's key store could guess PINs offline.",
+    "pinHint": "A short PIN for this device: at least 4 digits or letters. After 5 wrong PINs, PIN unlock is removed and you need another method. It works right after a restart. On a Windows PC with a TPM, the TPM checks the PIN and locks itself after too many wrong ones; elsewhere prefer 6 or more characters: someone who copies both the vault and this account's key store could guess PINs offline.",
+    "sessionPinHint": "A short PIN for this device: at least 4 digits or letters. It opens the vault only after you have unlocked it with your master password or a security key since Termwire started, and only while Termwire runs: the vault file keeps it encrypted with the vault key, so nobody can guess it from a copy. After 5 wrong PINs it needs your master password again.",
+    "sessionBound": "Ask for the master password after Termwire starts",
+    "sessionBoundHint": "Recommended. The PIN and {{device}} work only after you have unlocked with your master password or a security key since Termwire started (unless the vault has neither). Off: they open the vault right after a restart, and the PIN is stored next to a secret in the system key store, where someone who copies both can guess it offline.",
+    "sessionBoundRemovesPin": "The PIN is stored differently in the two modes, so it is removed. Set it again afterwards.",
+    "quickAfterUnlock": "The PIN and {{device}} work again after you unlock with your master password or a security key.",
     "on": "On",
     "setPin": "Set PIN",
     "changePin": "Change PIN",
@@ -1202,7 +1279,19 @@
     "recoveryRemoveTitle": "Remove recovery codes?",
     "recoverySave": "Save as file",
     "recoveryFileSaved": "Recovery codes saved",
+    "rotateTitle": "Vault key",
+    "rotateHint": "Rotating re-encrypts everything in this vault with a new key. Do it after you removed a password, a security key or recovery codes that someone else may know, or when a device or a copy of the vault may be exposed: from then on, whoever held the old key cannot read the vault, even with an old copy of its file.",
+    "rotateSuggested": "You removed or replaced a way into this vault. Whoever knew it and has an old copy of the vault file can still decrypt the vault until you rotate its key.",
+    "rotateConsequences": "Your master password, auto-unlock, the PIN and recovery codes (a new set) stay. Device unlock, security keys and a stored PIN are removed: set them up again. The vault gets a new identity: pair your other devices again. Sync starts afresh in your storage, where the old copy stays until you delete it. Backups made before keep the old key. Open sessions must be closed.",
+    "rotateButton": "Rotate vault key",
+    "rotateDone": "The vault key was rotated",
+    "rotateLogsLost_one": "{{count}} session log could not be re-encrypted and can no longer be opened",
+    "rotateLogsLost_other": "{{count}} session logs could not be re-encrypted and can no longer be opened",
+    "rotateNeedsPassword": "Rotating the vault key needs a master password. With two-factor unlock on, turn it off first.",
+    "integrityTitle": "Changes to this vault",
+    "integrityWarning": "Termwire found unlock methods or settings in the vault file that it did not make, and undid them. Someone may have had access to this device; consider rotating the vault key.",
     "turnOn": "Turn on",
+    "turnOff": "Turn off",
     "proveDescription": "Confirm with one of the vault's unlock methods that it is you.",
     "proveRecoveryHint": "The code is used up.",
     "provePrompted": "You will be asked to confirm when you press {{action}}."

@@ -122,7 +122,9 @@ function PinnedTab({
       onClick={() => activate(id)}
       className={cn(
         'no-drag flex h-8 shrink-0 items-center gap-2 rounded-full px-3 text-[13px] font-bold transition-colors duration-150',
-        active ? 'bg-text/[0.1] text-text' : 'text-muted hover:bg-text/[0.06] hover:text-text',
+        active
+          ? 'bg-text/[0.1] text-text glass-edge'
+          : 'text-muted hover:bg-text/[0.06] hover:text-text',
       )}
     >
       {icon}
@@ -131,41 +133,26 @@ function PinnedTab({
   );
 }
 
-function SessionTab({
-  tab,
-  active,
-  activity,
-}: {
-  tab: Tab;
-  active: boolean;
-  activity: Activity | null;
-}) {
+/**
+ * The actions on a session tab (rename, split, duplicate, close…), shared by the tab's context
+ * menu on desktop and the tab menu of the phone layout. `onRename` starts renaming the tab.
+ */
+export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItemDef[] {
   const { t } = useTranslation();
   const platform = usePlatform();
   const keymap = useKeymap((s) => s.keymap);
-  const { activate, renaming, setRenaming, renameTab } = useApp();
-  const dragging = usePaneDrag((s) => s.source?.id === tab.id);
-  const dot = statusColor(tab);
-  const editing = renaming === tab.id;
   const hint = (id: ShortcutId) => {
     const k = primaryBinding(keymap, id);
     return k ? formatShortcut(platform, k) : undefined;
   };
-
-  const onAuxClick = (e: MouseEvent) => {
-    if (e.button === 1) {
-      e.preventDefault();
-      requestClose(tab.id);
-    }
-  };
-
   const s = useApp.getState;
-  const items: MenuItemDef[] = [
+  if (!tab) return [];
+  return [
     {
       label: t('tabs.rename'),
       icon: <Pencil className="size-4" />,
       shortcut: hint('renameTab'),
-      onSelect: () => setRenaming(tab.id),
+      onSelect: onRename,
     },
     ...(tab.kind === 'terminal' || tab.kind === 'workspace'
       ? [
@@ -209,6 +196,30 @@ function SessionTab({
       onSelect: () => s().reopenClosed(),
     },
   ];
+}
+
+function SessionTab({
+  tab,
+  active,
+  activity,
+}: {
+  tab: Tab;
+  active: boolean;
+  activity: Activity | null;
+}) {
+  const { t } = useTranslation();
+  const { activate, renaming, setRenaming, renameTab } = useApp();
+  const dragging = usePaneDrag((s) => s.source?.id === tab.id);
+  const dot = statusColor(tab);
+  const editing = renaming === tab.id;
+  const onAuxClick = (e: MouseEvent) => {
+    if (e.button === 1) {
+      e.preventDefault();
+      requestClose(tab.id);
+    }
+  };
+
+  const items = useTabMenu(tab, () => setRenaming(tab.id));
 
   return (
     <ContextMenu items={items}>
@@ -234,7 +245,9 @@ function SessionTab({
         title={tab.title}
         className={cn(
           'no-drag group relative flex h-8 max-w-56 min-w-28 shrink items-center gap-2 rounded-full pr-1.5 pl-3 text-[13px] font-bold transition-colors duration-150',
-          active ? 'bg-text/[0.1] text-text' : 'text-muted hover:bg-text/[0.06] hover:text-text',
+          active
+            ? 'bg-text/[0.1] text-text glass-edge'
+            : 'text-muted hover:bg-text/[0.06] hover:text-text',
           dragging && 'opacity-50',
         )}
       >
@@ -302,7 +315,7 @@ export function TitleBar() {
     <header
       data-tauri-drag-region
       className={cn(
-        'drag-region border-border flex h-12 shrink-0 items-center gap-1 border-b bg-[var(--titlebar-bg)] select-none',
+        'drag-region border-border glass relative z-10 flex h-12 shrink-0 items-center gap-1 border-b bg-[var(--titlebar-bg)] select-none',
         mac ? 'pl-[84px]' : controls.start.length ? 'pl-0' : 'pl-2',
       )}
     >

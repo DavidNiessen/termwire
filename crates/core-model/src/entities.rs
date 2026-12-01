@@ -3,8 +3,8 @@
 
 use crate::config::{Credential, HostConfig};
 use crate::id::{
-    GroupId, HostId, IdentityId, IntegrationId, KeyId, KnownHostId, PackageId, RuleId, SecretRef,
-    SnippetId, WorkspaceId,
+    GroupId, HostId, IdentityId, IntegrationId, KeyId, KnownHostId, PackageId, RuleId, RunbookId,
+    RunbookRunId, SecretRef, SnippetId, WorkspaceId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -354,71 +354,85 @@ impl Snippet {
     /// A variable name is `[A-Za-z_][A-Za-z0-9_]*`, optionally followed by `:default`.
     #[must_use]
     pub fn variables(&self) -> Vec<SnippetVariable> {
-        let mut out: Vec<SnippetVariable> = Vec::new();
-        let s = self.script.as_str();
-        let mut rest = s;
-        while let Some(start) = rest.find("{{") {
-            let after = &rest[start + 2..];
-            let Some(end) = after.find("}}") else { break };
-            let inner = after[..end].trim();
-            let (name, default) = match inner.split_once(':') {
-                Some((n, d)) => (n.trim(), Some(d.trim().to_owned())),
-                None => (inner, None),
-            };
-            let valid = name
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-            if valid && !out.iter().any(|v| v.name == name) {
-                out.push(SnippetVariable {
-                    name: name.to_owned(),
-                    default,
-                });
-            }
-            rest = &after[end + 2..];
-        }
-        out
+        template_variables(&self.script)
     }
 
     /// Substitutes `{{variables}}` with the given values (falling back to defaults).
     /// Unknown placeholders are left untouched.
     #[must_use]
     pub fn render(&self, values: &[(String, String)]) -> String {
-        let mut out = String::with_capacity(self.script.len());
-        let mut rest = self.script.as_str();
-        let vars = self.variables();
-        while let Some(start) = rest.find("{{") {
-            out.push_str(&rest[..start]);
-            let after = &rest[start + 2..];
-            let Some(end) = after.find("}}") else {
-                out.push_str(&rest[start..]);
-                return out;
-            };
-            let inner = after[..end].trim();
-            let name = inner.split_once(':').map_or(inner, |(n, _)| n.trim());
-            let value = values
-                .iter()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.clone())
-                .or_else(|| {
-                    vars.iter()
-                        .find(|v| v.name == name)
-                        .and_then(|v| v.default.clone())
-                });
-            match value {
-                Some(v) if vars.iter().any(|x| x.name == name) => out.push_str(&v),
-                _ => {
-                    out.push_str("{{");
-                    out.push_str(&after[..end]);
-                    out.push_str("}}");
-                }
-            }
-            rest = &after[end + 2..];
-        }
-        out.push_str(rest);
-        out
+        render_template(&self.script, values)
     }
+}
+
+/// Distinct `{{variable}}` placeholders of a script in order of first appearance.
+///
+/// A variable name is `[A-Za-z_][A-Za-z0-9_]*`, optionally followed by `:default`.
+#[must_use]
+pub fn template_variables(script: &str) -> Vec<SnippetVariable> {
+    let mut out: Vec<SnippetVariable> = Vec::new();
+    let mut rest = script;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else { break };
+        let inner = after[..end].trim();
+        let (name, default) = match inner.split_once(':') {
+            Some((n, d)) => (n.trim(), Some(d.trim().to_owned())),
+            None => (inner, None),
+        };
+        let valid = name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if valid && !out.iter().any(|v| v.name == name) {
+            out.push(SnippetVariable {
+                name: name.to_owned(),
+                default,
+            });
+        }
+        rest = &after[end + 2..];
+    }
+    out
+}
+
+/// Substitutes the `{{variables}}` of a script with the given values (falling back to
+/// defaults). Unknown placeholders are left untouched.
+#[must_use]
+pub fn render_template(script: &str, values: &[(String, String)]) -> String {
+    let mut out = String::with_capacity(script.len());
+    let mut rest = script;
+    let vars = template_variables(script);
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let inner = after[..end].trim();
+        let name = inner.split_once(':').map_or(inner, |(n, _)| n.trim());
+        let value = values
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+            .or_else(|| {
+                vars.iter()
+                    .find(|v| v.name == name)
+                    .and_then(|v| v.default.clone())
+            });
+        match value {
+            Some(v) if vars.iter().any(|x| x.name == name) => out.push_str(&v),
+            _ => {
+                out.push_str("{{");
+                out.push_str(&after[..end]);
+                out.push_str("}}");
+            }
+        }
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A `{{name:default}}` placeholder inside a snippet.
@@ -427,6 +441,220 @@ impl Snippet {
 pub struct SnippetVariable {
     pub name: String,
     pub default: Option<String>,
+}
+
+/// One step of a [`Runbook`]: a script run on every target host without a terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RunbookStep {
+    pub label: String,
+    /// Shell script with optional `{{variables}}`, run with the login shell of the server.
+    pub script: String,
+    /// Ask before this step starts (once, for all hosts).
+    #[serde(default)]
+    pub confirm: bool,
+    /// Run the next steps on a host even if this one fails there.
+    #[serde(default)]
+    pub continue_on_error: bool,
+    /// The step only succeeds if its output (stdout or stderr) contains this text.
+    #[serde(default)]
+    pub expect: Option<String>,
+    /// Seconds before the step is given up (default [`RunbookStep::DEFAULT_TIMEOUT_SECS`]).
+    #[serde(default)]
+    pub timeout_secs: Option<u32>,
+}
+
+impl RunbookStep {
+    /// Timeout of a step without its own.
+    pub const DEFAULT_TIMEOUT_SECS: u32 = 600;
+
+    /// Whether a finished step counts as a success.
+    #[must_use]
+    pub fn succeeded(&self, exit_status: Option<u32>, output: &str) -> bool {
+        exit_status == Some(0)
+            && self
+                .expect
+                .as_deref()
+                .filter(|e| !e.is_empty())
+                .is_none_or(|e| output.contains(e))
+    }
+}
+
+/// An ordered list of steps run on one or many hosts, with variables, checks and
+/// confirmations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct Runbook {
+    pub id: RunbookId,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    pub steps: Vec<RunbookStep>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Hosts selected the last time the runbook was run.
+    #[serde(default)]
+    pub targets: Vec<HostId>,
+    #[serde(default)]
+    pub run_count: u32,
+    #[cfg_attr(feature = "specta", specta(type = f64))]
+    #[serde(default)]
+    pub created_at: Millis,
+    #[cfg_attr(feature = "specta", specta(type = f64))]
+    #[serde(default)]
+    pub updated_at: Millis,
+}
+
+impl Runbook {
+    /// Distinct `{{variables}}` of all steps, in order of first appearance. The first default
+    /// given for a variable wins.
+    #[must_use]
+    pub fn variables(&self) -> Vec<SnippetVariable> {
+        let mut out: Vec<SnippetVariable> = Vec::new();
+        for step in &self.steps {
+            for v in template_variables(&step.script) {
+                match out.iter_mut().find(|o| o.name == v.name) {
+                    Some(o) if o.default.is_none() => o.default = v.default,
+                    Some(_) => {}
+                    None => out.push(v),
+                }
+            }
+        }
+        out
+    }
+
+    /// The script of step `index` with `values` substituted (falling back to the defaults of
+    /// the whole runbook).
+    #[must_use]
+    pub fn render_step(&self, index: usize, values: &[(String, String)]) -> Option<String> {
+        let step = self.steps.get(index)?;
+        let mut all: Vec<(String, String)> = values.to_vec();
+        for v in self.variables() {
+            if let Some(d) = v.default
+                && !all.iter().any(|(k, _)| *k == v.name)
+            {
+                all.push((v.name, d));
+            }
+        }
+        Some(render_template(&step.script, &all))
+    }
+}
+
+/// State of one step on one host in a [`RunbookRun`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum StepStatus {
+    Pending,
+    Running,
+    Succeeded,
+    Failed,
+    /// Not run: an earlier step failed, the host could not be reached or the run was stopped.
+    Skipped,
+}
+
+/// Result of one step on one host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct StepResult {
+    pub status: StepStatus,
+    #[serde(default)]
+    pub exit_status: Option<u32>,
+    /// Combined stdout and stderr, shortened to [`RunbookRun::MAX_STEP_OUTPUT`] bytes.
+    #[serde(default)]
+    pub output: String,
+    /// Why the step failed or was skipped, if not obvious from the exit status.
+    #[serde(default)]
+    pub note: Option<String>,
+    #[cfg_attr(feature = "specta", specta(type = Option<f64>))]
+    #[serde(default)]
+    pub started_at: Option<Millis>,
+    #[cfg_attr(feature = "specta", specta(type = Option<f64>))]
+    #[serde(default)]
+    pub finished_at: Option<Millis>,
+}
+
+impl StepResult {
+    #[must_use]
+    pub fn pending() -> Self {
+        Self {
+            status: StepStatus::Pending,
+            exit_status: None,
+            output: String::new(),
+            note: None,
+            started_at: None,
+            finished_at: None,
+        }
+    }
+}
+
+/// Results of a run on one host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct HostRunResult {
+    pub host: HostId,
+    /// Host label at the time of the run.
+    pub label: String,
+    pub steps: Vec<StepResult>,
+}
+
+/// State of a whole run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum RunStatus {
+    Running,
+    /// Waiting for the user to confirm the step in [`RunbookRun::waiting_step`].
+    Waiting,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+/// One execution of a [`Runbook`], kept as a log on the device that ran it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RunbookRun {
+    pub id: RunbookRunId,
+    pub runbook: RunbookId,
+    /// Runbook label at the time of the run.
+    pub label: String,
+    /// Step labels at the time of the run.
+    pub step_labels: Vec<String>,
+    pub status: RunStatus,
+    #[serde(default)]
+    pub waiting_step: Option<u32>,
+    pub hosts: Vec<HostRunResult>,
+    #[cfg_attr(feature = "specta", specta(type = f64))]
+    pub started_at: Millis,
+    #[cfg_attr(feature = "specta", specta(type = Option<f64>))]
+    #[serde(default)]
+    pub finished_at: Option<Millis>,
+}
+
+impl RunbookRun {
+    /// Output kept per step and host.
+    pub const MAX_STEP_OUTPUT: usize = 64 * 1024;
+    /// Finished runs kept per runbook.
+    pub const KEEP_PER_RUNBOOK: usize = 20;
+}
+
+/// Shortens `output` to at most `max` bytes, keeping the end (where errors usually are).
+#[must_use]
+pub fn tail_output(output: &str, max: usize) -> String {
+    if output.len() <= max {
+        return output.to_owned();
+    }
+    let mut start = output.len() - max;
+    while !output.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("…{}", &output[start..])
 }
 
 /// Kind of port forward.
@@ -829,5 +1057,86 @@ mod tests {
         let back: WorkspaceTemplate = serde_json::from_str(&serde_json::to_string(&ws)?)?;
         assert_eq!(back, ws);
         Ok(())
+    }
+
+    fn step(label: &str, script: &str) -> RunbookStep {
+        RunbookStep {
+            label: label.into(),
+            script: script.into(),
+            confirm: false,
+            continue_on_error: false,
+            expect: None,
+            timeout_secs: None,
+        }
+    }
+
+    fn runbook(steps: Vec<RunbookStep>) -> Runbook {
+        Runbook {
+            id: RunbookId::new(),
+            label: "Deploy".into(),
+            description: String::new(),
+            steps,
+            tags: Vec::new(),
+            targets: Vec::new(),
+            run_count: 0,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn runbook_variables_span_all_steps() {
+        let rb = runbook(vec![
+            step("Pull", "git -C {{dir}} pull"),
+            step(
+                "Restart",
+                "systemctl restart {{service:nginx}} # {{dir:/srv/app}}",
+            ),
+        ]);
+        let vars = rb.variables();
+        assert_eq!(
+            vars,
+            vec![
+                SnippetVariable {
+                    name: "dir".into(),
+                    default: Some("/srv/app".into())
+                },
+                SnippetVariable {
+                    name: "service".into(),
+                    default: Some("nginx".into())
+                },
+            ]
+        );
+        // A default from a later step applies to earlier steps too.
+        assert_eq!(
+            rb.render_step(0, &[]).as_deref(),
+            Some("git -C /srv/app pull")
+        );
+        assert_eq!(
+            rb.render_step(1, &[("service".into(), "caddy".into())])
+                .as_deref(),
+            Some("systemctl restart caddy # /srv/app")
+        );
+        assert_eq!(rb.render_step(2, &[]), None);
+    }
+
+    #[test]
+    fn step_success_needs_exit_zero_and_expected_text() {
+        let mut s = step("Check", "curl -s localhost/health");
+        assert!(s.succeeded(Some(0), ""));
+        assert!(!s.succeeded(Some(1), ""));
+        assert!(!s.succeeded(None, ""));
+        s.expect = Some("ok".into());
+        assert!(s.succeeded(Some(0), "status: ok\n"));
+        assert!(!s.succeeded(Some(0), "status: down\n"));
+        s.expect = Some(String::new());
+        assert!(s.succeeded(Some(0), ""));
+    }
+
+    #[test]
+    fn tail_output_keeps_the_end_on_a_char_boundary() {
+        assert_eq!(tail_output("short", 10), "short");
+        assert_eq!(tail_output("abcdef", 3), "…def");
+        assert_eq!(tail_output("aéé", 3), "…é");
     }
 }

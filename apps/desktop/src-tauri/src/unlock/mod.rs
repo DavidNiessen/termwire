@@ -14,7 +14,7 @@
 //! | Slot          | Factor                                   | Public metadata (`meta`)            |
 //! | ------------- | ---------------------------------------- | ----------------------------------- |
 //! | device        | Hello signature / SE-unwrapped secret / key-store key | see [`platform`]       |
-//! | pin           | 32 random bytes in the key store         | `account`                           |
+//! | pin           | 32 random bytes in the key store, or sealed by the TPM (Windows) | `account`, or `type: tpm`, `key`, `wrapped` |
 //! | passkey       | `hmac-secret` output                     | `rpId`, `credentialId`, `prfInput`  |
 //! | passwordPasskey | `hmac-secret` output (+ password)      | as passkey                          |
 //! | autoUnlock    | 32 random bytes in the key store         | `account`                           |
@@ -42,6 +42,38 @@ pub trait KeyStore: Send + Sync {
     fn get(&self, account: &str) -> CmdResult<Option<Zeroizing<Vec<u8>>>>;
     fn set(&self, account: &str, secret: &[u8]) -> CmdResult<()>;
     fn delete(&self, account: &str) -> CmdResult<()>;
+    /// The TPM that guards stored PINs on this device instead of the key store, if any
+    /// (Windows, see [`PinTpm`]).
+    fn pin_tpm(&self) -> Option<&dyn PinTpm> {
+        None
+    }
+}
+
+/// A TPM that holds a stored PIN's device secret: the secret is encrypted to a TPM key whose
+/// authorization value is the PIN, so the TPM checks every PIN itself and locks itself after
+/// too many wrong ones (its dictionary-attack protection). Nothing on disk then allows
+/// guessing the PIN offline.
+pub trait PinTpm: Send + Sync {
+    /// Whether a TPM can be used now.
+    fn available(&self) -> bool;
+    /// Creates TPM key `name` authorized by `pin` and encrypts `secret` to it.
+    fn seal(&self, name: &str, pin: &str, secret: &[u8]) -> CmdResult<Vec<u8>>;
+    /// Decrypts `wrapped` with key `name` if `pin` is right; `Ok(None)` for a wrong PIN.
+    fn unseal(
+        &self,
+        name: &str,
+        pin: &str,
+        wrapped: &[u8],
+    ) -> CmdResult<Option<Zeroizing<Vec<u8>>>>;
+    /// Deletes key `name` (missing is fine).
+    fn delete(&self, name: &str) -> CmdResult<()>;
+}
+
+/// `meta.type` of a PIN slot whose device secret a TPM holds ([`PinTpm`]).
+pub const PIN_TPM: &str = "tpm";
+
+fn pin_in_tpm(slot: &Slot) -> bool {
+    slot.kind == SlotKind::Pin && meta_str(&slot.meta, "type").ok() == Some(PIN_TPM)
 }
 
 /// What "unlock with this device" means on this platform.
@@ -57,6 +89,18 @@ pub enum DeviceKind {
     KeyStore,
 }
 
+/// Why "unlock with this device" cannot be set up here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code, reason = "each platform constructs its own variant")]
+pub enum DeviceUnavailable {
+    /// The platform feature is not configured (e.g. Windows Hello has no PIN yet).
+    NotSetUp,
+    /// This build of the app is not signed for it (macOS: no provisioning profile that grants
+    /// the keychain entitlement the Secure Enclave needs).
+    UnsignedBuild,
+}
+
 /// A device slot's factor right after enrollment.
 #[derive(Debug)]
 pub struct Enrolled {
@@ -68,8 +112,8 @@ pub struct Enrolled {
 #[async_trait::async_trait]
 pub trait DeviceUnlock: Send + Sync {
     fn kind(&self) -> DeviceKind;
-    /// Whether it can be set up now (e.g. Windows Hello is configured).
-    async fn available(&self) -> bool;
+    /// `None` when it can be set up now, otherwise why not.
+    async fn unavailable(&self) -> Option<DeviceUnavailable>;
     /// Creates the device credential (may prompt) and returns the slot's metadata and factor.
     async fn enroll(&self, label: &str) -> CmdResult<Enrolled>;
     /// Recomputes the factor from the metadata (prompts for Hello / Touch ID).
@@ -188,6 +232,8 @@ pub struct Prepared {
     pub factor: Option<Zeroizing<Vec<u8>>>,
     /// Key-store account written while preparing.
     pub account: Option<String>,
+    /// TPM key created while preparing (a stored PIN on Windows).
+    pub tpm_key: Option<String>,
 }
 
 impl std::fmt::Debug for Prepared {
@@ -212,10 +258,13 @@ impl Prepared {
         }
     }
 
-    /// Undoes the key-store write after a failed add.
+    /// Undoes the key-store write (or TPM key) after a failed add.
     pub fn discard(&self, ks: &dyn KeyStore) {
         if let Some(a) = &self.account {
             let _ = ks.delete(a);
+        }
+        if let (Some(k), Some(tpm)) = (&self.tpm_key, ks.pin_tpm()) {
+            let _ = tpm.delete(k);
         }
     }
 }
@@ -231,14 +280,37 @@ pub async fn prepare_device(dev: &dyn DeviceUnlock, label: &str) -> CmdResult<Pr
         password: None,
         factor: Some(enrolled.factor),
         account: None,
+        tpm_key: None,
     })
 }
 
-/// A PIN slot: stores a fresh device secret in the key store.
+/// A stored PIN slot: keeps a fresh device secret in the TPM where one guards PINs
+/// ([`KeyStore::pin_tpm`]), otherwise in the key store.
 pub fn prepare_pin(ks: &dyn KeyStore, vault_id: Uuid, pin: &str) -> CmdResult<Prepared> {
     check_pin(pin)?;
     let kdf = pin_kdf()?;
     let secret = Zeroizing::new(random::<32>()?.to_vec());
+    if let Some(tpm) = ks.pin_tpm().filter(|t| t.available()) {
+        let name = format!("Termwire vault PIN {vault_id} {}", random_hex::<8>()?);
+        match tpm.seal(&name, pin, &secret) {
+            Ok(wrapped) => {
+                return Ok(Prepared {
+                    kind: SlotKind::Pin,
+                    label: String::new(),
+                    meta: json!({ "type": PIN_TPM, "key": name, "wrapped": B64.encode(wrapped) }),
+                    kdf: Some(kdf),
+                    password: Some(Zeroizing::new(pin.as_bytes().to_vec())),
+                    factor: Some(secret),
+                    account: None,
+                    tpm_key: Some(name),
+                });
+            }
+            Err(e) => tracing::warn!(
+                error = %e,
+                "could not create a TPM key for the PIN; keeping its secret in the key store"
+            ),
+        }
+    }
     let account = account("pin", vault_id)?;
     ks.set(&account, &secret)?;
     Ok(Prepared {
@@ -249,6 +321,7 @@ pub fn prepare_pin(ks: &dyn KeyStore, vault_id: Uuid, pin: &str) -> CmdResult<Pr
         password: Some(Zeroizing::new(pin.as_bytes().to_vec())),
         factor: Some(secret),
         account: Some(account),
+        tpm_key: None,
     })
 }
 
@@ -265,6 +338,7 @@ pub fn prepare_auto_unlock(ks: &dyn KeyStore, vault_id: Uuid) -> CmdResult<Prepa
         password: None,
         factor: Some(key),
         account: Some(account),
+        tpm_key: None,
     })
 }
 
@@ -309,6 +383,7 @@ pub async fn prepare_passkey(
         password,
         factor: Some(Zeroizing::new(output.to_vec())),
         account: None,
+        tpm_key: None,
     })
 }
 
@@ -369,12 +444,28 @@ pub fn pin_input(
     pin: &str,
 ) -> CmdResult<Inputs> {
     let slot = find(slots, SlotKind::Pin)?;
-    let secret = ks.get(&slot_account(slot, vault_id)?)?.ok_or_else(|| {
-        CmdError::new(
-            ErrorCode::Authentication,
-            "the PIN's key is missing from the system key store; use another unlock method",
-        )
-    })?;
+    let secret = if pin_in_tpm(slot) {
+        let tpm = ks.pin_tpm().ok_or_else(|| {
+            CmdError::new(
+                ErrorCode::Unsupported,
+                "this PIN is held by the TPM, which is not available; use another unlock method",
+            )
+        })?;
+        let wrapped = meta_bytes(&slot.meta, "wrapped")?;
+        match tpm.unseal(meta_str(&slot.meta, "key")?, pin, &wrapped)? {
+            Some(secret) => secret,
+            // A wrong PIN: the vault counts the attempt like any other wrong PIN (and removes
+            // the slot at the limit), so it gets a factor that cannot open the slot.
+            None => Zeroizing::new(random::<32>()?.to_vec()),
+        }
+    } else {
+        ks.get(&slot_account(slot, vault_id)?)?.ok_or_else(|| {
+            CmdError::new(
+                ErrorCode::Authentication,
+                "the PIN's key is missing from the system key store; use another unlock method",
+            )
+        })?
+    };
     Ok(Inputs {
         slot_id: slot.id,
         password: Some(Zeroizing::new(pin.as_bytes().to_vec())),
@@ -470,6 +561,25 @@ pub fn apply_unlock(vault: &mut Vault, inputs: &Inputs, ks: &dyn KeyStore) -> Cm
     }
 }
 
+/// After an unlock with a stored PIN while PIN unlock is tied to the session: turns it into a
+/// session PIN, so that neither the vault file nor the key store keeps anything to guess the
+/// PIN against offline any more.
+pub fn migrate_pin(vault: &mut Vault, inputs: &Inputs, ks: &dyn KeyStore) -> CmdResult<()> {
+    let Some(pin) = inputs.password.as_deref() else {
+        return Ok(());
+    };
+    let is_pin = vault
+        .slots()
+        .iter()
+        .any(|s| s.id == inputs.slot_id && s.kind == SlotKind::Pin);
+    if !is_pin || !vault.session_bound() {
+        return Ok(());
+    }
+    vault.set_quick_pin(pin, pin_kdf()?)?;
+    apply_remove(vault, inputs.slot_id, ks)?;
+    Ok(())
+}
+
 /// Deletes a wiped PIN slot's device secret from the key store.
 fn after_failure(
     e: VaultError,
@@ -479,9 +589,8 @@ fn after_failure(
 ) -> CmdError {
     if matches!(e, VaultError::SlotWiped)
         && let Some(slot) = slot
-        && let Ok(account) = slot_account(slot, vault_id)
     {
-        let _ = ks.delete(&account);
+        let _ = forget_secret(slot, vault_id, ks);
     }
     e.into()
 }
@@ -531,13 +640,9 @@ pub fn apply_remove(vault: &mut Vault, slot_id: Uuid, ks: &dyn KeyStore) -> CmdR
     let vault_id = vault.vault_id();
     let removed = vault.remove_slot(slot_id)?;
     match removed.kind {
-        SlotKind::Pin | SlotKind::AutoUnlock => {
-            if let Ok(a) = slot_account(&removed, vault_id) {
-                ks.delete(&a)?;
-            }
-        }
+        SlotKind::Pin | SlotKind::AutoUnlock => forget_secret(&removed, vault_id, ks)?,
         SlotKind::Device => {
-            if meta_str(&removed.meta, "type").ok() == Some("keyStore")
+            if meta_str(&removed.meta, "type").ok() == Some(vault::KEY_STORE_DEVICE)
                 && let Ok(a) = meta_str(&removed.meta, "account")
             {
                 ks.delete(a)?;
@@ -548,6 +653,19 @@ pub fn apply_remove(vault: &mut Vault, slot_id: Uuid, ks: &dyn KeyStore) -> CmdR
     Ok(removed)
 }
 
+/// Deletes the device secret of a PIN or auto-unlock slot: its key-store entry, or the TPM
+/// key of a PIN held by the TPM.
+pub fn forget_secret(slot: &Slot, vault_id: Uuid, ks: &dyn KeyStore) -> CmdResult<()> {
+    if pin_in_tpm(slot) {
+        if let (Some(tpm), Ok(name)) = (ks.pin_tpm(), meta_str(&slot.meta, "key")) {
+            tpm.delete(name)?;
+        }
+    } else if let Ok(a) = slot_account(slot, vault_id) {
+        ks.delete(&a)?;
+    }
+    Ok(())
+}
+
 /// Deletes what slot `slot` keeps outside the vault file: its key-store entry (PIN,
 /// auto-unlock, key-store device unlock). Returns whether it also has a device credential
 /// (Windows Hello / Secure Enclave key) for [`DeviceUnlock::remove`]. Used when a whole vault
@@ -555,13 +673,11 @@ pub fn apply_remove(vault: &mut Vault, slot_id: Uuid, ks: &dyn KeyStore) -> CmdR
 pub fn forget_slot(slot: &Slot, vault_id: Uuid, ks: &dyn KeyStore) -> bool {
     match slot.kind {
         SlotKind::Pin | SlotKind::AutoUnlock => {
-            if let Ok(a) = slot_account(slot, vault_id) {
-                let _ = ks.delete(&a);
-            }
+            let _ = forget_secret(slot, vault_id, ks);
             false
         }
         SlotKind::Device => {
-            if meta_str(&slot.meta, "type").ok() == Some("keyStore") {
+            if meta_str(&slot.meta, "type").ok() == Some(vault::KEY_STORE_DEVICE) {
                 if let Ok(a) = meta_str(&slot.meta, "account") {
                     let _ = ks.delete(a);
                 }
@@ -571,6 +687,106 @@ pub fn forget_slot(slot: &Slot, vault_id: Uuid, ks: &dyn KeyStore) -> bool {
             }
         }
         _ => false,
+    }
+}
+
+// ----- session-bound quick unlock ------------------------------------------------------------
+
+/// What this process remembers about a vault it has unlocked since it started (see
+/// `AppState::sessions`). An entry exists once the vault was opened with any method; it is
+/// what lets PIN and device unlock in when they are tied to the session
+/// (`Vault::session_bound`).
+#[derive(Debug, Default)]
+pub struct QuickSession {
+    /// The in-memory wrap of the session PIN (`None`: no session PIN, or too many wrong
+    /// PINs since the last unlock with another method).
+    pub pin: Option<vault::QuickUnlock>,
+    /// Wrong session PINs since the last successful unlock.
+    pub failures: u32,
+}
+
+impl QuickSession {
+    /// Starts (or restarts) the session after a successful unlock of `vault`.
+    pub fn after_unlock(vault: &Vault) -> Self {
+        let pin = vault.quick_unlock().unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "could not prepare the session PIN");
+            None
+        });
+        Self { pin, failures: 0 }
+    }
+
+    /// Wrong PINs left before the session PIN stops working until the next unlock with
+    /// another method.
+    pub fn pin_attempts_left(&self) -> u32 {
+        if self.pin.is_some() {
+            vault::MAX_PIN_ATTEMPTS.saturating_sub(self.failures)
+        } else {
+            0
+        }
+    }
+}
+
+/// Whether a slot of `kind` opens the vault after the app restarts while PIN and device
+/// unlock are tied to the session. Recovery codes do not count: they would be used up.
+const fn opens_after_restart(kind: SlotKind) -> bool {
+    matches!(
+        kind,
+        SlotKind::Password | SlotKind::PasswordPasskey | SlotKind::Passkey
+    )
+}
+
+/// Whether PIN and device unlock may be used now: always when they are not tied to the
+/// session, otherwise only once the vault was opened with another method since the app
+/// started — unless the vault has no such method (its password was removed), which would
+/// lock the user out.
+pub fn quick_allowed(session_bound: bool, slots: &[Slot], unlocked_in_process: bool) -> bool {
+    !session_bound || unlocked_in_process || !slots.iter().any(|s| opens_after_restart(s.kind))
+}
+
+/// The error for a PIN or device unlock attempted before the session started.
+pub fn quick_not_yet() -> CmdError {
+    CmdError::new(
+        ErrorCode::Authentication,
+        "unlock with your master password or a security key first: PIN and device unlock work again after that, until Termwire exits",
+    )
+}
+
+/// Takes one session PIN attempt for `session`: counts it before it is made (so a crash
+/// does not save a guess) and returns the wrap to try.
+pub fn begin_quick_attempt(session: Option<&mut QuickSession>) -> CmdResult<vault::QuickUnlock> {
+    let session = session.ok_or_else(quick_not_yet)?;
+    let Some(pin) = session.pin.clone() else {
+        return Err(quick_not_yet());
+    };
+    if session.failures >= vault::MAX_PIN_ATTEMPTS {
+        session.pin = None;
+        return Err(quick_not_yet());
+    }
+    session.failures += 1;
+    Ok(pin)
+}
+
+/// Records the outcome of a session PIN attempt: success resets the count; the last allowed
+/// failure drops the wrap, so the PIN works again only after an unlock with another method.
+pub fn end_quick_attempt(session: Option<&mut QuickSession>, result: &Result<(), VaultError>) {
+    let Some(session) = session else { return };
+    match result {
+        Ok(()) => session.failures = 0,
+        Err(VaultError::Authentication) if session.failures >= vault::MAX_PIN_ATTEMPTS => {
+            session.pin = None;
+        }
+        Err(_) => {}
+    }
+}
+
+/// The error for a wrong session PIN.
+pub fn quick_error(e: VaultError, session: Option<&QuickSession>) -> CmdError {
+    match e {
+        VaultError::Authentication if session.is_none_or(|s| s.pin.is_none()) => CmdError::new(
+            ErrorCode::Authentication,
+            "too many wrong PINs: unlock with your master password or a security key; the PIN works again after that",
+        ),
+        e => e.into(),
     }
 }
 
@@ -593,30 +809,74 @@ pub struct PasskeyInfo {
 pub struct MethodsInfo {
     /// Password alone.
     pub password: bool,
+    /// The master password can be removed: another method that can stand alone remains
+    /// (see `vault::Slot::can_stand_alone`).
+    pub can_remove_password: bool,
     /// Password + security key.
     pub two_factor: bool,
     pub device: bool,
+    /// Device unlock can be used on the lock screen now (see [`quick_allowed`]).
+    pub device_ready: bool,
+    /// A PIN is set up (a session PIN or a stored one).
     pub pin: bool,
-    /// Wrong PINs left before PIN unlock is removed.
+    /// The PIN is a session PIN: it works only after another unlock since Termwire started.
+    pub session_pin: bool,
+    /// The PIN can be used on the lock screen now.
+    pub pin_ready: bool,
+    /// Wrong PINs left before PIN unlock is removed (a stored PIN) or stops working until
+    /// the next unlock with another method (a session PIN).
     pub pin_attempts_left: u32,
+    /// PIN and device unlock are tied to Termwire's session on this device (the setting).
+    pub session_bound: bool,
     pub passkeys: Vec<PasskeyInfo>,
     pub auto_unlock: bool,
+    /// The lock screen may offer auto-unlock as a one-click button: the vault has it and was
+    /// locked automatically (inactivity, sleep, the screen locking), not by hand.
+    pub auto_unlock_ready: bool,
     /// Unused recovery codes.
     pub recovery_codes: u32,
 }
 
 impl MethodsInfo {
+    /// The methods of `vault` and whether PIN and device unlock can be used now. `session`:
+    /// what this process remembers about the vault, if it was unlocked since it started.
+    pub fn for_vault(vault: &Vault, session: Option<&QuickSession>) -> Self {
+        let mut m = Self::of(vault.slots());
+        m.session_bound = vault.session_bound();
+        let allowed = quick_allowed(m.session_bound, vault.slots(), session.is_some());
+        m.device_ready = m.device && allowed;
+        if vault.has_quick_pin() {
+            m.pin = true;
+            m.session_pin = true;
+            m.pin_attempts_left = session.map_or(0, QuickSession::pin_attempts_left);
+            m.pin_ready = m.pin_attempts_left > 0;
+        } else {
+            m.pin_ready = m.pin_ready && allowed;
+        }
+        m
+    }
+
+    /// The methods of `slots` alone, as if PIN and device unlock were not tied to a session.
     pub fn of(slots: &[Slot]) -> Self {
         let has = |k| slots.iter().any(|s: &Slot| s.kind == k);
+        let pin_attempts_left = slots
+            .iter()
+            .find(|s| s.kind == SlotKind::Pin)
+            .map_or(0, |s| vault::MAX_PIN_ATTEMPTS.saturating_sub(s.failures));
         Self {
             password: has(SlotKind::Password),
+            can_remove_password: has(SlotKind::Password)
+                && slots
+                    .iter()
+                    .any(|s| s.kind != SlotKind::Password && s.can_stand_alone()),
             two_factor: has(SlotKind::PasswordPasskey),
             device: has(SlotKind::Device),
+            device_ready: has(SlotKind::Device),
             pin: has(SlotKind::Pin),
-            pin_attempts_left: slots
-                .iter()
-                .find(|s| s.kind == SlotKind::Pin)
-                .map_or(0, |s| vault::MAX_PIN_ATTEMPTS.saturating_sub(s.failures)),
+            session_pin: false,
+            pin_ready: has(SlotKind::Pin) && pin_attempts_left > 0,
+            pin_attempts_left,
+            session_bound: false,
             passkeys: slots
                 .iter()
                 .filter(|s| matches!(s.kind, SlotKind::Passkey | SlotKind::PasswordPasskey))
@@ -628,6 +888,7 @@ impl MethodsInfo {
                 })
                 .collect(),
             auto_unlock: has(SlotKind::AutoUnlock),
+            auto_unlock_ready: false,
             recovery_codes: slots
                 .iter()
                 .filter(|s| s.kind == SlotKind::RecoveryCode)

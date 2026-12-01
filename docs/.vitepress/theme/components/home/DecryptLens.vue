@@ -113,7 +113,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="lens-section">
     <div class="container grid">
-      <div class="copy">
+      <div v-parallax="0.14" class="copy">
         <p class="eyebrow" v-reveal>The vault</p>
         <h2 class="h-section" v-reveal="80">Ciphertext, until you say so.</h2>
         <p class="lede" v-reveal="160">
@@ -142,6 +142,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div
+        v-parallax="-0.08"
         ref="box"
         v-reveal="120"
         class="vault"

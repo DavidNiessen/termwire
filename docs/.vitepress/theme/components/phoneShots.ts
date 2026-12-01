@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The phone screenshots in `public/screens` (780×1328, no system UI) and the colours of their
+ * The phone screenshots in `public/screens` (786×1518: an iPhone 15's app area, no system UI) and the colours of their
  * first and last pixel rows, which the phone mockup extends into its status bar and home strip.
  */
 export const PHONE_SHOTS = {
   'phone-hosts': {
-    top: 'linear-gradient(90deg, rgb(27 23 45), rgb(43 42 81), rgb(20 23 35))',
-    bottom: 'rgb(21 20 27)',
+    top: 'linear-gradient(90deg, rgb(20 17 36), rgb(13 11 21), rgb(12 13 22))',
+    bottom: 'linear-gradient(90deg, rgb(12 11 16), rgb(8 7 12) 50%, rgb(22 31 48))',
+  },
+  'phone-sftp': {
+    top: 'linear-gradient(90deg, rgb(20 17 36), rgb(13 11 21), rgb(12 13 22))',
+    bottom: 'linear-gradient(90deg, rgb(12 11 16), rgb(8 7 12) 50%, rgb(22 31 48))',
   },
   'phone-terminal': {
-    top: 'rgb(21 20 27)',
-    bottom: 'linear-gradient(90deg, rgb(21 20 27), rgb(31 29 42) 12%)',
+    top: 'linear-gradient(90deg, rgb(18 17 38), rgb(15 13 25), rgb(11 12 19))',
+    bottom: 'linear-gradient(90deg, rgb(12 11 16), rgb(27 26 31) 12%, rgb(31 32 39))',
   },
 } as const;
 

@@ -15,12 +15,14 @@ use tauri::Manager;
 #[cfg_attr(mobile, allow(dead_code))]
 pub struct SecurityPrefs {
     pub lock_on_sleep: bool,
+    pub lock_on_screen_lock: bool,
 }
 
 impl Default for SecurityPrefs {
     fn default() -> Self {
         Self {
             lock_on_sleep: true,
+            lock_on_screen_lock: true,
         }
     }
 }
@@ -94,6 +96,7 @@ mod tests {
     #[test]
     fn missing_documents_use_defaults() {
         assert!(parse::<SecurityPrefs>(None).lock_on_sleep);
+        assert!(parse::<SecurityPrefs>(None).lock_on_screen_lock);
         assert!(parse::<LoggingPrefs>(None).enabled);
         let t = parse::<TerminalPrefs>(None);
         assert_eq!(t, TerminalPrefs::default());
@@ -111,6 +114,7 @@ mod tests {
         assert!(t.shell_integration);
         let s: SecurityPrefs = parse(Some(json!({ "lockOnSleep": false, "autoLockMinutes": 5 })));
         assert!(!s.lock_on_sleep);
+        assert!(s.lock_on_screen_lock);
         let l: LoggingPrefs = parse(Some(json!({ "enabled": false })));
         assert!(!l.enabled);
     }

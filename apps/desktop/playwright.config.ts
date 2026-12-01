@@ -34,8 +34,11 @@ export default defineConfig({
     },
     { name: 'phone', use: { ...devices['Pixel 7'] } },
   ],
+  // A production build of the mock UI: Vite's dev server compiles every module on each page
+  // load, which made the suite take about half again as long. Building takes a few seconds.
+  // Locally, a server already listening on the port (e.g. `pnpm dev`) is used instead.
   webServer: {
-    command: `pnpm exec vite --port ${String(port)} --strictPort`,
+    command: `pnpm exec vite build --outDir dist-e2e --emptyOutDir --logLevel warn && pnpm exec vite preview --outDir dist-e2e --port ${String(port)} --strictPort`,
     url,
     reuseExistingServer: !process.env.CI,
     env: { VITE_MOCK_IPC: '1' },

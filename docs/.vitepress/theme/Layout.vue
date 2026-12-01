@@ -2,7 +2,7 @@
 <script setup lang="ts">
 /** Picks the page layout: landing (full-bleed marketing pages), docs, or not found. */
 import { useData, useRoute } from 'vitepress';
-import { computed } from 'vue';
+import { computed, onMounted, watch } from 'vue';
 
 import NotFound from './components/chrome/NotFound.vue';
 import ReadingProgress from './components/chrome/ReadingProgress.vue';
@@ -10,6 +10,7 @@ import SearchPalette from './components/chrome/SearchPalette.vue';
 import SiteFooter from './components/chrome/SiteFooter.vue';
 import SiteNav from './components/chrome/SiteNav.vue';
 import DocLayout from './components/docs/DocLayout.vue';
+import { setSmoothScroll } from './composables/scroll';
 
 const { page, frontmatter } = useData();
 const route = useRoute();
@@ -17,6 +18,11 @@ const route = useRoute();
 const layout = computed(() => {
   if (page.value.isNotFound) return 'notfound' as const;
   return frontmatter.value.layout === 'landing' ? ('landing' as const) : ('doc' as const);
+});
+
+// Inertia scrolling belongs to the cinematic landing pages; docs scroll natively.
+onMounted(() => {
+  watch(layout, (l) => void setSmoothScroll(l === 'landing'), { immediate: true });
 });
 </script>
 

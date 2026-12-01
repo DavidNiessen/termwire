@@ -27,6 +27,7 @@ Choose **New host** and fill in what you need; everything is saved automatically
 | Jump hosts                | Connect through other saved hosts, in order (ProxyJump). See [Jump hosts & proxies](/guide/jump-hosts-and-proxies) |
 | Proxy                     | HTTP CONNECT or SOCKS5 proxy for the first hop                                                                     |
 | Agent forwarding          | Lets the server use your keys for onward connections (with optional per-use confirmation)                          |
+| X11 forwarding            | Shows graphical programs started on the server on your screen. See [X11 forwarding](#x11-forwarding)               |
 | Environment variables     | Sent on connect; the server must allow them with `AcceptEnv`                                                       |
 | Startup snippet           | A [snippet](/guide/snippets) run right after login                                                                 |
 | Keepalive interval        | Seconds between keepalive messages (default 30)                                                                    |
@@ -40,6 +41,18 @@ Choose **New host** and fill in what you need; everything is saved automatically
 **Terminal** — theme, font family and size, backspace key, terminal type, encoding and scrollback can be set per host or per group.
 
 Any of these can instead be set on a group and [inherited](/concepts/groups-and-inheritance).
+
+### X11 forwarding
+
+With **X11 forwarding** on, graphical programs you start on the server (`xclock`, `xeyes`, a GUI editor, …) open as windows on this computer. You need an X server here:
+
+- **Linux**: the X server of your desktop (or XWayland); Termwire uses `$DISPLAY`.
+- **macOS**: [XQuartz](https://www.xquartz.org/); without `$DISPLAY` Termwire uses display `:0`.
+- **Windows**: VcXsrv or X410; without `%DISPLAY%` Termwire uses `localhost:0`.
+
+The server needs `X11Forwarding yes` in its `sshd_config` and the `xauth` program installed. If it refuses, the terminal says so and the session continues without X11.
+
+Termwire forwards like `ssh -Y`, with the same cookie spoofing as OpenSSH: the server only ever gets a random fake cookie, and Termwire swaps it for your display's real cookie (from `$XAUTHORITY` or `~/.Xauthority`) only for connections that present the fake one. Forwarded programs still get full access to your display: they can read your keystrokes and see your other windows, so enable X11 forwarding only for servers you trust. Mosh sessions do not forward X11.
 
 ## Groups
 

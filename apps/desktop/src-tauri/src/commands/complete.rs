@@ -5,7 +5,7 @@
 //! characters to delete before and after the cursor, so accepting one is a matter of typing
 //! keys. Completers are cached per host and rebuilt when the vault changes.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -853,6 +853,50 @@ pub fn term_commands(
     }
 }
 
+/// What the command-line highlighter needs to know about a command: its subcommands, and
+/// the options that take a value (so that value is not mistaken for a subcommand).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandShape {
+    /// Subcommands, under every spelling.
+    pub subcommands: BTreeMap<String, CommandShape>,
+    /// Every spelling of the options that take a value.
+    pub value_options: Vec<String>,
+}
+
+fn command_shape(spec: &term_intel::CommandSpec) -> CommandShape {
+    CommandShape {
+        subcommands: spec
+            .subcommands
+            .iter()
+            .flat_map(|s| {
+                let shape = command_shape(s);
+                s.names.iter().map(move |n| (n.clone(), shape.clone()))
+            })
+            .collect(),
+        value_options: spec
+            .options
+            .iter()
+            .filter(|o| o.arg.is_some())
+            .flat_map(|o| o.names.iter().cloned())
+            .collect(),
+    }
+}
+
+/// The shapes of the built-in commands that have subcommands (`git`, `docker`, `kubectl`, …),
+/// by every spelling, so the terminal can colour subcommands as they are typed.
+#[tauri::command]
+#[specta::specta]
+pub fn term_command_shapes(shell: Option<ShellDialect>) -> BTreeMap<String, CommandShape> {
+    let dialect: term_intel::Dialect = shell.unwrap_or_default().into();
+    term_intel::SpecSet::for_dialect(dialect)
+        .names()
+        .into_iter()
+        .filter(|(_, spec)| !spec.subcommands.is_empty())
+        .map(|(name, spec)| (name.to_owned(), command_shape(spec)))
+        .collect()
+}
+
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TermContextRequest {
@@ -986,6 +1030,24 @@ pub fn watch_vault(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_shapes_list_subcommands_and_value_options() {
+        let shapes = term_command_shapes(None);
+        let git = &shapes["git"];
+        assert!(git.value_options.contains(&"-C".to_owned()));
+        let commit = &git.subcommands["commit"];
+        assert!(commit.value_options.contains(&"--message".to_owned()));
+        assert!(shapes["kubectl"].subcommands.contains_key("get"));
+        // Commands without subcommands are left out.
+        assert!(!shapes.contains_key("ls"));
+        // PowerShell's own specs have no subcommands, but the POSIX ones it builds on do.
+        assert!(
+            term_command_shapes(Some(ShellDialect::Cmd))
+                .values()
+                .all(|s| !s.subcommands.is_empty())
+        );
+    }
 
     #[test]
     fn utf16_cursor_maps_to_bytes() {

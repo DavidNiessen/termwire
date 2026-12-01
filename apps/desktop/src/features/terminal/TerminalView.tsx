@@ -38,12 +38,19 @@ import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import i18n from '@/lib/i18n';
 import { commands, errorMessage, isTauri, type PathSource, type SessionEvent } from '@/lib/ipc';
-import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
+import {
+  formatShortcut,
+  isApple,
+  useBreakpoint,
+  useColorScheme,
+  usePlatform,
+} from '@/lib/platform';
 import { useHosts, useSettings } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar } from './AccessoryBar';
-import { AiCommandBar, type AiRequest } from './AiCommandBar';
+import { InlineAi, type AiRequest, type InlineKeys } from './InlineAi';
+import { InlinePanel, KeyHint, promptAnchor, type PromptAnchor } from './InlinePanel';
 import { AutocompletePopup, GhostText } from './autocomplete/AutocompletePopup';
 import {
   attachAutocomplete,
@@ -67,6 +74,7 @@ import {
 import { HistorySearch } from './HistorySearch';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
+import { commandShapes } from './commandShapes';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
@@ -91,6 +99,7 @@ import {
   macEditingKeys,
   nextWordStart,
   prevWordStart,
+  selectionKey,
   stepGrapheme,
   type LineSelection,
 } from './keys';
@@ -105,9 +114,17 @@ function pathSource(tab: TerminalTab): PathSource {
 }
 
 type Overlay =
-  | { kind: 'history'; query: string; session: string[] }
-  | { kind: 'ai'; request: AiRequest; selection: string }
-  | { kind: 'composer'; initial: string };
+  { kind: 'history'; query: string; session: string[] } | { kind: 'composer'; initial: string };
+
+/** An AI request shown inline under the prompt; `id` remounts the panel for a new one. */
+interface InlineAiState {
+  id: number;
+  request: AiRequest;
+  selection: string;
+}
+
+/** Keys that only modify others. */
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph']);
 
 let audio: AudioContext | null = null;
 
@@ -176,6 +193,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const contextRef = useRef<() => void>(() => undefined);
   /** A corrected command line after "command not found". */
   const [didYouMean, setDidYouMean] = useState<string | null>(null);
+  /** The AI request answered inline under the prompt. */
+  const [inlineAi, setInlineAi] = useState<InlineAiState | null>(null);
+  const inlineAiId = useRef(0);
+  /** Keys for the inline panel shown under the prompt (AI or "did you mean"), if any. */
+  const inlineKeysRef = useRef<InlineKeys | null>(null);
+  /** Selected text when the AI shortcut started a question, given to the model as context. */
+  const aiSelectionRef = useRef('');
+  /** The AI shortcut put `# ` on the prompt: Enter asks even with the `#` prompt turned off. */
+  const aiArmedRef = useRef(false);
+  /** Where the prompt line is, while an inline panel is shown. */
+  const [anchor, setAnchor] = useState<PromptAnchor | null>(null);
   /** When the visual bell last rang (restarts the flash animation). */
   const [bellFlash, setBellFlash] = useState(0);
   const blocksRef = useRef<BlockTracker | null>(null);
@@ -444,6 +472,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         return knownRef.current?.has(name, shell) ?? null;
       },
       dialect: () => dialectRef.current(),
+      shapes: (name) => commandShapes(dialectRef.current(), () => highlighter.refresh())?.[name],
+      aiPrompt: () =>
+        aiRef.current.enabled && (settingsRef.current.aiHashPrompt || aiArmedRef.current),
     });
     highlightRef.current = highlighter;
     // The answer to the shell integration bootstrap, and freezing colours of a line that runs.
@@ -519,6 +550,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
     term.onData((data) => {
       setDidYouMean(null);
+      // Typing or pasting edits the line again: an answer under it no longer applies.
+      setInlineAi(null);
+      if (data === '\r') aiArmedRef.current = false;
       ac.noteInput(data);
       // Enter: the line as coloured now is the command that runs.
       if (data === '\r') highlighter.freeze();
@@ -621,8 +655,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       showSelection(p, 0, p.input.line.length);
       keySel = { anchor: 0, focus: p.input.line.length };
     };
-    /** Text-field editing applies (Settings → Terminal → Text-editor shortcuts). */
-    const editing = () => settingsRef.current.editorShortcuts && !useKeymap.getState().apple;
+    /**
+     * The command at the prompt edits like a text field: always on macOS, elsewhere with
+     * Settings → Terminal → Text-editor shortcuts.
+     */
+    const editing = () => useKeymap.getState().apple || settingsRef.current.editorShortcuts;
     /** Deletes the selected part of the command (as Backspace presses). */
     const deleteSelection = (p: PromptLine, sel: LineSelection) => {
       const keys = deleteSelectionKeys(p.input, sel);
@@ -632,6 +669,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       send(keys);
     };
     term.attachCustomKeyEventHandler((e) => {
+      // A panel under the prompt (AI answer, "did you mean") takes its keys first.
+      if (e.type === 'keydown' && inlineKeysRef.current?.(e)) {
+        e.preventDefault();
+        return false;
+      }
       if (ac.handleKey(e)) return false;
       if (e.type !== 'keydown') return true;
       // `# what you want` + Enter asks the local AI instead of running a comment.
@@ -642,18 +684,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         !e.metaKey &&
         !e.altKey &&
         aiRef.current.enabled &&
-        settingsRef.current.aiHashPrompt
+        (settingsRef.current.aiHashPrompt || aiArmedRef.current)
       ) {
         // Only at a prompt the shell marked (shell integration): a heredoc or a Python REPL
         // line can start with `#` too.
         const line = ac.phase() === 'input' ? (ac.input()?.line.trim() ?? '') : '';
         if (/^#\s*\S/.test(line)) {
           e.preventDefault();
-          send(clearLineKeys(dialectRef.current()));
-          setOverlay({
-            kind: 'ai',
+          // The question stays on the prompt line; the answer appears right under it.
+          ac.close();
+          const selection = aiSelectionRef.current;
+          aiSelectionRef.current = '';
+          aiArmedRef.current = false;
+          setInlineAi({
+            id: ++inlineAiId.current,
             request: { mode: 'ask', prompt: line.replace(/^#\s*/, '') },
-            selection: '',
+            selection,
           });
           return false;
         }
@@ -665,7 +711,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         return false;
       }
-      switch (clipboardKey(e, apple, term.hasSelection())) {
+      // Only a selection with text in it counts: a click that moved a little selects a few
+      // blank cells, and Ctrl+C would then copy nothing instead of interrupting.
+      const selected = term.hasSelection() && /\S/.test(term.getSelection());
+      switch (clipboardKey(e, apple, selected)) {
         case 'copy':
           // Never also sent to the shell; without a selection the next Ctrl+C interrupts.
           e.preventDefault();
@@ -674,8 +723,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           return false;
         case 'paste': {
           // Not typed as ^V: the browser's paste event follows, and safePaste pastes it (with
-          // bracketed paste when the program asked for it), as ⌘V does on macOS. Over a
-          // selected part of the command, that part goes first.
+          // bracketed paste when the program asked for it). Over a selected part of the
+          // command, that part goes first.
           const p = editing() ? promptLine() : null;
           const sel = p ? selectionInLine(p) : null;
           if (p && sel) deleteSelection(p, sel);
@@ -684,32 +733,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         default:
           break;
       }
-      // The command at the prompt edits like a text field: Shift (+Ctrl) with the arrows,
-      // Home and End select in it; typing replaces the selection, Backspace and Delete remove
-      // it, Ctrl+X cuts it and Escape drops it.
+      // The command at the prompt edits like a text field: Shift with the arrows, Home and End
+      // selects in it (see selectionKey); typing replaces the selection, Backspace and Delete
+      // remove it, Ctrl+X (⌘X) cuts it and Escape drops it.
       const p = editing() ? promptLine() : null;
       if (p) {
         const { line, cursor } = p.input;
         const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-        if (
-          e.shiftKey &&
-          !e.altKey &&
-          !e.metaKey &&
-          ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)
-        ) {
+        const step = selectionKey(e, apple);
+        if (step) {
           const anchor = keySel?.anchor ?? cursor;
           const from = keySel?.focus ?? cursor;
-          const left = e.key === 'ArrowLeft';
           const focus =
-            e.key === 'Home'
-              ? 0
-              : e.key === 'End'
-                ? line.length
-                : e.ctrlKey
-                  ? left
-                    ? prevWordStart(line, from)
-                    : nextWordStart(line, from)
-                  : stepGrapheme(line, from, left ? -1 : 1);
+            step.by === 'line'
+              ? step.dir < 0
+                ? 0
+                : line.length
+              : step.by === 'word'
+                ? step.dir < 0
+                  ? prevWordStart(line, from)
+                  : nextWordStart(line, from)
+                : stepGrapheme(line, from, step.dir);
           showSelection(p, anchor, focus);
           keySel = { anchor, focus };
           e.preventDefault();
@@ -719,10 +763,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (sel) {
           const printable = plain && e.key.length === 1;
           const cut =
-            e.ctrlKey &&
+            (apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) &&
             !e.shiftKey &&
             !e.altKey &&
-            !e.metaKey &&
             (e.key === 'x' || e.code === 'KeyX');
           if (printable || cut || (plain && (e.key === 'Backspace' || e.key === 'Delete'))) {
             if (cut) void writeText(line.slice(sel.start, sel.end));
@@ -815,11 +858,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    * sends Enter: control characters in `text` are dropped, and a multi-line command is only
    * kept as such when it runs (inserted, its lines are joined).
    */
+  /** Replaces the prompt line with `raw` (and runs it). The AI line stays with `keepAi`. */
   const putLine = useCallback(
-    (raw: string, run: boolean) => {
+    (raw: string, run: boolean, keepAi = false) => {
       const term = termRef.current;
       setOverlay(null);
       setDidYouMean(null);
+      if (!keepAi) setInlineAi(null);
       term?.focus();
       const lines = raw.replace(/\r\n?/g, '\n').trim();
       const text = run ? lines : stripControls(lines.replace(/\s*\n\s*/g, ' '));
@@ -1082,11 +1127,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           session: (blocksRef.current?.blocks() ?? []).map((b) => b.command).filter(Boolean),
         });
         return true;
-      case 'aiCommand':
+      case 'aiCommand': {
         if (!atPrompt) return false;
         acRef.current?.close();
-        setOverlay({ kind: 'ai', request: { mode: 'ask', prompt: '' }, selection: selection() });
+        if (!aiRef.current.enabled) {
+          // Says inline how to turn it on.
+          setInlineAi({
+            id: ++inlineAiId.current,
+            request: { mode: 'ask', prompt: '' },
+            selection: '',
+          });
+          return true;
+        }
+        // Ask right at the prompt: `# ` goes in front of the line, Enter asks.
+        aiSelectionRef.current = selection();
+        aiArmedRef.current = true;
+        const line = currentLine();
+        if (/^\s*#/.test(line)) return true;
+        if (line.trim()) putLine(`# ${line.trim()}`, false);
+        else writeSession('# ');
         return true;
+      }
       case 'composer':
         if (!atPrompt) return false;
         acRef.current?.close();
@@ -1155,7 +1216,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         case 'output': {
           const bytes = decodeBase64(ev.data);
           term.write(bytes);
-          if (settingsRef.current.highlightKeywords) highlightKeywords(term, rulesRef.current);
+          if (settingsRef.current.highlightKeywords) {
+            highlightKeywords(
+              term,
+              rulesRef.current,
+              (row) => blocksRef.current?.isPromptRow(row) ?? false,
+            );
+          }
           if (!document.hasFocus() || useApp.getState().activeTab !== tab.id) {
             updateTab(tab.id, { unread: true });
           }
@@ -1329,6 +1396,77 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       .catch((e: unknown) => toast.error(errorMessage(e)));
   };
 
+  // While a panel sits under the prompt, follow the prompt line: it moves as the shell redraws
+  // it, the terminal scrolls or resizes, or the window changes size.
+  const showsInline = inlineAi !== null || didYouMean !== null;
+  useEffect(() => {
+    const term = termRef.current;
+    const root = rootRef.current;
+    if (!showsInline || !term || !root) {
+      setAnchor(null);
+      return;
+    }
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const next = promptAnchor(term, root);
+      setAnchor((cur) =>
+        next &&
+        cur?.left === next.left &&
+        cur.width === next.width &&
+        cur.rowTop === next.rowTop &&
+        cur.height === next.height
+          ? cur
+          : next,
+      );
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    const subs = [
+      term.onRender(schedule),
+      term.onScroll(schedule),
+      term.onResize(schedule),
+      term.onCursorMove(schedule),
+    ];
+    const ro = new ResizeObserver(schedule);
+    ro.observe(root);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      for (const d of subs) d.dispose();
+      ro.disconnect();
+    };
+  }, [showsInline]);
+
+  // "Did you mean": Mod+Enter runs the correction, Tab puts it on the prompt to edit, Esc
+  // dismisses it. Typing anything else dismisses it as well (see `onData`).
+  useEffect(() => {
+    if (!didYouMean || inlineAi) return;
+    const handler: InlineKeys = (e) => {
+      if (MODIFIER_KEYS.has(e.key)) return false;
+      const mod = isApple(platform) ? e.metaKey : e.ctrlKey;
+      if (e.key === 'Escape') {
+        setDidYouMean(null);
+        return true;
+      }
+      if (e.key === 'Enter' && mod) {
+        putLine(didYouMean, true);
+        return true;
+      }
+      // Only on an empty prompt: otherwise Tab completes what is being typed.
+      if (e.key === 'Tab' && !e.shiftKey && !mod && !currentLine().trim()) {
+        putLine(didYouMean, false);
+        return true;
+      }
+      return false;
+    };
+    inlineKeysRef.current = handler;
+    return () => {
+      if (inlineKeysRef.current === handler) inlineKeysRef.current = null;
+    };
+  });
+
   const background = terminalBackdrop(themeId, scheme, preset);
   const closeOverlay = () => {
     setOverlay(null);
@@ -1337,7 +1475,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   return (
     <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" style={{ background }}>
       {searchOpen ? (
-        <div className="bg-surface-2 absolute top-2 right-3 z-10 flex items-center gap-1 rounded-xl p-1 shadow-[var(--shadow)]">
+        <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-xl border p-1">
           <Input
             autoFocus
             aria-label={t('terminal.search')}
@@ -1513,7 +1651,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             const b = blocksRef.current?.blocks().find((x) => x.id === sticky.id);
             if (b) blocksRef.current?.reveal(b);
           }}
-          className="bg-surface-2/90 border-border text-muted hover:text-text absolute top-0 right-4 left-2 z-10 flex h-7 items-center gap-2 truncate rounded-b-lg border border-t-0 px-3 text-left font-mono text-[12px] shadow-[var(--shadow)] backdrop-blur-md"
+          className="glass-pop text-muted hover:text-text absolute top-0 right-4 left-2 z-10 flex h-7 items-center gap-2 truncate rounded-b-lg border border-t-0 px-3 text-left font-mono text-[12px]"
           title={t('terminal.block.jumpToCommand')}
         >
           <ArrowUpToLine className="size-3.5 shrink-0" aria-hidden />
@@ -1521,36 +1659,50 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         </button>
       ) : null}
 
-      {didYouMean && !overlay ? (
-        <div
-          role="status"
-          data-testid="did-you-mean"
-          className="bg-surface-2/95 border-border animate-fade-in absolute right-4 bottom-3 z-20 flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-full border py-1 pr-1 pl-3 text-[13px] shadow-[var(--shadow)] backdrop-blur-md"
+      {didYouMean && !inlineAi && !overlay && anchor ? (
+        <InlinePanel
+          anchor={anchor}
+          tone="warning"
+          label={t('terminal.didYouMean')}
+          testId="did-you-mean"
         >
-          <Lightbulb className="text-warning size-4 shrink-0" aria-hidden />
-          <span className="text-muted shrink-0">{t('terminal.didYouMean')}</span>
-          <code className="text-text min-w-0 truncate font-mono">{didYouMean}</code>
-          <Button size="sm" variant="primary" onClick={() => putLine(didYouMean, true)}>
-            {t('terminal.run')}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => putLine(didYouMean, false)}>
-            {t('terminal.edit')}
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t('common.close')}
-            onClick={() => {
-              setDidYouMean(null);
-              termRef.current?.focus();
-            }}
-          >
-            <X className="size-3.5" />
-          </Button>
-        </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
+            {/* Wraps the actions onto a second row before the command gets cut short. */}
+            <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
+              <Lightbulb className="text-warning size-4 shrink-0" aria-hidden />
+              <span className="text-muted shrink-0">{t('terminal.didYouMean')}</span>
+              <span className="text-muted min-w-0 truncate" title={didYouMean}>
+                <code className="text-text font-mono">{didYouMean}</code>?
+              </span>
+            </div>
+            <div className="-mr-1 flex shrink-0 items-center gap-0.5">
+              <KeyHint
+                primary
+                testId="did-you-mean-run"
+                keys={formatShortcut(platform, 'Mod+↵')}
+                label={t('terminal.run')}
+                onClick={() => putLine(didYouMean, true)}
+              />
+              <KeyHint
+                testId="did-you-mean-edit"
+                keys="Tab"
+                label={t('terminal.edit')}
+                onClick={() => putLine(didYouMean, false)}
+              />
+              <KeyHint
+                keys="Esc"
+                label={t('terminal.dismiss')}
+                onClick={() => {
+                  setDidYouMean(null);
+                  termRef.current?.focus();
+                }}
+              />
+            </div>
+          </div>
+        </InlinePanel>
       ) : null}
 
-      {ghost && !overlay ? (
+      {ghost && !overlay && !inlineAi && !didYouMean ? (
         <GhostText
           {...ghost}
           fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
@@ -1559,7 +1711,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         />
       ) : null}
 
-      {acView && !overlay ? (
+      {acView && !overlay && !inlineAi ? (
         <AutocompletePopup
           view={acView}
           onPick={(i) => acRef.current?.pick(i)}
@@ -1577,17 +1729,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           onClose={closeOverlay}
         />
       ) : null}
-      {overlay?.kind === 'ai' ? (
-        <AiCommandBar
-          request={overlay.request}
+      {inlineAi && anchor ? (
+        <InlineAi
+          key={inlineAi.id}
+          request={inlineAi.request}
           enabled={ai.enabled}
           sessionId={tab.sessionId}
-          selection={overlay.selection}
-          onInsert={(c) => putLine(c, false)}
-          onRun={(c) => putLine(c, true)}
-          onClose={closeOverlay}
+          selection={inlineAi.selection}
+          anchor={anchor}
+          keysRef={inlineKeysRef}
+          look={{
+            fontFamily: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
+            fontSize,
+            // The terminal's own background, so the line reads as part of it.
+            background,
+          }}
+          theme={themeColors(themeId, scheme, preset)}
+          onPlace={(c) => putLine(c, false, true)}
+          onRunLine={() => writeSession('\r')}
+          onRestore={() => {
+            const r = inlineAi.request;
+            putLine(r.mode === 'ask' && r.prompt ? `# ${r.prompt}` : '', false);
+          }}
+          onClose={() => {
+            setInlineAi(null);
+            termRef.current?.focus();
+          }}
           onOpenSettings={() => {
-            closeOverlay();
+            setInlineAi(null);
             useApp.getState().setSection('settings');
           }}
         />
@@ -1625,7 +1794,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             ).then(() => toast.success(t('terminal.block.copied')))
           }
           onRerun={() => putLine(blockMenu.block.command, true)}
-          onFix={() => setOverlay({ kind: 'ai', request: { mode: 'fix' }, selection: '' })}
+          onFix={() => {
+            setBlockMenu(null);
+            termRef.current?.focus();
+            setInlineAi({ id: ++inlineAiId.current, request: { mode: 'fix' }, selection: '' });
+          }}
           onExplain={() =>
             void writeText(
               t('terminal.block.agentPrompt', {
@@ -1640,7 +1813,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
       {tab.status === 'connecting' && !prompt ? (
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
-          <div className="bg-surface-2 text-muted flex items-center gap-2 rounded-full px-4 py-2 text-[13px] shadow-[var(--shadow)]">
+          <div className="glass-pop text-muted flex items-center gap-2 rounded-full border px-4 py-2 text-[13px]">
             <Loader2 className="size-4 animate-spin" />
             {t('terminal.connecting', { target: tab.title })}
           </div>

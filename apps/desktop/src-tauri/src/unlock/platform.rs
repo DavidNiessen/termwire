@@ -20,6 +20,10 @@
 //! * Linux, iOS, Android — [`KeyStoreDevice`]: 32 random bytes in the OS key store (Secret
 //!   Service, iOS Keychain this-device-only, Android Keystore), as before.
 //!
+//! **Stored PINs** (PIN unlock not tied to the session) keep their device secret in the TPM on
+//! Windows ([`PcpTpm`], `hw_keys::platform::pcp`) and in the OS key store elsewhere, or where
+//! Windows has no TPM.
+//!
 //! **Passkeys** use `hw_keys::fido2::prf` on desktop; mobile has no passkey support yet.
 
 use std::sync::Arc;
@@ -27,7 +31,10 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::{DeviceKind, DeviceUnlock, Enrolled, KeyStore, PasskeyAuth, meta_str, random_hex};
+use super::{
+    DeviceKind, DeviceUnavailable, DeviceUnlock, Enrolled, KeyStore, PasskeyAuth, meta_str,
+    random_hex,
+};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::keystore::OsKeyStore;
 
@@ -64,6 +71,48 @@ pub fn key_store() -> Arc<dyn KeyStore> {
     Arc::new(OsKeyStore)
 }
 
+/// The TPM through Windows' Platform Crypto Provider: holds stored PINs' device secrets.
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PcpTpm;
+
+#[cfg(windows)]
+impl super::PinTpm for PcpTpm {
+    fn available(&self) -> bool {
+        hw_keys::platform::pcp::available()
+    }
+
+    fn seal(&self, name: &str, pin: &str, secret: &[u8]) -> CmdResult<Vec<u8>> {
+        Ok(hw_keys::platform::pcp::seal(name, pin, secret)?)
+    }
+
+    fn unseal(
+        &self,
+        name: &str,
+        pin: &str,
+        wrapped: &[u8],
+    ) -> CmdResult<Option<Zeroizing<Vec<u8>>>> {
+        use hw_keys::platform::pcp::Unsealed;
+        match hw_keys::platform::pcp::unseal(name, pin, wrapped) {
+            Ok(Unsealed::Secret(secret)) => Ok(Some(secret)),
+            Ok(Unsealed::WrongPin) => Ok(None),
+            Err(hw_keys::Error::PinBlocked) => Err(CmdError::new(
+                ErrorCode::Authentication,
+                "the TPM is locked after too many wrong PINs; wait a while or use another unlock method",
+            )),
+            Err(hw_keys::Error::KeyNotFound) => Err(CmdError::new(
+                ErrorCode::Authentication,
+                "the PIN's TPM key is missing; use another unlock method",
+            )),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn delete(&self, name: &str) -> CmdResult<()> {
+        Ok(hw_keys::platform::pcp::delete(name)?)
+    }
+}
+
 /// Device unlock through a key in the OS key store (no prompt of its own; on iOS and
 /// Android the store is bound to the device).
 #[derive(Debug, Clone, Copy, Default)]
@@ -76,8 +125,8 @@ impl<K: KeyStore> DeviceUnlock for KeyStoreDevice<K> {
         DeviceKind::KeyStore
     }
 
-    async fn available(&self) -> bool {
-        true
+    async fn unavailable(&self) -> Option<DeviceUnavailable> {
+        None
     }
 
     async fn enroll(&self, _label: &str) -> CmdResult<Enrolled> {
@@ -86,7 +135,7 @@ impl<K: KeyStore> DeviceUnlock for KeyStoreDevice<K> {
         getrandom::fill(&mut key).map_err(|e| CmdError::internal(e.to_string()))?;
         self.0.set(&account, &key)?;
         Ok(Enrolled {
-            meta: json!({ "type": "keyStore", "account": account }),
+            meta: json!({ "type": vault::KEY_STORE_DEVICE, "account": account }),
             factor: key,
         })
     }
@@ -114,7 +163,9 @@ mod hello {
     use zeroize::Zeroizing;
 
     use crate::error::{CmdError, CmdResult};
-    use crate::unlock::{DeviceKind, DeviceUnlock, Enrolled, meta_bytes, meta_str};
+    use crate::unlock::{
+        DeviceKind, DeviceUnavailable, DeviceUnlock, Enrolled, meta_bytes, meta_str,
+    };
 
     const DOMAIN: &[u8] = b"termwire/vault-unlock/windows-hello/v1|";
 
@@ -131,8 +182,8 @@ mod hello {
             DeviceKind::WindowsHello
         }
 
-        async fn available(&self) -> bool {
-            self.0.is_set_up().await
+        async fn unavailable(&self) -> Option<DeviceUnavailable> {
+            (!self.0.is_set_up().await).then_some(DeviceUnavailable::NotSetUp)
         }
 
         async fn enroll(&self, label: &str) -> CmdResult<Enrolled> {
@@ -185,12 +236,14 @@ mod hello {
 mod touch_id {
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD as B64;
-    use hw_keys::platform::SecureEnclaveBackend;
+    use hw_keys::platform::{PlatformKeyBackend as _, SecureEnclaveBackend};
     use serde_json::{Value, json};
     use zeroize::Zeroizing;
 
     use crate::error::{CmdError, CmdResult};
-    use crate::unlock::{DeviceKind, DeviceUnlock, Enrolled, meta_bytes, meta_str};
+    use crate::unlock::{
+        DeviceKind, DeviceUnavailable, DeviceUnlock, Enrolled, meta_bytes, meta_str,
+    };
 
     #[derive(Debug, Default)]
     pub struct TouchIdDevice(SecureEnclaveBackend);
@@ -201,8 +254,13 @@ mod touch_id {
             DeviceKind::TouchId
         }
 
-        async fn available(&self) -> bool {
-            true
+        async fn unavailable(&self) -> Option<DeviceUnavailable> {
+            // Unsigned and development builds lack the keychain entitlement.
+            self.0
+                .check_available()
+                .await
+                .err()
+                .map(|_| DeviceUnavailable::UnsignedBuild)
         }
 
         async fn enroll(&self, label: &str) -> CmdResult<Enrolled> {

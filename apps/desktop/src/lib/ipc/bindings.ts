@@ -31,7 +31,7 @@ export const commands = {
 	/**  Opens (selecting it if needed) and unlocks vault `name` with one of its unlock methods. */
 	vaultUnlock: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_unlock", { name, request }, options),
 	/**  Locks the open vault and wipes decrypted data from memory. */
-	vaultLock: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", undefined, options),
+	vaultLock: (reason: LockReason, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", { reason }, options),
 	/**
 	 *  Sets or changes the master password of the open vault, after `proof` that the user can
 	 *  open it. Right after an unlock with a recovery code no proof is needed: the code was it.
@@ -63,8 +63,11 @@ export const commands = {
 	 *    one (or adds another key when two-factor unlock is already on). The password is
 	 *    checked against the password-only slot when there is one.
 	 *  * not `enabled`: replaces every combined slot by a password-only slot with `password`.
+	 * 
+	 *  Both add a way in, so they need fresh `proof` that the user can open the vault, except
+	 *  when turning it on with a password-only slot: then `password` is checked against it.
 	 */
-	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin }, options),
+	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin, proof }, options),
 	/**
 	 *  Creates a new set of recovery codes (replacing any earlier set), after `proof` that the
 	 *  user can open the vault, and returns them. They are shown once: the vault keeps only their
@@ -92,6 +95,23 @@ export const commands = {
 	 *  needs `proof` that the user can open the vault; off deletes the key-store entry.
 	 */
 	vaultSetAutoUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled, proof }, options),
+	/**
+	 *  Ties PIN and device unlock to Termwire's session on this device (`enabled`), or lets them
+	 *  open the vault right after a restart, which needs `proof` that the user can open the
+	 *  vault (it widens what opens it). Switching removes the PIN, which is stored differently in
+	 *  the two modes: set it again afterwards.
+	 */
+	vaultSetSessionUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_session_unlock", { enabled, proof }, options),
+	/**
+	 *  Rotates the vault key of the open vault after checking its master password, which stays.
+	 *  Afterwards nothing that held the old key — a removed password or security key, a used
+	 *  recovery code, a former paired device, an export — can decrypt the vault's data. The vault
+	 *  gets a new id: other devices must be paired again, and sync starts afresh in the storage.
+	 *  Kept: the master password, auto-unlock (with a new key), the session PIN and a new set of
+	 *  recovery codes if it had any. Everything else (device unlock, security keys, a stored
+	 *  PIN) is removed and can be set up again.
+	 */
+	vaultRotateKey: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<RotationResult_Serialize>("vault_rotate_key", { password }, options),
 	listHosts: (options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize[]>("list_hosts", undefined, options),
 	saveHost: (entity: Host_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize>("save_host", { entity }, options),
 	/**  Deletes a host together with its inline secrets and port-forwarding rules. */
@@ -124,6 +144,20 @@ export const commands = {
 	listWorkspaces: (options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceTemplate_Serialize[]>("list_workspaces", undefined, options),
 	saveWorkspace: (entity: WorkspaceTemplate_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceTemplate_Serialize>("save_workspace", { entity }, options),
 	deleteWorkspace: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_workspace", { id }, options),
+	listRunbooks: (options?: InvokeOptions) => __TAURI_INVOKE<Runbook_Serialize[]>("list_runbooks", undefined, options),
+	saveRunbook: (entity: Runbook_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Runbook_Serialize>("save_runbook", { entity }, options),
+	/**  Deletes a runbook and the run logs kept for it. */
+	deleteRunbook: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_runbook", { id }, options),
+	/**  Lists finished runs kept on this device and the runs in progress, newest first. */
+	listRunbookRuns: (runbookId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RunbookRun_Serialize[]>("list_runbook_runs", { runbookId }, options),
+	/**  Deletes a finished run's log. */
+	deleteRunbookRun: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_runbook_run", { id }, options),
+	/**  Starts a runbook on the given hosts. Every variable without a default needs a value. */
+	runbookStart: (runbookId: string, hostIds: string[], values: RunbookValue[], options?: InvokeOptions) => __TAURI_INVOKE<RunbookRun_Serialize>("runbook_start", { runbookId, hostIds, values }, options),
+	/**  Answers the confirmation a run is waiting for. */
+	runbookRespond: (runId: string, proceed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("runbook_respond", { runId, proceed }, options),
+	/**  Stops a run. Steps that are running are abandoned; the rest are skipped. */
+	runbookCancel: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("runbook_cancel", { runId }, options),
 	/**  Stores a secret (password, token, passphrase). Returns an opaque reference. */
 	storeSecret: (value: string, existing: SecretRef | null, deviceOnly: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SecretRef>("store_secret", { value, existing, deviceOnly }, options),
 	/**  Deletes a stored secret. */
@@ -193,8 +227,12 @@ export const commands = {
 	/**
 	 *  Exports the vault to an encrypted `.termwire` file. The destination is chosen in the
 	 *  native save dialog, never by the UI; returns `false` when the user cancels.
+	 * 
+	 *  The file carries the vault key under `passphrase`: a new way to the vault's data, so it
+	 *  needs fresh `proof` that the user can open the vault (see `vault::prove`), as adding an
+	 *  unlock method does. Someone at an unlocked, unattended app cannot take a copy.
 	 */
-	syncExportFile: (passphrase: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("sync_export_file", { passphrase, title }, options),
+	syncExportFile: (passphrase: string, title: string, proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("sync_export_file", { passphrase, title, proof }, options),
 	/**
 	 *  Restores an encrypted `.termwire` file as a new local vault named `name`, protected by
 	 *  the same passphrase as the file (it can be changed afterwards).
@@ -205,8 +243,11 @@ export const commands = {
 	 *  (only while the offer runs: until one device paired, 10 minutes passed, three wrong codes
 	 *  were entered or [`sync_cancel_pairing`]) and returns the QR code plus the short code to
 	 *  show separately. Progress arrives on `events`.
+	 * 
+	 *  The paired device receives the vault key: a new way to the vault's data, so starting an
+	 *  offer needs fresh `proof` that the user can open the vault (see `vault::prove`).
 	 */
-	syncStartPairing: (events: Channel<PairingEvent>, options?: InvokeOptions) => __TAURI_INVOKE<PairingInfo_Serialize>("sync_start_pairing", { events }, options),
+	syncStartPairing: (events: Channel<PairingEvent>, proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PairingInfo_Serialize>("sync_start_pairing", { events, proof }, options),
 	/**
 	 *  Pairs with the device that shows the pairing code: receives the vault over the local
 	 *  network and creates the local replica `name`. Progress arrives on `events`.
@@ -233,6 +274,11 @@ export const commands = {
 	termComplete: (req: CompleteRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CompletionList_Serialize>("term_complete", { req }, options),
 	/**  The commands found on the machine of a terminal. */
 	termCommands: (req: KnownCommandsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<KnownCommands>("term_commands", { req }, options),
+	/**
+	 *  The shapes of the built-in commands that have subcommands (`git`, `docker`, `kubectl`, …),
+	 *  by every spelling, so the terminal can colour subcommands as they are typed.
+	 */
+	termCommandShapes: (shell: ShellDialect | null, options?: InvokeOptions) => __TAURI_INVOKE<{ [key in string]: CommandShape }>("term_command_shapes", { shell }, options),
 	/**  Context for the terminal's status bar, read from the machine the shell runs on. */
 	termContext: (req: TermContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermContext_Serialize>("term_context", { req }, options),
 	/**
@@ -291,13 +337,16 @@ export const commands = {
 	/**
 	 *  Generates one shell command for a natural-language request. Never executes anything.
 	 *  With `session_id`, the terminal's OS, directory and recent commands are given as context.
+	 *  With `request_id`, [`ai_cancel_request`] can stop it (it then fails as cancelled).
 	 */
-	aiGenerateCommand: (prompt: string, sessionId: string | null, selection: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_generate_command", { prompt, sessionId, selection }, options),
+	aiGenerateCommand: (prompt: string, sessionId: string | null, selection: string | null, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_generate_command", { prompt, sessionId, selection, requestId }, options),
 	/**
 	 *  Suggests a corrected command for the most recent command of a terminal that failed (by
 	 *  its exit status), from the command and the end of its output. Never executes anything.
 	 */
-	aiFixCommand: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_fix_command", { sessionId }, options),
+	aiFixCommand: (sessionId: string, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_fix_command", { sessionId, requestId }, options),
+	/**  Stops a command generation started with this `request_id`, if it is still running. */
+	aiCancelRequest: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ai_cancel_request", { requestId }, options),
 	/**  Generates a snippet script from a description. */
 	aiGenerateSnippet: (description: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("ai_generate_snippet", { description }, options),
 	/**  Checks GitHub Releases for a newer, signed version. */
@@ -538,6 +587,17 @@ export type CmdError = {
 	message: string,
 };
 
+/**
+ *  What the command-line highlighter needs to know about a command: its subcommands, and
+ *  the options that take a value (so that value is not mistaken for a subcommand).
+ */
+export type CommandShape = {
+	/**  Subcommands, under every spelling. */
+	subcommands: { [key in string]: CommandShape },
+	/**  Every spelling of the options that take a value. */
+	valueOptions: string[],
+};
+
 export type CompleteRequest = CompleteRequest_Serialize | CompleteRequest_Deserialize;
 
 export type CompleteRequest_Deserialize = {
@@ -672,6 +732,16 @@ export type DeviceKind =
 "touchId" | 
 /**  A key in the OS key store (Linux Secret Service, iOS Keychain, Android Keystore). */
 "keyStore";
+
+/**  Why "unlock with this device" cannot be set up here. */
+export type DeviceUnavailable = 
+/**  The platform feature is not configured (e.g. Windows Hello has no PIN yet). */
+"notSetUp" | 
+/**
+ *  This build of the app is not signed for it (macOS: no provisioning profile that grants
+ *  the keychain entitlement the Secure Enclave needs).
+ */
+"unsignedBuild";
 
 /**  An environment variable sent on connect (`SendEnv`). The server must `AcceptEnv` it. */
 export type EnvVar = {
@@ -849,6 +919,25 @@ export type HostKeyPolicy =
 "strict";
 
 export type HostKeyStatus = "unknown" | "changed" | "revoked";
+
+/**  Results of a run on one host. */
+export type HostRunResult = HostRunResult_Serialize | HostRunResult_Deserialize;
+
+/**  Results of a run on one host. */
+export type HostRunResult_Deserialize = {
+	host: HostId,
+	/**  Host label at the time of the run. */
+	label: string,
+	steps: StepResult_Deserialize[],
+};
+
+/**  Results of a run on one host. */
+export type HostRunResult_Serialize = {
+	host: HostId,
+	/**  Host label at the time of the run. */
+	label: string,
+	steps: StepResult_Serialize[],
+};
 
 /**  A remote machine reachable through one or more protocols. */
 export type Host_Deserialize = {
@@ -1204,6 +1293,20 @@ export type LocalCommand_Serialize = {
 	env: ([string, string])[],
 };
 
+/**  Why the vault is being locked. */
+export type LockReason = 
+/**
+ *  The user locked it (Lock vault, the shortcut): auto-unlock stays off, also across
+ *  restarts, until the vault is unlocked with another method.
+ */
+"manual" | 
+/**
+ *  Automatically: inactivity, sleep, the screen locking, the app going to the background,
+ *  or leaving the vault for another screen. A vault with auto-unlock reopens with one
+ *  click.
+ */
+"auto";
+
 export type LogContent = {
 	cols: number,
 	rows: number,
@@ -1248,14 +1351,36 @@ export type LogInfo_Serialize = {
 export type MethodsInfo = {
 	/**  Password alone. */
 	password: boolean,
+	/**
+	 *  The master password can be removed: another method that can stand alone remains
+	 *  (see `vault::Slot::can_stand_alone`).
+	 */
+	canRemovePassword: boolean,
 	/**  Password + security key. */
 	twoFactor: boolean,
 	device: boolean,
+	/**  Device unlock can be used on the lock screen now (see [`quick_allowed`]). */
+	deviceReady: boolean,
+	/**  A PIN is set up (a session PIN or a stored one). */
 	pin: boolean,
-	/**  Wrong PINs left before PIN unlock is removed. */
+	/**  The PIN is a session PIN: it works only after another unlock since Termwire started. */
+	sessionPin: boolean,
+	/**  The PIN can be used on the lock screen now. */
+	pinReady: boolean,
+	/**
+	 *  Wrong PINs left before PIN unlock is removed (a stored PIN) or stops working until
+	 *  the next unlock with another method (a session PIN).
+	 */
 	pinAttemptsLeft: number,
+	/**  PIN and device unlock are tied to Termwire's session on this device (the setting). */
+	sessionBound: boolean,
 	passkeys: PasskeyInfo[],
 	autoUnlock: boolean,
+	/**
+	 *  The lock screen may offer auto-unlock as a one-click button: the vault has it and was
+	 *  locked automatically (inactivity, sleep, the screen locking), not by hand.
+	 */
+	autoUnlockReady: boolean,
 	/**  Unused recovery codes. */
 	recoveryCodes: number,
 };
@@ -1608,8 +1733,171 @@ export type ResolvedConfig_Serialize = {
 	ancestry: GroupId[],
 };
 
+/**  What rotating the vault key did. */
+export type RotationResult = RotationResult_Serialize | RotationResult_Deserialize;
+
+/**  What rotating the vault key did. */
+export type RotationResult_Deserialize = {
+	status: VaultStatus_Deserialize,
+	/**
+	 *  The new recovery codes (the old ones no longer work), to show once; empty if the vault
+	 *  had none.
+	 */
+	recoveryCodes: string[],
+	/**  Session logs that could not be re-encrypted and can no longer be opened. */
+	logsLost: number,
+};
+
+/**  What rotating the vault key did. */
+export type RotationResult_Serialize = {
+	status: VaultStatus_Serialize,
+	/**
+	 *  The new recovery codes (the old ones no longer work), to show once; empty if the vault
+	 *  had none.
+	 */
+	recoveryCodes: string[],
+	/**  Session logs that could not be re-encrypted and can no longer be opened. */
+	logsLost: number,
+};
+
 /**  Identifier of a [`crate::PortForwardRule`]. */
 export type RuleId = string;
+
+/**  State of a whole run. */
+export type RunStatus = "running" | 
+/**  Waiting for the user to confirm the step in [`RunbookRun::waiting_step`]. */
+"waiting" | "succeeded" | "failed" | "cancelled";
+
+/**
+ *  An ordered list of steps run on one or many hosts, with variables, checks and
+ *  confirmations.
+ */
+export type Runbook = Runbook_Serialize | Runbook_Deserialize;
+
+/**  Identifier of a [`crate::Runbook`]. */
+export type RunbookId = string;
+
+/**  One execution of a [`Runbook`], kept as a log on the device that ran it. */
+export type RunbookRun = RunbookRun_Serialize | RunbookRun_Deserialize;
+
+/**  Payload of a `runbook://run` event. */
+export type RunbookRunEvent = RunbookRunEvent_Serialize | RunbookRunEvent_Deserialize;
+
+/**  Payload of a `runbook://run` event. */
+export type RunbookRunEvent_Deserialize = {
+	run: RunbookRun_Deserialize,
+};
+
+/**  Payload of a `runbook://run` event. */
+export type RunbookRunEvent_Serialize = {
+	run: RunbookRun_Serialize,
+};
+
+/**  Identifier of a [`crate::RunbookRun`]. */
+export type RunbookRunId = string;
+
+/**  One execution of a [`Runbook`], kept as a log on the device that ran it. */
+export type RunbookRun_Deserialize = {
+	id: RunbookRunId,
+	runbook: RunbookId,
+	/**  Runbook label at the time of the run. */
+	label: string,
+	/**  Step labels at the time of the run. */
+	stepLabels: string[],
+	status: RunStatus,
+	waitingStep?: number | null,
+	hosts: HostRunResult_Deserialize[],
+	startedAt: number | null,
+	finishedAt?: number | null,
+};
+
+/**  One execution of a [`Runbook`], kept as a log on the device that ran it. */
+export type RunbookRun_Serialize = {
+	id: RunbookRunId,
+	runbook: RunbookId,
+	/**  Runbook label at the time of the run. */
+	label: string,
+	/**  Step labels at the time of the run. */
+	stepLabels: string[],
+	status: RunStatus,
+	waitingStep: number | null,
+	hosts: HostRunResult_Serialize[],
+	startedAt: number | null,
+	finishedAt: number | null,
+};
+
+/**  One step of a [`Runbook`]: a script run on every target host without a terminal. */
+export type RunbookStep = RunbookStep_Serialize | RunbookStep_Deserialize;
+
+/**  One step of a [`Runbook`]: a script run on every target host without a terminal. */
+export type RunbookStep_Deserialize = {
+	label: string,
+	/**  Shell script with optional `{{variables}}`, run with the login shell of the server. */
+	script: string,
+	/**  Ask before this step starts (once, for all hosts). */
+	confirm?: boolean,
+	/**  Run the next steps on a host even if this one fails there. */
+	continueOnError?: boolean,
+	/**  The step only succeeds if its output (stdout or stderr) contains this text. */
+	expect?: string | null,
+	/**  Seconds before the step is given up (default [`RunbookStep::DEFAULT_TIMEOUT_SECS`]). */
+	timeoutSecs?: number | null,
+};
+
+/**  One step of a [`Runbook`]: a script run on every target host without a terminal. */
+export type RunbookStep_Serialize = {
+	label: string,
+	/**  Shell script with optional `{{variables}}`, run with the login shell of the server. */
+	script: string,
+	/**  Ask before this step starts (once, for all hosts). */
+	confirm: boolean,
+	/**  Run the next steps on a host even if this one fails there. */
+	continueOnError: boolean,
+	/**  The step only succeeds if its output (stdout or stderr) contains this text. */
+	expect: string | null,
+	/**  Seconds before the step is given up (default [`RunbookStep::DEFAULT_TIMEOUT_SECS`]). */
+	timeoutSecs: number | null,
+};
+
+/**  A value for one `{{variable}}` of a runbook. */
+export type RunbookValue = {
+	name: string,
+	value: string,
+};
+
+/**
+ *  An ordered list of steps run on one or many hosts, with variables, checks and
+ *  confirmations.
+ */
+export type Runbook_Deserialize = {
+	id: RunbookId,
+	label: string,
+	description?: string,
+	steps: RunbookStep_Deserialize[],
+	tags?: string[],
+	/**  Hosts selected the last time the runbook was run. */
+	targets?: HostId[],
+	runCount?: number,
+	createdAt?: number | null,
+	updatedAt?: number | null,
+};
+
+/**
+ *  An ordered list of steps run on one or many hosts, with variables, checks and
+ *  confirmations.
+ */
+export type Runbook_Serialize = {
+	id: RunbookId,
+	label: string,
+	description: string,
+	steps: RunbookStep_Serialize[],
+	tags: string[],
+	/**  Hosts selected the last time the runbook was run. */
+	targets: HostId[],
+	runCount: number,
+	createdAt: number | null,
+	updatedAt: number | null,
+};
 
 /**  Identifier of a secret blob stored in the vault (password, private key, token). */
 export type SecretRef = string;
@@ -1838,6 +2126,38 @@ export type SshConfig_Serialize = {
 	x11Forwarding: boolean | null,
 	connectTimeoutSecs: number | null,
 };
+
+/**  Result of one step on one host. */
+export type StepResult = StepResult_Serialize | StepResult_Deserialize;
+
+/**  Result of one step on one host. */
+export type StepResult_Deserialize = {
+	status: StepStatus,
+	exitStatus?: number | null,
+	/**  Combined stdout and stderr, shortened to [`RunbookRun::MAX_STEP_OUTPUT`] bytes. */
+	output?: string,
+	/**  Why the step failed or was skipped, if not obvious from the exit status. */
+	note?: string | null,
+	startedAt?: number | null,
+	finishedAt?: number | null,
+};
+
+/**  Result of one step on one host. */
+export type StepResult_Serialize = {
+	status: StepStatus,
+	exitStatus: number | null,
+	/**  Combined stdout and stderr, shortened to [`RunbookRun::MAX_STEP_OUTPUT`] bytes. */
+	output: string,
+	/**  Why the step failed or was skipped, if not obvious from the exit status. */
+	note: string | null,
+	startedAt: number | null,
+	finishedAt: number | null,
+};
+
+/**  State of one step on one host in a [`RunbookRun`]. */
+export type StepStatus = "pending" | "running" | "succeeded" | "failed" | 
+/**  Not run: an earlier step failed, the host could not be reached or the run was stopped. */
+"skipped";
 
 export type SyncSummary = {
 	uploaded: number,
@@ -2077,6 +2397,8 @@ export type UnlockCapabilities_Deserialize = {
 	device: DeviceKind,
 	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
 	deviceAvailable: boolean,
+	/**  Why device unlock cannot be set up, if it cannot. */
+	deviceUnavailable?: DeviceUnavailable | null,
 	/**  Why passkeys cannot be used here, if they cannot. */
 	passkeyUnavailable?: string | null,
 	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */
@@ -2089,6 +2411,8 @@ export type UnlockCapabilities_Serialize = {
 	device: DeviceKind,
 	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
 	deviceAvailable: boolean,
+	/**  Why device unlock cannot be set up, if it cannot. */
+	deviceUnavailable: DeviceUnavailable | null,
 	/**  Why passkeys cannot be used here, if they cannot. */
 	passkeyUnavailable: string | null,
 	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */
@@ -2107,7 +2431,9 @@ pin?: string | null } |
 /**  Windows Hello, Touch ID or the key store. */
 { method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin?: string | null } | 
 /**  A single-use recovery code (forgotten password, lost security key). */
-{ method: "recoveryCode"; code: string };
+{ method: "recoveryCode"; code: string } | 
+/**  The auto-unlock key, after an automatic lock (never as proof for a change). */
+{ method: "autoUnlock" };
 
 /**  How to unlock. */
 export type UnlockRequest_Serialize = { method: "password"; password: string } | 
@@ -2118,7 +2444,9 @@ pin: string | null } |
 /**  Windows Hello, Touch ID or the key store. */
 { method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin: string | null } | 
 /**  A single-use recovery code (forgotten password, lost security key). */
-{ method: "recoveryCode"; code: string };
+{ method: "recoveryCode"; code: string } | 
+/**  The auto-unlock key, after an automatic lock (never as proof for a change). */
+{ method: "autoUnlock" };
 
 export type UpdateInfo = UpdateInfo_Serialize | UpdateInfo_Deserialize;
 
@@ -2163,6 +2491,16 @@ export type VaultStatus_Deserialize = {
 	methods: MethodsInfo,
 	/**  The vault was just opened with a recovery code and needs a new master password. */
 	needsNewPassword: boolean,
+	/**
+	 *  A password, security key, device credential or recovery codes were removed or
+	 *  replaced since the vault key was last rotated (see `vault_rotate_key`).
+	 */
+	rotationSuggested: boolean,
+	/**
+	 *  Unlock methods or settings found changed outside Termwire in the vault file, and
+	 *  undone (see `vault::Vault::integrity_issues`).
+	 */
+	integrityIssues: string[],
 	capabilities: UnlockCapabilities_Deserialize,
 };
 
@@ -2178,6 +2516,16 @@ export type VaultStatus_Serialize = {
 	methods: MethodsInfo,
 	/**  The vault was just opened with a recovery code and needs a new master password. */
 	needsNewPassword: boolean,
+	/**
+	 *  A password, security key, device credential or recovery codes were removed or
+	 *  replaced since the vault key was last rotated (see `vault_rotate_key`).
+	 */
+	rotationSuggested: boolean,
+	/**
+	 *  Unlock methods or settings found changed outside Termwire in the vault file, and
+	 *  undone (see `vault::Vault::integrity_issues`).
+	 */
+	integrityIssues: string[],
 	capabilities: UnlockCapabilities_Serialize,
 };
 

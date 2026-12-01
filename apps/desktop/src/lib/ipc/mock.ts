@@ -19,6 +19,8 @@ import type {
   PairingInfo,
   PlatformInfo,
   PortForwardRule,
+  Runbook,
+  RunbookRun,
   Snippet,
   SnippetPackage,
   SyncSummary,
@@ -60,6 +62,27 @@ const MOCK_QR =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1zM10 10h2v2h-2zM14 14h3v3h-3z" fill="#000"/></svg>';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Running mock AI generations, by request id: calling one cancels it. */
+const aiRequests = new Map<string, () => void>();
+
+/** Answers like the local model: after a moment, or fails as cancelled. */
+function mockGeneration<T>(requestId: unknown, value: T, ms = 1200): Promise<T> {
+  const id = typeof requestId === 'string' ? requestId : null;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (id) aiRequests.delete(id);
+      resolve(value);
+    }, ms);
+    if (id) {
+      aiRequests.set(id, () => {
+        clearTimeout(timer);
+        aiRequests.delete(id);
+        reject(Object.assign(new Error('cancelled'), { code: 'cancelled' }));
+      });
+    }
+  });
+}
 
 /** Simulates the other device pairing with the open offer: progress, then done. */
 async function mockPairingPeer(wrong = false): Promise<void> {
@@ -115,6 +138,8 @@ interface MockDb {
   keys: Map<string, KeyMeta>;
   snippets: Map<string, Snippet>;
   packages: Map<string, SnippetPackage>;
+  runbooks: Map<string, Runbook>;
+  runbookRuns: Map<string, RunbookRun>;
   forwards: Map<string, PortForwardRule>;
   knownHosts: Map<string, KnownHost>;
   workspaces: Map<string, WorkspaceTemplate>;
@@ -133,6 +158,8 @@ function seed(): MockDb {
     keys: new Map(),
     snippets: new Map(),
     packages: new Map(),
+    runbooks: new Map(),
+    runbookRuns: new Map(),
     forwards: new Map(),
     knownHosts: new Map(),
     workspaces: new Map(),
@@ -272,6 +299,42 @@ function seed(): MockDb {
       updatedAt: now,
     }),
   );
+  db.runbooks.set(uuid(450), {
+    id: uuid(450),
+    label: 'Deploy the web app',
+    description: 'Pulls the new release, restarts the service and checks that it answers.',
+    steps: [
+      {
+        label: 'Pull the release',
+        script: 'cd /srv/app && git pull --ff-only origin {{branch:main}}',
+        confirm: false,
+        continueOnError: false,
+        expect: null,
+        timeoutSecs: null,
+      },
+      {
+        label: 'Restart the service',
+        script: 'sudo -n systemctl restart {{service:app}}',
+        confirm: true,
+        continueOnError: false,
+        expect: null,
+        timeoutSecs: 120,
+      },
+      {
+        label: 'Health check',
+        script: 'curl -fsS localhost:8080/health',
+        confirm: false,
+        continueOnError: false,
+        expect: 'ok',
+        timeoutSecs: 30,
+      },
+    ],
+    tags: ['deploy'],
+    targets: [uuid(101), uuid(104)],
+    runCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
   db.forwards.set(uuid(500), {
     id: uuid(500),
     label: 'Postgres (prod)',
@@ -303,10 +366,16 @@ let db = seed();
 /** Unlock methods per mock vault (the master password of every mock vault is `password`). */
 const NO_METHODS: MethodsInfo = {
   password: true,
+  canRemovePassword: false,
   twoFactor: false,
   device: false,
+  deviceReady: false,
   pin: false,
+  sessionPin: false,
+  pinReady: false,
   pinAttemptsLeft: 0,
+  sessionBound: true,
+  autoUnlockReady: false,
   passkeys: [],
   autoUnlock: false,
   recoveryCodes: 0,
@@ -326,13 +395,36 @@ let vault: VaultStatus = {
   locked: true,
   methods: { ...NO_METHODS },
   needsNewPassword: false,
+  rotationSuggested: false,
+  integrityIssues: [],
   capabilities: {
     device: 'windowsHello',
     deviceAvailable: true,
+    deviceUnavailable: null,
     passkeyUnavailable: null,
     passkeyNeedsPin: false,
   },
 };
+
+/** Mock vaults unlocked since the (mock) app started: PIN and device unlock work for them. */
+const unlockedOnce = new Set<string>();
+/** Mock vaults locked by hand: no one-click auto-unlock until another method is used. */
+const lockedByHand = new Set<string>();
+
+/** The fields the core derives from the slots (the mock device is Windows Hello). */
+function withDerived(m: MethodsInfo, name: string): MethodsInfo {
+  const opensAfterRestart = m.password || m.twoFactor || m.passkeys.some((p) => !p.twoFactor);
+  const allowed = !m.sessionBound || unlockedOnce.has(name) || !opensAfterRestart;
+  const sessionPin = m.pin && m.sessionBound;
+  return {
+    ...m,
+    canRemovePassword: m.password && (m.device || m.passkeys.some((p) => !p.twoFactor)),
+    deviceReady: m.device && allowed,
+    autoUnlockReady: m.autoUnlock && !lockedByHand.has(name),
+    sessionPin,
+    pinReady: m.pin && m.pinAttemptsLeft > 0 && (sessionPin ? unlockedOnce.has(name) : allowed),
+  };
+}
 
 /** Recomputes the derived fields of the mock vault status. */
 function vaultState(patch: Partial<VaultStatus> = {}): VaultStatus {
@@ -342,7 +434,7 @@ function vaultState(patch: Partial<VaultStatus> = {}): VaultStatus {
     ...next,
     active,
     entries: next.vaults.map((name) => ({ name, lastOpened: lastOpened.get(name) ?? null })),
-    methods: { ...(methodsByVault.get(active ?? '') ?? NO_METHODS) },
+    methods: withDerived(methodsByVault.get(active ?? '') ?? NO_METHODS, active ?? ''),
   };
   return vault;
 }
@@ -377,7 +469,10 @@ function checkProof(name: string, req: UnlockRequest | null) {
             ? m.pin && req.pin === mockPins.get(name)
             : req.method === 'device'
               ? m.device
-              : m.passkeys.some((p) => !p.twoFactor);
+              : req.method === 'passkey'
+                ? m.passkeys.some((p) => !p.twoFactor)
+                : // Auto-unlock never counts as proof.
+                  false;
   if (!ok) wrongPassword();
   if (req.method === 'recoveryCode') {
     const left = codes.filter((c) => c !== normalizeCode(req.code));
@@ -519,6 +614,101 @@ const forwards = crud(() => db.forwards, 'forward');
 const knownHosts = crud(() => db.knownHosts, 'knownHost');
 const workspaces = crud(() => db.workspaces, 'workspace');
 
+const runbooks = crud(() => db.runbooks, 'runbook');
+
+/** Decisions and stop requests of the mock runs in progress. */
+const mockRuns = new Map<string, { decide?: (go: boolean) => void; stopped: boolean }>();
+
+function pushRun(run: RunbookRun) {
+  db.runbookRuns.set(run.id, structuredClone(run));
+  void tauriEmit('runbook://run', { run: structuredClone(run) });
+}
+
+/** Plays a run: steps whose script contains `false` or `exit 1`…`exit 9` fail. */
+async function playRun(run: RunbookRun, rb: Runbook, values: Record<string, string>) {
+  const ctl = mockRuns.get(run.id) ?? { stopped: false };
+  // Changed by runbook_cancel while this function awaits.
+  const stopped = () => ctl.stopped;
+  const render = (script: string) =>
+    script.replace(
+      /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::([^}]*))?\}\}/g,
+      (all, name: string, def?: string) => {
+        const v = values[name];
+        // Fields left empty fall back to the default, as in the core.
+        if (v !== undefined && v !== '') return v;
+        return def?.trim() ?? all;
+      },
+    );
+  const alive = run.hosts.map(() => true);
+  for (const [si, step] of rb.steps.entries()) {
+    if (stopped() || !alive.some(Boolean)) break;
+    if (step.confirm) {
+      run.status = 'waiting';
+      run.waitingStep = si;
+      pushRun(run);
+      const go = await new Promise<boolean>((resolve) => {
+        ctl.decide = resolve;
+      });
+      ctl.decide = undefined;
+      run.status = 'running';
+      run.waitingStep = null;
+      if (!go) {
+        ctl.stopped = true;
+        break;
+      }
+    }
+    run.hosts.forEach((h, hi) => {
+      const s = h.steps[si];
+      if (alive[hi] && s) {
+        s.status = 'running';
+        s.startedAt = Date.now();
+      }
+    });
+    pushRun(run);
+    await sleep(400);
+    if (stopped()) break;
+    const script = render(step.script);
+    const fails = /\bfalse\b|\bexit [1-9]/.test(script);
+    run.hosts.forEach((h, hi) => {
+      const s = h.steps[si];
+      if (!alive[hi] || !s) return;
+      const output = fails ? `${h.label}: command failed\n` : `${step.expect ?? 'done'}\n`;
+      s.status = fails ? 'failed' : 'succeeded';
+      s.exitStatus = fails ? 1 : 0;
+      s.output = `$ ${script}\n${output}`;
+      s.finishedAt = Date.now();
+      if (fails && !step.continueOnError) {
+        alive[hi] = false;
+        for (const rest of h.steps.slice(si + 1)) {
+          rest.status = 'skipped';
+          rest.note = 'an earlier step failed';
+        }
+      }
+    });
+    pushRun(run);
+  }
+  for (const h of run.hosts)
+    for (const s of h.steps)
+      if (s.status === 'pending' || s.status === 'running') {
+        s.status = 'skipped';
+        s.note = stopped() ? 'stopped' : 'not run';
+      }
+  const failed = run.hosts.some((h) => h.steps.some((s) => s.status === 'failed'));
+  run.status = stopped() ? 'cancelled' : failed ? 'failed' : 'succeeded';
+  run.finishedAt = Date.now();
+  mockRuns.delete(run.id);
+  pushRun(run);
+  const saved = db.runbooks.get(rb.id);
+  if (saved) {
+    db.runbooks.set(rb.id, {
+      ...saved,
+      runCount: saved.runCount + 1,
+      targets: run.hosts.map((h) => h.host),
+    });
+    emit('runbook');
+  }
+}
+
 const handlers: Record<string, Handler> = {
   ...fsHandlers,
   platform_info: () => platform(),
@@ -541,6 +731,7 @@ const handlers: Record<string, Handler> = {
       device: req.deviceUnlock,
     });
     lastOpened.set(req.name, Date.now());
+    unlockedOnce.add(req.name);
     return vaultState({
       vaults: [...vault.vaults, req.name].sort(),
       active: req.name,
@@ -551,6 +742,24 @@ const handlers: Record<string, Handler> = {
     const name = a.name as string;
     const req = a.request as UnlockRequest;
     const m = methodsByVault.get(name) ?? NO_METHODS;
+    const ready = withDerived(m, name);
+    if (
+      (req.method === 'device' && !ready.deviceReady) ||
+      (req.method === 'pin' && !ready.pinReady)
+    )
+      throw {
+        code: 'authentication',
+        message:
+          'unlock with your master password or a security key first: PIN and device unlock work again after that, until Termwire exits',
+      };
+    if (req.method === 'autoUnlock') {
+      if (!m.autoUnlock || lockedByHand.has(name))
+        throw {
+          code: 'authentication',
+          message: 'this vault was locked by hand: unlock it with another method',
+        };
+      return vaultState({ active: name, locked: false });
+    }
     switch (req.method) {
       case 'password':
         if (!m.password || req.password !== 'password') wrongPassword();
@@ -592,13 +801,19 @@ const handlers: Record<string, Handler> = {
         mockRecovery.set(name, left);
         methodsByVault.set(name, { ...m, recoveryCodes: left.length });
         lastOpened.set(name, Date.now());
+        unlockedOnce.add(name);
         return vaultState({ active: name, locked: false, needsNewPassword: true });
       }
     }
     lastOpened.set(name, Date.now());
+    unlockedOnce.add(name);
+    lockedByHand.delete(name);
     return vaultState({ active: name, locked: false });
   },
-  vault_lock: () => vaultState({ locked: true, needsNewPassword: false }),
+  vault_lock: (a) => {
+    if (a.reason === 'manual' && vault.active) lockedByHand.add(vault.active);
+    return vaultState({ locked: true, needsNewPassword: false });
+  },
   vault_delete: (a) => {
     const name = a.name as string;
     checkProof(name, a.request as UnlockRequest);
@@ -659,6 +874,41 @@ const handlers: Record<string, Handler> = {
     else mockPins.set(vault.active ?? '', pin);
     return setMethods({ pin: pin !== null, pinAttemptsLeft: pin === null ? 0 : 5 });
   },
+  vault_rotate_key: (a) => {
+    requireUnlocked();
+    const name = vault.active ?? '';
+    const m = methodsByVault.get(name) ?? NO_METHODS;
+    if (!m.password)
+      throw { code: 'invalid', message: 'rotating the vault key needs a master password' };
+    if (a.password !== 'password') wrongPassword();
+    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    const codes =
+      m.recoveryCodes > 0
+        ? Array.from({ length: 8 }, () =>
+            [...crypto.getRandomValues(new Uint8Array(20))]
+              .map((b) => alphabet[b & 31])
+              .join('')
+              .replace(/(.{4})(?=.)/g, '$1-'),
+          )
+        : [];
+    mockRecovery.set(name, codes.map(normalizeCode));
+    const keepPin = m.pin && m.sessionBound;
+    if (!keepPin) mockPins.delete(name);
+    const status = setMethods({
+      device: false,
+      passkeys: [],
+      pin: keepPin,
+      pinAttemptsLeft: keepPin ? 5 : 0,
+      recoveryCodes: codes.length,
+    });
+    vault = { ...status, rotationSuggested: false };
+    return { status: vault, recoveryCodes: codes, logsLost: 0 };
+  },
+  vault_set_session_unlock: (a) => {
+    if (!a.enabled) checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
+    mockPins.delete(vault.active ?? '');
+    return setMethods({ sessionBound: Boolean(a.enabled), pin: false, pinAttemptsLeft: 0 });
+  },
   vault_add_passkey: (a) => {
     checkProof(vault.active ?? '', a.proof as UnlockRequest);
     mockKeyCounter += 1;
@@ -676,6 +926,9 @@ const handlers: Record<string, Handler> = {
   vault_remove_unlock_method: (a) =>
     setMethods({ passkeys: vault.methods.passkeys.filter((p) => p.id !== a.id) }),
   vault_set_two_factor: (a) => {
+    // Like the core: proof unless a password-only slot checks the password.
+    if (!(a.enabled && vault.methods.password))
+      checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     if (a.enabled) {
       mockKeyCounter += 1;
       return setMethods({
@@ -756,6 +1009,70 @@ const handlers: Record<string, Handler> = {
   list_snippets: snippets.list,
   save_snippet: snippets.save,
   delete_snippet: snippets.remove,
+  list_runbooks: runbooks.list,
+  save_runbook: runbooks.save,
+  delete_runbook: (a) => {
+    for (const [id, r] of db.runbookRuns) if (r.runbook === a.id) db.runbookRuns.delete(id);
+    emit('runbookRun');
+    return runbooks.remove(a);
+  },
+  list_runbook_runs: (a) =>
+    [...db.runbookRuns.values()]
+      .filter((r) => !a.runbookId || r.runbook === a.runbookId)
+      .sort((x, y) => (y.startedAt ?? 0) - (x.startedAt ?? 0)),
+  delete_runbook_run: (a) => {
+    const ok = db.runbookRuns.delete(a.id as string);
+    emit('runbookRun');
+    return ok;
+  },
+  runbook_start: (a) => {
+    const rb = db.runbooks.get(a.runbookId as string);
+    if (!rb) throw { code: 'notFound', message: 'runbook not found' };
+    const ids = a.hostIds as string[];
+    if (ids.length === 0) throw { code: 'invalid', message: 'choose at least one host' };
+    const values = Object.fromEntries(
+      (a.values as { name: string; value: string }[]).map((v) => [v.name, v.value]),
+    );
+    const run: RunbookRun = {
+      id: crypto.randomUUID(),
+      runbook: rb.id,
+      label: rb.label,
+      stepLabels: rb.steps.map((s) => s.label),
+      status: 'running',
+      waitingStep: null,
+      hosts: ids.map((id) => ({
+        host: id,
+        label: db.hosts.get(id)?.label ?? id,
+        steps: rb.steps.map(() => ({
+          status: 'pending' as const,
+          exitStatus: null,
+          output: '',
+          note: null,
+          startedAt: null,
+          finishedAt: null,
+        })),
+      })),
+      startedAt: Date.now(),
+      finishedAt: null,
+    };
+    mockRuns.set(run.id, { stopped: false });
+    pushRun(run);
+    void playRun(run, rb, values);
+    return structuredClone(run);
+  },
+  runbook_respond: (a) => {
+    const ctl = mockRuns.get(a.runId as string);
+    if (!ctl?.decide) throw { code: 'notFound', message: 'this run is not waiting' };
+    ctl.decide(a.proceed as boolean);
+    return null;
+  },
+  runbook_cancel: (a) => {
+    const ctl = mockRuns.get(a.runId as string);
+    if (!ctl) throw { code: 'notFound', message: 'this run has ended' };
+    ctl.stopped = true;
+    ctl.decide?.(false);
+    return null;
+  },
   list_packages: packages.list,
   save_package: packages.save,
   delete_package: packages.remove,
@@ -799,6 +1116,7 @@ const handlers: Record<string, Handler> = {
   },
   sync_remove_target: (a) => db.syncTargets.delete(a.id as string),
   sync_start_pairing: (a): PairingInfo => {
+    checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     const id = crypto.randomUUID();
     pairingOffer = { id, channel: a.events as PairingChannel };
     const target = [...db.syncTargets.values()][0];
@@ -825,6 +1143,19 @@ const handlers: Record<string, Handler> = {
   term_complete: mockTermComplete,
   term_context: () => ({ gitHead: 'main' }),
   term_commands: () => ({ names: MOCK_COMMAND_NAMES, complete: true }),
+  term_command_shapes: () => {
+    const leaf = { subcommands: {}, valueOptions: [] };
+    const git = {
+      subcommands: Object.fromEntries(
+        ['add', 'checkout', 'commit', 'diff', 'log', 'pull', 'push', 'status'].map((s) => [
+          s,
+          s === 'commit' ? { subcommands: {}, valueOptions: ['-m', '--message'] } : leaf,
+        ]),
+      ),
+      valueOptions: ['-C', '-c'],
+    };
+    return { git };
+  },
   term_integration_bootstrap: () => ({
     start: ' true\r',
     powershellStart: ' $null\r',
@@ -835,16 +1166,27 @@ const handlers: Record<string, Handler> = {
     fish: [],
     powershell: [],
   }),
-  ai_generate_command: (a) => ({
-    command: `find . -type f -size +100M  # ${String(a.prompt).slice(0, 40)}`,
-    explanation: 'Lists files larger than 100 MB below the current directory.',
-    risk: 'low',
-  }),
-  ai_fix_command: () => ({
-    command: 'git push --set-upstream origin main',
-    explanation: 'The branch has no upstream yet; set it while pushing.',
-    risk: 'low',
-  }),
+  // Generation takes a moment, like the real model, and can be cancelled by its request id.
+  ai_generate_command: (a) =>
+    mockGeneration(a.requestId, {
+      command: /delete|remove|wipe/i.test(String(a.prompt))
+        ? 'rm -rf ./build'
+        : 'find . -type f -size +100M -exec ls -lh {} +',
+      explanation: /delete|remove|wipe/i.test(String(a.prompt))
+        ? 'Deletes the build folder and everything in it.'
+        : 'Lists files larger than 100 MB below the current directory.',
+      risk: /delete|remove|wipe/i.test(String(a.prompt)) ? 'high' : 'low',
+    }),
+  ai_fix_command: (a) =>
+    mockGeneration(a.requestId, {
+      command: 'git push --set-upstream origin main',
+      explanation: 'The branch has no upstream yet; set it while pushing.',
+      risk: 'low',
+    }),
+  ai_cancel_request: (a) => {
+    aiRequests.get(a.requestId as string)?.();
+    return null;
+  },
   ai_install: () => null,
   ai_status: () => ({
     state: 'notInstalled',

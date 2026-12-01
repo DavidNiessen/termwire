@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Toaster, toast } from 'sonner';
 
 import { Ambient } from '@/components/Ambient';
@@ -9,7 +9,7 @@ import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
-import { useColorScheme, usePlatform } from '@/lib/platform';
+import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
@@ -42,7 +42,7 @@ function useDocumentTheme() {
 
 /**
  * Locks the vault after inactivity and when the app goes to the background (mobile). Locking
- * on sleep happens in the core (`sleep.rs`).
+ * on sleep and when the screen locks happens in the core (`sleep.rs`).
  */
 function useAutoLock(enabled: boolean, lock: () => void) {
   const { settings } = useSettings<SecuritySettings>('security', DEFAULT_SECURITY_SETTINGS);
@@ -75,7 +75,15 @@ function useAutoLock(enabled: boolean, lock: () => void) {
   }, [enabled, lock, settings, platform.mobile]);
 }
 
+/** Plain toasts are frosted glass like the app's other floating layers. */
+const TOAST_GLASS = {
+  '--normal-bg': 'var(--glass-pop)',
+  '--normal-border': 'var(--glass-border)',
+  '--normal-text': 'var(--text)',
+} as CSSProperties;
+
 function Root() {
+  const phone = useBreakpoint() === 'phone';
   const qc = useQueryClient();
   const scheme = useDocumentTheme();
   // Startup: the core opens the last vault by itself if it has auto-unlock (once per run).
@@ -107,8 +115,13 @@ function Root() {
     },
     [qc],
   );
+  // Locked by hand: auto-unlock stays off until another unlock method is used.
   const lock = useCallback(() => {
-    void commands.vaultLock().then(onStatus);
+    void commands.vaultLock('manual').then(onStatus);
+  }, [onStatus]);
+  // Locked automatically (inactivity, background): auto-unlock reopens with one click.
+  const autoLock = useCallback(() => {
+    void commands.vaultLock('auto').then(onStatus);
   }, [onStatus]);
   const switchVault = useCallback(
     (name: string) => {
@@ -119,7 +132,7 @@ function Root() {
   /** Locks the open vault, then shows the create, restore or pairing screen. */
   const startFlow = useCallback(
     (start: LockScreenStart) => {
-      void commands.vaultLock().then((s) => {
+      void commands.vaultLock('auto').then((s) => {
         setLockStart(start);
         onStatus(s);
       });
@@ -134,9 +147,9 @@ function Root() {
     [onStatus],
   );
   useBlockBrowserShortcuts();
-  useAutoLock(unlocked, lock);
+  useAutoLock(unlocked, autoLock);
 
-  // The core locks the vault by itself when the computer wakes from sleep.
+  // The core locks the vault by itself when the computer wakes from sleep or the screen locks.
   useEffect(() => {
     if (!unlocked) return;
     let unlisten: (() => void) | undefined;
@@ -164,7 +177,7 @@ function Root() {
   return (
     <>
       {/* Terminals sit on the full glow: the default Pulse terminal theme is see-through. */}
-      <Ambient variant={unlocked && !sessionActive ? 'top' : 'full'} />
+      <Ambient variant={unlocked && !sessionActive ? 'app' : 'full'} />
       <div className={hidden ? 'h-full blur-xl' : 'h-full'}>
         {current && unlocked && current.needsNewPassword ? (
           // Opened with a recovery code: a new master password comes first.
@@ -208,10 +221,12 @@ function Root() {
       <AppContextMenu />
       <Toaster
         theme={scheme}
-        position="bottom-right"
+        // Phones: at the top, clear of the floating tab bar and the on-screen keyboard.
+        position={phone ? 'top-center' : 'bottom-right'}
         richColors
         closeButton
-        toastOptions={{ className: 'font-sans' }}
+        style={TOAST_GLASS}
+        toastOptions={{ className: 'font-sans glass rounded-[16px]!' }}
       />
     </>
   );

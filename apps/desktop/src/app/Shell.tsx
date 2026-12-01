@@ -3,14 +3,27 @@
  * The main window layout. Desktop and tablet use the custom title bar with tabs; phones use a
  * bottom tab bar (Vault · Connections · Settings) and a full-screen terminal.
  */
-import { ArrowLeft, LayoutGrid, Plus, Server, Settings, SquareTerminal, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  FolderOpen,
+  LayoutGrid,
+  Lock,
+  MoreVertical,
+  PanelRight,
+  Plus,
+  Search,
+  Server,
+  Settings,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
-import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/misc';
-import { Sheet } from '@/components/ui/overlay';
+import { DropdownMenu, Sheet, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import type { VaultStatus } from '@/lib/ipc';
@@ -38,6 +51,7 @@ import {
 } from '../features/palette/shortcuts';
 import { SettingsView } from '../features/settings/SettingsView';
 import { SftpView } from '../features/sftp/SftpView';
+import { RunbooksView } from '../features/runbooks/RunbooksView';
 import { SnippetsView } from '../features/snippets/SnippetsView';
 import { TerminalSidePanel } from '../features/terminal/SidePanel';
 import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
@@ -65,8 +79,8 @@ import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { SerialDialog } from '../features/terminal/SerialDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
-import { TitleBar } from './TitleBar';
-import { SECTIONS, VaultNav } from './VaultNav';
+import { TitleBar, useTabMenu } from './TitleBar';
+import { SECTIONS, VaultBadge, VaultNav } from './VaultNav';
 
 interface ShellProps {
   status: VaultStatus;
@@ -263,6 +277,8 @@ function SectionView({
       return <ForwardingView />;
     case 'snippets':
       return <SnippetsView />;
+    case 'runbooks':
+      return <RunbooksView />;
     case 'knownHosts':
       return <KnownHostsView onImport={onImport} />;
     case 'logs':
@@ -310,14 +326,22 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
               {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
               {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
             </div>
-            {active &&
-            sidePanelOpen &&
-            bp === 'desktop' &&
-            (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
-              <TerminalSidePanel
-                tabId={tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id}
-                hostId={tab.kind === 'terminal' ? tab.hostId : null}
-              />
+            {active && sidePanelOpen && (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
+              // Beside the terminal on wide windows; over it on narrow ones, where the terminal
+              // would otherwise be squeezed to a few columns.
+              <div
+                className={cn(
+                  'flex',
+                  bp !== 'desktop' && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl',
+                )}
+              >
+                <TerminalSidePanel
+                  tabId={
+                    tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id
+                  }
+                  hostId={tab.kind === 'terminal' ? tab.hostId : null}
+                />
+              </div>
             ) : null}
           </div>
         );
@@ -353,7 +377,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
             <SectionView status={status} onStatus={onStatus} onImport={() => setImportOpen(true)} />
           </div>
           {showInspector && bp === 'desktop' ? (
-            <aside className="border-border bg-surface-1 animate-slide-in-right w-[380px] shrink-0 border-l">
+            <aside className="border-border bg-surface-1 glass animate-slide-in-right w-[380px] shrink-0 border-l">
               <Inspector />
             </aside>
           ) : null}
@@ -373,6 +397,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
           <Inspector />
         </Sheet>
       ) : null}
+      <SidePanelSheet />
       <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
@@ -384,21 +409,158 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
   );
 }
 
-type PhoneTab = 'vault' | 'connections' | 'settings';
+type PhoneTab = 'vault' | 'connections' | 'sftp' | 'settings';
 
-function PhoneShell({ status, onStatus, onLock }: ShellProps) {
+/**
+ * The terminal side panel (snippets, history, themes, AI) where there is no room for it beside
+ * the terminal: a bottom sheet on phones and tablets. Desktop shows it as a column instead.
+ */
+function SidePanelSheet() {
   const { t } = useTranslation();
-  const {
-    tabs,
-    activeTab,
-    activate,
-    closeTab,
-    section,
-    setSection,
-    selected,
-    select,
-    setNewTabOpen,
-  } = useApp();
+  const bp = useBreakpoint();
+  const tab = useApp((s) => s.tabs.find((x) => x.id === s.activeTab));
+  const open = useApp((s) => s.sidePanelOpen);
+  const setOpen = useApp((s) => s.setSidePanelOpen);
+  if (bp === 'desktop' || !open || !tab || (tab.kind !== 'terminal' && tab.kind !== 'workspace'))
+    return null;
+  return (
+    <Sheet
+      open
+      onOpenChange={(o) => !o && setOpen(false)}
+      title={t('terminal.sidePanel')}
+      hideTitle
+    >
+      <TerminalSidePanel
+        variant="sheet"
+        tabId={tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id}
+        hostId={tab.kind === 'terminal' ? tab.hostId : null}
+      />
+    </Sheet>
+  );
+}
+
+/** A round icon button of the phone bars (44px touch target). */
+function BarButton({
+  label,
+  onClick,
+  pressed,
+  children,
+}: {
+  label: string;
+  onClick?: () => void;
+  pressed?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        'flex size-11 shrink-0 items-center justify-center rounded-full transition-colors duration-150 [&>svg]:size-[18px]',
+        pressed ? 'bg-accent-soft text-accent-text' : 'text-muted active:bg-text/[0.1]',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** The session bar of the phone layout: back, the open tabs, the side panel and tab actions. */
+function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) {
+  const { t } = useTranslation();
+  const { activeTab, activate, setNewTabOpen, setPaletteOpen, renameTab } = useApp();
+  const sidePanelOpen = useApp((s) => s.sidePanelOpen);
+  const setSidePanelOpen = useApp((s) => s.setSidePanelOpen);
+  const active = tabs.find((x) => x.id === activeTab);
+  const rename = () => {
+    if (!active) return;
+    void askText({ title: t('tabs.rename'), label: t('tabs.rename'), initial: active.title }).then(
+      (title) => {
+        if (title) renameTab(active.id, title);
+      },
+    );
+  };
+  const tabItems = useTabMenu(active, rename);
+  const items: MenuItemDef[] = [
+    { label: t('tabs.new'), icon: <Plus />, onSelect: () => setNewTabOpen(true) },
+    { label: t('palette.open'), icon: <Search />, onSelect: () => setPaletteOpen(true) },
+    ...(active ? [{ separator: true as const }, ...tabItems] : []),
+  ];
+  const terminalLike = active?.kind === 'terminal' || active?.kind === 'workspace';
+  return (
+    <div className="safe-top border-border bg-surface-1 glass relative z-10 flex shrink-0 items-center gap-1 border-b px-1.5 py-1">
+      <BarButton label={t('common.back')} onClick={onBack}>
+        <ArrowLeft />
+      </BarButton>
+      <div
+        role="tablist"
+        aria-label={t('tabs.label')}
+        className="flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-1.5 overflow-x-auto py-1"
+      >
+        {tabs.map((tab) => {
+          const selected = tab.id === activeTab;
+          return (
+            <div
+              key={tab.id}
+              className={cn(
+                'flex h-10 shrink-0 items-center rounded-full border text-[13px] font-bold transition-colors',
+                selected
+                  ? 'bg-accent text-accent-fg border-transparent'
+                  : 'bg-surface-2 text-muted border-border',
+              )}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => activate(tab.id)}
+                className="h-full max-w-40 truncate pl-3.5"
+              >
+                {tab.title}
+              </button>
+              <button
+                type="button"
+                aria-label={t('tabs.close', { title: tab.title })}
+                onClick={() => requestClose(tab.id)}
+                className="flex h-full w-10 items-center justify-center rounded-full"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {terminalLike ? (
+        <BarButton
+          label={t('terminal.sidePanel')}
+          pressed={sidePanelOpen}
+          onClick={() => setSidePanelOpen(!sidePanelOpen)}
+        >
+          <PanelRight />
+        </BarButton>
+      ) : null}
+      <DropdownMenu
+        items={items}
+        trigger={
+          <button
+            type="button"
+            aria-label={t('tabs.actions')}
+            className="text-muted active:bg-text/[0.1] flex size-11 shrink-0 items-center justify-center rounded-full"
+          >
+            <MoreVertical className="size-[18px]" />
+          </button>
+        }
+      />
+    </div>
+  );
+}
+
+function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: ShellProps) {
+  const { t } = useTranslation();
+  const { tabs, activeTab, activate, section, setSection, selected, select, setPaletteOpen } =
+    useApp();
   const hosts = useHosts().data ?? EMPTY;
   const [importOpen, setImportOpen] = useState(false);
   const [selectedPhoneTab, setPhoneTab] = useState<PhoneTab>('vault');
@@ -410,70 +572,79 @@ function PhoneShell({ status, onStatus, onLock }: ShellProps) {
     activeTab !== VAULT_TAB &&
     activeTab !== SFTP_TAB &&
     sessionTabs.some((x) => x.id === activeTab);
+  const inSftp = activeTab === SFTP_TAB;
 
-  // Opening Settings from elsewhere (palette, shortcuts) switches to the Settings tab.
-  const phoneTab: PhoneTab = section === 'settings' ? 'settings' : selectedPhoneTab;
+  // Opening Settings or SFTP from elsewhere (palette, shortcuts) switches to that tab.
+  const phoneTab: PhoneTab = inSftp
+    ? 'sftp'
+    : section === 'settings'
+      ? 'settings'
+      : selectedPhoneTab;
+
+  const go = (id: PhoneTab) => {
+    setPhoneTab(id);
+    if (id === 'sftp') {
+      activate(SFTP_TAB);
+      return;
+    }
+    if (inSftp) activate(VAULT_TAB);
+    if (id !== 'settings' && section === 'settings') setSection('hosts');
+    if (id === 'settings') setSection('settings');
+  };
 
   return (
     <div className="flex h-full flex-col">
       {inSession ? (
-        <div className="safe-top border-border bg-surface-1 flex shrink-0 [scrollbar-width:none] items-center gap-1.5 overflow-x-auto border-b px-2 py-1.5">
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t('common.back')}
-            onClick={() => {
-              activate(VAULT_TAB);
-              setPhoneTab('connections');
-            }}
-          >
-            <ArrowLeft className="size-4" />
-          </Button>
-          {sessionTabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => activate(tab.id)}
-              className={cn(
-                'flex h-8 shrink-0 items-center gap-1.5 rounded-full pr-1.5 pl-3 text-[12px] font-medium',
-                tab.id === activeTab ? 'bg-accent text-accent-fg' : 'bg-surface-3 text-muted',
-              )}
-            >
-              {tab.title}
-              <X
-                className="size-3.5"
-                aria-label={t('tabs.close', { title: tab.title })}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeTab(tab.id);
-                }}
-              />
-            </button>
-          ))}
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t('tabs.new')}
-            onClick={() => setNewTabOpen(true)}
-          >
-            <Plus className="size-4" />
-          </Button>
-        </div>
-      ) : null}
-      <main className={cn('relative min-h-0 flex-1', !inSession && 'safe-top')}>
-        {!inSession ? (
+        <PhoneSessionBar
+          tabs={sessionTabs}
+          onBack={() => {
+            activate(VAULT_TAB);
+            setPhoneTab('connections');
+          }}
+        />
+      ) : (
+        <header className="safe-top border-border bg-surface-1 glass relative z-10 flex shrink-0 items-center gap-1 border-b px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <VaultBadge
+              status={status}
+              compact={false}
+              className="mb-0 w-auto max-w-full min-w-0 py-1.5 pr-2 pl-1.5"
+              onLock={onLock}
+              onSwitchVault={onSwitchVault}
+              onVaultFlow={onVaultFlow}
+              onStatus={onStatus}
+            />
+          </div>
+          <BarButton label={t('palette.open')} onClick={() => setPaletteOpen(true)}>
+            <Search />
+          </BarButton>
+          <BarButton label={t('lock.lockNow')} onClick={onLock}>
+            <Lock />
+          </BarButton>
+        </header>
+      )}
+      <main className="relative min-h-0 flex-1">
+        {!inSession && !inSftp ? (
           <div className="absolute inset-0 flex flex-col">
             {phoneTab === 'vault' ? (
               <>
-                <div className="flex [scrollbar-width:none] gap-1 overflow-x-auto px-3 pt-3">
+                <div
+                  role="tablist"
+                  aria-label={t('nav.label')}
+                  className="flex shrink-0 [scrollbar-width:none] gap-2 overflow-x-auto px-4 pt-3 pb-1"
+                >
                   {SECTIONS.map((s) => (
                     <button
                       key={s.id}
                       type="button"
+                      role="tab"
+                      aria-selected={section === s.id}
                       onClick={() => setSection(s.id)}
                       className={cn(
-                        'flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium [&>svg]:size-3.5',
-                        section === s.id ? 'bg-surface-3 text-text' : 'text-muted',
+                        'flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-[13px] font-bold transition-colors [&>svg]:size-4',
+                        section === s.id
+                          ? 'bg-accent-soft text-accent-text border-accent/30 glass-edge'
+                          : 'bg-surface-2 text-muted border-border',
                       )}
                     >
                       {s.icon}
@@ -494,8 +665,10 @@ function PhoneShell({ status, onStatus, onLock }: ShellProps) {
                 </div>
               </>
             ) : phoneTab === 'connections' ? (
-              <div className="flex h-full flex-col overflow-y-auto px-4 pt-4">
-                <h1 className="mb-3 text-lg font-semibold">{t('nav.connections')}</h1>
+              <div className="flex h-full flex-col overflow-y-auto px-4 pt-5 pb-4">
+                <h1 className="font-display mb-4 text-[26px] leading-tight">
+                  {t('nav.connections')}
+                </h1>
                 {sessionTabs.length === 0 ? (
                   <EmptyState
                     icon={<SquareTerminal />}
@@ -503,46 +676,45 @@ function PhoneShell({ status, onStatus, onLock }: ShellProps) {
                     description={t('nav.noConnectionsHint')}
                   />
                 ) : (
-                  <div className="grid gap-2">
+                  <div className="grid gap-2.5">
                     {sessionTabs.map((tab) => {
                       const host =
                         tab.kind === 'terminal'
                           ? hosts.find((h) => h.id === tab.hostId)
                           : undefined;
                       return (
-                        <button
+                        <div
                           key={tab.id}
-                          type="button"
-                          onClick={() => activate(tab.id)}
-                          className="bg-surface-2 flex items-center gap-3 rounded-[var(--radius-card)] p-3 text-left"
+                          className="bg-surface-2 border-border glass-edge flex items-center gap-1 rounded-[var(--radius-card)] border pr-1"
                         >
-                          {tab.kind === 'workspace' ? (
-                            <LayoutGrid className="text-muted size-5" />
-                          ) : (
-                            <OsIcon os={host?.os} />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate font-medium">{tab.title}</div>
-                            <div className="text-subtle text-xs">
-                              {tab.kind === 'terminal' ? t(`status.${tab.status}`) : tab.kind}
-                            </div>
-                          </div>
-                          <X
-                            className="text-subtle size-4"
-                            aria-label={t('tabs.close', { title: tab.title })}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              closeTab(tab.id);
-                            }}
-                          />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => activate(tab.id)}
+                            className="flex min-w-0 flex-1 items-center gap-3 p-3.5 text-left"
+                          >
+                            {tab.kind === 'workspace' ? (
+                              <LayoutGrid className="text-muted size-5" />
+                            ) : (
+                              <OsIcon os={host?.os} />
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-bold">{tab.title}</span>
+                              <span className="text-subtle block text-xs">
+                                {tab.kind === 'terminal' ? t(`status.${tab.status}`) : tab.kind}
+                              </span>
+                            </span>
+                          </button>
+                          <BarButton
+                            label={t('tabs.close', { title: tab.title })}
+                            onClick={() => requestClose(tab.id)}
+                          >
+                            <X />
+                          </BarButton>
+                        </div>
                       );
                     })}
                   </div>
                 )}
-                <div className="mt-6">
-                  <SftpEntry />
-                </div>
               </div>
             ) : (
               <SettingsView status={status} onStatus={onStatus} />
@@ -551,51 +723,51 @@ function PhoneShell({ status, onStatus, onLock }: ShellProps) {
         ) : null}
         <SessionArea tabs={sessionTabs} activeTab={inSession ? activeTab : ''} />
         <TerminalLayer />
-        {activeTab === SFTP_TAB ? (
-          <div className="bg-bg absolute inset-0 flex flex-col">
-            <Button variant="ghost" className="m-2 self-start" onClick={() => activate(VAULT_TAB)}>
-              <ArrowLeft className="size-4" />
-              {t('common.back')}
-            </Button>
-            <div className="min-h-0 flex-1">
-              <SftpView />
-            </div>
+        {inSftp ? (
+          <div className="absolute inset-0 flex flex-col">
+            <SftpView />
           </div>
         ) : null}
       </main>
-      {!inSession && activeTab !== SFTP_TAB ? (
+      {!inSession ? (
         <nav
-          aria-label={t('nav.label')}
-          className="border-border bg-surface-1 safe-bottom grid shrink-0 grid-cols-3 border-t"
+          aria-label={t('nav.main')}
+          className="relative z-10 shrink-0 px-3 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.625rem)]"
         >
-          {(
-            [
-              ['vault', <Server key="v" />, t('tabs.vault')],
-              ['connections', <SquareTerminal key="c" />, t('nav.connections')],
-              ['settings', <Settings key="s" />, t('nav.settings')],
-            ] as const
-          ).map(([id, icon, label]) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={phoneTab === id ? 'page' : undefined}
-              onClick={() => {
-                setPhoneTab(id);
-                if (id !== 'settings' && section === 'settings') setSection('hosts');
-                if (id === 'settings') setSection('settings');
-              }}
-              className={cn(
-                'flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium [&>svg]:size-5',
-                phoneTab === id ? 'text-accent-text' : 'text-muted',
-              )}
-            >
-              {icon}
-              {label}
-              {id === 'connections' && sessionTabs.length > 0 ? (
-                <span className="sr-only">({sessionTabs.length})</span>
-              ) : null}
-            </button>
-          ))}
+          <div className="bg-surface-1 glass border-border grid grid-cols-4 gap-1 rounded-[26px] border p-1.5 shadow-[var(--shadow)]">
+            {(
+              [
+                ['vault', <Server key="v" />, t('tabs.vault')],
+                ['connections', <SquareTerminal key="c" />, t('nav.connections')],
+                ['sftp', <FolderOpen key="f" />, t('tabs.sftp')],
+                ['settings', <Settings key="s" />, t('nav.settings')],
+              ] as const
+            ).map(([id, icon, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={phoneTab === id ? 'page' : undefined}
+                onClick={() => go(id)}
+                className={cn(
+                  'relative flex h-14 flex-col items-center justify-center gap-1 rounded-[20px] text-[11px] font-bold transition-colors duration-150 [&>svg]:size-5',
+                  phoneTab === id
+                    ? 'bg-accent-soft text-accent-text glass-edge'
+                    : 'text-muted active:bg-text/[0.08]',
+                )}
+              >
+                {icon}
+                {label}
+                {id === 'connections' && sessionTabs.length > 0 ? (
+                  <span className="bg-accent text-accent-fg absolute top-1.5 left-[calc(50%+6px)] flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none tabular-nums">
+                    <span aria-hidden>{sessionTabs.length}</span>
+                    <span className="sr-only">
+                      {t('nav.openConnections', { count: sessionTabs.length })}
+                    </span>
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
         </nav>
       ) : null}
       {selected ? (
@@ -603,6 +775,7 @@ function PhoneShell({ status, onStatus, onLock }: ShellProps) {
           <Inspector />
         </Sheet>
       ) : null}
+      <SidePanelSheet />
       <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
@@ -611,16 +784,6 @@ function PhoneShell({ status, onStatus, onLock }: ShellProps) {
       <AgentApprovals />
       <AiOffer />
     </div>
-  );
-}
-
-function SftpEntry() {
-  const { t } = useTranslation();
-  const activate = useApp((s) => s.activate);
-  return (
-    <Button className="w-full" onClick={() => activate(SFTP_TAB)}>
-      {t('tabs.sftp')}
-    </Button>
   );
 }
 
