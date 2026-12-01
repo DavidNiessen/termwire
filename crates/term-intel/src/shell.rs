@@ -357,7 +357,7 @@ pub fn percent_decode(s: &[u8]) -> String {
 }
 
 /// Decodes VS Code's `OSC 633` escaping: `\\` and `\xHH`.
-fn vscode_unescape(s: &[u8]) -> String {
+pub(crate) fn vscode_unescape(s: &[u8]) -> String {
     let mut out = Vec::with_capacity(s.len());
     let mut i = 0;
     while i < s.len() {

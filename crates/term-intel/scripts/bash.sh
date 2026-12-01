@@ -41,12 +41,40 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     c=${c//$'\e'/\\x1b}
     printf '\e]633;E;%s;%s\a' "$c" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
   }
+  # A name escaped for a mark (in REPLY): backslash doubled, `;` as \x3b.
+  __sshc_esc() {
+    REPLY=${1//\\/\\\\}
+    REPLY=${REPLY//;/\\x3b}
+  }
+  # The working directory's names, for completing file names where the app cannot list them
+  # itself (an SSH server without SFTP): only with TERMWIRE_LIST set, after a command or a
+  # change of directory, at most 500 names (directories end in `/`).
+  __sshc_list() {
+    [[ -n ${TERMWIRE_LIST-} ]] || return 0
+    [[ $PWD == "${__sshc_ld-}" && ${__sshc_hn-} == "${__sshc_lh-}" ]] && return 0
+    __sshc_ld=$PWD __sshc_lh=${__sshc_hn-}
+    local f out= n=0 REPLY
+    for f in * .[!.]* ..?*; do
+      [[ -e $f || -L $f ]] || continue
+      [[ $f == *[$'\001'-$'\037'$'\177']* ]] && continue
+      ((++n > 500)) && break
+      __sshc_esc "$f"
+      [[ -d $f ]] && REPLY+=/
+      out+=";$REPLY"
+    done
+    local dir home
+    __sshc_esc "$PWD"; dir=$REPLY
+    __sshc_esc "${HOME-}"; home=$REPLY
+    printf '\e]633;P;Files=%s;%s;%s%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" \
+      "$dir" "$home" "$out"
+  }
   __sshc_prompt() {
     local ec=$?
     __sshc_hn=$(__sshc_histno)
     [[ -z $__sshc_first ]] && printf '\e]133;D;%s\a' "$ec"
     __sshc_first=
     __sshc_osc7
+    __sshc_list
     printf '\e]133;A\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
     return "$ec"

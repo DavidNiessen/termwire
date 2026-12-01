@@ -62,6 +62,9 @@ pub struct CompletionState {
     recent: Mutex<HashMap<String, Vec<(String, i64)>>>,
     /// SFTP channels on the SSH connection of a terminal session, by session id.
     session_fs: Mutex<HashMap<String, Arc<dyn sftp_engine::FileSystem>>>,
+    /// The last directory listing the shell of a terminal session reported (for sessions
+    /// without SFTP), by session id.
+    reported: Mutex<HashMap<String, term_intel::listing::Listing>>,
     /// Commands found per machine (see [`machine_key`]).
     discovered: Mutex<HashMap<String, Discovered>>,
     /// Recently generated argument values, by machine, directory and kind.
@@ -99,7 +102,13 @@ impl CompletionState {
     }
 
     /// Forgets a session that ended.
+    /// Keeps the directory listing the shell of a session reported.
+    pub fn report_listing(&self, session_id: &str, listing: term_intel::listing::Listing) {
+        self.reported.lock().insert(session_id.to_owned(), listing);
+    }
+
     pub fn detach(&self, session_id: &str) {
+        self.reported.lock().remove(session_id);
         if self.session_fs.lock().remove(session_id).is_some() {
             let key = format!("session:{session_id}");
             self.discovered.lock().remove(&key);
@@ -609,6 +618,42 @@ fn machine(
     }
 }
 
+/// `completion` again with the names in the directory it asked for (`needs`).
+fn complete_entries(
+    completer: &term_intel::Completer,
+    line: &str,
+    cursor: usize,
+    now: i64,
+    needs: &term_intel::NeedsPaths,
+    entries: Vec<PathEntry>,
+    mut completion: term_intel::Completion,
+) -> term_intel::Completion {
+    let entries: Vec<PathEntry> = entries
+        .into_iter()
+        .filter(|e| !needs.directories_only || e.is_dir)
+        .filter(|e| !e.name.chars().any(char::is_control))
+        .take(MAX_ENTRIES)
+        .collect();
+    let path = std::mem::take(&mut completion.command_path);
+    let mut out = completer.complete_with_entries(line, cursor, now, &needs.dir, &entries);
+    if out.command_path.is_empty() {
+        out.command_path = path;
+    }
+    out
+}
+
+/// Whether two absolute directories are the same (a trailing slash aside).
+fn same_dir(a: &str, b: &str) -> bool {
+    let trim = |s: &str| {
+        if s.len() > 1 {
+            s.trim_end_matches('/').to_owned()
+        } else {
+            s.to_owned()
+        }
+    };
+    trim(a) == trim(b)
+}
+
 /// Environment variable names of this app's process (values are left out: they may hold
 /// secrets and are not needed to complete a name).
 fn local_env_names() -> Vec<String> {
@@ -735,18 +780,23 @@ pub async fn term_complete(
         .ok()
         .flatten();
         if let Some(entries) = listed {
-            let entries: Vec<PathEntry> = entries
-                .into_iter()
-                .filter(|e| !needs.directories_only || e.is_dir)
-                .filter(|e| !e.name.chars().any(char::is_control))
-                .take(MAX_ENTRIES)
-                .collect();
-            let path = std::mem::take(&mut completion.command_path);
-            completion = completer.complete_with_entries(&line, cursor, now, &needs.dir, &entries);
-            if completion.command_path.is_empty() {
-                completion.command_path = path;
-            }
+            completion =
+                complete_entries(&completer, &line, cursor, now, &needs, entries, completion);
         }
+    }
+    // No listing (a session without SFTP): the shell's own report of its directory.
+    if let Some(needs) = completion.needs_paths.clone()
+        && let Some(sid) = req.session_id.as_deref()
+        && let Some(reported) = completions.reported.lock().get(sid).cloned()
+        && let Some(dir) = resolve_dir(&needs.dir, cwd, reported.home.as_deref())
+        && same_dir(&dir, &reported.dir)
+    {
+        let entries = reported
+            .entries
+            .into_iter()
+            .map(|(name, is_dir)| PathEntry { name, is_dir })
+            .collect();
+        completion = complete_entries(&completer, &line, cursor, now, &needs, entries, completion);
     }
 
     if let Some(kind) = completion.expected {
@@ -1131,20 +1181,24 @@ pub fn term_integration_bootstrap(
     sessions: State<'_, crate::sessions::SessionManager>,
     session_id: String,
 ) -> IntegrationBootstrap {
-    bootstrap(&sessions.nonce(&session_id).unwrap_or_default())
+    // SSH sessions report directory listings, for completing file names without SFTP.
+    let ssh = sessions
+        .get(&session_id)
+        .is_some_and(|(info, _)| matches!(info.kind, "ssh" | "quick"));
+    bootstrap(&sessions.nonce(&session_id).unwrap_or_default(), ssh)
 }
 
-fn bootstrap(nonce: &str) -> IntegrationBootstrap {
-    use term_intel::scripts::{self, Shell, script_with_nonce};
+fn bootstrap(nonce: &str, list: bool) -> IntegrationBootstrap {
+    use term_intel::scripts::{self, Shell, script_for};
     IntegrationBootstrap {
         start: scripts::posix_loader(),
         powershell_start: scripts::powershell_loader(),
         cmd: scripts::cmd_loader(),
         ready: INTEGRATION_READY.to_owned(),
-        bash: chunks(&script_with_nonce(Shell::Bash, nonce)),
-        zsh: chunks(&script_with_nonce(Shell::Zsh, nonce)),
-        fish: chunks(&script_with_nonce(Shell::Fish, nonce)),
-        powershell: chunks(&script_with_nonce(Shell::PowerShell, nonce)),
+        bash: chunks(&script_for(Shell::Bash, nonce, list)),
+        zsh: chunks(&script_for(Shell::Zsh, nonce, list)),
+        fish: chunks(&script_for(Shell::Fish, nonce, list)),
+        powershell: chunks(&script_for(Shell::PowerShell, nonce, false)),
     }
 }
 
@@ -1343,12 +1397,39 @@ mod tests {
     }
 
     #[test]
+    fn a_reported_listing_completes_file_names() {
+        // What the shell of a session without SFTP reported for its working directory.
+        let listing = term_intel::listing::parse_listing(
+            b"n1;/home/me;/home/me;AGENTS.md;MACHINE.md;src/",
+            "n1",
+        )
+        .expect("a listing");
+        let completer = Completer::new();
+        let line = "cat ";
+        let first = completer.complete(line, line.len(), 0);
+        let needs = first.needs_paths.clone().expect("paths needed");
+        let dir = resolve_dir(&needs.dir, Some("/home/me/"), listing.home.as_deref())
+            .expect("a directory");
+        assert!(same_dir(&dir, &listing.dir));
+        let entries = listing
+            .entries
+            .into_iter()
+            .map(|(name, is_dir)| PathEntry { name, is_dir })
+            .collect();
+        let done = complete_entries(&completer, line, line.len(), 0, &needs, entries, first);
+        let labels: Vec<&str> = done.suggestions.iter().map(|s| s.label.as_str()).collect();
+        assert!(labels.contains(&"AGENTS.md"), "{labels:?}");
+        assert!(labels.contains(&"src/"), "{labels:?}");
+        assert!(done.needs_paths.is_none());
+    }
+
+    #[test]
     fn bootstrap_round_trips_the_scripts() {
         use base64::Engine as _;
         // Random per run (not a hard-coded value).
         let nonce = uuid::Uuid::now_v7().simple().to_string();
         let nonce = nonce.as_str();
-        let b = bootstrap(nonce);
+        let b = bootstrap(nonce, false);
         assert!(b.start.starts_with(' '));
         assert!(b.start.ends_with('\r'));
         assert_eq!(b.start.matches('\r').count(), 1);

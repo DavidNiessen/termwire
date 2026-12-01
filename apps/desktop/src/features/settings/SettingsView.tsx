@@ -24,7 +24,7 @@ import { toast } from 'sonner';
 import { Logo } from '@/components/Logo';
 import { Button } from '@/components/ui/button';
 import { Kbd, Segmented, Select, Switch } from '@/components/ui/controls';
-import { Field, Input, PasswordInput } from '@/components/ui/input';
+import { Field, Input, NumberInput, PasswordInput } from '@/components/ui/input';
 import { Card, PageHeader, Row, SettingsQueryProvider } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
@@ -252,13 +252,12 @@ function Terminal() {
           </Field>
           <Field label={t('hosts.fontSize')}>
             {(id) => (
-              <Input
+              <NumberInput
                 id={id}
-                inputMode="numeric"
+                min={8}
+                max={32}
                 value={settings.fontSize}
-                onChange={(e) =>
-                  update({ fontSize: Math.min(32, Math.max(8, Number(e.target.value) || 14)) })
-                }
+                onValue={(fontSize) => update({ fontSize })}
               />
             )}
           </Field>
@@ -324,16 +323,13 @@ function Terminal() {
         {toggle('hostVitals', t('settings.hostVitals'), t('settings.hostVitalsHint'))}
         <Row label={t('settings.notifyAfter')} description={t('settings.notifyAfterHint')}>
           <span className="flex items-center gap-2">
-            <Input
+            <NumberInput
               aria-label={t('settings.notifyAfter')}
               className="w-20"
-              inputMode="numeric"
+              min={0}
+              max={86_400}
               value={settings.notifyAfterSeconds}
-              onChange={(e) =>
-                update({
-                  notifyAfterSeconds: Math.min(86_400, Math.max(0, Number(e.target.value) || 0)),
-                })
-              }
+              onValue={(notifyAfterSeconds) => update({ notifyAfterSeconds })}
             />
             <span className="text-subtle text-[13px]">{t('settings.seconds')}</span>
           </span>
@@ -419,16 +415,13 @@ function Terminal() {
           </Select>
         </Row>
         <Row label={t('settings.scrollback')}>
-          <Input
+          <NumberInput
             aria-label={t('settings.scrollback')}
             className="w-28"
-            inputMode="numeric"
+            min={100}
+            max={200_000}
             value={settings.scrollback}
-            onChange={(e) =>
-              update({
-                scrollback: Math.min(200_000, Math.max(100, Number(e.target.value) || 10_000)),
-              })
-            }
+            onValue={(scrollback) => update({ scrollback })}
           />
         </Row>
       </Card>

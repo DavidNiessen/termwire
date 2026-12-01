@@ -21,6 +21,9 @@ use std::path::{Path, PathBuf};
 /// Name of the environment variable that enables the scripts. Its value is the session's
 /// nonce (see [`valid_nonce`]).
 pub const ENABLE_VAR: &str = "TERMWIRE_SHELL_INTEGRATION";
+/// Set in SSH sessions: the scripts report the working directory's names at a prompt (see
+/// [`crate::listing`]), for completing file names where the server has no SFTP.
+pub const LIST_VAR: &str = "TERMWIRE_LIST";
 
 /// Whether `nonce` can be used as a session nonce: 16 to 64 ASCII letters and digits (the
 /// scripts drop every other character).
@@ -34,12 +37,22 @@ pub fn valid_nonce(nonce: &str) -> bool {
 /// left out, so the shell's command lines are not trusted.
 #[must_use]
 pub fn script_with_nonce(shell: Shell, nonce: &str) -> String {
+    script_for(shell, nonce, false)
+}
+
+/// [`script_with_nonce`], also reporting directory listings (`list`, for SSH sessions).
+#[must_use]
+pub fn script_for(shell: Shell, nonce: &str, list: bool) -> String {
     let script = shell.script();
     if !valid_nonce(nonce) || script.is_empty() {
         return script.to_owned();
     }
     let set = match shell {
+        Shell::Bash | Shell::Zsh if list => {
+            format!("export {ENABLE_VAR}={nonce} {LIST_VAR}=1")
+        }
         Shell::Bash | Shell::Zsh => format!("export {ENABLE_VAR}={nonce}"),
+        Shell::Fish if list => format!("set -gx {ENABLE_VAR} {nonce}; set -gx {LIST_VAR} 1"),
         Shell::Fish => format!("set -gx {ENABLE_VAR} {nonce}"),
         Shell::PowerShell => format!("$env:{ENABLE_VAR} = '{nonce}'"),
         Shell::Cmd => return String::new(),
@@ -364,7 +377,7 @@ pub fn ssh_start_command(nonce: &str) -> String {
     let script = format!(
         "tw_s=${{SHELL##*/}}; tw_ok=0; \
          tw_dec() {{ {{ printf %s \"$1\" | base64 -d 2>/dev/null || printf %s \"$1\" | base64 -D 2>/dev/null; }} | sed \"s|{REMOTE_DIR}|$tw_d|g\"; }}; \
-         export {ENABLE_VAR}={nonce}; \
+         export {ENABLE_VAR}={nonce} {LIST_VAR}=1; \
          tw_d=$(umask 077 && mktemp -d \"${{TMPDIR:-/tmp}}/termwire.XXXXXXXX\" 2>/dev/null) && \
          case $tw_s in {writes}esac; \
          [ $tw_ok = 1 ] || {{ [ -n \"$tw_d\" ] && rm -rf -- \"$tw_d\"; }}; \
