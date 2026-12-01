@@ -19,8 +19,13 @@ import { cn } from '@/lib/cn';
 
 import { formatDuration, type Block } from './blocks';
 
+/** What the menu shows of a command: a live block, or a card of block rendering. */
+export type BlockInfo = Pick<Block, 'id' | 'command' | 'cwd' | 'exit' | 'startedAt' | 'finishedAt'>;
+
 export interface BlockMenuView {
-  block: Block;
+  block: BlockInfo;
+  /** The command's output (read when an action needs it). */
+  output: () => string;
   /** Position relative to the terminal root element. */
   left: number;
   top: number;

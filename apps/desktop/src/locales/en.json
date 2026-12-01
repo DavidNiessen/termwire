@@ -724,7 +724,9 @@
     "passwordAutofill": "Offer saved passwords at password prompts",
     "passwordAutofillHint": "When a command such as sudo asks for a password on a saved host, offer to type the host's saved password. Termwire types it straight from the vault, only after you confirm, and only while a password prompt is showing.",
     "tmuxIntegration": "tmux integration",
-    "tmuxIntegrationHint": "When you run tmux -CC (or tmux -CC attach), show tmux windows as tabs and its panes as native splits with their own scrollback. They keep running on the server when you detach or the connection drops."
+    "tmuxIntegrationHint": "When you run tmux -CC (or tmux -CC attach), show tmux windows as tabs and its panes as native splits with their own scrollback. They keep running on the server when you detach or the connection drops.",
+    "blockRendering": "Block rendering",
+    "blockRenderingHint": "Finished commands move out of the terminal into blocks above the prompt, each with its prompt as a header that stays on top while scrolling, a fold toggle and a menu. Full-screen programs still get the whole terminal. Needs shell integration; off in cmd."
   },
   "sftp": {
     "actions": "Actions",
@@ -1245,6 +1247,12 @@
       "detach": "Detach",
       "detachHint": "Detach from tmux: it keeps running on the server, and tmux -CC attach brings it back",
       "ended": "tmux control mode ended"
+    },
+    "blockView": {
+      "label": "Finished commands",
+      "fold": "Fold output",
+      "unfold": "Show output",
+      "showHidden": "Show {{count}} more lines"
     }
   },
   "window": {

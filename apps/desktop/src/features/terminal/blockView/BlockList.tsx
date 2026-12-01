@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * The finished commands of a terminal in block rendering: one card per command, with its
+ * prompt and command line as a header that stays on top while scrolling through its output.
+ */
+import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { cn } from '@/lib/cn';
+
+import { badgeText } from '../blocks';
+import { findMatches } from '../hints';
+import type { Card } from './controller';
+import type { RunStyle, StyledLine } from './snapshot';
+
+/** Outputs longer than this show their start and end, with the middle behind a button. */
+export const COLLAPSE_LINES = 2000;
+const SHOWN_EDGE = 500;
+
+export interface BlockFont {
+  family: string;
+  size: number;
+  /** Pixels per line, as in the terminal. */
+  lineHeight: number;
+}
+
+/** A search match in a card: line of its output (`-1`: the header) and columns. */
+export interface CardMatch {
+  key: number;
+  line: number;
+  start: number;
+  end: number;
+}
+
+function runStyle(s: RunStyle): CSSProperties | undefined {
+  const css: CSSProperties = {};
+  if (s.fg) css.color = s.fg;
+  if (s.bg) css.backgroundColor = s.bg;
+  if (s.bold) css.fontWeight = 700;
+  if (s.italic) css.fontStyle = 'italic';
+  if (s.dim) css.opacity = 0.55;
+  const deco = [s.underline && 'underline', s.strike && 'line-through', s.overline && 'overline']
+    .filter(Boolean)
+    .join(' ');
+  if (deco) css.textDecorationLine = deco;
+  if (s.hidden) css.color = 'transparent';
+  return Object.keys(css).length > 0 ? css : undefined;
+}
+
+interface Range {
+  start: number;
+  end: number;
+  /** A link to open (`data-url`), or a search match (`current`: the one selected). */
+  url?: string;
+  match?: 'hit' | 'current';
+}
+
+/** One logical line: its runs, cut where links and search matches start and end. */
+const Line = memo(function Line({ line, ranges }: { line: StyledLine; ranges: Range[] }) {
+  const parts: ReactNode[] = [];
+  let x = 0;
+  let k = 0;
+  for (const run of line.runs) {
+    const end = x + run.text.length;
+    const style = runStyle(run.style);
+    // Cut points inside this run.
+    const cuts = new Set<number>([x, end]);
+    for (const r of ranges) {
+      if (r.start > x && r.start < end) cuts.add(r.start);
+      if (r.end > x && r.end < end) cuts.add(r.end);
+    }
+    const points = [...cuts].sort((a, b) => a - b);
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i] ?? x;
+      const b = points[i + 1] ?? end;
+      const text = run.text.slice(a - x, b - x);
+      const url = ranges.find((r) => r.url && r.start <= a && r.end >= b)?.url;
+      const match = ranges.find((r) => r.match && r.start <= a && r.end >= b)?.match;
+      parts.push(
+        <span
+          key={k++}
+          style={style}
+          data-url={url}
+          className={cn(
+            url && 'vp-card-link',
+            match === 'hit' && 'vp-card-hit',
+            match === 'current' && 'vp-card-hit vp-card-current',
+          )}
+        >
+          {text}
+        </span>,
+      );
+    }
+    x = end;
+  }
+  if (line.covered) return null;
+  // An image covers the rows under its first one: the line makes room for them.
+  const imageRows = Math.max(0, ...(line.images ?? []).map((i) => i.rows));
+  const tall = `calc(var(--vp-line) * ${String(imageRows)})`;
+  return (
+    <div className="vp-card-line" style={imageRows > 1 ? { minHeight: tall } : undefined}>
+      {parts.length > 0 ? parts : '\u200b'}
+      {line.images?.map((img, i) => (
+        <img
+          key={i}
+          src={img.src}
+          alt=""
+          draggable={false}
+          className="vp-card-image"
+          style={{
+            left: `${String(img.col)}ch`,
+            width: `${String(img.cols)}ch`,
+            height: `calc(var(--vp-line) * ${String(img.rows)})`,
+          }}
+        />
+      ))}
+    </div>
+  );
+});
+
+function lineRanges(line: StyledLine, matches: CardMatch[], current: CardMatch | null): Range[] {
+  const text = line.runs.map((r) => r.text).join('');
+  const out: Range[] = [];
+  if (text.includes('://')) {
+    for (const m of findMatches(text)) {
+      if (m.kind === 'url') out.push({ start: m.start, end: m.end, url: m.text });
+    }
+  }
+  for (const m of matches) {
+    out.push({
+      start: m.start,
+      end: m.end,
+      match: current?.line === m.line && current.start === m.start ? 'current' : 'hit',
+    });
+  }
+  return out;
+}
+
+function Lines({
+  lines,
+  offset,
+  matches,
+  current,
+}: {
+  lines: StyledLine[];
+  /** Line number of the first of `lines` in the card. */
+  offset: number;
+  matches: CardMatch[];
+  current: CardMatch | null;
+}) {
+  return lines.map((line, i) => {
+    const n = offset + i;
+    const here = matches.filter((m) => m.line === n);
+    return (
+      <Line
+        key={n}
+        line={line}
+        ranges={lineRanges(line, here, current?.line === n ? current : null)}
+      />
+    );
+  });
+}
+
+const BlockCard = memo(function BlockCard({
+  card,
+  folded,
+  matches,
+  current,
+  onToggle,
+  onMenu,
+}: {
+  card: Card;
+  folded: boolean;
+  matches: CardMatch[];
+  current: CardMatch | null;
+  onToggle: (key: number) => void;
+  onMenu: (card: Card, anchor: DOMRect) => void;
+}) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const failed = card.exit !== null && card.exit !== 0;
+  const ms =
+    card.startedAt !== null && card.finishedAt !== null ? card.finishedAt - card.startedAt : null;
+  const out = card.output;
+  const long = !expanded && out.length > COLLAPSE_LINES;
+  const hidden = long ? out.length - 2 * SHOWN_EDGE : 0;
+  // A match in the hidden middle shows everything.
+  const inMiddle =
+    long && matches.some((m) => m.line >= SHOWN_EDGE && m.line < out.length - SHOWN_EDGE);
+  const cut = long && !inMiddle;
+  const headMatches = matches.filter((m) => m.line < 0);
+  const outMatches = matches.filter((m) => m.line >= 0);
+  const isCurrent = current?.key === card.key;
+
+  return (
+    <section
+      data-testid="block-card"
+      data-key={card.key}
+      data-block={card.blockId ?? undefined}
+      data-failed={failed || undefined}
+      className={cn(
+        'vp-card group',
+        failed && 'vp-card-failed',
+        card.kind === 'text' && 'vp-card-text',
+      )}
+    >
+      {card.kind === 'command' ? (
+        <header className="vp-card-head">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={folded ? t('terminal.blockView.unfold') : t('terminal.blockView.fold')}
+            aria-expanded={!folded}
+            onClick={() => onToggle(card.key)}
+            className="vp-card-fold"
+          >
+            <ChevronRight className={cn('size-3 transition-transform', !folded && 'rotate-90')} />
+          </button>
+          <div className="min-w-0 flex-1">
+            <Lines
+              lines={card.prompt}
+              offset={-card.prompt.length}
+              matches={headMatches}
+              current={isCurrent && current.line < 0 ? current : null}
+            />
+          </div>
+          <div className="vp-card-meta">
+            {card.exit !== null || ms !== null ? (
+              <span
+                data-testid="block-card-status"
+                className={cn(failed ? 'text-danger' : 'text-success')}
+              >
+                {badgeText(card.exit, ms)}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={t('terminal.block.menu')}
+              data-testid="block-card-menu"
+              onClick={(e) => onMenu(card, e.currentTarget.getBoundingClientRect())}
+              className="vp-card-menu"
+            >
+              <MoreHorizontal className="size-4" />
+            </button>
+          </div>
+        </header>
+      ) : null}
+      {folded ? null : (
+        <div className="vp-card-body">
+          {cut ? (
+            <>
+              <Lines
+                lines={out.slice(0, SHOWN_EDGE)}
+                offset={0}
+                matches={outMatches}
+                current={isCurrent ? current : null}
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                className="vp-card-more"
+                onClick={() => setExpanded(true)}
+              >
+                {t('terminal.blockView.showHidden', { count: hidden })}
+              </button>
+              <Lines
+                lines={out.slice(out.length - SHOWN_EDGE)}
+                offset={out.length - SHOWN_EDGE}
+                matches={outMatches}
+                current={isCurrent ? current : null}
+              />
+            </>
+          ) : (
+            <Lines
+              lines={out}
+              offset={0}
+              matches={outMatches}
+              current={isCurrent ? current : null}
+            />
+          )}
+        </div>
+      )}
+    </section>
+  );
+});
+
+export function BlockList({
+  cards,
+  font,
+  folded,
+  matches,
+  current,
+  onToggle,
+  onMenu,
+}: {
+  cards: Card[];
+  font: BlockFont;
+  folded: ReadonlySet<number>;
+  matches: CardMatch[];
+  current: CardMatch | null;
+  onToggle: (key: number) => void;
+  onMenu: (card: Card, anchor: DOMRect) => void;
+}) {
+  const byCard = useMemo(() => {
+    const map = new Map<number, CardMatch[]>();
+    for (const m of matches) {
+      const list = map.get(m.key);
+      if (list) list.push(m);
+      else map.set(m.key, [m]);
+    }
+    return map;
+  }, [matches]);
+  const none = useMemo<CardMatch[]>(() => [], []);
+  return (
+    <div
+      data-testid="block-list"
+      className="vp-cards"
+      style={
+        {
+          fontFamily: font.family,
+          fontSize: font.size,
+          lineHeight: `${String(font.lineHeight)}px`,
+          '--vp-line': `${String(font.lineHeight)}px`,
+        } as CSSProperties
+      }
+    >
+      {cards.map((c) => (
+        <BlockCard
+          key={c.key}
+          card={c}
+          folded={folded.has(c.key)}
+          matches={byCard.get(c.key) ?? none}
+          current={current?.key === c.key ? current : null}
+          onToggle={onToggle}
+          onMenu={onMenu}
+        />
+      ))}
+    </div>
+  );
+}

@@ -724,7 +724,9 @@
     "passwordAutofill": "Gespeicherte Passwörter bei Passwortabfragen anbieten",
     "passwordAutofillHint": "Wenn ein Befehl wie sudo auf einem gespeicherten Host nach einem Passwort fragt, anbieten, das gespeicherte Passwort des Hosts einzugeben. Termwire tippt es direkt aus dem Tresor, nur nach deiner Bestätigung und nur, solange eine Passwortabfrage zu sehen ist.",
     "tmuxIntegration": "tmux-Integration",
-    "tmuxIntegrationHint": "Wenn du tmux -CC (oder tmux -CC attach) startest, werden tmux-Fenster als Tabs und Bereiche als eigene Terminals mit eigenem Verlauf gezeigt. Sie laufen auf dem Server weiter, wenn du dich trennst oder die Verbindung abbricht."
+    "tmuxIntegrationHint": "Wenn du tmux -CC (oder tmux -CC attach) startest, werden tmux-Fenster als Tabs und Bereiche als eigene Terminals mit eigenem Verlauf gezeigt. Sie laufen auf dem Server weiter, wenn du dich trennst oder die Verbindung abbricht.",
+    "blockRendering": "Blockdarstellung",
+    "blockRenderingHint": "Fertige Befehle wandern aus dem Terminal in Blöcke über dem Prompt, jeder mit seinem Prompt als Kopfzeile, die beim Scrollen oben bleibt, zum Einklappen und mit einem Menü. Vollbildprogramme bekommen weiterhin das ganze Terminal. Braucht die Shell-Integration; in cmd aus."
   },
   "sftp": {
     "actions": "Aktionen",
@@ -1245,6 +1247,12 @@
       "detach": "Trennen",
       "detachHint": "Von tmux trennen: Es läuft auf dem Server weiter, tmux -CC attach holt es zurück",
       "ended": "tmux-Steuermodus beendet"
+    },
+    "blockView": {
+      "label": "Fertige Befehle",
+      "fold": "Ausgabe einklappen",
+      "unfold": "Ausgabe zeigen",
+      "showHidden": "{{count}} weitere Zeilen zeigen"
     }
   },
   "window": {

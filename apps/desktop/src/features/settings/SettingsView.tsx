@@ -318,6 +318,7 @@ function Terminal() {
           </Select>
         </Row>
         {toggle('commandBlocks', t('settings.commandBlocks'), t('settings.commandBlocksHint'))}
+        {toggle('blockRendering', t('settings.blockRendering'), t('settings.blockRenderingHint'))}
         {toggle('contextBar', t('settings.contextBar'), t('settings.contextBarHint'))}
         {toggle('hostVitals', t('settings.hostVitals'), t('settings.hostVitalsHint'))}
         <Row label={t('settings.notifyAfter')} description={t('settings.notifyAfterHint')}>

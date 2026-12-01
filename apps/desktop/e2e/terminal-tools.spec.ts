@@ -22,6 +22,14 @@ async function openRouter(page: Page) {
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
 }
 
+/** Turns block rendering off: the terminal keeps finished commands itself (classic). */
+async function classicRendering(page: Page) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('block rendering');
+  await page.getByRole('switch', { name: 'Block rendering' }).click();
+  await page.getByRole('button', { name: 'Hosts', exact: true }).click();
+}
+
 test('hint mode labels links and addresses and acts on one', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
@@ -133,7 +141,11 @@ test('screen reader support exposes the output to assistive technology', async (
     .first()
     .dblclick();
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
-  await expect(page.locator('.xterm-accessibility-tree')).toContainText('Welcome to router');
+  // Finished output is in the cards of block rendering, the prompt in the terminal.
+  await expect(page.getByRole('log', { name: 'Finished commands' })).toContainText(
+    'Welcome to router',
+  );
+  await expect(page.locator('.xterm-accessibility-tree')).toContainText('deploy@router');
 });
 
 test('pins command blocks, filters their output and compares two runs', async ({
@@ -147,10 +159,10 @@ test('pins command blocks, filters their output and compares two runs', async ({
   await page.keyboard.type('echo beta\r');
   await expect.poll(() => text(page)).toContain('\nbeta');
   await page.keyboard.type('echo alpha\r');
-  await expect(page.locator('.vp-block-badge')).toHaveCount(3);
+  await expect(page.getByTestId('block-card-status')).toHaveCount(3);
 
   // Compare the last `echo alpha` with its previous run: the same output.
-  await page.locator('.vp-block-badge').last().click();
+  await page.getByTestId('block-card-menu').last().click();
   await page
     .getByTestId('block-menu')
     .getByRole('menuitem', { name: 'Compare with the previous run' })
@@ -161,7 +173,7 @@ test('pins command blocks, filters their output and compares two runs', async ({
   await expect(panel.getByTestId('pinned-block')).toHaveCount(2);
 
   // Pin `echo beta`, then compare it with the first `echo alpha` by marking both.
-  await page.locator('.vp-block-badge').nth(1).click();
+  await page.getByTestId('block-card-menu').nth(1).click();
   await page
     .getByTestId('block-menu')
     .getByRole('menuitem', { name: 'Pin to the block panel' })
@@ -198,9 +210,10 @@ test('draws an inline image sent with the iTerm2 image protocol', async ({ page,
   const png =
     'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAM0lEQVR4nO3OMREAAAjEMDS9fwG4AhVcGTpkT3UynxUdMGiQDhg0SAcMGqQDBg3SAYPXFiG3xrv7PjW0AAAAAElFTkSuQmCC';
   await page.keyboard.type(`printf '\\e]1337;File=inline=1;size=108:${png}\\a\\n'\r`);
-  await expect(page.locator('.xterm-image-layer')).toHaveCount(1);
+  // The finished command takes its image along into its card.
+  await expect(page.locator('.vp-card-image')).toHaveCount(1);
   await page.waitForTimeout(300);
-  const shot = await page.locator('.terminal-host').screenshot();
+  const shot = await page.getByTestId('terminal-scroll').screenshot();
   // Some pixels on screen are the image's red.
   const red = await page.evaluate(async (b64) => {
     const img = new Image();
@@ -244,7 +257,9 @@ test('a trigger notifies about a matching line of output', async ({ page, isMobi
   const toast = page.getByText('Trigger matched in router');
   await expect(toast).toBeVisible();
   await expect(toast).toHaveCount(1);
-  await expect(page.getByText('ERROR: disk is full', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('[data-sonner-toast]').getByText('ERROR: disk is full', { exact: true }),
+  ).toBeVisible();
 });
 
 test('uploads a file dropped on an SSH terminal into its directory', async ({ page, isMobile }) => {
@@ -273,7 +288,7 @@ test('offers the saved password at a sudo prompt and types it', async ({ page, i
   await expect(offer).toContainText('Fill the password saved for router?');
   await page.keyboard.press('Control+Enter');
   await expect(offer).toHaveCount(0);
-  await expect.poll(() => text(page)).toMatch(/password for deploy: \n+root\n/);
+  await expect.poll(() => text(page)).toMatch(/password for deploy: ?\n+root\n/);
   // The password itself never shows in the terminal.
   await expect.poll(() => text(page)).not.toContain('hunter22');
 
@@ -323,7 +338,15 @@ test('the header of a finished command shows only while scrolling back through i
   isMobile,
 }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
-  await openRouter(page);
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await classicRendering(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
   // More lines than fit on the screen.
   await page.keyboard.type(`printf '${'line\\n'.repeat(80)}'\r`);
   await expect.poll(() => text(page)).toMatch(/line\n\S*deploy@router/);
@@ -334,4 +357,66 @@ test('the header of a finished command shows only while scrolling back through i
   await page.mouse.wheel(0, -400);
   await expect(header).toContainText('printf');
   await expect(header).toContainText('✓');
+});
+
+test('renders finished commands as blocks above the prompt', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const scroll = page.getByTestId('terminal-scroll');
+  const cards = page.getByTestId('block-card');
+  // The login message is a card of its own; the terminal keeps only the prompt.
+  await expect(scroll).toHaveAttribute('data-view', 'blocks');
+  await expect(cards.first()).toContainText('Welcome to router');
+  await page.keyboard.insertText(`printf '${'line\\n'.repeat(80)}'`);
+  await page.keyboard.press('Enter');
+  const long = cards.filter({ hasText: "printf 'line" });
+  await expect(long.getByTestId('block-card-status')).toContainText('✓');
+  await expect
+    .poll(async () => (await page.locator('.vp-live').boundingBox())?.height)
+    .toBeLessThan(80);
+  await page.screenshot({ path: 'test-results/block-rendering.png' });
+
+  // Scrolling back through the output keeps its command on top (right after typing, the
+  // prompt stays in view for a moment).
+  await page.waitForTimeout(500);
+  await scroll.hover();
+  await page.mouse.wheel(0, -600);
+  const top = (await scroll.boundingBox())?.y ?? 0;
+  await expect
+    .poll(async () => Math.abs(((await long.locator('header').boundingBox())?.y ?? -99) - top))
+    .toBeLessThan(2);
+  // Typing goes back down to the prompt.
+  await page.keyboard.type('e');
+  await expect
+    .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeLessThan(2);
+  await page.keyboard.press('Backspace');
+
+  // A block folds to its command.
+  await long.getByRole('button', { name: 'Fold output' }).click();
+  await expect(long.locator('.vp-card-line')).toHaveCount(1);
+  await long.getByRole('button', { name: 'Show output' }).click();
+  await expect(long.locator('.vp-card-line')).toHaveCount(81);
+
+  // Find goes through the blocks.
+  await page.keyboard.press('Control+Shift+f');
+  await page.getByRole('textbox', { name: 'Search output' }).fill('Welcome');
+  await expect(page.getByText('1/1', { exact: true })).toBeVisible();
+  await expect(page.locator('.vp-card-current')).toHaveText('Welcome');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.vp-card-hit')).toHaveCount(0);
+
+  // A full-screen program gets the whole terminal, then the blocks come back.
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.type("printf '\\e[?1049h'\r");
+  await expect(scroll).toHaveAttribute('data-view', 'fullscreen');
+  await expect(cards).toHaveCount(0);
+  await page.keyboard.type("printf '\\e[?1049l'\r");
+  await expect(scroll).toHaveAttribute('data-view', 'blocks');
+  await expect(long).toHaveCount(1);
+
+  // clear empties the blocks, as it empties the scrollback.
+  await page.keyboard.type('clear\r');
+  await expect(cards).toHaveCount(0);
+  await expect.poll(() => text(page)).toMatch(/^\s*deploy@router:~\$\s*$/);
 });

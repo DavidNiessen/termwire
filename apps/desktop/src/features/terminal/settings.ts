@@ -36,6 +36,11 @@ export interface TerminalSettings {
   syntaxHighlight: boolean;
   /** Separators, exit status and duration per command (needs shell integration). */
   commandBlocks: boolean;
+  /**
+   * Block rendering: finished commands leave the terminal and show as cards above it, each
+   * with its prompt as a header (needs shell integration).
+   */
+  blockRendering: boolean;
   /** Tell when a command that ran at least this many seconds finishes in the background. */
   notifyAfterSeconds: number;
   /** Load shell integration into SSH sessions automatically (bash, zsh, fish, PowerShell, cmd). */
@@ -101,6 +106,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   ghostText: true,
   syntaxHighlight: true,
   commandBlocks: true,
+  blockRendering: true,
   notifyAfterSeconds: 10,
   sshIntegration: 'auto',
   aiHashPrompt: true,
