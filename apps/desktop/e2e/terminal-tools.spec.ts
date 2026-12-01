@@ -388,11 +388,12 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   await expect
     .poll(async () => Math.abs(((await long.locator('header').boundingBox())?.y ?? -99) - top))
     .toBeLessThan(2);
-  // Typing goes back down to the prompt.
+  // Typing keeps the blocks where they are: the prompt is in view at the bottom.
   await page.keyboard.type('e');
-  await expect
-    .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
-    .toBeLessThan(2);
+  await expect(page.locator('.vp-live')).toHaveClass(/vp-live-sticky/);
+  expect(
+    await scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
+  ).toBeGreaterThan(300);
   await page.keyboard.press('Backspace');
 
   // A click on its command line folds a block to it, another unfolds it.
@@ -620,6 +621,15 @@ test('the prompt stays at the bottom while scrolling back through the blocks', a
     const b = await live.boundingBox();
     return a && b ? Math.abs(a.y + a.height - (b.y + b.height)) : 99;
   };
+  await expect.poll(gap).toBeLessThan(2);
+  // Typing and running a command keep the view where it is.
+  const fromBottom = () =>
+    scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await page.keyboard.type('echo still here\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo still here' })).toHaveCount(
+    1,
+  );
+  expect(await fromBottom()).toBeGreaterThan(300);
   await expect.poll(gap).toBeLessThan(2);
   // A running command is not pinned: its output is the live part.
   await page.keyboard.type('tail -f /var/log/syslog\r');

@@ -989,13 +989,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onData((data) => {
       lastTypedRef.current = Date.now();
       lastSentRef.current = lastTypedRef.current;
-      // Typing shows the prompt (block rendering scrolls back down to it).
-      stuckRef.current = true;
+      // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
+      // bottom (as Warp's input does).
       if (selectedCardRef.current !== null) {
         selectedCardRef.current = null;
         setSelectedCard(null);
       }
-      followBottomRef.current();
       // Integration is being loaded: keys wait until its prompt shows.
       if (bootRef.current) {
         bootRef.current.queue.push(data);
@@ -3075,6 +3074,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   });
 
   const background = terminalBackdrop(themeId, scheme, preset);
+  /** The terminal's background over an opaque one (it can be see-through). */
+  const opaqueBackground = `linear-gradient(${background}, ${background}), ${cardScheme.background}`;
   /** Gives the terminal the keyboard after a dialog closed (once it has restored focus). */
   const refocusTerminal = () => {
     setTimeout(() => termRef.current?.focus(), 60);
@@ -3349,7 +3350,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               )}
               style={{
                 height: blockMode && liveHeight !== null ? liveHeight : '100%',
-                ...(stickyPrompt ? { background } : {}),
+                // Opaque, so the blocks scrolling under it do not show through.
+                ...(stickyPrompt ? { background: opaqueBackground } : {}),
                 ...roomShift,
               }}
             >
@@ -3358,7 +3360,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   lines={held}
                   font={cardFont}
                   scheme={cardScheme}
-                  background={background}
+                  background={opaqueBackground}
                 />
               ) : null}
               {blockMode && running ? (
