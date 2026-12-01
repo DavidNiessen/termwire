@@ -4,7 +4,15 @@
  * prompt and command line as a header that stays on top while scrolling through its output.
  */
 import { ChevronRight, MoreHorizontal } from 'lucide-react';
-import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
@@ -12,7 +20,7 @@ import { cn } from '@/lib/cn';
 import { badgeText } from '../blocks';
 import { findMatches } from '../hints';
 import type { Card } from './controller';
-import type { RunStyle, StyledLine } from './snapshot';
+import { resolveColour, type ColourScheme, type RunStyle, type StyledLine } from './snapshot';
 
 /** Outputs longer than this show their start and end, with the middle behind a button. */
 export const COLLAPSE_LINES = 2000;
@@ -33,10 +41,17 @@ export interface CardMatch {
   end: number;
 }
 
-function runStyle(s: RunStyle): CSSProperties | undefined {
+/** The theme's colours, which the cards' colours are resolved against when drawn. */
+const SchemeContext = createContext<ColourScheme>({
+  palette: [],
+  foreground: 'inherit',
+  background: 'transparent',
+});
+
+function runStyle(s: RunStyle, scheme: ColourScheme): CSSProperties | undefined {
   const css: CSSProperties = {};
-  if (s.fg) css.color = s.fg;
-  if (s.bg) css.backgroundColor = s.bg;
+  if (s.fg !== undefined) css.color = resolveColour(s.fg, scheme);
+  if (s.bg !== undefined) css.backgroundColor = resolveColour(s.bg, scheme);
   if (s.bold) css.fontWeight = 700;
   if (s.italic) css.fontStyle = 'italic';
   if (s.dim) css.opacity = 0.55;
@@ -58,12 +73,13 @@ interface Range {
 
 /** One logical line: its runs, cut where links and search matches start and end. */
 const Line = memo(function Line({ line, ranges }: { line: StyledLine; ranges: Range[] }) {
+  const scheme = useContext(SchemeContext);
   const parts: ReactNode[] = [];
   let x = 0;
   let k = 0;
   for (const run of line.runs) {
     const end = x + run.text.length;
-    const style = runStyle(run.style);
+    const style = runStyle(run.style, scheme);
     // Cut points inside this run.
     const cuts = new Set<number>([x, end]);
     for (const r of ranges) {
@@ -289,6 +305,7 @@ const BlockCard = memo(function BlockCard({
 export function BlockList({
   cards,
   font,
+  scheme,
   folded,
   matches,
   current,
@@ -297,6 +314,8 @@ export function BlockList({
 }: {
   cards: Card[];
   font: BlockFont;
+  /** The current theme's colours. */
+  scheme: ColourScheme;
   folded: ReadonlySet<number>;
   matches: CardMatch[];
   current: CardMatch | null;
@@ -314,29 +333,31 @@ export function BlockList({
   }, [matches]);
   const none = useMemo<CardMatch[]>(() => [], []);
   return (
-    <div
-      data-testid="block-list"
-      className="vp-cards"
-      style={
-        {
-          fontFamily: font.family,
-          fontSize: font.size,
-          lineHeight: `${String(font.lineHeight)}px`,
-          '--vp-line': `${String(font.lineHeight)}px`,
-        } as CSSProperties
-      }
-    >
-      {cards.map((c) => (
-        <BlockCard
-          key={c.key}
-          card={c}
-          folded={folded.has(c.key)}
-          matches={byCard.get(c.key) ?? none}
-          current={current?.key === c.key ? current : null}
-          onToggle={onToggle}
-          onMenu={onMenu}
-        />
-      ))}
-    </div>
+    <SchemeContext.Provider value={scheme}>
+      <div
+        data-testid="block-list"
+        className="vp-cards"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        {cards.map((c) => (
+          <BlockCard
+            key={c.key}
+            card={c}
+            folded={folded.has(c.key)}
+            matches={byCard.get(c.key) ?? none}
+            current={current?.key === c.key ? current : null}
+            onToggle={onToggle}
+            onMenu={onMenu}
+          />
+        ))}
+      </div>
+    </SchemeContext.Provider>
   );
 }

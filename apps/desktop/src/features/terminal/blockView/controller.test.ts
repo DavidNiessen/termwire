@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { attachBlocks } from '../blocks';
 import { attachBlockView, type Card, type ViewMode } from './controller';
-import { palette } from './snapshot';
 
 const NONCE = 'abcdefghijklmnop0123';
 const A = '\x1b]133;A\x07';
@@ -33,12 +32,7 @@ function setup() {
   const view = attachBlockView(t, {
     enabled: () => true,
     tracker,
-    options: () => ({
-      palette: palette({}),
-      foreground: '#ddd',
-      background: '#111',
-      brightBold: false,
-    }),
+    options: () => ({ brightBold: false }),
     onCards: (c) => cards.push(...c),
     onClear: () => {
       cleared++;

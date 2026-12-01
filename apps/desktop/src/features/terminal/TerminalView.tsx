@@ -74,7 +74,7 @@ import { BlockMenu, type BlockInfo, type BlockMenuView } from './BlockMenu';
 import { BlockList, type CardMatch } from './blockView/BlockList';
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
 import { searchCards } from './blockView/search';
-import { palette, type SnapshotOptions } from './blockView/snapshot';
+import { palette, type ColourScheme, type SnapshotOptions } from './blockView/snapshot';
 import { BlockPanel } from './BlockPanel';
 import { blockMarkdown, type PinnedBlock } from './blockTools';
 import {
@@ -670,22 +670,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
     });
     blocksRef.current = blocks;
-    let snapTheme: unknown = null;
-    let snapOptions: SnapshotOptions | null = null;
     const snapshotOptions = (): SnapshotOptions => {
-      const th = term.options.theme ?? {};
-      if (snapTheme !== th || !snapOptions) {
-        snapTheme = th;
-        snapOptions = {
-          palette: palette(th),
-          foreground: solidColor(th.foreground) ?? '#d4d4d4',
-          background: solidColor(th.background) ?? '#101010',
-          brightBold: false,
-        };
-      }
       const images = imagesRef.current;
       return {
-        ...snapOptions,
         brightBold: settingsRef.current.brightBold,
         // Images go with their block into the card.
         ...(images && images.storageUsage > 0
@@ -1749,6 +1736,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     }),
     [settings.fontFamily, fontSize, live.cell],
   );
+  /** The theme's colours, which the cards are drawn in (a theme change recolours them). */
+  const cardScheme = useMemo<ColourScheme>(() => {
+    const th = themeColors(themeId, scheme, preset);
+    return {
+      palette: palette(th),
+      foreground: solidColor(th.foreground) ?? 'var(--text)',
+      // The default background can be see-through (the backdrop shows): inverse text uses
+      // the app's background then.
+      background: solidColor(th.background) ?? 'var(--bg)',
+    };
+  }, [themeId, scheme, preset]);
   const blockColors = useMemo(() => {
     const th = themeColors(themeId, scheme, preset);
     return {
@@ -2752,6 +2750,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               <BlockList
                 cards={cards}
                 font={cardFont}
+                scheme={cardScheme}
                 folded={folded}
                 matches={cardMatches}
                 current={currentMatch}

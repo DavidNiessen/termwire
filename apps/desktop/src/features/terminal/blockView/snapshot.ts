@@ -7,10 +7,34 @@
  */
 import type { IBuffer, IBufferCell, ITheme } from '@xterm/xterm';
 
+/**
+ * A colour as the terminal holds it, resolved when drawn (so a theme change recolours it): a
+ * CSS colour (true colour), an index into the 256-colour palette, or [`DEFAULT_FG`] /
+ * [`DEFAULT_BG`] (inverse video swaps the defaults in).
+ */
+export type Colour = string | number;
+export const DEFAULT_FG = -1;
+export const DEFAULT_BG = -2;
+
+/** The colours a [`Colour`] is resolved against. */
+export interface ColourScheme {
+  palette: string[];
+  foreground: string;
+  background: string;
+}
+
+/** The CSS colour of `c` in `scheme`. */
+export function resolveColour(c: Colour, scheme: ColourScheme): string {
+  if (typeof c === 'string') return c;
+  if (c === DEFAULT_FG) return scheme.foreground;
+  if (c === DEFAULT_BG) return scheme.background;
+  return scheme.palette[c] ?? scheme.foreground;
+}
+
 export interface RunStyle {
-  /** CSS colours; absent means the default foreground or background. */
-  fg?: string;
-  bg?: string;
+  /** Absent means the default foreground or background. */
+  fg?: Colour;
+  bg?: Colour;
   bold?: boolean;
   italic?: boolean;
   dim?: boolean;
@@ -82,10 +106,6 @@ export function palette(theme: ITheme): string[] {
 }
 
 export interface SnapshotOptions {
-  palette: string[];
-  /** Default colours, for inverse video. */
-  foreground: string;
-  background: string;
   /** Bold text in the bright variant of the first 8 colours (xterm's `drawBoldTextInBrightColors`). */
   brightBold: boolean;
   /** The inline image drawn at a cell (absent while the terminal holds none). */
@@ -97,15 +117,12 @@ function colour(
   cell: IBufferCell,
   o: SnapshotOptions,
   bold: boolean,
-): string | undefined {
+): Colour | undefined {
   const isRgb = mode === 'fg' ? cell.isFgRGB() : cell.isBgRGB();
   const isPalette = mode === 'fg' ? cell.isFgPalette() : cell.isBgPalette();
   const value = mode === 'fg' ? cell.getFgColor() : cell.getBgColor();
   if (isRgb) return `#${value.toString(16).padStart(6, '0')}`;
-  if (isPalette) {
-    const index = mode === 'fg' && bold && o.brightBold && value < 8 ? value + 8 : value;
-    return o.palette[index];
-  }
+  if (isPalette) return mode === 'fg' && bold && o.brightBold && value < 8 ? value + 8 : value;
   return undefined;
 }
 
@@ -114,11 +131,11 @@ function styleOf(cell: IBufferCell, o: SnapshotOptions): RunStyle {
   let fg = colour('fg', cell, o, bold);
   let bg = colour('bg', cell, o, bold);
   if (cell.isInverse()) {
-    [fg, bg] = [bg ?? o.background, fg ?? o.foreground];
+    [fg, bg] = [bg ?? DEFAULT_BG, fg ?? DEFAULT_FG];
   }
   const style: RunStyle = {};
-  if (fg) style.fg = fg;
-  if (bg) style.bg = bg;
+  if (fg !== undefined) style.fg = fg;
+  if (bg !== undefined) style.bg = bg;
   if (bold) style.bold = true;
   if (cell.isItalic()) style.italic = true;
   if (cell.isDim()) style.dim = true;
@@ -144,7 +161,7 @@ function sameStyle(a: RunStyle, b: RunStyle): boolean {
 }
 
 /** Whether a run shows nothing but blank cells in the default background. */
-const blankTail = (run: StyledRun) => !run.style.bg && !run.text.trim();
+const blankTail = (run: StyledRun) => run.style.bg === undefined && !run.text.trim();
 
 /**
  * The rows `from` to `to` (exclusive, absolute buffer rows) as logical lines: a row the
@@ -246,7 +263,7 @@ export function snapshotLines(
         line.runs.pop();
         continue;
       }
-      if (!last.style.bg) last.text = last.text.replace(/\s+$/, '');
+      if (last.style.bg === undefined) last.text = last.text.replace(/\s+$/, '');
       break;
     }
   }
@@ -266,7 +283,7 @@ export function plainText(lines: StyledLine[]): string {
 export function trimEnd(lines: StyledLine[]): StyledLine[] {
   let n = lines.length;
   const blank = (l: StyledLine | undefined) =>
-    !l?.images?.length && !l?.runs.some((r) => r.text.trim() || r.style.bg);
+    !l?.images?.length && !l?.runs.some((r) => r.text.trim() || r.style.bg !== undefined);
   while (n > 0 && blank(lines[n - 1])) n--;
   return lines.slice(0, n);
 }
