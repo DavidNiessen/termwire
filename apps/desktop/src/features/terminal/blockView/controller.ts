@@ -1,21 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Block-based rendering: finished commands leave the terminal and become cards.
+ * Block-based rendering: finished commands show as cards above the live terminal.
  *
- * The terminal (xterm.js) stays the one emulator of the session. When the shell draws a new
- * prompt (OSC 133;A), everything above it — the finished commands, and output that came
- * before shell integration — is captured as styled lines ([`snapshotLines`]) and handed out as
- * cards, and those rows are removed from the terminal, so it only holds the prompt and the
- * command that runs. The view shows the cards above it.
- *
- * Removing rows:
- * - `local`: the terminal scrolls them away itself (`CSI S`, the cursor follows with `CSI A`)
- *   and drops its scrollback (`CSI 3 J`). The shell is not involved: it only moves the cursor
- *   relative to where it is.
- * - `shell`: behind Windows' ConPTY, which repaints the screen at absolute positions, the
- *   terminal must stay as ConPTY sees it: the shell clears the screen (Ctrl+L) once the user
- *   is idle at the prompt, and the terminal drops its scrollback.
- * - `off`: classic rendering (cmd.exe has no key to clear with).
+ * The terminal (xterm.js) stays the one emulator of the session and its buffer is never
+ * changed. When the shell draws a new prompt (OSC 133;A), everything above it that is not a
+ * card yet — the finished commands, and output that came before shell integration — is
+ * captured as styled lines ([`snapshotLines`]) and handed out as cards. The view then shows
+ * the terminal from the first row that is not a card ([`BlockView.window`]), so the rows the
+ * cards show are hidden instead of removed: the shell, and Windows' ConPTY, which redraws the
+ * screen at absolute positions, see the terminal exactly as before.
  *
  * A program that clears the scrollback (`clear`, `Clear-Host`, `tput reset`) clears the cards
  * as well. Full-screen programs (the alternate screen) take the whole view meanwhile.
@@ -51,29 +44,33 @@ export interface Card {
 }
 
 export type ViewMode = 'classic' | 'blocks' | 'fullscreen';
-export type TrimStrategy = 'local' | 'shell' | 'off';
 
 export interface BlockViewDeps {
-  /** Block rendering is on (setting). */
+  /** Block rendering is on (the setting, and a shell that reports its commands). */
   enabled: () => boolean;
   tracker: BlockTracker;
-  strategy: () => TrimStrategy;
   options: () => SnapshotOptions;
-  /** Input for the session (Ctrl+L for the `shell` strategy). */
-  send: (data: string) => void;
-  /** At the shell's prompt with nothing typed. */
-  idleAtPrompt: () => boolean;
   onCards: (cards: Card[]) => void;
   onClear: () => void;
   onMode: (mode: ViewMode) => void;
-  /** Something in the terminal changed (its used height may have). */
+  /** Something in the terminal changed (the rows in view may have). */
   onChange: () => void;
+}
+
+/** The part of the terminal's viewport to show in block rendering. */
+export interface LiveWindow {
+  /** Rows at the top of the viewport that are cards already (hidden). */
+  skip: number;
+  /** Rows to show after them. */
+  rows: number;
 }
 
 export interface BlockView {
   mode: () => ViewMode;
-  /** Rows of the terminal that hold something, in block mode (the rest is not shown). */
-  usedRows: () => number;
+  /** What to show of the terminal in block rendering. */
+  window: () => LiveWindow;
+  /** The first buffer row that is not a card (the terminal does not scroll above it). */
+  firstLiveRow: () => number;
   /** A finished command was reported (kept for cards whose prompt left the scrollback). */
   finished: (b: Block) => void;
   /** Clears the cards (the clear action). */
@@ -81,44 +78,36 @@ export interface BlockView {
   dispose: () => void;
 }
 
-/** Marks the terminal's own scrollback clear, so it does not count as a program's `clear`. */
-const OWN_CLEAR = 'TermwireOwnClear';
-/** How long a scrollback clear after Ctrl+L counts as the shell's answer to it. */
-const SHELL_CLEAR_MS = 3000;
-
 export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView {
   const disposables: IDisposable[] = [];
   let promptSeen = false;
-  let pendingTrim = false;
-  let ownClear = false;
-  let shellClearUntil = 0;
+  let pendingCapture = false;
   let lastMode: ViewMode = 'classic';
   let nextKey = 1;
   /** Blocks already shown as cards (or cleared away), by id. */
   const carded = new Set<number>();
-  /** Finished commands, for a card whose prompt rows were trimmed from the scrollback. */
+  /** Finished commands, for a card whose prompt rows left the scrollback. */
   const finishedBlocks = new Map<number, Block>();
-  /**
-   * The first row not captured yet: rows above it are cards already (they stay in the terminal
-   * until the shell clears them, with the `shell` strategy).
-   */
+  /** The first row that is not a card: rows above it are hidden in block rendering. */
   let floor: IMarker | undefined;
 
   const mode = (): ViewMode => {
-    if (!deps.enabled() || !promptSeen || deps.strategy() === 'off') return 'classic';
+    if (!deps.enabled() || !promptSeen) return 'classic';
     return term.buffer.active.type === 'alternate' ? 'fullscreen' : 'blocks';
   };
 
-  const updateMode = () => {
-    const m = mode();
-    if (m !== lastMode) {
-      lastMode = m;
-      deps.onMode(m);
-    }
-  };
+  const floorLine = () => (floor && !floor.isDisposed ? floor.line : 0);
 
   const snap = (from: number, to: number) =>
     snapshotLines(term.buffer.active, from, to, deps.options());
+
+  const meta = (b: Block) => ({
+    command: b.command,
+    cwd: b.cwd,
+    exit: b.exit,
+    startedAt: b.startedAt,
+    finishedAt: b.finishedAt,
+  });
 
   const textCard = (from: number, to: number): Card | null => {
     const output = trimEnd(snap(from, to));
@@ -138,29 +127,53 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     };
   };
 
-  /** Cards for everything above row `top` (the current prompt), in order. */
-  const capture = (top: number): Card[] => {
+  /** The card of block `b`, its rows `b.prompt.line` to `end`. */
+  const commandCard = (b: Block, end: number): Card | null => {
+    const from = b.prompt.line;
+    // Where the output starts: the shell's mark, else the row after the prompt's line.
+    let split = b.output && !b.output.isDisposed ? b.output.line : null;
+    if (split === null) {
+      const rows = trimEnd(snap(from, end));
+      // Enter on an empty line, or a line given up with Ctrl+C: just a prompt, no card.
+      if (rows.length <= 1) return null;
+      split = from + 1;
+      while (split < end && term.buffer.active.getLine(split)?.isWrapped) split++;
+    }
+    const output = trimEnd(snap(split, end));
+    return {
+      key: nextKey++,
+      blockId: b.id,
+      kind: 'command',
+      ...meta(b),
+      prompt: trimEnd(snap(from, split)),
+      output,
+      outputText: plainText(output),
+    };
+  };
+
+  /** Cards for rows `start` to `top` (the current prompt), in order. */
+  const capture = (start: number, top: number): Card[] => {
     const cards: Card[] = [];
-    const start = floor && !floor.isDisposed ? Math.min(floor.line, top) : 0;
     const current = deps.tracker.blocks();
     const above = current
-      .filter((b) => !b.prompt.isDisposed && b.prompt.line < top && b.prompt.line >= start)
+      .filter((b) => !b.prompt.isDisposed && b.prompt.line >= start && b.prompt.line < top)
       .sort((a, b) => a.prompt.line - b.prompt.line);
     let y = start;
     const first = above[0];
-    // Rows before the first block: output from before integration, or a command whose
-    // prompt already left the scrollback.
-    if (first && first.prompt.line > start) {
+    const head = first?.prompt.line ?? top;
+    // Rows before the first block: output from before integration, or the rest of a command
+    // whose prompt already left the scrollback.
+    if (head > start) {
       const lost = [...finishedBlocks.values()].filter(
-        (b) => !carded.has(b.id) && !current.includes(b) && b.id < first.id,
+        (b) => !carded.has(b.id) && !current.includes(b),
       );
-      const head = lost[lost.length - 1];
-      const card = textCard(start, first.prompt.line);
-      if (card && head) {
-        carded.add(head.id);
-        cards.push({ ...card, kind: 'command', blockId: head.id, ...meta(head) });
+      const owner = lost[lost.length - 1];
+      const card = textCard(start, head);
+      if (card && owner) {
+        carded.add(owner.id);
+        cards.push({ ...card, kind: 'command', blockId: owner.id, ...meta(owner) });
       } else if (card) cards.push(card);
-      y = first.prompt.line;
+      y = head;
     }
     above.forEach((b, i) => {
       const end = above[i + 1]?.prompt.line ?? top;
@@ -171,74 +184,41 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       y = end;
       if (carded.has(b.id)) return;
       carded.add(b.id);
-      // Enter on an empty line, or a line given up with Ctrl+C: just a prompt, no card.
-      if (!b.output || b.output.isDisposed) return;
-      const output = trimEnd(snap(b.output.line, end));
-      cards.push({
-        key: nextKey++,
-        blockId: b.id,
-        kind: 'command',
-        ...meta(b),
-        prompt: trimEnd(snap(b.prompt.line, b.output.line)),
-        output,
-        outputText: plainText(output),
-      });
-    });
-    if (above.length === 0 && top > start) {
-      const card = textCard(start, top);
+      const card = commandCard(b, end);
       if (card) cards.push(card);
-    }
+    });
     for (const b of finishedBlocks.values()) if (carded.has(b.id)) finishedBlocks.delete(b.id);
     return cards;
   };
 
-  const meta = (b: Block) => ({
-    command: b.command,
-    cwd: b.cwd,
-    exit: b.exit,
-    startedAt: b.startedAt,
-    finishedAt: b.finishedAt,
-  });
-
-  /** Moves everything above the current prompt into cards. */
-  const trim = () => {
+  /** Turns everything above the current prompt into cards. */
+  const captureNow = () => {
+    pendingCapture = false;
     const buf = term.buffer.active;
     if (buf.type !== 'normal' || mode() !== 'blocks') return;
     const blocks = deps.tracker.blocks();
     const current = blocks[blocks.length - 1];
-    // Only while the shell shows its prompt: not while a command runs.
-    if (!current || current.prompt.isDisposed || current.output) {
-      pendingTrim = false;
-      return;
-    }
+    if (!current || current.prompt.isDisposed) return;
     const top = current.prompt.line;
-    // Nothing new above it (already captured), or a prompt taller than the screen.
-    if (top <= 0 || top < buf.baseY || (floor && !floor.isDisposed && top <= floor.line)) {
-      pendingTrim = false;
-      return;
-    }
-    const strategy = deps.strategy();
-    if (strategy === 'shell' && !deps.idleAtPrompt()) return;
-    pendingTrim = false;
-    const cards = capture(top);
-    if (cards.length > 0) deps.onCards(cards);
-    const k = top - buf.baseY;
+    const start = floorLine();
+    if (top <= start) return;
+    const cards = capture(start, top);
     floor?.dispose();
     floor = term.registerMarker(top - (buf.baseY + buf.cursorY));
-    if (strategy === 'shell') {
-      shellClearUntil = Date.now() + SHELL_CLEAR_MS;
-      deps.send('\x0c');
-      term.write(`\x1b]633;P;${OWN_CLEAR}\x07\x1b[3J`, () => deps.onChange());
-      return;
-    }
-    term.write(
-      `\x1b]633;P;${OWN_CLEAR}\x07${k > 0 ? `\x1b[${String(k)}S\x1b[${String(k)}A` : ''}\x1b[3J`,
-      () => deps.onChange(),
-    );
+    if (cards.length > 0) deps.onCards(cards);
   };
 
-  /** A program cleared the scrollback (`clear`): the cards go too. */
-  const programClear = () => {
+  const updateMode = () => {
+    const m = mode();
+    if (m === lastMode) return;
+    lastMode = m;
+    deps.onMode(m);
+    // Turned on, or back from a full-screen program: what is above the prompt is cards.
+    if (m === 'blocks') captureNow();
+  };
+
+  /** The cards go, with the scrollback (`clear`) or on request. */
+  const clear = () => {
     for (const b of deps.tracker.blocks()) carded.add(b.id);
     finishedBlocks.clear();
     deps.onClear();
@@ -247,10 +227,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   const onMark = (data: string) => {
     if (data.startsWith('A')) {
       promptSeen = true;
-      pendingTrim = true;
-    } else if (data.startsWith(`P;${OWN_CLEAR}`)) {
-      ownClear = true;
-      return true;
+      pendingCapture = true;
     }
     return false;
   };
@@ -258,54 +235,54 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   disposables.push(term.parser.registerOscHandler(633, onMark));
   disposables.push(
     term.parser.registerCsiHandler({ final: 'J' }, (params) => {
-      if (params[0] !== 3) return false;
-      if (ownClear) {
-        ownClear = false;
-        return false;
-      }
-      if (Date.now() < shellClearUntil) return false;
-      if (mode() === 'blocks') programClear();
+      if (params[0] === 3 && mode() === 'blocks') clear();
       return false;
     }),
   );
   // RIS (`ESC c`, `reset`): a full reset clears everything.
   disposables.push(
     term.parser.registerEscHandler({ final: 'c' }, () => {
-      if (mode() === 'blocks') programClear();
+      if (mode() === 'blocks') clear();
       return false;
     }),
   );
   disposables.push(
     term.onWriteParsed(() => {
       updateMode();
-      if (pendingTrim) trim();
+      if (pendingCapture) captureNow();
       deps.onChange();
     }),
   );
   disposables.push(term.buffer.onBufferChange(() => updateMode()));
+  disposables.push(term.onScroll(() => deps.onChange()));
 
   return {
     mode,
-    usedRows: () => {
+    window: () => {
       const buf = term.buffer.active;
-      if (buf.type !== 'normal' || buf.baseY > 0) return term.rows;
-      let last = buf.cursorY;
+      if (buf.type !== 'normal') return { skip: 0, rows: term.rows };
+      const skip = Math.min(term.rows - 1, Math.max(0, floorLine() - buf.viewportY));
+      // The last row in use: the cursor's, or one with something on it below it.
+      let last = buf.baseY + buf.cursorY - buf.viewportY;
       for (let y = term.rows - 1; y > last; y--) {
-        if (buf.getLine(y)?.translateToString(true).trim()) {
+        if (
+          buf
+            .getLine(buf.viewportY + y)
+            ?.translateToString(true)
+            .trim()
+        ) {
           last = y;
           break;
         }
       }
-      return Math.min(term.rows, last + 1);
+      last = Math.min(term.rows - 1, last);
+      return { skip, rows: Math.max(1, last - skip + 1) };
     },
+    firstLiveRow: floorLine,
     finished: (b) => {
       if (!carded.has(b.id)) finishedBlocks.set(b.id, b);
     },
-    clearCards: () => {
-      for (const b of deps.tracker.blocks()) carded.add(b.id);
-      finishedBlocks.clear();
-      deps.onClear();
-    },
+    clearCards: clear,
     dispose: () => {
       floor?.dispose();
       for (const d of disposables) d.dispose();

@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { attachBlocks } from '../blocks';
-import { attachBlockView, type Card, type TrimStrategy, type ViewMode } from './controller';
+import { attachBlockView, type Card, type ViewMode } from './controller';
 import { palette } from './snapshot';
 
 const NONCE = 'abcdefghijklmnop0123';
@@ -19,7 +19,7 @@ afterEach(() => {
   term = null;
 });
 
-function setup(strategy: TrimStrategy = 'local') {
+function setup() {
   const t = new Terminal({ cols: 40, rows: 8, allowProposedApi: true });
   term = t;
   const tracker = attachBlocks(t, {
@@ -29,20 +29,16 @@ function setup(strategy: TrimStrategy = 'local') {
   });
   const cards: Card[] = [];
   const modes: ViewMode[] = [];
-  const sent: string[] = [];
   let cleared = 0;
   const view = attachBlockView(t, {
     enabled: () => true,
     tracker,
-    strategy: () => strategy,
     options: () => ({
       palette: palette({}),
       foreground: '#ddd',
       background: '#111',
       brightBold: false,
     }),
-    send: (d) => sent.push(d),
-    idleAtPrompt: () => true,
     onCards: (c) => cards.push(...c),
     onClear: () => {
       cleared++;
@@ -55,32 +51,29 @@ function setup(strategy: TrimStrategy = 'local') {
     new Promise<void>((resolve) => {
       t.write(d, resolve);
     });
-  // The trim writes to the terminal itself; let that settle too.
-  const settle = () => write('');
-  const screen = () => {
+  /** The rows block rendering shows of the terminal. */
+  const shown = () => {
     const buf = t.buffer.active;
-    const rows: string[] = [];
-    for (let y = 0; y < buf.length; y++)
-      rows.push((buf.getLine(y)?.translateToString(true) ?? '').trimEnd());
-    while (rows.length > 0 && !rows[rows.length - 1]?.trim()) rows.pop();
-    return rows.join('\n');
+    const { skip, rows } = view.window();
+    const out: string[] = [];
+    for (let y = skip; y < skip + rows; y++) {
+      out.push((buf.getLine(buf.viewportY + y)?.translateToString(true) ?? '').trimEnd());
+    }
+    return out.join('\n');
   };
-  const run = async (cmd: string, out: string, code = 0) => {
-    await write(`${cmd}\r\n${E(cmd)}${C}${out}${D(code)}${A}$ ${B}`);
-    await settle();
-  };
-  return { t, view, cards, modes, sent, write, settle, screen, run, cleared: () => cleared };
+  const run = (cmd: string, out: string, code = 0) =>
+    write(`${cmd}\r\n${E(cmd)}${C}${out}${D(code)}${A}$ ${B}`);
+  return { t, view, cards, modes, write, shown, run, cleared: () => cleared };
 }
 
 describe('block view', () => {
-  it('turns the login text and finished commands into cards, leaving the prompt', async () => {
+  it('turns the login text and finished commands into cards, showing only the prompt', async () => {
     const s = setup();
     await s.write(`Welcome\r\nLast login: today\r\n${A}$ ${B}`);
-    await s.settle();
     expect(s.cards.map((c) => [c.kind, c.outputText])).toEqual([
       ['text', 'Welcome\nLast login: today'],
     ]);
-    expect(s.screen()).toBe('$');
+    expect(s.shown()).toBe('$');
     expect(s.view.mode()).toBe('blocks');
 
     await s.run('ls', 'a.txt\r\nb.txt\r\n');
@@ -91,18 +84,29 @@ describe('block view', () => {
     ]);
     // The card keeps the prompt and the command as typed.
     expect(s.cards[1]?.prompt.map((l) => l.runs.map((r) => r.text).join(''))).toEqual(['$ ls']);
-    // Only the new prompt is left in the terminal, on its top row.
-    expect(s.screen()).toBe('$');
-    expect(s.t.buffer.active.cursorY).toBe(0);
-    expect(s.view.usedRows()).toBe(1);
+    expect(s.shown()).toBe('$');
+    // The terminal itself is not changed: the rows are hidden, not removed.
+    expect(s.t.buffer.active.getLine(0)?.translateToString(true)).toBe('Welcome');
   });
 
-  it('makes no card for Enter on an empty line', async () => {
+  it('shows a running command with its output, and all of the screen once it is full', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    await s.run('ls', 'a\r\n');
+    await s.write(`top\r\n${E('top')}${C}one\r\ntwo`);
+    expect(s.shown()).toBe('$ top\none\ntwo');
+    await s.write('\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight');
+    expect(s.view.window()).toEqual({ skip: 0, rows: 8 });
+    expect(s.view.firstLiveRow()).toBe(s.t.buffer.active.baseY - 1);
+  });
+
+  it('makes no card for Enter on an empty line or a line given up', async () => {
     const s = setup();
     await s.write(`${A}$ ${B}`);
     await s.write(`\r\n${A}$ ${B}`);
-    await s.settle();
+    await s.write(`sleep 10^C\r\n${A}$ ${B}`);
     expect(s.cards).toEqual([]);
+    expect(s.shown()).toBe('$');
   });
 
   it('keeps output longer than the screen whole', async () => {
@@ -111,7 +115,7 @@ describe('block view', () => {
     const lines = Array.from({ length: 30 }, (_, i) => `line ${String(i)}`);
     await s.run('seq', `${lines.join('\r\n')}\r\n`);
     expect(s.cards[0]?.outputText).toBe(lines.join('\n'));
-    expect(s.screen()).toBe('$');
+    expect(s.shown()).toBe('$');
   });
 
   it('clears the cards when a program clears the scrollback', async () => {
@@ -122,22 +126,8 @@ describe('block view', () => {
     await s.run('clear', '\x1b[H\x1b[2J\x1b[3J');
     expect(s.cleared()).toBe(1);
     expect(s.cards).toEqual([]);
-  });
-
-  it('asks the shell to clear behind ConPTY, without treating that as a program clear', async () => {
-    const s = setup('shell');
-    await s.write(`${A}PS> ${B}`);
-    await s.run('dir', 'x\r\n');
-    expect(s.sent).toEqual(['\x0c']);
-    expect(s.cards.map((c) => c.command)).toEqual(['dir']);
-    // A prompt drawn again in place (before the clear) captures nothing twice.
-    await s.write(`\r${A}PS> ${B}`);
-    await s.settle();
-    expect(s.sent).toEqual(['\x0c']);
-    expect(s.cards).toHaveLength(1);
-    // PSReadLine answers Ctrl+L by clearing and drawing the prompt again.
-    await s.write(`\x1b[H\x1b[2J\x1b[3J${A}PS> ${B}`);
-    expect(s.cleared()).toBe(0);
+    await s.run('echo hi', 'hi\r\n');
+    expect(s.cards.map((c) => c.command)).toEqual(['echo hi']);
   });
 
   it('switches to full screen for the alternate screen and back', async () => {
