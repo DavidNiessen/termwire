@@ -198,7 +198,7 @@ fn placeholder(v: &[u8]) -> bool {
         || v.starts_with(b"%")
         || v.starts_with(b"{{")
         || all(v, |b| b == b'*' || b == b'x' || b == b'X' || b == b'.')
-        || v == MASK.as_bytes()
+        || v.starts_with(MASK.as_bytes())
 }
 
 /// After a secret name at `i` (`=`, `:`, optionally quoted and spaced), where its value starts
@@ -234,7 +234,10 @@ fn tokens(text: &str, count: &mut usize) -> String {
     let mut out: Vec<u8> = Vec::with_capacity(s.len());
     let mut i = 0;
     while i < s.len() {
-        let at_boundary = i == 0 || !(word(s[i - 1]) || s[i - 1] == b'.');
+        // Right after a mask is not a word start: it stands for a token glued to what follows
+        // (so masking twice changes nothing).
+        let at_boundary =
+            i == 0 || !(word(s[i - 1]) || s[i - 1] == b'.' || out.ends_with(MASK.as_bytes()));
         if at_boundary {
             if let Some((kept, end)) = known_token(&s[i..]) {
                 out.extend_from_slice(&s[i..i + kept]);
@@ -445,6 +448,13 @@ mod tests {
             let once = redact(&s);
             proptest::prop_assert_eq!(redact(&once), once);
         }
+    }
+
+    #[test]
+    fn a_masked_url_password_is_not_masked_again() {
+        let once = redact("://password:hunter22@host");
+        assert_eq!(once, "://password:[redacted]@host");
+        assert_eq!(redact(&once), once);
     }
 
     #[test]
