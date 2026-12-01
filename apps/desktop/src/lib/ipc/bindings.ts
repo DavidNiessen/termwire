@@ -233,6 +233,11 @@ export const commands = {
 	termComplete: (req: CompleteRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CompletionList_Serialize>("term_complete", { req }, options),
 	/**  The commands found on the machine of a terminal. */
 	termCommands: (req: KnownCommandsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<KnownCommands>("term_commands", { req }, options),
+	/**
+	 *  The shapes of the built-in commands that have subcommands (`git`, `docker`, `kubectl`, …),
+	 *  by every spelling, so the terminal can colour subcommands as they are typed.
+	 */
+	termCommandShapes: (shell: ShellDialect | null, options?: InvokeOptions) => __TAURI_INVOKE<{ [key in string]: CommandShape }>("term_command_shapes", { shell }, options),
 	/**  Context for the terminal's status bar, read from the machine the shell runs on. */
 	termContext: (req: TermContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermContext_Serialize>("term_context", { req }, options),
 	/**
@@ -536,6 +541,17 @@ export type Backspace =
 export type CmdError = {
 	code: ErrorCode,
 	message: string,
+};
+
+/**
+ *  What the command-line highlighter needs to know about a command: its subcommands, and
+ *  the options that take a value (so that value is not mistaken for a subcommand).
+ */
+export type CommandShape = {
+	/**  Subcommands, under every spelling. */
+	subcommands: { [key in string]: CommandShape },
+	/**  Every spelling of the options that take a value. */
+	valueOptions: string[],
 };
 
 export type CompleteRequest = CompleteRequest_Serialize | CompleteRequest_Deserialize;

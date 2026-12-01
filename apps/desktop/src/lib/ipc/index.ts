@@ -27,6 +27,7 @@ export type CompletionKind = B.CompletionKind;
 export type AiSuggestion = B.AiSuggestion;
 export type PathSource = B.PathSource;
 export type ShellDialect = B.ShellDialect;
+export type CommandShape = B.CommandShape;
 export type SnippetPackage = B.SnippetPackage_Serialize;
 export type PortForwardRule = B.PortForwardRule_Serialize;
 export type ForwardKind = B.ForwardKind;

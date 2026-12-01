@@ -826,6 +826,19 @@ const handlers: Record<string, Handler> = {
   term_complete: mockTermComplete,
   term_context: () => ({ gitHead: 'main' }),
   term_commands: () => ({ names: MOCK_COMMAND_NAMES, complete: true }),
+  term_command_shapes: () => {
+    const leaf = { subcommands: {}, valueOptions: [] };
+    const git = {
+      subcommands: Object.fromEntries(
+        ['add', 'checkout', 'commit', 'diff', 'log', 'pull', 'push', 'status'].map((s) => [
+          s,
+          s === 'commit' ? { subcommands: {}, valueOptions: ['-m', '--message'] } : leaf,
+        ]),
+      ),
+      valueOptions: ['-C', '-c'],
+    };
+    return { git };
+  },
   term_integration_bootstrap: () => ({
     start: ' true\r',
     powershellStart: ' $null\r',
