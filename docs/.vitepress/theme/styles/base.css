@@ -79,60 +79,9 @@ figure {
   margin: 0;
 }
 
-/*
- * Selection glows: selected text turns white on a violet light, headlines select in the brand's
- * rose, and code in terminal cyan. Gradient text (transparent fill) gets a solid colour back.
- * The colours are solid: letters drawn one by one overlap, and see-through highlights would
- * darken where they do.
- */
 ::selection {
-  background: #4c3cb4;
-  color: #fff;
-  text-shadow: 0 0 0.6em rgb(var(--glow-2) / 0.9);
-}
-:is(h1, h2, h3, .display, .h-section, .serif) ::selection,
-:is(h1, h2, h3, .display, .h-section, .serif)::selection {
-  background: #962e6c;
-  text-shadow: 0 0 0.5em rgb(var(--glow-3) / 0.9);
-}
-:is(code, pre, kbd, .mono) ::selection,
-:is(code, pre, kbd, .mono)::selection {
-  background: #12657a;
-  color: #fff;
-  text-shadow: 0 0 0.5em rgb(90 215 240 / 0.8);
-}
-html:not(.dark) ::selection {
-  background: #dcd4ff;
+  background: rgb(157 139 255 / 0.35);
   color: var(--text);
-  text-shadow: none;
-}
-html:not(.dark) :is(h1, h2, h3, .display, .h-section, .serif) ::selection,
-html:not(.dark) :is(h1, h2, h3, .display, .h-section, .serif)::selection {
-  background: #fdd3e8;
-}
-html:not(.dark) :is(code, pre, kbd, .mono) ::selection,
-html:not(.dark) :is(code, pre, kbd, .mono)::selection {
-  background: #c6f0f9;
-  color: var(--text);
-}
-:is(input, textarea) {
-  caret-color: var(--accent);
-}
-/*
- * Lines drawn letter by letter (the hero's animated lines, the split-flap board) select as light
- * alone: the letters glow in rose with no box behind them, since boxes per letter would overlap.
- */
-:is(.accept, .decrypt, .board) ::selection {
-  background: transparent;
-  color: #ffb3d7;
-  text-shadow:
-    0 0 0.35em rgb(var(--glow-3)),
-    0 0 0.9em rgb(var(--glow-3) / 0.8);
-}
-html:not(.dark) :is(.accept, .decrypt, .board) ::selection {
-  background: transparent;
-  color: #c2257a;
-  text-shadow: 0 0 0.5em rgb(var(--glow-3) / 0.55);
 }
 
 :focus-visible {
