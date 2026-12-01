@@ -25,7 +25,7 @@ const tags = [
 </script>
 
 <template>
-  <section ref="root" class="devices" data-rail="Every device" aria-labelledby="devices-title">
+  <section ref="root" class="devices" aria-labelledby="devices-title">
     <div class="word" aria-hidden="true">everywhere</div>
     <header class="head container">
       <p class="eyebrow" v-reveal>Phones, tablets, desktops</p>
@@ -162,8 +162,6 @@ const tags = [
   border-radius: 999px;
   border: 1px solid var(--border);
   background: color-mix(in oklab, var(--bg) 55%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   font-size: 14px;
   font-weight: 560;
   color: var(--text-2);

@@ -54,7 +54,7 @@ function move(e: PointerEvent) {
 </script>
 
 <template>
-  <section class="cta" data-rail="Get it">
+  <section class="cta">
     <div ref="box" class="box container" @pointermove="move">
       <div class="glow" aria-hidden="true" />
       <h2 ref="headline" class="big">
@@ -182,7 +182,7 @@ function move(e: PointerEvent) {
     )
     rotate(calc(var(--sr) * (1 - var(--e)) * 1deg));
   opacity: calc(0.1 + var(--e) * 0.9);
-  filter: blur(calc((1 - var(--e)) * 10px));
+  will-change: transform, opacity;
 }
 .line.serif .ch {
   color: transparent;

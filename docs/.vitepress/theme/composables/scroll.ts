@@ -98,8 +98,11 @@ function tick(time: number) {
 
   if (dirty) {
     dirty = false;
+    // Read every position first, then write: interleaving them would force a layout per scene.
     const vh = window.innerHeight;
-    for (const s of scenes) apply(s, measure(s, vh));
+    const list = [...scenes];
+    const values = list.map((s) => measure(s, vh));
+    list.forEach((s, i) => apply(s, values[i] ?? 0));
   }
   for (const fn of tickers) fn(time, dt);
 

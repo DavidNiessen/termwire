@@ -112,7 +112,7 @@ const serviceName = computed(() => SERVICES[service.value]);
 </script>
 
 <template>
-  <section id="features" class="features" data-rail="Features">
+  <section id="features" class="features">
     <div class="container">
       <div class="head">
         <p class="eyebrow" v-reveal>Everything in one app</p>
@@ -361,8 +361,6 @@ const serviceName = computed(() => SERVICES[service.value]);
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: linear-gradient(180deg, var(--surface-2), var(--surface) 40%);
-  backdrop-filter: blur(16px) saturate(1.3);
-  -webkit-backdrop-filter: blur(16px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
   overflow: hidden;
   transition:

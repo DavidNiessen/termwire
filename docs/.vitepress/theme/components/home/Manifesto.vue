@@ -25,7 +25,7 @@ useScene(root, { mode: 'pin', rest: 1 });
 </script>
 
 <template>
-  <section ref="root" class="manifesto" data-rail="Promise" :style="{ '--n': words.length }">
+  <section ref="root" class="manifesto" :style="{ '--n': words.length }">
     <div class="pin">
       <div class="inner container">
         <p class="eyebrow">The promise</p>
@@ -89,7 +89,6 @@ useScene(root, { mode: 'pin', rest: 1 });
   background-clip: text;
   color: transparent;
   opacity: calc(0.18 + var(--on) * 0.82);
-  filter: drop-shadow(0 0 calc(var(--on) * 22px) rgb(var(--glow-1) / 0.45));
 }
 /* A slow light that crosses behind the text as it is read. */
 .orb {
