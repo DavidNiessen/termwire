@@ -726,7 +726,9 @@
     "tmuxIntegration": "tmux-Integration",
     "tmuxIntegrationHint": "Wenn du tmux -CC (oder tmux -CC attach) startest, werden tmux-Fenster als Tabs und Bereiche als eigene Terminals mit eigenem Verlauf gezeigt. Sie laufen auf dem Server weiter, wenn du dich trennst oder die Verbindung abbricht.",
     "blockRendering": "Blockdarstellung",
-    "blockRenderingHint": "Fertige Befehle wandern aus dem Terminal in Blöcke über dem Prompt, jeder mit seinem Prompt als Kopfzeile, die beim Scrollen oben bleibt, zum Einklappen und mit einem Menü. Vollbildprogramme bekommen weiterhin das ganze Terminal. Braucht die Shell-Integration; in cmd aus."
+    "blockRenderingHint": "Fertige Befehle wandern aus dem Terminal in Blöcke über dem Prompt, jeder mit seinem Prompt als Kopfzeile, die beim Scrollen oben bleibt, zum Einklappen und mit einem Menü. Vollbildprogramme bekommen weiterhin das ganze Terminal. Braucht die Shell-Integration; in cmd aus.",
+    "blockStatus": "Exit-Status und Dauer an Blöcken",
+    "blockStatusHint": "Zeigt rechts am Block, wie ein Befehl endete und wie lange er lief. Fehlgeschlagene Befehle sind so oder so rot hinterlegt."
   },
   "sftp": {
     "actions": "Aktionen",
@@ -855,8 +857,7 @@
     "resizePaneDown": "Trennlinie nach unten",
     "zoomPane": "Bereich maximieren / wiederherstellen",
     "hints": "Text per Hinweis auswählen",
-    "copyMode": "Kopiermodus",
-    "blockPanel": "Angeheftete Befehle"
+    "copyMode": "Kopiermodus"
   },
   "snippets": {
     "all": "Alle",
@@ -1121,10 +1122,7 @@
     },
     "block": {
       "menu": "Befehlsaktionen",
-      "noStatus": "Kein Exit-Status",
       "exit": "Exit-Status {{code}}",
-      "copyCommand": "Befehl kopieren",
-      "copyOutput": "Ausgabe kopieren",
       "copyBoth": "Befehl und Ausgabe kopieren",
       "rerun": "Erneut ausführen",
       "fix": "Mit KI korrigieren",
@@ -1137,12 +1135,8 @@
       "jumpToCommand": "Zum Befehl springen",
       "agentPrompt": "Nutze in Termwire read_terminal für das Terminal „{{title}}“ (ID {{id}}) und erkläre, warum `{{command}}` fehlgeschlagen ist und wie man es behebt.",
       "agentPromptCopied": "Prompt kopiert: füge ihn in Claude Code, Cursor oder einen anderen mit Termwire verbundenen Agenten ein",
-      "pin": "An die Befehlsleiste anheften",
-      "pinned": "Angeheftet: In der Befehlsleiste lässt er sich falten, filtern und vergleichen",
-      "copyMarkdown": "Als Markdown kopieren",
-      "comparePrevious": "Mit dem vorigen Lauf vergleichen",
-      "noPrevious": "Dieser Befehl lief in diesem Terminal noch nicht",
-      "running": "Läuft"
+      "running": "Läuft",
+      "markdownCopied": "Als Markdown kopiert"
     },
     "integration": {
       "already": "Die Shell-Integration ist in dieser Sitzung bereits aktiv",
@@ -1201,24 +1195,6 @@
       "copied_one": "{{count}} Zeile kopiert",
       "copied_other": "{{count}} Zeilen kopiert"
     },
-    "blockPanel": {
-      "title": "Angeheftete Befehle",
-      "empty": "Hefte einen Befehl über das Menü seines Status-Abzeichens an, um seine Ausgabe hier zu behalten: gefaltet, filterbar und vergleichbar.",
-      "hint": "Markiere zwei Befehle mit der Vergleichen-Schaltfläche, um zu sehen, was sich geändert hat.",
-      "fold": "Ausgabe einklappen",
-      "unfold": "Ausgabe zeigen",
-      "markCompare": "Zum Vergleichen markieren",
-      "compare": "Vergleichen",
-      "copyMarkdown": "Als Markdown kopieren",
-      "markdownCopied": "Als Markdown kopiert",
-      "unpin": "Lösen",
-      "filter": "Zeilen filtern (Text oder /Regex/)",
-      "noLines": "Keine Zeile passt",
-      "matches_one": "{{count}} passende Zeile",
-      "matches_other": "{{count}} passende Zeilen",
-      "back": "Zurück zur Liste",
-      "same": "Die Ausgaben sind gleich."
-    },
     "triggers": {
       "matched": "Auslöser in {{title}} getroffen",
       "offer": "„{{name}}“ an die Eingabe setzen"
@@ -1250,11 +1226,46 @@
     },
     "blockView": {
       "label": "Fertige Befehle",
-      "fold": "Ausgabe einklappen",
-      "unfold": "Ausgabe zeigen",
+      "fold": "Klicken zum Einklappen",
+      "unfold": "Klicken zum Ausklappen",
       "showHidden": "{{count}} weitere Zeilen zeigen",
       "toCommand": "Zum Befehl scrollen",
-      "running": "Läuft"
+      "running": "Läuft",
+      "lines_one": "{{count}} Zeile",
+      "lines_other": "{{count}} Zeilen"
+    },
+    "blockMenu": {
+      "copy": "Kopieren",
+      "copyCommand": "Befehl kopieren",
+      "copyOutput": "Ausgabe kopieren",
+      "copyPrompt": "Prompt kopieren",
+      "copyCwd": "Arbeitsverzeichnis kopieren",
+      "copyBranch": "Git-Branch kopieren",
+      "paste": "Einfügen",
+      "copyMarkdown": "Als Markdown kopieren",
+      "saveSnippet": "Als Snippet speichern…",
+      "find": "Im Block suchen",
+      "filter": "Blockausgabe filtern",
+      "filterOff": "Filter beenden",
+      "filterLabel": "Zeilen filtern (Text oder /Regex/)",
+      "filterCount_one": "{{count}} Zeile",
+      "filterCount_other": "{{count}} Zeilen",
+      "bookmark": "Lesezeichen setzen",
+      "unbookmark": "Lesezeichen entfernen",
+      "bookmarked": "Lesezeichen",
+      "scrollTop": "Zum Anfang des Blocks scrollen",
+      "scrollBottom": "Zum Ende des Blocks scrollen",
+      "collapse": "Block einklappen",
+      "expand": "Block ausklappen",
+      "clear": "Blöcke leeren",
+      "splitRight": "Bereich rechts teilen",
+      "splitLeft": "Bereich links teilen",
+      "splitDown": "Bereich unten teilen",
+      "splitUp": "Bereich oben teilen",
+      "maximize": "Bereich maximieren",
+      "closePane": "Bereich schließen",
+      "inBlock": "Im Block",
+      "searchAll": "Alle Blöcke durchsuchen"
     }
   },
   "window": {

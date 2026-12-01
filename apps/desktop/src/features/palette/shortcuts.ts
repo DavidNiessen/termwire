@@ -61,7 +61,6 @@ export type ShortcutId =
   | 'copyLastOutput'
   | 'hints'
   | 'copyMode'
-  | 'blockPanel'
   | 'zoomIn'
   | 'zoomOut'
   | 'zoomReset'
@@ -257,13 +256,6 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'terminal',
     scope: 'terminal',
     ...both('Mod+Shift+X'),
-  },
-  {
-    id: 'blockPanel',
-    label: 'shortcuts.blockPanel',
-    group: 'terminal',
-    scope: 'terminal',
-    ...both('Mod+Shift+M'),
   },
   {
     id: 'zoomIn',

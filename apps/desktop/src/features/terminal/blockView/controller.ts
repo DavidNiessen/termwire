@@ -41,6 +41,8 @@ export interface Card {
   output: StyledLine[];
   /** The plain text of `output`. */
   outputText: string;
+  /** The git branch (or commit) when it was captured (set by the view). */
+  branch?: string | null;
 }
 
 export type ViewMode = 'classic' | 'blocks' | 'fullscreen';

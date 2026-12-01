@@ -3,7 +3,7 @@
  * The finished commands of a terminal in block rendering: one card per command, with its
  * prompt and command line as a header that stays on top while scrolling through its output.
  */
-import { ChevronRight, Copy, MoreVertical, Pin } from 'lucide-react';
+import { Bookmark, Copy, Filter, MoreVertical, X } from 'lucide-react';
 import {
   createContext,
   memo,
@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/cn';
 
 import { badgeText, formatDuration } from '../blocks';
+import { filterLines } from '../blockTools';
 import { findMatches } from '../hints';
 import type { Card } from './controller';
 import { resolveColour, type ColourScheme, type RunStyle, type StyledLine } from './snapshot';
@@ -184,14 +185,23 @@ export interface CardActions {
   onToggle: (key: number) => void;
   onMenu: (card: Card, anchor: DOMRect) => void;
   onCopy: (card: Card) => void;
-  onPin: (card: Card) => void;
   onSelect: (key: number) => void;
+  /** Sets the filter of a card's output (`null`: no filter bar). */
+  onFilter: (key: number, value: string | null) => void;
+}
+
+/** The lines of `card` shown under `filter`, with their line numbers. */
+function filtered(card: Card, filter: string): number[] {
+  return filterLines(card.outputText, filter).map((l) => l.n - 1);
 }
 
 const BlockCard = memo(function BlockCard({
   card,
   folded,
   selected,
+  bookmarked,
+  filter,
+  showStatus,
   matches,
   current,
   actions,
@@ -199,6 +209,10 @@ const BlockCard = memo(function BlockCard({
   card: Card;
   folded: boolean;
   selected: boolean;
+  bookmarked: boolean;
+  /** The filter of its output (`undefined`: none). */
+  filter: string | undefined;
+  showStatus: boolean;
   matches: CardMatch[];
   current: CardMatch | null;
   actions: CardActions;
@@ -218,6 +232,50 @@ const BlockCard = memo(function BlockCard({
   const headMatches = matches.filter((m) => m.line < 0);
   const outMatches = matches.filter((m) => m.line >= 0);
   const isCurrent = current?.key === card.key;
+  const shown = useMemo(() => (filter?.trim() ? filtered(card, filter) : null), [card, filter]);
+
+  const body = () => {
+    if (shown) {
+      return shown.map((n) => (
+        <Lines
+          key={n}
+          lines={out.slice(n, n + 1)}
+          offset={n}
+          matches={outMatches}
+          current={isCurrent ? current : null}
+        />
+      ));
+    }
+    if (cut) {
+      return (
+        <>
+          <Lines
+            lines={out.slice(0, SHOWN_EDGE)}
+            offset={0}
+            matches={outMatches}
+            current={isCurrent ? current : null}
+          />
+          <button
+            type="button"
+            tabIndex={-1}
+            className="vp-card-more"
+            onClick={() => setExpanded(true)}
+          >
+            {t('terminal.blockView.showHidden', { count: hidden })}
+          </button>
+          <Lines
+            lines={out.slice(out.length - SHOWN_EDGE)}
+            offset={out.length - SHOWN_EDGE}
+            matches={outMatches}
+            current={isCurrent ? current : null}
+          />
+        </>
+      );
+    }
+    return (
+      <Lines lines={out} offset={0} matches={outMatches} current={isCurrent ? current : null} />
+    );
+  };
 
   return (
     // The keyboard reaches blocks through the list (↑/↓ on the selected one).
@@ -228,6 +286,8 @@ const BlockCard = memo(function BlockCard({
       data-block={card.blockId ?? undefined}
       data-failed={failed || undefined}
       data-selected={selected || undefined}
+      data-folded={folded || undefined}
+      data-bookmarked={bookmarked || undefined}
       aria-current={selected || undefined}
       className={cn(
         'vp-card group',
@@ -235,24 +295,20 @@ const BlockCard = memo(function BlockCard({
         card.kind === 'text' && 'vp-card-text',
       )}
       onClick={(e) => {
-        // A click selects the block; dragging selects text instead.
-        if ((e.target as HTMLElement).closest('button, [data-url]')) return;
+        // A click selects the block (and on its command line folds it); dragging selects
+        // text instead.
+        const target = e.target as HTMLElement;
+        if (target.closest('button, input, [data-url]')) return;
         if (window.getSelection()?.toString()) return;
+        if (card.kind === 'command' && target.closest('.vp-card-head')) actions.onToggle(card.key);
         actions.onSelect(card.key);
       }}
     >
       {card.kind === 'command' ? (
-        <header className="vp-card-head">
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label={folded ? t('terminal.blockView.unfold') : t('terminal.blockView.fold')}
-            aria-expanded={!folded}
-            onClick={() => actions.onToggle(card.key)}
-            className="vp-card-fold"
-          >
-            <ChevronRight className={cn('size-3 transition-transform', !folded && 'rotate-90')} />
-          </button>
+        <header
+          className="vp-card-head"
+          title={folded ? t('terminal.blockView.unfold') : t('terminal.blockView.fold')}
+        >
           <div className="min-w-0 flex-1">
             <Lines
               lines={card.prompt}
@@ -262,7 +318,19 @@ const BlockCard = memo(function BlockCard({
             />
           </div>
           <div className="vp-card-meta">
-            {card.exit !== null || ms !== null ? (
+            {folded && out.length > 0 ? (
+              <span className="vp-card-folded" data-testid="block-card-folded">
+                {t('terminal.blockView.lines', { count: out.length })}
+              </span>
+            ) : null}
+            {bookmarked ? (
+              <Bookmark
+                className="vp-card-bookmark size-3.5"
+                aria-label={t('terminal.blockMenu.bookmarked')}
+                fill="currentColor"
+              />
+            ) : null}
+            {showStatus && (card.exit !== null || ms !== null) ? (
               <span
                 data-testid="block-card-status"
                 className={cn('vp-card-status', failed ? 'text-danger' : 'text-success')}
@@ -285,16 +353,6 @@ const BlockCard = memo(function BlockCard({
               <button
                 type="button"
                 tabIndex={-1}
-                title={t('terminal.block.pin')}
-                aria-label={t('terminal.block.pin')}
-                onClick={() => actions.onPin(card)}
-                className="vp-card-action"
-              >
-                <Pin className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                tabIndex={-1}
                 title={t('terminal.block.menu')}
                 aria-label={t('terminal.block.menu')}
                 data-testid="block-card-menu"
@@ -307,41 +365,39 @@ const BlockCard = memo(function BlockCard({
           </div>
         </header>
       ) : null}
-      {folded ? null : (
-        <div className="vp-card-body">
-          {cut ? (
-            <>
-              <Lines
-                lines={out.slice(0, SHOWN_EDGE)}
-                offset={0}
-                matches={outMatches}
-                current={isCurrent ? current : null}
-              />
-              <button
-                type="button"
-                tabIndex={-1}
-                className="vp-card-more"
-                onClick={() => setExpanded(true)}
-              >
-                {t('terminal.blockView.showHidden', { count: hidden })}
-              </button>
-              <Lines
-                lines={out.slice(out.length - SHOWN_EDGE)}
-                offset={out.length - SHOWN_EDGE}
-                matches={outMatches}
-                current={isCurrent ? current : null}
-              />
-            </>
-          ) : (
-            <Lines
-              lines={out}
-              offset={0}
-              matches={outMatches}
-              current={isCurrent ? current : null}
-            />
-          )}
+      {filter !== undefined && !folded ? (
+        <div className="vp-card-filter">
+          <Filter className="text-subtle size-3.5 flex-none" aria-hidden />
+          <input
+            autoFocus
+            value={filter}
+            spellCheck={false}
+            aria-label={t('terminal.blockMenu.filterLabel')}
+            placeholder={t('terminal.blockMenu.filterLabel')}
+            onChange={(e) => actions.onFilter(card.key, e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') actions.onFilter(card.key, null);
+            }}
+            className="min-w-0 flex-1 bg-transparent outline-none"
+          />
+          {shown ? (
+            <span className="text-subtle text-[11px] whitespace-nowrap">
+              {t('terminal.blockMenu.filterCount', { count: shown.length })}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={t('common.close')}
+            onClick={() => actions.onFilter(card.key, null)}
+            className="vp-card-action"
+          >
+            <X className="size-3.5" />
+          </button>
         </div>
-      )}
+      ) : null}
+      {folded ? null : <div className="vp-card-body">{body()}</div>}
     </section>
   );
 });
@@ -352,6 +408,9 @@ export function BlockList({
   scheme,
   folded,
   selected,
+  bookmarks,
+  filters,
+  showStatus,
   matches,
   current,
   actions,
@@ -363,6 +422,11 @@ export function BlockList({
   folded: ReadonlySet<number>;
   /** The selected card's key. */
   selected: number | null;
+  bookmarks: ReadonlySet<number>;
+  /** Filters of cards' output, by key. */
+  filters: ReadonlyMap<number, string>;
+  /** Show exit status and duration (a setting). */
+  showStatus: boolean;
   matches: CardMatch[];
   current: CardMatch | null;
   actions: CardActions;
@@ -399,6 +463,9 @@ export function BlockList({
             matches={byCard.get(c.key) ?? none}
             current={current?.key === c.key ? current : null}
             selected={selected === c.key}
+            bookmarked={bookmarks.has(c.key)}
+            filter={filters.get(c.key)}
+            showStatus={showStatus}
             actions={actions}
           />
         ))}

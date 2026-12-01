@@ -8,7 +8,6 @@ import {
   Columns2,
   Copy,
   MousePointerClick,
-  Pin,
   TextCursor,
   Eraser,
   History,
@@ -215,7 +214,6 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               {termAction('copyLastOutput', <Copy />, ['block', 'clipboard'])}
               {termAction('hints', <MousePointerClick />, ['quick select', 'url', 'ip', 'hash'])}
               {termAction('copyMode', <TextCursor />, ['vi', 'select', 'keyboard', 'scrollback'])}
-              {termAction('blockPanel', <Pin />, ['block', 'fold', 'filter', 'diff', 'compare'])}
               {term.protocol === 'ssh' || term.protocol === 'mosh' || needsIntegrationLoader(term)
                 ? action(
                     t('terminal.installIntegration'),

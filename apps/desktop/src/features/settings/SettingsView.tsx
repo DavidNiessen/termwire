@@ -319,6 +319,7 @@ function Terminal() {
         </Row>
         {toggle('commandBlocks', t('settings.commandBlocks'), t('settings.commandBlocksHint'))}
         {toggle('blockRendering', t('settings.blockRendering'), t('settings.blockRenderingHint'))}
+        {toggle('blockStatus', t('settings.blockStatus'), t('settings.blockStatusHint'))}
         {toggle('contextBar', t('settings.contextBar'), t('settings.contextBarHint'))}
         {toggle('hostVitals', t('settings.hostVitals'), t('settings.hostVitalsHint'))}
         <Row label={t('settings.notifyAfter')} description={t('settings.notifyAfterHint')}>

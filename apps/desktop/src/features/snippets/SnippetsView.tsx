@@ -46,7 +46,22 @@ export function renderSnippet(script: string, values: Record<string, string>): s
   );
 }
 
-function SnippetEditor({ snippet, onClose }: { snippet: Snippet; onClose: () => void }) {
+/** A new, unsaved snippet with `script` (and in package `pkg`). */
+export function newSnippet(script = '', pkg: string | null = null): Snippet {
+  return {
+    id: newId(),
+    label: '',
+    script,
+    package: pkg,
+    tags: [],
+    targets: [],
+    runCount: 0,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
+export function SnippetEditor({ snippet, onClose }: { snippet: Snippet; onClose: () => void }) {
   const { t } = useTranslation();
   const packages = usePackages().data ?? EMPTY;
   const save = useSaveSnippet();
@@ -282,17 +297,7 @@ export function SnippetsView() {
         .sort((a, b) => b.runCount - a.runCount || a.label.localeCompare(b.label)),
     [snippets, pkg, query],
   );
-  const blank = (): Snippet => ({
-    id: newId(),
-    label: '',
-    script: '',
-    package: pkg,
-    tags: [],
-    targets: [],
-    runCount: 0,
-    createdAt: 0,
-    updatedAt: 0,
-  });
+  const blank = (): Snippet => newSnippet('', pkg);
 
   return (
     <div className="flex h-full min-h-0 flex-col">

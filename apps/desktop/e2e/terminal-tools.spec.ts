@@ -148,59 +148,64 @@ test('screen reader support exposes the output to assistive technology', async (
   await expect(page.locator('.xterm-accessibility-tree')).toContainText('deploy@router');
 });
 
-test('pins command blocks, filters their output and compares two runs', async ({
+test('a block menu copies, filters, finds, bookmarks and splits, as in Warp', async ({
   page,
   isMobile,
 }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
-  await page.keyboard.type('echo alpha\r');
-  await expect.poll(() => text(page)).toContain('\nalpha');
-  await page.keyboard.type('echo beta\r');
-  await expect.poll(() => text(page)).toContain('\nbeta');
-  await page.keyboard.type('echo alpha\r');
-  await expect(page.getByTestId('block-card-status')).toHaveCount(3);
+  await page.keyboard.type('ls\r');
+  await page.keyboard.type('df -h\r');
+  const cards = page.getByTestId('block-card');
+  const df = cards.filter({ hasText: 'df -h' });
+  await expect(df).toHaveCount(1);
+  // Exit status and duration are a setting, off by default.
+  await expect(page.getByTestId('block-card-status')).toHaveCount(0);
 
-  // Compare the last `echo alpha` with its previous run: the same output.
-  await page.getByTestId('block-card-menu').last().click();
-  await page
-    .getByTestId('block-menu')
-    .getByRole('menuitem', { name: 'Compare with the previous run' })
-    .click();
-  const panel = page.getByTestId('block-panel');
-  await expect(panel.getByTestId('block-diff')).toContainText('The outputs are the same.');
-  await panel.getByRole('button', { name: 'Back to the list' }).click();
-  await expect(panel.getByTestId('pinned-block')).toHaveCount(2);
+  // Right-click on a block opens its menu.
+  const menu = page.getByRole('menu');
+  await df.locator('.vp-card-body').click({ button: 'right' });
+  await expect(menu.getByRole('menuitem', { name: 'Split pane right' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/block-menu.png' });
+  await menu.getByRole('menuitem', { name: 'Copy command' }).click();
+  await expect(page.getByText('Copied', { exact: true })).toBeVisible();
 
-  // Pin `echo beta`, then compare it with the first `echo alpha` by marking both.
-  await page.getByTestId('block-card-menu').nth(1).click();
-  await page
-    .getByTestId('block-menu')
-    .getByRole('menuitem', { name: 'Pin to the block panel' })
-    .click();
-  const entries = panel.getByTestId('pinned-block');
-  await expect(entries).toHaveCount(3);
-  await entries.nth(0).getByRole('button', { name: 'Mark for comparing' }).click();
-  await entries.nth(1).getByRole('button', { name: 'Mark for comparing' }).click();
-  await panel.getByRole('button', { name: 'Compare', exact: true }).click();
-  const diff = panel.getByTestId('block-diff');
-  await expect(diff).toContainText('+1');
-  await expect(diff).toContainText('−1');
-  await page.screenshot({ path: 'test-results/block-diff.png' });
-  await panel.getByRole('button', { name: 'Back to the list' }).click();
+  // Filter its output; Escape ends the filter.
+  await df.getByTestId('block-card-menu').click();
+  await menu.getByRole('menuitem', { name: 'Filter block output' }).click();
+  await df.getByRole('textbox', { name: /Filter lines/ }).fill('tmpfs');
+  await expect(df.locator('.vp-card-body .vp-card-line')).toHaveCount(1);
+  await expect(df).toContainText('1 line');
+  await page.keyboard.press('Escape');
+  await expect(df.locator('.vp-card-body .vp-card-line')).toHaveCount(3);
 
-  // Unfold a block and filter its output.
-  await entries.nth(1).getByRole('button', { name: 'Show the output' }).click();
-  await entries
-    .nth(1)
-    .getByRole('textbox', { name: /Filter lines/ })
-    .fill('bet');
-  await expect(entries.nth(1)).toContainText('1 matching line');
-  await entries
-    .nth(1)
-    .getByRole('textbox', { name: /Filter lines/ })
-    .fill('zzz');
-  await expect(entries.nth(1)).toContainText('No lines match');
+  // Find within the block, then in all of them.
+  await df.getByTestId('block-card-menu').click();
+  await menu.getByRole('menuitem', { name: 'Find within block' }).click();
+  const search = page.getByRole('textbox', { name: 'Search output' });
+  await search.fill('deploy');
+  await expect(page.getByText('1/1', { exact: true })).toBeVisible();
+  await page.getByTestId('search-scope').click();
+  await expect(page.getByTestId('search-scope')).toHaveCount(0);
+  await expect(page.getByText(/^\d+\/[2-9]$/)).toBeVisible();
+  await search.press('Escape');
+
+  // Bookmark it.
+  await df.getByTestId('block-card-menu').click();
+  await menu.getByRole('menuitem', { name: 'Bookmark' }).click();
+  await expect(df).toHaveAttribute('data-bookmarked', 'true');
+
+  // A click on its command line collapses it, another expands it.
+  await df.locator('header').click({ position: { x: 40, y: 8 } });
+  await expect(df).toHaveAttribute('data-folded', 'true');
+  await expect(df.getByTestId('block-card-folded')).toHaveText('3 lines');
+  await df.locator('header').click({ position: { x: 40, y: 8 } });
+  await expect(df.locator('.vp-card-body .vp-card-line')).toHaveCount(3);
+
+  // Split the pane from the menu.
+  await df.getByTestId('block-card-menu').click();
+  await menu.getByRole('menuitem', { name: 'Split pane right' }).click();
+  await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
 });
 
 test('draws an inline image sent with the iTerm2 image protocol', async ({ page, isMobile }) => {
@@ -370,7 +375,7 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   await page.keyboard.insertText(`printf '${'line\\n'.repeat(80)}'`);
   await page.keyboard.press('Enter');
   const long = cards.filter({ hasText: "printf 'line" });
-  await expect(long.getByTestId('block-card-status')).toContainText('✓');
+  await expect(long).toHaveCount(1);
   await expect
     .poll(async () => (await page.locator('.vp-live').boundingBox())?.height)
     .toBeLessThan(80);
@@ -390,11 +395,12 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
     .toBeLessThan(2);
   await page.keyboard.press('Backspace');
 
-  // A block folds to its command.
-  await long.getByRole('button', { name: 'Fold output' }).click();
+  // A click on its command line folds a block to it, another unfolds it.
+  await long.locator('header').click({ position: { x: 40, y: 8 } });
   await expect(long.locator('.vp-card-line')).toHaveCount(1);
-  await long.getByRole('button', { name: 'Show output' }).click();
+  await long.locator('header').click({ position: { x: 40, y: 8 } });
   await expect(long.locator('.vp-card-line')).toHaveCount(81);
+  await page.keyboard.press('Escape');
 
   // Find goes through the blocks.
   await page.keyboard.press('Control+Shift+f');
@@ -428,7 +434,7 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   await page.keyboard.press('Escape');
   await expect(selected).toHaveCount(0);
   // A click selects a block, Ctrl+C copies it, typing goes on at the prompt.
-  await long.locator('header').click({ position: { x: 40, y: 8 } });
+  await long.locator('.vp-card-body').click({ position: { x: 40, y: 8 } });
   await expect(long).toHaveAttribute('data-selected', 'true');
   await page.keyboard.press('Control+c');
   await expect(page.getByText('Copied', { exact: true })).toBeVisible();
@@ -463,5 +469,5 @@ test('shows the header of a running command whose output fills the screen', asyn
   await page.keyboard.press('Control+c');
   await expect(header).toHaveCount(0);
   const card = page.getByTestId('block-card').filter({ hasText: 'tail -f' });
-  await expect(card.getByTestId('block-card-status')).toContainText('✗ 130');
+  await expect(card).toHaveAttribute('data-failed', 'true');
 });

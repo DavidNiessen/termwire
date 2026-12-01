@@ -92,18 +92,29 @@ export interface MenuEntry {
 
 export type MenuItemDef = MenuEntry | { separator: true };
 
+/** Long menus (a block's actions) use smaller rows, as Warp's do. */
+const denseItem = 'h-7 rounded-[7px] text-[13px] font-medium pointer-coarse:h-10 [&>svg]:size-3.5';
+
 function renderEntries(
   items: MenuItemDef[],
   Item: typeof DropdownPrimitive.Item | typeof ContextPrimitive.Item,
   Sep: typeof DropdownPrimitive.Separator | typeof ContextPrimitive.Separator,
+  dense = false,
 ) {
   return items.map((item, i) =>
     item.separator ? (
-      <Sep key={`sep-${String(i)}`} className="bg-border-strong mx-1 my-1.5 h-px" />
+      <Sep
+        key={`sep-${String(i)}`}
+        className={cn('bg-border-strong mx-1 h-px', dense ? 'my-1' : 'my-1.5')}
+      />
     ) : (
       <Item
         key={`item-${String(i)}`}
-        className={cn(menuItem, item.danger && 'text-danger [&>svg]:text-danger')}
+        className={cn(
+          menuItem,
+          dense && denseItem,
+          item.danger && 'text-danger [&>svg]:text-danger',
+        )}
         disabled={item.disabled}
         onSelect={item.onSelect}
       >
@@ -155,11 +166,14 @@ export function PointMenu({
   y,
   items,
   onClose,
+  dense = false,
 }: {
   x: number;
   y: number;
   items: MenuItemDef[];
   onClose: () => void;
+  /** Smaller rows, for long menus. */
+  dense?: boolean;
 }) {
   return (
     <DropdownPrimitive.Root open modal={false} onOpenChange={(o) => (o ? undefined : onClose())}>
@@ -179,7 +193,7 @@ export function PointMenu({
           collisionPadding={8}
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
-          {renderEntries(items, DropdownPrimitive.Item, DropdownPrimitive.Separator)}
+          {renderEntries(items, DropdownPrimitive.Item, DropdownPrimitive.Separator, dense)}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
     </DropdownPrimitive.Root>

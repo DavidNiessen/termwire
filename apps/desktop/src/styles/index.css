@@ -614,22 +614,32 @@
   );
   box-shadow: inset 3px 0 0 var(--vp-select, #3b82f6);
 }
-.vp-card-fold {
-  position: absolute;
-  left: 0;
-  top: calc(10px + (var(--vp-line) - 14px) / 2);
-  display: grid;
-  place-items: center;
-  width: 10px;
-  height: 14px;
-  color: var(--text-subtle);
-  opacity: 0;
-  transition: opacity 120ms ease;
+.vp-card-head {
+  cursor: pointer;
 }
-.vp-card:hover .vp-card-fold,
-.vp-card-fold[aria-expanded='false'],
-.vp-card-fold:focus-visible {
-  opacity: 1;
+.vp-card-folded {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+.vp-card-bookmark {
+  color: var(--vp-bookmark, #e5b84a);
+}
+/* A bookmarked block: a yellow bar on its left. */
+.vp-card[data-bookmarked]:not([data-selected]) {
+  box-shadow: inset 3px 0 0 var(--vp-bookmark, #e5b84a);
+}
+/* Filtering a block's output (block menu → Filter block output). */
+.vp-card-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border-input, var(--border));
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-family: var(--font-sans, system-ui);
+  font-size: 12px;
 }
 .vp-card-meta {
   display: flex;
