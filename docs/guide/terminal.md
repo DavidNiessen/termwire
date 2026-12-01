@@ -71,7 +71,7 @@ Suggestions follow the shell you are in. Command Prompt is offered cmd's own com
 | <kbd>Ctrl</kbd>+<kbd>Space</kbd>           | Show suggestions now              |
 | <kbd>Esc</kbd>                             | Hide the list                     |
 
-**Inline suggestions** show the rest of the best matching command from your history in grey after the cursor, like fish and Warp. In **Settings → Terminal → Suggestions** you can choose to see the list only when you press <kbd>Tab</kbd> (then <kbd>Tab</kbd> goes to the shell when there is nothing to suggest), and turn inline suggestions off.
+**Inline suggestions** show the rest of the best matching command from your history in grey after the cursor, like fish and Warp. In PowerShell, the shell integration turns PSReadLine's own predictions off for the session, so only one suggestion shows. In **Settings → Terminal → Suggestions** you can choose to see the list only when you press <kbd>Tab</kbd> (then <kbd>Tab</kbd> goes to the shell when there is nothing to suggest), and turn inline suggestions off.
 
 ## Syntax highlighting
 
