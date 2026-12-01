@@ -18,8 +18,8 @@ afterEach(() => {
   term = null;
 });
 
-function setup() {
-  const t = new Terminal({ cols: 40, rows: 8, allowProposedApi: true });
+function setup(rows = 8) {
+  const t = new Terminal({ cols: 40, rows, allowProposedApi: true });
   term = t;
   const tracker = attachBlocks(t, {
     enabled: () => false,
@@ -122,6 +122,47 @@ describe('block view', () => {
     expect(s.cards).toEqual([]);
     await s.run('echo hi', 'hi\r\n');
     expect(s.cards.map((c) => c.command)).toEqual(['echo hi']);
+  });
+
+  it('shows the prompt after clear and Ctrl+L, which draw it on the top row', async () => {
+    const s = setup(24);
+    await s.write(`${A}$ ${B}`);
+    await s.run('ls', 'a\r\nb\r\n');
+    await s.run('ls', 'a\r\nb\r\n');
+    await s.run('clear', '\x1b[H\x1b[2J\x1b[3J');
+    expect(s.shown()).toBe('$');
+    await s.run('echo hi', 'hi\r\n');
+    expect(s.cards.map((c) => c.command)).toEqual(['echo hi']);
+    expect(s.shown()).toBe('$');
+    // Ctrl+L at the prompt (bash): the screen is erased and the prompt drawn again on top.
+    await s.run('ls', 'a\r\n');
+    await s.write(`\x1b[H\x1b[2J${A}$ ${B}`);
+    expect(s.shown()).toBe('$');
+    expect(s.cards.map((c) => c.command)).toEqual(['echo hi', 'ls']);
+  });
+
+  it('shows the prompt after a clear that ConPTY redraws in place', async () => {
+    const s = setup(24);
+    await s.write(`${A}PS> ${B}`);
+    await s.run('dir', 'a\r\nb\r\n');
+    await s.run('dir', 'a\r\nb\r\n');
+    // Clear-Host through ConPTY: the cursor goes home and the rows are blanked one by one.
+    const blank = Array.from({ length: 24 }, (_, i) => `\x1b[${String(i + 1)};1H\x1b[K`).join('');
+    await s.write(`cls\r\n${E('cls')}${C}${blank}\x1b[H${D(0)}${A}PS> ${B}`);
+    expect(s.shown()).toBe('PS>');
+    await s.run('echo hi', 'hi\r\n');
+    expect(s.cards.at(-1)?.command).toBe('echo hi');
+    expect(s.shown()).toBe('$');
+    // Commands drawn over the rows where `cls` was typed come out whole.
+    for (let i = 0; i < 5; i++) await s.run(`echo ${String(i)}`, `${String(i)}\r\n`);
+    expect(s.cards.slice(-6).map((c) => [c.command, c.outputText])).toEqual([
+      ['echo hi', 'hi'],
+      ['echo 0', '0'],
+      ['echo 1', '1'],
+      ['echo 2', '2'],
+      ['echo 3', '3'],
+      ['echo 4', '4'],
+    ]);
   });
 
   it('switches to full screen for the alternate screen and back', async () => {

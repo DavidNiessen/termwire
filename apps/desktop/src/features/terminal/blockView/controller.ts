@@ -250,8 +250,20 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       return false;
     }),
   );
+  /**
+   * The cursor went above the first row that is not a card (`clear` or Ctrl+L redrawn in
+   * place, as ConPTY does, or a program moving to the top): what is drawn there shows.
+   */
+  const followCursor = () => {
+    const buf = term.buffer.active;
+    if (buf.type !== 'normal' || !floor || floor.isDisposed) return;
+    if (buf.baseY + buf.cursorY >= floor.line) return;
+    floor.dispose();
+    floor = term.registerMarker(0);
+  };
   disposables.push(
     term.onWriteParsed(() => {
+      followCursor();
       updateMode();
       if (pendingCapture) captureNow();
       deps.onChange();
