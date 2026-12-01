@@ -304,7 +304,7 @@
     "detect": "Choose a file and detect the format…",
     "fromCloud": "Cloud",
     "fromFile": "File",
-    "knownHosts": "Trusted host keys, including @cert-authority entries",
+    "knownHosts": "Trusted host keys, including @cert-authority entries. Adds no hosts: import ~/.ssh/config for those",
     "moba": "Bookmarks and folders from MobaXterm",
     "openssh": "Hosts, jump hosts, forwards and identity files from ~/.ssh/config",
     "provider": "Provider",
