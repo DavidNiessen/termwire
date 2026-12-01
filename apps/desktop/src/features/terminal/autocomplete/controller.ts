@@ -4,8 +4,8 @@
  * suggestions after the shell echoes what was typed, and accepts one by typing keys.
  *
  * Two things are shown: the suggestion list at the cursor, and "ghost text" — the rest of the
- * best matching command from history, drawn dimmed after the cursor like fish and Warp do (→
- * or End accepts it). In `auto` mode the list opens while typing; in `tab` mode it opens only
+ * line with the first suggestion that continues it (a subcommand, a path, a command from
+ * history, …), drawn dimmed after the cursor like fish and Warp do (→ or End accepts it). In `auto` mode the list opens while typing; in `tab` mode it opens only
  * on Tab (or Ctrl+Space), and Tab goes to the shell when there is nothing to suggest.
  */
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
@@ -127,13 +127,13 @@ export function acceptKeys(item: CompletionItem): string {
 }
 
 /**
- * The ghost text for `input`: the rest of the best history suggestion that continues the
- * whole line. Only offered with the cursor at the end of the line.
+ * The ghost text for `input`: the rest of the line with the first of `items` (in the list's
+ * order) that continues it. Only offered with the cursor at the end of the line.
  */
 export function ghostFor(input: InputLine, items: CompletionItem[]): string | null {
   if (input.cursor !== input.line.length || !input.line.trim()) return null;
   for (const item of items) {
-    if (item.kind !== 'history' || item.deleteAfter !== 0) continue;
+    if (item.deleteAfter !== 0) continue;
     const head = input.line.slice(0, input.line.length - item.deleteBefore);
     const full = head + item.text;
     if (full.length > input.line.length && full.startsWith(input.line)) {
@@ -452,7 +452,9 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     if (mine !== seq) return;
     const word = wordBefore(input);
     ready = { line: input.line, cursor: input.cursor, items, word };
-    const rest = deps.ghost() ? ghostFor(input, items) : null;
+    // The first suggestion as the list shows it.
+    const listed = listItems(items, word);
+    const rest = deps.ghost() ? ghostFor(input, listed.length > 0 ? listed : items) : null;
     setGhost(rest ? input.line + rest : null);
     if (deps.mode() === 'auto' || wantOpen || view) {
       wantOpen = false;

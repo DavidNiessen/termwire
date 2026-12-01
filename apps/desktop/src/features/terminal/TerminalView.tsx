@@ -39,6 +39,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -762,10 +763,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       };
     };
     let liveFrame = 0;
-    const measureLive = () => {
-      if (liveFrame) return;
-      liveFrame = requestAnimationFrame(() => {
-        liveFrame = 0;
+    /** What block rendering shows of the terminal, from its state now. */
+    const measureNow = () => {
+      if (liveFrame) cancelAnimationFrame(liveFrame);
+      liveFrame = 0;
+      {
         const view = blockViewRef.current;
         if (!view) return;
         const screen = term.element?.querySelector('.xterm-screen');
@@ -798,8 +800,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             ? cur
             : { skip, rows, total, cell, cellWidth },
         );
-      });
+      }
     };
+    const measureLive = () => {
+      if (!liveFrame) liveFrame = requestAnimationFrame(measureNow);
+    };
+    // The terminal draws its rows in an animation frame: the part of it shown, and its height,
+    // change in that same frame. A frame later, a command's new line or a new prompt would show
+    // for a moment where the rows shown before still are (a blank row, the prompt twice).
+    term.onRender(() => {
+      if (layoutRef.current === 'classic') return;
+      flushSync(measureNow);
+    });
     const blockView = attachBlockView(term, {
       // cmd reports no command lines: its output could not be told from its prompts.
       enabled: () =>
@@ -844,7 +856,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           next = rest;
         }
         cardsRef.current = next;
-        setCards(next);
+        // In place before the terminal draws the prompt under them (see `onRender` above).
+        flushSync(() => setCards(next));
       },
       onClear: () => {
         cardsRef.current = [];

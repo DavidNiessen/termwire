@@ -82,6 +82,11 @@ const TYPED_MS = 1000;
 const QUIET_MS = 150;
 /** The prompt is held at most this long for the shell to draw it again. */
 const HOLD_MS = 1500;
+/**
+ * A command that just started shows only its command line for this long: one that finishes
+ * meanwhile goes straight to its block, without its rows showing for a frame or two first.
+ */
+const START_MS = 120;
 
 /**
  * How the shell draws its prompt again on `REDRAW_KEY` (`OSC 633;P;Redraw=…`): `line` redraws
@@ -174,6 +179,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   /** The shell was asked to draw its prompt again: the hold ends when it did. */
   let awaitingRedraw = false;
   let releaseAfterWrite = false;
+  let startTimer: ReturnType<typeof setTimeout> | null = null;
 
   const release = () => {
     if (!hold) return;
@@ -426,6 +432,14 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       writeInput?.dispose();
       writeInput = term.registerMarker(0);
     } else if (data.startsWith('C') || data.startsWith('D')) {
+      // Shown in full once it has run for a moment (see `START_MS`).
+      if (data.startsWith('C')) {
+        if (startTimer) clearTimeout(startTimer);
+        startTimer = setTimeout(() => {
+          startTimer = null;
+          deps.onChange();
+        }, START_MS);
+      }
       // A command started: what came at the prompt stays with it.
       commandMarked = true;
       if (data.startsWith('C')) dropBackground();
@@ -568,6 +582,17 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
         }
       }
       last = Math.min(term.rows - 1, last);
+      const blocks = deps.tracker.blocks();
+      const b = blocks[blocks.length - 1];
+      if (
+        b?.output &&
+        !b.output.isDisposed &&
+        b.finishedAt === null &&
+        b.startedAt !== null &&
+        Date.now() - b.startedAt < START_MS
+      ) {
+        last = Math.min(last, Math.max(skip, b.output.line - 1 - buf.viewportY));
+      }
       return { skip, rows: Math.max(1, last - skip + 1) };
     },
     firstLiveRow: floorLine,
@@ -607,6 +632,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (cards.length > 0) deps.onCards(cards);
     },
     dispose: () => {
+      if (startTimer) clearTimeout(startTimer);
       dropBackground();
       inputAt?.dispose();
       lastCursor?.dispose();

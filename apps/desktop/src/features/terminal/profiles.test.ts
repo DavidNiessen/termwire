@@ -34,11 +34,12 @@ describe('terminal profiles', () => {
     expect(visibleProfiles(doc({ profiles })).map((p) => p.id)).toEqual(['b', 'c']);
   });
 
-  it('opens the last used profile unless New tab is set to the default', () => {
+  it('opens the default profile, or the last used one when New tab is set to it', () => {
     const profiles = [profile('a'), profile('b'), profile('c', { hidden: true })];
-    const d = doc({ profiles, defaultProfile: 'a', lastUsed: 'b' });
+    const d = doc({ profiles, defaultProfile: 'a', lastUsed: 'b', newTab: 'last' });
     expect(newTabProfile(d)?.id).toBe('b');
     expect(newTabProfile({ ...d, newTab: 'default' })?.id).toBe('a');
+    expect(newTabProfile(doc({ profiles, defaultProfile: 'a', lastUsed: 'b' }))?.id).toBe('a');
     // A profile that was hidden or removed since falls back to the default.
     expect(newTabProfile({ ...d, lastUsed: 'c' })?.id).toBe('a');
     expect(newTabProfile({ ...d, lastUsed: 'gone' })?.id).toBe('a');
@@ -84,7 +85,10 @@ describe('terminal profiles', () => {
     expect(d.defaultProfile).toBeNull();
     expect(d.newTab).toBe('default');
     expect(d.detected).toBe(true);
-    expect(normalizeProfiles({ newTab: 'other' }).newTab).toBe('last');
+    expect(normalizeProfiles({ newTab: 'other' }).newTab).toBe('default');
+    // `last` was stored by itself before the default changed: only a chosen one is kept.
+    expect(normalizeProfiles({ newTab: 'last' }).newTab).toBe('default');
+    expect(normalizeProfiles({ newTab: 'last', newTabChosen: true }).newTab).toBe('last');
     const themed = normalizeProfiles({
       profiles: [{ id: 'a', name: 'A', program: 'zsh', theme: 'dracula' }],
     });

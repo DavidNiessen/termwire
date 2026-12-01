@@ -384,6 +384,10 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   // Scrolling back through the output keeps its command on top.
   await scroll.hover();
   await page.mouse.wheel(0, -600);
+  // The wheel is handled after it returns: wait until the view has left the bottom.
+  await expect
+    .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeGreaterThan(300);
   const top = (await scroll.boundingBox())?.y ?? 0;
   await expect
     .poll(async () => Math.abs(((await long.locator('header').boundingBox())?.y ?? -99) - top))

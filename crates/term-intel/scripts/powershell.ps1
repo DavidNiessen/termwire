@@ -45,6 +45,13 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $global:LASTEXITCODE = $code
     "$out$text$e]633;B$a"
   }
+  # Termwire draws its own inline suggestions: PSReadLine's predictions (2.1 and later) would
+  # show a second one, which Windows' console draws on a black background. Only this session.
+  try {
+    if ((Get-Command Set-PSReadLineOption -ErrorAction Ignore).Parameters.ContainsKey('PredictionSource')) {
+      Set-PSReadLineOption -PredictionSource None
+    }
+  } catch {}
   if (Get-Command PSConsoleHostReadLine -ErrorAction Ignore) {
     $Global:__VpReadLine = $function:PSConsoleHostReadLine
     function Global:PSConsoleHostReadLine {

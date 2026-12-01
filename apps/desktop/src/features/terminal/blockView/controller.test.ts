@@ -99,6 +99,9 @@ describe('block view', () => {
     await s.write(`${A}$ ${B}`);
     await s.run('ls', 'a\r\n');
     await s.write(`top\r\n${E('top')}${C}one\r\ntwo`);
+    // Just started, it shows its command line only: a quick command goes straight to a card.
+    expect(s.shown()).toBe('$ top');
+    await new Promise((resolve) => setTimeout(resolve, 150));
     expect(s.shown()).toBe('$ top\none\ntwo');
     await s.write('\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight');
     expect(s.view.window()).toEqual({ skip: 0, rows: 8 });
