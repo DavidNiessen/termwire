@@ -37,6 +37,10 @@ At least one method other than the PIN, auto-unlock and recovery codes always re
 
 Changing the master password or the PIN, adding a security key, turning on device unlock or auto-unlock and creating recovery codes ask you first to confirm with one of the vault's unlock methods (a recovery code is used up), as deleting the vault does: someone at an unlocked, unattended computer cannot add their own way in. Recovery codes are saved through the system save dialog, which asks before it replaces a file.
 
+Removing a method or changing the master password stops it from opening this vault file from now on, but not an **old copy** of the file: whoever knew the old secret and has such a copy (a backup, a synced copy) can still decrypt it, also later data if they get the new file. **Settings → Security → Vault key → Rotate vault key** re-encrypts everything with a new key, so nothing that held the old one can read the vault any more; Termwire suggests it after you remove a password, security key, device unlock or recovery codes. It keeps the master password, auto-unlock, the PIN and (a new set of) recovery codes, removes device unlock and security keys, and gives the vault a new identity: pair your other devices again afterwards.
+
+Termwire also notices unlock methods and settings that were put into the vault file behind its back, undoes them and warns you after unlocking.
+
 What each method protects against, and how, is in [Vault cryptography](/security/vault-crypto#key-slots).
 
 ::: info Android

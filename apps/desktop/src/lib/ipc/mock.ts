@@ -331,6 +331,8 @@ let vault: VaultStatus = {
   locked: true,
   methods: { ...NO_METHODS },
   needsNewPassword: false,
+  rotationSuggested: false,
+  integrityIssues: [],
   capabilities: {
     device: 'windowsHello',
     deviceAvailable: true,
@@ -693,6 +695,36 @@ const handlers: Record<string, Handler> = {
     if (pin === null) mockPins.delete(vault.active ?? '');
     else mockPins.set(vault.active ?? '', pin);
     return setMethods({ pin: pin !== null, pinAttemptsLeft: pin === null ? 0 : 5 });
+  },
+  vault_rotate_key: (a) => {
+    requireUnlocked();
+    const name = vault.active ?? '';
+    const m = methodsByVault.get(name) ?? NO_METHODS;
+    if (!m.password)
+      throw { code: 'invalid', message: 'rotating the vault key needs a master password' };
+    if (a.password !== 'password') wrongPassword();
+    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    const codes =
+      m.recoveryCodes > 0
+        ? Array.from({ length: 8 }, () =>
+            [...crypto.getRandomValues(new Uint8Array(20))]
+              .map((b) => alphabet[b & 31])
+              .join('')
+              .replace(/(.{4})(?=.)/g, '$1-'),
+          )
+        : [];
+    mockRecovery.set(name, codes.map(normalizeCode));
+    const keepPin = m.pin && m.sessionBound;
+    if (!keepPin) mockPins.delete(name);
+    const status = setMethods({
+      device: false,
+      passkeys: [],
+      pin: keepPin,
+      pinAttemptsLeft: keepPin ? 5 : 0,
+      recoveryCodes: codes.length,
+    });
+    vault = { ...status, rotationSuggested: false };
+    return { status: vault, recoveryCodes: codes, logsLost: 0 };
   },
   vault_set_session_unlock: (a) => {
     mockPins.delete(vault.active ?? '');

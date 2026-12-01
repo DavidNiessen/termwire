@@ -68,14 +68,38 @@ Rules enforced by the core:
 - Header changes run in one SQLite write transaction that re-reads the stored header, so two handles of the same file (the app and the delete dialog's check, for example) neither lose nor undo each other's changes.
 - With two-factor unlock on, the password-only slot is **replaced** by a `password-passkey` slot, so the password alone no longer opens the vault. Several security keys can be added for two-factor unlock (each its own combined slot).
 
-### What the header does not protect
+### Header integrity
 
-The AAD binds each slot on its own. The header as a whole — the list of slots and their failure counters — is plain JSON without a MAC, so someone who can **write** the vault file can:
+The AAD binds each slot on its own; the header as a whole is plain JSON. Since this version it carries an integrity record, written with every header change made while the vault is unlocked:
 
-- delete slots, or reset a PIN slot's failure counter (with that much access they can usually also copy the file and the PIN's device secret and guess offline, see [PIN](#pin-pin)),
-- put back an **older copy** of a slot, for example a password slot from a backup of the file: the old password then opens the vault again, and so does a removed security key or a used recovery code. Removing a method or changing the password therefore protects only against people who never had a copy of the file with the old slot.
+```text
+integrity = { slots: [hex(SHA-256(json(slot without its failure counter)))],
+              quickPin: hex(SHA-256(json(session PIN))) | null, sessionBound, mac }
+mac = HMAC-SHA256(HKDF-SHA256(salt = vault id, VK, info = "termwire/header-mac/v1"),
+                  json(vault id, slots, quickPin, sessionBound))
+```
 
-The VK itself never changes. Changing the password or removing a method re-wraps the VK but does not re-encrypt the data, so anyone who ever held the VK (an old slot and its secret, a former paired device, an export and its passphrase) can decrypt this vault's data — also data written later, if they get the file or the sync storage. There is no header MAC and no key rotation yet. If an unlock method or a copy of the file may be compromised, treat the secrets in the vault as exposed: change them, and start a new vault (restoring a backup or pairing keeps the old vault key).
+On every unlock, and whenever another handle changed the header, Termwire checks it: a slot that is present but not listed (for example an old password slot copied in from a backup), a session PIN other than the listed one and a changed setting are **removed or restored and reported** (a warning after unlocking, details in **Settings → Security**). Listed slots that are missing are normal: a PIN slot removed after 5 wrong PINs and a recovery code used while the vault was locked leave without the vault key.
+
+What it does not protect against, because nothing in the file is out of reach of someone who can **write** it:
+
+- deleting slots, or resetting a PIN slot's failure counter (with that much access they can usually also copy the file and, unless a TPM holds it, the PIN's device secret, see [PIN](#pin-pin)),
+- putting back an **older copy of the whole header**, which carries its own valid integrity record: an old password, a removed security key or a used recovery code then opens the vault again.
+
+### Rotating the vault key
+
+Changing the password or removing a method re-wraps the VK but does not re-encrypt the data, so anyone who ever held the VK (an old slot and its secret, a former paired device, an export and its passphrase) can decrypt this vault's data, also data written later if they get the file or the sync storage. **Settings → Security → Vault key → Rotate vault key** ends that. After checking the master password, Termwire in one SQLite transaction:
+
+1. generates a new random VK and a new vault id,
+2. re-encrypts every document and every op under the new VK, with the new vault id in their associated data, and marks all ops as this device's own so they are uploaded again,
+3. writes a new header: the master password (fresh salt), auto-unlock (a new key-store key), the session PIN (`P` re-encrypted) and, if there were any, a new set of recovery codes. Device unlock, security keys, two-factor unlock and a stored PIN cannot be re-wrapped without their secrets and are removed, together with their key-store entries, TPM, Windows Hello and Secure Enclave keys,
+4. drops this device's sync state for the old id,
+
+then checkpoints SQLite's write-ahead log, so the old ciphertexts do not linger there (`secure_delete` wipes freed pages in the file), and re-encrypts the session logs under the new log subkey (chunk by chunk, same layout).
+
+Afterwards the old VK opens nothing in the file, and an old header put back unwraps only the old VK, which fails to load the data. Because the vault id changes, sync writes to a fresh `vault-<id>/` folder in the storage. The old folder stays until you delete it, and other devices keep the old key and id until they are paired again. Backups made before keep the old key. Open sessions must be closed first, since their logs are written with the current key. With two-factor unlock on, turn it off first: the password alone must open the vault to rotate it.
+
+Removing or replacing a password, security key, device credential or recovery codes sets a flag in the header, and **Settings → Security** then suggests rotating the key. If an unlock method or a copy of the file may be compromised, rotate the key and change the secrets stored in the vault.
 
 ### Windows Hello (`device`, Windows)
 

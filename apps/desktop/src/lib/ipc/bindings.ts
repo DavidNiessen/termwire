@@ -98,6 +98,16 @@ export const commands = {
 	 *  differently in the two modes: set it again afterwards.
 	 */
 	vaultSetSessionUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_session_unlock", { enabled }, options),
+	/**
+	 *  Rotates the vault key of the open vault after checking its master password, which stays.
+	 *  Afterwards nothing that held the old key — a removed password or security key, a used
+	 *  recovery code, a former paired device, an export — can decrypt the vault's data. The vault
+	 *  gets a new id: other devices must be paired again, and sync starts afresh in the storage.
+	 *  Kept: the master password, auto-unlock (with a new key), the session PIN and a new set of
+	 *  recovery codes if it had any. Everything else (device unlock, security keys, a stored
+	 *  PIN) is removed and can be set up again.
+	 */
+	vaultRotateKey: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<RotationResult_Serialize>("vault_rotate_key", { password }, options),
 	listHosts: (options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize[]>("list_hosts", undefined, options),
 	saveHost: (entity: Host_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize>("save_host", { entity }, options),
 	/**  Deletes a host together with its inline secrets and port-forwarding rules. */
@@ -1631,6 +1641,33 @@ export type ResolvedConfig_Serialize = {
 	ancestry: GroupId[],
 };
 
+/**  What rotating the vault key did. */
+export type RotationResult = RotationResult_Serialize | RotationResult_Deserialize;
+
+/**  What rotating the vault key did. */
+export type RotationResult_Deserialize = {
+	status: VaultStatus_Deserialize,
+	/**
+	 *  The new recovery codes (the old ones no longer work), to show once; empty if the vault
+	 *  had none.
+	 */
+	recoveryCodes: string[],
+	/**  Session logs that could not be re-encrypted and can no longer be opened. */
+	logsLost: number,
+};
+
+/**  What rotating the vault key did. */
+export type RotationResult_Serialize = {
+	status: VaultStatus_Serialize,
+	/**
+	 *  The new recovery codes (the old ones no longer work), to show once; empty if the vault
+	 *  had none.
+	 */
+	recoveryCodes: string[],
+	/**  Session logs that could not be re-encrypted and can no longer be opened. */
+	logsLost: number,
+};
+
 /**  Identifier of a [`crate::PortForwardRule`]. */
 export type RuleId = string;
 
@@ -2186,6 +2223,16 @@ export type VaultStatus_Deserialize = {
 	methods: MethodsInfo,
 	/**  The vault was just opened with a recovery code and needs a new master password. */
 	needsNewPassword: boolean,
+	/**
+	 *  A password, security key, device credential or recovery codes were removed or
+	 *  replaced since the vault key was last rotated (see `vault_rotate_key`).
+	 */
+	rotationSuggested: boolean,
+	/**
+	 *  Unlock methods or settings found changed outside Termwire in the vault file, and
+	 *  undone (see `vault::Vault::integrity_issues`).
+	 */
+	integrityIssues: string[],
 	capabilities: UnlockCapabilities_Deserialize,
 };
 
@@ -2201,6 +2248,16 @@ export type VaultStatus_Serialize = {
 	methods: MethodsInfo,
 	/**  The vault was just opened with a recovery code and needs a new master password. */
 	needsNewPassword: boolean,
+	/**
+	 *  A password, security key, device credential or recovery codes were removed or
+	 *  replaced since the vault key was last rotated (see `vault_rotate_key`).
+	 */
+	rotationSuggested: boolean,
+	/**
+	 *  Unlock methods or settings found changed outside Termwire in the vault file, and
+	 *  undone (see `vault::Vault::integrity_issues`).
+	 */
+	integrityIssues: string[],
 	capabilities: UnlockCapabilities_Serialize,
 };
 

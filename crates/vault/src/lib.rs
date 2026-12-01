@@ -27,6 +27,7 @@ pub mod crypto;
 mod entity;
 mod error;
 pub mod hlc;
+mod integrity;
 mod quick;
 pub mod recovery;
 pub mod slots;
@@ -39,7 +40,8 @@ pub use quick::QuickUnlock;
 pub use recovery::RECOVERY_CODE_COUNT;
 pub use slots::{KEY_STORE_DEVICE, MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret};
 pub use store::{
-    ChangeEvent, CreateOptions, FORMAT_VERSION, SealedOp, UnlockOutcome, Vault, unwrap_exported_key,
+    ChangeEvent, CreateOptions, FORMAT_VERSION, Rotated, SealedOp, UnlockOutcome, Vault,
+    unwrap_exported_key,
 };
 
 #[cfg(test)]

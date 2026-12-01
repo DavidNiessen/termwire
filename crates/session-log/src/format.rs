@@ -20,7 +20,7 @@
 use crate::LogError;
 use crate::meta::LogId;
 use serde::{Deserialize, Serialize};
-use std::io::Read;
+use std::io::{Read, Write};
 use vault::SymmetricKey;
 
 /// File magic, including the format version byte.
@@ -150,4 +150,38 @@ pub(crate) fn open_chunk(
         .split_first()
         .ok_or_else(|| LogError::Corrupt("empty chunk".into()))?;
     Ok((kind, body.to_vec()))
+}
+
+/// Re-encrypts log `expected` from `src` under `new` into `dst`, chunk by chunk: the same
+/// chunks with the same associated data, sealed with another key (after the vault key was
+/// rotated). Every chunk is authenticated with `old` first. A log whose writer crashed is
+/// copied up to its last complete chunk. Returns the number of chunks written.
+pub fn rekey(
+    mut src: impl Read,
+    mut dst: impl Write,
+    old: &SymmetricKey,
+    new: &SymmetricKey,
+    expected: LogId,
+) -> Result<u64, LogError> {
+    let id = read_log_id(&mut src)?;
+    if id != expected {
+        return Err(LogError::Corrupt("log id mismatch".into()));
+    }
+    dst.write_all(&preamble(&id))?;
+    let mut index = 0u64;
+    loop {
+        let record = match read_record(&mut src, index) {
+            Ok(Some(r)) => r,
+            Ok(None) | Err(LogError::Truncated { .. }) => break,
+            Err(e) => return Err(e),
+        };
+        let (kind, body) = open_chunk(old, &id, index, &record)?;
+        dst.write_all(&seal_chunk(new, &id, index, kind, &body)?)?;
+        index += 1;
+        if kind == KIND_END {
+            break;
+        }
+    }
+    dst.flush()?;
+    Ok(index)
 }

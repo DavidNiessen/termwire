@@ -77,6 +77,25 @@ impl QuickPin {
         Ok((out, p))
     }
 
+    /// The same session PIN for a vault with a new key and id (after a key rotation).
+    pub fn reseal(
+        &self,
+        old_vk: &SymmetricKey,
+        old_vault_id: Uuid,
+        new_vk: &SymmetricKey,
+        new_vault_id: Uuid,
+    ) -> Result<Self, VaultError> {
+        let p = self.open(old_vk, old_vault_id)?;
+        let mut out = Self {
+            id: Uuid::new_v4(),
+            created_at: self.created_at,
+            kdf: self.kdf.clone(),
+            blob: String::new(),
+        };
+        out.blob = B64.encode(new_vk.seal(&pin_aad(new_vault_id, &out)?, p.as_bytes())?);
+        Ok(out)
+    }
+
     /// Decrypts `P` with the vault key.
     pub fn open(&self, vk: &SymmetricKey, vault_id: Uuid) -> Result<SymmetricKey, VaultError> {
         let blob = B64

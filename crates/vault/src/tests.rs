@@ -908,3 +908,202 @@ fn the_session_setting_persists() {
     let v = Vault::open(&path).unwrap();
     assert!(!v.session_bound());
 }
+
+fn read_header(path: &std::path::Path) -> String {
+    Connection::open(path)
+        .unwrap()
+        .query_row("SELECT value FROM meta WHERE key = 'header'", [], |r| {
+            r.get(0)
+        })
+        .unwrap()
+}
+
+fn write_header(path: &std::path::Path, raw: &str) {
+    Connection::open(path)
+        .unwrap()
+        .execute("UPDATE meta SET value = ?1 WHERE key = 'header'", [raw])
+        .unwrap();
+}
+
+#[test]
+fn slots_put_back_from_an_old_copy_are_removed_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    v.add_slot(&factor_slot(SlotKind::Device, &*DEVICE))
+        .unwrap();
+    assert!(!v.rotation_suggested());
+    let old = read_header(&path);
+    // The device credential is revoked ...
+    let device = v.slot_of(SlotKind::Device).unwrap().id;
+    v.remove_slot(device).unwrap();
+    assert!(v.rotation_suggested());
+    v.lock();
+    drop(v);
+    // ... and someone who can write the file puts the old slot back into the header.
+    let old: serde_json::Value = serde_json::from_str(&old).unwrap();
+    let old_slot = old["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["kind"] == "device")
+        .unwrap()
+        .clone();
+    let mut header: serde_json::Value = serde_json::from_str(&read_header(&path)).unwrap();
+    header["slots"].as_array_mut().unwrap().push(old_slot);
+    write_header(&path, &header.to_string());
+    let mut v = Vault::open(&path).unwrap();
+    assert!(v.slot_of(SlotKind::Device).is_some());
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    assert!(
+        v.slot_of(SlotKind::Device).is_none(),
+        "the foreign slot is removed"
+    );
+    assert_eq!(v.integrity_issues().len(), 1, "{:?}", v.integrity_issues());
+    // Removed from the file too.
+    drop(v);
+    let v = Vault::open(&path).unwrap();
+    assert!(v.slot_of(SlotKind::Device).is_none());
+}
+
+#[test]
+fn a_forged_integrity_record_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    v.lock();
+    drop(v);
+    let mut header: serde_json::Value = serde_json::from_str(&read_header(&path)).unwrap();
+    header["sessionBound"] = serde_json::json!(false);
+    header["integrity"]["sessionBound"] = serde_json::json!(false);
+    write_header(&path, &header.to_string());
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    assert_eq!(v.integrity_issues().len(), 1);
+    // Sealed again: the next unlock is quiet.
+    v.lock();
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    assert!(v.integrity_issues().is_empty());
+}
+
+#[test]
+fn removals_while_locked_are_not_tampering() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    v.add_slot(&pin_slot(pin(), &*SECRET)).unwrap();
+    let codes = v.new_recovery_codes().unwrap();
+    v.lock();
+    let pin_id = v.slot_of(SlotKind::Pin).unwrap().id;
+    for _ in 0..MAX_PIN_ATTEMPTS {
+        let _ = v.unlock(pin_id, &SlotSecret::both(wrong_pin(), &*SECRET));
+    }
+    assert!(v.slot_of(SlotKind::Pin).is_none());
+    v.unlock_with_recovery_code(&codes[0]).unwrap();
+    assert!(v.integrity_issues().is_empty());
+    v.lock();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    assert!(v.integrity_issues().is_empty());
+}
+
+#[test]
+fn rotating_the_key_locks_out_every_old_way_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let host = Host::new("db", "db.example");
+    v.put(&host).unwrap();
+    let secret = v.put_secret(b"hunter2", false).unwrap();
+    v.put_settings("sync-state-x", &serde_json::json!({"head": 1}), true)
+        .unwrap();
+    v.add_slot(&factor_slot(SlotKind::Device, &*DEVICE))
+        .unwrap();
+    v.new_recovery_codes().unwrap();
+    let wrap = v
+        .set_quick_pin(pin(), KdfParams::insecure_for_tests())
+        .unwrap();
+    let old_id = v.vault_id();
+    let old_header = read_header(&path);
+    let transfer = SymmetricKey::generate().unwrap();
+    let old_key =
+        unwrap_exported_key(&transfer, &v.export_wrapped_key(&transfer).unwrap(), old_id).unwrap();
+
+    let new_id = uuid::Uuid::new_v4();
+    let keep = [NewSlot::password(
+        PW.as_bytes(),
+        KdfParams::insecure_for_tests(),
+    )];
+    let rotated = v
+        .rotate_key(new_id, &keep, true, &|r| {
+            r.starts_with("settings:sync-state-")
+        })
+        .unwrap();
+    assert_eq!(rotated.old_vault_id, old_id);
+    assert_eq!(v.vault_id(), new_id);
+    assert_eq!(rotated.recovery_codes.len(), RECOVERY_CODE_COUNT);
+    assert!(rotated.removed.iter().any(|s| s.kind == SlotKind::Device));
+    assert!(!v.rotation_suggested());
+    // The data is all there, under the new key.
+    assert_eq!(
+        v.get::<Host>(&host.id.to_string()).unwrap(),
+        Some(host.clone())
+    );
+    assert_eq!(&*v.get_secret(secret).unwrap(), b"hunter2");
+    assert!(v.get_settings("sync-state-x").unwrap().is_none());
+    // Every op is uploaded again under the new id.
+    let (ops, _) = v.local_ops_since(0).unwrap();
+    assert!(!ops.is_empty());
+    // The old in-memory PIN wrap is useless; a new one works.
+    v.lock();
+    assert!(v.unlock_quick(&wrap, pin()).is_err());
+    v.unlock_with_recovery_code(&rotated.recovery_codes[0])
+        .unwrap();
+    let fresh = v.quick_unlock().unwrap().unwrap();
+    v.lock();
+    v.unlock_quick(&fresh, pin()).unwrap();
+    drop(v);
+
+    // The old key opens nothing in the file any more.
+    let c = Connection::open(&path).unwrap();
+    let blobs: Vec<(String, Vec<u8>)> = c
+        .prepare("SELECT record, blob FROM docs")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(!blobs.is_empty());
+    for (record, blob) in &blobs {
+        for id in [old_id, new_id] {
+            let aad = format!("termwire/doc/v1|{id}|{record}");
+            assert!(old_key.open(aad.as_bytes(), blob).is_err());
+        }
+    }
+    // Nor does an old header put back: its slots unwrap the old key, which fails to load.
+    write_header(&path, &old_header);
+    let mut v = Vault::open(&path).unwrap();
+    assert!(v.unlock_with_password(PW.as_bytes()).is_err());
+    let device = v.slot_of(SlotKind::Device).unwrap().id;
+    assert!(
+        v.unlock(device, &SlotSecret::factor(&*DEVICE)).is_err(),
+        "a revoked device credential does not open the rotated data"
+    );
+}
+
+#[test]
+fn rotation_keeps_at_least_one_way_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
+    let id = v.vault_id();
+    assert!(matches!(
+        v.rotate_key(uuid::Uuid::new_v4(), &[], true, &|_| false),
+        Err(VaultError::LastUnlockMethod)
+    ));
+    assert!(v.rotate_key(id, &[], false, &|_| false).is_err());
+    // Nothing changed.
+    assert_eq!(v.vault_id(), id);
+    v.lock();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+}

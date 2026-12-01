@@ -51,6 +51,12 @@ pub struct VaultStatus {
     pub methods: MethodsInfo,
     /// The vault was just opened with a recovery code and needs a new master password.
     pub needs_new_password: bool,
+    /// A password, security key, device credential or recovery codes were removed or
+    /// replaced since the vault key was last rotated (see `vault_rotate_key`).
+    pub rotation_suggested: bool,
+    /// Unlock methods or settings found changed outside Termwire in the vault file, and
+    /// undone (see `vault::Vault::integrity_issues`).
+    pub integrity_issues: Vec<String>,
     pub capabilities: UnlockCapabilities,
 }
 
@@ -222,17 +228,20 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
             })
             .collect()
     })?;
-    let (active, locked, methods) = match state.vault.lock().as_ref() {
-        Some(open) => (
-            Some(open.name.clone()),
-            open.vault.is_locked(),
-            MethodsInfo::for_vault(
-                &open.vault,
-                state.sessions.lock().get(&open.vault.vault_id()),
+    let (active, locked, methods, rotation_suggested, integrity_issues) =
+        match state.vault.lock().as_ref() {
+            Some(open) => (
+                Some(open.name.clone()),
+                open.vault.is_locked(),
+                MethodsInfo::for_vault(
+                    &open.vault,
+                    state.sessions.lock().get(&open.vault.vault_id()),
+                ),
+                open.vault.rotation_suggested(),
+                open.vault.integrity_issues().to_vec(),
             ),
-        ),
-        None => (None, true, MethodsInfo::default()),
-    };
+            None => (None, true, MethodsInfo::default(), false, Vec::new()),
+        };
     let needs_new_password = !locked && active.is_some() && *state.recovered.lock() == active;
     Ok(VaultStatus {
         vaults: names,
@@ -241,6 +250,8 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
         locked,
         methods,
         needs_new_password,
+        rotation_suggested,
+        integrity_issues,
         capabilities: capabilities().await,
     })
 }
@@ -1425,6 +1436,172 @@ pub async fn vault_set_two_factor(
         add(&state, prepared, combined).await?;
     }
     status(&state).await
+}
+
+/// What rotating the vault key did.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RotationResult {
+    pub status: VaultStatus,
+    /// The new recovery codes (the old ones no longer work), to show once; empty if the vault
+    /// had none.
+    pub recovery_codes: Vec<String>,
+    /// Session logs that could not be re-encrypted and can no longer be opened.
+    pub logs_lost: u32,
+}
+
+/// Rotates the vault key of the open vault after checking its master password, which stays.
+/// Afterwards nothing that held the old key — a removed password or security key, a used
+/// recovery code, a former paired device, an export — can decrypt the vault's data. The vault
+/// gets a new id: other devices must be paired again, and sync starts afresh in the storage.
+/// Kept: the master password, auto-unlock (with a new key), the session PIN and a new set of
+/// recovery codes if it had any. Everything else (device unlock, security keys, a stored
+/// PIN) is removed and can be set up again.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_rotate_key(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    password: String,
+) -> CmdResult<RotationResult> {
+    use tauri::Manager as _;
+    let password = Zeroizing::new(password);
+    if app.state::<crate::sessions::SessionManager>().count() > 0 {
+        return Err(CmdError::invalid(
+            "close all sessions first: their logs are being written with the current key",
+        ));
+    }
+    let (name, snap) = {
+        let guard = state.vault.lock();
+        let open = guard
+            .as_ref()
+            .filter(|o| !o.vault.is_locked())
+            .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+        (open.name.clone(), Snapshot::of(&open.vault))
+    };
+    let password_slot = snap
+        .slots
+        .iter()
+        .find(|s| s.kind == SlotKind::Password)
+        .ok_or_else(|| {
+            CmdError::invalid(
+                "rotating the vault key needs a master password: set one first (with two-factor unlock on, turn it off first)",
+            )
+        })?
+        .id;
+    let recovery_codes = snap.slots.iter().any(|s| s.kind == SlotKind::RecoveryCode);
+    let auto_unlock = snap.slots.iter().any(|s| s.kind == SlotKind::AutoUnlock);
+    let new_id = Uuid::new_v4();
+    let kdf = kdf()?;
+    let slot = state.vault.clone();
+    let vault_id = snap.vault_id;
+    let (rotated, logs, keys) = tauri::async_runtime::spawn_blocking(move || {
+        let ks = platform::key_store();
+        let mut guard = slot.lock();
+        let open = guard
+            .as_mut()
+            .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
+            .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+        open.vault
+            .verify_slot(password_slot, &SlotSecret::password(password.as_bytes()))
+            .map_err(|e| match e {
+                VaultError::Authentication => {
+                    CmdError::new(ErrorCode::Authentication, "wrong master password")
+                }
+                e => e.into(),
+            })?;
+        let logs: Vec<session_log::LogId> = crate::commands::logs::load_index(&open.vault)
+            .map(|i| i.logs.iter().map(|m| m.id).collect())
+            .unwrap_or_default();
+        let old_key = open
+            .vault
+            .derive_subkey(crate::commands::logs::LOG_KEY_PURPOSE)?;
+        let auto = if auto_unlock {
+            Some(unlock::prepare_auto_unlock(ks.as_ref(), new_id)?)
+        } else {
+            None
+        };
+        let mut keep = vec![vault::NewSlot::password(password.as_bytes(), kdf)];
+        keep.extend(auto.as_ref().map(Prepared::as_new));
+        // Per-device sync state belongs to the old id.
+        let sync_state = format!("{}:{}", vault::SETTINGS_KIND, sync::STATE_SETTINGS_PREFIX);
+        let rotated = open
+            .vault
+            .rotate_key(new_id, &keep, recovery_codes, &|r| {
+                r.starts_with(&sync_state)
+            })
+            .inspect_err(|_| {
+                if let Some(p) = &auto {
+                    p.discard(ks.as_ref());
+                }
+            })?;
+        let new_key = open
+            .vault
+            .derive_subkey(crate::commands::logs::LOG_KEY_PURPOSE)?;
+        Ok::<_, CmdError>((rotated, logs, (old_key, new_key)))
+    })
+    .await
+    .map_err(join_err)??;
+
+    // Session logs: re-encrypted under the new key's log subkey.
+    let logs_dir = crate::commands::logs::logs_dir(&state);
+    let logs_lost = tauri::async_runtime::spawn_blocking(move || {
+        let (old, new) = keys;
+        logs.into_iter()
+            .filter(|id| !rekey_log(&logs_dir, *id, &old, &new))
+            .count() as u32
+    })
+    .await
+    .map_err(join_err)?;
+
+    // What the old slots kept outside the file: key-store entries, TPM keys, Windows Hello
+    // and Secure Enclave keys.
+    let ks = platform::key_store();
+    let device = platform::device();
+    for s in &rotated.removed {
+        if unlock::forget_slot(s, rotated.old_vault_id, ks.as_ref()) {
+            let _ = device.remove(&s.meta).await;
+        }
+    }
+    state.sessions.lock().remove(&rotated.old_vault_id);
+    record_opened(&state, &name, new_id);
+    Ok(RotationResult {
+        status: status(&state).await?,
+        recovery_codes: rotated
+            .recovery_codes
+            .iter()
+            .map(|c| c.as_str().to_owned())
+            .collect(),
+        logs_lost,
+    })
+}
+
+/// Re-encrypts session log `id` from `old` to `new` in place (through a temporary file).
+/// Returns whether the log is readable with `new` afterwards (a missing file counts as fine).
+fn rekey_log(
+    dir: &std::path::Path,
+    id: session_log::LogId,
+    old: &vault::SymmetricKey,
+    new: &vault::SymmetricKey,
+) -> bool {
+    let path = dir.join(format!("{}.sshlog", id.0));
+    if !path.exists() {
+        return true;
+    }
+    let tmp = path.with_extension("sshlog.rekey");
+    let result = (|| -> Result<(), session_log::LogError> {
+        let src = std::io::BufReader::new(std::fs::File::open(&path)?);
+        let dst = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        session_log::rekey(src, dst, old, new, id)?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        tracing::warn!(error = %e, "could not re-encrypt a session log");
+        let _ = std::fs::remove_file(&tmp);
+        return false;
+    }
+    true
 }
 
 /// Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). On

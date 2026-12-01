@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
 import { Logo } from '@/components/Logo';
 import { Button } from '@/components/ui/button';
@@ -247,6 +248,8 @@ function UnlockForm({
       setPin('');
       setKeyPin('');
       setCode('');
+      // Details are listed in Settings → Security.
+      if (next.integrityIssues.length > 0) toast.warning(t('unlock.integrityWarning'));
       onChange(next);
     } catch (err) {
       setError(errorMessage(err));
