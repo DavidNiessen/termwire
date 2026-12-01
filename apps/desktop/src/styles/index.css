@@ -520,7 +520,8 @@
   height: 100%;
   padding: 8px 4px 4px 10px;
 }
-.terminal-host .xterm-viewport {
+.terminal-host .xterm-viewport,
+.tmux-pane .xterm-viewport {
   background-color: transparent !important;
 }
 /*

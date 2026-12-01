@@ -350,6 +350,11 @@ function Terminal() {
       <Card title={t('settings.behaviour')}>
         {toggle('restoreTabs', t('settings.restoreTabs'), t('settings.restoreTabsHint'))}
         {toggle('autoReconnect', t('settings.autoReconnect'))}
+        {toggle(
+          'tmuxIntegration',
+          t('settings.tmuxIntegration'),
+          t('settings.tmuxIntegrationHint'),
+        )}
         {toggle('copyOnSelect', t('settings.copyOnSelect'))}
         {toggle('rightClickPaste', t('settings.rightClickPaste'))}
         {toggle('pasteGuard', t('settings.pasteGuard'), t('settings.pasteGuardHint'))}

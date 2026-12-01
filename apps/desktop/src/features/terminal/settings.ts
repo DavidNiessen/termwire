@@ -62,6 +62,8 @@ export interface TerminalSettings {
   triggers: TriggerRule[];
   /** Offer the host's saved password at a password prompt (`[sudo] password for me:`). */
   passwordAutofill: boolean;
+  /** Draw `tmux -CC` windows and panes natively. */
+  tmuxIntegration: boolean;
 }
 
 /** A user-defined output highlighting rule. */
@@ -112,4 +114,5 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   inlineImages: true,
   triggers: [],
   passwordAutofill: true,
+  tmuxIntegration: true,
 };

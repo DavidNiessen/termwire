@@ -719,7 +719,9 @@
     "addTrigger": "Auslöser hinzufügen",
     "removeTrigger": "Auslöser entfernen",
     "passwordAutofill": "Gespeicherte Passwörter bei Passwortabfragen anbieten",
-    "passwordAutofillHint": "Wenn ein Befehl wie sudo auf einem gespeicherten Host nach einem Passwort fragt, anbieten, das gespeicherte Passwort des Hosts einzugeben. Termwire tippt es direkt aus dem Tresor, nur nach deiner Bestätigung und nur, solange eine Passwortabfrage zu sehen ist."
+    "passwordAutofillHint": "Wenn ein Befehl wie sudo auf einem gespeicherten Host nach einem Passwort fragt, anbieten, das gespeicherte Passwort des Hosts einzugeben. Termwire tippt es direkt aus dem Tresor, nur nach deiner Bestätigung und nur, solange eine Passwortabfrage zu sehen ist.",
+    "tmuxIntegration": "tmux-Integration",
+    "tmuxIntegrationHint": "Wenn du tmux -CC (oder tmux -CC attach) startest, werden tmux-Fenster als Tabs und Bereiche als eigene Terminals mit eigenem Verlauf gezeigt. Sie laufen auf dem Server weiter, wenn du dich trennst oder die Verbindung abbricht."
   },
   "sftp": {
     "actions": "Aktionen",
@@ -1178,6 +1180,16 @@
       "offer": "Das für {{host}} gespeicherte Passwort eintragen?",
       "label": "Passwortabfrage",
       "fill": "Eintragen"
+    },
+    "tmux": {
+      "windows": "tmux-Fenster",
+      "newWindow": "Neues tmux-Fenster",
+      "closeWindow": "tmux-Fenster {{name}} schließen",
+      "splitRight": "Bereich nach rechts teilen",
+      "splitDown": "Bereich nach unten teilen",
+      "detach": "Trennen",
+      "detachHint": "Von tmux trennen: Es läuft auf dem Server weiter, tmux -CC attach holt es zurück",
+      "ended": "tmux-Steuermodus beendet"
     }
   },
   "window": {

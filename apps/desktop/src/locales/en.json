@@ -719,7 +719,9 @@
     "addTrigger": "Add trigger",
     "removeTrigger": "Remove trigger",
     "passwordAutofill": "Offer saved passwords at password prompts",
-    "passwordAutofillHint": "When a command such as sudo asks for a password on a saved host, offer to type the host's saved password. Termwire types it straight from the vault, only after you confirm, and only while a password prompt is showing."
+    "passwordAutofillHint": "When a command such as sudo asks for a password on a saved host, offer to type the host's saved password. Termwire types it straight from the vault, only after you confirm, and only while a password prompt is showing.",
+    "tmuxIntegration": "tmux integration",
+    "tmuxIntegrationHint": "When you run tmux -CC (or tmux -CC attach), show tmux windows as tabs and its panes as native splits with their own scrollback. They keep running on the server when you detach or the connection drops."
   },
   "sftp": {
     "actions": "Actions",
@@ -1178,6 +1180,16 @@
       "offer": "Fill the password saved for {{host}}?",
       "label": "Password prompt",
       "fill": "Fill"
+    },
+    "tmux": {
+      "windows": "tmux windows",
+      "newWindow": "New tmux window",
+      "closeWindow": "Close tmux window {{name}}",
+      "splitRight": "Split the pane right",
+      "splitDown": "Split the pane down",
+      "detach": "Detach",
+      "detachHint": "Detach from tmux: it keeps running on the server, and tmux -CC attach brings it back",
+      "ended": "tmux control mode ended"
     }
   },
   "window": {

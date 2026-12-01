@@ -176,6 +176,16 @@ A trigger watches the output of your terminals for a regular expression and acts
 
 **Hosts** limits a trigger to hosts whose name or a tag contains the text (`prod`), and leaving it empty applies it everywhere, local shells included. Only complete lines of output are checked — with [shell integration](#shell-integration), never the prompt or the command you typed — and not inside full-screen programs. A trigger fires at most once every five seconds per terminal, so a log scrolling past cannot flood the screen. A tab you are not looking at gets a bell when one fires.
 
+## tmux
+
+Run `tmux -CC` (or `tmux -CC attach` to get back to a running session) and Termwire draws tmux natively: its **windows become tabs** in a strip above the terminal and the **panes of a window become terminals of their own**, laid out exactly as tmux lays them out, each with its own scrollback and selection. Everything you type goes to the pane you are in.
+
+- Click a tab to switch windows, **+** for a new window, × to close one; the buttons on the right split the current pane to the right or downwards. tmux's own key bindings and commands work too — Termwire follows what tmux reports.
+- The panes' size follows the terminal's: resize the window or the split and tmux re-lays them out.
+- **Detach** leaves tmux running on the server; so does a dropped connection. `tmux -CC attach` brings everything back, with each pane's recent history.
+
+This needs tmux 3.2 or newer on the server. Turn it off with **tmux integration** in Settings → Terminal; `tmux -CC` then prints tmux's raw protocol instead.
+
 ## Shell integration
 
 Command blocks, exit codes, the working directory for new tabs and the best suggestions need **shell integration**: a few lines of shell script that mark where prompts, commands and output start (OSC 133 / 633) and report the working directory (OSC 7). It is on by default (**Settings → Terminal → Command blocks**).

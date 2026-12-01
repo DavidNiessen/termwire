@@ -285,3 +285,35 @@ test('offers the saved password at a sudo prompt and types it', async ({ page, i
   await page.keyboard.type('wrong\r');
   await expect.poll(() => text(page)).toContain('Sorry, try again.');
 });
+
+test('draws tmux -CC windows and panes natively', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('tmux -CC\r');
+  const view = page.getByTestId('tmux-view');
+  await expect(view).toBeVisible();
+  await expect(view.getByRole('tab', { name: /bash/ })).toBeVisible();
+  const panes = view.getByTestId('tmux-pane');
+  await expect(panes).toHaveCount(1);
+  await expect(panes.first()).toContainText('deploy@tmux:~$');
+
+  // Keys go to the pane through tmux.
+  await page.keyboard.type('echo hello from tmux\r');
+  await expect(panes.first()).toContainText('hello from tmux');
+
+  // Splitting adds a pane next to it, as tmux lays it out.
+  await view.getByRole('button', { name: 'Split the pane right' }).click();
+  await expect(panes).toHaveCount(2);
+  const [a, b] = [await panes.nth(0).boundingBox(), await panes.nth(1).boundingBox()];
+  expect(b && a ? b.x > a.x + a.width - 2 : false).toBe(true);
+
+  // A new window becomes a tab of its own.
+  await view.getByRole('button', { name: 'New tmux window' }).click();
+  await expect(view.getByRole('tab')).toHaveCount(2);
+  await page.screenshot({ path: 'test-results/tmux.png' });
+
+  // Detaching leaves tmux and returns to the shell.
+  await view.getByRole('button', { name: 'Detach', exact: true }).click();
+  await expect(view).toHaveCount(0);
+  await expect.poll(() => text(page)).toContain('[detached (from session 0)]');
+});

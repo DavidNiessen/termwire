@@ -82,6 +82,9 @@ import {
 import { HistorySearch } from './HistorySearch';
 import { cellGeometry, HintOverlay, type CellGeometry } from './HintOverlay';
 import { hintsFor, screenLines, type Hint } from './hints';
+import { TmuxClient } from './tmux/client';
+import { ControlSplitter } from './tmux/protocol';
+import { TmuxView } from './tmux/TmuxView';
 import {
   copyKey,
   selectionLength,
@@ -236,6 +239,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     typed: string;
     geometry: CellGeometry;
   } | null>(null);
+  /** tmux in control mode (`tmux -CC`) in this session, drawn natively. */
+  const [tmux, setTmux] = useState<{ client: TmuxClient; cell: CellGeometry } | null>(null);
+  const tmuxRef = useRef<TmuxClient | null>(null);
+  /** Separates tmux control mode from what the terminal shows, per session. */
+  const splitterRef = useRef(new ControlSplitter());
   /** Files from the OS dragged over this terminal: where they would be uploaded. */
   const [dropDir, setDropDir] = useState<string | null>(null);
   /** Command blocks pinned to the block panel (snapshots), and whether it is open. */
@@ -1406,20 +1414,56 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     setClosedReason(null);
     nonceRef.current = null;
     updateTab(tab.id, { status: 'connecting' });
+    splitterRef.current = new ControlSplitter();
+    /** Output for the terminal itself (not tmux control mode). */
+    const showOutput = (bytes: Uint8Array) => {
+      term.write(bytes);
+      if (settingsRef.current.highlightKeywords) {
+        highlightKeywords(
+          term,
+          rulesRef.current,
+          (row) => blocksRef.current?.isPromptRow(row) ?? false,
+        );
+      }
+    };
+    /** `tmux -CC` started: its windows and panes are drawn natively over the terminal. */
+    const startTmux = () => {
+      tmuxRef.current?.dispose();
+      const geometry = cellGeometry(term, rootRef.current);
+      const client = new TmuxClient((text) => {
+        const id = sessionRef.current;
+        if (id) void commands.sessionWrite(id, text).catch(() => undefined);
+      });
+      tmuxRef.current = client;
+      acRef.current?.close();
+      setTmux({
+        client,
+        cell: geometry ?? { left: 0, top: 0, cw: 9, ch: 18, cols: term.cols },
+      });
+    };
+    const endTmux = () => {
+      if (!tmuxRef.current) return;
+      tmuxRef.current.dispose();
+      tmuxRef.current = null;
+      setTmux(null);
+      toast(t('terminal.tmux.ended'));
+      requestAnimationFrame(() => term.focus());
+    };
     const events = new Channel<SessionEvent>();
     events.onmessage = (ev) => {
       if (disposed) return;
       switch (ev.type) {
         case 'output': {
           const bytes = decodeBase64(ev.data);
-          term.write(bytes);
-          if (settingsRef.current.highlightKeywords) {
-            highlightKeywords(
-              term,
-              rulesRef.current,
-              (row) => blocksRef.current?.isPromptRow(row) ?? false,
-            );
-          }
+          const splitter = splitterRef.current;
+          if (settingsRef.current.tmuxIntegration || splitter.active) {
+            for (const part of splitter.feed(bytes)) {
+              if (part.kind === 'terminal') showOutput(part.data);
+              else if (part.kind === 'line') tmuxRef.current?.handleLine(part.line);
+              else if (part.kind === 'enter') startTmux();
+              else endTmux();
+            }
+          } else showOutput(bytes);
           if (!document.hasFocus() || useApp.getState().activeTab !== tab.id) {
             updateTab(tab.id, { unread: true });
           }
@@ -1467,6 +1511,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           setPrompt({ kind: 'auth', event: ev });
           break;
         case 'closed':
+          if (splitterRef.current.active) endTmux();
           sessionRef.current = null;
           updateTab(tab.id, { status: ev.error ? 'error' : 'disconnected', sessionId: null });
           setClosedReason(ev.reason ?? null);
@@ -1519,6 +1564,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       });
     return () => {
       disposed = true;
+      tmuxRef.current?.dispose();
+      tmuxRef.current = null;
+      setTmux(null);
       const id = sessionRef.current;
       sessionRef.current = null;
       if (id) void commands.sessionClose(id);
@@ -2107,27 +2155,42 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         </div>
       ) : null}
 
-      <div
-        ref={containerRef}
-        className="terminal-host min-h-0 flex-1"
-        onContextMenu={(e) => {
-          e.preventDefault();
-          if (settingsRef.current.rightClickPaste) {
-            void readText()
-              .then((text) => {
-                if (text && termRef.current)
-                  void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
-              })
-              .catch(() => undefined);
-            return;
-          }
-          setTermMenu({
-            x: e.clientX,
-            y: e.clientY,
-            selection: termRef.current?.hasSelection() ?? false,
-          });
-        }}
-      />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={containerRef}
+          className="terminal-host min-h-0 flex-1"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            if (settingsRef.current.rightClickPaste) {
+              void readText()
+                .then((text) => {
+                  if (text && termRef.current)
+                    void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
+                })
+                .catch(() => undefined);
+              return;
+            }
+            setTermMenu({
+              x: e.clientX,
+              y: e.clientY,
+              selection: termRef.current?.hasSelection() ?? false,
+            });
+          }}
+        />
+        {tmux ? (
+          <TmuxView
+            client={tmux.client}
+            background={background}
+            look={{
+              fontFamily: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
+              fontSize,
+              theme: themeColors(themeId, scheme, preset),
+              cell: { width: tmux.cell.cw, height: tmux.cell.ch },
+              scrollback: settings.scrollback,
+            }}
+          />
+        ) : null}
+      </div>
       {termMenu ? (
         <PointMenu
           x={termMenu.x}

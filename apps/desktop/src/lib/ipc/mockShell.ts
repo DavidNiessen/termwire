@@ -4,6 +4,7 @@
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
 import type { SessionEvent } from './index';
+import { MockTmux } from './mockTmux';
 
 interface MockChannel {
   onmessage: (msg: SessionEvent) => void;
@@ -21,6 +22,8 @@ interface FakeSession {
   nonce: string;
   /** A `sudo` command waiting for its password (typed without echo). */
   sudo: string | null;
+  /** `tmux -CC` in control mode: what is typed are tmux commands. */
+  tmux: MockTmux | null;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -178,6 +181,7 @@ export function mockSessionOpen(
     escape: false,
     nonce: crypto.randomUUID().replace(/-/g, ''),
     sudo: null,
+    tmux: null,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
@@ -193,6 +197,14 @@ export function mockSessionOpen(
 export function mockSessionWrite(args: Record<string, unknown>): null {
   const s = sessions.get(args.id as string);
   if (!s) return null;
+  if (s.tmux) {
+    if (s.tmux.input(args.data as string)) {
+      s.tmux = null;
+      out(s, '[detached (from session 0)]\r\n');
+      prompt(s);
+    }
+    return null;
+  }
   for (const ch of args.data as string) {
     if (ch === '\r' && s.sudo !== null) {
       // The password line of `sudo`: checked, then the command runs (or not).
@@ -210,6 +222,15 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       const line = s.line;
       if (line.trim())
         out(s, `${OSC(`633;E;${line.replace(/;/g, '\\x3b')};${s.nonce}`)}${OSC('133;C')}`);
+      if (/^tmux\s+-CC\b/.test(line.trim())) {
+        // Control mode: the rest of the input goes to the mock tmux.
+        s.line = '';
+        out(s, OSC('133;D;0'));
+        // Set before it speaks: the client answers right away.
+        s.tmux = new MockTmux((text) => out(s, text), s.user);
+        s.tmux.start();
+        return null;
+      }
       const { alive, exit } = run(s, line);
       s.line = '';
       // `sudo` waits for its password: the command is still running.
