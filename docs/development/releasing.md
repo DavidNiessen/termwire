@@ -12,7 +12,7 @@ Releases are fully automated by GitHub Actions. This page describes the workflow
 | Workflow                      | Trigger                                                              | What it does                                                                                                                                                                                                                                               |
 | ----------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ci.yml`                      | pushes to `main`, pull requests, merge queue                         | Prettier, ESLint, `tsc`, Vitest, Playwright (mocked core), `cargo fmt`/`clippy`/`test` and the generated bindings check (on pull requests only when they change Rust), `cargo deny`, `pnpm audit`, gitleaks, dependency review, Conventional Commits check |
-| `build.yml`                   | pushes to `main`, app pull requests                                  | Unsigned test bundles (Linux x64, Windows x64, macOS arm64) and a debug Android APK as workflow artifacts (kept 7 days)                                                                                                                                    |
+| `build.yml`                   | pushes to `main`, app pull requests                                  | Unsigned test bundles (Linux x64, Windows x64, macOS arm64), a debug Android APK and an unsigned iOS IPA as workflow artifacts (kept 7 days)                                                                                                               |
 | `release-please.yml`          | pushes to `main`, manual                                             | Maintains the release pull request; when it is merged, tags the release and calls `release.yml`                                                                                                                                                            |
 | `release.yml`                 | called by release-please, or manual with an existing tag             | Builds, signs and uploads all platforms, then publishes checksums, signature, SBOM and attestations                                                                                                                                                        |
 | `docs.yml`                    | `docs/` changes on `main`, pull requests, releases, manual, callable | Builds this website and deploys it to GitHub Pages                                                                                                                                                                                                         |
@@ -35,16 +35,16 @@ To rebuild an existing tag by hand, run **Actions → Release → Run workflow**
 
 ## What `release.yml` builds
 
-| Job                                        | Runner             | Output                                                                                                                                                                        |
-| ------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop (Linux x64)                        | `ubuntu-24.04`     | `termwire_<v>_amd64.AppImage`, `termwire_<v>_amd64.deb`, `termwire-<v>-1.x86_64.rpm`                                                                                          |
-| Desktop (Linux arm64)                      | `ubuntu-24.04-arm` | `termwire_<v>_aarch64.AppImage`, `termwire_<v>_arm64.deb`, `termwire-<v>-1.aarch64.rpm`                                                                                       |
-| Desktop (Windows x64)                      | `windows-2025`     | `termwire_<v>_x64-setup.exe`, `termwire_<v>_x64_en-US.msi`, `termwire_<v>_x64_de-DE.msi`                                                                                      |
-| Desktop (Windows arm64)                    | `windows-11-arm`   | `termwire_<v>_arm64-setup.exe`, `termwire_<v>_arm64_en-US.msi`, `termwire_<v>_arm64_de-DE.msi`                                                                                |
-| Desktop (macOS universal)                  | `macos-15`         | `termwire_<v>_universal.dmg` (built with Metal GPU support for local AI)                                                                                                      |
-| Android                                    | `ubuntu-24.04`     | `termwire_<v>_android-universal.apk`, `termwire_<v>_android-universal.aab` (built without local AI)                                                                           |
-| iOS                                        | `macos-15`         | `termwire_<v>_ios.ipa` (App Store Connect export) — only when iOS signing is configured; otherwise an unsigned simulator build is compiled as a check and nothing is uploaded |
-| Checksums, SBOM, signatures and provenance | `ubuntu-24.04`     | `SHA256SUMS.txt`, `SHA256SUMS.txt.sigstore.json`, `sbom.spdx.json`, build-provenance attestations                                                                             |
+| Job                                        | Runner             | Output                                                                                                                                                                   |
+| ------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Desktop (Linux x64)                        | `ubuntu-24.04`     | `termwire_<v>_amd64.AppImage`, `termwire_<v>_amd64.deb`, `termwire-<v>-1.x86_64.rpm`                                                                                     |
+| Desktop (Linux arm64)                      | `ubuntu-24.04-arm` | `termwire_<v>_aarch64.AppImage`, `termwire_<v>_arm64.deb`, `termwire-<v>-1.aarch64.rpm`                                                                                  |
+| Desktop (Windows x64)                      | `windows-2025`     | `termwire_<v>_x64-setup.exe`, `termwire_<v>_x64_en-US.msi`, `termwire_<v>_x64_de-DE.msi`                                                                                 |
+| Desktop (Windows arm64)                    | `windows-11-arm`   | `termwire_<v>_arm64-setup.exe`, `termwire_<v>_arm64_en-US.msi`, `termwire_<v>_arm64_de-DE.msi`                                                                           |
+| Desktop (macOS universal)                  | `macos-15`         | `termwire_<v>_universal.dmg` (built with Metal GPU support for local AI)                                                                                                 |
+| Android                                    | `ubuntu-24.04`     | `termwire_<v>_android-universal.apk`, `termwire_<v>_android-universal.aab` (built without local AI)                                                                      |
+| iOS                                        | `macos-15`         | `termwire_<v>_ios.ipa` (App Store Connect export) when iOS signing is configured; otherwise `termwire_<v>_ios-unsigned.ipa`, which users install with a sideloading tool |
+| Checksums, SBOM, signatures and provenance | `ubuntu-24.04`     | `SHA256SUMS.txt`, `SHA256SUMS.txt.sigstore.json`, `sbom.spdx.json`, build-provenance attestations                                                                        |
 
 The desktop jobs use [`tauri-action`](https://github.com/tauri-apps/tauri-action), which uploads the bundles to the release under the names above. When updater signing is configured they also produce updater bundles with `.sig` files (for example `termwire_universal.app.tar.gz.sig`) and a `latest.json` manifest; the Windows entries in `latest.json` point to the NSIS installer.
 
@@ -95,9 +95,28 @@ The release job then embeds it as `Contents/embedded.provisionprofile` and signs
 
 No secret is needed for Sigstore or attestations; the jobs request `id-token: write` and `attestations: write`.
 
-::: warning Android without a keystore
-Android only installs signed APKs. Without the `ANDROID_KEYSTORE*` secrets the job uploads an unsigned release APK, which phones refuse to install. Configure the keystore before the first public release, and keep it safe: updates must be signed with the same key.
-:::
+### Android release key
+
+Android installs only signed APKs, and an update installs only when it is signed with the same key as the installed app. The key is one you create yourself; no Google Play developer account is needed. The generated Gradle project has no release signing config, so the Android job builds unsigned and then signs the APK with `apksigner` and the AAB with `jarsigner`. Without the `ANDROID_KEYSTORE*` secrets it uploads nothing for Android.
+
+1. Create the keystore once, on a trusted machine (any JDK provides `keytool`). Use a long password; it is asked for twice:
+
+   ```bash
+   keytool -genkeypair -v -keystore termwire-release.jks -alias termwire \
+     -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Termwire"
+   ```
+
+2. Encode it for the secret, for example `base64 -w0 termwire-release.jks` on Linux or `base64 -i termwire-release.jks | pbcopy` on macOS.
+3. Add these environment secrets to `release`:
+
+   | Secret                      | Value                                                          |
+   | --------------------------- | -------------------------------------------------------------- |
+   | `ANDROID_KEYSTORE`          | The base64 output from step 2                                  |
+   | `ANDROID_KEYSTORE_PASSWORD` | The keystore password from step 1                              |
+   | `ANDROID_KEY_ALIAS`         | `termwire` (the `-alias` from step 1)                          |
+   | `ANDROID_KEY_PASSWORD`      | The same password; optional, it defaults to the store password |
+
+4. Back up `termwire-release.jks` and its password offline, in at least two places. If the key is lost, installed apps cannot be updated: users must uninstall, which deletes their local vaults, and install again.
 
 ## Setting up the self-updater
 
