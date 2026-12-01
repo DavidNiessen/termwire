@@ -5,7 +5,8 @@
 //! [`Suggestion`]s from four sources:
 //!
 //! 1. **History**: prefix, then fuzzy matches of the current simple command, ranked by
-//!    frecency ([`HistoryIndex`]). Accepting one replaces the whole simple command.
+//!    frecency ([`HistoryIndex`]), after every other source. Accepting one replaces the whole
+//!    simple command.
 //! 2. **Snippets**: by label (prefix / fuzzy) or script content.
 //! 3. **Command specs** ([`SpecSet`]): command names, subcommands, options and fixed values
 //!    for the word under the cursor, following wrappers such as `sudo`.
@@ -19,8 +20,10 @@
 //! [`Completion::add_values`].
 //!
 //! Scores are fixed bands (paths 900, values 870, subcommands 860, options 840, commands 800
-//! or 860 for a command name typed in full, snippets 300–700, history 350–850), so ordering
-//! is stable and explainable. Ties are broken by label.
+//! or 860 for a command name typed in full, snippets 300–700, history 100–290), so ordering
+//! is stable and explainable. Ties are broken by label. History comes last: it is offered
+//! when nothing else fits, and otherwise at the end of the list (its best match is kept there
+//! even when the list is full, for the inline suggestion).
 
 use crate::history::{HistoryIndex, fuzzy_quality};
 use crate::spec::{ArgKind, CommandSpec, OptionSpec, SpecSet};
@@ -511,7 +514,7 @@ impl Completer {
         let found = prefix.len();
         for (item, s) in prefix {
             if !foreign(&item.command) {
-                push(&item.command, band(s, 600.0, 250.0));
+                push(&item.command, band(s, 200.0, 90.0));
             }
         }
         if found < self.limit && (segment.len() >= 2 || segment.is_empty()) {
@@ -520,9 +523,9 @@ impl Completer {
                     continue;
                 }
                 if item.command != segment && !item.command.starts_with(segment) {
-                    push(&item.command, band(s, 350.0, 100.0));
+                    push(&item.command, band(s, 100.0, 90.0));
                 } else if segment.is_empty() {
-                    push(&item.command, band(s, 600.0, 250.0));
+                    push(&item.command, band(s, 200.0, 90.0));
                 }
             }
         }
@@ -1324,7 +1327,19 @@ fn finalize(v: &mut Vec<Suggestion>, limit: usize) {
     });
     let mut seen = std::collections::HashSet::new();
     v.retain(|s| seen.insert((s.text.clone(), s.replace.start, s.replace.end)));
-    v.truncate(limit);
+    // History ranks last; its best match stays at the end of a full list (the app's inline
+    // suggestion continues the line from it).
+    let history = v
+        .iter()
+        .position(|s| s.kind == SuggestionKind::History)
+        .filter(|&i| i >= limit);
+    if let Some(i) = history {
+        let best = v.swap_remove(i);
+        v.truncate(limit.saturating_sub(1));
+        v.push(best);
+    } else {
+        v.truncate(limit);
+    }
 }
 
 /// The spec position reached by the complete words before the cursor.
@@ -1920,8 +1935,28 @@ mod tests {
             .collect();
         assert_eq!(hist[0].text, "git checkout -b feature/login");
         assert_eq!(hist[0].replace, 0..6);
-        // Spec suggestions outrank history.
+        // Everything else outranks history: it comes at the end of the list.
         assert_eq!(c.suggestions[0].kind, SuggestionKind::Subcommand);
+        let first_history = c
+            .suggestions
+            .iter()
+            .position(|s| s.kind == SuggestionKind::History)
+            .unwrap();
+        assert!(
+            c.suggestions[first_history..]
+                .iter()
+                .all(|s| s.kind == SuggestionKind::History)
+        );
+        // A full list keeps the best history match last (for the inline suggestion).
+        let mut short = Completer::new();
+        short.set_limit(2);
+        short
+            .history_mut()
+            .record("git checkout -b feature/login", Some(NOW - 60));
+        let c = short.complete("git ch", 6, NOW);
+        assert_eq!(c.suggestions.len(), 2);
+        assert_eq!(c.suggestions[0].kind, SuggestionKind::Subcommand);
+        assert_eq!(c.suggestions[1].text, "git checkout -b feature/login");
 
         let c = comp.complete("cd /srv && git st", 17, NOW);
         let h = c
