@@ -119,6 +119,15 @@ function run(s: FakeSession, cmd: string): { alive: boolean; exit: number } {
       break;
     case 'sleep':
       break;
+    case 'echo':
+      out(s, `${args.join(' ')}\r\n`);
+      break;
+    case 'printf': {
+      // Enough of printf for escape sequences: `printf '\e]9;Build done\a'`.
+      const fmt = c.slice('printf'.length).trim().replace(/^(['"])(.*)\1$/, '$2');
+      out(s, fmt.replace(/\\e/g, '\x1b').replace(/\\a/g, '\x07').replace(/\\n/g, '\r\n'));
+      break;
+    }
     case 'exit':
     case 'logout':
       out(s, 'logout\r\n');

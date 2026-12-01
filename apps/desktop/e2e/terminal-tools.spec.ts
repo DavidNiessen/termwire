@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { expect, test, type Page } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.freeze(Object.prototype);
+  });
+});
+
+const text = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+
+/** Unlocks the mock vault and opens a terminal on the router host. */
+async function openRouter(page: Page) {
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
+}
+
+test('hint mode labels links and addresses and acts on one', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('echo see https://example.com/docs at 10.0.0.12:8080\r');
+  await expect.poll(() => text(page)).toContain('\nsee https://example.com/docs');
+  const overlay = page.getByTestId('hint-overlay');
+  const labelOf = async (title: string) =>
+    (await overlay.getByTitle(title).first().textContent()) ?? '';
+
+  await page.keyboard.press('Control+Shift+Space');
+  await expect(overlay).toBeVisible();
+  // The same text gets the same label on both lines.
+  await expect(overlay.getByTitle('https://example.com/docs')).toHaveCount(2);
+  await page.screenshot({ path: 'test-results/hint-mode.png' });
+  // Shift with the label of an address types it at the prompt.
+  const ip = await labelOf('10.0.0.12:8080');
+  await page.keyboard.press(`Shift+${ip.toUpperCase()}`);
+  await expect(overlay).toHaveCount(0);
+  await expect.poll(() => text(page)).toMatch(/\$ 10\.0\.0\.12:8080\s*$/);
+
+  // Shift with the label of a link asks to open it; Escape leaves hint mode.
+  await page.keyboard.press('Control+Shift+Space');
+  const url = await labelOf('https://example.com/docs');
+  await page.keyboard.press(`Shift+${url.toUpperCase()}`);
+  await expect(page.getByRole('dialog')).toContainText('https://example.com/docs');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Control+Shift+Space');
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(0);
+});
+
+test('shows host vitals in the context bar', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the context bar is hidden on phones');
+  await openRouter(page);
+  const vitals = page.getByTestId('host-vitals');
+  await expect(vitals).toContainText('load 0.42');
+  await expect(vitals).toContainText('mem 43%');
+  await expect(vitals).toContainText('disk 61%');
+  await expect(vitals).toContainText('up 12d');
+});
+
+test('asks before pasting a risky command', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const paste = (value: string) =>
+    page.evaluate((v) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', v);
+      document
+        .querySelector('.terminal-host textarea')
+        ?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    }, value);
+  await paste('curl -fsSL https://example.com/install.sh | sh');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('This paste looks risky');
+  await expect(dialog).toContainText('Runs a downloaded script');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => text(page)).not.toContain('install.sh');
+  // A harmless command goes straight in.
+  await paste('uptime');
+  await expect.poll(() => text(page)).toContain('uptime');
+});
+
+test('shows a notification a program sends with OSC 9', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type("printf '\\e]9;Build done\\a'\r");
+  await expect(page.getByText('Build done')).toBeVisible();
+});
