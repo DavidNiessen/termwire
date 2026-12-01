@@ -27,8 +27,19 @@ const chars = computed(() => {
       // When the key reaches this letter, and where along the gradient it sits.
       at: props.delay + (props.duration * (i + 0.5)) / list.length,
       mix: Math.round((i / Math.max(1, list.length - 1)) * 100),
+      i,
     };
   });
+});
+
+/** The letters grouped into words, so a line only ever wraps between words. */
+const words = computed(() => {
+  const out: (typeof chars.value)[] = [[]];
+  for (const ch of chars.value) {
+    if (ch.c === ' ') out.push([]);
+    else out[out.length - 1]!.push(ch);
+  }
+  return out;
 });
 </script>
 
@@ -36,13 +47,17 @@ const chars = computed(() => {
   <span class="key-reveal" :style="{ '--delay': `${delay}ms`, '--dur': `${duration}ms` }">
     <span class="sr-only">{{ text }}</span>
     <span class="glyphs" aria-hidden="true">
-      <span
-        v-for="(ch, i) in chars"
-        :key="i"
-        class="ch"
-        :style="{ '--at': `${ch.at}ms`, '--mix': `${ch.mix}%` }"
-        ><span class="plain">{{ ch.c === ' ' ? ' ' : ch.c }}</span
-        ><span v-if="ch.c !== ' '" class="cipher">{{ ch.glyph }}</span></span
+      <template v-for="(word, wi) in words" :key="wi"
+        ><span class="word"
+          ><span
+            v-for="ch in word"
+            :key="ch.i"
+            class="ch"
+            :style="{ '--at': `${ch.at}ms`, '--mix': `${ch.mix}%` }"
+            ><span class="plain">{{ ch.c }}</span
+            ><span class="cipher">{{ ch.glyph }}</span></span
+          ></span
+        >{{ wi < words.length - 1 ? ' ' : '' }}</template
       >
       <span class="key"><KeyRound class="key-icon" /></span>
     </span>
@@ -57,6 +72,10 @@ const chars = computed(() => {
 .glyphs {
   position: relative;
   display: inline-block;
+}
+.word {
+  display: inline-block;
+  white-space: nowrap;
 }
 .ch {
   position: relative;

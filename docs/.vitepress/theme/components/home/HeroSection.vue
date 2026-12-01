@@ -43,6 +43,7 @@ import { prefersReducedMotion } from '../../composables/motion';
 import { OS_LABEL, usePlatform } from '../../composables/platform';
 import { useScene } from '../../composables/scroll';
 import PhoneMockup from '../PhoneMockup.vue';
+import AcceptLine from './AcceptLine.vue';
 import KeyReveal from './KeyReveal.vue';
 import LIFTS from './heroLifts.json';
 import ShaderBackdrop from './ShaderBackdrop.vue';
@@ -343,7 +344,9 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frame);
 });
 
-const words = ['Your', 'servers.', 'Your', 'keys.'];
+/** The headline, accepted like an autocomplete suggestion, then the second line decrypts. */
+const HEADLINE = 'SSH, SFTP and a terminal';
+const decryptAt = 760 + 60 + 24 * (HEADLINE.length - 1) + 200;
 </script>
 
 <template>
@@ -356,22 +359,21 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
       <div class="copy container">
         <h1 class="display headline">
           <span class="line plx" style="--k: 1">
-            <span v-for="(w, i) in words" :key="i" class="word" :style="{ '--i': i }"
-              >{{ w }}&nbsp;</span
-            >
+            <AcceptLine :text="HEADLINE" :press="760" :step="24" />
           </span>
           <span class="line serif accent-line plx" style="--k: 0.78">
-            <KeyReveal text="Nobody else’s." :delay="700" :duration="1300" />
+            <KeyReveal text="in one encrypted app." :delay="decryptAt" :duration="1200" />
           </span>
         </h1>
         <div class="plx" style="--k: 0.56">
-          <p class="lede sub" v-reveal="300">
-            An SSH and SFTP client with a terminal that keeps up: command blocks, autocomplete for
-            about 300 tools and on-device AI. End-to-end encrypted, no account, no telemetry.
+          <p class="lede sub" v-reveal="1100">
+            Connect to your servers over SSH, move files over SFTP and work in a terminal with
+            command blocks, autocomplete for about 300 tools and on-device AI. Hosts and keys live
+            in an end-to-end encrypted vault. No account, no telemetry.
           </p>
         </div>
         <div class="plx" style="--k: 0.4">
-          <div class="ctas" v-reveal="420">
+          <div class="ctas" v-reveal="1250">
             <a v-magnetic="0.25" :href="withBase('/download')" class="btn btn-primary btn-lg">
               <Download aria-hidden="true" />
               <span>{{ downloadLabel }}</span>
@@ -384,7 +386,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
           </div>
         </div>
         <div class="plx" style="--k: 0.28">
-          <p class="platforms" v-reveal="520">
+          <p class="platforms" v-reveal="1350">
             Windows, macOS, Linux, iOS and Android.
             <a :href="REPO_URL" target="_blank" rel="noreferrer">GPL-3.0 on GitHub.</a>
           </p>
@@ -592,18 +594,6 @@ h1 .plx {
 }
 .line {
   display: block;
-}
-.word {
-  display: inline-block;
-  animation: word-in 1.1s var(--ease-out) both;
-  animation-delay: calc(var(--i) * 80ms + 80ms);
-}
-@keyframes word-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.35em) rotateX(-40deg);
-    filter: blur(8px);
-  }
 }
 .accent-line {
   font-size: 1.08em;
