@@ -1043,6 +1043,7 @@ const agent = {
     enabled: false,
     approval: 'always' as 'always' | 'changesOnly',
     readOnly: false,
+    redactSecrets: true,
     allHosts: true,
     hosts: [] as string[],
   },

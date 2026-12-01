@@ -107,15 +107,15 @@ export function LogsView() {
                       onSelect: () =>
                         openTab({ id: newId(), kind: 'log', title: l.hostLabel, logId: l.id }),
                     },
-                    {
-                      label: t('logs.export'),
+                    ...[true, false].map((redact) => ({
+                      label: t(redact ? 'logs.export' : 'logs.exportRaw'),
                       icon: <Download />,
                       onSelect: () =>
                         void commands
-                          .logExport(l.id)
+                          .logExport(l.id, redact)
                           .then(() => toast.success(t('logs.exported')))
                           .catch((e: unknown) => toast.error(errorMessage(e))),
-                    },
+                    })),
                     { separator: true },
                     {
                       label: t('common.delete'),

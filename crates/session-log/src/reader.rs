@@ -214,11 +214,22 @@ impl<R: Read> LogReader<R> {
     }
 
     /// Writes the decrypted recording as a plain asciicast v2 `.cast` file.
-    pub fn export_cast(mut self, mut out: impl Write) -> Result<LogSummary, LogError> {
+    pub fn export_cast(self, out: impl Write) -> Result<LogSummary, LogError> {
+        self.export_cast_mapped(out, ToOwned::to_owned)
+    }
+
+    /// Like [`Self::export_cast`], with the data of every event passed through `map` first
+    /// (to mask secrets before the file leaves the encrypted log).
+    pub fn export_cast_mapped(
+        mut self,
+        mut out: impl Write,
+        mut map: impl FnMut(&str) -> String,
+    ) -> Result<LogSummary, LogError> {
         let mut header = serde_json::to_vec(&self.header)?;
         header.push(b'\n');
         out.write_all(&header)?;
-        while let Some(e) = self.next_event()? {
+        while let Some(mut e) = self.next_event()? {
+            e.data = map(&e.data);
             out.write_all(e.to_line()?.as_bytes())?;
             out.write_all(b"\n")?;
         }

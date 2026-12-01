@@ -471,6 +471,24 @@ fn visible(text: &str) -> String {
 }
 
 /// Keeps the start and the end of long output.
+/// Terminal text for an agent: secrets masked (with `redact`), then shortened.
+fn screen(text: &str, max: usize, redact: bool) -> (String, bool) {
+    if redact {
+        shorten(&term_intel::redact::redact(text), max)
+    } else {
+        shorten(text, max)
+    }
+}
+
+/// A command line for an agent, secrets masked with `redact`.
+fn command_text(command: &str, redact: bool) -> String {
+    if redact {
+        term_intel::redact::redact(command)
+    } else {
+        command.to_owned()
+    }
+}
+
 fn shorten(text: &str, max: usize) -> (String, bool) {
     let count = text.chars().count();
     if count <= max {
@@ -1170,15 +1188,18 @@ impl AgentHandler {
                 Ok(json!({ "rule": rule.label, "running": false }))
             }
             Plan::ListTerminals => {
+                let redact = self.state.settings().redact_secrets;
                 let list: Vec<Value> = self
                     .terminals_in_scope()
                     .iter()
                     .map(|t| {
                         let b = t.blocks.lock();
-                        let last = b
-                            .blocks()
-                            .back()
-                            .map(|l| json!({ "command": l.command, "exit_status": l.exit }));
+                        let last = b.blocks().back().map(|l| {
+                            json!({
+                                "command": command_text(&l.command, redact),
+                                "exit_status": l.exit,
+                            })
+                        });
                         json!({
                             "id": t.id,
                             "label": t.info.label,
@@ -1186,7 +1207,7 @@ impl AgentHandler {
                             "host_id": t.info.host_id,
                             "cwd": b.cwd(),
                             "commands_tracked": b.has_integration(),
-                            "running": b.running().map(|r| r.command),
+                            "running": b.running().map(|r| command_text(&r.command, redact)),
                             "last_command": last,
                         })
                     })
@@ -1197,7 +1218,12 @@ impl AgentHandler {
                 terminal,
                 commands,
                 lines,
-            } => Ok(terminal_json(&terminal, commands, lines)),
+            } => Ok(terminal_json(
+                &terminal,
+                commands,
+                lines,
+                self.state.settings().redact_secrets,
+            )),
             Plan::TypeInTerminal {
                 terminal,
                 text,
@@ -1229,6 +1255,7 @@ impl AgentHandler {
                 if !run {
                     return Ok(json!({ "typed": true, "ran": false }));
                 }
+                let redact = self.state.settings().redact_secrets;
                 let tracked = terminal.blocks.lock().has_integration();
                 if !tracked {
                     tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -1237,7 +1264,7 @@ impl AgentHandler {
                         "ran": true,
                         "finished": null,
                         "note": "This shell has no shell integration, so Termwire cannot tell when the command ends. This is the output so far.",
-                        "output": shorten(&tail, MAX_TERMINAL_OUTPUT).0,
+                        "output": screen(&tail, MAX_TERMINAL_OUTPUT, redact).0,
                     }));
                 }
                 let deadline = tokio::time::Instant::now() + wait;
@@ -1251,11 +1278,11 @@ impl AgentHandler {
                         .find(|b| b.id >= next)
                         .cloned();
                     if let Some(b) = done {
-                        let (output, cut) = shorten(&b.output, MAX_TERMINAL_OUTPUT);
+                        let (output, cut) = screen(&b.output, MAX_TERMINAL_OUTPUT, redact);
                         return Ok(json!({
                             "ran": true,
                             "finished": true,
-                            "command": b.command,
+                            "command": command_text(&b.command, redact),
                             "exit_status": b.exit,
                             "output": output,
                             "output_truncated": cut || b.omitted_lines > 0,
@@ -1270,7 +1297,8 @@ impl AgentHandler {
                             "ran": true,
                             "finished": false,
                             "note": "Still running in the user's terminal; use read_terminal later.",
-                            "output_so_far": running.map(|r| shorten(&r.output, MAX_TERMINAL_OUTPUT).0),
+                            "output_so_far": running
+                                .map(|r| screen(&r.output, MAX_TERMINAL_OUTPUT, redact).0),
                         }));
                     }
                     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -1445,16 +1473,16 @@ impl mcp_server::Handler for AgentHandler {
 }
 
 /// The recent commands (or lines) of a terminal for read_terminal.
-fn terminal_json(t: &Terminal, commands: usize, lines: usize) -> Value {
+fn terminal_json(t: &Terminal, commands: usize, lines: usize, redact: bool) -> Value {
     let b = t.blocks.lock();
     let mut budget = MAX_TERMINAL_OUTPUT;
     let mut list: Vec<Value> = Vec::new();
     // Newest first while spending the budget, then back to chronological order.
     for block in b.recent(commands).iter().rev() {
-        let (output, cut) = shorten(&block.output, budget.max(200));
+        let (output, cut) = screen(&block.output, budget.max(200), redact);
         budget = budget.saturating_sub(output.len());
         list.push(json!({
-            "command": block.command,
+            "command": command_text(&block.command, redact),
             "cwd": block.cwd,
             "exit_status": block.exit,
             "finished": block.finished_at.is_some(),
@@ -1466,7 +1494,7 @@ fn terminal_json(t: &Terminal, commands: usize, lines: usize) -> Value {
     let tail = if b.has_integration() {
         None
     } else {
-        Some(shorten(&b.tail(lines).join("\n"), MAX_TERMINAL_OUTPUT).0)
+        Some(screen(&b.tail(lines).join("\n"), MAX_TERMINAL_OUTPUT, redact).0)
     };
     json!({
         "terminal": t.id,

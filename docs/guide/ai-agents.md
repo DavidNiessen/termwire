@@ -127,6 +127,7 @@ Agents can see what happens in the terminals you have open — for example to ex
 - Reading or typing into a local shell, an ad-hoc connection or a serial console **always asks**, whatever **Ask before** says, because they are not saved hosts you scoped agents to. **Allow for this session** covers only the one terminal you approved.
 - `type_in_terminal` refuses while a command is running in that terminal (when Termwire can tell, with shell integration), so the text cannot end up in a password prompt, an editor or a REPL. It clears whatever is on the prompt before typing.
 - Output is recorded in memory only while the terminal is open (the last 30 commands), and never stored.
+- **Secrets are masked** before an agent reads a terminal: tokens and API keys in well-known formats (AWS, GitHub, GitLab, Slack, Stripe, Google, npm, Anthropic, OpenAI), JSON Web Tokens, private key blocks, `Authorization` headers, passwords in URLs and values of settings named like `PASSWORD=` or `"api_key":` become `[redacted]`. This covers command lines too. It is a safety net, not a guarantee: a secret in a format Termwire does not know passes through. Turn it off with **Mask secrets in terminal text** in Settings → AI agents.
 
 ## Approvals
 

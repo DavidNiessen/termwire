@@ -251,9 +251,10 @@ export const commands = {
 	logRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LogContent>("log_read", { id }, options),
 	/**
 	 *  Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
-	 *  to `exports` in the app data directory; never a shared temporary directory).
+	 *  to `exports` in the app data directory; never a shared temporary directory). With
+	 *  `redact`, secrets the core recognises (tokens, keys, passwords) are masked in it.
 	 */
-	logExport: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("log_export", { id }, options),
+	logExport: (id: string, redact: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("log_export", { id, redact }, options),
 	/**  Recently used commands for a host (from shell integration), most frequent first. */
 	historyList: (hostId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryItem[]>("history_list", { hostId, limit }, options),
 	/**  Suggestions for the input line at the prompt. */
@@ -460,6 +461,8 @@ export type AgentSettings_Deserialize = {
 	/**  `true`: every saved SSH host; `false`: only [`AgentSettings::hosts`]. */
 	allHosts?: boolean,
 	hosts?: string[],
+	/**  Mask secrets (tokens, keys, passwords) in terminal text before an agent reads it. */
+	redactSecrets?: boolean,
 };
 
 /**  Device-local agent settings (never synced: granting an agent access is a per-device choice). */
@@ -471,6 +474,8 @@ export type AgentSettings_Serialize = {
 	/**  `true`: every saved SSH host; `false`: only [`AgentSettings::hosts`]. */
 	allHosts: boolean,
 	hosts: string[],
+	/**  Mask secrets (tokens, keys, passwords) in terminal text before an agent reads it. */
+	redactSecrets: boolean,
 };
 
 /**  Agent settings and live state for the UI. */

@@ -46,7 +46,9 @@
       "policyHint": "Actions that change something always need your approval",
       "always": "Every action",
       "changesOnly": "Changes only"
-    }
+    },
+    "redactSecrets": "Mask secrets in terminal text",
+    "redactSecretsHint": "Tokens, API keys, private keys and passwords that Termwire recognises are replaced with [redacted] before an agent reads a terminal."
   },
   "ai": {
     "description": "Turn plain-language requests into shell commands with a small model that runs entirely on this device. Nothing you type leaves your computer.",
@@ -433,7 +435,7 @@
     "duration": "{{seconds}} s",
     "empty": "No session logs",
     "emptyDescription": "SSH, Telnet, serial and local sessions are recorded here when logging is enabled.",
-    "export": "Export as .cast",
+    "export": "Export as .cast (secrets masked)",
     "exported": "Log exported",
     "open": "Open",
     "pause": "Pause",
@@ -442,7 +444,8 @@
     "search": "Search logs",
     "searchIn": "Search in log",
     "unbookmark": "Remove bookmark",
-    "bookmarkTitle": "Bookmark this log"
+    "bookmarkTitle": "Bookmark this log",
+    "exportRaw": "Export as .cast, unmasked"
   },
   "nav": {
     "connections": "Connections",

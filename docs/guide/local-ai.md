@@ -49,6 +49,7 @@ AI is never used for autocomplete. Completion is a separate, deterministic engin
 ## Privacy
 
 - **No data leaves the device for inference.** Prompts, terminal context and generated commands stay in memory; they are not logged or stored.
+- Terminal output given to the model as context (a selection, or the output of a failed command for **Fix with AI**) has secrets Termwire recognises masked first, so a token in the output cannot end up in a suggested command.
 - The **only network traffic** is the one-time download you start: anonymous HTTPS requests to the project's GitHub release `models-v1` (and, if that fails, to Hugging Face and its CDN), with a generic user agent, no cookies, no tokens and no telemetry.
 
 ## Security

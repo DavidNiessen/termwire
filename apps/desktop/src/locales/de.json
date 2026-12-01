@@ -46,7 +46,9 @@
       "policyHint": "Aktionen, die etwas ändern, brauchen immer deine Bestätigung",
       "always": "Jeder Aktion",
       "changesOnly": "Nur Änderungen"
-    }
+    },
+    "redactSecrets": "Geheimnisse im Terminaltext maskieren",
+    "redactSecretsHint": "Tokens, API-Schlüssel, private Schlüssel und Passwörter, die Termwire erkennt, werden durch [redacted] ersetzt, bevor ein Agent ein Terminal liest."
   },
   "ai": {
     "description": "Wandle Anfragen in natürlicher Sprache mit einem kleinen Modell, das vollständig auf diesem Gerät läuft, in Shell-Befehle um. Nichts von dem, was du eingibst, verlässt deinen Computer.",
@@ -433,7 +435,7 @@
     "duration": "{{seconds}} s",
     "empty": "Keine Sitzungsprotokolle",
     "emptyDescription": "SSH-, Telnet-, serielle und lokale Sitzungen werden hier aufgezeichnet, wenn die Protokollierung aktiv ist.",
-    "export": "Als .cast exportieren",
+    "export": "Als .cast exportieren (Geheimnisse maskiert)",
     "exported": "Protokoll exportiert",
     "open": "Öffnen",
     "pause": "Pause",
@@ -442,7 +444,8 @@
     "search": "Protokolle durchsuchen",
     "searchIn": "Im Protokoll suchen",
     "unbookmark": "Markierung entfernen",
-    "bookmarkTitle": "Dieses Protokoll merken"
+    "bookmarkTitle": "Dieses Protokoll merken",
+    "exportRaw": "Als .cast exportieren, unmaskiert"
   },
   "nav": {
     "connections": "Verbindungen",
