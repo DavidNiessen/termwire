@@ -800,3 +800,41 @@ test('number settings keep what is typed until it is done', async ({ page, isMob
   await size.blur();
   await expect(size).toHaveValue('32');
 });
+
+test('the inline AI answer stays inside the terminal at the bottom', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__.invoke('save_settings', {
+      name: 'ai',
+      value: { enabled: true },
+      sync: false,
+    }),
+  );
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  // Enough output that the prompt is on the last row.
+  await page.keyboard.insertText(`printf '${'line\\n'.repeat(80)}'`);
+  await page.keyboard.press('Enter');
+  await expect.poll(text).toMatch(/line\n\S*deploy@router/);
+  await page.keyboard.type('# find big files');
+  await page.keyboard.press('Enter');
+  // While it works the panel is a single row, which fitted over the context bar.
+  await expect(page.getByTestId('ai-inline-loading')).toBeVisible();
+  const overlap = await page.evaluate(() => {
+    const panel = document.querySelector('[data-placement]')?.getBoundingClientRect();
+    const bar = document.querySelector('[data-testid="context-bar"]')?.getBoundingClientRect();
+    return panel && bar ? panel.bottom - bar.top : null;
+  });
+  expect(overlap).not.toBeNull();
+  expect(overlap ?? 1).toBeLessThanOrEqual(0);
+});

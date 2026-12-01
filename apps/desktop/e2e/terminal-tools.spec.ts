@@ -487,6 +487,13 @@ test('asks whether to load shell integration; closing the question loads nothing
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to gateway');
   const dialog = page.getByRole('dialog', { name: 'Enable shell integration for' });
   await expect(dialog).toBeVisible({ timeout: 10_000 });
+  // What would run can be looked at first: the typed line and the script, per shell.
+  await dialog.getByRole('button', { name: 'Show what runs' }).click();
+  const script = dialog.getByTestId('integration-script');
+  await expect(script.getByLabel('Line typed at the prompt')).toContainText('true');
+  await expect(script.getByLabel('Integration script')).toContainText('for bash (mock)');
+  await script.getByRole('radio', { name: 'zsh' }).click();
+  await expect(script.getByLabel('Integration script')).toContainText('for zsh (mock)');
   await page.screenshot({ path: 'test-results/integration-prompt.png' });
   // Closing it changes nothing: no integration.
   await dialog.getByRole('button', { name: 'Close' }).click();

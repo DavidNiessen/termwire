@@ -17,6 +17,7 @@ export type TerminalPrefs = B.TerminalPrefs_Serialize;
 export type Credential = B.Credential_Serialize;
 export type ProxyConfig = B.ProxyConfig_Serialize;
 export type ShellIntegrationMode = B.ShellIntegrationMode;
+export type IntegrationBootstrap = B.IntegrationBootstrap;
 export type Identity = B.Identity_Serialize;
 export type KeyMeta = B.KeyMeta_Serialize;
 export type PickedKeyFile = B.PickedKeyFile;

@@ -301,7 +301,8 @@
     "shellIntegrationDefault": "Standard (fragen)",
     "shellIntegrationAsk": "Beim Verbinden fragen",
     "shellIntegrationOn": "An",
-    "shellIntegrationOff": "Aus"
+    "shellIntegrationOff": "Aus",
+    "integration": "Integration"
   },
   "import": {
     "addIntegration": "Hinzufügen und synchronisieren",
@@ -1277,7 +1278,15 @@
       "how": "Ein kurzes Skript wird in die laufende Shell geladen, jetzt und bei jeder Verbindung. Auf dem Server wird nichts installiert oder verändert.",
       "enable": "Aktivieren",
       "never": "Nicht für diesen Host",
-      "no": "Jetzt nicht"
+      "no": "Jetzt nicht",
+      "show": "Zeigen, was ausgeführt wird",
+      "shell": "Shell",
+      "typed": "1. Diese Zeile wird am Prompt eingegeben (ihr Echo ist verborgen). Sie schaltet das Echo aus, meldet, welche Shell läuft, und liest das Skript für diese Shell:",
+      "typedLabel": "Am Prompt eingegebene Zeile",
+      "script": "2. Das Skript, das sie dann liest (als Base64-Zeilen gesendet, hier dekodiert) und in derselben Shell ausführt:",
+      "scriptLabel": "Integrationsskript",
+      "copied": "Kopiert",
+      "noScript": "Ohne Sitzung kann das Skript nicht gezeigt werden."
     }
   },
   "window": {
