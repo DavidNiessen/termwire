@@ -295,6 +295,7 @@
   },
   "import": {
     "addIntegration": "Add and sync",
+    "another": "Import another",
     "cloudNote": "Credentials stay on this device and are never synced. Use read-only credentials.",
     "cloudSynced_one": "Imported {{count}} host",
     "cloudSynced_other": "Imported {{count}} hosts",
@@ -662,7 +663,7 @@
     "ghostText": "Inline suggestion from history",
     "ghostTextHint": "Shows the rest of a matching command in grey; → or End accepts it, Ctrl+→ (⌥→ on macOS) one word.",
     "syntaxHighlight": "Highlight the command line",
-    "syntaxHighlightHint": "Colours commands, options, strings and variables while you type; commands that are not installed turn red.",
+    "syntaxHighlightHint": "Colours commands, subcommands, options and variables while you type, from your terminal theme; commands that are not installed get a dashed red underline. Needs shell integration.",
     "commandBlocks": "Command blocks",
     "commandBlocksHint": "Separators, exit status and duration per command, jumping between commands and copying their output. Needs shell integration.",
     "notifyAfter": "Notify when long commands finish",
@@ -1011,17 +1012,20 @@
     },
     "ai": {
       "title": "Ask AI for a command",
-      "placeholder": "Describe what you want to do, e.g. “find files over 1 GB”",
-      "disabled": "Local AI is off. Turn it on in Settings → Local AI to get commands from a description; the model runs on this device.",
       "openSettings": "Open settings",
       "fixing": "Looking at the last command that failed…",
-      "local": "Generated on this device · never run without you",
       "risk": {
         "low": "Low risk",
         "medium": "Medium risk",
         "high": "High risk",
         "critical": "Critical"
-      }
+      },
+      "thinking": "Generating a command…",
+      "retry": "Try again",
+      "back": "Back",
+      "runAnyway": "Run anyway",
+      "confirmRisk": "{{risk}}: check the command, then press Enter again to run it.",
+      "disabledShort": "Local AI is off."
     },
     "composer": {
       "title": "Command editor",
@@ -1064,7 +1068,8 @@
     "searchWord": "Whole word",
     "searchRegex": "Regular expression",
     "openLinkTitle": "Open this link in your browser?",
-    "openLink": "Open link"
+    "openLink": "Open link",
+    "dismiss": "Dismiss"
   },
   "window": {
     "close": "Close",
@@ -1156,6 +1161,7 @@
       "keyStore": "Keeps an unlock key in the system key store of this device."
     },
     "deviceUnavailable": "{{method}} is not set up on this device.",
+    "deviceUnsignedBuild": "{{method}} needs a signed release of Termwire. This build is not signed with the keychain permission it requires.",
     "methodsTitle": "Unlock methods on this device",
     "methodsIntro": "Every method opens the same vault. Methods are stored on this device only, so set them up on each device. At least one method besides the PIN always remains.",
     "pinTitle": "PIN",

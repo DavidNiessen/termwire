@@ -295,6 +295,7 @@
   },
   "import": {
     "addIntegration": "Hinzufügen und synchronisieren",
+    "another": "Weiteren Import starten",
     "cloudNote": "Zugangsdaten bleiben auf diesem Gerät und werden nie synchronisiert. Verwende nur Lesezugriff.",
     "cloudSynced_one": "{{count}} Host importiert",
     "cloudSynced_other": "{{count}} Hosts importiert",
@@ -662,7 +663,7 @@
     "ghostText": "Inline-Vorschlag aus dem Verlauf",
     "ghostTextHint": "Zeigt den Rest eines passenden Befehls in Grau; → oder Ende übernimmt ihn, Strg+→ (⌥→ unter macOS) ein Wort.",
     "syntaxHighlight": "Befehlszeile hervorheben",
-    "syntaxHighlightHint": "Färbt Befehle, Optionen, Zeichenketten und Variablen beim Tippen; nicht installierte Befehle werden rot.",
+    "syntaxHighlightHint": "Färbt Befehle, Unterbefehle, Optionen und Variablen beim Tippen in den Farben deines Terminal-Themes; nicht installierte Befehle werden rot gestrichelt unterstrichen. Benötigt die Shell-Integration.",
     "commandBlocks": "Befehlsblöcke",
     "commandBlocksHint": "Trennlinien, Exit-Status und Dauer je Befehl, Springen zwischen Befehlen und Kopieren ihrer Ausgabe. Braucht die Shell-Integration.",
     "notifyAfter": "Bei langen Befehlen benachrichtigen",
@@ -1011,17 +1012,20 @@
     },
     "ai": {
       "title": "KI nach einem Befehl fragen",
-      "placeholder": "Beschreibe, was du tun willst, z. B. „Dateien über 1 GB finden“",
-      "disabled": "Die lokale KI ist aus. Schalte sie unter Einstellungen → Lokale KI ein, um Befehle aus einer Beschreibung zu erhalten; das Modell läuft auf diesem Gerät.",
       "openSettings": "Einstellungen öffnen",
       "fixing": "Sehe mir den letzten fehlgeschlagenen Befehl an…",
-      "local": "Auf diesem Gerät erzeugt · wird nie ohne dich ausgeführt",
       "risk": {
         "low": "Geringes Risiko",
         "medium": "Mittleres Risiko",
         "high": "Hohes Risiko",
         "critical": "Kritisch"
-      }
+      },
+      "thinking": "Befehl wird erstellt…",
+      "retry": "Erneut versuchen",
+      "back": "Zurück",
+      "runAnyway": "Trotzdem ausführen",
+      "confirmRisk": "{{risk}}: Prüfe den Befehl und drücke dann erneut Enter, um ihn auszuführen.",
+      "disabledShort": "Die lokale KI ist aus."
     },
     "composer": {
       "title": "Befehlseditor",
@@ -1064,7 +1068,8 @@
     "searchWord": "Ganzes Wort",
     "searchRegex": "Regulärer Ausdruck",
     "openLinkTitle": "Diesen Link im Browser öffnen?",
-    "openLink": "Link öffnen"
+    "openLink": "Link öffnen",
+    "dismiss": "Verwerfen"
   },
   "window": {
     "close": "Schließen",
@@ -1156,6 +1161,7 @@
       "keyStore": "Bewahrt einen Entsperrschlüssel im System-Schlüsselspeicher dieses Geräts auf."
     },
     "deviceUnavailable": "{{method}} ist auf diesem Gerät nicht eingerichtet.",
+    "deviceUnsignedBuild": "{{method}} benötigt eine signierte Version von Termwire. Dieser Build hat nicht die dafür nötige Schlüsselbund-Berechtigung.",
     "methodsTitle": "Entsperrmethoden auf diesem Gerät",
     "methodsIntro": "Jede Methode öffnet denselben Tresor. Methoden werden nur auf diesem Gerät gespeichert, richte sie also auf jedem Gerät ein. Mindestens eine Methode außer der PIN bleibt immer bestehen.",
     "pinTitle": "PIN",

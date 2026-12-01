@@ -75,15 +75,28 @@ Suggestions follow the shell you are in. Command Prompt is offered cmd's own com
 
 ## Syntax highlighting
 
-The command line is coloured while you type: commands, options, strings, variables, operators, keywords and comments. A command that is not installed on the machine — and that you have not run there before — turns **red** once you finish typing it, so typos such as `gti status` stand out before you press <kbd>Enter</kbd>. The colours come from your terminal theme and stay on the lines that ran.
+The command line is coloured while you type, the way Warp's input editor does it: only the parts that give a command its meaning are coloured, everything else keeps the normal text colour.
 
-Output is highlighted too: errors, warnings, IP and MAC addresses, dates, UUIDs, commit hashes and HTTP status codes. Add your own patterns with colours under **Settings → Terminal → Custom output highlighting**, for example `prod-\w+` in red.
+| Part                                         | Colour (from your terminal theme)   |
+| -------------------------------------------- | ----------------------------------- |
+| Command (and shell keywords such as `if`)    | green                               |
+| Subcommand, e.g. `commit` in `git commit`    | blue                                |
+| Option, e.g. `-m` or `--amend`               | magenta                             |
+| Variable or assignment, e.g. `$HOME`, `FOO=` | cyan                                |
+| Comment                                      | dim                                 |
+| Arguments, strings, paths and operators      | normal text colour                  |
+| `#` that starts a question for the AI        | magenta (the question stays normal) |
+
+A command that is not installed on the machine, and that you have not run there before, gets a **dashed red underline** once you finish typing it (when you type a space, move the cursor away or pause), so typos such as `gti status` stand out before you press <kbd>Enter</kbd>. The colours stay on the lines that ran. Highlighting needs shell integration, so the terminal can tell the command line apart from program output.
+
+Output is highlighted too (prompts and command lines are left alone): errors, warnings, IP and MAC addresses, dates, UUIDs, commit hashes and HTTP status codes. Add your own patterns with colours under **Settings → Terminal → Custom output highlighting**, for example `prod-\w+` in red.
 
 ## Command blocks
 
 With [shell integration](#shell-integration), every command and its output form a **block**:
 
-- a thin line separates commands; a badge at the right shows the **exit status** and **how long it took** — green for success, red for failure (failures also show in the scrollbar);
+- a thin divider separates the blocks, as in Warp. It appears as soon as a new prompt does, so the line you are typing (and the command while it runs) is always set off from the output before it. Pressing <kbd>Enter</kbd> on an empty line adds no divider, and after `clear` the first block starts without one;
+- a block whose command **failed** gets a light red background and a red bar on its left; the badge at the right shows the **exit status** and **how long it took** — green for success, red for failure (failures also show in the scrollbar);
 - **click the badge** to copy the command, its output or both, run it again, let the [local AI](/guide/local-ai) suggest a fix, or copy a ready-made prompt for your [AI agent](/guide/ai-agents);
 - <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> (<kbd>⌘</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> on macOS) jumps between commands, and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> copies the output of the last one;
 - while you scroll through long output, the command it belongs to stays visible at the top — click it to jump there;
@@ -91,7 +104,7 @@ With [shell integration](#shell-integration), every command and its output form 
 
 ## Mistyped commands
 
-When a command fails because it does not exist, Termwire offers the closest installed command — `gti status` → `git status` — with **Run** and **Edit** buttons. The rest of the line is kept.
+When a command fails because it does not exist, Termwire offers the closest installed command — `gti status` → `git status` — right under the next prompt. <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it, <kbd>Tab</kbd> puts it on the prompt to edit, and <kbd>Esc</kbd> or typing something else dismisses it. The rest of the line is kept.
 
 ## Context bar
 
@@ -109,11 +122,17 @@ A slim bar under the terminal shows the working directory (click it to copy the 
 
 With [Local AI](/guide/local-ai) turned on:
 
-- <kbd>Ctrl</kbd>+<kbd>&#96;</kbd> opens the AI command bar: describe what you want, and the on-device model suggests one command with an explanation and a risk rating;
-- or type `# what you want` at the prompt and press <kbd>Enter</kbd> (with [shell integration](#shell-integration), so that `#` lines elsewhere — in a heredoc or a REPL — are left alone);
+- type `# what you want` at the prompt and press <kbd>Enter</kbd> (with [shell integration](#shell-integration), so that `#` lines elsewhere — in a heredoc or a REPL — are left alone). <kbd>Ctrl</kbd>+<kbd>&#96;</kbd> puts the `# ` in front of the line for you, and selected terminal text goes to the model as context;
 - after a command fails, **Fix with AI** in its block menu suggests a corrected command from the command and its output.
 
-The model gets the terminal's operating system, working directory and recent commands as context. Suggestions are put on the prompt (<kbd>Tab</kbd>) or run (<kbd>Mod</kbd>+<kbd>Enter</kbd>) only when you say so. AI agents connected over MCP can also [read your open terminals and type into them](/guide/ai-agents#terminals) with your approval.
+Everything happens right in the terminal:
+
+- while the model works, a line under your question says so; <kbd>Esc</kbd> cancels (the model stops) and leaves the question to edit, and typing does the same;
+- the answer is **pasted onto the prompt** in place of the question, with a line under it giving its risk rating and what it does. Press <kbd>Enter</kbd> to run it, edit it first, or press <kbd>Esc</kbd> to get your question back;
+- a **high** or **critical** risk command holds back the first <kbd>Enter</kbd> and asks you to check it and press <kbd>Enter</kbd> again;
+- if generating fails, <kbd>Enter</kbd> tries again.
+
+The model gets the terminal's operating system, working directory and recent commands as context. Nothing runs until you press <kbd>Enter</kbd> on the pasted command. AI agents connected over MCP can also [read your open terminals and type into them](/guide/ai-agents#terminals) with your approval.
 
 ## Shell integration
 

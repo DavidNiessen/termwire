@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MethodsInfo } from '@/lib/ipc';
 
-import { availableMethods, quickUnlockWaiting } from './methods';
+import { availableMethods, deviceUnavailableKey, quickUnlockWaiting } from './methods';
 
 const none: MethodsInfo = {
   canRemovePassword: false,
@@ -80,5 +80,16 @@ describe('availableMethods', () => {
         passkeys: [{ id: '1', label: 'Key', createdAt: 0, twoFactor: true }],
       }),
     ).toEqual(['twoFactor']);
+  });
+});
+
+describe('deviceUnavailableKey', () => {
+  it('explains that an unsigned build cannot use the device', () => {
+    expect(deviceUnavailableKey('unsignedBuild')).toBe('unlock.deviceUnsignedBuild');
+  });
+
+  it('falls back to "not set up"', () => {
+    expect(deviceUnavailableKey('notSetUp')).toBe('unlock.deviceUnavailable');
+    expect(deviceUnavailableKey(null)).toBe('unlock.deviceUnavailable');
   });
 });

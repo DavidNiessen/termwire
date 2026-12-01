@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Which unlock methods the lock screen offers, and in which order. */
-import type { DeviceKind, MethodsInfo } from '@/lib/ipc';
+import type { DeviceKind, DeviceUnavailable, MethodsInfo } from '@/lib/ipc';
 
 export type LockMethod =
   'autoUnlock' | 'device' | 'pin' | 'passkey' | 'twoFactor' | 'password' | 'recoveryCode';
@@ -44,4 +44,9 @@ export function deviceLabelKey(kind: DeviceKind): string {
     case 'keyStore':
       return 'unlock.keyStore';
   }
+}
+
+/** The i18n key explaining why device unlock cannot be set up here. */
+export function deviceUnavailableKey(reason: DeviceUnavailable | null | undefined): string {
+  return reason === 'unsignedBuild' ? 'unlock.deviceUnsignedBuild' : 'unlock.deviceUnavailable';
 }

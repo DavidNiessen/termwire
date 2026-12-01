@@ -13,8 +13,11 @@
 //!
 //! Requirements for the app: it must be code signed with a `keychain-access-groups`
 //! entitlement (errors otherwise with `errSecMissingEntitlement`), and on iOS needs
-//! `NSFaceIDUsageDescription` in `Info.plist`. The biometric prompt is shown by the system
-//! with a generic reason; it runs on a blocking thread, not the UI thread.
+//! `NSFaceIDUsageDescription` in `Info.plist`. On macOS that entitlement is restricted: it
+//! only takes effect with an embedded provisioning profile that authorizes it, so unsigned
+//! and development builds cannot use the Secure Enclave. [`PlatformKeyBackend::check_available`]
+//! detects this up front. The biometric prompt is shown by the system with a generic reason;
+//! it runs on a blocking thread, not the UI thread.
 
 use core_foundation::base::CFOptionFlags;
 use security_framework::access_control::{ProtectionMode, SecAccessControl};
@@ -42,6 +45,11 @@ const LA_ERROR_USER_CANCEL: i64 = -2;
 const LA_ERROR_SYSTEM_CANCEL: i64 = -4;
 const LA_ERROR_APP_CANCEL: i64 = -9;
 
+/// Why the Secure Enclave cannot be used when the app lacks the keychain entitlement.
+const MISSING_ENTITLEMENT: &str = "this build of the app is not signed with the \
+    keychain-access-groups entitlement the Secure Enclave needs (unsigned and development \
+    builds do not have it)";
+
 /// Secure Enclave backend.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SecureEnclaveBackend {
@@ -64,9 +72,7 @@ fn map_status(code: i64, context: &str) -> Error {
         | LA_ERROR_AUTHENTICATION_FAILED
         | ERR_SEC_AUTH_FAILED => Error::Cancelled,
         ERR_SEC_ITEM_NOT_FOUND => Error::KeyNotFound,
-        ERR_SEC_MISSING_ENTITLEMENT => {
-            Error::Platform("the app is missing the keychain-access-groups entitlement".to_owned())
-        }
+        ERR_SEC_MISSING_ENTITLEMENT => Error::Unsupported(MISSING_ENTITLEMENT),
         other => Error::Platform(format!("{context} failed (status {other})")),
     }
 }
@@ -145,6 +151,17 @@ fn find_key(platform_ref: &str) -> Result<SecKey> {
         .ok_or(Error::KeyNotFound)
 }
 
+/// Looks up a key that cannot exist (a one-byte application label; real ones are SHA-1
+/// hashes). The data protection keychain answers "not found" when the app may use it and
+/// `errSecMissingEntitlement` when it may not. Other failures are left to key creation,
+/// which reports them precisely.
+fn check_keychain_blocking() -> Result<()> {
+    match find_key("00") {
+        Err(e @ Error::Unsupported(_)) => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// ECIES with a cofactor ECDH on P-256, ANSI X9.63 KDF (SHA-256) and AES-GCM with a
 /// variable IV: the Secure Enclave decrypts without exporting the private key.
 const ECIES: Algorithm = Algorithm::ECIESEncryptionCofactorVariableIVX963SHA256AESGCM;
@@ -211,9 +228,14 @@ impl PlatformKeyBackend for SecureEnclaveBackend {
     }
 
     async fn is_available(&self) -> bool {
-        // There is no cheap probe without creating a key; Apple silicon Macs, T2 Macs and
-        // every supported iPhone/iPad have a Secure Enclave. Creation reports precise errors.
-        true
+        self.check_available().await.is_ok()
+    }
+
+    /// Apple silicon Macs, T2 Macs and every supported iPhone/iPad have a Secure Enclave,
+    /// and there is no cheap probe for it without creating a key, so this only checks that
+    /// the app may use the keychain the keys live in. Creation reports other errors.
+    async fn check_available(&self) -> Result<()> {
+        blocking(check_keychain_blocking).await
     }
 
     async fn create(&self, label: &str, policy: AccessPolicy) -> Result<PlatformKeyInfo> {

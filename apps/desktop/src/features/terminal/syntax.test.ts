@@ -1,14 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { tokenizeLine, type TokenKind } from './syntax';
+import type { CommandShape } from '@/lib/ipc';
+
+import { TOKEN_STYLE, tokenizeLine, type LexOptions, type TokenKind } from './syntax';
 
 const KNOWN = new Set(['git', 'ls', 'grep', 'sudo', 'echo', 'cd', 'env', 'wc']);
 const known = (c: string) => KNOWN.has(c);
 
-function kinds(line: string, cursor = -1): [string, TokenKind][] {
-  return tokenizeLine(line, known, cursor).map((t) => [line.slice(t.start, t.end), t.kind]);
+function kinds(line: string, cursor = -1, options: LexOptions = {}): [string, TokenKind][] {
+  return tokenizeLine(line, known, cursor, 'posix', options).map((t) => [
+    line.slice(t.start, t.end),
+    t.kind,
+  ]);
 }
+
+const leaf: CommandShape = { subcommands: {}, valueOptions: [] };
+const SHAPES: Record<string, CommandShape> = {
+  git: {
+    subcommands: {
+      commit: { subcommands: {}, valueOptions: ['-m', '--message'] },
+      remote: { subcommands: { add: leaf, remove: leaf }, valueOptions: [] },
+      status: leaf,
+    },
+    valueOptions: ['-C'],
+  },
+};
+const shapes: LexOptions = { shapes: (c) => SHAPES[c] };
 
 describe('command line syntax', () => {
   it('colours commands, options, arguments and pipes', () => {
@@ -87,5 +105,95 @@ describe('command line syntax', () => {
     for (const line of ['"', "'", '$(', '\\', '| |', '$((1+', 'a\\', '${', '((', '#']) {
       expect(() => tokenizeLine(line, known, line.length)).not.toThrow();
     }
+  });
+});
+
+describe('subcommands', () => {
+  it('colours subcommands from the specs, also nested ones', () => {
+    expect(kinds('git remote add origin x', -1, shapes)).toEqual([
+      ['git', 'command'],
+      ['remote', 'subcommand'],
+      ['add', 'subcommand'],
+      ['origin', 'argument'],
+      ['x', 'argument'],
+    ]);
+  });
+
+  it('skips the values of options and stops at the first argument', () => {
+    expect(kinds('git -C repo commit -m status', -1, shapes)).toEqual([
+      ['git', 'command'],
+      ['-C', 'option'],
+      ['repo', 'argument'],
+      ['commit', 'subcommand'],
+      ['-m', 'option'],
+      ['status', 'argument'],
+    ]);
+    // `status` after a plain argument is an argument too.
+    expect(kinds('git foo status', -1, shapes).map(([, k]) => k)).toEqual([
+      'command',
+      'argument',
+      'argument',
+    ]);
+  });
+
+  it('keeps looking while a word is still being typed', () => {
+    // `sta` may become `status`: it does not end the subcommands yet.
+    expect(kinds('git sta', 7, shapes)[1]).toEqual(['sta', 'argument']);
+    expect(kinds('git status', 10, shapes)[1]).toEqual(['status', 'subcommand']);
+  });
+
+  it('starts over after a pipe and under a wrapper', () => {
+    expect(kinds('sudo git status | git commit', -1, shapes).map(([, k]) => k)).toEqual([
+      'command',
+      'command',
+      'subcommand',
+      'operator',
+      'command',
+      'subcommand',
+    ]);
+  });
+
+  it('does not treat inherited object keys as subcommands', () => {
+    expect(kinds('git constructor', -1, shapes)[1]).toEqual(['constructor', 'argument']);
+  });
+});
+
+describe('AI prompts', () => {
+  const ai: LexOptions = { aiPrompt: true };
+
+  it('marks `# question` as a question for the AI, not a comment', () => {
+    expect(kinds('# list big files here', -1, ai)).toEqual([
+      ['#', 'aiMarker'],
+      ['list big files here', 'aiPrompt'],
+    ]);
+    expect(kinds('  #', -1, ai)).toEqual([['#', 'aiMarker']]);
+  });
+
+  it('leaves comments after a command and lines without AI alone', () => {
+    expect(kinds('ls # all', -1, ai).at(-1)).toEqual(['# all', 'comment']);
+    expect(kinds('# note')).toEqual([['# note', 'comment']]);
+  });
+});
+
+describe('styles', () => {
+  it('colours only what gives the command its meaning, like Warp', () => {
+    const coloured = (Object.keys(TOKEN_STYLE) as TokenKind[]).filter(
+      (k) => TOKEN_STYLE[k].color !== null,
+    );
+    expect(coloured.sort()).toEqual(
+      [
+        'aiMarker',
+        'assignment',
+        'command',
+        'comment',
+        'keyword',
+        'option',
+        'subcommand',
+        'variable',
+      ].sort(),
+    );
+    // Unknown commands keep their colour and get an error underline instead.
+    expect(TOKEN_STYLE.unknownCommand).toEqual({ color: null, error: true });
+    expect(TOKEN_STYLE.aiPrompt.color).toBeNull();
   });
 });

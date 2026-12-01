@@ -119,7 +119,7 @@ Threat model: protects against copying the vault file and against other programs
 
 ### Touch ID (`device`, macOS)
 
-A Secure Enclave P-256 key with the access control `privateKeyUsage | userPresence` (Touch ID or the Mac password) wraps 32 random bytes with ECIES (`kSecKeyAlgorithmECIESEncryptionCofactorVariableIVX963SHA256AESGCM`); the slot stores the key reference and the ciphertext. Only the Secure Enclave, after Touch ID or the password, can unwrap it. The app needs the `keychain-access-groups` entitlement. **This path is compiled and reviewed but has not yet been run on a Mac.**
+A Secure Enclave P-256 key with the access control `privateKeyUsage | userPresence` (Touch ID or the Mac password) wraps 32 random bytes with ECIES (`kSecKeyAlgorithmECIESEncryptionCofactorVariableIVX963SHA256AESGCM`); the slot stores the key reference and the ciphertext. Only the Secure Enclave, after Touch ID or the password, can unwrap it. The key lives in the data protection keychain, so the app must be signed with the `keychain-access-groups` entitlement, and on macOS only an embedded provisioning profile authorizes it. Signed releases built with the `MACOS_PROVISIONING_PROFILE` secret have it; unsigned and development builds do not, and the app hides Touch ID there instead of failing at setup. **This path is compiled and reviewed but has not yet been run on a Mac.**
 
 ### Linux, iOS and Android (`device`)
 

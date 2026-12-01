@@ -329,7 +329,12 @@ function AiPrompt({ tabId }: { tabId: string }) {
       const handle = terminalRegistry.get(tabId);
       const selection = handle?.term.getSelection() ?? '';
       setResult(
-        await commands.aiGenerateCommand(prompt, handle?.sessionId() ?? null, selection || null),
+        await commands.aiGenerateCommand(
+          prompt,
+          handle?.sessionId() ?? null,
+          selection || null,
+          null,
+        ),
       );
     } catch (e) {
       toast.error(errorMessage(e));

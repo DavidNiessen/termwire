@@ -30,7 +30,7 @@ import { Dialog } from '@/components/ui/overlay';
 import { commands, errorMessage, type UnlockRequest, type VaultStatus } from '@/lib/ipc';
 
 import { DeleteVaultDialog } from '../vault-lock/DeleteVaultDialog';
-import { deviceLabelKey } from '../vault-lock/methods';
+import { deviceLabelKey, deviceUnavailableKey } from '../vault-lock/methods';
 import { ProofDialog } from '../vault-lock/Proof';
 
 type Run = (fn: () => Promise<VaultStatus>, ok: string) => Promise<boolean>;
@@ -200,7 +200,7 @@ export function UnlockMethods({
           description={
             caps.deviceAvailable || m.device
               ? t(`unlock.deviceHint.${caps.device}`)
-              : t('unlock.deviceUnavailable', { method: deviceName })
+              : t(deviceUnavailableKey(caps.deviceUnavailable), { method: deviceName })
           }
         >
           <Switch

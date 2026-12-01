@@ -31,7 +31,10 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::{DeviceKind, DeviceUnlock, Enrolled, KeyStore, PasskeyAuth, meta_str, random_hex};
+use super::{
+    DeviceKind, DeviceUnavailable, DeviceUnlock, Enrolled, KeyStore, PasskeyAuth, meta_str,
+    random_hex,
+};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::keystore::OsKeyStore;
 
@@ -122,8 +125,8 @@ impl<K: KeyStore> DeviceUnlock for KeyStoreDevice<K> {
         DeviceKind::KeyStore
     }
 
-    async fn available(&self) -> bool {
-        true
+    async fn unavailable(&self) -> Option<DeviceUnavailable> {
+        None
     }
 
     async fn enroll(&self, _label: &str) -> CmdResult<Enrolled> {
@@ -160,7 +163,9 @@ mod hello {
     use zeroize::Zeroizing;
 
     use crate::error::{CmdError, CmdResult};
-    use crate::unlock::{DeviceKind, DeviceUnlock, Enrolled, meta_bytes, meta_str};
+    use crate::unlock::{
+        DeviceKind, DeviceUnavailable, DeviceUnlock, Enrolled, meta_bytes, meta_str,
+    };
 
     const DOMAIN: &[u8] = b"termwire/vault-unlock/windows-hello/v1|";
 
@@ -177,8 +182,8 @@ mod hello {
             DeviceKind::WindowsHello
         }
 
-        async fn available(&self) -> bool {
-            self.0.is_set_up().await
+        async fn unavailable(&self) -> Option<DeviceUnavailable> {
+            (!self.0.is_set_up().await).then_some(DeviceUnavailable::NotSetUp)
         }
 
         async fn enroll(&self, label: &str) -> CmdResult<Enrolled> {
@@ -231,12 +236,14 @@ mod hello {
 mod touch_id {
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD as B64;
-    use hw_keys::platform::SecureEnclaveBackend;
+    use hw_keys::platform::{PlatformKeyBackend as _, SecureEnclaveBackend};
     use serde_json::{Value, json};
     use zeroize::Zeroizing;
 
     use crate::error::{CmdError, CmdResult};
-    use crate::unlock::{DeviceKind, DeviceUnlock, Enrolled, meta_bytes, meta_str};
+    use crate::unlock::{
+        DeviceKind, DeviceUnavailable, DeviceUnlock, Enrolled, meta_bytes, meta_str,
+    };
 
     #[derive(Debug, Default)]
     pub struct TouchIdDevice(SecureEnclaveBackend);
@@ -247,8 +254,13 @@ mod touch_id {
             DeviceKind::TouchId
         }
 
-        async fn available(&self) -> bool {
-            true
+        async fn unavailable(&self) -> Option<DeviceUnavailable> {
+            // Unsigned and development builds lack the keychain entitlement.
+            self.0
+                .check_available()
+                .await
+                .err()
+                .map(|_| DeviceUnavailable::UnsignedBuild)
         }
 
         async fn enroll(&self, label: &str) -> CmdResult<Enrolled> {

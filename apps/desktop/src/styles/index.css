@@ -494,17 +494,34 @@
 /*
  * Command blocks (features/terminal/blocks.ts): decorations drawn over the terminal cells.
  * xterm sizes a decoration once, in cells; the full-width ones follow the terminal's width
- * instead (a side panel opening and closing changes the column count).
+ * instead (a side panel opening and closing changes the column count). They also reach into
+ * the terminal's left padding (`.xterm` above), so a failed block's red bar sits in that
+ * gutter instead of over the first column of text, and the dividers line up with it.
  */
 .terminal-host .vp-block-sep,
+.terminal-host .vp-block-fail,
 .terminal-host .vp-block-flash {
-  left: 0 !important;
-  width: 100% !important;
+  left: -10px !important;
+  width: calc(100% + 10px) !important;
 }
 .terminal-host .vp-block-sep {
   pointer-events: none;
   border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 35%, transparent);
   margin-top: -1px;
+}
+/* A command that does not exist: a dashed red underline, as in Warp (inputHighlight.ts). */
+.terminal-host .tw-input-error {
+  pointer-events: none;
+  box-sizing: border-box;
+  border-bottom: 1px dashed var(--tw-input-error, #e05561);
+}
+/* A block whose command failed: a red tint over the whole block and a red bar on its left, as
+   in Warp (the divider above it stays neutral). */
+.terminal-host .vp-block-fail {
+  pointer-events: none;
+  box-sizing: border-box;
+  background: color-mix(in oklab, var(--vp-fail, #e05561) 9%, transparent);
+  border-left: 3px solid var(--vp-fail, #e05561);
 }
 .terminal-host .vp-block-badge {
   pointer-events: auto;

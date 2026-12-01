@@ -1,25 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Colours the command line while it is typed (Warp-style syntax highlighting), using xterm
- * decorations over the cells: the shell's own echo is never changed, so line editing,
- * history and the shell's completion keep working. Commands that do not exist on the machine
- * turn red once they are typed.
+ * Colours the command line while it is typed, the way Warp's input editor does (see
+ * [`TOKEN_STYLE`]), using xterm decorations over the cells: the shell's own echo is never
+ * changed, so line editing, history and the shell's completion keep working. A command that
+ * does not exist gets a dashed red underline, but only once its word is finished: the cursor
+ * left it, or typing paused.
  *
- * The input is located from the shell integration mark (OSC 133;B) when there is one, else
- * backwards from the cursor. Without integration, colouring only happens right after the user
- * typed, so program output that merely looks like a prompt is left alone.
+ * Only input the shell marked as such (OSC 133;B, from shell integration) is coloured. Without
+ * that mark there is no telling the command line from program output that looks like one.
  */
 import type { IDecoration, ITheme, Terminal } from '@xterm/xterm';
 
 import type { ShellDialect } from '@/lib/ipc';
 
 import type { Autocomplete } from './autocomplete/controller';
-import { TOKEN_COLOR, tokenizeLine, type Known } from './syntax';
+import { TOKEN_STYLE, tokenizeLine, type AnsiColor, type Known, type Shapes } from './syntax';
 
 /** Decorations kept for command lines that already ran. */
 const MAX_FROZEN = 3000;
-/** Without shell integration, colour only this long after a key press. */
-const TYPED_WINDOW_MS = 1500;
+/** A pause this long finishes the word being typed (an unknown command is then underlined). */
+export const SETTLE_MS = 600;
+/** The class of the unknown-command underline (styled in `index.css`). */
+const ERROR_CLASS = 'tw-input-error';
 
 /** Disposes a decoration and its marker (xterm keeps a marker alive on its own). */
 export function disposeDecoration(d: IDecoration): void {
@@ -34,6 +36,8 @@ export interface InputHighlighter {
   freeze: () => void;
   /** Removes the colours of the line being typed. */
   clear: () => void;
+  /** Repaints, e.g. after the subcommand specs loaded. */
+  refresh: () => void;
   dispose: () => void;
 }
 
@@ -103,13 +107,19 @@ export function attachInputHighlight(
     known: Known;
     /** The shell's quoting rules. */
     dialect?: () => ShellDialect;
+    /** Subcommand specs (may be empty until they load). */
+    shapes?: Shapes;
+    /** Whether `# …` asks the AI (otherwise it is a shell comment). */
+    aiPrompt?: () => boolean;
   },
 ): InputHighlighter {
   let live: IDecoration[] = [];
   let frozen: IDecoration[] = [];
   let lastKey = '';
-  let typedAt = 0;
   let frame = 0;
+  /** The word being typed counts as finished (paused, or the line runs). */
+  let settled = true;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clear = () => {
     for (const d of live) disposeDecoration(d);
@@ -123,9 +133,9 @@ export function attachInputHighlight(
       clear();
       return;
     }
-    const phase = deps.ac.phase();
-    if (phase === 'running' || phase === 'prompt') return;
-    if (phase === 'unknown' && Date.now() - typedAt > TYPED_WINDOW_MS) return;
+    // Only a line the shell marked as input; anything else may be program output.
+    const mark = deps.ac.inputMark();
+    if (!mark) return;
     const input = deps.ac.input();
     // No readable line (e.g. the cursor just left it on Enter): keep the colours as they are.
     if (!input) return;
@@ -135,40 +145,54 @@ export function attachInputHighlight(
     }
     const buf = term.buffer.active;
     const cursorRow = buf.baseY + buf.cursorY;
-    // Where the line starts: the integration mark, or back from the cursor.
-    let row0: number;
-    let col0: number;
-    const mark = deps.ac.inputMark();
-    if (mark) {
-      row0 = mark.line;
-      col0 = mark.col;
-    } else {
-      const back = columns(input.line.slice(0, input.cursor));
-      const abs = cursorRow * term.cols + buf.cursorX - back;
-      row0 = Math.floor(abs / term.cols);
-      col0 = abs - row0 * term.cols;
-    }
     const theme: ITheme = term.options.theme ?? {};
+    const color = (name: AnsiColor | null) => (name ? solidColor(theme[name]) : null);
     const dialect = deps.dialect?.() ?? 'posix';
-    const key = `${row0}:${col0}:${input.line}:${input.cursor}:${dialect}:${String(theme.green)}`;
+    const aiPrompt = deps.aiPrompt?.() ?? false;
+    const palette = [
+      theme.green,
+      theme.blue,
+      theme.magenta,
+      theme.cyan,
+      theme.red,
+      theme.brightBlack,
+    ].join();
+    const key = [mark.line, mark.col, input.line, input.cursor, settled, dialect, aiPrompt, palette]
+      .map(String)
+      .join('\u0000');
     if (key === lastKey) return;
     clear();
     lastKey = key;
-    for (const t of tokenizeLine(input.line, deps.known, input.cursor, dialect)) {
-      const name = TOKEN_COLOR[t.kind];
-      const color = name ? solidColor(theme[name as keyof ITheme] as string | undefined) : null;
-      if (!color) continue;
-      for (const seg of segments(input.line, t.start, t.end, row0, col0, term.cols)) {
+    const cursor = settled ? -1 : input.cursor;
+    const tokens = tokenizeLine(input.line, deps.known, cursor, dialect, {
+      shapes: deps.shapes,
+      aiPrompt,
+    });
+    const red = color('red') ?? '#e05561';
+    for (const t of tokens) {
+      const style = TOKEN_STYLE[t.kind];
+      const fg = color(style.color);
+      if (!fg && !style.error) continue;
+      for (const seg of segments(input.line, t.start, t.end, mark.line, mark.col, term.cols)) {
         const marker = term.registerMarker(seg.row - cursorRow);
         const deco = term.registerDecoration({
           marker,
           x: seg.col,
           width: seg.width,
-          foregroundColor: color,
+          ...(fg ? { foregroundColor: fg } : {}),
           layer: 'top',
         });
-        if (deco) live.push(deco);
-        else marker.dispose();
+        if (!deco) {
+          marker.dispose();
+          continue;
+        }
+        if (style.error) {
+          deco.onRender((el) => {
+            el.classList.add(ERROR_CLASS);
+            el.style.setProperty('--tw-input-error', red);
+          });
+        }
+        live.push(deco);
       }
     }
   };
@@ -177,16 +201,30 @@ export function attachInputHighlight(
     if (!frame) frame = requestAnimationFrame(paint);
   };
   const sub = term.onWriteParsed(schedule);
+  const stopSettling = () => {
+    if (settleTimer) clearTimeout(settleTimer);
+    settleTimer = null;
+  };
 
   return {
     noteTyping: () => {
-      typedAt = Date.now();
+      settled = false;
+      stopSettling();
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
+        settled = true;
+        schedule();
+      }, SETTLE_MS);
       schedule();
     },
     freeze: () => {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
-      // The cursor already left the line, so keep what was painted while typing.
+      stopSettling();
+      // The line is complete now: paint it as such (while the shell still shows it as input),
+      // then keep those colours.
+      settled = true;
+      paint();
       frozen.push(...live);
       live = [];
       lastKey = '';
@@ -195,8 +233,13 @@ export function attachInputHighlight(
       }
     },
     clear,
+    refresh: () => {
+      lastKey = '';
+      schedule();
+    },
     dispose: () => {
       if (frame) cancelAnimationFrame(frame);
+      stopSettling();
       sub.dispose();
       clear();
       for (const d of frozen) disposeDecoration(d);
