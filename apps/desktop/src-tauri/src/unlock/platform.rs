@@ -86,7 +86,7 @@ impl<K: KeyStore> DeviceUnlock for KeyStoreDevice<K> {
         getrandom::fill(&mut key).map_err(|e| CmdError::internal(e.to_string()))?;
         self.0.set(&account, &key)?;
         Ok(Enrolled {
-            meta: json!({ "type": "keyStore", "account": account }),
+            meta: json!({ "type": vault::KEY_STORE_DEVICE, "account": account }),
             factor: key,
         })
     }

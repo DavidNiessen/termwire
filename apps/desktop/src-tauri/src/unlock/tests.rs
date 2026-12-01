@@ -155,6 +155,23 @@ async fn device_slot_roundtrip() {
     apply_unlock(&mut v, &inputs, &ks).unwrap();
 }
 
+/// A key-store device key opens the vault without any prompt, like auto-unlock: it cannot be
+/// the only way in.
+#[tokio::test]
+async fn a_key_store_device_slot_cannot_replace_the_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let ks = MemKeyStore::default();
+    let dev = KeyStoreDevice(&ks);
+    let mut v = new_vault(dir.path());
+    let prepared = prepare_device(&dev, "laptop").await.unwrap();
+    apply_add(&mut v, &prepared, &[], &ks).unwrap();
+    assert!(!v.slot_of(SlotKind::Device).unwrap().can_stand_alone());
+    assert!(matches!(
+        v.remove_password(),
+        Err(VaultError::LastUnlockMethod)
+    ));
+}
+
 #[tokio::test]
 async fn pin_is_wiped_after_five_wrong_attempts() {
     let dir = tempfile::tempdir().unwrap();

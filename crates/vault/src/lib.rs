@@ -32,7 +32,7 @@ pub use crypto::{KdfParams, SymmetricKey};
 pub use entity::{Entity, SECRET_KIND, SETTINGS_KIND};
 pub use error::VaultError;
 pub use recovery::RECOVERY_CODE_COUNT;
-pub use slots::{MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret};
+pub use slots::{KEY_STORE_DEVICE, MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret};
 pub use store::{
     ChangeEvent, CreateOptions, FORMAT_VERSION, SealedOp, UnlockOutcome, Vault, unwrap_exported_key,
 };

@@ -612,7 +612,10 @@ function CreateForm({
   const canCreate =
     /^[A-Za-z0-9_-]{1,64}$/.test(name) &&
     !taken &&
-    (password.length === 0 ? device : password.length >= 8 && password === confirm);
+    (password.length === 0
+      ? // A key-store device key alone would leave the vault on one prompt-less entry.
+        device && caps.device !== 'keyStore'
+      : password.length >= 8 && password === confirm);
 
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();

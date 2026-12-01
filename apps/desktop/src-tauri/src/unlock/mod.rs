@@ -537,7 +537,7 @@ pub fn apply_remove(vault: &mut Vault, slot_id: Uuid, ks: &dyn KeyStore) -> CmdR
             }
         }
         SlotKind::Device => {
-            if meta_str(&removed.meta, "type").ok() == Some("keyStore")
+            if meta_str(&removed.meta, "type").ok() == Some(vault::KEY_STORE_DEVICE)
                 && let Ok(a) = meta_str(&removed.meta, "account")
             {
                 ks.delete(a)?;
@@ -561,7 +561,7 @@ pub fn forget_slot(slot: &Slot, vault_id: Uuid, ks: &dyn KeyStore) -> bool {
             false
         }
         SlotKind::Device => {
-            if meta_str(&slot.meta, "type").ok() == Some("keyStore") {
+            if meta_str(&slot.meta, "type").ok() == Some(vault::KEY_STORE_DEVICE) {
                 if let Ok(a) = meta_str(&slot.meta, "account") {
                     let _ = ks.delete(a);
                 }

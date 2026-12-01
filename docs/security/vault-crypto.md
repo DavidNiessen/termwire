@@ -62,7 +62,7 @@ The AAD authenticates the slot's kind, KDF parameters, metadata (credential ids,
 
 Rules enforced by the core:
 
-- At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, and a recovery code when it is used, so they never count. Neither does auto-unlock: alone, the vault would depend on one key-store entry that every program of the user can read, and be lost with it. You cannot remove the last other method, and a vault cannot be created with only these.
+- At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, and a recovery code when it is used, so they never count. Neither does auto-unlock: alone, the vault would depend on one key-store entry that every program of the user can read, and be lost with it. The same goes for device unlock on Linux, iOS and Android, whose factor is a plain key in the OS key store opened without a prompt of its own (`meta.type = "keyStore"`). You cannot remove the last other method, and a vault cannot be created with only these.
 - Slot changes need the unlocked vault (the VK). Removing a slot also deletes its key-store entry and its Windows Hello or Secure Enclave key.
 - Every change that adds a way in — setting or changing the master password or the PIN, adding a security key, turning on device unlock or auto-unlock, creating recovery codes — also needs **fresh proof** that you can open the vault (any of its unlock methods; a recovery code is used up), like deleting the vault. An unlocked vault left alone does not let someone at the keyboard add their own way in. Right after unlocking with a recovery code, the code counts as that proof for the new master password. Removing a method needs no proof.
 - Header changes run in one SQLite write transaction that re-reads the stored header, so two handles of the same file (the app and the delete dialog's check, for example) neither lose nor undo each other's changes.
@@ -94,7 +94,7 @@ A Secure Enclave P-256 key with the access control `privateKeyUsage | userPresen
 
 ### Linux, iOS and Android (`device`)
 
-A random 32-byte key in the OS key store: the Secret Service on Linux (GNOME Keyring, KWallet), the iOS Keychain (this device only), or on Android encrypted with an AES-256-GCM key held in the Android Keystore (StrongBox when available). There is no biometric binding on these platforms: the store's own protection (login keyring, device lock) is what guards the key.
+A random 32-byte key in the OS key store: the Secret Service on Linux (GNOME Keyring, KWallet), the iOS Keychain (this device only), or on Android encrypted with an AES-256-GCM key held in the Android Keystore (StrongBox when available). There is no biometric binding on these platforms: the store's own protection (login keyring, device lock) is what guards the key. For that reason such a slot does not count as a method that can stand alone: a vault always keeps a master password or a passkey next to it.
 
 ### PIN (`pin`)
 

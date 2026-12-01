@@ -107,7 +107,8 @@ impl SlotKind {
     /// Whether this kind can be the only way into a vault. A PIN slot deletes itself after
     /// too many wrong PINs and a recovery code when it is used. Auto-unlock is a convenience
     /// on top of a real method: alone, the vault would hang on one key-store entry that any
-    /// program of the user can read, and be lost with it.
+    /// program of the user can read, and be lost with it. See also [`Slot::can_stand_alone`],
+    /// which also looks at how a device slot's factor is kept.
     #[must_use]
     pub const fn can_stand_alone(self) -> bool {
         !matches!(self, Self::Pin | Self::RecoveryCode | Self::AutoUnlock)
@@ -148,6 +149,24 @@ fn is_zero(n: &u32) -> bool {
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// `meta.type` of a [`SlotKind::Device`] slot whose factor is a plain key in the OS key store
+/// (Linux, iOS, Android), opened without a prompt of its own.
+pub const KEY_STORE_DEVICE: &str = "keyStore";
+
+impl Slot {
+    /// Whether this slot can be the only way into the vault: its kind can
+    /// ([`SlotKind::can_stand_alone`]), and it is not a device slot whose factor sits in the
+    /// OS key store ([`KEY_STORE_DEVICE`]). Such a slot is opened without any prompt, like
+    /// auto-unlock, so alone it would leave the vault hanging on one key-store entry that the
+    /// user's programs can read, and lose it with that entry.
+    #[must_use]
+    pub fn can_stand_alone(&self) -> bool {
+        self.kind.can_stand_alone()
+            && !(self.kind == SlotKind::Device
+                && self.meta.get("type").and_then(Value::as_str) == Some(KEY_STORE_DEVICE))
+    }
 }
 
 /// The secret inputs that open a slot.
@@ -391,9 +410,9 @@ impl Slot {
 }
 
 /// Checks that `slots` still let the user in: at least one slot that can stand alone (see
-/// [`SlotKind::can_stand_alone`]).
+/// [`Slot::can_stand_alone`]).
 pub(crate) fn check_remaining(slots: &[Slot]) -> Result<(), VaultError> {
-    if slots.iter().any(|s| s.kind.can_stand_alone()) {
+    if slots.iter().any(Slot::can_stand_alone) {
         Ok(())
     } else {
         Err(VaultError::LastUnlockMethod)
@@ -402,7 +421,8 @@ pub(crate) fn check_remaining(slots: &[Slot]) -> Result<(), VaultError> {
 
 /// Checks a change from `before` to `after`: it may not remove the last slot that can stand
 /// alone. A vault that has none already (a format version 1 vault with only its device wrap,
-/// now an auto-unlock slot) can still re-key that slot.
+/// now an auto-unlock slot, or a vault whose only other method is a key-store device slot)
+/// can still re-key and remove its slots.
 pub(crate) fn check_change(before: &[Slot], after: &[Slot]) -> Result<(), VaultError> {
     if check_remaining(before).is_err() {
         return Ok(());
@@ -614,5 +634,38 @@ mod tests {
         ));
         let pw = Slot::seal(&vk, id, &NewSlot::password(PW.as_bytes(), kdf()), 0).unwrap();
         check_remaining(&[pin, pw]).unwrap();
+    }
+
+    #[test]
+    fn key_store_device_slots_cannot_stand_alone() {
+        let vk = SymmetricKey::generate().unwrap();
+        let id = Uuid::new_v4();
+        let f = [4u8; 32];
+        let device = |meta: Value| {
+            Slot::seal(
+                &vk,
+                id,
+                &NewSlot {
+                    kind: SlotKind::Device,
+                    label: String::new(),
+                    meta,
+                    kdf: None,
+                    secret: SlotSecret::factor(&f),
+                },
+                0,
+            )
+            .unwrap()
+        };
+        let key_store = device(serde_json::json!({"type": KEY_STORE_DEVICE, "account": "a"}));
+        assert!(!key_store.can_stand_alone());
+        assert!(matches!(
+            check_remaining(std::slice::from_ref(&key_store)),
+            Err(VaultError::LastUnlockMethod)
+        ));
+        let hello = device(serde_json::json!({"type": "windowsHello", "credential": "c"}));
+        assert!(hello.can_stand_alone());
+        check_remaining(&[key_store.clone(), hello]).unwrap();
+        // A vault that already depends on such a slot alone can still change it.
+        check_change(std::slice::from_ref(&key_store), &[]).unwrap();
     }
 }

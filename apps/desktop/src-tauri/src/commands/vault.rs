@@ -388,6 +388,11 @@ pub async fn vault_create(
         ));
     }
     let device = platform::device();
+    if password.is_none() && device.kind() == DeviceKind::KeyStore {
+        return Err(CmdError::invalid(
+            "choose a master password: device unlock through the system key store cannot be the only way into a vault",
+        ));
+    }
     let prepared = if request.device_unlock {
         Some(unlock::prepare_device(device.as_ref(), &request.name).await?)
     } else {

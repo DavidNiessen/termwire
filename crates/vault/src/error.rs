@@ -12,7 +12,7 @@ pub enum VaultError {
     #[error("no unlock method of this kind is configured")]
     NoSuchUnlockMethod,
     #[error(
-        "the vault must keep at least one unlock method besides a PIN, auto-unlock and recovery codes"
+        "the vault must keep at least one unlock method besides a PIN, auto-unlock, recovery codes and device unlock through the system key store"
     )]
     LastUnlockMethod,
     #[error("too many wrong PINs: PIN unlock was removed, use another unlock method")]
