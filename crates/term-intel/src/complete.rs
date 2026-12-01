@@ -458,6 +458,11 @@ impl Completer {
         );
         self.snippet_suggestions(segment, ctx.command_start..cursor, &mut out);
         self.spec_suggestions(line, &ctx, paths, &mut out);
+        // `cd` to a relative path from another directory: not where it leads from here.
+        let windows = self.dialect.is_windows();
+        out.suggestions.retain(|s| {
+            s.kind != SuggestionKind::History || !missing_directory(&s.text, windows, paths)
+        });
         finalize(&mut out.suggestions, self.limit);
         out
     }
@@ -1317,6 +1322,68 @@ fn cmd_quote(open: Option<char>, value: &str) -> String {
 }
 
 /// Deduplicates by (text, range), sorts best first and truncates.
+/// Commands that change the working directory to their argument.
+const CD_COMMANDS: &[&str] = &["cd", "chdir", "pushd", "set-location", "sl"];
+
+/// Whether `command` changes to a relative directory that a listing at hand shows is not there
+/// (the command was run in another directory). Unknown when no listing on the way is at hand.
+fn missing_directory(command: &str, windows: bool, paths: &mut dyn PathProvider) -> bool {
+    let mut words = command.split_whitespace();
+    let Some(name) = words.next() else {
+        return false;
+    };
+    if !CD_COMMANDS.iter().any(|c| name.eq_ignore_ascii_case(c)) {
+        return false;
+    }
+    let rest: Vec<&str> = words.collect();
+    // `cd /d D:\x` (cmd) and options: only the plain form is checked.
+    let [arg] = rest.as_slice() else {
+        return false;
+    };
+    let arg = arg.trim_matches(['"', '\'']);
+    let is_sep = |c: char| c == '/' || (windows && c == '\\');
+    let absolute = arg.starts_with(is_sep)
+        || arg.starts_with(['~', '$', '%', '-'])
+        || (windows && arg.as_bytes().get(1) == Some(&b':'));
+    if arg.is_empty() || absolute {
+        return false;
+    }
+    let parts: Vec<&str> = arg.split(is_sep).filter(|p| !p.is_empty()).collect();
+    // From the deepest directory on the way that has a listing: the next name must be in it.
+    let sep = if windows && !arg.contains('/') {
+        '\\'
+    } else {
+        '/'
+    };
+    for depth in (0..parts.len()).rev() {
+        let head = &parts[..depth];
+        if head.iter().any(|p| *p == "." || *p == "..") {
+            continue;
+        }
+        let next = parts[depth];
+        if next == "." || next == ".." {
+            continue;
+        }
+        let mut dir = String::new();
+        for p in head {
+            dir.push_str(p);
+            dir.push(sep);
+        }
+        if let Some(entries) = paths.list_dir(&dir) {
+            let found = entries.iter().any(|e| {
+                e.is_dir
+                    && if windows {
+                        e.name.eq_ignore_ascii_case(next)
+                    } else {
+                        e.name == next
+                    }
+            });
+            return !found;
+        }
+    }
+    false
+}
+
 fn finalize(v: &mut Vec<Suggestion>, limit: usize) {
     v.sort_by(|a, b| {
         b.score
@@ -1786,6 +1853,45 @@ mod tests {
         assert!(labels(&comp.complete("pgr", 3, NOW)).contains(&"pgrep"));
         // Commands unknown: everything is offered.
         assert!(labels(&Completer::new().complete("pbc", 3, NOW)).contains(&"pbcopy"));
+    }
+
+    #[test]
+    fn history_cd_to_a_directory_that_is_not_here_is_left_out() {
+        let mut comp = Completer::new();
+        comp.set_dialect(Dialect::Cmd);
+        comp.history_mut()
+            .record(r"cd Documents\Projects\modport\", Some(NOW - 10));
+        comp.history_mut().record(r"cd obs\", Some(NOW - 20));
+        let here = [
+            PathEntry {
+                name: "obs".into(),
+                is_dir: true,
+            },
+            PathEntry {
+                name: "Xfer".into(),
+                is_dir: true,
+            },
+        ];
+        let history = |c: &Completion| -> Vec<String> {
+            c.suggestions
+                .iter()
+                .filter(|s| s.kind == SuggestionKind::History)
+                .map(|s| s.text.clone())
+                .collect()
+        };
+        // In Documents: no Documents folder here, so only `cd obs\` is offered.
+        let c = comp.complete_with_entries("cd ", 3, NOW, "", &here);
+        assert_eq!(history(&c), [r"cd obs\"]);
+        // Without a listing it cannot tell, and keeps both.
+        let c = comp.complete("cd", 2, NOW);
+        assert_eq!(history(&c).len(), 2);
+        // In the home folder, where Documents is.
+        let home = [PathEntry {
+            name: "Documents".into(),
+            is_dir: true,
+        }];
+        let c = comp.complete_with_entries("cd ", 3, NOW, "", &home);
+        assert!(history(&c).contains(&r"cd Documents\Projects\modport\".to_owned()));
     }
 
     #[test]
