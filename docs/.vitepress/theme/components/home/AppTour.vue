@@ -3,7 +3,8 @@
 /**
  * A scroll-driven tour of the real app. The screenshot stage stays pinned while the chapters
  * scroll past; each chapter cross-fades to its screenshot and moves a pulsing hotspot onto the
- * part of the UI it talks about. On narrow screens every chapter shows its own screenshot.
+ * part of the UI it talks about. Screens change with a 3D page turn: the outgoing one tilts back
+ * and sinks, the next rises into place. On narrow screens every chapter shows its own screenshot.
  */
 import { withBase } from 'vitepress';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -88,21 +89,6 @@ const CHAPTERS: Chapter[] = [
     hotspot: { x: 31.9, y: 33.4, w: 36.2, h: 33.1, label: 'Your call' },
     link: { text: 'AI agents (MCP)', href: '/guide/ai-agents' },
   },
-  {
-    id: 'mobile',
-    kicker: 'Phones & tablets',
-    title: 'The same vault, in your pocket.',
-    text: 'A touch-first layout with a terminal key bar on iOS, iPadOS and Android. Pair a phone with a QR code and it syncs through your own storage.',
-    points: [
-      'Accessory key bar with Ctrl, Esc and arrows',
-      'Biometric unlock',
-      'QR-code device pairing',
-    ],
-    image: 'phone-hosts',
-    alt: 'The hosts list and a terminal session on a phone',
-    phones: true,
-    link: { text: 'Phones & tablets', href: '/guide/mobile' },
-  },
 ];
 
 const active = ref(0);
@@ -127,7 +113,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 </script>
 
 <template>
-  <section id="tour" class="tour">
+  <section id="tour" class="tour" data-rail="Tour">
     <div class="head container">
       <p class="eyebrow" v-reveal>Take the tour</p>
       <h2 class="h-section" v-reveal="80">
@@ -189,14 +175,18 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
           </div>
           <div class="screen">
             <template v-for="(c, i) in CHAPTERS" :key="c.id">
-              <div v-if="c.phones" class="shot phones" :class="{ on: i === active }">
+              <div
+                v-if="c.phones"
+                class="shot phones"
+                :class="{ on: i === active, past: i < active }"
+              >
                 <PhoneMockup shot="phone-hosts" class="ph" />
                 <PhoneMockup shot="phone-terminal" class="ph" />
               </div>
               <img
                 v-else
                 class="shot"
-                :class="{ on: i === active }"
+                :class="{ on: i === active, past: i < active }"
                 :src="src(c.image)"
                 :alt="i === active ? c.alt : ''"
                 loading="lazy"
@@ -363,6 +353,9 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   overflow: hidden;
   isolation: isolate;
 }
+.screen {
+  perspective: 1600px;
+}
 .shot {
   position: absolute;
   inset: 0;
@@ -371,17 +364,21 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   object-fit: cover;
   background: #0d0c12;
   opacity: 0;
-  transform: scale(1.04);
-  filter: blur(8px);
+  /* Waiting below: tipped forward, a little large. */
+  transform: translate3d(0, 14%, 0) rotateX(-14deg) scale(1.04);
+  transform-origin: 50% 100%;
   transition:
-    opacity 0.7s var(--ease-out),
-    transform 0.9s var(--ease-out),
-    filter 0.7s var(--ease-out);
+    opacity 0.6s var(--ease-out),
+    transform 1s var(--ease-out);
 }
 .shot.on {
   opacity: 1;
   transform: none;
-  filter: none;
+}
+/* Gone: tilted back and sunk away. */
+.shot.past {
+  transform: translate3d(0, -10%, -120px) rotateX(18deg) scale(0.9);
+  transform-origin: 50% 0%;
 }
 .shot.phones {
   display: flex;

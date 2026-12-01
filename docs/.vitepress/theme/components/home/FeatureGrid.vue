@@ -112,7 +112,7 @@ const serviceName = computed(() => SERVICES[service.value]);
 </script>
 
 <template>
-  <section id="features" class="features">
+  <section id="features" class="features" data-rail="Features">
     <div class="container">
       <div class="head">
         <p class="eyebrow" v-reveal>Everything in one app</p>
@@ -352,16 +352,36 @@ const serviceName = computed(() => SERVICES[service.value]);
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
+.bento {
+  perspective: 1400px;
+}
 .card {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: linear-gradient(180deg, var(--surface-2), var(--surface) 40%);
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
   overflow: hidden;
   transition:
     border-color 0.3s,
     transform 0.5s var(--ease-out);
+}
+/* Entrance: each card swings up out of the depth, hinged at its top edge, in a stagger. */
+:global(.js) .card[data-reveal] {
+  transform: translate3d(0, 70px, -80px) rotateX(24deg) scale(0.94);
+  transform-origin: 50% 0%;
+  filter: none;
+  transition:
+    opacity 1s var(--ease-out),
+    transform 1.3s var(--ease-out),
+    border-color 0.3s;
+  transition-delay: var(--reveal-delay, 0ms);
+}
+:global(.js) .card[data-reveal='in'] {
+  transform: none;
 }
 .card:hover {
   border-color: var(--border-strong);

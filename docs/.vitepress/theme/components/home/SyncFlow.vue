@@ -54,7 +54,7 @@ const DEVICES = [
 </script>
 
 <template>
-  <section class="sync">
+  <section class="sync" data-rail="Sync">
     <div class="container">
       <div class="head">
         <p class="eyebrow" v-reveal>Serverless sync</p>
