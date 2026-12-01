@@ -254,7 +254,8 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
         </div>
         <p class="caption" aria-hidden="true">
           <LayoutGrid :size="16" />
-          One keystroke, four servers. This is the real app.
+          <span class="cap-wide">One keystroke, four servers. This is the real app.</span>
+          <span class="cap-phone">Your servers, in your pocket. The real app.</span>
         </p>
       </div>
 
@@ -634,6 +635,9 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   opacity: clamp(0, var(--b) * 2 - 0.4, 1);
 }
 
+.cap-phone {
+  display: none;
+}
 .cue {
   position: absolute;
   left: 50%;
@@ -721,6 +725,13 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   }
   .caption {
     font-size: 12px;
+  }
+  .cap-wide,
+  .cue {
+    display: none;
+  }
+  .cap-phone {
+    display: inline;
   }
   .copy {
     padding-top: calc(var(--nav-h) + 20px);
