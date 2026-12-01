@@ -71,16 +71,27 @@ The build jobs run in a deployment environment named `release`. Store the signin
 3. Optionally add yourself as a required reviewer, so every signed build waits for approval.
 4. Add the secrets below as **environment secrets** of `release` and delete any repository-level copies.
 
-| Secret                                                                                       | Used by             | Purpose                                                                                        |
-| -------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
-| `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`                            | desktop jobs        | Sign updater bundles (minisign key from `tauri signer generate`)                               |
-| `TAURI_UPDATER_PUBKEY`                                                                       | desktop jobs        | Optional: the matching public key, overriding the one committed in `tauri.conf.json`           |
-| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`                                            | macOS and iOS jobs  | Base64-encoded `.p12` signing certificate and its password                                     |
-| `APPLE_SIGNING_IDENTITY`                                                                     | macOS job           | The certificate's identity, for example `Developer ID Application: … (TEAMID)`                 |
-| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`                                                | macOS job (and iOS) | Notarization with an app-specific password; `APPLE_TEAM_ID` also enables the iOS build         |
-| `IOS_PROVISIONING_PROFILE`                                                                   | iOS job             | Provisioning profile for the App Store Connect export; with `APPLE_TEAM_ID` it enables the IPA |
-| `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`                                        | Windows jobs        | Base64-encoded `.pfx` for Authenticode signing (SHA-256, DigiCert timestamp)                   |
-| `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Android job         | Base64-encoded release keystore and its credentials                                            |
+| Secret                                                                                       | Used by             | Purpose                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`                            | desktop jobs        | Sign updater bundles (minisign key from `tauri signer generate`)                                                                                                                                                 |
+| `TAURI_UPDATER_PUBKEY`                                                                       | desktop jobs        | Optional: the matching public key, overriding the one committed in `tauri.conf.json`                                                                                                                             |
+| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`                                            | macOS and iOS jobs  | Base64-encoded `.p12` signing certificate and its password                                                                                                                                                       |
+| `APPLE_SIGNING_IDENTITY`                                                                     | macOS job           | The certificate's identity, for example `Developer ID Application: … (TEAMID)`                                                                                                                                   |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`                                                | macOS job (and iOS) | Notarization with an app-specific password; `APPLE_TEAM_ID` also enables the iOS build                                                                                                                           |
+| `MACOS_PROVISIONING_PROFILE`                                                                 | macOS job           | Base64-encoded Developer ID provisioning profile for the app's bundle identifier. It authorizes the keychain entitlement that Touch ID unlock and Secure Enclave keys need; without it the signed app hides them |
+| `IOS_PROVISIONING_PROFILE`                                                                   | iOS job             | Provisioning profile for the App Store Connect export; with `APPLE_TEAM_ID` it enables the IPA                                                                                                                   |
+| `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`                                        | Windows jobs        | Base64-encoded `.pfx` for Authenticode signing (SHA-256, DigiCert timestamp)                                                                                                                                     |
+| `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Android job         | Base64-encoded release keystore and its credentials                                                                                                                                                              |
+
+### macOS provisioning profile
+
+Touch ID unlock and Secure Enclave SSH keys need the `keychain-access-groups` entitlement, which macOS only honors when a provisioning profile embedded in the app authorizes it. To create one:
+
+1. In your Apple Developer account, under **Certificates, Identifiers & Profiles → Identifiers**, register an App ID for `dev.niessen.termwire` (the `identifier` in `tauri.conf.json`).
+2. Under **Profiles**, create a **Developer ID** profile for that App ID and the Developer ID Application certificate in `APPLE_CERTIFICATE`.
+3. Store the downloaded file base64-encoded as `MACOS_PROVISIONING_PROFILE`, for example `base64 -i Termwire.provisionprofile | pbcopy`.
+
+The release job then embeds it as `Contents/embedded.provisionprofile` and signs the app with the entitlements in `entitlements.plist` plus `keychain-access-groups`, `com.apple.application-identifier` and `com.apple.developer.team-identifier` for `APPLE_TEAM_ID`. Profiles expire; renew it before it does, or Touch ID stops working in new releases.
 
 No secret is needed for Sigstore or attestations; the jobs request `id-token: write` and `attestations: write`.
 
