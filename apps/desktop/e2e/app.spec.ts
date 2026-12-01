@@ -852,3 +852,27 @@ test('the inline AI answer stays inside the terminal at the bottom', async ({ pa
   await expect(page.getByTestId('ai-inline-loading')).toBeHidden();
   await expect(live).not.toHaveAttribute('style', /translateY/);
 });
+
+test('resets a changed shortcut, one at a time or all at once', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+  const add = page.getByRole('button', { name: 'Add a shortcut for New terminal tab' });
+  const reset = page.getByRole('button', { name: 'Reset to default' });
+  const added = page.getByRole('button', { name: 'Remove Mod+Alt+N' });
+  await add.click();
+  await page.keyboard.press('Control+Alt+n');
+  await expect(added).toHaveCount(1);
+  await expect(reset).toHaveCount(1);
+  await reset.click();
+  await expect(added).toHaveCount(0);
+  await expect(reset).toHaveCount(0);
+
+  await add.click();
+  await page.keyboard.press('Control+Alt+n');
+  await expect(added).toHaveCount(1);
+  await page.getByRole('button', { name: 'Reset all shortcuts' }).click();
+  await expect(added).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reset all shortcuts' })).toHaveCount(0);
+});
