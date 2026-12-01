@@ -3,6 +3,7 @@
 
 use crate::connection::Connection;
 use crate::error::SshError;
+use crate::x11::{MIT_MAGIC_COOKIE, X11Forward};
 use russh::client::Msg;
 use russh::{ChannelMsg, ChannelWriteHalf, Sig};
 use std::sync::atomic::Ordering;
@@ -22,6 +23,8 @@ pub struct ShellRequest {
     pub agent_forwarding: bool,
     /// Run this command in the PTY instead of the login shell.
     pub command: Option<String>,
+    /// Forward X11 connections from this session to a local display.
+    pub x11: Option<X11Forward>,
 }
 
 impl Default for ShellRequest {
@@ -33,6 +36,7 @@ impl Default for ShellRequest {
             env: Vec::new(),
             agent_forwarding: false,
             command: None,
+            x11: None,
         }
     }
 }
@@ -105,17 +109,26 @@ fn sig_name(s: &Sig) -> String {
 /// [`Self::close`].
 pub struct ShellHandle {
     write: ChannelWriteHalf<Msg>,
+    x11_refused: bool,
 }
 
 impl std::fmt::Debug for ShellHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ShellHandle")
             .field("channel", &self.write.id())
+            .field("x11_refused", &self.x11_refused)
             .finish()
     }
 }
 
 impl ShellHandle {
+    /// Whether X11 forwarding was requested and the server refused it (typically
+    /// `X11Forwarding no` in its `sshd_config`, or no `xauth` on the server).
+    #[must_use]
+    pub fn x11_refused(&self) -> bool {
+        self.x11_refused
+    }
+
     /// Sends keyboard input.
     pub async fn write(&self, data: &[u8]) -> Result<(), SshError> {
         self.write.data(data).await?;
@@ -213,6 +226,40 @@ impl Connection {
                 .store(true, Ordering::SeqCst);
             write.agent_forward(false).await?;
         }
+        // Replies arrive in request order, so the X11 reply comes before the shell's.
+        let mut early = Vec::new();
+        let mut x11_refused = false;
+        if let Some(x11) = req.x11 {
+            let x11 = std::sync::Arc::new(x11);
+            write
+                .request_x11(
+                    true,
+                    false,
+                    MIT_MAGIC_COOKIE,
+                    x11.fake_cookie_hex().as_str(),
+                    x11.display().screen,
+                )
+                .await?;
+            loop {
+                match read.wait().await {
+                    Some(ChannelMsg::Success) => {
+                        if let Ok(mut f) = self.inner.shared.x11.lock() {
+                            f.push(x11);
+                        }
+                        break;
+                    }
+                    Some(ChannelMsg::Failure) => {
+                        tracing::info!("the server refused X11 forwarding");
+                        x11_refused = true;
+                        break;
+                    }
+                    Some(ChannelMsg::Close) | None => {
+                        return Err(SshError::Refused("the channel was closed".into()));
+                    }
+                    Some(msg) => early.extend(to_event(msg)),
+                }
+            }
+        }
         write
             .request_pty(false, &req.term, req.cols, req.rows, 0, 0, &[])
             .await?;
@@ -221,7 +268,6 @@ impl Connection {
             None => write.request_shell(true).await?,
         }
         // Wait for the reply to the shell/exec request, keeping early output.
-        let mut early = Vec::new();
         loop {
             match read.wait().await {
                 Some(ChannelMsg::Success) => break,
@@ -265,7 +311,7 @@ impl Connection {
                 }
             }
         });
-        Ok((ShellHandle { write }, rx))
+        Ok((ShellHandle { write, x11_refused }, rx))
     }
 
     /// Runs a command (no PTY) and collects its output (max 16 MiB).
