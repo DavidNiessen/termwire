@@ -113,8 +113,33 @@ export function attachInputHighlight(
     aiPrompt?: () => boolean;
   },
 ): InputHighlighter {
-  let live: IDecoration[] = [];
-  let frozen: IDecoration[] = [];
+  /** A decoration with the text it covers, to tell when that text is gone. */
+  interface Kept {
+    deco: IDecoration;
+    x: number;
+    width: number;
+    text: string;
+  }
+  let live: Kept[] = [];
+  let frozen: Kept[] = [];
+  /** The text in `width` cells from column `x` of buffer row `line`. */
+  const cellsAt = (line: number, x: number, width: number) =>
+    term.buffer.active.getLine(line)?.translateToString(true, x, x + width) ?? '';
+  /**
+   * Drops decorations whose text is no longer there: the screen was cleared (`clear`, `cls`,
+   * Ctrl+L) or the line redrawn in place, which keeps the rows (and their markers) but not
+   * what was on them. Only rows of the screen can change that way; scrollback stays.
+   */
+  const prune = (list: Kept[]): Kept[] => {
+    const top = term.buffer.active.baseY;
+    return list.filter((k) => {
+      const line = k.deco.marker.line;
+      if (k.deco.isDisposed || k.deco.marker.isDisposed) return false;
+      if (line < top || cellsAt(line, k.x, k.width) === k.text) return true;
+      disposeDecoration(k.deco);
+      return false;
+    });
+  };
   let lastKey = '';
   let frame = 0;
   /** The word being typed counts as finished (paused, or the line runs). */
@@ -122,7 +147,7 @@ export function attachInputHighlight(
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clear = () => {
-    for (const d of live) disposeDecoration(d);
+    for (const k of live) disposeDecoration(k.deco);
     live = [];
     lastKey = '';
   };
@@ -192,7 +217,12 @@ export function attachInputHighlight(
             el.style.setProperty('--tw-input-error', red);
           });
         }
-        live.push(deco);
+        live.push({
+          deco,
+          x: seg.col,
+          width: seg.width,
+          text: cellsAt(marker.line, seg.col, seg.width),
+        });
       }
     }
   };
@@ -200,7 +230,10 @@ export function attachInputHighlight(
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(paint);
   };
-  const sub = term.onWriteParsed(schedule);
+  const sub = term.onWriteParsed(() => {
+    if (frozen.length > 0) frozen = prune(frozen);
+    schedule();
+  });
   const stopSettling = () => {
     if (settleTimer) clearTimeout(settleTimer);
     settleTimer = null;
@@ -229,7 +262,7 @@ export function attachInputHighlight(
       live = [];
       lastKey = '';
       if (frozen.length > MAX_FROZEN) {
-        for (const d of frozen.splice(0, frozen.length - MAX_FROZEN)) disposeDecoration(d);
+        for (const k of frozen.splice(0, frozen.length - MAX_FROZEN)) disposeDecoration(k.deco);
       }
     },
     clear,
@@ -242,7 +275,7 @@ export function attachInputHighlight(
       stopSettling();
       sub.dispose();
       clear();
-      for (const d of frozen) disposeDecoration(d);
+      for (const k of frozen) disposeDecoration(k.deco);
       frozen = [];
     },
   };
