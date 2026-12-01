@@ -84,6 +84,7 @@ import { plainTerminalText, sanitizePaste, stripControls, visibleControls } from
 import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
 import { reviewPaste } from './pasteGuard';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
+import type { Vitals } from './vitals';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
 import {
@@ -118,6 +119,9 @@ interface InlineAiState {
   request: AiRequest;
   selection: string;
 }
+
+/** How often host vitals are read while the tab is on screen. */
+const VITALS_INTERVAL_MS = 5000;
 
 /** Keys that only modify others. */
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph']);
@@ -185,6 +189,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [blockMenu, setBlockMenu] = useState<BlockMenuView | null>(null);
   const [sticky, setSticky] = useState<{ id: number; command: string } | null>(null);
   const [context, setContext] = useState<TermContextView | null>(null);
+  /** Load, memory and disk of the machine, polled while the tab is on screen. */
+  const [vitals, setVitals] = useState<Vitals | null>(null);
   /** Refreshes the context bar (directory changed, a command finished). */
   const contextRef = useRef<() => void>(() => undefined);
   /** A corrected command line after "command not found". */
@@ -1357,6 +1363,40 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (!active || !settings.autocomplete) acRef.current?.close();
   }, [active, settings.autocomplete]);
 
+  // Host vitals: read every few seconds from /proc over the session's own SFTP channel, only
+  // while the tab is on screen.
+  const vitalsOn =
+    settings.hostVitals &&
+    settings.contextBar &&
+    active &&
+    bp !== 'phone' &&
+    tab.status === 'connected' &&
+    pathSource(tab) !== 'none';
+  useEffect(() => {
+    if (!vitalsOn) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      const v = await commands
+        .termVitals({
+          hostId: tab.hostId ?? null,
+          sessionId: sessionRef.current,
+          paths: pathSource(tab),
+          cwd: acRef.current?.cwd() ?? null,
+        })
+        .catch(() => null);
+      if (stopped) return;
+      setVitals(v);
+      timer = setTimeout(() => void poll(), VITALS_INTERVAL_MS);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restarts per session
+  }, [vitalsOn, tab.id, tab.sessionId]);
+
   useEffect(() => {
     if (active) {
       requestAnimationFrame(() => {
@@ -1851,7 +1891,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       bp !== 'phone' &&
       tab.protocol !== 'serial' &&
       tab.protocol !== 'telnet' ? (
-        <ContextBar view={context} />
+        <ContextBar view={context} vitals={settings.hostVitals ? vitals : null} />
       ) : null}
 
       {(tab.status === 'disconnected' || tab.status === 'error') && (

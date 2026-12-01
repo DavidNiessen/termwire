@@ -701,7 +701,9 @@
     "pasteGuard": "Check risky pastes",
     "pasteGuardHint": "Before pasting a high-risk command at a shell prompt (curl … | sh, rm -rf /, mkfs, a force push), show what it does and ask.",
     "programNotifications": "Notifications from programs",
-    "programNotificationsHint": "Show messages that programs send with OSC 9 or OSC 777, such as printf '\\e]9;Build done\\a'."
+    "programNotificationsHint": "Show messages that programs send with OSC 9 or OSC 777, such as printf '\\e]9;Build done\\a'.",
+    "hostVitals": "Host vitals",
+    "hostVitalsHint": "Show load, CPU, memory, disk and uptime of Linux hosts in the context bar. They are read from /proc over the session's SFTP channel every few seconds; nothing is run on the server."
   },
   "sftp": {
     "actions": "Actions",
@@ -1086,6 +1088,18 @@
       "confirm": "Paste anyway",
       "level_high": "High risk",
       "level_critical": "Critical risk"
+    },
+    "vitals": {
+      "label": "Host vitals",
+      "load": "load {{value}}",
+      "loadTitle": "Load average over the last minute ({{cpus}} CPUs)",
+      "cpu": "cpu {{value}}%",
+      "mem": "mem {{value}}%",
+      "memTitle": "Memory: {{used}} of {{total}} used",
+      "disk": "disk {{value}}%",
+      "diskTitle": "Disk of the working directory: {{free}} free of {{total}}",
+      "up": "up {{value}}",
+      "upTitle": "Time since the machine started"
     }
   },
   "window": {

@@ -44,6 +44,7 @@ pub mod scripts;
 pub mod shell;
 pub mod spec;
 pub mod tokenize;
+pub mod vitals;
 pub mod vt;
 
 pub use blocks::{Block, BlockRecorder};

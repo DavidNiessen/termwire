@@ -50,6 +50,8 @@ export interface TerminalSettings {
   pasteGuard: boolean;
   /** Show the notifications programs send with OSC 9 / OSC 777. */
   programNotifications: boolean;
+  /** Load, CPU, memory, disk and uptime of Linux hosts in the context bar (read from /proc). */
+  hostVitals: boolean;
 }
 
 /** A user-defined output highlighting rule. */
@@ -95,4 +97,5 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   highlightRules: [],
   pasteGuard: true,
   programNotifications: true,
+  hostVitals: true,
 };

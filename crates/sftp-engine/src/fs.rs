@@ -145,6 +145,14 @@ pub type FileWriter = Box<dyn AsyncWrite + Send + Unpin>;
 ///
 /// Paths are strings: native paths for [`crate::Local`], POSIX paths for [`crate::Remote`].
 /// Names coming from listings are validated (see [`crate::path`]) before being joined.
+/// Size and free space of a file system, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskUsage {
+    pub total: u64,
+    /// Free for unprivileged users.
+    pub available: u64,
+}
+
 #[async_trait]
 pub trait FileSystem: Send + Sync + fmt::Debug {
     fn kind(&self) -> FsKind;
@@ -210,6 +218,13 @@ pub trait FileSystem: Send + Sync + fmt::Debug {
 
     /// Target of a symlink.
     async fn read_link(&self, path: &str) -> Result<String, FsError>;
+
+    /// Size and free space of the file system holding `path`, if the server can tell
+    /// (`statvfs@openssh.com`). `None` when it cannot.
+    async fn disk_usage(&self, path: &str) -> Result<Option<DiskUsage>, FsError> {
+        let _ = path;
+        Ok(None)
+    }
 
     /// Opens a file for streaming reads starting at `offset`.
     async fn open_read(&self, path: &str, offset: u64) -> Result<FileReader, FsError>;

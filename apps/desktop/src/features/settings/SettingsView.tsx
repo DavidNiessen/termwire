@@ -318,6 +318,7 @@ function Terminal() {
         </Row>
         {toggle('commandBlocks', t('settings.commandBlocks'), t('settings.commandBlocksHint'))}
         {toggle('contextBar', t('settings.contextBar'), t('settings.contextBarHint'))}
+        {toggle('hostVitals', t('settings.hostVitals'), t('settings.hostVitalsHint'))}
         <Row label={t('settings.notifyAfter')} description={t('settings.notifyAfterHint')}>
           <span className="flex items-center gap-2">
             <Input

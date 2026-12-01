@@ -323,6 +323,26 @@ impl FileSystem for Remote {
             .map_err(|e| FsError::sftp(&e, path))
     }
 
+    async fn disk_usage(&self, path: &str) -> Result<Option<crate::DiskUsage>, FsError> {
+        let Some(v) = self
+            .session
+            .fs_info(path)
+            .await
+            .map_err(|e| FsError::sftp(&e, path))?
+        else {
+            return Ok(None);
+        };
+        let unit = if v.fragment_size > 0 {
+            v.fragment_size
+        } else {
+            v.block_size
+        };
+        Ok(Some(crate::DiskUsage {
+            total: v.blocks.saturating_mul(unit),
+            available: v.blocks_avail.saturating_mul(unit),
+        }))
+    }
+
     async fn open_read(&self, path: &str, offset: u64) -> Result<FileReader, FsError> {
         let mut f = self
             .session

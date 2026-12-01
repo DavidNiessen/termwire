@@ -701,7 +701,9 @@
     "pasteGuard": "Riskantes Einfügen prüfen",
     "pasteGuardHint": "Vor dem Einfügen eines riskanten Befehls an einer Shell-Eingabe (curl … | sh, rm -rf /, mkfs, Force-Push) zeigen, was er tut, und nachfragen.",
     "programNotifications": "Benachrichtigungen von Programmen",
-    "programNotificationsHint": "Nachrichten anzeigen, die Programme mit OSC 9 oder OSC 777 senden, etwa printf '\\e]9;Build fertig\\a'."
+    "programNotificationsHint": "Nachrichten anzeigen, die Programme mit OSC 9 oder OSC 777 senden, etwa printf '\\e]9;Build fertig\\a'.",
+    "hostVitals": "Host-Werte",
+    "hostVitalsHint": "Last, CPU, Arbeitsspeicher, Datenträger und Laufzeit von Linux-Hosts in der Kontextleiste anzeigen. Sie werden alle paar Sekunden über den SFTP-Kanal der Sitzung aus /proc gelesen; auf dem Server wird nichts ausgeführt."
   },
   "sftp": {
     "actions": "Aktionen",
@@ -1086,6 +1088,18 @@
       "confirm": "Trotzdem einfügen",
       "level_high": "Hohes Risiko",
       "level_critical": "Kritisches Risiko"
+    },
+    "vitals": {
+      "label": "Host-Werte",
+      "load": "Last {{value}}",
+      "loadTitle": "Durchschnittliche Last der letzten Minute ({{cpus}} CPUs)",
+      "cpu": "CPU {{value}} %",
+      "mem": "RAM {{value}} %",
+      "memTitle": "Arbeitsspeicher: {{used}} von {{total}} belegt",
+      "disk": "Platte {{value}} %",
+      "diskTitle": "Datenträger des Arbeitsverzeichnisses: {{free}} von {{total}} frei",
+      "up": "läuft {{value}}",
+      "upTitle": "Zeit seit dem Start der Maschine"
     }
   },
   "window": {

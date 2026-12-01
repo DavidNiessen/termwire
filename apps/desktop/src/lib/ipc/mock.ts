@@ -942,6 +942,16 @@ const handlers: Record<string, Handler> = {
   term_complete: mockTermComplete,
   term_context: () => ({ gitHead: 'main' }),
   term_assess_risk: (a) => mockRisk(a.command as string),
+  term_vitals: () => ({
+    load: 0.42,
+    cpus: 4,
+    cpuPercent: 12.5,
+    memoryTotal: 8 * 1024 ** 3,
+    memoryAvailable: 4.6 * 1024 ** 3,
+    diskTotal: 80 * 1024 ** 3,
+    diskAvailable: 31 * 1024 ** 3,
+    uptime: 12 * 86_400,
+  }),
   term_commands: () => ({ names: MOCK_COMMAND_NAMES, complete: true }),
   term_command_shapes: () => {
     const leaf = { subcommands: {}, valueOptions: [] };

@@ -274,6 +274,11 @@ export const commands = {
 	 */
 	termAssessRisk: (command: string, options?: InvokeOptions) => __TAURI_INVOKE<TermRisk>("term_assess_risk", { command }, options),
 	/**
+	 *  Host vitals for the context bar, read from `/proc` over the session's SFTP channel (or the
+	 *  local file system): nothing is run on the machine.
+	 */
+	termVitals: (req: TermVitalsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermVitals_Serialize>("term_vitals", { req }, options),
+	/**
 	 *  The bootstrap for loading shell integration into a running bash, zsh, fish, PowerShell or
 	 *  cmd, in session `session_id`: the scripts carry the session's nonce (sent with echo off),
 	 *  so the command lines they report are trusted.
@@ -2078,6 +2083,62 @@ export type TermRisk = {
 	/**  `low`, `medium`, `high` or `critical`. */
 	level: string,
 	reasons: string[],
+};
+
+/**
+ *  Load, CPU, memory, disk and uptime of the machine a terminal runs on. Every part is
+ *  `None` when the machine does not tell (no `/proc`, no `statvfs` in its SFTP server).
+ */
+export type TermVitals = TermVitals_Serialize | TermVitals_Deserialize;
+
+export type TermVitalsRequest = TermVitalsRequest_Serialize | TermVitalsRequest_Deserialize;
+
+export type TermVitalsRequest_Deserialize = {
+	hostId?: string | null,
+	sessionId?: string | null,
+	paths: PathSource,
+	/**  The shell's working directory: the disk shown is the one holding it. */
+	cwd?: string | null,
+};
+
+export type TermVitalsRequest_Serialize = {
+	hostId: string | null,
+	sessionId: string | null,
+	paths: PathSource,
+	/**  The shell's working directory: the disk shown is the one holding it. */
+	cwd: string | null,
+};
+
+/**
+ *  Load, CPU, memory, disk and uptime of the machine a terminal runs on. Every part is
+ *  `None` when the machine does not tell (no `/proc`, no `statvfs` in its SFTP server).
+ */
+export type TermVitals_Deserialize = {
+	load?: number | null,
+	cpus?: number | null,
+	/**  Since the previous call for the same machine. */
+	cpuPercent?: number | null,
+	memoryTotal?: number | null,
+	memoryAvailable?: number | null,
+	diskTotal?: number | null,
+	diskAvailable?: number | null,
+	uptime?: number | null,
+};
+
+/**
+ *  Load, CPU, memory, disk and uptime of the machine a terminal runs on. Every part is
+ *  `None` when the machine does not tell (no `/proc`, no `statvfs` in its SFTP server).
+ */
+export type TermVitals_Serialize = {
+	load: number | null,
+	cpus: number | null,
+	/**  Since the previous call for the same machine. */
+	cpuPercent: number | null,
+	memoryTotal: number | null,
+	memoryAvailable: number | null,
+	diskTotal: number | null,
+	diskAvailable: number | null,
+	uptime: number | null,
 };
 
 /**  Terminal appearance and behaviour. */
