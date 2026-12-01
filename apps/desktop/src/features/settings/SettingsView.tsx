@@ -791,17 +791,19 @@ const NO_OVERRIDES: ShortcutOverrides = {};
 
 function Shortcuts() {
   const { t } = useTranslation();
-  const { settings: overrides, update } = useSettings<ShortcutOverrides>(
-    SHORTCUTS_DOC,
-    NO_OVERRIDES,
-  );
+  const {
+    settings: overrides,
+    update,
+    replace,
+  } = useSettings<ShortcutOverrides>(SHORTCUTS_DOC, NO_OVERRIDES);
   const keymap = useKeymap((s) => s.keymap);
   const apple = useKeymap((s) => s.apple);
   const [recording, setRecording] = useState<ShortcutId | null>(null);
   const clashes = conflicts(keymap);
   const set = (id: ShortcutId, keys: string[]) => update({ ...overrides, [id]: keys });
+  // Replaced, not merged: a merge would keep the override being removed.
   const reset = (id: ShortcutId) => {
-    update(Object.fromEntries(Object.entries(overrides).filter(([k]) => k !== id)));
+    replace(Object.fromEntries(Object.entries(overrides).filter(([k]) => k !== id)));
   };
   return (
     <>
@@ -919,7 +921,7 @@ function Shortcuts() {
         </Row>
       </Card>
       {Object.keys(overrides).length > 0 ? (
-        <Button variant="ghost" onClick={() => update({})}>
+        <Button variant="ghost" onClick={() => replace({})}>
           <RotateCcw className="size-4" />
           {t('settings.shortcutResetAll')}
         </Button>

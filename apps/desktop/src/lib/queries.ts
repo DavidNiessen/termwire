@@ -182,5 +182,9 @@ export function useSettings<T extends object>(name: string, defaults: T) {
     update: (patch: Partial<T>) => {
       mutation.mutate({ ...(query.data ?? defaults), ...patch });
     },
+    /** Saves `value` as the whole document (`update` merges, so it cannot remove a key). */
+    replace: (value: T) => {
+      mutation.mutate(value);
+    },
   };
 }
