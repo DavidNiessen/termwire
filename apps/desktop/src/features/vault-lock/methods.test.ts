@@ -6,6 +6,7 @@ import type { MethodsInfo } from '@/lib/ipc';
 import { availableMethods } from './methods';
 
 const none: MethodsInfo = {
+  canRemovePassword: false,
   password: false,
   twoFactor: false,
   device: false,

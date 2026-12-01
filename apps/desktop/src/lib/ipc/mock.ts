@@ -303,6 +303,7 @@ let db = seed();
 /** Unlock methods per mock vault (the master password of every mock vault is `password`). */
 const NO_METHODS: MethodsInfo = {
   password: true,
+  canRemovePassword: false,
   twoFactor: false,
   device: false,
   pin: false,
@@ -334,6 +335,14 @@ let vault: VaultStatus = {
   },
 };
 
+/** The fields the core derives from the slots (the mock device is Windows Hello). */
+function withDerived(m: MethodsInfo): MethodsInfo {
+  return {
+    ...m,
+    canRemovePassword: m.password && (m.device || m.passkeys.some((p) => !p.twoFactor)),
+  };
+}
+
 /** Recomputes the derived fields of the mock vault status. */
 function vaultState(patch: Partial<VaultStatus> = {}): VaultStatus {
   const next = { ...vault, ...patch };
@@ -342,7 +351,7 @@ function vaultState(patch: Partial<VaultStatus> = {}): VaultStatus {
     ...next,
     active,
     entries: next.vaults.map((name) => ({ name, lastOpened: lastOpened.get(name) ?? null })),
-    methods: { ...(methodsByVault.get(active ?? '') ?? NO_METHODS) },
+    methods: withDerived(methodsByVault.get(active ?? '') ?? NO_METHODS),
   };
   return vault;
 }

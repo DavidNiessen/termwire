@@ -593,6 +593,9 @@ pub struct PasskeyInfo {
 pub struct MethodsInfo {
     /// Password alone.
     pub password: bool,
+    /// The master password can be removed: another method that can stand alone remains
+    /// (see `vault::Slot::can_stand_alone`).
+    pub can_remove_password: bool,
     /// Password + security key.
     pub two_factor: bool,
     pub device: bool,
@@ -610,6 +613,10 @@ impl MethodsInfo {
         let has = |k| slots.iter().any(|s: &Slot| s.kind == k);
         Self {
             password: has(SlotKind::Password),
+            can_remove_password: has(SlotKind::Password)
+                && slots
+                    .iter()
+                    .any(|s| s.kind != SlotKind::Password && s.can_stand_alone()),
             two_factor: has(SlotKind::PasswordPasskey),
             device: has(SlotKind::Device),
             pin: has(SlotKind::Pin),

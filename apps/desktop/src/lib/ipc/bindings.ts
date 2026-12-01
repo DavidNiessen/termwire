@@ -1248,6 +1248,11 @@ export type LogInfo_Serialize = {
 export type MethodsInfo = {
 	/**  Password alone. */
 	password: boolean,
+	/**
+	 *  The master password can be removed: another method that can stand alone remains
+	 *  (see `vault::Slot::can_stand_alone`).
+	 */
+	canRemovePassword: boolean,
 	/**  Password + security key. */
 	twoFactor: boolean,
 	device: boolean,

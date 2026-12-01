@@ -575,10 +575,7 @@ function Security({
           >
             {t('common.save')}
           </Button>
-          {status.methods.password &&
-          (status.methods.device ||
-            status.methods.autoUnlock ||
-            status.methods.passkeys.some((p) => !p.twoFactor)) ? (
+          {status.methods.canRemovePassword ? (
             <Button
               variant="ghost"
               className="text-danger"

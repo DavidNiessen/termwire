@@ -166,6 +166,8 @@ async fn a_key_store_device_slot_cannot_replace_the_password() {
     let prepared = prepare_device(&dev, "laptop").await.unwrap();
     apply_add(&mut v, &prepared, &[], &ks).unwrap();
     assert!(!v.slot_of(SlotKind::Device).unwrap().can_stand_alone());
+    let methods = MethodsInfo::of(v.slots());
+    assert!(methods.password && methods.device && !methods.can_remove_password);
     assert!(matches!(
         v.remove_password(),
         Err(VaultError::LastUnlockMethod)
