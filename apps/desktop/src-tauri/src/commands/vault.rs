@@ -951,6 +951,8 @@ pub async fn lock_vault(app: &tauri::AppHandle, reason: LockReason) {
 async fn lock_inner(app: &tauri::AppHandle) {
     use tauri::{Emitter as _, Manager};
     app.state::<crate::sessions::SessionManager>().close_all();
+    app.state::<crate::commands::runbooks::RunbookManager>()
+        .cancel_all();
     app.state::<crate::commands::forwarding::ForwardManager>()
         .stop_all()
         .await;

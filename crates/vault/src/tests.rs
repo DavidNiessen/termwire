@@ -737,6 +737,62 @@ fn device_local_records_are_not_replicated() {
 }
 
 #[test]
+fn runbooks_sync_but_their_run_logs_stay_on_the_device() {
+    use core_model::{
+        HostId, HostRunResult, RunStatus, Runbook, RunbookId, RunbookRun, RunbookRunId,
+        RunbookStep, StepResult,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
+    let rb = Runbook {
+        id: RunbookId::new(),
+        label: "Patch".into(),
+        description: String::new(),
+        steps: vec![RunbookStep {
+            label: "Update".into(),
+            script: "sudo apt-get upgrade -y".into(),
+            confirm: true,
+            continue_on_error: false,
+            expect: None,
+            timeout_secs: Some(900),
+        }],
+        tags: Vec::new(),
+        targets: Vec::new(),
+        run_count: 0,
+        created_at: 0,
+        updated_at: 0,
+    };
+    let before = v.local_ops_since(0).unwrap().0.len();
+    v.put(&rb).unwrap();
+    let with_runbook = v.local_ops_since(0).unwrap().0.len();
+    assert!(with_runbook > before, "the runbook is replicated");
+
+    let run = RunbookRun {
+        id: RunbookRunId::new(),
+        runbook: rb.id,
+        label: rb.label.clone(),
+        step_labels: vec!["Update".into()],
+        status: RunStatus::Succeeded,
+        waiting_step: None,
+        hosts: vec![HostRunResult {
+            host: HostId::new(),
+            label: "web-1".into(),
+            steps: vec![StepResult::pending()],
+        }],
+        started_at: 1,
+        finished_at: Some(2),
+    };
+    v.put(&run).unwrap();
+    let (ops, _) = v.local_ops_since(0).unwrap();
+    assert_eq!(ops.len(), with_runbook, "the run log is not replicated");
+    assert_eq!(v.list::<RunbookRun>().unwrap(), vec![run]);
+
+    let mut invalid = rb;
+    invalid.steps.clear();
+    assert!(v.put(&invalid).is_err());
+}
+
+#[test]
 fn hostile_ops_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let mut a = Vault::create(dir.path().join("a.db"), &opts(PW.as_bytes())).unwrap();

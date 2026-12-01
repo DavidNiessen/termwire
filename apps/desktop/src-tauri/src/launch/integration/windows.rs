@@ -21,6 +21,8 @@ const CAPABILITIES: &str = r"Software\Termwire\Capabilities";
 const VENDOR_KEY: &str = r"Software\Termwire";
 const REGISTERED_APPS: &str = r"Software\RegisteredApplications";
 const APP_PATHS: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\termwire.exe";
+/// `tw`: the short name, an App Paths entry that points at the same executable.
+const ALIAS_APP_PATHS: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\tw.exe";
 const SSH_USER_CHOICE: &str =
     r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\ssh\UserChoice";
 
@@ -120,10 +122,24 @@ pub fn ssh_values(exe: &str, scheme_key: bool) -> Vec<RegValue> {
     v
 }
 
-/// `termwire` in Run (Win+R) and `start termwire`.
+/// `termwire` in Run (Win+R), Explorer's address bar and `start termwire`.
 pub fn app_paths_values(exe: &str) -> Vec<RegValue> {
     let dir = exe.rsplit_once('\\').map_or("", |(d, _)| d);
     vec![value(APP_PATHS, "", exe), value(APP_PATHS, "Path", dir)]
+}
+
+/// The same for `tw`. Written only while no other program uses the name.
+pub fn alias_values(exe: &str) -> Vec<RegValue> {
+    let dir = exe.rsplit_once('\\').map_or("", |(d, _)| d);
+    vec![
+        value(ALIAS_APP_PATHS, "", exe),
+        value(ALIAS_APP_PATHS, "Path", dir),
+    ]
+}
+
+/// Whether the `tw` entry may be written or removed: it is missing or points at `exe`.
+pub fn alias_is_ours_or_free(registered: Option<&str>, exe: &str) -> bool {
+    registered.is_none_or(|r| r.trim_matches('"').eq_ignore_ascii_case(exe))
 }
 
 /// Keys removed when an integration is switched off (the `ssh` scheme key separately, and
@@ -159,9 +175,10 @@ pub use os::{set, status, upgrade};
 #[cfg(windows)]
 mod os {
     use super::{
-        APP_NAME, CLASSES, OsIntegration, OsIntegrationState, REGISTERED_APPS, RegValue,
-        SSH_PROG_ID, SSH_USER_CHOICE, SUPPORTED, VENDOR_KEY, app_paths_values, context_menu_values,
-        is_our_command, legacy_open_url_command, owned_keys, ssh_values,
+        ALIAS_APP_PATHS, APP_NAME, CLASSES, OsIntegration, OsIntegrationState, REGISTERED_APPS,
+        RegValue, SSH_PROG_ID, SSH_USER_CHOICE, SUPPORTED, VENDOR_KEY, alias_is_ours_or_free,
+        alias_values, app_paths_values, context_menu_values, is_our_command,
+        legacy_open_url_command, owned_keys, ssh_values,
     };
     use windows_registry::CURRENT_USER;
 
@@ -204,11 +221,23 @@ mod os {
         get(&format!(r"{CLASSES}\ssh\shell\open\command"), "")
     }
 
-    /// Rewrites `ssh://` registrations of older versions (`"%1"` without `--ssh-url`).
+    /// Whether `tw` may point at Termwire: nothing else registered it.
+    fn alias_free(exe: &str) -> bool {
+        alias_is_ours_or_free(get(ALIAS_APP_PATHS, "").as_deref(), exe)
+    }
+
+    /// Rewrites `ssh://` registrations of older versions (`"%1"` without `--ssh-url`), and adds
+    /// `tw` where older versions only registered `termwire`.
     pub fn upgrade() {
         let Ok(exe) = exe() else {
             return;
         };
+        if all_present(&app_paths_values(&exe))
+            && alias_free(&exe)
+            && let Err(e) = write(&alias_values(&exe))
+        {
+            log::warn!("could not register tw: {e}");
+        }
         let legacy = legacy_open_url_command(&exe);
         let is_legacy = |c: Option<String>| c.is_some_and(|c| c.eq_ignore_ascii_case(&legacy));
         let scheme = scheme_command();
@@ -256,7 +285,13 @@ mod os {
         let exe = exe()?;
         match (id, enabled) {
             (OsIntegration::ContextMenu, true) => write(&context_menu_values(&exe)),
-            (OsIntegration::AppPaths, true) => write(&app_paths_values(&exe)),
+            (OsIntegration::AppPaths, true) => {
+                write(&app_paths_values(&exe))?;
+                if alias_free(&exe) {
+                    write(&alias_values(&exe))?;
+                }
+                Ok(())
+            }
             (OsIntegration::SshLinks, true) => {
                 // Take over the scheme only if no other app registered it.
                 let free = scheme_command().is_none_or(|c| is_our_command(&c, &exe));
@@ -284,6 +319,12 @@ mod os {
             (OsIntegration::ContextMenu | OsIntegration::AppPaths, false) => {
                 for key in owned_keys(id) {
                     remove_tree(&key)?;
+                }
+                if id == OsIntegration::AppPaths
+                    && get(ALIAS_APP_PATHS, "").is_some()
+                    && alias_free(&exe)
+                {
+                    remove_tree(ALIAS_APP_PATHS)?;
                 }
                 Ok(())
             }
@@ -352,6 +393,29 @@ mod tests {
             ]
         );
         assert_eq!(owned_keys(OsIntegration::AppPaths), [APP_PATHS]);
+    }
+
+    #[test]
+    fn tw_points_at_the_same_executable_unless_taken() {
+        assert_eq!(
+            alias_values(EXE),
+            [
+                value(ALIAS_APP_PATHS, "", EXE),
+                value(
+                    ALIAS_APP_PATHS,
+                    "Path",
+                    r"C:\Users\me\AppData\Local\Termwire"
+                ),
+            ]
+        );
+        assert!(ALIAS_APP_PATHS.ends_with(r"\App Paths\tw.exe"));
+        assert!(alias_is_ours_or_free(None, EXE));
+        assert!(alias_is_ours_or_free(Some(EXE), EXE));
+        assert!(alias_is_ours_or_free(
+            Some(&format!("\"{}\"", EXE.to_uppercase())),
+            EXE
+        ));
+        assert!(!alias_is_ours_or_free(Some(r"C:\Tools\tw.exe"), EXE));
     }
 
     #[test]

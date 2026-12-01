@@ -7,7 +7,7 @@ use super::{EventSink, Input, SessionPhase};
 use crate::error::CmdResult;
 use crate::net::{self, Asker};
 use crate::prefs::TerminalPrefs;
-use ssh_engine::{CloseCategory, ShellEvent, ShellRequest};
+use ssh_engine::{CloseCategory, ShellEvent, ShellRequest, X11Error, X11Forward};
 use tauri::Manager;
 use term_intel::scripts::ENABLE_VAR;
 use tokio::sync::mpsc;
@@ -52,6 +52,17 @@ async fn run(
         return;
     }
     let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
+    let x11 = if plan.x11_forwarding {
+        match x11_forward() {
+            Ok(x11) => Some(x11),
+            Err(e) => {
+                sink.output(format!("[X11 forwarding is off: {e}]\r\n").as_bytes());
+                None
+            }
+        }
+    } else {
+        None
+    };
     let request = ShellRequest {
         term: plan.term_type.clone(),
         cols: u32::from(cols),
@@ -59,6 +70,7 @@ async fn run(
         env: shell_env(&plan.env, prefs.shell_integration, sink.nonce()),
         agent_forwarding: plan.agent_forwarding,
         command: None,
+        x11,
     };
     let (shell, mut events) = match conn.open_shell(request).await {
         Ok(s) => s,
@@ -69,6 +81,11 @@ async fn run(
         }
     };
     sink.status(SessionPhase::Connected);
+    if shell.x11_refused() {
+        sink.output(
+            b"[the server refused X11 forwarding; check X11Forwarding and xauth there]\r\n",
+        );
+    }
     super::probe::spawn(app, &conn, plan.host_id, &prefs);
     if prefs.autocomplete {
         attach_files(app, id, &conn);
@@ -119,6 +136,29 @@ async fn run(
     rec.finish();
     conn.close().await;
     sink.closed(None, false);
+}
+
+/// The local display that X11 connections are forwarded to: `$DISPLAY`, or where the usual X
+/// server of the platform listens when it is not set (XQuartz on macOS, VcXsrv or X410 on
+/// Windows). Phones and tablets have no X server.
+fn x11_forward() -> Result<X11Forward, X11Error> {
+    if cfg!(mobile) {
+        return Err(X11Error::NoDisplay);
+    }
+    let display = std::env::var("DISPLAY")
+        .ok()
+        .filter(|d| !d.trim().is_empty());
+    let fallback = if cfg!(windows) {
+        Some("localhost:0")
+    } else if cfg!(target_os = "macos") {
+        Some(":0")
+    } else {
+        None
+    };
+    match display.as_deref().or(fallback) {
+        Some(d) => X11Forward::new(d, None),
+        None => Err(X11Error::NoDisplay),
+    }
 }
 
 /// Opens SFTP channels on the terminal's own connection so autocomplete can list remote

@@ -8,6 +8,7 @@ use crate::interaction::{HostKeyDecision, Interaction};
 use crate::known_hosts::{
     HostKeyStatus, KnownHosts, Presented, TrustedBy, Verdict, evaluate, host_key_check, new_entry,
 };
+use crate::x11::X11Forward;
 use core_model::{HostKeyPolicy, KnownHost};
 use russh::ChannelOpenFailure;
 use russh::client::{ChannelOpenHandle, DisconnectReason, Msg, Session};
@@ -115,6 +116,9 @@ pub(crate) struct Shared {
     pub agent: Mutex<Option<Arc<ForwardAgent>>>,
     /// Set once a session channel requested agent forwarding.
     pub agent_requested: AtomicBool,
+    /// Displays of the session channels that requested X11 forwarding, each with its own
+    /// fake cookie.
+    pub x11: Mutex<Vec<Arc<X11Forward>>>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -392,15 +396,34 @@ impl russh::client::Handler for ClientHandler {
 
     async fn server_channel_open_x11(
         &mut self,
-        _channel: russh::Channel<Msg>,
+        channel: russh::Channel<Msg>,
         _originator_address: &str,
         _originator_port: u32,
         reply: ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
-        reply
-            .reject(ChannelOpenFailure::AdministrativelyProhibited)
-            .await;
+        let forwards = if self.is_target {
+            self.shared
+                .x11
+                .lock()
+                .map(|f| f.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        if forwards.is_empty() {
+            tracing::warn!("server opened an X11 channel without X11 forwarding");
+            reply
+                .reject(ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        }
+        reply.accept().await;
+        tokio::spawn(async move {
+            if let Err(e) = crate::x11::serve(channel.into_stream(), forwards).await {
+                tracing::debug!(error = %e, "X11 channel ended");
+            }
+        });
         Ok(())
     }
 

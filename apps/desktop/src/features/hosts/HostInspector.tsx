@@ -393,6 +393,13 @@ export function ConfigEditor({
                   onCheckedChange={(v) => setSsh({ agentForwarding: v })}
                 />
               </Row>
+              <Row label={t('hosts.x11Forwarding')} description={t('hosts.x11ForwardingHint')}>
+                <Switch
+                  label={t('hosts.x11Forwarding')}
+                  checked={ssh.x11Forwarding ?? false}
+                  onCheckedChange={(v) => setSsh({ x11Forwarding: v })}
+                />
+              </Row>
               <Row label={t('hosts.postQuantum')} description={t('hosts.postQuantumHint')}>
                 <Switch
                   label={t('hosts.postQuantum')}

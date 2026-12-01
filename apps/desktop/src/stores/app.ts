@@ -22,7 +22,14 @@ import {
 import { DEFAULT_PRESET, isPreset, type PresetId } from '@/lib/presets';
 
 export type VaultSection =
-  'hosts' | 'keychain' | 'forwarding' | 'snippets' | 'knownHosts' | 'logs' | 'settings';
+  | 'hosts'
+  | 'keychain'
+  | 'forwarding'
+  | 'snippets'
+  | 'runbooks'
+  | 'knownHosts'
+  | 'logs'
+  | 'settings';
 
 export type ThemePref = 'system' | 'dark' | 'light';
 

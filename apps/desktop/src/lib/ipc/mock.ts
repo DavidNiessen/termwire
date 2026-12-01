@@ -19,6 +19,8 @@ import type {
   PairingInfo,
   PlatformInfo,
   PortForwardRule,
+  Runbook,
+  RunbookRun,
   Snippet,
   SnippetPackage,
   SyncSummary,
@@ -136,6 +138,8 @@ interface MockDb {
   keys: Map<string, KeyMeta>;
   snippets: Map<string, Snippet>;
   packages: Map<string, SnippetPackage>;
+  runbooks: Map<string, Runbook>;
+  runbookRuns: Map<string, RunbookRun>;
   forwards: Map<string, PortForwardRule>;
   knownHosts: Map<string, KnownHost>;
   workspaces: Map<string, WorkspaceTemplate>;
@@ -154,6 +158,8 @@ function seed(): MockDb {
     keys: new Map(),
     snippets: new Map(),
     packages: new Map(),
+    runbooks: new Map(),
+    runbookRuns: new Map(),
     forwards: new Map(),
     knownHosts: new Map(),
     workspaces: new Map(),
@@ -293,6 +299,42 @@ function seed(): MockDb {
       updatedAt: now,
     }),
   );
+  db.runbooks.set(uuid(450), {
+    id: uuid(450),
+    label: 'Deploy the web app',
+    description: 'Pulls the new release, restarts the service and checks that it answers.',
+    steps: [
+      {
+        label: 'Pull the release',
+        script: 'cd /srv/app && git pull --ff-only origin {{branch:main}}',
+        confirm: false,
+        continueOnError: false,
+        expect: null,
+        timeoutSecs: null,
+      },
+      {
+        label: 'Restart the service',
+        script: 'sudo -n systemctl restart {{service:app}}',
+        confirm: true,
+        continueOnError: false,
+        expect: null,
+        timeoutSecs: 120,
+      },
+      {
+        label: 'Health check',
+        script: 'curl -fsS localhost:8080/health',
+        confirm: false,
+        continueOnError: false,
+        expect: 'ok',
+        timeoutSecs: 30,
+      },
+    ],
+    tags: ['deploy'],
+    targets: [uuid(101), uuid(104)],
+    runCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
   db.forwards.set(uuid(500), {
     id: uuid(500),
     label: 'Postgres (prod)',
@@ -571,6 +613,101 @@ const packages = crud(() => db.packages, 'package');
 const forwards = crud(() => db.forwards, 'forward');
 const knownHosts = crud(() => db.knownHosts, 'knownHost');
 const workspaces = crud(() => db.workspaces, 'workspace');
+
+const runbooks = crud(() => db.runbooks, 'runbook');
+
+/** Decisions and stop requests of the mock runs in progress. */
+const mockRuns = new Map<string, { decide?: (go: boolean) => void; stopped: boolean }>();
+
+function pushRun(run: RunbookRun) {
+  db.runbookRuns.set(run.id, structuredClone(run));
+  void tauriEmit('runbook://run', { run: structuredClone(run) });
+}
+
+/** Plays a run: steps whose script contains `false` or `exit 1`…`exit 9` fail. */
+async function playRun(run: RunbookRun, rb: Runbook, values: Record<string, string>) {
+  const ctl = mockRuns.get(run.id) ?? { stopped: false };
+  // Changed by runbook_cancel while this function awaits.
+  const stopped = () => ctl.stopped;
+  const render = (script: string) =>
+    script.replace(
+      /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::([^}]*))?\}\}/g,
+      (all, name: string, def?: string) => {
+        const v = values[name];
+        // Fields left empty fall back to the default, as in the core.
+        if (v !== undefined && v !== '') return v;
+        return def?.trim() ?? all;
+      },
+    );
+  const alive = run.hosts.map(() => true);
+  for (const [si, step] of rb.steps.entries()) {
+    if (stopped() || !alive.some(Boolean)) break;
+    if (step.confirm) {
+      run.status = 'waiting';
+      run.waitingStep = si;
+      pushRun(run);
+      const go = await new Promise<boolean>((resolve) => {
+        ctl.decide = resolve;
+      });
+      ctl.decide = undefined;
+      run.status = 'running';
+      run.waitingStep = null;
+      if (!go) {
+        ctl.stopped = true;
+        break;
+      }
+    }
+    run.hosts.forEach((h, hi) => {
+      const s = h.steps[si];
+      if (alive[hi] && s) {
+        s.status = 'running';
+        s.startedAt = Date.now();
+      }
+    });
+    pushRun(run);
+    await sleep(400);
+    if (stopped()) break;
+    const script = render(step.script);
+    const fails = /\bfalse\b|\bexit [1-9]/.test(script);
+    run.hosts.forEach((h, hi) => {
+      const s = h.steps[si];
+      if (!alive[hi] || !s) return;
+      const output = fails ? `${h.label}: command failed\n` : `${step.expect ?? 'done'}\n`;
+      s.status = fails ? 'failed' : 'succeeded';
+      s.exitStatus = fails ? 1 : 0;
+      s.output = `$ ${script}\n${output}`;
+      s.finishedAt = Date.now();
+      if (fails && !step.continueOnError) {
+        alive[hi] = false;
+        for (const rest of h.steps.slice(si + 1)) {
+          rest.status = 'skipped';
+          rest.note = 'an earlier step failed';
+        }
+      }
+    });
+    pushRun(run);
+  }
+  for (const h of run.hosts)
+    for (const s of h.steps)
+      if (s.status === 'pending' || s.status === 'running') {
+        s.status = 'skipped';
+        s.note = stopped() ? 'stopped' : 'not run';
+      }
+  const failed = run.hosts.some((h) => h.steps.some((s) => s.status === 'failed'));
+  run.status = stopped() ? 'cancelled' : failed ? 'failed' : 'succeeded';
+  run.finishedAt = Date.now();
+  mockRuns.delete(run.id);
+  pushRun(run);
+  const saved = db.runbooks.get(rb.id);
+  if (saved) {
+    db.runbooks.set(rb.id, {
+      ...saved,
+      runCount: saved.runCount + 1,
+      targets: run.hosts.map((h) => h.host),
+    });
+    emit('runbook');
+  }
+}
 
 const handlers: Record<string, Handler> = {
   ...fsHandlers,
@@ -872,6 +1009,70 @@ const handlers: Record<string, Handler> = {
   list_snippets: snippets.list,
   save_snippet: snippets.save,
   delete_snippet: snippets.remove,
+  list_runbooks: runbooks.list,
+  save_runbook: runbooks.save,
+  delete_runbook: (a) => {
+    for (const [id, r] of db.runbookRuns) if (r.runbook === a.id) db.runbookRuns.delete(id);
+    emit('runbookRun');
+    return runbooks.remove(a);
+  },
+  list_runbook_runs: (a) =>
+    [...db.runbookRuns.values()]
+      .filter((r) => !a.runbookId || r.runbook === a.runbookId)
+      .sort((x, y) => (y.startedAt ?? 0) - (x.startedAt ?? 0)),
+  delete_runbook_run: (a) => {
+    const ok = db.runbookRuns.delete(a.id as string);
+    emit('runbookRun');
+    return ok;
+  },
+  runbook_start: (a) => {
+    const rb = db.runbooks.get(a.runbookId as string);
+    if (!rb) throw { code: 'notFound', message: 'runbook not found' };
+    const ids = a.hostIds as string[];
+    if (ids.length === 0) throw { code: 'invalid', message: 'choose at least one host' };
+    const values = Object.fromEntries(
+      (a.values as { name: string; value: string }[]).map((v) => [v.name, v.value]),
+    );
+    const run: RunbookRun = {
+      id: crypto.randomUUID(),
+      runbook: rb.id,
+      label: rb.label,
+      stepLabels: rb.steps.map((s) => s.label),
+      status: 'running',
+      waitingStep: null,
+      hosts: ids.map((id) => ({
+        host: id,
+        label: db.hosts.get(id)?.label ?? id,
+        steps: rb.steps.map(() => ({
+          status: 'pending' as const,
+          exitStatus: null,
+          output: '',
+          note: null,
+          startedAt: null,
+          finishedAt: null,
+        })),
+      })),
+      startedAt: Date.now(),
+      finishedAt: null,
+    };
+    mockRuns.set(run.id, { stopped: false });
+    pushRun(run);
+    void playRun(run, rb, values);
+    return structuredClone(run);
+  },
+  runbook_respond: (a) => {
+    const ctl = mockRuns.get(a.runId as string);
+    if (!ctl?.decide) throw { code: 'notFound', message: 'this run is not waiting' };
+    ctl.decide(a.proceed as boolean);
+    return null;
+  },
+  runbook_cancel: (a) => {
+    const ctl = mockRuns.get(a.runId as string);
+    if (!ctl) throw { code: 'notFound', message: 'this run has ended' };
+    ctl.stopped = true;
+    ctl.decide?.(false);
+    return null;
+  },
   list_packages: packages.list,
   save_package: packages.save,
   delete_package: packages.remove,
