@@ -8,6 +8,7 @@ import {
   createContext,
   memo,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type CSSProperties,
@@ -17,7 +18,7 @@ import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
 
-import { badgeText } from '../blocks';
+import { badgeText, formatDuration } from '../blocks';
 import { findMatches } from '../hints';
 import type { Card } from './controller';
 import { resolveColour, type ColourScheme, type RunStyle, type StyledLine } from './snapshot';
@@ -358,6 +359,66 @@ export function BlockList({
           />
         ))}
       </div>
+    </SchemeContext.Provider>
+  );
+}
+
+/** Seconds since `since`, updated every second. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{formatDuration(Math.max(0, now - since))}</>;
+}
+
+/**
+ * The header of the command that runs, over the live terminal while its prompt is scrolled
+ * out of view (its output fills the screen).
+ */
+export function LiveHeader({
+  prompt,
+  startedAt,
+  font,
+  scheme,
+  onClick,
+}: {
+  prompt: StyledLine[];
+  startedAt: number | null;
+  font: BlockFont;
+  scheme: ColourScheme;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <SchemeContext.Provider value={scheme}>
+      <button
+        type="button"
+        tabIndex={-1}
+        data-testid="live-header"
+        title={t('terminal.blockView.toCommand')}
+        onClick={onClick}
+        className="vp-card-head vp-live-head"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        <div className="min-w-0 flex-1 text-left">
+          <Lines lines={prompt} offset={-prompt.length} matches={[]} current={null} />
+        </div>
+        <div className="vp-card-meta">
+          <span className="text-muted flex items-center gap-1.5">
+            <span className="vp-live-dot" aria-hidden />
+            {startedAt !== null ? <Elapsed since={startedAt} /> : t('terminal.blockView.running')}
+          </span>
+        </div>
+      </button>
     </SchemeContext.Provider>
   );
 }

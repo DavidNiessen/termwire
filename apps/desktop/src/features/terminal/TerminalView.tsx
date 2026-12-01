@@ -71,10 +71,15 @@ import {
   type PopupView,
 } from './autocomplete/controller';
 import { BlockMenu, type BlockInfo, type BlockMenuView } from './BlockMenu';
-import { BlockList, type CardMatch } from './blockView/BlockList';
+import { BlockList, LiveHeader, type CardMatch } from './blockView/BlockList';
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
 import { searchCards } from './blockView/search';
-import { palette, type ColourScheme, type SnapshotOptions } from './blockView/snapshot';
+import {
+  palette,
+  type ColourScheme,
+  type SnapshotOptions,
+  type StyledLine,
+} from './blockView/snapshot';
 import { BlockPanel } from './BlockPanel';
 import { blockMarkdown, type PinnedBlock } from './blockTools';
 import {
@@ -341,6 +346,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [folded, setFolded] = useState<ReadonlySet<number>>(() => new Set());
   /** Rows of the live terminal in use, and the height of one, in block rendering. */
   const [live, setLive] = useState({ skip: 0, rows: 0, total: 0, cell: 0 });
+  /** The command that runs while its output fills the screen: its header over the terminal. */
+  const [running, setRunning] = useState<{
+    id: number;
+    prompt: StyledLine[];
+    startedAt: number | null;
+  } | null>(null);
   /** Height of the terminal area (the terminal keeps it while only part of it shows). */
   const [paneHeight, setPaneHeight] = useState<number | null>(null);
   /** The scroll container of block rendering, and whether it follows the bottom. */
@@ -690,6 +701,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         const screen = term.element?.querySelector('.xterm-screen');
         const cell = screen && term.rows ? screen.clientHeight / term.rows : 0;
         const { skip, rows } = view.window();
+        // Not over the cursor (a program drawing at the top of the screen).
+        const buf = term.buffer.active;
+        const cursorRow = buf.baseY + buf.cursorY - buf.viewportY;
+        const b = cursorRow >= 2 ? view.runningOutOfView() : null;
+        setRunning((cur) =>
+          b
+            ? cur?.id === b.id
+              ? cur
+              : { id: b.id, prompt: view.promptOf(b), startedAt: b.startedAt }
+            : null,
+        );
         const total = term.rows;
         setLive((cur) =>
           cur.rows === rows && cur.skip === skip && cur.cell === cell && cur.total === total
@@ -2764,6 +2786,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             className="vp-live"
             style={{ height: blockMode && liveHeight !== null ? liveHeight : '100%' }}
           >
+            {blockMode && running ? (
+              <LiveHeader
+                prompt={running.prompt}
+                startedAt={running.startedAt}
+                font={cardFont}
+                scheme={cardScheme}
+                onClick={() => {
+                  const term = termRef.current;
+                  const b = blocksRef.current?.blocks().find((x) => x.id === running.id);
+                  if (term && b && !b.prompt.isDisposed) term.scrollToLine(b.prompt.line);
+                  term?.focus();
+                }}
+              />
+            ) : null}
             <div
               ref={containerRef}
               data-testid="terminal-host"

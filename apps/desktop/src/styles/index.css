@@ -699,6 +699,34 @@
     background-color: color-mix(in oklab, var(--primary) 18%, transparent);
   }
 }
+/* The running command's header over the live terminal (its prompt scrolled away). */
+.vp-live-head {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 5;
+  margin: 0;
+  width: 100%;
+  cursor: pointer;
+  color: var(--vp-fg, var(--text));
+  border-bottom: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 22%, transparent);
+}
+.vp-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--primary);
+  animation: vp-live-pulse 1.4s ease-in-out infinite;
+}
+@keyframes vp-live-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-live-dot {
+    animation: none;
+  }
+}
 /* The live terminal under the cards shows only its rows in use. */
 .vp-live {
   position: relative;

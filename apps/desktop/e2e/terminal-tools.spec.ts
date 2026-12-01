@@ -420,3 +420,21 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   await expect(cards).toHaveCount(0);
   await expect.poll(() => text(page)).toMatch(/^\s*deploy@router:~\$\s*$/);
 });
+
+test('shows the header of a running command whose output fills the screen', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('tail -f /var/log/syslog\r');
+  const header = page.getByTestId('live-header');
+  // Once its output pushes the prompt out of the terminal, the command stays on top.
+  await expect(header).toContainText('tail -f /var/log/syslog', { timeout: 15_000 });
+  await page.screenshot({ path: 'test-results/live-header.png' });
+  // Ctrl+C ends it: it becomes a card, and the header goes.
+  await page.keyboard.press('Control+c');
+  await expect(header).toHaveCount(0);
+  const card = page.getByTestId('block-card').filter({ hasText: 'tail -f' });
+  await expect(card.getByTestId('block-card-status')).toContainText('✗ 130');
+});

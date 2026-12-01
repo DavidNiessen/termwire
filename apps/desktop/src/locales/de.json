@@ -1252,7 +1252,9 @@
       "label": "Fertige Befehle",
       "fold": "Ausgabe einklappen",
       "unfold": "Ausgabe zeigen",
-      "showHidden": "{{count}} weitere Zeilen zeigen"
+      "showHidden": "{{count}} weitere Zeilen zeigen",
+      "toCommand": "Zum Befehl scrollen",
+      "running": "Läuft"
     }
   },
   "window": {

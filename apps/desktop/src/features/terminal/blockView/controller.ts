@@ -71,6 +71,10 @@ export interface BlockView {
   window: () => LiveWindow;
   /** The first buffer row that is not a card (the terminal does not scroll above it). */
   firstLiveRow: () => number;
+  /** The command that runs while its prompt is scrolled out of the terminal's view. */
+  runningOutOfView: () => Block | null;
+  /** The prompt and command line of a block, as shown. */
+  promptOf: (b: Block) => StyledLine[];
   /** A finished command was reported (kept for cards whose prompt left the scrollback). */
   finished: (b: Block) => void;
   /** Clears the cards (the clear action). */
@@ -279,6 +283,19 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       return { skip, rows: Math.max(1, last - skip + 1) };
     },
     firstLiveRow: floorLine,
+    runningOutOfView: () => {
+      const buf = term.buffer.active;
+      if (buf.type !== 'normal') return null;
+      const blocks = deps.tracker.blocks();
+      const b = blocks[blocks.length - 1];
+      if (!b?.output || b.finishedAt !== null || b.prompt.isDisposed) return null;
+      return b.prompt.line < buf.viewportY ? b : null;
+    },
+    promptOf: (b) => {
+      if (b.prompt.isDisposed) return [];
+      const end = b.output && !b.output.isDisposed ? b.output.line : b.prompt.line + 1;
+      return trimEnd(snap(b.prompt.line, end));
+    },
     finished: (b) => {
       if (!carded.has(b.id)) finishedBlocks.set(b.id, b);
     },
