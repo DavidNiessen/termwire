@@ -33,6 +33,11 @@ export interface BlockFont {
   size: number;
   /** Pixels per line, as in the terminal. */
   lineHeight: number;
+  /**
+   * Added after each character so it takes as much room as a terminal cell (the terminal
+   * rounds its cells to whole device pixels; the font's own advance is a fraction).
+   */
+  letterSpacing: number;
 }
 
 /** A search match in a card: line of its output (`-1`: the header) and columns. */
@@ -451,6 +456,7 @@ export function BlockList({
             fontFamily: font.family,
             fontSize: font.size,
             lineHeight: `${String(font.lineHeight)}px`,
+            letterSpacing: font.letterSpacing ? `${String(font.letterSpacing)}px` : undefined,
             '--vp-line': `${String(font.lineHeight)}px`,
           } as CSSProperties
         }
@@ -516,6 +522,7 @@ export function LiveHeader({
             fontFamily: font.family,
             fontSize: font.size,
             lineHeight: `${String(font.lineHeight)}px`,
+            letterSpacing: font.letterSpacing ? `${String(font.letterSpacing)}px` : undefined,
             '--vp-line': `${String(font.lineHeight)}px`,
           } as CSSProperties
         }

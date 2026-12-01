@@ -73,6 +73,7 @@ import {
 } from '../features/terminal/tabActions';
 import { useProfileSetup } from '../features/terminal/profiles';
 import { useTabRestore } from '../features/terminal/restore';
+import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
 import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
@@ -791,6 +792,7 @@ export function Shell(props: ShellProps) {
   const bp = useBreakpoint();
   const platform = usePlatform();
   useShortcuts(props.onLock);
+  useTerminalSettingsMigration();
   useTabRestore();
   useProfileSetup(platform.localTerminal);
   useLaunchRequests();

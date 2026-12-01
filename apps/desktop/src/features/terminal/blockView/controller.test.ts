@@ -109,6 +109,16 @@ describe('block view', () => {
     expect(s.shown()).toBe('$');
   });
 
+  it('makes no card for an empty line the shell still marks as a command', async () => {
+    const s = setup();
+    await s.write(`${A}PS> ${B}`);
+    // PowerShell: Enter on an empty line still sends the command marks.
+    await s.write(`\r\n${E('')}${C}${D(0)}${A}PS> ${B}`);
+    await s.write(`\r\n${E('')}${C}${D(0)}${A}PS> ${B}`);
+    expect(s.cards).toEqual([]);
+    expect(s.shown()).toBe('PS>');
+  });
+
   it('keeps output longer than the screen whole', async () => {
     const s = setup();
     await s.write(`${A}$ ${B}`);
