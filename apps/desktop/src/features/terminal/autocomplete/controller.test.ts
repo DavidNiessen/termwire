@@ -8,6 +8,8 @@ import {
   acceptKeys,
   attachAutocomplete,
   ghostRest,
+  rebaseItem,
+  typedSince,
   type Autocomplete,
   type GhostView,
 } from './controller';
@@ -131,5 +133,133 @@ describe('ghost text', () => {
     expect(ghostRest('git status', { line: 'git s', cursor: 2 })).toBeNull();
     expect(ghostRest('git status', { line: 'git x', cursor: 5 })).toBeNull();
     expect(ghostRest('git status', { line: 'git status', cursor: 10 })).toBeNull();
+  });
+});
+
+describe('accepting from the list', () => {
+  /** A path completer: offers `Documents/` for any prefix of it, ignoring case. */
+  function setupPaths() {
+    const root = document.createElement('div');
+    document.body.append(root);
+    const t = new Terminal({ cols: 80, rows: 10, allowProposedApi: true });
+    term = t;
+    const element = document.createElement('div');
+    const screen = document.createElement('div');
+    screen.className = 'xterm-screen';
+    element.append(screen);
+    screen.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 80 * CW, height: 10 * CH }) as DOMRect;
+    Object.defineProperty(t, 'element', { get: () => element });
+    root.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 200 }) as DOMRect;
+    const sent: string[] = [];
+    ac = attachAutocomplete(t, {
+      enabled: () => true,
+      mode: () => 'auto',
+      ghost: () => false,
+      request: (input) => {
+        const word = /\S*$/.exec(input.line.slice(0, input.cursor))?.[0] ?? '';
+        const items: CompletionItem[] = 'documents/'.startsWith(word.toLowerCase())
+          ? [
+              {
+                text: 'Documents/',
+                label: 'Documents/',
+                description: null,
+                kind: 'path',
+                deleteBefore: word.length,
+                deleteAfter: 0,
+              },
+              {
+                text: 'Downloads/',
+                label: 'Downloads/',
+                description: null,
+                kind: 'path',
+                deleteBefore: word.length,
+                deleteAfter: 0,
+              },
+            ]
+          : [];
+        return Promise.resolve(items);
+      },
+      send: (d) => sent.push(d),
+      onView: () => undefined,
+      onGhost: () => undefined,
+      root: () => root,
+    });
+    return { t, ac, sent };
+  }
+
+  it('replaces a letter typed after the list opened (cd D → Documents)', async () => {
+    const { t, ac, sent } = setupPaths();
+    await write(t, PROMPT);
+    for (const ch of 'cd ') {
+      ac.noteInput(ch);
+      await write(t, ch);
+    }
+    await wait(150);
+    // The list for `cd ` is open; `D` is typed and echoed, and Tab comes before the new answer.
+    ac.noteInput('D');
+    await write(t, 'D');
+    const tab = new KeyboardEvent('keydown', { key: 'Tab' });
+    expect(ac.handleKey(tab)).toBe(true);
+    expect(sent.at(-1)).toBe('\x7fDocuments/');
+  });
+
+  it('does not accept an item the typed text no longer matches', async () => {
+    const { t, ac, sent } = setupPaths();
+    await write(t, PROMPT);
+    for (const ch of 'cd ') {
+      ac.noteInput(ch);
+      await write(t, ch);
+    }
+    await wait(150);
+    ac.noteInput('x');
+    await write(t, 'x');
+    const tab = new KeyboardEvent('keydown', { key: 'Tab' });
+    ac.handleKey(tab);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('rebasing a suggestion onto later typing', () => {
+  const item: CompletionItem = {
+    text: 'Documents/',
+    label: 'Documents/',
+    description: null,
+    kind: 'path',
+    deleteBefore: 0,
+    deleteAfter: 0,
+  };
+
+  it('counts echoed and not yet echoed keys', () => {
+    const base = { line: 'cd ', cursor: 3 };
+    expect(typedSince(base, { line: 'cd D', cursor: 4 }, '')).toBe('D');
+    expect(typedSince(base, { line: 'cd D', cursor: 4 }, 'o')).toBe('Do');
+    expect(typedSince(base, base, 'D')).toBe('D');
+    expect(typedSince(base, { line: 'c', cursor: 1 }, '')).toBeNull();
+  });
+
+  it('replaces the typed letters when the item still matches them', () => {
+    const base = { line: 'cd ', cursor: 3 };
+    expect(rebaseItem(item, base, 'D')?.deleteBefore).toBe(1);
+    expect(rebaseItem(item, base, 'do')?.deleteBefore).toBe(2);
+    expect(rebaseItem(item, base, 'x')).toBeNull();
+    expect(rebaseItem(item, base, 'D ')).toBeNull();
+    expect(rebaseItem(item, base, '')).toBe(item);
+  });
+});
+
+describe('ghost text on a slow link', () => {
+  it('does not repeat a key the shell has not echoed yet', async () => {
+    const { t, ac, sent } = setup(['cd Documents']);
+    await write(t, PROMPT);
+    for (const ch of 'cd D') {
+      ac.noteInput(ch);
+      await write(t, ch);
+    }
+    await wait(150);
+    // `o` is typed but not echoed yet; → accepts the rest without a second `o`.
+    ac.noteInput('o');
+    expect(ac.handleKey(new KeyboardEvent('keydown', { key: 'ArrowRight' }))).toBe(true);
+    expect(sent.at(-1)).toBe('cuments');
   });
 });
