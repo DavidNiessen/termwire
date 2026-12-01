@@ -52,8 +52,8 @@ const MODULES = ['vault', 'ssh', 'sftp', 'mosh', 'sync', 'term-intel', 'mcp', 'c
 /**
  * How far the connection has got: -1 while the stack comes apart, then the layer the request is
  * in on its way down (0 interface … 3 hardware), and 4 once the signature is back and the session
- * is open. The list only ever moves forwards: layers already passed are ticked off, and the trip
- * back up is told by the result line beneath, not by walking the list in reverse.
+ * is open. The list only ever moves forwards: layers already passed are ticked off, and it never
+ * walks back up with the return trip.
  */
 const step = ref(-1);
 const root = ref<HTMLElement | null>(null);
@@ -81,7 +81,7 @@ useScene(root, {
             in the stack, and the window you look at never holds one.
           </p>
           <div class="captions">
-            <ol class="labels">
+            <ol class="labels" :class="{ end: step === 4 }">
               <li
                 v-for="(l, i) in LAYERS"
                 :key="l.key"
@@ -98,10 +98,6 @@ useScene(root, {
                 </span>
               </li>
             </ol>
-            <p class="result mono" :class="{ on: step === 4 }" aria-live="polite">
-              <span class="result-dot" aria-hidden="true" />
-              {{ step === 4 ? 'Signed in the chip, session #42 open. No key left it.' : ' ' }}
-            </p>
           </div>
         </header>
 
@@ -310,37 +306,6 @@ useScene(root, {
 }
 .label.done strong {
   color: var(--text);
-}
-/* The trip back up, told in one line once the session is open. */
-.result {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  margin-top: 10px;
-  padding: 0 14px;
-  border-radius: var(--radius);
-  font-size: 12.5px;
-  color: var(--ok);
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity 0.4s,
-    transform 0.6s var(--ease-out),
-    background-color 0.4s;
-}
-.result.on {
-  opacity: 1;
-  transform: none;
-  background: color-mix(in oklab, var(--ok) 9%, transparent);
-}
-.result-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ok);
-  box-shadow: 0 0 10px var(--ok);
 }
 
 /* ---------------------------------------------------------------- stage */
@@ -610,7 +575,7 @@ useScene(root, {
   .copy .lede {
     display: none;
   }
-  /* One caption at a time, in the same place; the closing line takes that place at the end. */
+  /* One caption at a time, in the same place; the last stays once the trip is over. */
   .captions {
     position: relative;
     margin-top: 12px;
@@ -619,13 +584,6 @@ useScene(root, {
   .labels {
     margin: 0;
   }
-  .result {
-    position: absolute;
-    inset: 0 0 auto;
-    margin: 0;
-    min-height: 56px;
-    font-size: 12px;
-  }
   .label {
     position: absolute;
     inset: 0 0 auto;
@@ -633,7 +591,8 @@ useScene(root, {
     transform: translateY(8px);
     pointer-events: none;
   }
-  .label.on {
+  .label.on,
+  .labels.end .label:last-child {
     opacity: 1;
     transform: none;
   }
@@ -670,9 +629,6 @@ useScene(root, {
   }
   .captions {
     min-height: 0 !important;
-  }
-  .result {
-    position: static !important;
   }
   .token,
   .beam {
