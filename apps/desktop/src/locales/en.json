@@ -197,6 +197,8 @@
     "address": "Address",
     "agentForwarding": "Agent forwarding",
     "agentForwardingHint": "Lets this server use your keys for onward connections. Only enable for servers you trust.",
+    "x11Forwarding": "X11 forwarding",
+    "x11ForwardingHint": "Shows graphical programs started on this server on your screen. They can see your other windows and keystrokes, so only enable for servers you trust. Needs an X server on this computer (XQuartz on macOS, VcXsrv or X410 on Windows).",
     "allHosts": "All hosts",
     "appearance": "Appearance",
     "breadcrumb": "Group path",

@@ -197,6 +197,8 @@
     "address": "Adresse",
     "agentForwarding": "Agent-Weiterleitung",
     "agentForwardingHint": "Erlaubt diesem Server, deine Schlüssel für weitere Verbindungen zu nutzen. Nur für vertrauenswürdige Server aktivieren.",
+    "x11Forwarding": "X11-Weiterleitung",
+    "x11ForwardingHint": "Zeigt grafische Programme, die auf diesem Server gestartet werden, auf deinem Bildschirm an. Sie können deine anderen Fenster und Tastatureingaben sehen, daher nur für vertrauenswürdige Server aktivieren. Braucht einen X-Server auf diesem Computer (XQuartz unter macOS, VcXsrv oder X410 unter Windows).",
     "allHosts": "Alle Hosts",
     "appearance": "Darstellung",
     "breadcrumb": "Gruppenpfad",
