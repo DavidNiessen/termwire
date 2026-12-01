@@ -65,7 +65,14 @@ import {
 import { BlockMenu, type BlockMenuView } from './BlockMenu';
 import { BlockPanel } from './BlockPanel';
 import { blockMarkdown, type PinnedBlock } from './blockTools';
-import { attachBlocks, blockText, formatDuration, type Block, type BlockTracker } from './blocks';
+import {
+  attachBlocks,
+  badgeText,
+  blockText,
+  formatDuration,
+  type Block,
+  type BlockTracker,
+} from './blocks';
 import { Composer } from './Composer';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
 import { ContextBar, shortenHome, type TermContextView } from './ContextBar';
@@ -220,7 +227,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [ghost, setGhost] = useState<GhostView | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [blockMenu, setBlockMenu] = useState<BlockMenuView | null>(null);
-  const [sticky, setSticky] = useState<{ id: number; command: string } | null>(null);
+  /** The command header pinned at the top while its output fills the screen. */
+  const [sticky, setSticky] = useState<{
+    id: number;
+    command: string;
+    /** `null` while it runs. */
+    status: string | null;
+    failed: boolean;
+  } | null>(null);
   const [context, setContext] = useState<TermContextView | null>(null);
   /** Load, memory and disk of the machine, polled while the tab is on screen. */
   const [vitals, setVitals] = useState<Vitals | null>(null);
@@ -656,10 +670,26 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       return row >= 0 && row < covered;
     };
     const updateSticky = () => {
-      const b =
+      const found =
         settingsRef.current.commandBlocks && !cursorUnderSticky() ? blocks.stickyAt() : null;
+      // At the bottom, a finished command needs no header (its end and the prompt are on
+      // screen, and a header there reads as if it were still running): it shows while
+      // scrolling back through it, or while it runs.
+      const buf = term.buffer.active;
+      const b = found && found.finishedAt !== null && buf.viewportY >= buf.baseY ? null : found;
+      const status =
+        b && b.finishedAt !== null
+          ? badgeText(b.exit, b.startedAt !== null ? b.finishedAt - b.startedAt : null)
+          : null;
+      const failed = b?.exit !== null && b?.exit !== undefined && b.exit !== 0;
       setSticky((cur) =>
-        b ? (cur?.id === b.id ? cur : { id: b.id, command: b.command }) : cur ? null : cur,
+        b
+          ? cur?.id === b.id && cur.status === status
+            ? cur
+            : { id: b.id, command: b.command, status, failed }
+          : cur
+            ? null
+            : cur,
       );
     };
     // Re-checked after every write, not only while scrolled back: clearing the screen
@@ -2400,7 +2430,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           title={t('terminal.block.jumpToCommand')}
         >
           <ArrowUpToLine className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate">{sticky.command}</span>
+          <span className="min-w-0 flex-1 truncate">{sticky.command}</span>
+          {sticky.status === null ? (
+            <span className="text-subtle flex shrink-0 items-center gap-1 font-sans text-[11px]">
+              <Loader2 className="size-3 animate-spin" aria-hidden />
+              {t('terminal.block.running')}
+            </span>
+          ) : (
+            <span
+              className={cn(
+                'shrink-0 font-sans text-[11px] tabular-nums',
+                sticky.failed ? 'text-danger' : 'text-success',
+              )}
+            >
+              {sticky.status}
+            </span>
+          )}
         </button>
       ) : null}
 

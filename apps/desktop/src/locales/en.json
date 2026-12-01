@@ -1086,7 +1086,8 @@
       "pinned": "Pinned: open the block panel to fold, filter or compare it",
       "copyMarkdown": "Copy as Markdown",
       "comparePrevious": "Compare with the previous run",
-      "noPrevious": "This command has not run before in this terminal"
+      "noPrevious": "This command has not run before in this terminal",
+      "running": "Running"
     },
     "integration": {
       "already": "Shell integration is already active in this session",

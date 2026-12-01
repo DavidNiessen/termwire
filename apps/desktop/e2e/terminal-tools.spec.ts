@@ -317,3 +317,21 @@ test('draws tmux -CC windows and panes natively', async ({ page, isMobile }) => 
   await expect(view).toHaveCount(0);
   await expect.poll(() => text(page)).toContain('[detached (from session 0)]');
 });
+
+test('the header of a finished command shows only while scrolling back through it', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  // More lines than fit on the screen.
+  await page.keyboard.type(`printf '${'line\\n'.repeat(80)}'\r`);
+  await expect.poll(() => text(page)).toMatch(/line\n\S*deploy@router/);
+  const header = page.getByTestId('sticky-command');
+  // At the bottom, with the prompt on screen, a finished command has no header.
+  await expect(header).toHaveCount(0);
+  await page.locator('.terminal-host .xterm-screen').hover();
+  await page.mouse.wheel(0, -400);
+  await expect(header).toContainText('printf');
+  await expect(header).toContainText('✓');
+});

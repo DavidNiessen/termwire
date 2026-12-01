@@ -1086,7 +1086,8 @@
       "pinned": "Angeheftet: In der Befehlsleiste lässt er sich falten, filtern und vergleichen",
       "copyMarkdown": "Als Markdown kopieren",
       "comparePrevious": "Mit dem vorigen Lauf vergleichen",
-      "noPrevious": "Dieser Befehl lief in diesem Terminal noch nicht"
+      "noPrevious": "Dieser Befehl lief in diesem Terminal noch nicht",
+      "running": "Läuft"
     },
     "integration": {
       "already": "Die Shell-Integration ist in dieser Sitzung bereits aktiv",
