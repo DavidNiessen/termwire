@@ -20,7 +20,7 @@
  * A program that clears the scrollback (`clear`, `Clear-Host`, `tput reset`) clears the cards
  * as well. Full-screen programs (the alternate screen) take the whole view meanwhile.
  */
-import type { IDisposable, Terminal } from '@xterm/xterm';
+import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import type { Block, BlockTracker } from '../blocks';
 import {
@@ -34,6 +34,8 @@ import {
 export interface Card {
   /** Unique within the terminal. */
   key: number;
+  /** The command block it was captured from (`null` for a text card). */
+  blockId: number | null;
   /** `command`: a command with its prompt; `text`: output outside commands (a login message). */
   kind: 'command' | 'text';
   command: string;
@@ -96,6 +98,11 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   const carded = new Set<number>();
   /** Finished commands, for a card whose prompt rows were trimmed from the scrollback. */
   const finishedBlocks = new Map<number, Block>();
+  /**
+   * The first row not captured yet: rows above it are cards already (they stay in the terminal
+   * until the shell clears them, with the `shell` strategy).
+   */
+  let floor: IMarker | undefined;
 
   const mode = (): ViewMode => {
     if (!deps.enabled() || !promptSeen || deps.strategy() === 'off') return 'classic';
@@ -118,6 +125,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     if (output.length === 0) return null;
     return {
       key: nextKey++,
+      blockId: null,
       kind: 'text',
       command: '',
       cwd: null,
@@ -133,23 +141,24 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   /** Cards for everything above row `top` (the current prompt), in order. */
   const capture = (top: number): Card[] => {
     const cards: Card[] = [];
+    const start = floor && !floor.isDisposed ? Math.min(floor.line, top) : 0;
     const current = deps.tracker.blocks();
     const above = current
-      .filter((b) => !b.prompt.isDisposed && b.prompt.line < top)
+      .filter((b) => !b.prompt.isDisposed && b.prompt.line < top && b.prompt.line >= start)
       .sort((a, b) => a.prompt.line - b.prompt.line);
-    let y = 0;
+    let y = start;
     const first = above[0];
     // Rows before the first block: output from before integration, or a command whose
     // prompt already left the scrollback.
-    if (first && first.prompt.line > 0) {
+    if (first && first.prompt.line > start) {
       const lost = [...finishedBlocks.values()].filter(
         (b) => !carded.has(b.id) && !current.includes(b) && b.id < first.id,
       );
       const head = lost[lost.length - 1];
-      const card = textCard(0, first.prompt.line);
+      const card = textCard(start, first.prompt.line);
       if (card && head) {
         carded.add(head.id);
-        cards.push({ ...card, kind: 'command', ...meta(head) });
+        cards.push({ ...card, kind: 'command', blockId: head.id, ...meta(head) });
       } else if (card) cards.push(card);
       y = first.prompt.line;
     }
@@ -162,11 +171,12 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       y = end;
       if (carded.has(b.id)) return;
       carded.add(b.id);
-      // Enter on an empty line: just a prompt, no card.
-      if (!b.command || !b.output || b.output.isDisposed) return;
+      // Enter on an empty line, or a line given up with Ctrl+C: just a prompt, no card.
+      if (!b.output || b.output.isDisposed) return;
       const output = trimEnd(snap(b.output.line, end));
       cards.push({
         key: nextKey++,
+        blockId: b.id,
         kind: 'command',
         ...meta(b),
         prompt: trimEnd(snap(b.prompt.line, b.output.line)),
@@ -174,8 +184,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
         outputText: plainText(output),
       });
     });
-    if (above.length === 0 && top > 0) {
-      const card = textCard(0, top);
+    if (above.length === 0 && top > start) {
+      const card = textCard(start, top);
       if (card) cards.push(card);
     }
     for (const b of finishedBlocks.values()) if (carded.has(b.id)) finishedBlocks.delete(b.id);
@@ -202,8 +212,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       return;
     }
     const top = current.prompt.line;
-    // Nothing above it, or a prompt taller than the screen.
-    if (top <= 0 || top < buf.baseY) {
+    // Nothing new above it (already captured), or a prompt taller than the screen.
+    if (top <= 0 || top < buf.baseY || (floor && !floor.isDisposed && top <= floor.line)) {
       pendingTrim = false;
       return;
     }
@@ -213,6 +223,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     const cards = capture(top);
     if (cards.length > 0) deps.onCards(cards);
     const k = top - buf.baseY;
+    floor?.dispose();
+    floor = term.registerMarker(top - (buf.baseY + buf.cursorY));
     if (strategy === 'shell') {
       shellClearUntil = Date.now() + SHELL_CLEAR_MS;
       deps.send('\x0c');
@@ -295,6 +307,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       deps.onClear();
     },
     dispose: () => {
+      floor?.dispose();
       for (const d of disposables) d.dispose();
     },
   };

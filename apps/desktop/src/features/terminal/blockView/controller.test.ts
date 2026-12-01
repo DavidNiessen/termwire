@@ -128,8 +128,13 @@ describe('block view', () => {
     const s = setup('shell');
     await s.write(`${A}PS> ${B}`);
     await s.run('dir', 'x\r\n');
-    expect(s.sent).toContain('\x0c');
+    expect(s.sent).toEqual(['\x0c']);
     expect(s.cards.map((c) => c.command)).toEqual(['dir']);
+    // A prompt drawn again in place (before the clear) captures nothing twice.
+    await s.write(`\r${A}PS> ${B}`);
+    await s.settle();
+    expect(s.sent).toEqual(['\x0c']);
+    expect(s.cards).toHaveLength(1);
     // PSReadLine answers Ctrl+L by clearing and drawing the prompt again.
     await s.write(`\x1b[H\x1b[2J\x1b[3J${A}PS> ${B}`);
     expect(s.cleared()).toBe(0);
