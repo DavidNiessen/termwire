@@ -95,7 +95,8 @@ Output is highlighted too (prompts and command lines are left alone): errors, wa
 
 With [shell integration](#shell-integration), every command and its output form a **block**:
 
-- a thin line separates commands; a badge at the right shows the **exit status** and **how long it took** — green for success, red for failure (failures also show in the scrollbar);
+- a thin divider separates the blocks, as in Warp. It appears as soon as a new prompt does, so the line you are typing (and the command while it runs) is always set off from the output before it. Pressing <kbd>Enter</kbd> on an empty line adds no divider, and after `clear` the first block starts without one;
+- a block whose command **failed** gets a light red background and a red bar on its left; the badge at the right shows the **exit status** and **how long it took** — green for success, red for failure (failures also show in the scrollbar);
 - **click the badge** to copy the command, its output or both, run it again, let the [local AI](/guide/local-ai) suggest a fix, or copy a ready-made prompt for your [AI agent](/guide/ai-agents);
 - <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> (<kbd>⌘</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> on macOS) jumps between commands, and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> copies the output of the last one;
 - while you scroll through long output, the command it belongs to stays visible at the top — click it to jump there;

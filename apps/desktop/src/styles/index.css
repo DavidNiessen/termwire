@@ -497,6 +497,7 @@
  * instead (a side panel opening and closing changes the column count).
  */
 .terminal-host .vp-block-sep,
+.terminal-host .vp-block-fail,
 .terminal-host .vp-block-flash {
   left: 0 !important;
   width: 100% !important;
@@ -511,6 +512,14 @@
   pointer-events: none;
   box-sizing: border-box;
   border-bottom: 1px dashed var(--tw-input-error, #e05561);
+}
+/* A block whose command failed: a red tint over the whole block and a red bar on its left, as
+   in Warp (the divider above it stays neutral). */
+.terminal-host .vp-block-fail {
+  pointer-events: none;
+  box-sizing: border-box;
+  background: color-mix(in oklab, var(--vp-fail, #e05561) 9%, transparent);
+  border-left: 3px solid var(--vp-fail, #e05561);
 }
 .terminal-host .vp-block-badge {
   pointer-events: auto;

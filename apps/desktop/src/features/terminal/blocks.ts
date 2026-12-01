@@ -27,6 +27,8 @@ export interface Block {
   startedAt: number | null;
   finishedAt: number | null;
   cwd: string | null;
+  /** The divider above the prompt (also listed in `decorations`). */
+  divider: IDecoration | null;
   decorations: IDecoration[];
 }
 
@@ -187,18 +189,59 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     return text.trim();
   };
 
+  const removeDivider = (b: Block) => {
+    const d = b.divider;
+    if (!d) return;
+    d.dispose();
+    b.divider = null;
+    const i = b.decorations.indexOf(d);
+    if (i >= 0) b.decorations.splice(i, 1);
+  };
+
+  /**
+   * The divider between blocks, as in Warp: a neutral hairline along the top of a prompt row,
+   * drawn as soon as the prompt appears, so it also separates the line being typed (and the
+   * command while it runs) from the block before. A prompt on the top row of the screen (after
+   * `clear`) has nothing above it to separate from.
+   */
+  const placeDivider = (b: Block) => {
+    removeDivider(b);
+    if (!ev.enabled() || b.prompt.isDisposed) return;
+    if (b.prompt.line <= term.buffer.active.baseY) return;
+    const color = ev.colors().separator;
+    const sep = term.registerDecoration({ marker: b.prompt, x: 0, width: term.cols });
+    if (!sep) return;
+    sep.onRender((el) => {
+      el.classList.add('vp-block-sep');
+      el.style.setProperty('--vp-sep', color);
+    });
+    b.divider = sep;
+    b.decorations.push(sep);
+  };
+
+  /** Exit status and duration on a finished block; a failed one is tinted red with a red bar. */
   const decorate = (b: Block) => {
     if (!ev.enabled()) return;
     const colors = ev.colors();
     const failed = b.exit !== null && b.exit !== 0;
-    // Separator: a hairline along the top of the prompt row.
-    const sep = term.registerDecoration({ marker: b.prompt, x: 0, width: term.cols });
-    sep?.onRender((el) => {
-      el.classList.add('vp-block-sep');
-      el.style.setProperty('--vp-sep', colors.separator);
-      if (failed) el.style.setProperty('--vp-sep', colors.fail);
-    });
-    if (sep) b.decorations.push(sep);
+    if (failed && b.end && !b.end.isDisposed) {
+      // The whole block, command line and output: from its prompt to where it ended.
+      // Output without a final newline ends on the end marker's row.
+      const tail = term.buffer.active.cursorX > 0 ? 1 : 0;
+      const rows = Math.max(1, b.end.line - b.prompt.line + tail);
+      const tint = term.registerDecoration({
+        marker: b.prompt,
+        x: 0,
+        width: term.cols,
+        height: rows,
+        layer: 'bottom',
+      });
+      tint?.onRender((el) => {
+        el.classList.add('vp-block-fail');
+        el.style.setProperty('--vp-fail', colors.fail);
+      });
+      if (tint) b.decorations.push(tint);
+    }
     const ms = b.startedAt !== null && b.finishedAt !== null ? b.finishedAt - b.startedAt : null;
     const text = badgeText(b.exit, ms);
     const width = Math.min(term.cols - 1, Array.from(text).length + 2);
@@ -250,6 +293,10 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         }
         const prompt = term.registerMarker(0);
         dropFrom(prompt.line, null);
+        // Pressing Enter on an empty line (or Ctrl+C before running anything) makes no block in
+        // Warp: such prompts share the divider of the first one, instead of one line each.
+        const prev = blocks[blocks.length - 1];
+        const after = !prev || (prev.output !== null && prev.command !== '');
         const b: Block = {
           id: nextId++,
           prompt,
@@ -260,10 +307,12 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
           startedAt: null,
           finishedAt: null,
           cwd,
+          divider: null,
           decorations: [],
         };
         anchor(b, prompt);
         blocks.push(b);
+        if (after) placeDivider(b);
         while (blocks.length > MAX_BLOCKS) {
           const old = blocks.shift();
           if (old) drop(old);
@@ -280,8 +329,10 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         // prompt (PSReadLine's Ctrl+L) before it moves the cursor to the top, so the prompt is
         // where its input starts.
         if (current && !current.output && current.prompt.line > marker.line) {
+          const hadDivider = current.divider !== null;
           anchor(current, term.registerMarker(0));
           dropFrom(marker.line, current);
+          if (hadDivider) placeDivider(current);
         }
         break;
       }
