@@ -493,3 +493,24 @@ test('loads integration after all when an SSH gateway drops the start command', 
   // The loader never shows.
   await expect.poll(() => text(page)).not.toContain('true');
 });
+
+test('the terminal gets the keyboard back when the palette closes', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  // Opened from the title bar and closed with Escape: typing goes to the shell.
+  await page.getByRole('button', { name: 'Command palette' }).first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const input = page.locator('.xterm-helper-textarea').first();
+  await expect(input).toBeFocused();
+  await page.keyboard.type('whoami\r');
+  await expect.poll(() => text(page)).toMatch(/\ndeploy\n/);
+  // The same from the keyboard.
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('echo back\r');
+  await expect.poll(() => text(page)).toContain('\nback\n');
+});
