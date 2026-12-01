@@ -72,7 +72,13 @@ import {
   type PopupView,
 } from './autocomplete/controller';
 import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView/blockMenu';
-import { BlockList, LiveHeader, type CardActions, type CardMatch } from './blockView/BlockList';
+import {
+  BlockList,
+  HeldPrompt,
+  LiveHeader,
+  type CardActions,
+  type CardMatch,
+} from './blockView/BlockList';
 import {
   attachBlockView,
   REDRAW_KEY,
@@ -391,6 +397,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     prompt: StyledLine[];
     startedAt: number | null;
   } | null>(null);
+  /**
+   * The prompt as it was before background output came through it, shown until the shell
+   * draws it again under the output; and whether the shell waits at its prompt (nothing runs).
+   */
+  const [heldPrompt, setHeldPrompt] = useState<StyledLine[] | null>(null);
+  const [atPrompt, setAtPrompt] = useState(false);
   /** Height of the terminal area (the terminal keeps it while only part of it shows). */
   const [paneHeight, setPaneHeight] = useState<number | null>(null);
   /** The scroll container of block rendering, and whether it follows the bottom. */
@@ -770,6 +782,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               : { id: b.id, prompt: view.promptOf(b), startedAt: b.startedAt }
             : null,
         );
+        setHeldPrompt(view.held());
+        const all = blocks.blocks();
+        const last = all[all.length - 1];
+        setAtPrompt(Boolean(last && !last.output && !last.prompt.isDisposed));
         const total = term.rows;
         setLive((cur) =>
           cur.rows === rows &&
@@ -1956,12 +1972,25 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** The live terminal's top and bottom padding (`.terminal-host .xterm`). */
   const LIVE_TOP_PADDING = 8;
   const LIVE_PADDING = 12;
+  const held = blockMode ? heldPrompt : null;
   const liveHeight =
     paneHeight !== null && live.cell > 0
-      ? live.skip + live.rows >= live.total && live.skip === 0
-        ? paneHeight
-        : Math.min(paneHeight, Math.ceil(live.rows * live.cell) + LIVE_PADDING)
+      ? held
+        ? Math.min(paneHeight, Math.ceil(Math.max(1, held.length) * live.cell) + LIVE_PADDING)
+        : live.skip + live.rows >= live.total && live.skip === 0
+          ? paneHeight
+          : Math.min(paneHeight, Math.ceil(live.rows * live.cell) + LIVE_PADDING)
       : null;
+  /**
+   * At the prompt, the line being typed stays at the bottom while the blocks scroll, as Warp's
+   * input does (not while a command runs: its output is the live part then).
+   */
+  const stickyPrompt =
+    blockMode &&
+    atPrompt &&
+    cards.length > 0 &&
+    liveHeight !== null &&
+    liveHeight < (paneHeight ?? 0);
   /** The rows above the live part are cards: the terminal is moved up to hide them. */
   const liveShift = blockMode && live.cell > 0 ? live.skip * live.cell : 0;
   /** Everything moves up to make room for a panel under the prompt (see `InlineRoom`). */
@@ -3313,12 +3342,25 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             ) : null}
             <div
               ref={liveRef}
-              className={cn('vp-live', blockMode && cards.length > 0 && 'vp-live-sep')}
+              className={cn(
+                'vp-live',
+                blockMode && cards.length > 0 && 'vp-live-sep',
+                stickyPrompt && 'vp-live-sticky',
+              )}
               style={{
                 height: blockMode && liveHeight !== null ? liveHeight : '100%',
+                ...(stickyPrompt ? { background } : {}),
                 ...roomShift,
               }}
             >
+              {held ? (
+                <HeldPrompt
+                  lines={held}
+                  font={cardFont}
+                  scheme={cardScheme}
+                  background={background}
+                />
+              ) : null}
               {blockMode && running ? (
                 <LiveHeader
                   prompt={running.prompt}

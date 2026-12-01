@@ -744,6 +744,21 @@
     background-color: color-mix(in oklab, var(--primary) 18%, transparent);
   }
 }
+/* At the prompt, the line being typed stays at the bottom while the blocks scroll under it. */
+.vp-live.vp-live-sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+}
+/* The prompt held over the terminal while output of a background process settles. */
+.vp-held-prompt {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  padding: 8px 4px 4px 10px;
+  color: var(--vp-fg, var(--text));
+  overflow: hidden;
+}
 /* The running command's header over the live terminal (its prompt scrolled away). */
 .vp-live-head {
   position: absolute;
