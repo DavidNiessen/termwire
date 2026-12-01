@@ -21,6 +21,8 @@ import { chromium } from '@playwright/test';
 const BASE = (process.env.TERMWIRE_URL ?? 'http://localhost:1420').replace(/\/$/, '');
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DOCS = join(ROOT, 'docs/public/screens');
+/** Where the hero's floating interface parts are described (see `heroScene`). */
+const HERO_LIFTS = join(ROOT, 'docs/.vitepress/theme/components/home/heroLifts.json');
 const README = join(ROOT, '.github/screenshots');
 
 /** The mock shell prints dates (e.g. "Last login"); a fixed clock keeps them the same. */
@@ -43,6 +45,30 @@ const PHONE = { viewport: { width: 393, height: 759 }, isMobile: true, hasTouch:
 
 const WORKSPACE_HOSTS = ['router', 'nas', 'raspberry-pi', 'web-staging'];
 
+/*
+ * The hero lifts parts of each screen off the window. For each part: a CSS selector, its height
+ * above the window (px at full size) and how much that height varies between repeated matches.
+ */
+const TERMINAL_LIFTS = [
+  { sel: 'header.drag-region', z: 16 },
+  { sel: '.vp-block-badge', z: 34, step: 6 },
+  { sel: '[data-testid="autocomplete"]', z: 64 },
+  { sel: '[data-testid="context-bar"]', z: 20 },
+];
+const HOSTS_LIFTS = [
+  { sel: 'header.drag-region', z: 16 },
+  { sel: 'nav.bg-sidebar', z: 22 },
+  { sel: 'main header.flex-wrap > div:last-child', z: 34 },
+  // The omnibox with its search icon and Connect button, a pill like the field inside it.
+  { sel: 'form:has(> input[aria-label^="Find a host"])', z: 48, round: true },
+  { sel: 'main button[class*="rounded-[var(--radius-card)]"]', z: 26, step: 9 },
+];
+const SFTP_LIFTS = [
+  { sel: 'header.drag-region', z: 16 },
+  { sel: 'section[data-drop-side] > header', z: 30 },
+  { sel: 'section[data-drop-side] [role="option"]', z: 22, step: 7 },
+];
+
 const written = [];
 /** The browser of the current scale factor (see `withScale`). */
 let browser;
@@ -57,9 +83,20 @@ const phones = await withScale(3, () =>
 
 await withScale(DESKTOP_DOCS.deviceScaleFactor, async () => {
   await desktopScenes(DESKTOP_DOCS, (name, png) => saveWebp(name, png));
-  // Website only: the hero's terminal and SFTP shots.
-  await saveWebp('terminal-pro', await capture(DESKTOP_DOCS, terminalProScene));
-  await saveWebp('sftp', await capture(DESKTOP_DOCS, sftpScene));
+  // Website only: the hero's three screens, each with a clean plate and its floating parts.
+  const lifts = {};
+  for (const [name, scene, specs] of [
+    ['terminal-pro', terminalProScene, TERMINAL_LIFTS],
+    ['hosts', async (page) => page, HOSTS_LIFTS],
+    ['sftp', sftpScene, SFTP_LIFTS],
+  ]) {
+    const hero = await capture(DESKTOP_DOCS, async (page) => heroScene(await scene(page), specs));
+    await saveWebp(name, hero.full);
+    await saveWebp(`${name}-base`, hero.base);
+    lifts[name] = hero.lifts;
+  }
+  await writeFile(HERO_LIFTS, `${JSON.stringify(lifts, null, 2)}\n`);
+  written.push(relative(ROOT, HERO_LIFTS));
 });
 
 await withScale(2, async () => {
@@ -157,7 +194,7 @@ async function terminalProScene(page) {
     .getByTestId('autocomplete')
     .getByRole('option', { name: /checkout/ })
     .waitFor();
-  return shot(page);
+  return page;
 }
 
 /** SFTP with this device on the left and a server on the right. */
@@ -169,7 +206,44 @@ async function sftpScene(page) {
     .getByRole('listbox', { name: 'Files' })
     .getByRole('option', { name: /^logs/ })
     .waitFor();
-  return shot(page);
+  return page;
+}
+
+/**
+ * The scene as it is (`full`), the same scene with the parts in `specs` hidden so the window's
+ * own background shows where they were (`base`), and where each part is, in image pixels.
+ */
+async function heroScene(page, specs) {
+  const scale = DESKTOP_DOCS.deviceScaleFactor;
+  const lifts = await page.evaluate(
+    ([list, k]) =>
+      list.flatMap(({ sel, z, step = 0, round = false }) =>
+        [...document.querySelectorAll(sel)].map((el, i) => {
+          const r = el.getBoundingClientRect();
+          const own = parseFloat(getComputedStyle(el).borderRadius) || 0;
+          const radius = round ? r.height / 2 : Math.min(own, r.height / 2);
+          return {
+            x: Math.round(r.x * k),
+            y: Math.round(r.y * k),
+            w: Math.round(r.width * k),
+            h: Math.round(r.height * k),
+            r: Math.round(radius * k),
+            z: z + (i % 3) * step,
+          };
+        }),
+      ),
+    [specs, scale],
+  );
+  const full = await shot(page);
+  await page.evaluate(
+    (sels) =>
+      sels.forEach((sel) =>
+        document.querySelectorAll(sel).forEach((el) => (el.style.visibility = 'hidden')),
+      ),
+    specs.map((s) => s.sel),
+  );
+  const base = await shot(page);
+  return { full, base, lifts };
 }
 
 async function phoneTerminalScene(page) {

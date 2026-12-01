@@ -32,10 +32,8 @@ import {
   Lock,
   Rows3,
   Search,
-  Server,
   ShieldCheck,
   Sparkles,
-  SquareTerminal,
 } from '@lucide/vue';
 import { withBase } from 'vitepress';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -46,6 +44,7 @@ import { OS_LABEL, usePlatform } from '../../composables/platform';
 import { useScene } from '../../composables/scroll';
 import PhoneMockup from '../PhoneMockup.vue';
 import KeyReveal from './KeyReveal.vue';
+import LIFTS from './heroLifts.json';
 import ShaderBackdrop from './ShaderBackdrop.vue';
 
 const platform = usePlatform();
@@ -58,44 +57,55 @@ const root = ref<HTMLElement | null>(null);
 useScene(root, { mode: 'pin', rest: 0 });
 
 /*
- * Parts of the app lifted off the screenshot onto their own depth layers: each is a slice of the
- * same image (in its 2000×1250 pixels) at a height above the window, so as the window tilts with
- * the scroll and the pointer, the interface itself has parallax: parts of the terminal, then of
- * the vault's home view, then of the SFTP panes.
+ * The interface floats off the window. Each act's screen is shown as a clean plate (the app with
+ * those parts hidden, so its own background shows where they were), and the parts themselves
+ * hover above it at their own heights: slices of the full screenshot at the exact boxes and
+ * corner radii the capture script measured (heroLifts.json). As the window tilts with the scroll
+ * and the pointer, they move against the background beneath them.
  */
 const SHOT_W = 2000;
 const SHOT_H = 1250;
-function slice(src: string, x: number, y: number, w: number, h: number) {
-  return {
-    left: `${(x / SHOT_W) * 100}%`,
-    top: `${(y / SHOT_H) * 100}%`,
-    width: `${(w / SHOT_W) * 100}%`,
-    height: `${(h / SHOT_H) * 100}%`,
-    backgroundImage: `url(${withBase(src)})`,
-    backgroundSize: `${(SHOT_W / w) * 100}% ${(SHOT_H / h) * 100}%`,
-    backgroundPosition: `${w < SHOT_W ? (x / (SHOT_W - w)) * 100 : 0}% ${h < SHOT_H ? (y / (SHOT_H - h)) * 100 : 0}%`,
-  };
-}
-const TERM = '/screens/terminal-pro.webp';
-const HOSTS = '/screens/hosts.webp';
-const SFTP = '/screens/sftp.webp';
-const lifts = [
-  { key: 'tabs', act: 1, z: 18, style: slice(TERM, 0, 0, 2000, 58) },
-  { key: 'banner', act: 1, z: 26, style: slice(TERM, 0, 88, 760, 140) },
-  { key: 'failed', act: 1, z: 34, style: slice(TERM, 0, 480, 2000, 32) },
-  { key: 'badges', act: 1, z: 42, style: slice(TERM, 1850, 300, 140, 345) },
-  { key: 'popup', act: 1, z: 60, style: slice(TERM, 240, 692, 562, 122) },
-  { key: 'context', act: 1, z: 20, style: slice(TERM, 0, 1214, 2000, 36) },
-  { key: 'h-sidebar', act: 2, z: 22, style: slice(HOSTS, 0, 58, 270, 1180) },
-  { key: 'h-actions', act: 2, z: 34, style: slice(HOSTS, 1470, 120, 490, 56) },
-  { key: 'h-omni', act: 2, z: 48, style: slice(HOSTS, 330, 200, 1440, 52) },
-  { key: 'h-groups', act: 2, z: 30, style: slice(HOSTS, 330, 316, 1240, 84) },
-  { key: 'h-hosts', act: 2, z: 40, style: slice(HOSTS, 330, 466, 1630, 258) },
-  { key: 's-tabs', act: 3, z: 18, style: slice(SFTP, 0, 0, 2000, 58) },
-  { key: 's-head-l', act: 3, z: 30, style: slice(SFTP, 0, 70, 1000, 100) },
-  { key: 's-head-r', act: 3, z: 30, style: slice(SFTP, 1000, 70, 1000, 100) },
-  { key: 's-list-l', act: 3, z: 44, style: slice(SFTP, 0, 214, 1000, 345) },
-  { key: 's-list-r', act: 3, z: 52, style: slice(SFTP, 1000, 214, 1000, 345) },
+const SCREENS = [
+  { name: 'terminal-pro', act: 1 },
+  { name: 'hosts', act: 2 },
+  { name: 'sftp', act: 3 },
+] as const;
+const lifts = SCREENS.flatMap(({ name, act }) =>
+  LIFTS[name].map((l, i) => ({
+    key: `${name}-${i}`,
+    act,
+    z: l.z,
+    style: {
+      left: `${(l.x / SHOT_W) * 100}%`,
+      top: `${(l.y / SHOT_H) * 100}%`,
+      width: `${(l.w / SHOT_W) * 100}%`,
+      height: `${(l.h / SHOT_H) * 100}%`,
+      // 1cqw of the lifts box is 20 pixels of the screenshot.
+      borderRadius: `${l.r / 20}cqw`,
+      backgroundImage: `url(${withBase(`/screens/${name}.webp`)})`,
+      backgroundSize: `${(SHOT_W / l.w) * 100}% ${(SHOT_H / l.h) * 100}%`,
+      backgroundPosition: `${l.w < SHOT_W ? (l.x / (SHOT_W - l.w)) * 100 : 0}% ${l.h < SHOT_H ? (l.y / (SHOT_H - l.h)) * 100 : 0}%`,
+    },
+  })),
+);
+
+/** What each act says, beside the window. */
+const ACTS = [
+  {
+    kicker: 'The terminal',
+    lines: ['A terminal that', 'thinks ahead.'],
+    text: 'Command blocks, autocomplete for about 300 tools, history search and on-device AI, on every server you open.',
+  },
+  {
+    kicker: 'The vault',
+    lines: ['Every host,', 'one sealed vault.'],
+    text: 'Groups pass their settings down, the omnibox connects to anything you type, and your old setup comes along.',
+  },
+  {
+    kicker: 'SFTP',
+    lines: ['And a full', 'SFTP client.'],
+    text: 'Files side by side, this device and any server. Transfers resume, and edits upload when you save.',
+  },
 ];
 
 /**
@@ -135,7 +145,7 @@ const chips = [
     icon: History,
     title: 'Ctrl+R history',
     sub: 'fuzzy, newest first',
-    x: 9,
+    x: 30,
     y: 16,
     dx: -16,
     dy: -12,
@@ -161,7 +171,7 @@ const chips = [
     icon: GitBranch,
     title: 'Context bar',
     sub: 'directory · git branch',
-    x: 14,
+    x: 30,
     y: 90,
     dx: -12,
     dy: 10,
@@ -201,7 +211,7 @@ const chips = [
     icon: FolderTree,
     title: 'Groups pass settings down',
     sub: 'per-setting inheritance',
-    x: 88,
+    x: 72,
     y: 33,
     dx: 0,
     dy: 0,
@@ -254,7 +264,7 @@ const chips = [
     icon: FilePenLine,
     title: 'Edit locally',
     sub: 'uploads on save, never clobbers',
-    x: 22,
+    x: 30,
     y: 64,
     dx: 0,
     dy: 0,
@@ -388,7 +398,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
             <div class="screens">
               <img
                 class="screen s1"
-                :src="withBase('/screens/terminal-pro.webp')"
+                :src="withBase('/screens/terminal-pro-base.webp')"
                 alt="A terminal session with command blocks, a failed command marked in red, and autocomplete suggesting git subcommands"
                 width="2000"
                 height="1250"
@@ -396,7 +406,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
               />
               <img
                 class="screen s2"
-                :src="withBase('/screens/hosts.webp')"
+                :src="withBase('/screens/hosts-base.webp')"
                 alt="The vault's home view: groups, tagged host cards and the omnibox"
                 width="2000"
                 height="1250"
@@ -404,7 +414,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
               />
               <img
                 class="screen s3"
-                :src="withBase('/screens/sftp.webp')"
+                :src="withBase('/screens/sftp-base.webp')"
                 alt="The SFTP browser with this device and a server side by side"
                 width="2000"
                 height="1250"
@@ -448,19 +458,24 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
             </span>
           </div>
         </div>
-        <p class="caption cap-1" aria-hidden="true">
-          <SquareTerminal :size="16" />
-          A terminal that thinks ahead.
-        </p>
-        <p class="caption cap-2" aria-hidden="true">
-          <Server :size="16" />
-          Every host, in one encrypted vault.
-        </p>
-        <p class="caption cap-3" aria-hidden="true">
-          <ArrowLeftRight :size="16" />
-          <span class="cap-wide">And a full SSH and SFTP client. Same app.</span>
-          <span class="cap-phone">And a full SSH and SFTP client.</span>
-        </p>
+        <div class="acts">
+          <article v-for="(t, i) in ACTS" :key="t.kicker" class="act" :class="`act-${i + 1}`">
+            <span class="act-num" aria-hidden="true">0{{ i + 1 }}</span>
+            <p class="act-kicker">
+              <span class="mono act-count">0{{ i + 1 }} / 03</span>
+              <span class="act-bars" aria-hidden="true">
+                <i v-for="n in 3" :key="n" :class="{ on: n <= i + 1 }" />
+              </span>
+              {{ t.kicker }}
+            </p>
+            <h2 class="act-title">
+              <span v-for="(line, k) in t.lines" :key="k" class="act-line" :style="{ '--k': k }"
+                ><span>{{ line }}</span></span
+              >
+            </h2>
+            <p class="act-text">{{ t.text }}</p>
+          </article>
+        </div>
       </div>
 
       <div class="cue" aria-hidden="true">
@@ -487,6 +502,11 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   --ae: calc(var(--a) * (2 - var(--a)));
   --b: clamp(0, (var(--p) - 0.44) * 6.25, 1);
   --v: clamp(0, (var(--p) - 0.68) * 6.25, 1);
+  /* Once the window has landed it moves aside for each act's text: right, left, right. */
+  --settle: clamp(0, (var(--a) - 0.6) * 2.5, 1);
+  --side: calc(var(--settle) - 2 * var(--b) + 2 * var(--v));
+  --shift: 16vw;
+  --shrink: 0.22;
   position: relative;
   height: 420vh;
   isolation: isolate;
@@ -639,10 +659,10 @@ h1 .plx {
   aspect-ratio: 16 / 10;
   transform-style: preserve-3d;
   /* Act one: from leaning back low in the viewport to upright and centred. */
-  transform: translate3d(0, calc((1 - var(--ae)) * 68svh + 2svh), 0)
+  transform: translate3d(calc(var(--side) * var(--shift)), calc((1 - var(--ae)) * 68svh + 2svh), 0)
     rotateX(calc((1 - var(--ae)) * 38deg + var(--ty) * 1deg))
-    rotateY(calc(var(--tx) * 1deg * (0.4 + var(--ae) * 0.6)))
-    scale(calc(0.74 + var(--ae) * 0.26 + var(--b) * 0.04));
+    rotateY(calc(var(--tx) * 1deg * (0.4 + var(--ae) * 0.6) + var(--side) * -9deg))
+    scale(calc(0.74 + var(--ae) * 0.26 - var(--settle) * var(--shrink)));
   transform-origin: 50% 70%;
   will-change: transform;
   animation: device-in 1.4s var(--ease-out) 0.25s both;
@@ -746,32 +766,33 @@ h1 .plx {
   top: 1px;
   aspect-ratio: 16 / 10;
   transform-style: preserve-3d;
+  container-type: inline-size;
   pointer-events: none;
 }
 .lift {
   position: absolute;
   background-repeat: no-repeat;
-  border-radius: 6px;
   box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.08),
-    0 14px 30px -12px rgb(0 0 0 / 0.75);
+    0 0 0 1px rgb(255 255 255 / 0.06),
+    0 calc(var(--z) * 0.35px) calc(var(--z) * 0.9px) calc(var(--z) * -0.25px) rgb(0 0 0 / 0.75);
   transform: translate3d(
     calc(var(--tx) * var(--z) * -0.04px),
     calc((var(--mid) - var(--p)) * var(--z) * 0.5px),
     calc(var(--z) * (0.35 + var(--a) * 0.65) * 1px)
   );
 }
+/* Each act's parts hand over to the next while the wipe crosses the middle of the window. */
 .lift-1 {
   --mid: 0.3;
-  opacity: clamp(0, 1 - var(--b) * 4.5, 1);
+  opacity: clamp(0, 1 - (var(--b) - 0.3) * 3, 1);
 }
 .lift-2 {
   --mid: 0.62;
-  opacity: calc(clamp(0, var(--b) * 2.4 - 1.2, 1) * clamp(0, 1 - var(--v) * 4.5, 1));
+  opacity: calc(clamp(0, (var(--b) - 0.4) * 3, 1) * clamp(0, 1 - (var(--v) - 0.3) * 3, 1));
 }
 .lift-3 {
   --mid: 0.9;
-  opacity: clamp(0, var(--v) * 2.4 - 1.2, 1);
+  opacity: clamp(0, (var(--v) - 0.4) * 3, 1);
 }
 
 /*
@@ -863,42 +884,115 @@ h1 .plx {
   font-size: 11.5px;
   color: rgb(255 255 255 / 0.55);
 }
-.caption {
+/* ------------------------------------------------------------ act text */
+/*
+ * Each act's words, in the room the window leaves: a giant hollow numeral, a counter with three
+ * bars, and the headline rising line by line out of masks. --s is the act's presence (0 … 1).
+ */
+.acts {
   position: absolute;
-  left: 50%;
-  bottom: clamp(18px, 4svh, 40px);
-  display: inline-flex;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.act {
+  position: absolute;
+  top: 50%;
+  width: min(30vw, 440px);
+  transform: translate3d(calc((1 - var(--s)) * var(--from) * 1vw), -50%, 0);
+  opacity: clamp(0, var(--s) * 1.5, 1);
+}
+.act-1,
+.act-3 {
+  left: max(5vw, 24px);
+  --from: -4;
+}
+.act-2 {
+  right: max(5vw, 24px);
+  --from: 4;
+}
+.act-1 {
+  --s: calc(clamp(0, (var(--a) - 0.72) * 5, 1) * clamp(0, 1 - var(--b) * 3, 1));
+}
+.act-2 {
+  --s: calc(clamp(0, (var(--b) - 0.5) * 3, 1) * clamp(0, 1 - var(--v) * 3, 1));
+}
+.act-3 {
+  --s: clamp(0, (var(--v) - 0.5) * 3, 1);
+}
+.act-num {
+  position: absolute;
+  left: -0.06em;
+  top: -0.62em;
+  z-index: -1;
+  font-size: clamp(140px, 17vw, 260px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  color: transparent;
+  -webkit-text-stroke: 1px color-mix(in oklab, var(--accent) 45%, transparent);
+  transform: translate3d(calc((1 - var(--s)) * var(--from) * -2vw), 0, 0);
+}
+.act-2 .act-num {
+  left: auto;
+  right: -0.06em;
+}
+.act-kicker {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: color-mix(in oklab, var(--bg) 55%, transparent);
+  gap: 12px;
   font-size: 14px;
-  font-weight: 560;
+  font-weight: 600;
+  color: var(--accent);
+}
+.act-count {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.act-bars {
+  display: inline-flex;
+  gap: 4px;
+}
+.act-bars i {
+  width: 18px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.act-bars i.on {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+.act-title {
+  margin-top: 14px;
+  font-size: clamp(32px, 3.6vw, 54px);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  font-weight: 620;
+}
+.act-line {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+}
+.act-line > span {
+  display: block;
+  transform: translate3d(0, calc((1 - clamp(0, var(--s) * 1.7 - var(--k) * 0.35, 1)) * 110%), 0);
+}
+.act-line:last-child > span {
+  background: var(--grad-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.act-text {
+  margin-top: 16px;
+  max-width: 380px;
+  font-size: 16px;
+  line-height: 1.55;
   color: var(--text-2);
-  white-space: nowrap;
-}
-/* One caption per act: each shows once its screen has landed and leaves with the next wipe. */
-.cap-1 {
-  --c: calc(clamp(0, (var(--a) - 0.8) * 5, 1) * clamp(0, 1 - var(--b) * 3, 1));
-  transform: translate(-50%, calc((1 - var(--c)) * 24px));
-  opacity: var(--c);
-}
-.cap-2 {
-  --c: calc(clamp(0, var(--b) * 2.2 - 0.9, 1) * clamp(0, 1 - var(--v) * 3, 1));
-  transform: translate(-50%, calc((1 - var(--c)) * 24px));
-  opacity: var(--c);
-}
-.cap-3 {
-  --c: clamp(0, var(--v) * 2.2 - 0.9, 1);
-  transform: translate(-50%, calc((1 - var(--c)) * 24px));
-  opacity: var(--c);
+  transform: translate3d(0, calc((1 - var(--s)) * 16px), 0);
 }
 
-.cap-phone {
-  display: none;
-}
 .cue {
   position: absolute;
   left: 50%;
@@ -931,6 +1025,37 @@ h1 .plx {
 }
 
 /* ------------------------------------------------------- smaller screens */
+/* Tablets: no room beside the window, so each act's words sit beneath it. */
+@media (max-width: 1000px) {
+  .hero {
+    --shift: 0vw;
+    --shrink: 0.02;
+  }
+  .device {
+    --w: min(1160px, 92vw, calc((100svh - 330px) * 1.6));
+    margin-bottom: 150px;
+  }
+  .act {
+    top: auto;
+    bottom: clamp(16px, 4svh, 36px);
+    left: 50% !important;
+    right: auto !important;
+    width: min(92vw, 560px);
+    text-align: center;
+    transform: translate3d(-50%, calc((1 - var(--s)) * 20px), 0);
+  }
+  .act-num,
+  .act-text {
+    display: none;
+  }
+  .act-kicker {
+    justify-content: center;
+  }
+  .act-title {
+    font-size: clamp(26px, 5vw, 38px);
+  }
+}
+
 /* Short viewports: the window already peeks in, the cue would only crowd it. */
 @media (max-height: 980px) {
   .cue {
@@ -956,7 +1081,7 @@ h1 .plx {
     height: 340vh;
   }
   .device {
-    --w: min(290px, 66vw, calc((100svh - 150px) * 0.48));
+    --w: min(270px, 60vw, calc((100svh - 300px) * 0.48));
     aspect-ratio: 1 / 2.08;
     transform: translate3d(0, calc((1 - var(--ae)) * 52svh), 0)
       rotateX(calc((1 - var(--ae)) * 30deg)) scale(calc(0.8 + var(--ae) * 0.2));
@@ -1019,15 +1144,8 @@ h1 .plx {
   .c13 {
     --y: 86% !important;
   }
-  .caption {
-    font-size: 12px;
-  }
-  .cap-wide,
   .cue {
     display: none;
-  }
-  .cap-phone {
-    display: inline;
   }
   .copy {
     padding-top: calc(var(--nav-h) + 20px);
@@ -1072,7 +1190,9 @@ h1 .plx {
   .cue,
   .s2,
   .s3,
-  .lifts {
+  .acts,
+  .lift-2,
+  .lift-3 {
     display: none;
   }
 }
