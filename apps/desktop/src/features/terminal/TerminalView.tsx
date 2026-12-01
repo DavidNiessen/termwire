@@ -39,7 +39,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -64,6 +64,14 @@ import { useApp, type TerminalTab } from '@/stores/app';
 import { AccessoryBar } from './AccessoryBar';
 import { InlineAi, type AiRequest, type InlineKeys } from './InlineAi';
 import { IntegrationPrompt, type ScriptShell } from './IntegrationPrompt';
+import { PromptChips } from './PromptChips';
+import {
+  applyProperty,
+  EMPTY_CONTEXT,
+  homeOf,
+  normalizeChips,
+  type PromptContext,
+} from './promptChips';
 import { InlinePanel, InlineRoom, KeyHint, promptAnchor, type PromptAnchor } from './InlinePanel';
 import { AutocompletePopup, GhostText } from './autocomplete/AutocompletePopup';
 import {
@@ -404,6 +412,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    */
   const [heldPrompt, setHeldPrompt] = useState<StyledLine[] | null>(null);
   const [atPrompt, setAtPrompt] = useState(false);
+  /**
+   * Termwire's prompt: what each block's chips show (by block id), and the rows the chips are
+   * drawn on (decorations over the empty line the scripts leave above the line typed on).
+   */
+  const promptContextsRef = useRef(new Map<number, PromptContext>());
+  const [chipRows, setChipRows] = useState<
+    ReadonlyMap<number, { host: HTMLElement; ctx: PromptContext }>
+  >(new Map());
   /** Block rendering is scrolled back from the bottom (the prompt floats over the blocks). */
   const [scrolledUp, setScrolledUp] = useState(false);
   /** Height of the terminal area (the terminal keeps it while only part of it shows). */
@@ -728,12 +744,65 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         separator: solidColor(th.foreground) ?? '#888888',
       };
     };
+    // Termwire's prompt: the scripts report what its chips show before each prompt.
+    const promptCtx: PromptContext = { ...EMPTY_CONTEXT };
+    let promptReported = false;
+    term.parser.registerOscHandler(633, (data) => {
+      if (!data.startsWith('P;')) return false;
+      const eq = data.indexOf('=');
+      if (eq < 0) return false;
+      const key = data.slice(2, eq);
+      if (applyProperty(promptCtx, key, unescape633(data.slice(eq + 1))) && key === 'User') {
+        promptReported = true;
+      }
+      return false;
+    });
+    /** The chips of block `b`, on the empty line above its command line. */
+    const drawChips = (b: Block) => {
+      const deco = term.registerDecoration({ marker: b.prompt, x: 0, width: term.cols, height: 1 });
+      if (!deco) return;
+      deco.onRender((el) => {
+        if (el.dataset.vpChips) return;
+        el.dataset.vpChips = '1';
+        el.classList.add('vp-chip-row');
+        const ctx = promptContextsRef.current.get(b.id);
+        if (ctx) setChipRows((m) => new Map(m).set(b.id, { host: el, ctx }));
+      });
+      deco.onDispose(() => {
+        promptContextsRef.current.delete(b.id);
+        setChipRows((m) => {
+          if (!m.has(b.id)) return m;
+          const next = new Map(m);
+          next.delete(b.id);
+          return next;
+        });
+      });
+    };
+    const snapshotContext = (b: Block, base: PromptContext) => {
+      const cwd = b.cwd ?? base.cwd;
+      const ctx = { ...base, cwd, home: homeOf(base.user, cwd), at: Date.now() };
+      promptContextsRef.current.set(b.id, ctx);
+      setChipRows((m) => {
+        const row = m.get(b.id);
+        return row ? new Map(m).set(b.id, { ...row, ctx }) : m;
+      });
+    };
     const blocks = attachBlocks(term, {
       // Block rendering draws its own cards: no decorations in the terminal meanwhile.
       enabled: () => settingsRef.current.commandBlocks && blockViewRef.current?.mode() !== 'blocks',
       nonce: () => nonceRef.current,
       colors,
-      onStarted: () => updateTab(tab.id, { activity: 'running' }),
+      onPrompt: (b) => {
+        if (!promptReported) return;
+        snapshotContext(b, promptCtx);
+        drawChips(b);
+      },
+      onStarted: (b) => {
+        updateTab(tab.id, { activity: 'running' });
+        // As it was when the command ran (PowerShell reports its directory after the prompt).
+        const ctx = promptContextsRef.current.get(b.id);
+        if (ctx) snapshotContext(b, ctx);
+      },
       onFinished: (b) => {
         blockViewRef.current?.finished(b);
         blockFinishedRef.current(b);
@@ -825,7 +894,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         // The command line as it was coloured while typed.
         const dialect = dialectRef.current();
         const branch = contextViewRef.current?.gitHead ?? null;
-        const added = captured.map((c) =>
+        const withContext = (c: Card): Card => {
+          const context = c.blockId === null ? undefined : promptContextsRef.current.get(c.blockId);
+          return context ? { ...c, context } : c;
+        };
+        const added = captured.map(withContext).map((c) =>
           c.kind === 'command' && settingsRef.current.syntaxHighlight
             ? {
                 ...c,
@@ -2002,6 +2075,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** The live terminal's top and bottom padding (`.terminal-host .xterm`). */
   const LIVE_TOP_PADDING = 8;
   const LIVE_PADDING = 12;
+  const promptChips = useMemo(() => normalizeChips(settings.promptChips), [settings.promptChips]);
   const held = blockMode ? heldPrompt : null;
   const liveHeight =
     paneHeight !== null && live.cell > 0
@@ -3365,6 +3439,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   bookmarks={bookmarks}
                   filters={filters}
                   showStatus={settings.blockStatus}
+                  chips={promptChips}
                   matches={cardMatches}
                   current={currentMatch}
                   actions={cardActions}
@@ -3675,6 +3750,21 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             onClose={closeOverlay}
           />
         ) : null}
+        {[...chipRows].map(([id, { host, ctx }]) =>
+          createPortal(
+            <PromptChips
+              chips={promptChips}
+              ctx={ctx}
+              palette={cardScheme.palette}
+              style={{
+                fontFamily: cardFont.family,
+                fontSize: Math.max(10, Math.round(fontSize * 0.86)),
+              }}
+            />,
+            host,
+            String(id),
+          ),
+        )}
         {inlineAi && anchor ? (
           <InlineAi
             key={inlineAi.id}

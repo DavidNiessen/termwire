@@ -744,6 +744,46 @@
     background-color: color-mix(in oklab, var(--primary) 18%, transparent);
   }
 }
+/* Termwire's prompt: context chips, as Warp's (PromptChips.tsx). */
+.vp-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.vp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 40ch;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in oklab, var(--vp-chip) 38%, transparent);
+  background: color-mix(in oklab, var(--vp-chip) 12%, transparent);
+  color: var(--vp-chip);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.vp-chip-icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+}
+/* The empty line the shell leaves above the line typed on: its chips. */
+.terminal-host .vp-chip-row {
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  width: 100% !important;
+  overflow: visible;
+}
+.vp-card-chips {
+  margin-bottom: 4px;
+  font-size: 0.86em;
+}
 /* At the prompt, the line being typed stays at the bottom while the blocks scroll under it. */
 .vp-live.vp-live-sticky {
   position: sticky;
