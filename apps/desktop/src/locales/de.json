@@ -301,7 +301,8 @@
     "shellIntegrationDefault": "Standard (fragen)",
     "shellIntegrationAsk": "Beim Verbinden fragen",
     "shellIntegrationOn": "An",
-    "shellIntegrationOff": "Aus"
+    "shellIntegrationOff": "Aus",
+    "integration": "Integration"
   },
   "import": {
     "addIntegration": "Hinzufügen und synchronisieren",

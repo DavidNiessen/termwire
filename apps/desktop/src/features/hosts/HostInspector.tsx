@@ -431,27 +431,6 @@ export function ConfigEditor({
               </Row>
             </div>
 
-            <Field label={t('hosts.shellIntegration')} hint={t('hosts.shellIntegrationHint')}>
-              {(id) => (
-                <Select
-                  id={id}
-                  value={ssh.shellIntegration ?? ''}
-                  onChange={(e) =>
-                    setSsh({
-                      shellIntegration: (e.target.value || null) as ShellIntegrationMode | null,
-                    })
-                  }
-                >
-                  <option value="">
-                    {inheritedHint ? t('hosts.inherited') : t('hosts.shellIntegrationDefault')}
-                  </option>
-                  <option value="ask">{t('hosts.shellIntegrationAsk')}</option>
-                  <option value="on">{t('hosts.shellIntegrationOn')}</option>
-                  <option value="off">{t('hosts.shellIntegrationOff')}</option>
-                </Select>
-              )}
-            </Field>
-
             <Field label={t('hosts.keepalive')}>
               {(id) => (
                 <Input
@@ -534,6 +513,29 @@ export function ConfigEditor({
             </Field>
           </div>
         )}
+      </Card>
+
+      <Card title={t('hosts.integration')}>
+        <Field label={t('hosts.shellIntegration')} hint={t('hosts.shellIntegrationHint')}>
+          {(id) => (
+            <Select
+              id={id}
+              value={ssh.shellIntegration ?? ''}
+              onChange={(e) =>
+                setSsh({
+                  shellIntegration: (e.target.value || null) as ShellIntegrationMode | null,
+                })
+              }
+            >
+              <option value="">
+                {inheritedHint ? t('hosts.inherited') : t('hosts.shellIntegrationDefault')}
+              </option>
+              <option value="ask">{t('hosts.shellIntegrationAsk')}</option>
+              <option value="on">{t('hosts.shellIntegrationOn')}</option>
+              <option value="off">{t('hosts.shellIntegrationOff')}</option>
+            </Select>
+          )}
+        </Field>
       </Card>
 
       <Card title={t('hosts.mosh')}>

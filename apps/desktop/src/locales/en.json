@@ -301,7 +301,8 @@
     "shellIntegrationDefault": "Default (ask)",
     "shellIntegrationAsk": "Ask when connecting",
     "shellIntegrationOn": "On",
-    "shellIntegrationOff": "Off"
+    "shellIntegrationOff": "Off",
+    "integration": "Integration"
   },
   "import": {
     "addIntegration": "Add and sync",
