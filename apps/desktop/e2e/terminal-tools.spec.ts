@@ -610,6 +610,8 @@ test('the prompt stays at the bottom while scrolling back through the blocks', a
   const scroll = page.getByTestId('terminal-scroll');
   const live = page.locator('.vp-live');
   await expect(live).toHaveClass(/vp-live-sticky/);
+  // At the bottom it is the terminal as usual; scrolled back it floats over the blocks.
+  await expect(live).not.toHaveClass(/vp-live-floating/);
   await scroll.hover();
   await page.mouse.wheel(0, -800);
   await expect
@@ -631,6 +633,11 @@ test('the prompt stays at the bottom while scrolling back through the blocks', a
   );
   expect(await fromBottom()).toBeGreaterThan(300);
   await expect.poll(gap).toBeLessThan(2);
+  await expect(live).toHaveClass(/vp-live-floating/);
+  // Escape goes back down to the prompt.
+  await page.keyboard.press('Escape');
+  await expect.poll(fromBottom).toBeLessThan(2);
+  await expect(live).not.toHaveClass(/vp-live-floating/);
   // A running command is not pinned: its output is the live part.
   await page.keyboard.type('tail -f /var/log/syslog\r');
   await expect(live).not.toHaveClass(/vp-live-sticky/);
