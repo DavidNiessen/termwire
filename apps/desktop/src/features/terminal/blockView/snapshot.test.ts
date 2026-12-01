@@ -64,4 +64,20 @@ describe('block snapshots', () => {
     expect(p[231]).toBe('#ffffff');
     expect(p[255]).toBe('#eeeeee');
   });
+
+  it('takes inline images along, covering the rows under them', async () => {
+    const t = new Terminal({ cols: 20, rows: 6, allowProposedApi: true });
+    await write(t, 'before\r\n\r\n\r\nafter');
+    // An image over columns 2–4 of rows 1 and 2 (a new canvas per cell, as the addon does).
+    const imageAt = (x: number, y: number) =>
+      x >= 2 && x <= 4 && y >= 1 && y <= 2
+        ? ({ toDataURL: () => 'data:image/png;base64,AA' } as unknown as HTMLCanvasElement)
+        : undefined;
+    const lines = trimEnd(snapshotLines(t.buffer.active, 0, 4, { ...opts(), imageAt }));
+    expect(lines[1]?.images).toEqual([
+      { src: 'data:image/png;base64,AA', col: 2, cols: 3, rows: 2 },
+    ]);
+    expect(lines[2]?.covered).toBe(true);
+    expect(plainText(lines)).toBe('before\n\n\nafter');
+  });
 });

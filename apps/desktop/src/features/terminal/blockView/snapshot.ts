@@ -26,8 +26,22 @@ export interface StyledRun {
   style: RunStyle;
 }
 
+/** An inline image (Sixel, iTerm2) drawn over the cells of a line and the rows below it. */
+export interface LineImage {
+  /** A data URL. */
+  src: string;
+  /** Column it starts at, and its size in cells. */
+  col: number;
+  cols: number;
+  rows: number;
+}
+
 export interface StyledLine {
   runs: StyledRun[];
+  /** Images that start on this line. */
+  images?: LineImage[];
+  /** A blank line an image above covers (drawn by the image). */
+  covered?: boolean;
 }
 
 /** The 256-colour palette of `theme`: its 16 ANSI colours, the 6×6×6 cube and the greys. */
@@ -74,6 +88,8 @@ export interface SnapshotOptions {
   background: string;
   /** Bold text in the bright variant of the first 8 colours (xterm's `drawBoldTextInBrightColors`). */
   brightBold: boolean;
+  /** The inline image drawn at a cell (absent while the terminal holds none). */
+  imageAt?: (x: number, y: number) => HTMLCanvasElement | undefined;
 }
 
 function colour(
@@ -142,6 +158,23 @@ export function snapshotLines(
 ): StyledLine[] {
   const lines: StyledLine[] = [];
   const cell = buf.getNullCell();
+  /**
+   * Images: the line each starts on and the cells it covers. The terminal hands out a new
+   * canvas per cell, so an image is the run of image cells that starts at the same column on
+   * consecutive rows.
+   */
+  const images: {
+    canvas: HTMLCanvasElement;
+    line: StyledLine;
+    col: number;
+    right: number;
+    top: number;
+    bottom: number;
+  }[] = [];
+  /** The images that reach the previous row, by start column. */
+  let open = new Map<number, (typeof images)[number]>();
+  /** The line each row belongs to. */
+  const rowLine: StyledLine[] = [];
   for (let y = Math.max(0, from); y < Math.min(to, buf.length); y++) {
     const row = buf.getLine(y);
     if (!row) continue;
@@ -149,6 +182,31 @@ export function snapshotLines(
     if (!row.isWrapped || !line) {
       line = { runs: [] };
       lines.push(line);
+    }
+    rowLine[y] = line;
+    if (o.imageAt) {
+      const next = new Map<number, (typeof images)[number]>();
+      let start = -1;
+      for (let x = 0; x <= row.length; x++) {
+        const canvas = x < row.length ? o.imageAt(x, y) : undefined;
+        if (canvas && start < 0) {
+          start = x;
+          const above = open.get(x);
+          if (above) {
+            above.bottom = y;
+            next.set(x, above);
+          } else {
+            const image = { canvas, line, col: x, right: x, top: y, bottom: y };
+            images.push(image);
+            next.set(x, image);
+          }
+        }
+        if (canvas) {
+          const image = next.get(start);
+          if (image) image.right = Math.max(image.right, x);
+        } else start = -1;
+      }
+      open = next;
     }
     for (let x = 0; x < row.length; x++) {
       row.getCell(x, cell);
@@ -159,6 +217,24 @@ export function snapshotLines(
       const last = line.runs[line.runs.length - 1];
       if (last && sameStyle(last.style, style)) last.text += text;
       else line.runs.push({ text, style });
+    }
+  }
+  for (const at of images) {
+    let src = '';
+    try {
+      src = at.canvas.toDataURL('image/png');
+    } catch {
+      continue;
+    }
+    (at.line.images ??= []).push({
+      src,
+      col: at.col,
+      cols: at.right - at.col + 1,
+      rows: at.bottom - at.top + 1,
+    });
+    for (let y = at.top + 1; y <= at.bottom; y++) {
+      const line = rowLine[y];
+      if (line && line !== at.line) line.covered = true;
     }
   }
   for (const line of lines) {
@@ -174,6 +250,10 @@ export function snapshotLines(
       break;
     }
   }
+  // A covered line with text on it (beside the image) is shown after all.
+  for (const line of lines) {
+    if (line.covered && line.runs.some((r) => r.text.trim())) delete line.covered;
+  }
   return lines;
 }
 
@@ -185,6 +265,8 @@ export function plainText(lines: StyledLine[]): string {
 /** Lines with nothing on them at the end are dropped. */
 export function trimEnd(lines: StyledLine[]): StyledLine[] {
   let n = lines.length;
-  while (n > 0 && !lines[n - 1]?.runs.some((r) => r.text.trim() || r.style.bg)) n--;
+  const blank = (l: StyledLine | undefined) =>
+    !l?.images?.length && !l?.runs.some((r) => r.text.trim() || r.style.bg);
+  while (n > 0 && blank(lines[n - 1])) n--;
   return lines.slice(0, n);
 }
