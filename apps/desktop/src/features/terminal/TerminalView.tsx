@@ -3608,6 +3608,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         <IntegrationPrompt
           host={tab.title}
           saved={Boolean(host)}
+          sessionId={tab.sessionId ?? null}
           onEnable={() => {
             setIntegrationAsk(false);
             rememberIntegration('on');

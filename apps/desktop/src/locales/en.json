@@ -1278,7 +1278,15 @@
       "how": "A short script is loaded into the running shell, now and on each connection. Nothing on the server is installed or changed.",
       "enable": "Enable",
       "never": "Not for this host",
-      "no": "Not now"
+      "no": "Not now",
+      "show": "Show what runs",
+      "shell": "Shell",
+      "typed": "1. This line is typed at the prompt (its echo is hidden). It turns echo off, reports which shell is running and reads the script for that shell:",
+      "typedLabel": "Line typed at the prompt",
+      "script": "2. The script it then reads (sent as base64 lines, shown decoded) and runs in the same shell:",
+      "scriptLabel": "Integration script",
+      "copied": "Copied",
+      "noScript": "The script cannot be shown without a session."
     }
   },
   "window": {

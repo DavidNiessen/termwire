@@ -1180,10 +1180,10 @@ const handlers: Record<string, Handler> = {
     powershellStart: ' $null\r',
     cmd: ' rem\r',
     ready: 'TermwireReady',
-    bash: ['# shell integration'],
-    zsh: [],
-    fish: [],
-    powershell: [],
+    bash: [btoa('# Termwire shell integration for bash (mock)\n')],
+    zsh: [btoa('# Termwire shell integration for zsh (mock)\n')],
+    fish: [btoa('# Termwire shell integration for fish (mock)\n')],
+    powershell: [btoa('# Termwire shell integration for PowerShell (mock)\n')],
   }),
   // Generation takes a moment, like the real model, and can be cancelled by its request id.
   ai_generate_command: (a) =>
