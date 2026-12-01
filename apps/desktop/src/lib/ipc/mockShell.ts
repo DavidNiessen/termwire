@@ -24,6 +24,8 @@ interface FakeSession {
   sudo: string | null;
   /** `tmux -CC` in control mode: what is typed are tmux commands. */
   tmux: MockTmux | null;
+  /** `tail -f` printing a line now and then until Ctrl+C. */
+  follow: ReturnType<typeof setInterval> | null;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -99,6 +101,16 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       out(s, `[sudo] password for ${s.user}: `);
       s.sudo = args.join(' ');
       break;
+    case 'tail': {
+      // `tail -f`: a line every 100 ms until Ctrl+C (the command keeps running).
+      if (!args.includes('-f')) break;
+      let n = 0;
+      s.follow = setInterval(() => {
+        n += 1;
+        out(s, `log line ${String(n)}\r\n`);
+      }, 100);
+      break;
+    }
     case 'uname':
       out(
         s,
@@ -183,6 +195,7 @@ export function mockSessionOpen(
     nonce: crypto.randomUUID().replace(/-/g, ''),
     sudo: null,
     tmux: null,
+    follow: null,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
@@ -218,6 +231,10 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (!ok) out(s, 'Sorry, try again.\r\nsudo: 1 incorrect password attempt\r\n');
       out(s, OSC(`133;D;${String(exit)}`));
       prompt(s);
+    } else if (ch === '\r' && s.follow) {
+      // Typed while `tail -f` runs: it reads nothing.
+      out(s, '\r\n');
+      s.line = '';
     } else if (ch === '\r') {
       out(s, '\r\n');
       const line = s.line;
@@ -234,8 +251,8 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       }
       const { alive, exit } = run(s, line);
       s.line = '';
-      // `sudo` waits for its password: the command is still running.
-      if (s.sudo !== null) continue;
+      // `sudo` waits for its password, `tail -f` runs: the command is still running.
+      if (s.sudo !== null || s.follow) continue;
       if (line.trim()) out(s, OSC(`133;D;${String(exit)}`));
       if (!alive) {
         sessions.delete(args.id as string);
@@ -256,6 +273,11 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         s.line = s.line.slice(0, -1);
         out(s, '\b \b');
       }
+    } else if (ch === '\x03' && s.follow) {
+      clearInterval(s.follow);
+      s.follow = null;
+      out(s, `^C\r\n${OSC('133;D;130')}`);
+      prompt(s);
     } else if (ch === '\x03') {
       out(s, '^C\r\n');
       s.line = '';
@@ -278,6 +300,8 @@ export function mockFillPassword(args: Record<string, unknown>): null {
 }
 
 export function mockSessionClose(args: Record<string, unknown>): null {
+  const s = sessions.get(args.id as string);
+  if (s?.follow) clearInterval(s.follow);
   sessions.delete(args.id as string);
   return null;
 }
