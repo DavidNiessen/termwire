@@ -75,9 +75,21 @@ Suggestions follow the shell you are in. Command Prompt is offered cmd's own com
 
 ## Syntax highlighting
 
-The command line is coloured while you type: commands, options, strings, variables, operators, keywords and comments. A command that is not installed on the machine — and that you have not run there before — turns **red** once you finish typing it, so typos such as `gti status` stand out before you press <kbd>Enter</kbd>. The colours come from your terminal theme and stay on the lines that ran.
+The command line is coloured while you type, the way Warp's input editor does it: only the parts that give a command its meaning are coloured, everything else keeps the normal text colour.
 
-Output is highlighted too: errors, warnings, IP and MAC addresses, dates, UUIDs, commit hashes and HTTP status codes. Add your own patterns with colours under **Settings → Terminal → Custom output highlighting**, for example `prod-\w+` in red.
+| Part                                         | Colour (from your terminal theme)   |
+| -------------------------------------------- | ----------------------------------- |
+| Command (and shell keywords such as `if`)    | green                               |
+| Subcommand, e.g. `commit` in `git commit`    | blue                                |
+| Option, e.g. `-m` or `--amend`               | magenta                             |
+| Variable or assignment, e.g. `$HOME`, `FOO=` | cyan                                |
+| Comment                                      | dim                                 |
+| Arguments, strings, paths and operators      | normal text colour                  |
+| `#` that starts a question for the AI        | magenta (the question stays normal) |
+
+A command that is not installed on the machine, and that you have not run there before, gets a **dashed red underline** once you finish typing it (when you type a space, move the cursor away or pause), so typos such as `gti status` stand out before you press <kbd>Enter</kbd>. The colours stay on the lines that ran. Highlighting needs shell integration, so the terminal can tell the command line apart from program output.
+
+Output is highlighted too (prompts and command lines are left alone): errors, warnings, IP and MAC addresses, dates, UUIDs, commit hashes and HTTP status codes. Add your own patterns with colours under **Settings → Terminal → Custom output highlighting**, for example `prod-\w+` in red.
 
 ## Command blocks
 

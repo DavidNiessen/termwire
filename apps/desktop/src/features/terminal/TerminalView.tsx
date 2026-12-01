@@ -67,6 +67,7 @@ import {
 import { HistorySearch } from './HistorySearch';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
+import { commandShapes } from './commandShapes';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
@@ -444,6 +445,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         return knownRef.current?.has(name, shell) ?? null;
       },
       dialect: () => dialectRef.current(),
+      shapes: (name) => commandShapes(dialectRef.current(), () => highlighter.refresh())?.[name],
+      aiPrompt: () => aiRef.current.enabled && settingsRef.current.aiHashPrompt,
     });
     highlightRef.current = highlighter;
     // The answer to the shell integration bootstrap, and freezing colours of a line that runs.

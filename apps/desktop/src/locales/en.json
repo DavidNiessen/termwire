@@ -660,7 +660,7 @@
     "ghostText": "Inline suggestion from history",
     "ghostTextHint": "Shows the rest of a matching command in grey; → or End accepts it, Ctrl+→ (⌥→ on macOS) one word.",
     "syntaxHighlight": "Highlight the command line",
-    "syntaxHighlightHint": "Colours commands, options, strings and variables while you type; commands that are not installed turn red.",
+    "syntaxHighlightHint": "Colours commands, subcommands, options and variables while you type, from your terminal theme; commands that are not installed get a dashed red underline. Needs shell integration.",
     "commandBlocks": "Command blocks",
     "commandBlocksHint": "Separators, exit status and duration per command, jumping between commands and copying their output. Needs shell integration.",
     "notifyAfter": "Notify when long commands finish",

@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * A small, forgiving shell lexer for colouring the command line while it is typed: commands
- * (known, unknown, still being typed), options, strings, variables, operators, keywords,
- * assignments, paths and comments. It never fails; odd input just gets fewer colours.
+ * (known, unknown, still being typed), subcommands, options, strings, variables, operators,
+ * keywords, assignments, paths, comments and `# …` AI prompts. It never fails; odd input
+ * just gets fewer colours. [`TOKEN_STYLE`] says which of these are actually coloured.
  *
  * PowerShell and cmd lines are read with their own rules: a backslash separates directories
  * (PowerShell escapes with a backtick, cmd with `^`), `$env:NAME` and `%NAME%` are variables,
  * cmd has no single quotes or comments and its switches start with `/`.
  */
-import type { ShellDialect } from '@/lib/ipc';
+import type { CommandShape, ShellDialect } from '@/lib/ipc';
 
 export type TokenKind =
   | 'command'
   | 'unknownCommand'
+  | 'subcommand'
   | 'keyword'
   | 'option'
   | 'string'
@@ -21,7 +23,11 @@ export type TokenKind =
   | 'comment'
   | 'assignment'
   | 'path'
-  | 'argument';
+  | 'argument'
+  /** The `#` that turns the line into a question for the AI. */
+  | 'aiMarker'
+  /** The question after it. */
+  | 'aiPrompt';
 
 export interface Token {
   /** UTF-16 offsets in the line. */
@@ -136,6 +142,16 @@ const OPERATORS = [
 const SEPARATORS = new Set(['&&', '||', ';;', '|&', '|', ';', '&', '(']);
 
 export type Known = (command: string) => boolean | null;
+
+/** The subcommands and value-taking options of a command, if its spec has subcommands. */
+export type Shapes = (command: string) => CommandShape | undefined;
+
+export interface LexOptions {
+  /** Subcommand trees, so `git commit` colours `commit` as a subcommand. */
+  shapes?: Shapes;
+  /** A line starting with `#` asks the AI (Enter opens the AI bar) instead of being a comment. */
+  aiPrompt?: boolean;
+}
 
 interface Word {
   start: number;
@@ -277,6 +293,7 @@ export function tokenizeLine(
   known: Known,
   cursor = -1,
   dialect: ShellDialect = 'posix',
+  options: LexOptions = {},
 ): Token[] {
   const windows = dialect !== 'posix';
   const esc = escapeOf(dialect);
@@ -285,7 +302,24 @@ export function tokenizeLine(
   let expectCommand = true;
   /** After a wrapper: skip its options before the wrapped command. */
   let afterWrapper = false;
+  /** The command (or subcommand) whose subcommands may follow, until its first argument. */
+  let shape: CommandShape | undefined;
+  /** The previous word was an option that takes a value: this word is that value. */
+  let optionValue = false;
+  const startCommand = (name: string) => {
+    shape = options.shapes?.(name);
+    optionValue = false;
+  };
   const n = line.length;
+  if (options.aiPrompt && dialect !== 'cmd') {
+    const hash = line.search(/\S/);
+    if (hash >= 0 && line[hash] === '#') {
+      tokens.push({ start: hash, end: hash + 1, kind: 'aiMarker' });
+      const text = line.slice(hash + 1).search(/\S/);
+      if (text >= 0) tokens.push({ start: hash + 1 + text, end: n, kind: 'aiPrompt' });
+      return tokens;
+    }
+  }
   while (i < n) {
     const c = line[i] ?? '';
     if (c === ' ' || c === '\t') {
@@ -303,6 +337,7 @@ export function tokenizeLine(
       if (SEPARATORS.has(op)) {
         expectCommand = true;
         afterWrapper = false;
+        shape = undefined;
       }
       continue;
     }
@@ -346,7 +381,8 @@ export function tokenizeLine(
       tokens.push({ start: w.start, end: w.start + 2, kind: 'operator' });
       const closed = w.text.endsWith(')') && w.text.length > 2;
       const inner = line.slice(w.start + 2, closed ? w.end - 1 : w.end);
-      for (const t of tokenizeLine(inner, known, cursor - w.start - 2, dialect)) {
+      const nested = { shapes: options.shapes };
+      for (const t of tokenizeLine(inner, known, cursor - w.start - 2, dialect, nested)) {
         tokens.push({ ...t, start: t.start + w.start + 2, end: t.end + w.start + 2 });
       }
       if (closed) tokens.push({ start: w.end - 1, end: w.end, kind: 'operator' });
@@ -374,6 +410,7 @@ export function tokenizeLine(
       }
       tokens.push(...wordTokens(line, w, kind, dialect));
       expectCommand = false;
+      startCommand(w.text);
       continue;
     }
 
@@ -404,7 +441,30 @@ export function tokenizeLine(
       expectCommand = false;
       afterWrapper = WRAPPERS.has(name);
       if (afterWrapper) expectCommand = true;
+      else startCommand(name);
       continue;
+    }
+
+    // `git -C dir commit`: `dir` is the option's value, `commit` still a subcommand.
+    if (optionValue) {
+      optionValue = false;
+      tokens.push(...wordTokens(line, w, 'argument', dialect));
+      continue;
+    }
+    if (shape && !w.text.startsWith('-')) {
+      const next = Object.hasOwn(shape.subcommands, w.text) ? shape.subcommands[w.text] : undefined;
+      if (next) {
+        tokens.push({ start: w.start, end: w.end, kind: 'subcommand' });
+        shape = next;
+        continue;
+      }
+    }
+    if (shape && w.text.startsWith('-')) {
+      // `--message=x` carries its value; `--message x` takes the next word.
+      if (!w.text.includes('=') && shape.valueOptions.includes(w.text)) optionValue = true;
+    } else if (shape && w.end !== cursor) {
+      // The first argument ends the subcommands.
+      shape = undefined;
     }
 
     let base: TokenKind = 'argument';
@@ -424,17 +484,35 @@ export function tokenizeLine(
   return tokens.filter((t) => t.end > t.start);
 }
 
-/** Theme colour (an ANSI palette name) used for each token kind. `null`: leave as is. */
-export const TOKEN_COLOR: Record<TokenKind, string | null> = {
-  command: 'green',
-  unknownCommand: 'red',
-  keyword: 'magenta',
-  option: 'cyan',
-  string: 'yellow',
-  variable: 'magenta',
-  operator: 'blue',
-  comment: 'brightBlack',
-  assignment: 'magenta',
-  path: 'blue',
-  argument: null,
+/** A theme colour, by its ANSI palette name. */
+export type AnsiColor = 'green' | 'blue' | 'magenta' | 'cyan' | 'red' | 'brightBlack';
+
+export interface TokenStyle {
+  /** Text colour from the theme; `null` leaves the terminal's own colour. */
+  color: AnsiColor | null;
+  /** A dashed red underline: the command does not exist. */
+  error?: boolean;
+}
+
+/**
+ * How each kind is drawn, after Warp's input editor: only the parts that give a command its
+ * meaning are coloured (the command, its subcommands and options, and variables), everything
+ * else keeps the normal text colour, and a command that does not exist is underlined in red
+ * instead of recoloured. All colours come from the terminal theme's ANSI palette.
+ */
+export const TOKEN_STYLE: Record<TokenKind, TokenStyle> = {
+  command: { color: 'green' },
+  keyword: { color: 'green' },
+  unknownCommand: { color: null, error: true },
+  subcommand: { color: 'blue' },
+  option: { color: 'magenta' },
+  variable: { color: 'cyan' },
+  assignment: { color: 'cyan' },
+  comment: { color: 'brightBlack' },
+  aiMarker: { color: 'magenta' },
+  aiPrompt: { color: null },
+  string: { color: null },
+  operator: { color: null },
+  path: { color: null },
+  argument: { color: null },
 };

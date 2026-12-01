@@ -660,7 +660,7 @@
     "ghostText": "Inline-Vorschlag aus dem Verlauf",
     "ghostTextHint": "Zeigt den Rest eines passenden Befehls in Grau; → oder Ende übernimmt ihn, Strg+→ (⌥→ unter macOS) ein Wort.",
     "syntaxHighlight": "Befehlszeile hervorheben",
-    "syntaxHighlightHint": "Färbt Befehle, Optionen, Zeichenketten und Variablen beim Tippen; nicht installierte Befehle werden rot.",
+    "syntaxHighlightHint": "Färbt Befehle, Unterbefehle, Optionen und Variablen beim Tippen in den Farben deines Terminal-Themes; nicht installierte Befehle werden rot gestrichelt unterstrichen. Benötigt die Shell-Integration.",
     "commandBlocks": "Befehlsblöcke",
     "commandBlocksHint": "Trennlinien, Exit-Status und Dauer je Befehl, Springen zwischen Befehlen und Kopieren ihrer Ausgabe. Braucht die Shell-Integration.",
     "notifyAfter": "Bei langen Befehlen benachrichtigen",
