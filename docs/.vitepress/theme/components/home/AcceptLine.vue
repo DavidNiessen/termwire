@@ -18,7 +18,7 @@ const props = withDefaults(
     /** Time per letter while the caret accepts the suggestion. */
     step?: number;
   }>(),
-  { ghost: 40, start: 240, step: 11 },
+  { ghost: 120, start: 820, step: 24 },
 );
 
 /** Words of letters, each letter with the moment the caret reaches it. */

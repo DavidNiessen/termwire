@@ -373,7 +373,7 @@ onBeforeUnmount(() => {
 
 /** The headline, accepted like an autocomplete suggestion, then the second line decrypts. */
 const HEADLINE = 'SSH, SFTP and a terminal';
-const decryptAt = 240 + 11 * (HEADLINE.length - 1) + 60;
+const decryptAt = 820 + 24 * (HEADLINE.length - 1) + 200;
 /** The lede streams in like an answer from the local AI; key phrases then light up. */
 const LEDE =
   'Connect to your servers over [SSH|cyan], move files over [SFTP|mint] and work in a [terminal|iris] with command blocks, autocomplete for about 300 tools and on-device AI. Hosts and keys live in an [end-to-end encrypted vault|rose]. No account, no telemetry.';
@@ -389,19 +389,19 @@ const LEDE =
       <div class="copy container">
         <h1 class="display headline">
           <span class="line plx" style="--k: 1">
-            <AcceptLine :text="HEADLINE" :start="240" :step="11" />
+            <AcceptLine :text="HEADLINE" :start="820" :step="24" />
           </span>
           <span class="line serif accent-line plx" style="--k: 0.78">
-            <DecryptLine text="in one encrypted app." :delay="decryptAt" :duration="520" />
+            <DecryptLine text="in one encrypted app." :delay="decryptAt" :duration="1200" />
           </span>
         </h1>
         <div class="plx" style="--k: 0.56">
           <p class="lede sub">
-            <StreamText :source="LEDE" :start="560" :step="10" />
+            <StreamText :source="LEDE" :start="1180" :step="26" />
           </p>
         </div>
         <div class="plx" style="--k: 0.4">
-          <div class="ctas" v-reveal="620">
+          <div class="ctas" v-reveal="1250">
             <a v-magnetic="0.25" :href="withBase('/download')" class="btn btn-primary btn-lg">
               <Download aria-hidden="true" />
               <span>{{ downloadLabel }}</span>
@@ -414,7 +414,7 @@ const LEDE =
           </div>
         </div>
         <div class="plx" style="--k: 0.28">
-          <p class="platforms" v-reveal="700">
+          <p class="platforms" v-reveal="1350">
             Windows, macOS, Linux, iOS and Android.
             <a :href="REPO_URL" target="_blank" rel="noreferrer">GPL-3.0 on GitHub.</a>
           </p>

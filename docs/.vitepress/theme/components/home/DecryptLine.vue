@@ -22,7 +22,7 @@ const props = withDefaults(defineProps<{ text: string; delay?: number; duration?
 
 const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=#%&*<>{}$';
 /** How long before the beam arrives the glyphs start to churn. */
-const CHURN_LEAD = 260;
+const CHURN_LEAD = 550;
 
 /** Deterministic ciphertext, so server and client render the same glyphs. */
 const chars = computed(() => {
@@ -73,7 +73,7 @@ onMounted(() => {
     const t = (document.timeline.currentTime as number) - origin;
     if (t > end + 80) return;
     raf = requestAnimationFrame(churn);
-    if (now - last < 40) return;
+    if (now - last < 50) return;
     last = now;
     ciphers.forEach((c, i) => {
       const at = ats[i] ?? 0;
@@ -117,7 +117,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
   display: inline-block;
 }
 .glyphs {
-  animation: appear 0.6s var(--ease-out) calc(var(--delay) - var(--lead) - 200ms) both;
+  animation: appear 0.6s var(--ease-out) calc(var(--delay) - var(--lead) - 500ms) both;
 }
 @keyframes appear {
   from {
@@ -139,7 +139,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
 .plain {
   display: inline-block;
   color: var(--tint);
-  animation: lock 0.6s var(--ease-out) var(--at) both;
+  animation: lock 0.9s var(--ease-out) var(--at) both;
 }
 @keyframes lock {
   0% {
