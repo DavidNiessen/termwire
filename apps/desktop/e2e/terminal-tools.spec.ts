@@ -471,3 +471,25 @@ test('shows the header of a running command whose output fills the screen', asyn
   const card = page.getByTestId('block-card').filter({ hasText: 'tail -f' });
   await expect(card).toHaveAttribute('data-failed', 'true');
 });
+
+test('loads integration after all when an SSH gateway drops the start command', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  // The gateway reports the start command as run, but its shell has no integration.
+  const omnibox = page.getByLabel('Find a host or type ssh user@hostname…');
+  await omnibox.fill('ssh deploy@gateway');
+  await omnibox.press('Enter');
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to gateway');
+  // Once no prompt mark came, the loader is typed into the idle shell: blocks follow.
+  const scroll = page.getByTestId('terminal-scroll');
+  await expect(scroll).toHaveAttribute('data-view', 'blocks', { timeout: 15_000 });
+  await page.keyboard.type('ls\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'deploy.sh' })).toHaveCount(1);
+  // The loader never shows.
+  await expect.poll(() => text(page)).not.toContain('true');
+});
