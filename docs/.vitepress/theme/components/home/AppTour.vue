@@ -5,10 +5,16 @@
  * scroll past; each chapter cross-fades to its screenshot and moves a pulsing hotspot onto the
  * part of the UI it talks about. Screens change with a 3D page turn: the outgoing one tilts back
  * and sinks, the next rises into place. On narrow screens every chapter shows its own screenshot.
+ *
+ * The stage is a camera on the scroll: as a chapter crosses the middle of the viewport the
+ * screenshot zooms towards the part of the app it is about and the spotlight around it deepens,
+ * then pulls back out between chapters, where the page turns. Each chapter has its own light
+ * behind the stage, and the chapters hang on a timeline that fills as they pass.
  */
 import { withBase } from 'vitepress';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
+import { addScene } from '../../composables/scroll';
 import PhoneMockup from '../PhoneMockup.vue';
 
 interface Hotspot {
@@ -108,7 +114,42 @@ onMounted(() => {
 });
 onBeforeUnmount(() => observer?.disconnect());
 
+/* The camera: how far it has zoomed into the active chapter's hotspot (0 … 1), from the scroll. */
+const TONES = ['var(--iris-400)', 'var(--cyan-400)', 'var(--mint-400)', 'var(--rose-400)'];
+const stage = ref<HTMLElement | null>(null);
+const chaptersEl = ref<HTMLElement | null>(null);
+let removers: (() => void)[] = [];
+onMounted(() => {
+  chapterEls.value.forEach((el, i) => {
+    removers.push(
+      addScene(el, {
+        mode: 'through',
+        prop: '--cp',
+        rest: 0,
+        onProgress: (p) => {
+          if (i !== active.value) return;
+          // In for the middle of the chapter's pass, out towards its ends; eased both ways.
+          const z = Math.max(0, 1 - Math.abs(p - 0.5) * 3.2);
+          stage.value?.style.setProperty('--zoom', (z * z * (3 - 2 * z)).toFixed(3));
+        },
+      }),
+    );
+  });
+  if (chaptersEl.value) {
+    removers.push(addScene(chaptersEl.value, { mode: 'line', enterEnd: 0.5, prop: '--fill' }));
+  }
+});
+onBeforeUnmount(() => removers.forEach((r) => r()));
+
 const hotspot = computed(() => CHAPTERS[active.value]?.hotspot);
+/** The camera zooms towards the middle of the hotspot (or the middle of the screen). */
+const camStyle = computed(() => {
+  const h = hotspot.value;
+  return {
+    '--cx': h ? `${h.x + h.w / 2}%` : '50%',
+    '--cy': h ? `${h.y + h.h / 2}%` : '50%',
+  };
+});
 const src = (name: string) => withBase(`/screens/${name}.webp`);
 </script>
 
@@ -126,7 +167,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
     </div>
 
     <div class="body container">
-      <div class="chapters">
+      <div ref="chaptersEl" class="chapters">
         <article
           v-for="(c, i) in CHAPTERS"
           :key="c.id"
@@ -139,6 +180,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
           class="chapter"
           :class="{ on: i === active }"
         >
+          <span class="num" aria-hidden="true">0{{ i + 1 }}</span>
           <p class="eyebrow">{{ c.kicker }}</p>
           <h3>{{ c.title }}</h3>
           <p class="text">{{ c.text }}</p>
@@ -165,7 +207,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
       </div>
 
       <div class="stage-col">
-        <div class="stage">
+        <div ref="stage" class="stage" :style="{ '--tone': TONES[active] }">
           <div class="progress" aria-hidden="true">
             <span
               v-for="(c, i) in CHAPTERS"
@@ -174,42 +216,44 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
             />
           </div>
           <div class="screen">
-            <template v-for="(c, i) in CHAPTERS" :key="c.id">
+            <div class="cam" :style="camStyle">
+              <template v-for="(c, i) in CHAPTERS" :key="c.id">
+                <div
+                  v-if="c.phones"
+                  class="shot phones"
+                  :class="{ on: i === active, past: i < active }"
+                >
+                  <PhoneMockup shot="phone-hosts" class="ph" />
+                  <PhoneMockup shot="phone-terminal" class="ph" />
+                </div>
+                <img
+                  v-else
+                  class="shot"
+                  :class="{ on: i === active, past: i < active }"
+                  :src="src(c.image)"
+                  :alt="i === active ? c.alt : ''"
+                  loading="lazy"
+                  width="2000"
+                  height="1250"
+                />
+              </template>
               <div
-                v-if="c.phones"
-                class="shot phones"
-                :class="{ on: i === active, past: i < active }"
+                class="hotspot"
+                :class="{ off: !hotspot }"
+                :style="
+                  hotspot
+                    ? {
+                        left: `${hotspot.x}%`,
+                        top: `${hotspot.y}%`,
+                        width: `${hotspot.w}%`,
+                        height: `${hotspot.h}%`,
+                      }
+                    : {}
+                "
+                aria-hidden="true"
               >
-                <PhoneMockup shot="phone-hosts" class="ph" />
-                <PhoneMockup shot="phone-terminal" class="ph" />
+                <span class="hotspot-label mono">{{ hotspot?.label }}</span>
               </div>
-              <img
-                v-else
-                class="shot"
-                :class="{ on: i === active, past: i < active }"
-                :src="src(c.image)"
-                :alt="i === active ? c.alt : ''"
-                loading="lazy"
-                width="2000"
-                height="1250"
-              />
-            </template>
-            <div
-              class="hotspot"
-              :class="{ off: !hotspot }"
-              :style="
-                hotspot
-                  ? {
-                      left: `${hotspot.x}%`,
-                      top: `${hotspot.y}%`,
-                      width: `${hotspot.w}%`,
-                      height: `${hotspot.h}%`,
-                    }
-                  : {}
-              "
-              aria-hidden="true"
-            >
-              <span class="hotspot-label mono">{{ hotspot?.label }}</span>
             </div>
           </div>
         </div>
@@ -238,13 +282,81 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   gap: clamp(32px, 5vw, 72px);
   margin-top: 40px;
 }
+/* The timeline: a rail down the chapters that fills as they scroll past (--fill). */
+.chapters {
+  --fill: 0;
+  position: relative;
+  padding-left: 72px;
+}
+.chapters::before,
+.chapters::after {
+  content: '';
+  position: absolute;
+  left: 22px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 2px;
+}
+.chapters::before {
+  background: var(--border);
+}
+.chapters::after {
+  background: linear-gradient(180deg, var(--accent-2), var(--accent), rgb(var(--glow-3)));
+  transform-origin: top;
+  transform: scaleY(var(--fill));
+  box-shadow: 0 0 12px rgb(var(--glow-1) / 0.6);
+}
 .chapter {
+  position: relative;
   min-height: 78vh;
   display: flex;
   flex-direction: column;
   justify-content: center;
   padding: 40px 0;
   transition: opacity 0.6s var(--ease-out);
+}
+/* Each chapter's number sits on the rail and lights up with it. */
+.num {
+  position: absolute;
+  left: -72px;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elev);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-3);
+  transform: translateY(-50%) scale(0.9);
+  transition:
+    color 0.4s,
+    background-color 0.4s,
+    border-color 0.4s,
+    box-shadow 0.6s var(--ease-out),
+    transform 0.6s var(--ease-spring);
+}
+.chapter.on .num {
+  color: var(--on-accent);
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+  box-shadow:
+    0 0 0 6px var(--accent-soft),
+    0 0 30px rgb(var(--glow-1) / 0.6);
+  transform: translateY(-50%) scale(1.06);
+}
+/* The active chapter's text slides in a little from the rail. */
+.chapter > :not(.num, .inline-shot) {
+  transition:
+    transform 0.7s var(--ease-out),
+    color 0.5s var(--ease-out);
+}
+.chapter:not(.on) > :not(.num, .inline-shot) {
+  transform: translateX(-8px);
 }
 /* Inactive chapters are dimmed by colour, not opacity, so they keep 4.5:1 contrast. */
 .chapter:not(.on) :is(h3, .text, li) {
@@ -310,10 +422,26 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   position: relative;
 }
 .stage {
+  --zoom: 0;
+  --tone: var(--iris-400);
   position: sticky;
   top: calc(50vh - min(26vw, 300px));
   display: grid;
   gap: 14px;
+  isolation: isolate;
+}
+/* A light in the active chapter's colour behind the stage. */
+.stage::before {
+  content: '';
+  position: absolute;
+  inset: 4% -8% -12%;
+  z-index: -1;
+  background-color: var(--tone);
+  -webkit-mask-image: radial-gradient(closest-side, #000, transparent);
+  mask-image: radial-gradient(closest-side, #000, transparent);
+  opacity: calc(0.22 + var(--zoom) * 0.16);
+  filter: blur(30px);
+  transition: background-color 0.9s var(--ease-out);
 }
 .progress {
   display: flex;
@@ -353,8 +481,21 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   overflow: hidden;
   isolation: isolate;
 }
+/*
+ * The camera: everything on the screen scales towards the hotspot (--cx/--cy) by --zoom, and the
+ * screen leans back a touch whenever the camera pulls out.
+ */
 .screen {
+  transform: perspective(1600px) rotateX(calc((1 - var(--zoom)) * 3deg));
+}
+.cam {
+  position: absolute;
+  inset: 0;
   perspective: 1600px;
+  transform-origin: var(--cx) var(--cy);
+  transform: scale(calc(1 + var(--zoom) * 0.6));
+  transition: transform-origin 0.9s var(--ease-out);
+  will-change: transform;
 }
 .shot {
   position: absolute;
@@ -405,7 +546,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   border-radius: 10px;
   border: 1.5px solid var(--accent);
   box-shadow:
-    0 0 0 4000px rgb(4 3 10 / 0.28),
+    0 0 0 4000px rgb(4 3 10 / calc(0.22 + var(--zoom) * 0.4)),
     0 0 30px rgb(var(--glow-1) / 0.6),
     inset 0 0 20px rgb(var(--glow-1) / 0.25);
   transition:
@@ -428,7 +569,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   50% {
     border-color: var(--accent-2);
     box-shadow:
-      0 0 0 4000px rgb(4 3 10 / 0.28),
+      0 0 0 4000px rgb(4 3 10 / calc(0.22 + var(--zoom) * 0.4)),
       0 0 46px rgb(var(--glow-2) / 0.7),
       inset 0 0 26px rgb(var(--glow-2) / 0.3);
   }
