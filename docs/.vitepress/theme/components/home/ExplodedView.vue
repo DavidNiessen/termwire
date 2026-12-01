@@ -56,8 +56,24 @@ useScene(root, {
   mode: 'pin',
   rest: 0.62,
   onProgress: (p) => {
-    // Apart by 0.3; request 0.36–0.5; signing 0.5–0.66; handle back up 0.66–0.82.
-    const s = p < 0.2 ? -1 : p < 0.36 ? 0 : p < 0.5 ? 1 : p < 0.66 ? 3 : p < 0.82 ? 2 : 0;
+    // Down through the layers in order, then back up: interface, IPC, core, hardware (signing),
+    // core, IPC, interface. Each step lights the layer the travelling token is in.
+    const s =
+      p < 0.2
+        ? -1
+        : p < 0.36
+          ? 0
+          : p < 0.44
+            ? 1
+            : p < 0.52
+              ? 2
+              : p < 0.66
+                ? 3
+                : p < 0.74
+                  ? 2
+                  : p < 0.8
+                    ? 1
+                    : 0;
     if (s !== step.value) step.value = s;
   },
 });
@@ -117,7 +133,7 @@ useScene(root, {
               <span class="tag mono">hardware</span>
             </div>
             <!-- Core: the engines. -->
-            <div class="slab l-core" :class="{ hot: step === 2 || step === 3 }">
+            <div class="slab l-core" :class="{ hot: step === 2 }">
               <div class="modules">
                 <span v-for="m in MODULES" :key="m" class="module mono">{{ m }}</span>
               </div>
@@ -160,10 +176,10 @@ useScene(root, {
  * Timeline (p = pin progress):
  *   --tip   0 → 1 over 0.02 … 0.2   the slab tips into the isometric view
  *   --sep   0 → 1 over 0.12 … 0.32  the layers come apart
- *   --t1    request, UI → core       0.36 … 0.5
- *   --t2    sign, core → hardware    0.5 … 0.58
- *   --t3    signature, hardware → core 0.58 … 0.66
- *   --t4    handle, core → UI        0.66 … 0.82
+ *   --t1    request, UI → core          0.34 … 0.5   (crosses IPC at 0.42)
+ *   --t2    sign, core → hardware       0.52 … 0.59
+ *   --t3    signature, hardware → core  0.59 … 0.66
+ *   --t4    handle, core → UI           0.66 … 0.84  (crosses IPC at 0.75)
  *   --close the layers settle a little closer at the end
  */
 .anatomy {
@@ -173,10 +189,10 @@ useScene(root, {
   --sep0: clamp(0, (var(--p) - 0.12) / 0.2, 1);
   --sep: calc(var(--sep0) * var(--sep0) * (3 - 2 * var(--sep0)));
   --close: clamp(0, (var(--p) - 0.86) / 0.14, 1);
-  --t1: clamp(0, (var(--p) - 0.36) / 0.14, 1);
-  --t2: clamp(0, (var(--p) - 0.5) / 0.08, 1);
-  --t3: clamp(0, (var(--p) - 0.58) / 0.08, 1);
-  --t4: clamp(0, (var(--p) - 0.66) / 0.16, 1);
+  --t1: clamp(0, (var(--p) - 0.34) / 0.16, 1);
+  --t2: clamp(0, (var(--p) - 0.52) / 0.07, 1);
+  --t3: clamp(0, (var(--p) - 0.59) / 0.07, 1);
+  --t4: clamp(0, (var(--p) - 0.66) / 0.18, 1);
   --gap: calc(var(--sep) * (1 - var(--close) * 0.25) * var(--gap-max));
   --gap-max: clamp(70px, 9vw, 120px);
   position: relative;
@@ -510,7 +526,7 @@ useScene(root, {
   );
   transform-origin: 50% 0;
   transform: translate(-50%, 0) translateZ(calc(var(--gap) * 1.5)) rotateX(-90deg);
-  opacity: calc(clamp(0, (var(--p) - 0.34) * 20, 1) * clamp(0, (0.86 - var(--p)) * 20, 1));
+  opacity: calc(clamp(0, (var(--p) - 0.32) * 20, 1) * clamp(0, (0.86 - var(--p)) * 20, 1));
   filter: blur(0.5px);
 }
 
