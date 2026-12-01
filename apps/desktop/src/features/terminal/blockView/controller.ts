@@ -79,6 +79,11 @@ export interface BlockView {
   finished: (b: Block) => void;
   /** Clears the cards (the clear action). */
   clearCards: () => void;
+  /**
+   * The session ended: what it printed becomes cards up to the cursor, so the next session's
+   * login message does not count as output of the last command.
+   */
+  sessionEnded: () => void;
   dispose: () => void;
 }
 
@@ -321,6 +326,17 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (!carded.has(b.id)) finishedBlocks.set(b.id, b);
     },
     clearCards: clear,
+    sessionEnded: () => {
+      const buf = term.buffer.active;
+      if (buf.type !== 'normal' || mode() !== 'blocks') return;
+      const top = buf.baseY + buf.cursorY;
+      const start = floorLine();
+      if (top <= start) return;
+      const cards = capture(start, top);
+      floor?.dispose();
+      floor = term.registerMarker(0);
+      if (cards.length > 0) deps.onCards(cards);
+    },
     dispose: () => {
       floor?.dispose();
       for (const d of disposables) d.dispose();

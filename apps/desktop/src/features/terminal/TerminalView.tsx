@@ -1896,6 +1896,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     followBottomRef.current();
     markStuckRef.current();
   }, [cards, liveHeight, paneHeight, viewMode, folded]);
+  // A pointer pressed in block rendering is released anywhere (also outside of it).
+  useEffect(() => {
+    const up = () => {
+      pointerDownRef.current = false;
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, []);
   // The cards also grow after they are rendered (bodies laid out when they come into view,
   // images loading): the bottom is followed then too.
   const hasCards = cards.length > 0;
@@ -2115,9 +2127,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           sessionRef.current = null;
           updateTab(tab.id, { status: ev.error ? 'error' : 'disconnected', sessionId: null });
           setClosedReason(ev.reason ?? null);
-          if (ev.error)
-            term.write(`\r\n\x1b[31m${ev.reason ?? t('terminal.connectionFailed')}\x1b[0m\r\n`);
-          else term.write(`\r\n\x1b[2m${t('terminal.sessionClosed')}\x1b[0m\r\n`);
+          {
+            // Block rendering closes off what the session printed.
+            const ended = () => blockViewRef.current?.sessionEnded();
+            if (ev.error) {
+              term.write(
+                `\r\n\x1b[31m${ev.reason ?? t('terminal.connectionFailed')}\x1b[0m\r\n`,
+                ended,
+              );
+            } else term.write(`\r\n\x1b[2m${t('terminal.sessionClosed')}\x1b[0m\r\n`, ended);
+          }
           if (!ev.error && settingsRef.current.autoReconnect && ev.reason === 'network') {
             setTimeout(() => setAttempt((a) => a + 1), 1500);
           }
@@ -2889,9 +2908,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           }}
           onPointerDownCapture={() => {
             pointerDownRef.current = true;
-          }}
-          onPointerUpCapture={() => {
-            pointerDownRef.current = false;
           }}
           onScroll={(e) => {
             const el = e.currentTarget;

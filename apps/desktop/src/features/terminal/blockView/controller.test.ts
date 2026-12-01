@@ -175,6 +175,21 @@ describe('block view', () => {
     ]);
   });
 
+  it('closes off a session that ended, before the next one logs in', async () => {
+    const s = setup(24);
+    await s.write(`${A}$ ${B}`);
+    await s.write(`exit\r\n${E('exit')}${C}logout\r\n${D(0)}`);
+    await s.write('\r\nSession closed\r\n');
+    s.view.sessionEnded();
+    expect(s.shown()).toBe('');
+    await s.write(`Welcome back\r\n${A}$ ${B}`);
+    expect(s.cards.map((c) => [c.command, c.outputText])).toEqual([
+      ['exit', 'logout\n\nSession closed'],
+      ['', 'Welcome back'],
+    ]);
+    expect(s.shown()).toBe('$');
+  });
+
   it('switches to full screen for the alternate screen and back', async () => {
     const s = setup();
     await s.write(`${A}$ ${B}`);
