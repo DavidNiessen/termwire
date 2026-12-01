@@ -356,6 +356,7 @@ function Terminal() {
           ? null
           : toggle('editorShortcuts', t('settings.editorKeys'), t('settings.editorKeysHint'))}
         {toggle('remoteTitles', t('settings.remoteTitles'))}
+        {toggle('screenReader', t('settings.screenReader'), t('settings.screenReaderHint'))}
         {toggle('importHistory', t('settings.importHistory'), t('settings.execChannelsHint'))}
         {toggle('detectOs', t('settings.detectOs'), t('settings.execChannelsHint'))}
         {toggle(

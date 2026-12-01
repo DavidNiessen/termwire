@@ -703,7 +703,9 @@
     "programNotifications": "Benachrichtigungen von Programmen",
     "programNotificationsHint": "Nachrichten anzeigen, die Programme mit OSC 9 oder OSC 777 senden, etwa printf '\\e]9;Build fertig\\a'.",
     "hostVitals": "Host-Werte",
-    "hostVitalsHint": "Last, CPU, Arbeitsspeicher, Datenträger und Laufzeit von Linux-Hosts in der Kontextleiste anzeigen. Sie werden alle paar Sekunden über den SFTP-Kanal der Sitzung aus /proc gelesen; auf dem Server wird nichts ausgeführt."
+    "hostVitalsHint": "Last, CPU, Arbeitsspeicher, Datenträger und Laufzeit von Linux-Hosts in der Kontextleiste anzeigen. Sie werden alle paar Sekunden über den SFTP-Kanal der Sitzung aus /proc gelesen; auf dem Server wird nichts ausgeführt.",
+    "screenReader": "Screenreader-Unterstützung",
+    "screenReaderHint": "Lässt Screenreader wie NVDA, JAWS, VoiceOver und Orca die Ausgabe des Terminals lesen und neue Zeilen ansagen. Braucht etwas mehr Speicher und CPU."
   },
   "sftp": {
     "actions": "Aktionen",

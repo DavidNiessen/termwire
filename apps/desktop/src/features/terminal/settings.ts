@@ -52,6 +52,8 @@ export interface TerminalSettings {
   programNotifications: boolean;
   /** Load, CPU, memory, disk and uptime of Linux hosts in the context bar (read from /proc). */
   hostVitals: boolean;
+  /** Keep an accessible copy of the output for screen readers (xterm's screen reader mode). */
+  screenReader: boolean;
 }
 
 /** A user-defined output highlighting rule. */
@@ -98,4 +100,5 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   pasteGuard: true,
   programNotifications: true,
   hostVitals: true,
+  screenReader: false,
 };

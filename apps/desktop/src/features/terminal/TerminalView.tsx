@@ -321,6 +321,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       scrollback: settingsRef.current.scrollback,
       drawBoldTextInBrightColors: settingsRef.current.brightBold,
       macOptionIsMeta: settingsRef.current.optionAsMeta,
+      screenReaderMode: settingsRef.current.screenReader,
       rightClickSelectsWord: false,
       overviewRuler: { width: 8 },
       ...(tab.protocol === 'local' && platform.kind === 'windows'
@@ -1290,6 +1291,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.options.fontFamily = `'${settings.fontFamily}', 'JetBrains Mono', monospace`;
     term.options.cursorBlink = settings.cursorBlink;
     term.options.cursorStyle = settings.cursorStyle;
+    term.options.screenReaderMode = settings.screenReader;
     fitRef.current?.fit();
   }, [themeId, scheme, preset, fontSize, settings]);
 

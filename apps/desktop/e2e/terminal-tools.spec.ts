@@ -115,3 +115,23 @@ test('copy mode moves through the output and selects with the keyboard', async (
   await page.keyboard.type('whoami\r');
   await expect.poll(() => text(page)).toContain('deploy\n');
 });
+
+test('screen reader support exposes the output to assistive technology', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'checked on the desktop layout');
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('screen reader');
+  await page.getByRole('switch', { name: 'Screen reader support' }).click();
+  await page.getByRole('button', { name: 'Hosts', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
+  await expect(page.locator('.xterm-accessibility-tree')).toContainText('Welcome to router');
+});

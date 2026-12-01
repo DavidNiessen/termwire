@@ -703,7 +703,9 @@
     "programNotifications": "Notifications from programs",
     "programNotificationsHint": "Show messages that programs send with OSC 9 or OSC 777, such as printf '\\e]9;Build done\\a'.",
     "hostVitals": "Host vitals",
-    "hostVitalsHint": "Show load, CPU, memory, disk and uptime of Linux hosts in the context bar. They are read from /proc over the session's SFTP channel every few seconds; nothing is run on the server."
+    "hostVitalsHint": "Show load, CPU, memory, disk and uptime of Linux hosts in the context bar. They are read from /proc over the session's SFTP channel every few seconds; nothing is run on the server.",
+    "screenReader": "Screen reader support",
+    "screenReaderHint": "Lets screen readers such as NVDA, JAWS, VoiceOver and Orca read the terminal's output and announce new lines. Uses a little more memory and CPU."
   },
   "sftp": {
     "actions": "Actions",
