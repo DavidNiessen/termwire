@@ -246,3 +246,21 @@ test('a trigger notifies about a matching line of output', async ({ page, isMobi
   await expect(toast).toHaveCount(1);
   await expect(page.getByText('ERROR: disk is full', { exact: true })).toBeVisible();
 });
+
+test('uploads a file dropped on an SSH terminal into its directory', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones have no file drag and drop');
+  await openRouter(page);
+  const box = await page.locator('.terminal-host').boundingBox();
+  if (!box) throw new Error('no terminal');
+  await page.evaluate(
+    ([x, y]) =>
+      (
+        window as unknown as {
+          __mockOsDrop: (p: string[], x: number, y: number) => Promise<void>;
+        }
+      ).__mockOsDrop(['/home/you/Documents/notes.md'], x, y),
+    [box.x + box.width / 2, box.y + box.height / 2] as const,
+  );
+  await expect(page.getByText('Uploaded notes.md to ~')).toBeVisible();
+  await expect(page.getByTestId('upload-drop')).toHaveCount(0);
+});

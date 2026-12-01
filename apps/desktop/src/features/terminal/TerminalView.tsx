@@ -4,6 +4,7 @@
  * channel (base64 chunks, batched by the core); keystrokes go back through `session_write`.
  */
 import { Channel } from '@tauri-apps/api/core';
+import { getCurrentWebview, type DragDropEvent } from '@tauri-apps/api/webview';
 import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { FitAddon } from '@xterm/addon-fit';
 import { ImageAddon } from '@xterm/addon-image';
@@ -25,6 +26,7 @@ import {
   RotateCw,
   Search,
   TextSelect,
+  Upload,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -64,7 +66,9 @@ import { BlockPanel } from './BlockPanel';
 import { blockMarkdown, type PinnedBlock } from './blockTools';
 import { attachBlocks, blockText, formatDuration, type Block, type BlockTracker } from './blocks';
 import { Composer } from './Composer';
-import { ContextBar, type TermContextView } from './ContextBar';
+import { ContextBar, shortenHome, type TermContextView } from './ContextBar';
+import { baseName, uploadToSession } from './uploads';
+import { physicalToClient } from '../sftp/dnd';
 import { closestCommand, fixCommandLine, isNotFound } from './didYouMean';
 import {
   clearLineKeys,
@@ -224,6 +228,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     typed: string;
     geometry: CellGeometry;
   } | null>(null);
+  /** Files from the OS dragged over this terminal: where they would be uploaded. */
+  const [dropDir, setDropDir] = useState<string | null>(null);
   /** Command blocks pinned to the block panel (snapshots), and whether it is open. */
   const [pinned, setPinned] = useState<PinnedBlock[]>([]);
   const [blockPanel, setBlockPanel] = useState(false);
@@ -1497,6 +1503,74 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (!active || !settings.autocomplete) acRef.current?.close();
   }, [active, settings.autocomplete]);
 
+  // Files dropped from the OS on an SSH terminal on screen are uploaded into the shell's
+  // working directory, over the session's own SFTP channel.
+  const uploadsOn =
+    active && !platform.mobile && tab.protocol === 'ssh' && tab.status === 'connected';
+  useEffect(() => {
+    if (!uploadsOn) return;
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    const inside = (position: { x: number; y: number }) => {
+      const rect = rootRef.current?.getBoundingClientRect();
+      const { x, y } = physicalToClient(position, window.devicePixelRatio);
+      return rect ? x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom : false;
+    };
+    const target = () => acRef.current?.cwd() ?? null;
+    const onEvent = (ev: DragDropEvent) => {
+      if (ev.type === 'leave') {
+        setDropDir(null);
+        return;
+      }
+      const hit = inside(ev.position);
+      if (ev.type !== 'drop') {
+        setDropDir(hit ? (target() ?? '~') : null);
+        return;
+      }
+      setDropDir(null);
+      if (!hit || ev.paths.length === 0) return;
+      const sid = sessionRef.current;
+      if (!sid) {
+        toast.error(t('terminal.upload.notConnected'));
+        return;
+      }
+      // Without shell integration the directory is unknown: SFTP starts in the home directory.
+      const cwd = target();
+      const dir = cwd ?? '.';
+      const shown = cwd ? shortenHome(cwd) : t('terminal.upload.home');
+      const name = baseName(ev.paths[0] ?? '');
+      const count = ev.paths.length;
+      const id = toast.loading(t('terminal.upload.started', { count, name, dir: shown }));
+      void uploadToSession(sid, [...ev.paths], dir).then((r) => {
+        if (r.ok) {
+          toast.success(t('terminal.upload.done', { count, name, dir: shown }), { id });
+        } else {
+          toast.error(t('terminal.upload.failed', { name: r.name }), {
+            id,
+            description: r.error,
+          });
+        }
+      });
+    };
+    try {
+      void getCurrentWebview()
+        .onDragDropEvent((e) => onEvent(e.payload))
+        .then((u) => {
+          if (disposed) u();
+          else unlisten = u;
+        })
+        .catch(() => undefined);
+    } catch {
+      // Not inside Tauri (a plain browser without the mock).
+    }
+    return () => {
+      disposed = true;
+      unlisten?.();
+      setDropDir(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- per tab and session
+  }, [uploadsOn, tab.id]);
+
   // Host vitals: read every few seconds from /proc over the session's own SFTP channel, only
   // while the tab is on screen.
   const vitalsOn =
@@ -2035,6 +2109,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           fontSize={fontSize}
           onPick={pickHint}
         />
+      ) : null}
+
+      {dropDir ? (
+        <div
+          data-testid="upload-drop"
+          className="border-accent bg-accent/10 pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed"
+        >
+          <span className="glass-pop text-text flex items-center gap-2 rounded-lg border px-3 py-2 text-[13px]">
+            <Upload className="size-4" aria-hidden />
+            {t('terminal.upload.drop', { dir: dropDir === '~' ? '~' : shortenHome(dropDir) })}
+          </span>
+        </div>
       ) : null}
 
       {blockPanel ? (

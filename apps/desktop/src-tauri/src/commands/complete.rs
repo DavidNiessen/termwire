@@ -93,6 +93,11 @@ impl CompletionState {
         self.session_fs.lock().insert(session_id.to_owned(), fs);
     }
 
+    /// The SFTP channel of a remote terminal session, if it has one.
+    pub fn session_fs(&self, session_id: &str) -> Option<Arc<dyn sftp_engine::FileSystem>> {
+        self.session_fs.lock().get(session_id).cloned()
+    }
+
     /// Forgets a session that ended.
     pub fn detach(&self, session_id: &str) {
         if self.session_fs.lock().remove(session_id).is_some() {

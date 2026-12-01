@@ -816,7 +816,9 @@ export type FsMoveResult = {
 	failed: string[],
 };
 
-export type FsSource = { type: "local" } | { type: "remote"; hostId: string };
+export type FsSource = { type: "local" } | { type: "remote"; hostId: string } | 
+/**  The SFTP channel on a terminal session's own connection (no second login). */
+{ type: "session"; sessionId: string };
 
 export type GenerateAlgorithm = "ed25519" | "ecdsaP256" | "ecdsaP384" | "rsa";
 

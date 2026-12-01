@@ -35,7 +35,8 @@ interface MockTransfer {
   toHost: string | null;
 }
 
-type Source = { type: 'local' } | { type: 'remote'; hostId: string };
+type Source =
+  { type: 'local' } | { type: 'remote'; hostId: string } | { type: 'session'; sessionId: string };
 
 const fail = (code: string, message: string) => ({ code, message });
 
@@ -116,10 +117,12 @@ function remoteFs(): MemFs {
 
 function fsOf(source: Source): MemFs {
   if (source.type === 'local') return localFs;
-  let fs = remotes.get(source.hostId);
+  // A terminal session's own channel: a remote file system of its own.
+  const key = source.type === 'session' ? `session:${source.sessionId}` : source.hostId;
+  let fs = remotes.get(key);
   if (!fs) {
     fs = remoteFs();
-    remotes.set(source.hostId, fs);
+    remotes.set(key, fs);
   }
   return fs;
 }

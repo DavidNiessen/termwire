@@ -1161,6 +1161,16 @@
     "triggers": {
       "matched": "Trigger matched in {{title}}",
       "offer": "Put “{{name}}” on the prompt"
+    },
+    "upload": {
+      "drop": "Drop to upload to {{dir}}",
+      "home": "the home directory",
+      "started_one": "Uploading {{name}} to {{dir}}",
+      "started_other": "Uploading {{count}} items to {{dir}}",
+      "done_one": "Uploaded {{name}} to {{dir}}",
+      "done_other": "Uploaded {{count}} items to {{dir}}",
+      "failed": "Upload of {{name}} failed",
+      "notConnected": "The session is not connected"
     }
   },
   "window": {

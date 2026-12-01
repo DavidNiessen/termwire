@@ -1161,6 +1161,16 @@
     "triggers": {
       "matched": "Auslöser in {{title}} getroffen",
       "offer": "„{{name}}“ an die Eingabe setzen"
+    },
+    "upload": {
+      "drop": "Zum Hochladen nach {{dir}} loslassen",
+      "home": "das Home-Verzeichnis",
+      "started_one": "{{name}} wird nach {{dir}} hochgeladen",
+      "started_other": "{{count}} Elemente werden nach {{dir}} hochgeladen",
+      "done_one": "{{name}} nach {{dir}} hochgeladen",
+      "done_other": "{{count}} Elemente nach {{dir}} hochgeladen",
+      "failed": "Hochladen von {{name}} fehlgeschlagen",
+      "notConnected": "Die Sitzung ist nicht verbunden"
     }
   },
   "window": {

@@ -26,6 +26,11 @@ pub enum FsSource {
     Remote {
         host_id: String,
     },
+    /// The SFTP channel on a terminal session's own connection (no second login).
+    #[serde(rename_all = "camelCase")]
+    Session {
+        session_id: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Type)]
@@ -203,6 +208,15 @@ impl FilesState {
                 remotes.insert(host_id.clone(), fs.clone());
                 Ok(fs)
             }
+            FsSource::Session { session_id } => app
+                .state::<crate::commands::complete::CompletionState>()
+                .session_fs(session_id)
+                .ok_or_else(|| {
+                    CmdError::new(
+                        ErrorCode::Unsupported,
+                        "This session has no file channel (SFTP is only available over SSH).",
+                    )
+                }),
         }
     }
 
@@ -539,7 +553,7 @@ pub async fn fs_edit(
                 .open_path(path, None::<&str>)
                 .map_err(|e| CmdError::internal(e.to_string()));
         }
-        FsSource::Remote { .. } => {
+        FsSource::Remote { .. } | FsSource::Session { .. } => {
             let file_name = sftp_engine::path::remote_file_name(&path).unwrap_or_default();
             let opener = remote_opener(&file_name).ok_or_else(|| {
                 CmdError::new(
@@ -682,7 +696,7 @@ pub async fn transfer_start(
 
 fn host_of(source: &FsSource) -> Option<String> {
     match source {
-        FsSource::Local => None,
+        FsSource::Local | FsSource::Session { .. } => None,
         FsSource::Remote { host_id } => Some(host_id.clone()),
     }
 }
