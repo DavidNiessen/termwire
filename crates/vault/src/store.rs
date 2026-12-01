@@ -146,8 +146,11 @@ impl Header {
             return Ok(Vec::new());
         };
         if !integrity.verify(vk, self.vault_id)? {
+            // Which slots are foreign cannot be told any more. Only a new vault key makes
+            // sure that none of them opens the vault: suggest it.
+            self.rotate_suggested = true;
             return Ok(vec![
-                "the vault's list of unlock methods was changed outside Termwire".to_owned(),
+                "the vault's list of unlock methods was changed outside Termwire; rotate the vault key to be sure that only your methods open it".to_owned(),
             ]);
         }
         let mut issues = Vec::new();
@@ -710,8 +713,13 @@ impl Vault {
         drop(stmt);
         self.clock.observe(max_hlc);
         self.state = Some(Unlocked { key, docs });
-        // Check the header as stored now, undo foreign changes and seal it.
-        self.update_header_with(true, |_| Ok(()))
+        // Check the header as stored now, undo foreign changes and seal it. If that fails,
+        // the vault stays locked: callers report the error.
+        if let Err(e) = self.update_header_with(true, |_| Ok(())) {
+            self.state = None;
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Tampering with the header found since this handle was opened (see
@@ -803,7 +811,7 @@ impl Vault {
             codes.push(code);
         }
         self.update_header(|h| {
-            h.rotate_suggested |= h.slots.iter().any(revokes);
+            h.rotate_suggested |= revokes_recovery_codes(&h.slots);
             h.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
             h.slots.extend(slots);
             Ok(())
@@ -815,7 +823,7 @@ impl Vault {
     pub fn remove_recovery_codes(&mut self) -> Result<(), VaultError> {
         self.unlocked()?;
         self.update_header(|h| {
-            h.rotate_suggested |= h.slots.iter().any(revokes);
+            h.rotate_suggested |= revokes_recovery_codes(&h.slots);
             h.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
             Ok(())
         })
@@ -1576,6 +1584,13 @@ fn revokes(slot: &Slot) -> bool {
                 | SlotKind::Device
                 | SlotKind::RecoveryCode
         )
+}
+
+/// Whether replacing or removing the recovery codes among `slots` revokes any.
+fn revokes_recovery_codes(slots: &[Slot]) -> bool {
+    slots
+        .iter()
+        .any(|s| s.kind == SlotKind::RecoveryCode && revokes(s))
 }
 
 fn read_doc_raw(

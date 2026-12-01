@@ -19,7 +19,12 @@
 //! missing are fine (a PIN slot wiped after too many wrong PINs, a recovery code used while
 //! locked). Slots that are present but not listed, a session PIN that differs from the listed
 //! one and a changed setting are undone and reported. A header whose MAC does not verify is
-//! reported as a whole.
+//! reported as a whole, and rotating the vault key is suggested: which slots are foreign
+//! cannot be told any more.
+//!
+//! A header without a record (written by an older version) is sealed on its next unlock
+//! without a warning, so deleting the record defeats the check; so does a flipped setting
+//! for the one unlock before the check runs (PIN and device unlock are still needed).
 //!
 //! This detects slots and settings spliced into the current header. It cannot detect a
 //! rollback of the whole header (an old header carries its own valid record, and nothing in

@@ -422,10 +422,15 @@ pub(crate) fn check_remaining(slots: &[Slot]) -> Result<(), VaultError> {
 /// Checks a change from `before` to `after`: it may not remove the last slot that can stand
 /// alone. A vault that has none already (a format version 1 vault with only its device wrap,
 /// now an auto-unlock slot, or a vault whose only other method is a key-store device slot)
-/// can still re-key and remove its slots.
+/// can still re-key and remove its slots, but not its last one that is not a recovery code:
+/// it would never open again.
 pub(crate) fn check_change(before: &[Slot], after: &[Slot]) -> Result<(), VaultError> {
     if check_remaining(before).is_err() {
-        return Ok(());
+        return if after.iter().any(|s| s.kind != SlotKind::RecoveryCode) {
+            Ok(())
+        } else {
+            Err(VaultError::LastUnlockMethod)
+        };
     }
     check_remaining(after)
 }
@@ -665,7 +670,16 @@ mod tests {
         let hello = device(serde_json::json!({"type": "windowsHello", "credential": "c"}));
         assert!(hello.can_stand_alone());
         check_remaining(&[key_store.clone(), hello]).unwrap();
-        // A vault that already depends on such a slot alone can still change it.
-        check_change(std::slice::from_ref(&key_store), &[]).unwrap();
+        // A vault that already depends on such a slot alone can still change it, but not
+        // lose it.
+        check_change(
+            std::slice::from_ref(&key_store),
+            std::slice::from_ref(&key_store),
+        )
+        .unwrap();
+        assert!(matches!(
+            check_change(std::slice::from_ref(&key_store), &[]),
+            Err(VaultError::LastUnlockMethod)
+        ));
     }
 }

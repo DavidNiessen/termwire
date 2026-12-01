@@ -1107,3 +1107,29 @@ fn rotation_keeps_at_least_one_way_in() {
     v.lock();
     v.unlock_with_password(PW.as_bytes()).unwrap();
 }
+
+#[test]
+fn first_recovery_codes_do_not_suggest_rotation_but_replacing_them_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
+    v.new_recovery_codes().unwrap();
+    assert!(!v.rotation_suggested());
+    v.new_recovery_codes().unwrap();
+    assert!(v.rotation_suggested());
+}
+
+#[test]
+fn a_forged_mac_suggests_rotation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    v.lock();
+    drop(v);
+    let mut header: serde_json::Value = serde_json::from_str(&read_header(&path)).unwrap();
+    header["integrity"]["mac"] = serde_json::json!("00");
+    write_header(&path, &header.to_string());
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    assert_eq!(v.integrity_issues().len(), 1);
+    assert!(v.rotation_suggested());
+}

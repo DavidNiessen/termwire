@@ -81,7 +81,12 @@ mac = HMAC-SHA256(HKDF-SHA256(salt = vault id, VK, info = "termwire/header-mac/v
 
 On every unlock, and whenever another handle changed the header, Termwire checks it: a slot that is present but not listed (for example an old password slot copied in from a backup), a session PIN other than the listed one and a changed setting are **removed or restored and reported** (a warning after unlocking, details in **Settings → Security**). Listed slots that are missing are normal: a PIN slot removed after 5 wrong PINs and a recovery code used while the vault was locked leave without the vault key.
 
+A record whose MAC does not verify is reported as a whole, and Termwire suggests rotating the vault key, since it can no longer tell which slots are foreign.
+
 What it does not protect against, because nothing in the file is out of reach of someone who can **write** it:
+
+- deleting the integrity record together with the change: a header without one, as written by versions before this check, is sealed on its next unlock without a warning,
+- a changed setting during the one unlock before the check runs (it is read while the vault is still locked),
 
 - deleting slots, or resetting a PIN slot's failure counter (with that much access they can usually also copy the file and, unless a TPM holds it, the PIN's device secret, see [PIN](#pin-pin)),
 - putting back an **older copy of the whole header**, which carries its own valid integrity record: an old password, a removed security key or a used recovery code then opens the vault again.
