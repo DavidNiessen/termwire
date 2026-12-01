@@ -121,8 +121,8 @@
     "ok": "OK"
   },
   "defaultTerminal": {
-    "appPaths": "Start from Run",
-    "appPathsHint": "Type termwire in Run (Win+R), or start termwire from a terminal.",
+    "appPaths": "Start from Run and Explorer",
+    "appPathsHint": "Type termwire or tw in Explorer's address bar or in Run (Win+R) to open a tab in that folder, or use start tw in a terminal.",
     "confirmScript": "Run {{program}}? It was downloaded from the internet.",
     "contextMenu": "“Open in Termwire” for folders",
     "contextMenuHint": "Adds the entry to the Explorer menu of folders and drives. On Windows 11 it is under “Show more options”.",

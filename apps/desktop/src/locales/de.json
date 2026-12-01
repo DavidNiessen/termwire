@@ -121,8 +121,8 @@
     "ok": "OK"
   },
   "defaultTerminal": {
-    "appPaths": "Über „Ausführen“ starten",
-    "appPathsHint": "termwire in „Ausführen“ (Win+R) eingeben oder in einem Terminal mit start termwire starten.",
+    "appPaths": "Über „Ausführen“ und Explorer starten",
+    "appPathsHint": "termwire oder tw in die Adressleiste des Explorers oder in „Ausführen“ (Win+R) eingeben, um einen Tab in diesem Ordner zu öffnen, oder in einem Terminal start tw verwenden.",
     "confirmScript": "{{program}} ausführen? Die Datei wurde aus dem Internet geladen.",
     "contextMenu": "„In Termwire öffnen“ für Ordner",
     "contextMenuHint": "Fügt den Eintrag zum Explorer-Menü von Ordnern und Laufwerken hinzu. Unter Windows 11 steht er unter „Weitere Optionen anzeigen“.",
