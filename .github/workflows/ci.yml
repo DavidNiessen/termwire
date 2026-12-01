@@ -22,6 +22,44 @@ env:
   APP_FEATURES: --no-default-features
 
 jobs:
+  # Whether a pull request touches anything cargo builds or checks; other events always run the
+  # Rust jobs. Skipped jobs count as passed, so a frontend change neither waits for them (macOS
+  # alone takes about a quarter of an hour) nor holds runners that other pull requests need.
+  changes:
+    name: Changed files
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust || 'true' }}
+    steps:
+      - id: filter
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          COUNT: ${{ github.event.pull_request.changed_files }}
+        run: |
+          # One line per changed file: its path and, for a rename, its old path.
+          # If the list cannot be read, or could be incomplete (the API lists at most 3000
+          # files), run everything.
+          if ! changed=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate \
+            --jq '.[] | [.filename, (.previous_filename // "")] | @tsv') ||
+            [ "$(printf '%s\n' "$changed" | grep -c .)" != "$COUNT" ] || [ "$COUNT" -ge 3000 ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'Changed files:\n%s\n' "$changed"
+          # Everything cargo reads, the generated bindings it checks, and this workflow.
+          rust='^(crates/|apps/desktop/src-tauri/|plugins/|fuzz/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|rustfmt\.toml$|clippy\.toml$|deny\.toml$|apps/desktop/src/lib/ipc/bindings\.ts$|\.github/workflows/(ci|models)\.yml$)'
+          if printf '%s\n' "$changed" | tr '\t' '\n' | grep -qE "$rust"; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+          fi
+
   web:
     name: Web (format, lint, types, unit tests)
     runs-on: ubuntu-24.04
@@ -64,6 +102,9 @@ jobs:
 
   rust-lint:
     name: Rust (fmt, clippy, bindings)
+    needs: changes
+    # Also runs if the check itself failed.
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +126,9 @@ jobs:
 
   rust-test:
     name: Rust tests (${{ matrix.os }})
+    needs: changes
+    # Also runs if the check itself failed.
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     strategy:
       fail-fast: false
       matrix:
