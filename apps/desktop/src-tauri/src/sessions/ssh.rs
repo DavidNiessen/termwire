@@ -102,7 +102,22 @@ async fn run(
         attach_files(app, id, &conn);
     }
     let mut rec = Recorder::start(app, plan.host_id, &plan.label, cols, rows, sink.nonce());
+    // Directory listings the shell reports (for completing file names without SFTP) go to
+    // the completer, not to the screen or the recording.
+    let mut listings = term_intel::listing::ListingFilter::new();
+    let nonce = sink.nonce().to_owned();
+    let mut shown = |d: &[u8]| -> Vec<u8> {
+        let (out, reports) = listings.feed(d);
+        for r in reports {
+            if let Some(l) = term_intel::listing::parse_listing(&r, &nonce) {
+                app.state::<crate::commands::complete::CompletionState>()
+                    .report_listing(id, l);
+            }
+        }
+        out
+    };
     if !early.is_empty() {
+        let early = shown(&early);
         rec.output(&early);
         sink.output(&early);
     }
@@ -117,6 +132,7 @@ async fn run(
         tokio::select! {
             ev = events.recv() => match ev {
                 Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. }) => {
+                    let d = shown(&d);
                     rec.output(&d);
                     sink.output(&d);
                 }
