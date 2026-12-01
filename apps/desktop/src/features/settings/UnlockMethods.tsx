@@ -36,7 +36,8 @@ import { ProofDialog } from '../vault-lock/Proof';
 type Run = (fn: () => Promise<VaultStatus>, ok: string) => Promise<boolean>;
 
 /** Changes that add a way into the vault, and so need proof first. */
-type Adding = 'device' | 'pin' | 'passkey' | 'autoUnlock';
+type Adding =
+  'device' | 'pin' | 'passkey' | 'autoUnlock' | 'twoFactorKey' | 'twoFactorOff' | 'sessionOff';
 
 function useRun(onStatus: (s: VaultStatus) => void): [Run, boolean] {
   const [busy, setBusy] = useState(false);
@@ -141,11 +142,52 @@ export function UnlockMethods({
       ok: t('settings.saved'),
       apply: (proof) => commands.vaultSetAutoUnlock(true, proof),
     },
+    twoFactorKey: {
+      title: t('unlock.addTwoFactorKey'),
+      confirm: t('unlock.addTwoFactorKey'),
+      ok: t('unlock.twoFactorOn'),
+      apply: (proof) =>
+        commands.vaultSetTwoFactor(true, tfPassword, keyLabel, keyPin || null, proof),
+      done: () => {
+        setTfPassword('');
+        setTfPassword2('');
+        setKeyPin('');
+      },
+    },
+    twoFactorOff: {
+      title: t('unlock.disableTwoFactor'),
+      confirm: t('unlock.disableTwoFactor'),
+      ok: t('unlock.twoFactorOff'),
+      apply: (proof) => commands.vaultSetTwoFactor(false, tfPassword, '', null, proof),
+      done: () => {
+        setTfPassword('');
+        setTfPassword2('');
+      },
+    },
+    sessionOff: {
+      title: t('unlock.sessionBound'),
+      confirm: t('unlock.turnOff'),
+      ok: t('settings.saved'),
+      apply: (proof) => commands.vaultSetSessionUnlock(false, proof),
+    },
   };
   const step = adding ? steps[adding] : null;
 
   return (
     <>
+      {status.integrityIssues.length > 0 ? (
+        <Card title={t('unlock.integrityTitle')}>
+          <p className="text-warning text-[13px]" role="alert">
+            {t('unlock.integrityWarning')}
+          </p>
+          <ul className="text-muted mt-2 list-disc pl-5 text-[13px]">
+            {status.integrityIssues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       <Card title={t('unlock.methodsTitle')}>
         <p className="text-muted mb-2 text-xs">{t('unlock.methodsIntro')}</p>
         <Row
@@ -173,13 +215,46 @@ export function UnlockMethods({
           />
         </Row>
 
+        <Row
+          label={t('unlock.sessionBound')}
+          description={t('unlock.sessionBoundHint', { device: deviceName })}
+        >
+          <Switch
+            label={t('unlock.sessionBound')}
+            checked={m.sessionBound}
+            disabled={busy}
+            onCheckedChange={(v) =>
+              void (async () => {
+                // The PIN is stored differently in the two modes, so switching removes it.
+                if (
+                  m.pin &&
+                  !(await askConfirm({
+                    title: t('unlock.sessionBound'),
+                    description: t('unlock.sessionBoundRemovesPin'),
+                    confirm: t('common.ok'),
+                    danger: true,
+                  }))
+                ) {
+                  return;
+                }
+                // Turning it off widens what opens the vault: that needs proof.
+                if (v)
+                  await run(() => commands.vaultSetSessionUnlock(true, null), t('settings.saved'));
+                else setAdding('sessionOff');
+              })()
+            }
+          />
+        </Row>
+
         <div className="border-border mt-2 border-t pt-3">
           <div className="flex items-center gap-2 text-[13.5px] font-bold">
             <Hash className="size-4" />
             {t('unlock.pinTitle')}
             {m.pin ? <span className="text-success text-xs">{t('unlock.on')}</span> : null}
           </div>
-          <p className="text-muted mt-0.5 mb-2 text-xs">{t('unlock.pinHint')}</p>
+          <p className="text-muted mt-0.5 mb-2 text-xs">
+            {t(m.sessionBound ? 'unlock.sessionPinHint' : 'unlock.pinHint')}
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={m.pin ? t('unlock.newPin') : t('unlock.pin')}>
               {(id) => (
@@ -342,9 +417,15 @@ export function UnlockMethods({
               Boolean(caps.passkeyUnavailable) ||
               (!m.password && !m.twoFactor)
             }
-            onClick={() =>
+            onClick={() => {
+              // With two-factor unlock on, there is no password-only slot to check the
+              // password against: another key needs proof first.
+              if (m.twoFactor && !m.password) {
+                setAdding('twoFactorKey');
+                return;
+              }
               void run(
-                () => commands.vaultSetTwoFactor(true, tfPassword, keyLabel, keyPin || null),
+                () => commands.vaultSetTwoFactor(true, tfPassword, keyLabel, keyPin || null, null),
                 t('unlock.twoFactorOn'),
               ).then((ok) => {
                 if (ok) {
@@ -352,8 +433,8 @@ export function UnlockMethods({
                   setTfPassword2('');
                   setKeyPin('');
                 }
-              })
-            }
+              });
+            }}
           >
             {m.twoFactor ? t('unlock.addTwoFactorKey') : t('unlock.enableTwoFactor')}
           </Button>
@@ -362,17 +443,7 @@ export function UnlockMethods({
               variant="ghost"
               className="text-danger"
               disabled={busy || tfPassword.length < 8 || tfPassword !== tfPassword2}
-              onClick={() =>
-                void run(
-                  () => commands.vaultSetTwoFactor(false, tfPassword, '', null),
-                  t('unlock.twoFactorOff'),
-                ).then((ok) => {
-                  if (ok) {
-                    setTfPassword('');
-                    setTfPassword2('');
-                  }
-                })
-              }
+              onClick={() => setAdding('twoFactorOff')}
             >
               {t('unlock.disableTwoFactor')}
             </Button>
@@ -381,6 +452,8 @@ export function UnlockMethods({
       </Card>
 
       <RecoveryCodes status={status} onStatus={onStatus} />
+
+      <VaultKey status={status} onStatus={onStatus} />
 
       <Card title={t('vaults.deleteCard')}>
         <Row label={t('vaults.deleteMenu')} description={t('vaults.deleteCardHint')}>
@@ -457,24 +530,13 @@ function RecoveryCodes({
   const { t } = useTranslation();
   const [run, busy] = useRun(onStatus);
   const [codes, setCodes] = useState<string[] | null>(null);
-  const [saved, setSaved] = useState(false);
   const [proving, setProving] = useState(false);
   const count = status.methods.recoveryCodes;
 
   const create = async (proof: UnlockRequest) => {
     const next = await commands.vaultNewRecoveryCodes(proof);
-    setSaved(false);
     setCodes(next);
     onStatus(await commands.vaultStatus());
-  };
-
-  // The core asks for the file in the system save dialog.
-  const saveCodes = async (list: string[]) => {
-    try {
-      if (await commands.vaultSaveRecoveryCodes(list)) toast.success(t('unlock.recoveryFileSaved'));
-    } catch (e) {
-      toast.error(errorMessage(e));
-    }
   };
 
   return (
@@ -523,61 +585,161 @@ function RecoveryCodes({
           onClose={() => setProving(false)}
         />
       ) : null}
-      {codes ? (
-        <Dialog
-          open
-          // The codes are shown once: closing needs the confirmation.
-          onOpenChange={(open) => {
-            if (!open && saved) setCodes(null);
-          }}
-          title={t('unlock.recoveryDialogTitle')}
-          description={t('unlock.recoveryDialogHint')}
-          footer={
-            <>
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  void writeText(codes.join('\n')).then(
-                    () => toast.success(t('unlock.recoveryCopied')),
-                    (e: unknown) => toast.error(errorMessage(e)),
-                  )
-                }
-              >
-                <Copy className="size-4" />
-                {t('unlock.recoveryCopy')}
-              </Button>
-              <Button variant="secondary" onClick={() => void saveCodes(codes)}>
-                <Download className="size-4" />
-                {t('unlock.recoverySave')}
-              </Button>
-              <Button variant="primary" disabled={!saved} onClick={() => setCodes(null)}>
-                {t('common.done')}
-              </Button>
-            </>
-          }
-        >
-          <ol
-            className="bg-surface-2 selectable grid gap-1.5 rounded-xl px-5 py-4 font-mono text-[14px]"
-            data-testid="recovery-codes"
+      {codes ? <CodesDialog codes={codes} onClose={() => setCodes(null)} /> : null}
+    </Card>
+  );
+}
+
+/** Shows a new set of recovery codes once; closing needs the confirmation that they were saved. */
+function CodesDialog({ codes, onClose }: { codes: string[]; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [saved, setSaved] = useState(false);
+
+  // The core asks for the file in the system save dialog.
+  const saveCodes = async (list: string[]) => {
+    try {
+      if (await commands.vaultSaveRecoveryCodes(list)) toast.success(t('unlock.recoveryFileSaved'));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      // The codes are shown once: closing needs the confirmation.
+      onOpenChange={(open) => {
+        if (!open && saved) onClose();
+      }}
+      title={t('unlock.recoveryDialogTitle')}
+      description={t('unlock.recoveryDialogHint')}
+      footer={
+        <>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void writeText(codes.join('\n')).then(
+                () => toast.success(t('unlock.recoveryCopied')),
+                (e: unknown) => toast.error(errorMessage(e)),
+              )
+            }
           >
-            {codes.map((c, i) => (
-              <li key={c} className="flex gap-3">
-                <span className="text-subtle w-4 text-right">{i + 1}</span>
-                <span className="tracking-wide whitespace-nowrap">{c}</span>
-              </li>
-            ))}
-          </ol>
-          <label className="mt-4 flex items-start gap-2.5 text-[13px]">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4 accent-[var(--accent)]"
-              checked={saved}
-              onChange={(e) => setSaved(e.target.checked)}
-            />
-            <span>{t('unlock.recoverySaved')}</span>
-          </label>
-        </Dialog>
+            <Copy className="size-4" />
+            {t('unlock.recoveryCopy')}
+          </Button>
+          <Button variant="secondary" onClick={() => void saveCodes(codes)}>
+            <Download className="size-4" />
+            {t('unlock.recoverySave')}
+          </Button>
+          <Button variant="primary" disabled={!saved} onClick={onClose}>
+            {t('common.done')}
+          </Button>
+        </>
+      }
+    >
+      <ol
+        className="bg-surface-2 selectable grid gap-1.5 rounded-xl px-5 py-4 font-mono text-[14px]"
+        data-testid="recovery-codes"
+      >
+        {codes.map((c, i) => (
+          <li key={c} className="flex gap-3">
+            <span className="text-subtle w-4 text-right">{i + 1}</span>
+            <span className="tracking-wide whitespace-nowrap">{c}</span>
+          </li>
+        ))}
+      </ol>
+      <label className="mt-4 flex items-start gap-2.5 text-[13px]">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 accent-[var(--accent)]"
+          checked={saved}
+          onChange={(e) => setSaved(e.target.checked)}
+        />
+        <span>{t('unlock.recoverySaved')}</span>
+      </label>
+    </Dialog>
+  );
+}
+
+/**
+ * The vault key: rotating it re-encrypts the vault under a new key, so that nothing that held
+ * the old one (a removed password or security key, a used recovery code, a former paired
+ * device) can read it any more.
+ */
+function VaultKey({
+  status,
+  onStatus,
+}: {
+  status: VaultStatus;
+  onStatus: (s: VaultStatus) => void;
+}) {
+  const { t } = useTranslation();
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const canRotate = status.methods.password;
+
+  const rotate = async () => {
+    const ok = await askConfirm({
+      title: t('unlock.rotateTitle'),
+      description: t('unlock.rotateConsequences'),
+      confirm: t('unlock.rotateButton'),
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const result = await commands.vaultRotateKey(password);
+      setPassword('');
+      onStatus(result.status);
+      toast.success(t('unlock.rotateDone'));
+      if (result.logsLost > 0)
+        toast.warning(t('unlock.rotateLogsLost', { count: result.logsLost }));
+      if (result.recoveryCodes.length > 0) setCodes(result.recoveryCodes);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card title={t('unlock.rotateTitle')}>
+      <p className="text-muted text-[13px]">{t('unlock.rotateHint')}</p>
+      {status.rotationSuggested ? (
+        <p className="text-warning mt-2 flex items-start gap-2 text-[13px]" role="note">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+          {t('unlock.rotateSuggested')}
+        </p>
       ) : null}
+      {canRotate ? (
+        <form
+          className="mt-3 flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void rotate();
+          }}
+        >
+          <div className="min-w-56 flex-1">
+            <Field label={t('lock.masterPassword')}>
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              )}
+            </Field>
+          </div>
+          <Button type="submit" variant="secondary" loading={busy} disabled={!password || busy}>
+            {t('unlock.rotateButton')}
+          </Button>
+        </form>
+      ) : (
+        <p className="text-subtle mt-2 text-xs">{t('unlock.rotateNeedsPassword')}</p>
+      )}
+      {codes ? <CodesDialog codes={codes} onClose={() => setCodes(null)} /> : null}
     </Card>
   );
 }

@@ -31,7 +31,7 @@ export const commands = {
 	/**  Opens (selecting it if needed) and unlocks vault `name` with one of its unlock methods. */
 	vaultUnlock: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_unlock", { name, request }, options),
 	/**  Locks the open vault and wipes decrypted data from memory. */
-	vaultLock: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", undefined, options),
+	vaultLock: (reason: LockReason, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", { reason }, options),
 	/**
 	 *  Sets or changes the master password of the open vault, after `proof` that the user can
 	 *  open it. Right after an unlock with a recovery code no proof is needed: the code was it.
@@ -63,8 +63,11 @@ export const commands = {
 	 *    one (or adds another key when two-factor unlock is already on). The password is
 	 *    checked against the password-only slot when there is one.
 	 *  * not `enabled`: replaces every combined slot by a password-only slot with `password`.
+	 * 
+	 *  Both add a way in, so they need fresh `proof` that the user can open the vault, except
+	 *  when turning it on with a password-only slot: then `password` is checked against it.
 	 */
-	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin }, options),
+	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin, proof }, options),
 	/**
 	 *  Creates a new set of recovery codes (replacing any earlier set), after `proof` that the
 	 *  user can open the vault, and returns them. They are shown once: the vault keeps only their
@@ -92,6 +95,23 @@ export const commands = {
 	 *  needs `proof` that the user can open the vault; off deletes the key-store entry.
 	 */
 	vaultSetAutoUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled, proof }, options),
+	/**
+	 *  Ties PIN and device unlock to Termwire's session on this device (`enabled`), or lets them
+	 *  open the vault right after a restart, which needs `proof` that the user can open the
+	 *  vault (it widens what opens it). Switching removes the PIN, which is stored differently in
+	 *  the two modes: set it again afterwards.
+	 */
+	vaultSetSessionUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_session_unlock", { enabled, proof }, options),
+	/**
+	 *  Rotates the vault key of the open vault after checking its master password, which stays.
+	 *  Afterwards nothing that held the old key — a removed password or security key, a used
+	 *  recovery code, a former paired device, an export — can decrypt the vault's data. The vault
+	 *  gets a new id: other devices must be paired again, and sync starts afresh in the storage.
+	 *  Kept: the master password, auto-unlock (with a new key), the session PIN and a new set of
+	 *  recovery codes if it had any. Everything else (device unlock, security keys, a stored
+	 *  PIN) is removed and can be set up again.
+	 */
+	vaultRotateKey: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<RotationResult_Serialize>("vault_rotate_key", { password }, options),
 	listHosts: (options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize[]>("list_hosts", undefined, options),
 	saveHost: (entity: Host_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize>("save_host", { entity }, options),
 	/**  Deletes a host together with its inline secrets and port-forwarding rules. */
@@ -193,8 +213,12 @@ export const commands = {
 	/**
 	 *  Exports the vault to an encrypted `.termwire` file. The destination is chosen in the
 	 *  native save dialog, never by the UI; returns `false` when the user cancels.
+	 * 
+	 *  The file carries the vault key under `passphrase`: a new way to the vault's data, so it
+	 *  needs fresh `proof` that the user can open the vault (see `vault::prove`), as adding an
+	 *  unlock method does. Someone at an unlocked, unattended app cannot take a copy.
 	 */
-	syncExportFile: (passphrase: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("sync_export_file", { passphrase, title }, options),
+	syncExportFile: (passphrase: string, title: string, proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("sync_export_file", { passphrase, title, proof }, options),
 	/**
 	 *  Restores an encrypted `.termwire` file as a new local vault named `name`, protected by
 	 *  the same passphrase as the file (it can be changed afterwards).
@@ -205,8 +229,11 @@ export const commands = {
 	 *  (only while the offer runs: until one device paired, 10 minutes passed, three wrong codes
 	 *  were entered or [`sync_cancel_pairing`]) and returns the QR code plus the short code to
 	 *  show separately. Progress arrives on `events`.
+	 * 
+	 *  The paired device receives the vault key: a new way to the vault's data, so starting an
+	 *  offer needs fresh `proof` that the user can open the vault (see `vault::prove`).
 	 */
-	syncStartPairing: (events: Channel<PairingEvent>, options?: InvokeOptions) => __TAURI_INVOKE<PairingInfo_Serialize>("sync_start_pairing", { events }, options),
+	syncStartPairing: (events: Channel<PairingEvent>, proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PairingInfo_Serialize>("sync_start_pairing", { events, proof }, options),
 	/**
 	 *  Pairs with the device that shows the pairing code: receives the vault over the local
 	 *  network and creates the local replica `name`. Progress arrives on `events`.
@@ -1233,6 +1260,20 @@ export type LocalCommand_Serialize = {
 	env: ([string, string])[],
 };
 
+/**  Why the vault is being locked. */
+export type LockReason = 
+/**
+ *  The user locked it (Lock vault, the shortcut): auto-unlock stays off, also across
+ *  restarts, until the vault is unlocked with another method.
+ */
+"manual" | 
+/**
+ *  Automatically: inactivity, sleep, the screen locking, the app going to the background,
+ *  or leaving the vault for another screen. A vault with auto-unlock reopens with one
+ *  click.
+ */
+"auto";
+
 export type LogContent = {
 	cols: number,
 	rows: number,
@@ -1277,14 +1318,36 @@ export type LogInfo_Serialize = {
 export type MethodsInfo = {
 	/**  Password alone. */
 	password: boolean,
+	/**
+	 *  The master password can be removed: another method that can stand alone remains
+	 *  (see `vault::Slot::can_stand_alone`).
+	 */
+	canRemovePassword: boolean,
 	/**  Password + security key. */
 	twoFactor: boolean,
 	device: boolean,
+	/**  Device unlock can be used on the lock screen now (see [`quick_allowed`]). */
+	deviceReady: boolean,
+	/**  A PIN is set up (a session PIN or a stored one). */
 	pin: boolean,
-	/**  Wrong PINs left before PIN unlock is removed. */
+	/**  The PIN is a session PIN: it works only after another unlock since Termwire started. */
+	sessionPin: boolean,
+	/**  The PIN can be used on the lock screen now. */
+	pinReady: boolean,
+	/**
+	 *  Wrong PINs left before PIN unlock is removed (a stored PIN) or stops working until
+	 *  the next unlock with another method (a session PIN).
+	 */
 	pinAttemptsLeft: number,
+	/**  PIN and device unlock are tied to Termwire's session on this device (the setting). */
+	sessionBound: boolean,
 	passkeys: PasskeyInfo[],
 	autoUnlock: boolean,
+	/**
+	 *  The lock screen may offer auto-unlock as a one-click button: the vault has it and was
+	 *  locked automatically (inactivity, sleep, the screen locking), not by hand.
+	 */
+	autoUnlockReady: boolean,
 	/**  Unused recovery codes. */
 	recoveryCodes: number,
 };
@@ -1635,6 +1698,33 @@ export type ResolvedConfig_Serialize = {
 	config: HostConfig_Serialize,
 	/**  Ancestor groups from closest to farthest. */
 	ancestry: GroupId[],
+};
+
+/**  What rotating the vault key did. */
+export type RotationResult = RotationResult_Serialize | RotationResult_Deserialize;
+
+/**  What rotating the vault key did. */
+export type RotationResult_Deserialize = {
+	status: VaultStatus_Deserialize,
+	/**
+	 *  The new recovery codes (the old ones no longer work), to show once; empty if the vault
+	 *  had none.
+	 */
+	recoveryCodes: string[],
+	/**  Session logs that could not be re-encrypted and can no longer be opened. */
+	logsLost: number,
+};
+
+/**  What rotating the vault key did. */
+export type RotationResult_Serialize = {
+	status: VaultStatus_Serialize,
+	/**
+	 *  The new recovery codes (the old ones no longer work), to show once; empty if the vault
+	 *  had none.
+	 */
+	recoveryCodes: string[],
+	/**  Session logs that could not be re-encrypted and can no longer be opened. */
+	logsLost: number,
 };
 
 /**  Identifier of a [`crate::PortForwardRule`]. */
@@ -2140,7 +2230,9 @@ pin?: string | null } |
 /**  Windows Hello, Touch ID or the key store. */
 { method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin?: string | null } | 
 /**  A single-use recovery code (forgotten password, lost security key). */
-{ method: "recoveryCode"; code: string };
+{ method: "recoveryCode"; code: string } | 
+/**  The auto-unlock key, after an automatic lock (never as proof for a change). */
+{ method: "autoUnlock" };
 
 /**  How to unlock. */
 export type UnlockRequest_Serialize = { method: "password"; password: string } | 
@@ -2151,7 +2243,9 @@ pin: string | null } |
 /**  Windows Hello, Touch ID or the key store. */
 { method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin: string | null } | 
 /**  A single-use recovery code (forgotten password, lost security key). */
-{ method: "recoveryCode"; code: string };
+{ method: "recoveryCode"; code: string } | 
+/**  The auto-unlock key, after an automatic lock (never as proof for a change). */
+{ method: "autoUnlock" };
 
 export type UpdateInfo = UpdateInfo_Serialize | UpdateInfo_Deserialize;
 
@@ -2196,6 +2290,16 @@ export type VaultStatus_Deserialize = {
 	methods: MethodsInfo,
 	/**  The vault was just opened with a recovery code and needs a new master password. */
 	needsNewPassword: boolean,
+	/**
+	 *  A password, security key, device credential or recovery codes were removed or
+	 *  replaced since the vault key was last rotated (see `vault_rotate_key`).
+	 */
+	rotationSuggested: boolean,
+	/**
+	 *  Unlock methods or settings found changed outside Termwire in the vault file, and
+	 *  undone (see `vault::Vault::integrity_issues`).
+	 */
+	integrityIssues: string[],
 	capabilities: UnlockCapabilities_Deserialize,
 };
 
@@ -2211,6 +2315,16 @@ export type VaultStatus_Serialize = {
 	methods: MethodsInfo,
 	/**  The vault was just opened with a recovery code and needs a new master password. */
 	needsNewPassword: boolean,
+	/**
+	 *  A password, security key, device credential or recovery codes were removed or
+	 *  replaced since the vault key was last rotated (see `vault_rotate_key`).
+	 */
+	rotationSuggested: boolean,
+	/**
+	 *  Unlock methods or settings found changed outside Termwire in the vault file, and
+	 *  undone (see `vault::Vault::integrity_issues`).
+	 */
+	integrityIssues: string[],
 	capabilities: UnlockCapabilities_Serialize,
 };
 

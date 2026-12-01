@@ -58,7 +58,7 @@ Pairing copies the vault to a new phone, tablet or computer **directly over your
 
 **On the device that has the vault:**
 
-1. **Settings → Sync & backup → Pair a device.**
+1. **Settings → Sync & backup → Pair a device.** Confirm with one of the vault's unlock methods first: the new device receives the vault key.
 2. A **QR code** and, separately, an 8-character **pairing code** such as `K7QM-2XPA` appear, with "Waiting for the other device…". They are valid for 10 minutes. Keep the window open: the device only accepts a connection while it is shown.
 
 **On the new device:**
@@ -88,7 +88,7 @@ Someone who sees _both_ the QR code and the pairing code, and is on the same net
 
 ## Encrypted backups
 
-**Export** writes the whole vault to one `.termwire` file, protected by a passphrase of its own (at least 8 characters). The file is encrypted with Argon2id and XChaCha20-Poly1305, and any modification is detected.
+**Export** writes the whole vault to one `.termwire` file, protected by a passphrase of its own (at least 8 characters). Termwire asks you to confirm with one of the vault's unlock methods first, since the file opens the vault with that passphrase. The file is encrypted with Argon2id and XChaCha20-Poly1305, and any modification is detected.
 
 To restore, choose **Restore from backup** on the lock screen (or **Import** in Sync & backup) and pick the file. It becomes a new vault on this device, protected by the backup passphrase, which you can change afterwards. Because the file contains the vault's own operations, a restored vault is the same replica and can keep syncing with your other devices.
 

@@ -3,15 +3,17 @@
 //! (key slots, see `crate::unlock`).
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
-use crate::state::{AppState, OpenVault};
+use crate::state::{AppState, OpenVault, SessionKey};
 use crate::unlock::registry::{Startup, may_auto_unlock, startup_decision};
-use crate::unlock::{self, DeviceKind, DeviceUnavailable, Inputs, MethodsInfo, Prepared, platform};
+use crate::unlock::{
+    self, DeviceKind, DeviceUnavailable, Inputs, MethodsInfo, Prepared, QuickSession, platform,
+};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::sync::atomic::Ordering;
 use tauri::State;
 use uuid::Uuid;
-use vault::{CreateOptions, KdfParams, Slot, SlotKind, SlotSecret, Vault};
+use vault::{CreateOptions, KdfParams, Slot, SlotKind, SlotSecret, Vault, VaultError};
 use zeroize::{Zeroize as _, Zeroizing};
 
 /// A vault known on this device.
@@ -53,6 +55,12 @@ pub struct VaultStatus {
     pub methods: MethodsInfo,
     /// The vault was just opened with a recovery code and needs a new master password.
     pub needs_new_password: bool,
+    /// A password, security key, device credential or recovery codes were removed or
+    /// replaced since the vault key was last rotated (see `vault_rotate_key`).
+    pub rotation_suggested: bool,
+    /// Unlock methods or settings found changed outside Termwire in the vault file, and
+    /// undone (see `vault::Vault::integrity_issues`).
+    pub integrity_issues: Vec<String>,
     pub capabilities: UnlockCapabilities,
 }
 
@@ -107,6 +115,21 @@ pub enum UnlockRequest {
     RecoveryCode {
         code: String,
     },
+    /// The auto-unlock key, after an automatic lock (never as proof for a change).
+    AutoUnlock,
+}
+
+/// Why the vault is being locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LockReason {
+    /// The user locked it (Lock vault, the shortcut): auto-unlock stays off, also across
+    /// restarts, until the vault is unlocked with another method.
+    Manual,
+    /// Automatically: inactivity, sleep, the screen locking, the app going to the background,
+    /// or leaving the vault for another screen. A vault with auto-unlock reopens with one
+    /// click.
+    Auto,
 }
 
 impl std::fmt::Debug for UnlockRequest {
@@ -119,6 +142,7 @@ impl std::fmt::Debug for UnlockRequest {
             Self::Pin { .. } => "Pin",
             Self::Passkey { .. } => "Passkey",
             Self::RecoveryCode { .. } => "RecoveryCode",
+            Self::AutoUnlock => "AutoUnlock",
         };
         write!(f, "UnlockRequest::{method}(<redacted>)")
     }
@@ -136,7 +160,7 @@ impl Drop for UnlockRequest {
             Self::Pin { pin } => pin.zeroize(),
             Self::Passkey { pin } => pin.zeroize(),
             Self::RecoveryCode { code } => code.zeroize(),
-            Self::Device => {}
+            Self::Device | Self::AutoUnlock => {}
         }
     }
 }
@@ -226,14 +250,28 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
             })
             .collect()
     })?;
-    let (active, locked, methods) = match state.vault.lock().as_ref() {
-        Some(open) => (
-            Some(open.name.clone()),
-            open.vault.is_locked(),
-            MethodsInfo::of(open.vault.slots()),
-        ),
-        None => (None, true, MethodsInfo::default()),
-    };
+    let (active, locked, methods, rotation_suggested, integrity_issues) =
+        match state.vault.lock().as_ref() {
+            Some(open) => (
+                Some(open.name.clone()),
+                open.vault.is_locked(),
+                MethodsInfo::for_vault(
+                    &open.vault,
+                    state
+                        .sessions
+                        .lock()
+                        .get(&(open.name.clone(), open.vault.vault_id())),
+                ),
+                open.vault.rotation_suggested(),
+                open.vault.integrity_issues().to_vec(),
+            ),
+            None => (None, true, MethodsInfo::default(), false, Vec::new()),
+        };
+    let mut methods = methods;
+    if let Some(name) = &active {
+        methods.auto_unlock_ready =
+            methods.auto_unlock && !state.update_registry(|r| r.locked_by_hand(name))?;
+    }
     let needs_new_password = !locked && active.is_some() && *state.recovered.lock() == active;
     Ok(VaultStatus {
         vaults: names,
@@ -242,6 +280,8 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
         locked,
         methods,
         needs_new_password,
+        rotation_suggested,
+        integrity_issues,
         capabilities: capabilities().await,
     })
 }
@@ -250,6 +290,86 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
 pub fn record_opened(state: &AppState, name: &str, id: Uuid) {
     if let Err(e) = state.update_registry(|r| r.opened(name, id, now_ms())) {
         tracing::warn!(error = %e, "could not update the vault registry");
+    }
+    start_session(state, name, id);
+}
+
+/// Remembers that vault `id` was unlocked in this process (see [`AppState::sessions`]) and
+/// prepares its session PIN.
+fn start_session(state: &AppState, name: &str, id: Uuid) {
+    let session = state
+        .vault
+        .lock()
+        .as_ref()
+        .filter(|o| !o.vault.is_locked() && o.name == name && o.vault.vault_id() == id)
+        .map(|o| QuickSession::after_unlock(&o.vault));
+    if let Some(session) = session {
+        state.sessions.lock().insert((name.to_owned(), id), session);
+    }
+}
+
+/// What unlocking needs to know about a vault, read without holding its lock afterwards.
+struct Snapshot {
+    name: String,
+    slots: Vec<Slot>,
+    vault_id: Uuid,
+    session_bound: bool,
+    session_pin: bool,
+}
+
+impl Snapshot {
+    fn of(name: &str, v: &Vault) -> Self {
+        Self {
+            name: name.to_owned(),
+            slots: v.slots().to_vec(),
+            vault_id: v.vault_id(),
+            session_bound: v.session_bound(),
+            session_pin: v.has_quick_pin(),
+        }
+    }
+
+    /// The vault's entry in [`AppState::sessions`].
+    fn key(&self) -> SessionKey {
+        (self.name.clone(), self.vault_id)
+    }
+
+    /// Whether `request` is a session PIN.
+    fn is_session_pin(&self, request: &UnlockRequest) -> bool {
+        self.session_pin && matches!(request, UnlockRequest::Pin { .. })
+    }
+}
+
+/// Runs one counted session PIN attempt for vault `vault_id`: `f` gets the in-memory wrap and
+/// runs on a blocking thread (Argon2id). It returns `None` when it made no attempt (the vault
+/// was unlocked in the meantime), which takes the count back without resetting it.
+async fn session_pin_attempt(
+    state: &AppState,
+    key: SessionKey,
+    f: impl FnOnce(vault::QuickUnlock) -> CmdResult<Option<Result<(), VaultError>>> + Send + 'static,
+) -> CmdResult<()> {
+    let wrap = unlock::begin_quick_attempt(state.sessions.lock().get_mut(&key))?;
+    let outcome = tauri::async_runtime::spawn_blocking(move || f(wrap))
+        .await
+        .map_err(join_err)?;
+    let mut sessions = state.sessions.lock();
+    let result = match outcome {
+        Ok(Some(result)) => result,
+        other => {
+            if let Some(s) = sessions.get_mut(&key) {
+                s.failures = s.failures.saturating_sub(1);
+            }
+            return other.map(drop);
+        }
+    };
+    unlock::end_quick_attempt(sessions.get_mut(&key), &result);
+    result.map_err(|e| unlock::quick_error(e, sessions.get(&key)))
+}
+
+/// The PIN of a PIN request.
+fn request_pin(request: &UnlockRequest) -> Zeroizing<String> {
+    match request {
+        UnlockRequest::Pin { pin } => Zeroizing::new(pin.clone()),
+        _ => Zeroizing::new(String::new()),
     }
 }
 
@@ -358,8 +478,8 @@ pub async fn vault_select(
         state.vault.lock().as_ref().is_some_and(|o| {
             o.vault.is_locked() && o.vault.slot_of(SlotKind::AutoUnlock).is_some()
         });
-    let locked_by_user = state.locked_by_user.lock().contains(&name);
-    if may_auto_unlock(has_slot, locked_by_user)
+    let locked_by_hand = state.update_registry(|r| r.locked_by_hand(&name))?;
+    if may_auto_unlock(has_slot, locked_by_hand)
         && let Err(e) = unlock_with(&app, &state, &name, Method::Auto).await
     {
         tracing::warn!(error = %e, "auto-unlock failed; showing the lock screen");
@@ -392,6 +512,11 @@ pub async fn vault_create(
         ));
     }
     let device = platform::device();
+    if password.is_none() && device.kind() == DeviceKind::KeyStore {
+        return Err(CmdError::invalid(
+            "choose a master password: device unlock through the system key store cannot be the only way into a vault",
+        ));
+    }
     let prepared = if request.device_unlock {
         Some(unlock::prepare_device(device.as_ref(), &request.name).await?)
     } else {
@@ -433,12 +558,22 @@ pub async fn vault_create(
 
 /// Gathers a slot's inputs (prompting for Hello / Touch ID / a security key if needed)
 /// without holding the vault lock.
-async fn gather(slots: &[Slot], vault_id: Uuid, method: &Method) -> CmdResult<Inputs> {
+async fn gather(state: &AppState, snap: &Snapshot, method: &Method) -> CmdResult<Inputs> {
+    let (slots, vault_id) = (snap.slots.as_slice(), snap.vault_id);
     let ks = platform::key_store();
     let request = match method {
         Method::Auto => return unlock::auto_input(slots, ks.as_ref(), vault_id),
         Method::Ui(r) => r,
     };
+    if matches!(request, UnlockRequest::Device | UnlockRequest::Pin { .. })
+        && !unlock::quick_allowed(
+            snap.session_bound,
+            slots,
+            state.sessions.lock().contains_key(&snap.key()),
+        )
+    {
+        return Err(unlock::quick_not_yet());
+    }
     match request {
         UnlockRequest::Password { password } => unlock::password_input(slots, password),
         UnlockRequest::TwoFactor { password, pin } => {
@@ -451,12 +586,24 @@ async fn gather(slots: &[Slot], vault_id: Uuid, method: &Method) -> CmdResult<In
             .await
         }
         UnlockRequest::Device => unlock::device_input(slots, platform::device().as_ref()).await,
-        UnlockRequest::Pin { pin } => unlock::pin_input(slots, ks.as_ref(), vault_id, pin),
+        UnlockRequest::Pin { pin } => {
+            // May ask the TPM, which takes a moment.
+            let (slots, pin) = (slots.to_vec(), Zeroizing::new(pin.clone()));
+            tauri::async_runtime::spawn_blocking(move || {
+                unlock::pin_input(&slots, ks.as_ref(), vault_id, &pin)
+            })
+            .await
+            .map_err(join_err)?
+        }
         UnlockRequest::Passkey { pin } => {
             unlock::passkey_input(slots, platform::passkeys().as_ref(), None, pin.as_deref()).await
         }
         UnlockRequest::RecoveryCode { .. } => Err(CmdError::internal(
             "recovery codes are not gathered as slot inputs",
+        )),
+        // Unlocking with it goes through `Method::Auto`; it never confirms a change.
+        UnlockRequest::AutoUnlock => Err(CmdError::invalid(
+            "auto-unlock cannot confirm this; use another unlock method",
         )),
     }
 }
@@ -483,24 +630,29 @@ async fn unlock_with_recovery_code(
     let code = Zeroizing::new(code.to_owned());
     let slot = state.vault.clone();
     let name2 = name.to_owned();
-    let vault_id = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Uuid> {
+    let unlocked = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Option<Uuid>> {
         let mut guard = slot.lock();
         let open = guard
             .as_mut()
             .filter(|o| o.name == name2)
             .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "another vault was selected"))?;
-        if open.vault.is_locked() {
-            open.vault
-                .unlock_with_recovery_code(&code)
-                .map_err(recovery_code_error)?;
+        // Already open: the code was not checked, so it proves nothing (it must not stand in
+        // for the proof a new master password needs).
+        if !open.vault.is_locked() {
+            return Ok(None);
         }
-        Ok(open.vault.vault_id())
+        open.vault
+            .unlock_with_recovery_code(&code)
+            .map_err(recovery_code_error)?;
+        Ok(Some(open.vault.vault_id()))
     })
     .await
     .map_err(join_err)??;
+    let Some(vault_id) = unlocked else {
+        return Ok(());
+    };
     *state.recovered.lock() = Some(name.to_owned());
     record_opened(state, name, vault_id);
-    state.locked_by_user.lock().remove(name);
     Ok(())
 }
 
@@ -511,7 +663,7 @@ async fn unlock_with(
     request: Method,
 ) -> CmdResult<()> {
     select(app, state, name).await?;
-    let (slots, vault_id) = {
+    let snap = {
         let guard = state.vault.lock();
         let open = guard
             .as_ref()
@@ -519,26 +671,65 @@ async fn unlock_with(
         if !open.vault.is_locked() {
             return Ok(());
         }
-        (open.vault.slots().to_vec(), open.vault.vault_id())
+        Snapshot::of(&open.name, &open.vault)
     };
-    let inputs = gather(&slots, vault_id, &request).await?;
+    let vault_id = snap.vault_id;
     let slot = state.vault.clone();
     let name2 = name.to_owned();
-    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
-        let mut guard = slot.lock();
-        let open = guard
-            .as_mut()
-            .filter(|o| o.name == name2 && o.vault.vault_id() == vault_id)
-            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "another vault was selected"))?;
-        if open.vault.is_locked() {
-            unlock::apply_unlock(&mut open.vault, &inputs, platform::key_store().as_ref())?;
+    match &request {
+        Method::Ui(r) if snap.is_session_pin(r) => {
+            let pin = request_pin(r);
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let done2 = done.clone();
+            session_pin_attempt(state, snap.key(), move |wrap| {
+                let mut guard = slot.lock();
+                let open = guard
+                    .as_mut()
+                    .filter(|o| o.name == name2 && o.vault.vault_id() == vault_id)
+                    .ok_or_else(|| {
+                        CmdError::new(ErrorCode::NoVault, "another vault was selected")
+                    })?;
+                if !open.vault.is_locked() {
+                    return Ok(None);
+                }
+                let result = open.vault.unlock_quick(&wrap, pin.as_bytes());
+                done2.store(result.is_ok(), Ordering::SeqCst);
+                Ok(Some(result))
+            })
+            .await?;
+            if !done.load(Ordering::SeqCst) {
+                return Ok(());
+            }
         }
-        Ok(())
-    })
-    .await
-    .map_err(join_err)??;
+        _ => {
+            let inputs = gather(state, &snap, &request).await?;
+            let unlocked = tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
+                let ks = platform::key_store();
+                let mut guard = slot.lock();
+                let open = guard
+                    .as_mut()
+                    .filter(|o| o.name == name2 && o.vault.vault_id() == vault_id)
+                    .ok_or_else(|| {
+                        CmdError::new(ErrorCode::NoVault, "another vault was selected")
+                    })?;
+                // Opened in the meantime: these inputs were not checked.
+                if !open.vault.is_locked() {
+                    return Ok(false);
+                }
+                unlock::apply_unlock(&mut open.vault, &inputs, ks.as_ref())?;
+                if let Err(e) = unlock::migrate_pin(&mut open.vault, &inputs, ks.as_ref()) {
+                    tracing::warn!(error = %e, "could not turn the PIN into a session PIN");
+                }
+                Ok(true)
+            })
+            .await
+            .map_err(join_err)??;
+            if !unlocked {
+                return Ok(());
+            }
+        }
+    }
     record_opened(state, name, vault_id);
-    state.locked_by_user.lock().remove(name);
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         crate::commands::forwarding::autostart(&app2).await;
@@ -555,10 +746,20 @@ pub async fn vault_unlock(
     name: String,
     request: UnlockRequest,
 ) -> CmdResult<VaultStatus> {
-    if let UnlockRequest::RecoveryCode { code } = &request {
-        unlock_with_recovery_code(&app, &state, &name, code).await?;
-    } else {
-        unlock_with(&app, &state, &name, Method::Ui(request)).await?;
+    match &request {
+        UnlockRequest::RecoveryCode { code } => {
+            unlock_with_recovery_code(&app, &state, &name, code).await?;
+        }
+        UnlockRequest::AutoUnlock => {
+            if state.update_registry(|r| r.locked_by_hand(&name))? {
+                return Err(CmdError::new(
+                    ErrorCode::Authentication,
+                    "this vault was locked by hand: unlock it with another method",
+                ));
+            }
+            unlock_with(&app, &state, &name, Method::Auto).await?;
+        }
+        _ => unlock_with(&app, &state, &name, Method::Ui(request)).await?,
     }
     status(&state).await
 }
@@ -581,13 +782,28 @@ pub async fn vault_delete(
         return Err(CmdError::not_found(format!("no vault named {name}")));
     }
     let mut check = Vault::open(&path)?;
-    let (slots, vault_id) = (check.slots().to_vec(), check.vault_id());
+    let snap = Snapshot::of(&name, &check);
+    let vault_id = snap.vault_id;
+    if snap.is_session_pin(&request) {
+        let pin = request_pin(&request);
+        let shared = std::sync::Arc::new(parking_lot::Mutex::new(check));
+        let handle = shared.clone();
+        session_pin_attempt(&state, snap.key(), move |wrap| {
+            Ok(Some(handle.lock().unlock_quick(&wrap, pin.as_bytes())))
+        })
+        .await?;
+        check = std::sync::Arc::into_inner(shared)
+            .ok_or_else(|| CmdError::internal("the vault handle is still in use"))?
+            .into_inner();
+    }
     let inputs = match &request {
+        _ if !check.is_locked() => None,
         UnlockRequest::RecoveryCode { .. } => None,
-        r => Some(gather(&slots, vault_id, &Method::Ui(r.clone())).await?),
+        r => Some(gather(&state, &snap, &Method::Ui(r.clone())).await?),
     };
     let (check, logs, targets) = tauri::async_runtime::spawn_blocking(move || {
         match (&request, &inputs) {
+            _ if !check.is_locked() => {}
             (UnlockRequest::RecoveryCode { code }, _) => {
                 check
                     .unlock_with_recovery_code(code)
@@ -659,7 +875,7 @@ pub async fn vault_delete(
             let _ = std::fs::remove_dir_all(dir);
         }
     }
-    state.locked_by_user.lock().remove(&name);
+    state.sessions.lock().remove(&(name.clone(), vault_id));
     if state.recovered.lock().as_deref() == Some(name.as_str()) {
         *state.recovered.lock() = None;
     }
@@ -715,15 +931,17 @@ async fn remove_with_retry(path: &std::path::Path) -> std::io::Result<()> {
 /// Emitted after the core locks the vault on its own (e.g. when the computer sleeps).
 pub const VAULT_LOCKED: &str = "vault://locked";
 
-/// Locks the open vault because the user asked (or auto-lock / sleep did): like
-/// [`lock_inner`], and the vault will not auto-unlock again until the app restarts or the
-/// user unlocks it.
-pub async fn lock_vault(app: &tauri::AppHandle) {
+/// Locks the open vault like [`lock_inner`]. Locked by hand, it will not auto-unlock again
+/// (not even after a restart) until it is unlocked with another method; locked automatically,
+/// the lock screen offers auto-unlock as a button.
+pub async fn lock_vault(app: &tauri::AppHandle, reason: LockReason) {
     use tauri::Manager;
     let state = app.state::<AppState>();
     let name = state.vault.lock().as_ref().map(|o| o.name.clone());
-    if let Some(name) = name {
-        state.locked_by_user.lock().insert(name);
+    if let (Some(name), LockReason::Manual) = (name, reason)
+        && let Err(e) = state.update_registry(|r| r.lock_by_hand(&name))
+    {
+        tracing::warn!(error = %e, "could not record the manual lock");
     }
     lock_inner(app).await;
 }
@@ -744,8 +962,16 @@ async fn lock_inner(app: &tauri::AppHandle) {
         .await;
     app.state::<crate::commands::complete::CompletionState>()
         .clear();
-    if let Some(open) = app.state::<AppState>().vault.lock().as_mut() {
-        open.vault.lock();
+    {
+        let state = app.state::<AppState>();
+        let mut slot = state.vault.lock();
+        match slot.as_mut() {
+            Some(open) => open.vault.lock(),
+            // Sync has borrowed the vault: it is locked when it comes back.
+            None => state
+                .lock_pending
+                .store(true, std::sync::atomic::Ordering::SeqCst),
+        }
     }
     // Until a new password is set, the next unlock needs a recovery code again anyway.
     *app.state::<AppState>().recovered.lock() = None;
@@ -758,8 +984,9 @@ async fn lock_inner(app: &tauri::AppHandle) {
 pub async fn vault_lock(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
+    reason: LockReason,
 ) -> CmdResult<VaultStatus> {
-    lock_vault(&app).await;
+    lock_vault(&app, reason).await;
     status(&state).await
 }
 
@@ -773,15 +1000,35 @@ fn unlocked_slots(state: &AppState) -> CmdResult<(Vec<Slot>, Uuid)> {
 /// Checks `proof` that the user can open the open, unlocked vault (any of its unlock methods;
 /// a recovery code is used up) before a change that adds a way in. Prompts for Windows Hello,
 /// Touch ID or a security key if the proof needs one.
-async fn prove(state: &AppState, proof: Option<UnlockRequest>) -> CmdResult<()> {
+pub(crate) async fn prove(state: &AppState, proof: Option<UnlockRequest>) -> CmdResult<()> {
     let proof = proof
         .ok_or_else(|| CmdError::invalid("confirm with one of the vault's unlock methods first"))?;
-    let (slots, vault_id) = unlocked_slots(state)?;
+    let snap = {
+        let guard = state.vault.lock();
+        let open = guard
+            .as_ref()
+            .filter(|o| !o.vault.is_locked())
+            .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+        Snapshot::of(&open.name, &open.vault)
+    };
+    let vault_id = snap.vault_id;
+    let slot = state.vault.clone();
+    if snap.is_session_pin(&proof) {
+        let pin = request_pin(&proof);
+        return session_pin_attempt(state, snap.key(), move |wrap| {
+            let guard = slot.lock();
+            let open = guard
+                .as_ref()
+                .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
+                .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+            Ok(Some(open.vault.prove_quick(&wrap, pin.as_bytes())))
+        })
+        .await;
+    }
     let inputs = match &proof {
         UnlockRequest::RecoveryCode { .. } => None,
-        r => Some(gather(&slots, vault_id, &Method::Ui(r.clone())).await?),
+        r => Some(gather(state, &snap, &Method::Ui(r.clone())).await?),
     };
-    let slot = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
         let mut guard = slot.lock();
         let open = guard
@@ -897,6 +1144,7 @@ pub async fn vault_set_password(
             password: Some(Zeroizing::new(password.as_bytes().to_vec())),
             factor: None,
             account: None,
+            tpm_key: None,
         };
         add(&state, prepared, combined).await?;
     }
@@ -963,7 +1211,38 @@ pub async fn vault_set_pin(
     let pin = pin.map(Zeroizing::new);
     let (slots, vault_id) = unlocked_slots(&state)?;
     let existing = ids_of(&slots, SlotKind::Pin);
+    let session_bound = state.with_vault(|v| Ok(v.session_bound()))?;
     match pin {
+        Some(pin) if session_bound => {
+            unlock::check_pin(&pin)?;
+            prove(&state, proof).await?;
+            let slot = state.vault.clone();
+            let wrap = tauri::async_runtime::spawn_blocking(move || -> CmdResult<_> {
+                let kdf = unlock::pin_kdf()?;
+                let mut guard = slot.lock();
+                let open = guard
+                    .as_mut()
+                    .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
+                    .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+                Ok(open.vault.set_quick_pin(pin.as_bytes(), kdf)?)
+            })
+            .await
+            .map_err(join_err)??;
+            {
+                let name = state
+                    .vault
+                    .lock()
+                    .as_ref()
+                    .map(|o| o.name.clone())
+                    .unwrap_or_default();
+                let mut sessions = state.sessions.lock();
+                let session = sessions.entry((name, vault_id)).or_default();
+                session.pin = Some(wrap);
+                session.failures = 0;
+            }
+            // A stored PIN of this vault is replaced.
+            remove(&state, existing).await?;
+        }
         Some(pin) => {
             // Before the proof, so a bad PIN does not use up a recovery code.
             unlock::check_pin(&pin)?;
@@ -982,12 +1261,57 @@ pub async fn vault_set_pin(
             // The replaced slot's device secret is no longer needed.
             let ks = platform::key_store();
             for s in old {
-                if let Ok(a) = unlock::meta_str(&s.meta, "account") {
-                    let _ = ks.delete(a);
-                }
+                let _ = unlock::forget_secret(&s, vault_id, ks.as_ref());
             }
+            // Nor is a session PIN.
+            forget_session_pin(&state)?;
         }
-        None => remove(&state, existing).await?,
+        None => {
+            remove(&state, existing).await?;
+            forget_session_pin(&state)?;
+        }
+    }
+    status(&state).await
+}
+
+/// Removes the session PIN of the open, unlocked vault, in the file and in memory.
+fn forget_session_pin(state: &AppState) -> CmdResult<()> {
+    let key = {
+        let mut guard = state.vault.lock();
+        let open = guard
+            .as_mut()
+            .filter(|o| !o.vault.is_locked())
+            .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+        open.vault.remove_quick_pin()?;
+        (open.name.clone(), open.vault.vault_id())
+    };
+    if let Some(s) = state.sessions.lock().get_mut(&key) {
+        s.pin = None;
+        s.failures = 0;
+    }
+    Ok(())
+}
+
+/// Ties PIN and device unlock to Termwire's session on this device (`enabled`), or lets them
+/// open the vault right after a restart, which needs `proof` that the user can open the
+/// vault (it widens what opens it). Switching removes the PIN, which is stored differently in
+/// the two modes: set it again afterwards.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_set_session_unlock(
+    state: State<'_, AppState>,
+    enabled: bool,
+    proof: Option<UnlockRequest>,
+) -> CmdResult<VaultStatus> {
+    if !enabled {
+        prove(&state, proof).await?;
+    }
+    let (slots, _) = unlocked_slots(&state)?;
+    state.with_vault(|v| Ok(v.set_session_bound(enabled)?))?;
+    if enabled {
+        remove(&state, ids_of(&slots, SlotKind::Pin)).await?;
+    } else {
+        forget_session_pin(&state)?;
     }
     status(&state).await
 }
@@ -1148,6 +1472,9 @@ pub async fn vault_remove_recovery_codes(state: State<'_, AppState>) -> CmdResul
 ///   one (or adds another key when two-factor unlock is already on). The password is
 ///   checked against the password-only slot when there is one.
 /// * not `enabled`: replaces every combined slot by a password-only slot with `password`.
+///
+/// Both add a way in, so they need fresh `proof` that the user can open the vault, except
+/// when turning it on with a password-only slot: then `password` is checked against it.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_set_two_factor(
@@ -1156,6 +1483,7 @@ pub async fn vault_set_two_factor(
     password: String,
     label: String,
     pin: Option<String>,
+    proof: Option<UnlockRequest>,
 ) -> CmdResult<VaultStatus> {
     let password = Zeroizing::new(password);
     let pin = pin.map(Zeroizing::new);
@@ -1190,6 +1518,10 @@ pub async fn vault_set_two_factor(
             return Err(CmdError::invalid(
                 "set a master password first: two-factor unlock combines it with a security key",
             ));
+        } else {
+            // Another key for two-factor unlock: nothing to check `password` against without
+            // a key, so the user proves they can open the vault first.
+            prove(&state, proof).await?;
         }
         let label = if label.trim().is_empty() {
             "Security key".to_owned()
@@ -1208,6 +1540,8 @@ pub async fn vault_set_two_factor(
         if combined.is_empty() {
             return status(&state).await;
         }
+        // The password alone will open the vault: a new way in.
+        prove(&state, proof).await?;
         let prepared = Prepared {
             kind: SlotKind::Password,
             label: String::new(),
@@ -1216,10 +1550,194 @@ pub async fn vault_set_two_factor(
             password: Some(Zeroizing::new(password.as_bytes().to_vec())),
             factor: None,
             account: None,
+            tpm_key: None,
         };
         add(&state, prepared, combined).await?;
     }
     status(&state).await
+}
+
+/// What rotating the vault key did.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RotationResult {
+    pub status: VaultStatus,
+    /// The new recovery codes (the old ones no longer work), to show once; empty if the vault
+    /// had none.
+    pub recovery_codes: Vec<String>,
+    /// Session logs that could not be re-encrypted and can no longer be opened.
+    pub logs_lost: u32,
+}
+
+/// Rotates the vault key of the open vault after checking its master password, which stays.
+/// Afterwards nothing that held the old key — a removed password or security key, a used
+/// recovery code, a former paired device, an export — can decrypt the vault's data. The vault
+/// gets a new id: other devices must be paired again, and sync starts afresh in the storage.
+/// Kept: the master password, auto-unlock (with a new key), the session PIN and a new set of
+/// recovery codes if it had any. Everything else (device unlock, security keys, a stored
+/// PIN) is removed and can be set up again.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_rotate_key(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    password: String,
+) -> CmdResult<RotationResult> {
+    use tauri::Manager as _;
+    let password = Zeroizing::new(password);
+    if app.state::<crate::sessions::SessionManager>().count() > 0 {
+        return Err(CmdError::invalid(
+            "close all sessions first: their logs are being written with the current key",
+        ));
+    }
+    let (name, snap) = {
+        let guard = state.vault.lock();
+        let open = guard
+            .as_ref()
+            .filter(|o| !o.vault.is_locked())
+            .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+        (open.name.clone(), Snapshot::of(&open.name, &open.vault))
+    };
+    let password_slot = snap
+        .slots
+        .iter()
+        .find(|s| s.kind == SlotKind::Password)
+        .ok_or_else(|| {
+            CmdError::invalid(
+                "rotating the vault key needs a master password: set one first (with two-factor unlock on, turn it off first)",
+            )
+        })?
+        .id;
+    let recovery_codes = snap.slots.iter().any(|s| s.kind == SlotKind::RecoveryCode);
+    let auto_unlock = snap.slots.iter().any(|s| s.kind == SlotKind::AutoUnlock);
+    let new_id = Uuid::new_v4();
+    let kdf = kdf()?;
+    let slot = state.vault.clone();
+    let vault_id = snap.vault_id;
+    let app2 = app.clone();
+    let (rotated, logs, keys) = tauri::async_runtime::spawn_blocking(move || {
+        let ks = platform::key_store();
+        let mut guard = slot.lock();
+        let open = guard
+            .as_mut()
+            .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
+            .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+        // Again under the vault lock: a session started since would log with the old key.
+        if app2.state::<crate::sessions::SessionManager>().count() > 0 {
+            return Err(CmdError::invalid(
+                "close all sessions first: their logs are being written with the current key",
+            ));
+        }
+        open.vault
+            .verify_slot(password_slot, &SlotSecret::password(password.as_bytes()))
+            .map_err(|e| match e {
+                VaultError::Authentication => {
+                    CmdError::new(ErrorCode::Authentication, "wrong master password")
+                }
+                e => e.into(),
+            })?;
+        // An unreadable index stops the rotation: its logs would be lost unnoticed.
+        let logs: Vec<session_log::LogId> = crate::commands::logs::load_index_strict(&open.vault)?
+            .logs
+            .iter()
+            .map(|m| m.id)
+            .collect();
+        let old_key = open
+            .vault
+            .derive_subkey(crate::commands::logs::LOG_KEY_PURPOSE)?;
+        let auto = if auto_unlock {
+            Some(unlock::prepare_auto_unlock(ks.as_ref(), new_id)?)
+        } else {
+            None
+        };
+        let mut keep = vec![vault::NewSlot::password(password.as_bytes(), kdf)];
+        keep.extend(auto.as_ref().map(Prepared::as_new));
+        // Per-device sync state belongs to the old id.
+        let sync_state = format!("{}:{}", vault::SETTINGS_KIND, sync::STATE_SETTINGS_PREFIX);
+        let rotated = open
+            .vault
+            .rotate_key(new_id, &keep, recovery_codes, &|r| {
+                r.starts_with(&sync_state)
+            })
+            .inspect_err(|_| {
+                if let Some(p) = &auto {
+                    p.discard(ks.as_ref());
+                }
+            })?;
+        let new_key = open
+            .vault
+            .derive_subkey(crate::commands::logs::LOG_KEY_PURPOSE)?;
+        Ok::<_, CmdError>((rotated, logs, (old_key, new_key)))
+    })
+    .await
+    .map_err(join_err)??;
+
+    // Session logs: re-encrypted under the new key's log subkey.
+    let logs_dir = crate::commands::logs::logs_dir(&state);
+    let logs_lost = tauri::async_runtime::spawn_blocking(move || {
+        let (old, new) = keys;
+        logs.into_iter()
+            .filter(|id| !rekey_log(&logs_dir, *id, &old, &new))
+            .count() as u32
+    })
+    .await
+    .map_err(join_err)?;
+
+    // What the old slots kept outside the file: key-store entries, TPM keys, Windows Hello
+    // and Secure Enclave keys.
+    let ks = platform::key_store();
+    let device = platform::device();
+    for s in &rotated.removed {
+        if unlock::forget_slot(s, rotated.old_vault_id, ks.as_ref()) {
+            let _ = device.remove(&s.meta).await;
+        }
+    }
+    state
+        .sessions
+        .lock()
+        .remove(&(name.clone(), rotated.old_vault_id));
+    record_opened(&state, &name, new_id);
+    Ok(RotationResult {
+        status: status(&state).await?,
+        recovery_codes: rotated
+            .recovery_codes
+            .iter()
+            .map(|c| c.as_str().to_owned())
+            .collect(),
+        logs_lost,
+    })
+}
+
+/// Re-encrypts session log `id` from `old` to `new` in place (through a temporary file).
+/// Returns whether the log is readable with `new` afterwards (a missing file counts as fine).
+fn rekey_log(
+    dir: &std::path::Path,
+    id: session_log::LogId,
+    old: &vault::SymmetricKey,
+    new: &vault::SymmetricKey,
+) -> bool {
+    let path = dir.join(format!("{}.sshlog", id.0));
+    if !path.exists() {
+        return true;
+    }
+    let tmp = path.with_extension("sshlog.rekey");
+    let result = (|| -> Result<(), session_log::LogError> {
+        let src = std::io::BufReader::new(std::fs::File::open(&path)?);
+        let mut dst = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        session_log::rekey(src, &mut dst, old, new, id)?;
+        // On disk before it replaces the only readable copy.
+        dst.into_inner()
+            .map_err(std::io::IntoInnerError::into_error)?
+            .sync_all()?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        tracing::warn!(error = %e, "could not re-encrypt a session log");
+        let _ = std::fs::remove_file(&tmp);
+        return false;
+    }
+    true
 }
 
 /// Auto-unlock on this device: opens the vault at startup without any prompt (opt-in). On

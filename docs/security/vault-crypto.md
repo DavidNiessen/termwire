@@ -62,20 +62,49 @@ The AAD authenticates the slot's kind, KDF parameters, metadata (credential ids,
 
 Rules enforced by the core:
 
-- At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, and a recovery code when it is used, so they never count. Neither does auto-unlock: alone, the vault would depend on one key-store entry that every program of the user can read, and be lost with it. You cannot remove the last other method, and a vault cannot be created with only these.
+- At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, and a recovery code when it is used, so they never count. Neither does auto-unlock: alone, the vault would depend on one key-store entry that every program of the user can read, and be lost with it. The same goes for device unlock on Linux, iOS and Android, whose factor is a plain key in the OS key store opened without a prompt of its own (`meta.type = "keyStore"`). You cannot remove the last other method, and a vault cannot be created with only these.
 - Slot changes need the unlocked vault (the VK). Removing a slot also deletes its key-store entry and its Windows Hello or Secure Enclave key.
-- Every change that adds a way in — setting or changing the master password or the PIN, adding a security key, turning on device unlock or auto-unlock, creating recovery codes — also needs **fresh proof** that you can open the vault (any of its unlock methods; a recovery code is used up), like deleting the vault. An unlocked vault left alone does not let someone at the keyboard add their own way in. Right after unlocking with a recovery code, the code counts as that proof for the new master password. Removing a method needs no proof.
+- Every change that adds a way in — setting or changing the master password or the PIN, adding a security key, turning two-factor unlock on with an existing key set or off, turning on device unlock or auto-unlock, letting PIN and device unlock work right after a restart, creating recovery codes — and everything that hands out the VK — exporting a `.termwire` backup, offering the vault to a new device — also needs **fresh proof** that you can open the vault (any of its unlock methods except auto-unlock; a recovery code is used up), like deleting the vault. An unlocked vault left alone does not let someone at the keyboard add their own way in. Right after unlocking with a recovery code, the code counts as that proof for the new master password. Removing a method needs no proof.
 - Header changes run in one SQLite write transaction that re-reads the stored header, so two handles of the same file (the app and the delete dialog's check, for example) neither lose nor undo each other's changes.
 - With two-factor unlock on, the password-only slot is **replaced** by a `password-passkey` slot, so the password alone no longer opens the vault. Several security keys can be added for two-factor unlock (each its own combined slot).
 
-### What the header does not protect
+### Header integrity
 
-The AAD binds each slot on its own. The header as a whole — the list of slots and their failure counters — is plain JSON without a MAC, so someone who can **write** the vault file can:
+The AAD binds each slot on its own; the header as a whole is plain JSON. Since this version it carries an integrity record, written with every header change made while the vault is unlocked:
 
-- delete slots, or reset a PIN slot's failure counter (with that much access they can usually also copy the file and the PIN's device secret and guess offline, see [PIN](#pin-pin)),
-- put back an **older copy** of a slot, for example a password slot from a backup of the file: the old password then opens the vault again, and so does a removed security key or a used recovery code. Removing a method or changing the password therefore protects only against people who never had a copy of the file with the old slot.
+```text
+integrity = { slots: [hex(SHA-256(json(slot without its failure counter)))],
+              quickPin: hex(SHA-256(json(session PIN))) | null, sessionBound, mac }
+mac = HMAC-SHA256(HKDF-SHA256(salt = vault id, VK, info = "termwire/header-mac/v1"),
+                  json(vault id, slots, quickPin, sessionBound))
+```
 
-The VK itself never changes. Changing the password or removing a method re-wraps the VK but does not re-encrypt the data, so anyone who ever held the VK (an old slot and its secret, a former paired device, an export and its passphrase) can decrypt this vault's data — also data written later, if they get the file or the sync storage. There is no header MAC and no key rotation yet. If an unlock method or a copy of the file may be compromised, treat the secrets in the vault as exposed: change them, and start a new vault (restoring a backup or pairing keeps the old vault key).
+On every unlock, and whenever another handle changed the header, Termwire checks it: a slot that is present but not listed (for example an old password slot copied in from a backup), a session PIN other than the listed one and a changed setting are **removed or restored and reported** (a warning after unlocking, details in **Settings → Security**). Listed slots that are missing are normal: a PIN slot removed after 5 wrong PINs and a recovery code used while the vault was locked leave without the vault key.
+
+A record whose MAC does not verify is reported as a whole, and Termwire suggests rotating the vault key, since it can no longer tell which slots are foreign.
+
+What it does not protect against, because nothing in the file is out of reach of someone who can **write** it:
+
+- deleting the integrity record together with the change: a header without one, as written by versions before this check, is sealed on its next unlock without a warning,
+- a changed setting during the one unlock before the check runs (it is read while the vault is still locked),
+
+- deleting slots, or resetting a PIN slot's failure counter (with that much access they can usually also copy the file and, unless a TPM holds it, the PIN's device secret, see [PIN](#pin-pin)),
+- putting back an **older copy of the whole header**, which carries its own valid integrity record: an old password, a removed security key or a used recovery code then opens the vault again.
+
+### Rotating the vault key
+
+Changing the password or removing a method re-wraps the VK but does not re-encrypt the data, so anyone who ever held the VK (an old slot and its secret, a former paired device, an export and its passphrase) can decrypt this vault's data, also data written later if they get the file or the sync storage. **Settings → Security → Vault key → Rotate vault key** ends that. After checking the master password, Termwire in one SQLite transaction:
+
+1. generates a new random VK and a new vault id,
+2. re-encrypts every document and every op under the new VK, with the new vault id in their associated data, and marks all ops as this device's own so they are uploaded again,
+3. writes a new header: the master password (fresh salt), auto-unlock (a new key-store key), the session PIN (`P` re-encrypted) and, if there were any, a new set of recovery codes. Device unlock, security keys, two-factor unlock and a stored PIN cannot be re-wrapped without their secrets and are removed, together with their key-store entries, TPM, Windows Hello and Secure Enclave keys,
+4. drops this device's sync state for the old id,
+
+then checkpoints SQLite's write-ahead log, so the old ciphertexts do not linger there (`secure_delete` wipes freed pages in the file), and re-encrypts the session logs under the new log subkey (chunk by chunk, same layout).
+
+Afterwards the old VK opens nothing in the file, and an old header put back unwraps only the old VK, which fails to load the data. Because the vault id changes, sync writes to a fresh `vault-<id>/` folder in the storage. The old folder stays until you delete it, and other devices keep the old key and id until they are paired again. Backups made before keep the old key. Open sessions must be closed first, since their logs are written with the current key. With two-factor unlock on, turn it off first: the password alone must open the vault to rotate it.
+
+Removing or replacing a password, security key, device credential or recovery codes sets a flag in the header, and **Settings → Security** then suggests rotating the key. If an unlock method or a copy of the file may be compromised, rotate the key and change the secrets stored in the vault.
 
 ### Windows Hello (`device`, Windows)
 
@@ -94,14 +123,42 @@ A Secure Enclave P-256 key with the access control `privateKeyUsage | userPresen
 
 ### Linux, iOS and Android (`device`)
 
-A random 32-byte key in the OS key store: the Secret Service on Linux (GNOME Keyring, KWallet), the iOS Keychain (this device only), or on Android encrypted with an AES-256-GCM key held in the Android Keystore (StrongBox when available). There is no biometric binding on these platforms: the store's own protection (login keyring, device lock) is what guards the key.
+A random 32-byte key in the OS key store: the Secret Service on Linux (GNOME Keyring, KWallet), the iOS Keychain (this device only), or on Android encrypted with an AES-256-GCM key held in the Android Keystore (StrongBox when available). There is no biometric binding on these platforms: the store's own protection (login keyring, device lock) is what guards the key. For that reason such a slot does not count as a method that can stand alone: a vault always keeps a master password or a passkey next to it.
+
+### Session-bound PIN and device unlock
+
+By default, PIN and device unlock (Windows Hello, Touch ID, the key store) are **tied to Termwire's session** on each device (**Settings → Security → Ask for the master password after Termwire starts**, stored per device in the vault header). After Termwire starts, the lock screen offers only the master password, two-factor unlock and security keys; once the vault was opened with one of them (or with auto-unlock or a recovery code), the PIN and device unlock work until Termwire exits. A vault that has none of those methods (its password was removed in favour of Windows Hello or Touch ID) keeps device unlock usable, so it cannot lock you out. This is how password managers such as 1Password, Bitwarden ("require master password on app restart") and KeePassXC (Quick Unlock) treat biometrics and PINs.
+
+In this mode the PIN is a **session PIN**, not a key slot:
+
+```text
+P     = Argon2id(PIN, salt)                                  (PIN parameters below)
+file  : quickPin = XChaCha20-Poly1305(VK, P,
+          aad = "termwire/quick-pin/v1|<vault id>|<pin id>|" ‖ hex(SHA-256(json(kdf, created at))))
+memory: KEK  = HKDF-SHA256(salt = 32 random bytes per run, P,
+                           info = "termwire/quick-unlock/v1|<vault id>|<pin id>")
+        wrap = XChaCha20-Poly1305(KEK, VK, aad = info)
+```
+
+- The file holds `P` only encrypted with the vault key, and nothing in the OS key store belongs to the PIN, so a copy of the vault file and of the key store gives nothing to guess the PIN against.
+- After every unlock, Termwire decrypts `P` and wraps the vault key under it **in memory**. The PIN opens that wrap. When Termwire exits, the wrap is gone.
+- Attempts are counted in memory: after 5 wrong PINs the wrap is dropped, and the PIN works again only after an unlock with another method. The PIN itself stays set up.
+- Against malware that reads Termwire's memory while the vault is locked, the wrap can be attacked offline like any PIN (Argon2id slows it down); such malware can usually also wait for the next unlock.
+- A PIN stored by an earlier version (the `pin` slot below) is turned into a session PIN the next time it is used, and its key-store secret is deleted. Switching the setting removes the PIN, which is stored differently in the two modes.
+
+Turned off, PIN and device unlock open the vault right after a restart, and the PIN is a stored `pin` slot as described next.
 
 ### PIN (`pin`)
 
-The KEK combines `Argon2id(PIN)` with a random 32-byte device secret held in the OS key store (on Windows in Credential Manager: binding the PIN to Windows Hello would turn every PIN entry into a Hello prompt). PINs have at least 4 characters; digits and letters are allowed.
+This is the PIN when **Ask for the master password after Termwire starts** is off.
+
+The KEK combines `Argon2id(PIN)` with a random 32-byte device secret. PINs have at least 4 characters; digits and letters are allowed. Where the device secret is kept:
+
+- **Windows with a TPM:** sealed by the TPM. Termwire creates a per-user RSA-2048 decryption key in the TPM through the Microsoft Platform Crypto Provider (NCrypt), with the PIN as the key's usage authorization, and stores in the slot only the device secret encrypted to that key (`meta = { type: "tpm", key, wrapped }`). To unlock, the TPM must decrypt it, and it does so only for the right PIN. Every wrong PIN counts against the TPM's dictionary-attack protection, which locks the TPM for a while after too many failures, and nothing on disk or in Credential Manager allows guessing the PIN offline. A wrong PIN is also counted by the vault as below. (Binding the PIN to Windows Hello instead would turn every PIN entry into a Hello prompt.) **This path is compiled and reviewed but has not yet been run on Windows.**
+- **Elsewhere, and on Windows without a TPM:** in the OS key store (Keychain, Secret Service, Android Keystore, Credential Manager).
 
 - The **attempt limit is enforced by the app**: the failure counter is raised in the vault file in one write transaction _before_ each attempt (so killing the app mid-attempt does not save a guess, and every handle of the file counts against the same limit), reset on success, and the 5th wrong PIN deletes the slot and its device secret.
-- That limit protects against someone at the keyboard. Someone with full access to your user account can copy the vault file **and** the device secret before trying, and then guess offline. Against that, only Argon2id helps: PINs use 512 MiB and 4 passes on desktop (128 MiB on phones), roughly a second per guess on a fast CPU — a 4-digit PIN falls within hours, a 6-character alphanumeric PIN takes far longer. Use a longer PIN, or no PIN, if that matters to you.
+- That limit protects against someone at the keyboard. Where the device secret is in the OS key store, someone with full access to your user account can copy the vault file **and** the device secret before trying, and then guess offline. Against that, only Argon2id helps: PINs use 512 MiB and 4 passes on desktop (128 MiB on phones), roughly a second per guess on a fast CPU — a 4-digit PIN falls within hours, a 6-character alphanumeric PIN takes far longer. Use a longer PIN, or no PIN, if that matters to you.
 
 ### Passkeys and security keys (`passkey`)
 
@@ -122,7 +179,7 @@ Threat model: the PRF output never leaves the authenticator without a touch and 
 
 An opt-in, **no-prompt** device slot: 32 random bytes in the OS key store. Anyone who can use your OS account — and on Windows any program running as you, since Credential Manager entries are readable by the user's processes — can open the vault without a password. It is off by default, and turning it off deletes the key-store entry.
 
-Auto-unlock is used only when Termwire starts (for the last selected vault) and when you switch to a vault. A vault you lock yourself — or that locks after inactivity or sleep — stays locked until Termwire restarts or you unlock it with another method; the lock screen never offers auto-unlock.
+Auto-unlock is used when Termwire starts (for the last selected vault), when you switch to a vault, and as a one-click button on the lock screen after an automatic lock (inactivity, sleep, the screen locking). A vault you lock by hand is recorded as such in `vaults.json` (in the app's data folder): auto-unlock then stays off, also across restarts, until the vault is unlocked with another method. That record is a guard against someone at the keyboard; programs running as you can change it, as they can read the key. Auto-unlock never counts as proof before a change.
 
 ### Recovery codes (`recovery-code`)
 

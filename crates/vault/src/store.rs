@@ -7,6 +7,8 @@ use crate::crypto::{SymmetricKey, random_bytes};
 use crate::entity::{Entity, SECRET_KIND, SETTINGS_KIND};
 use crate::error::VaultError;
 use crate::hlc::{Clock, DeviceId, Hlc};
+use crate::integrity::{Integrity, quick_digest, slot_digest};
+use crate::quick::{QuickPin, QuickUnlock};
 use crate::slots::{
     MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret, check_change, check_remaining,
     legacy_aad,
@@ -64,6 +66,20 @@ struct Header {
     created_at: i64,
     #[serde(default)]
     slots: Vec<Slot>,
+    /// The session PIN, if one is set up (see [`crate::quick`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quick_pin: Option<QuickPin>,
+    /// Whether PIN and device unlock are tied to the app's session (see
+    /// [`Vault::session_bound`]); `None` is the default, on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session_bound: Option<bool>,
+    /// MAC over the slots and settings (see [`crate::integrity`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    integrity: Option<Integrity>,
+    /// A way in was removed or replaced since the vault key was last rotated: whoever held
+    /// it and an old copy of the file can still decrypt the vault (see [`Vault::rotate_key`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    rotate_suggested: bool,
     // Format version 1 only: converted to legacy slots on open, never written again.
     #[serde(default, skip_serializing)]
     password: Option<LegacyWrapped>,
@@ -78,6 +94,10 @@ impl Header {
             vault_id,
             created_at: now_ms(),
             slots: Vec::new(),
+            quick_pin: None,
+            session_bound: None,
+            integrity: None,
+            rotate_suggested: false,
             password: None,
             device: None,
         }
@@ -104,6 +124,60 @@ impl Header {
             ));
         }
         self.version = FORMAT_VERSION;
+    }
+
+    /// Writes the integrity record for the current contents.
+    fn reseal(&mut self, vk: &SymmetricKey) -> Result<(), VaultError> {
+        self.integrity = Some(Integrity::seal(
+            vk,
+            self.vault_id,
+            &self.slots,
+            self.quick_pin.as_ref(),
+            self.session_bound,
+        )?);
+        Ok(())
+    }
+
+    /// Checks the header against its integrity record and undoes what was added or changed
+    /// outside Termwire. Returns what was found.
+    fn sanitize(&mut self, vk: &SymmetricKey) -> Result<Vec<String>, VaultError> {
+        let Some(integrity) = self.integrity.clone() else {
+            // Written by a version without integrity records: sealed from now on.
+            return Ok(Vec::new());
+        };
+        if !integrity.verify(vk, self.vault_id)? {
+            // Which slots are foreign cannot be told any more. Only a new vault key makes
+            // sure that none of them opens the vault: suggest it.
+            self.rotate_suggested = true;
+            return Ok(vec![
+                "the vault's list of unlock methods was changed outside Termwire; rotate the vault key to be sure that only your methods open it".to_owned(),
+            ]);
+        }
+        let mut issues = Vec::new();
+        let mut foreign = Vec::new();
+        for slot in &self.slots {
+            if !integrity.slots.contains(&slot_digest(slot)?) {
+                foreign.push(slot.id);
+                issues.push(format!(
+                    "an unlock method that Termwire did not add ({}) was found in the vault file and removed",
+                    slot.kind.as_str()
+                ));
+            }
+        }
+        self.slots.retain(|s| !foreign.contains(&s.id));
+        if self.quick_pin.is_some() && quick_digest(self.quick_pin.as_ref())? != integrity.quick_pin
+        {
+            self.quick_pin = None;
+            issues.push(
+                "a PIN that Termwire did not set was found in the vault file and removed"
+                    .to_owned(),
+            );
+        }
+        if self.session_bound != integrity.session_bound {
+            self.session_bound = integrity.session_bound;
+            issues.push("a setting changed outside Termwire was restored".to_owned());
+        }
+        Ok(issues)
     }
 
     fn slot(&self, id: Uuid) -> Result<&Slot, VaultError> {
@@ -166,6 +240,18 @@ pub enum UnlockOutcome {
     LegacyAutoUnlock(Uuid),
 }
 
+/// The outcome of [`Vault::rotate_key`].
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Rotated {
+    /// The vault id before the rotation.
+    pub old_vault_id: Uuid,
+    /// Every slot of the old header, none of which opens the vault any more.
+    pub removed: Vec<Slot>,
+    /// The new recovery codes, formatted for display (empty unless asked for).
+    pub recovery_codes: Vec<Zeroizing<String>>,
+}
+
 /// Summary of a change applied to the vault, used to notify the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -213,6 +299,8 @@ pub struct Vault {
     header_raw: String,
     clock: Clock,
     state: Option<Unlocked>,
+    /// Tampering found in the header by this handle (see [`crate::integrity`]).
+    integrity_issues: Vec<String>,
 }
 
 impl std::fmt::Debug for Vault {
@@ -352,6 +440,7 @@ impl Vault {
                 .push(Slot::seal(&vk, vault_id, &new, header.created_at)?);
         }
         check_remaining(&header.slots)?;
+        header.reseal(&vk)?;
         // SQLite gives its side files the mode of the database file.
         create_file(&path)?;
         let conn = open_connection(&path)?;
@@ -374,6 +463,7 @@ impl Vault {
                 key: vk,
                 docs: HashMap::new(),
             }),
+            integrity_issues: Vec::new(),
         })
     }
 
@@ -405,6 +495,7 @@ impl Vault {
             header_raw,
             clock: Clock::new(DeviceId(device)),
             state: None,
+            integrity_issues: Vec::new(),
         })
     }
 
@@ -622,7 +713,28 @@ impl Vault {
         drop(stmt);
         self.clock.observe(max_hlc);
         self.state = Some(Unlocked { key, docs });
+        // Check the header as stored now, undo foreign changes and seal it. If that fails,
+        // the vault stays locked: callers report the error.
+        if let Err(e) = self.update_header_with(true, |_| Ok(())) {
+            self.state = None;
+            return Err(e);
+        }
         Ok(())
+    }
+
+    /// Tampering with the header found since this handle was opened (see
+    /// [`crate::integrity`]): unlock methods or settings that were added or changed outside
+    /// Termwire and have been undone.
+    #[must_use]
+    pub fn integrity_issues(&self) -> &[String] {
+        &self.integrity_issues
+    }
+
+    /// Whether a way in was removed or replaced since the vault key was last rotated (see
+    /// [`Self::rotate_key`]).
+    #[must_use]
+    pub fn rotation_suggested(&self) -> bool {
+        self.header.rotate_suggested
     }
 
     fn unlocked(&self) -> Result<&Unlocked, VaultError> {
@@ -656,6 +768,7 @@ impl Vault {
                 .iter()
                 .position(|s| s.id == slot_id)
                 .ok_or(VaultError::NoSuchUnlockMethod)?;
+            h.rotate_suggested |= revokes(&h.slots[pos]);
             h.slots[pos] = slot;
             check_change(&before, &h.slots)
         })?;
@@ -670,6 +783,7 @@ impl Vault {
             let removed = h.slot(slot_id)?.clone();
             h.slots.retain(|s| s.id != slot_id);
             check_change(&before, &h.slots)?;
+            h.rotate_suggested |= revokes(&removed);
             Ok(removed)
         })
     }
@@ -697,6 +811,7 @@ impl Vault {
             codes.push(code);
         }
         self.update_header(|h| {
+            h.rotate_suggested |= revokes_recovery_codes(&h.slots);
             h.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
             h.slots.extend(slots);
             Ok(())
@@ -708,6 +823,7 @@ impl Vault {
     pub fn remove_recovery_codes(&mut self) -> Result<(), VaultError> {
         self.unlocked()?;
         self.update_header(|h| {
+            h.rotate_suggested |= revokes_recovery_codes(&h.slots);
             h.slots.retain(|s| s.kind != SlotKind::RecoveryCode);
             Ok(())
         })
@@ -767,6 +883,87 @@ impl Vault {
         }
     }
 
+    // ----- session-bound quick unlock ----------------------------------------------------
+
+    /// Whether PIN and device unlock (Windows Hello, Touch ID, the key store) are tied to the
+    /// app's session on this device: after the app starts, the vault must first be opened
+    /// with another method (the app enforces this), and a PIN is a session PIN
+    /// ([`crate::quick`]) rather than a [`SlotKind::Pin`] slot. On unless turned off.
+    #[must_use]
+    pub fn session_bound(&self) -> bool {
+        self.header.session_bound.unwrap_or(true)
+    }
+
+    /// Turns [`Self::session_bound`] on or off (requires the vault to be unlocked). The caller
+    /// removes the PIN of the other kind.
+    pub fn set_session_bound(&mut self, on: bool) -> Result<(), VaultError> {
+        self.unlocked()?;
+        self.update_header(|h| {
+            h.session_bound = Some(on);
+            Ok(())
+        })
+    }
+
+    /// Whether a session PIN is set up.
+    #[must_use]
+    pub fn has_quick_pin(&self) -> bool {
+        self.header.quick_pin.is_some()
+    }
+
+    /// Sets or replaces the session PIN (requires the vault to be unlocked) and returns the
+    /// in-memory wrap that opens the vault with it until the process ends.
+    pub fn set_quick_pin(&mut self, pin: &[u8], kdf: KdfParams) -> Result<QuickUnlock, VaultError> {
+        let vault_id = self.header.vault_id;
+        let vk = self.unlocked()?.key.clone();
+        let (quick, p) = QuickPin::seal(&vk, vault_id, pin, kdf, now_ms())?;
+        let wrap = QuickUnlock::wrap(&vk, vault_id, &quick, &p)?;
+        self.update_header(|h| {
+            h.quick_pin = Some(quick);
+            Ok(())
+        })?;
+        Ok(wrap)
+    }
+
+    /// Removes the session PIN (requires the vault to be unlocked). Returns whether there
+    /// was one.
+    pub fn remove_quick_pin(&mut self) -> Result<bool, VaultError> {
+        self.unlocked()?;
+        self.update_header(|h| Ok(h.quick_pin.take().is_some()))
+    }
+
+    /// The in-memory wrap for the session PIN, if one is set up (requires the vault to be
+    /// unlocked). The app asks for it after every unlock and keeps it until it exits.
+    pub fn quick_unlock(&self) -> Result<Option<QuickUnlock>, VaultError> {
+        let vault_id = self.header.vault_id;
+        let vk = &self.unlocked()?.key;
+        let Some(pin) = &self.header.quick_pin else {
+            return Ok(None);
+        };
+        let p = pin.open(vk, vault_id)?;
+        QuickUnlock::wrap(vk, vault_id, pin, &p).map(Some)
+    }
+
+    /// Opens the vault key of `wrap` with the session `pin`, checking that the wrap belongs to
+    /// the session PIN stored now (not one that was changed or removed since).
+    fn open_quick(&self, wrap: &QuickUnlock, pin: &[u8]) -> Result<SymmetricKey, VaultError> {
+        if !wrap.matches(self.header.vault_id, self.header.quick_pin.as_ref()) {
+            return Err(VaultError::NoSuchUnlockMethod);
+        }
+        wrap.open(pin)
+    }
+
+    /// Unlocks with the session PIN through its in-memory wrap. The app counts attempts.
+    pub fn unlock_quick(&mut self, wrap: &QuickUnlock, pin: &[u8]) -> Result<(), VaultError> {
+        let vk = self.open_quick(wrap, pin)?;
+        self.load(vk)
+    }
+
+    /// [`Self::prove`] with the session PIN.
+    pub fn prove_quick(&self, wrap: &QuickUnlock, pin: &[u8]) -> Result<(), VaultError> {
+        let vk = self.open_quick(wrap, pin)?;
+        self.check_same_key(&vk)
+    }
+
     /// Removes the master password slot.
     pub fn remove_password(&mut self) -> Result<(), VaultError> {
         let id = self
@@ -783,15 +980,44 @@ impl Vault {
         &mut self,
         f: impl FnOnce(&mut Header) -> Result<R, VaultError>,
     ) -> Result<R, VaultError> {
+        self.update_header_with(false, f)
+    }
+
+    /// [`Self::update_header`]. While the vault is unlocked, a header that another handle
+    /// changed (or any header, with `verify`) is checked against its integrity record first,
+    /// and the record is renewed afterwards.
+    fn update_header_with<R>(
+        &mut self,
+        verify: bool,
+        f: impl FnOnce(&mut Header) -> Result<R, VaultError>,
+    ) -> Result<R, VaultError> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let raw = read_header_raw(&tx)?;
+        // Not re-parsed when unchanged: a version 1 header gets fresh legacy slot ids on every
+        // parse.
         let current = if raw == self.header_raw {
             self.header.clone()
         } else {
             parse_header(&raw)?
         };
         let mut header = current.clone();
-        let out = match f(&mut header) {
+        let vk = self.state.as_ref().map(|s| s.key.clone());
+        if let Some(vk) = &vk
+            && (verify || raw != self.header_raw)
+        {
+            for issue in header.sanitize(vk)? {
+                tracing::warn!(%issue, "vault header integrity");
+                if !self.integrity_issues.contains(&issue) {
+                    self.integrity_issues.push(issue);
+                }
+            }
+        }
+        let out = match f(&mut header).and_then(|out| {
+            if let Some(vk) = &vk {
+                header.reseal(vk)?;
+            }
+            Ok(out)
+        }) {
             Ok(out) => out,
             Err(e) => {
                 drop(tx);
@@ -811,6 +1037,145 @@ impl Vault {
         self.header = header;
         self.header_raw = new_raw;
         Ok(out)
+    }
+
+    // ----- key rotation -----------------------------------------------------------------
+
+    /// Rotates the vault key: re-encrypts every record and op under a fresh random key and a
+    /// new vault id (`new_vault_id`), in one transaction. Anyone who held the old key — an
+    /// old slot together with its secret (a removed password, security key or recovery code),
+    /// a former paired device, an export and its passphrase — can no longer decrypt the
+    /// vault's data from now on.
+    ///
+    /// The new header has the slots `keep` (sealed with the new key), a fresh set of recovery
+    /// codes if `recovery_codes`, the session PIN and the settings; every old slot is returned
+    /// in [`Rotated::removed`] so the app can delete what they keep outside the file (key-store
+    /// entries, TPM, Windows Hello and Secure Enclave keys). Records for which `drop_record`
+    /// returns `true` are deleted with their ops (e.g. per-device sync state of the old id).
+    /// All ops count as this device's again, so they are uploaded under the new id.
+    ///
+    /// Other devices of the vault keep the old key and id: they have to be paired again.
+    pub fn rotate_key(
+        &mut self,
+        new_vault_id: Uuid,
+        keep: &[NewSlot<'_>],
+        recovery_codes: bool,
+        drop_record: &dyn Fn(&str) -> bool,
+    ) -> Result<Rotated, VaultError> {
+        let old_vk = self.unlocked()?.key.clone();
+        let old_id = self.header.vault_id;
+        if new_vault_id == old_id {
+            return Err(VaultError::Invalid("the new vault id must differ".into()));
+        }
+        let new_vk = SymmetricKey::generate()?;
+        let now = now_ms();
+
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let mut stored = parse_header(&read_header_raw(&tx)?)?;
+        for issue in stored.sanitize(&old_vk)? {
+            if !self.integrity_issues.contains(&issue) {
+                self.integrity_issues.push(issue);
+            }
+        }
+        let mut header = Header::new(new_vault_id);
+        header.created_at = stored.created_at;
+        header.session_bound = stored.session_bound;
+        for new in keep {
+            header
+                .slots
+                .push(Slot::seal(&new_vk, new_vault_id, new, now)?);
+        }
+        let mut codes = Vec::new();
+        if recovery_codes {
+            for _ in 0..crate::RECOVERY_CODE_COUNT {
+                let code = crate::recovery::generate_code()?;
+                let factor = crate::recovery::normalize_code(&code).ok_or_else(|| {
+                    VaultError::Crypto("generated an invalid recovery code".into())
+                })?;
+                let new = NewSlot {
+                    kind: SlotKind::RecoveryCode,
+                    label: String::new(),
+                    meta: Value::Null,
+                    kdf: None,
+                    secret: SlotSecret::factor(factor.as_bytes()),
+                };
+                header
+                    .slots
+                    .push(Slot::seal(&new_vk, new_vault_id, &new, now)?);
+                codes.push(code);
+            }
+        }
+        check_remaining(&header.slots)?;
+        if let Some(pin) = &stored.quick_pin {
+            header.quick_pin = Some(pin.reseal(&old_vk, old_id, &new_vk, new_vault_id)?);
+        }
+        header.reseal(&new_vk)?;
+
+        // Ops: re-sealed under the new key and id, or dropped with their record.
+        let ops: Vec<(i64, String, Vec<u8>)> = {
+            let mut stmt = tx.prepare("SELECT seq, id, blob FROM ops")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for (seq, id, blob) in ops {
+            let op_id = Uuid::parse_str(&id).map_err(|_| VaultError::Corrupt("op id".into()))?;
+            let plain = old_vk.open(op_aad(old_id, op_id).as_bytes(), &blob)?;
+            let op: Op = serde_json::from_slice(&plain)?;
+            if drop_record(&op.record) {
+                tx.execute("DELETE FROM ops WHERE seq = ?1", [seq])?;
+            } else {
+                let blob = new_vk.seal(op_aad(new_vault_id, op_id).as_bytes(), &plain)?;
+                tx.execute(
+                    "UPDATE ops SET blob = ?1, remote = 0 WHERE seq = ?2",
+                    params![blob, seq],
+                )?;
+            }
+        }
+        // Documents.
+        let docs: Vec<(String, Vec<u8>)> = {
+            let mut stmt = tx.prepare("SELECT record, blob FROM docs")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let mut dropped = Vec::new();
+        for (record, blob) in docs {
+            if drop_record(&record) {
+                tx.execute("DELETE FROM docs WHERE record = ?1", [&record])?;
+                dropped.push(record);
+                continue;
+            }
+            let plain = old_vk.open(doc_aad(old_id, &record).as_bytes(), &blob)?;
+            let blob = new_vk.seal(doc_aad(new_vault_id, &record).as_bytes(), &plain)?;
+            tx.execute(
+                "UPDATE docs SET blob = ?1 WHERE record = ?2",
+                params![blob, record],
+            )?;
+        }
+        let header_raw = serde_json::to_string(&header)?;
+        tx.execute(
+            "UPDATE meta SET value = ?1 WHERE key = 'header'",
+            params![header_raw],
+        )?;
+        tx.commit()?;
+        // Move the old ciphertexts out of the write-ahead log (`secure_delete` already wipes
+        // freed pages in the file itself).
+        if let Err(e) = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);") {
+            tracing::warn!(error = %e, "could not checkpoint the vault after rotating its key");
+        }
+
+        self.header = header;
+        self.header_raw = header_raw;
+        if let Some(state) = self.state.as_mut() {
+            state.key = new_vk;
+            for record in &dropped {
+                state.docs.remove(record);
+            }
+        }
+        Ok(Rotated {
+            old_vault_id: old_id,
+            removed: stored.slots,
+            recovery_codes: codes,
+        })
     }
 
     /// Derives a purpose-specific 256-bit subkey from the vault key with HKDF-SHA256
@@ -1195,6 +1560,37 @@ impl Vault {
         }
         Ok(())
     }
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if signature"
+)]
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// Whether removing or replacing `slot` revokes a way in that someone may still hold together
+/// with an old copy of the vault file: a password, a security key, a device credential or a
+/// recovery code. (A legacy slot is only re-keyed; PIN and auto-unlock secrets leave the key
+/// store with their slot.)
+fn revokes(slot: &Slot) -> bool {
+    !slot.legacy
+        && matches!(
+            slot.kind,
+            SlotKind::Password
+                | SlotKind::PasswordPasskey
+                | SlotKind::Passkey
+                | SlotKind::Device
+                | SlotKind::RecoveryCode
+        )
+}
+
+/// Whether replacing or removing the recovery codes among `slots` revokes any.
+fn revokes_recovery_codes(slots: &[Slot]) -> bool {
+    slots
+        .iter()
+        .any(|s| s.kind == SlotKind::RecoveryCode && revokes(s))
 }
 
 fn read_doc_raw(

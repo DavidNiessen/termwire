@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vault::Vault;
 
+/// A vault's entry in [`AppState::sessions`]: its name and id.
+pub type SessionKey = (String, uuid::Uuid);
+
 /// Name of the active vault plus the open vault itself.
 pub struct OpenVault {
     pub name: String,
@@ -21,9 +24,6 @@ pub struct AppState {
     pub startup_done: std::sync::atomic::AtomicBool,
     /// Serializes changes to the vault registry file.
     pub registry_lock: Mutex<()>,
-    /// Vaults locked by the user (or by auto-lock / sleep) in this process: they never
-    /// auto-unlock again until the app restarts or the user unlocks them.
-    pub locked_by_user: Mutex<std::collections::HashSet<String>>,
     /// The vault (by name) that was just opened with a recovery code: it needs a new master
     /// password before anything else.
     pub recovered: Mutex<Option<String>>,
@@ -31,6 +31,14 @@ pub struct AppState {
     /// vault between closing it and removing its file (which Windows cannot remove while a
     /// handle is open).
     pub deleting: Mutex<std::collections::HashSet<String>>,
+    /// Vaults unlocked since the app started, with their session PIN wrap: PIN and device
+    /// unlock of a session-bound vault work only while it has an entry. Keyed by name and id
+    /// (a restored copy of a vault keeps its id). Never written anywhere, so a restart needs
+    /// another method first.
+    pub sessions: Mutex<std::collections::HashMap<SessionKey, crate::unlock::QuickSession>>,
+    /// Set by a lock that found the vault's slot empty because sync has borrowed the vault
+    /// (`commands::sync::Borrowed`): the vault is locked when it is put back.
+    pub lock_pending: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -40,9 +48,10 @@ impl AppState {
             vault: Arc::new(Mutex::new(None)),
             startup_done: std::sync::atomic::AtomicBool::new(false),
             registry_lock: Mutex::new(()),
-            locked_by_user: Mutex::new(std::collections::HashSet::new()),
             recovered: Mutex::new(None),
             deleting: Mutex::new(std::collections::HashSet::new()),
+            sessions: Mutex::new(std::collections::HashMap::new()),
+            lock_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 

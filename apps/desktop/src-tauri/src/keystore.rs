@@ -119,4 +119,11 @@ impl crate::unlock::KeyStore for OsKeyStore {
     fn delete(&self, account: &str) -> CmdResult<()> {
         delete(account)
     }
+
+    /// On Windows, stored PINs go to the TPM: Credential Manager is readable by every
+    /// program of the user.
+    #[cfg(windows)]
+    fn pin_tpm(&self) -> Option<&dyn crate::unlock::PinTpm> {
+        Some(&crate::unlock::platform::PcpTpm)
+    }
 }

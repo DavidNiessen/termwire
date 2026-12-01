@@ -42,7 +42,7 @@ function useDocumentTheme() {
 
 /**
  * Locks the vault after inactivity and when the app goes to the background (mobile). Locking
- * on sleep happens in the core (`sleep.rs`).
+ * on sleep and when the screen locks happens in the core (`sleep.rs`).
  */
 function useAutoLock(enabled: boolean, lock: () => void) {
   const { settings } = useSettings<SecuritySettings>('security', DEFAULT_SECURITY_SETTINGS);
@@ -107,8 +107,13 @@ function Root() {
     },
     [qc],
   );
+  // Locked by hand: auto-unlock stays off until another unlock method is used.
   const lock = useCallback(() => {
-    void commands.vaultLock().then(onStatus);
+    void commands.vaultLock('manual').then(onStatus);
+  }, [onStatus]);
+  // Locked automatically (inactivity, background): auto-unlock reopens with one click.
+  const autoLock = useCallback(() => {
+    void commands.vaultLock('auto').then(onStatus);
   }, [onStatus]);
   const switchVault = useCallback(
     (name: string) => {
@@ -119,7 +124,7 @@ function Root() {
   /** Locks the open vault, then shows the create, restore or pairing screen. */
   const startFlow = useCallback(
     (start: LockScreenStart) => {
-      void commands.vaultLock().then((s) => {
+      void commands.vaultLock('auto').then((s) => {
         setLockStart(start);
         onStatus(s);
       });
@@ -134,9 +139,9 @@ function Root() {
     [onStatus],
   );
   useBlockBrowserShortcuts();
-  useAutoLock(unlocked, lock);
+  useAutoLock(unlocked, autoLock);
 
-  // The core locks the vault by itself when the computer wakes from sleep.
+  // The core locks the vault by itself when the computer wakes from sleep or the screen locks.
   useEffect(() => {
     if (!unlocked) return;
     let unlisten: (() => void) | undefined;

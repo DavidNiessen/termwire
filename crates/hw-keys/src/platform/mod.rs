@@ -17,6 +17,9 @@
 //! Crypto Provider" P-256 key would give ECDSA, but its UI policy only offers a
 //! consent/password prompt, not Hello biometrics, so it was not chosen.
 //!
+//! [`pcp`] (Windows) guards small secrets with a TPM key whose authorization is a PIN; the
+//! vault uses it for its stored PIN.
+//!
 //! **Linux:** `TpmBackend` creates the key in the TPM 2.0 through the kernel device
 //! (`/dev/tpmrm0`, pure Rust, no `libtss2`) and stores the TPM-wrapped private blob in the
 //! `platform_ref`. A TPM has no user-presence prompt, so these keys sign without asking:
@@ -50,6 +53,8 @@ pub use apple::SecureEnclaveBackend;
 mod windows;
 #[cfg(windows)]
 pub use self::windows::{HelloUnlockKey, WindowsHelloBackend};
+#[cfg(windows)]
+pub mod pcp;
 
 // Compiled in tests and for fuzzing on every OS: the TPM protocol and backend logic are
 // tested against canned responses; only the device transport is Linux specific.

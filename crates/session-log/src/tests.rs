@@ -401,3 +401,39 @@ mod fuzz {
         }
     }
 }
+
+#[test]
+fn rekeyed_logs_read_back_identically() {
+    let id = LogId::new();
+    let file = sample(id);
+    let new = SymmetricKey::from_bytes([9u8; 32]);
+    let mut out = Vec::new();
+    let chunks = rekey(Cursor::new(&file), &mut out, &key(), &new, id).unwrap();
+    assert_eq!(chunks as usize, records(&file).1.len());
+    assert_eq!(out.len(), file.len());
+    let before = LogReader::open(Cursor::new(&file), &key(), id)
+        .unwrap()
+        .verify()
+        .unwrap();
+    let after = LogReader::open(Cursor::new(&out), &new, id)
+        .unwrap()
+        .verify()
+        .unwrap();
+    assert_eq!(before, after);
+    // The old key no longer opens it; a wrong old key or id is refused.
+    assert!(LogReader::open(Cursor::new(&out), &key(), id).is_err());
+    assert!(rekey(Cursor::new(&file), Vec::new(), &new, &key(), id).is_err());
+    assert!(rekey(Cursor::new(&file), Vec::new(), &key(), &new, LogId::new()).is_err());
+    // A log cut off in its last record keeps its complete chunks.
+    let mut out = Vec::new();
+    let chunks = rekey(
+        Cursor::new(&file[..file.len() - 3]),
+        &mut out,
+        &key(),
+        &new,
+        id,
+    )
+    .unwrap();
+    assert_eq!(chunks as usize, records(&file).1.len() - 1);
+    LogReader::open_recovering(Cursor::new(&out), &new, id).unwrap();
+}

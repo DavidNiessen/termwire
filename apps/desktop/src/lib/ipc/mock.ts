@@ -324,10 +324,16 @@ let db = seed();
 /** Unlock methods per mock vault (the master password of every mock vault is `password`). */
 const NO_METHODS: MethodsInfo = {
   password: true,
+  canRemovePassword: false,
   twoFactor: false,
   device: false,
+  deviceReady: false,
   pin: false,
+  sessionPin: false,
+  pinReady: false,
   pinAttemptsLeft: 0,
+  sessionBound: true,
+  autoUnlockReady: false,
   passkeys: [],
   autoUnlock: false,
   recoveryCodes: 0,
@@ -347,6 +353,8 @@ let vault: VaultStatus = {
   locked: true,
   methods: { ...NO_METHODS },
   needsNewPassword: false,
+  rotationSuggested: false,
+  integrityIssues: [],
   capabilities: {
     device: 'windowsHello',
     deviceAvailable: true,
@@ -356,6 +364,26 @@ let vault: VaultStatus = {
   },
 };
 
+/** Mock vaults unlocked since the (mock) app started: PIN and device unlock work for them. */
+const unlockedOnce = new Set<string>();
+/** Mock vaults locked by hand: no one-click auto-unlock until another method is used. */
+const lockedByHand = new Set<string>();
+
+/** The fields the core derives from the slots (the mock device is Windows Hello). */
+function withDerived(m: MethodsInfo, name: string): MethodsInfo {
+  const opensAfterRestart = m.password || m.twoFactor || m.passkeys.some((p) => !p.twoFactor);
+  const allowed = !m.sessionBound || unlockedOnce.has(name) || !opensAfterRestart;
+  const sessionPin = m.pin && m.sessionBound;
+  return {
+    ...m,
+    canRemovePassword: m.password && (m.device || m.passkeys.some((p) => !p.twoFactor)),
+    deviceReady: m.device && allowed,
+    autoUnlockReady: m.autoUnlock && !lockedByHand.has(name),
+    sessionPin,
+    pinReady: m.pin && m.pinAttemptsLeft > 0 && (sessionPin ? unlockedOnce.has(name) : allowed),
+  };
+}
+
 /** Recomputes the derived fields of the mock vault status. */
 function vaultState(patch: Partial<VaultStatus> = {}): VaultStatus {
   const next = { ...vault, ...patch };
@@ -364,7 +392,7 @@ function vaultState(patch: Partial<VaultStatus> = {}): VaultStatus {
     ...next,
     active,
     entries: next.vaults.map((name) => ({ name, lastOpened: lastOpened.get(name) ?? null })),
-    methods: { ...(methodsByVault.get(active ?? '') ?? NO_METHODS) },
+    methods: withDerived(methodsByVault.get(active ?? '') ?? NO_METHODS, active ?? ''),
   };
   return vault;
 }
@@ -399,7 +427,10 @@ function checkProof(name: string, req: UnlockRequest | null) {
             ? m.pin && req.pin === mockPins.get(name)
             : req.method === 'device'
               ? m.device
-              : m.passkeys.some((p) => !p.twoFactor);
+              : req.method === 'passkey'
+                ? m.passkeys.some((p) => !p.twoFactor)
+                : // Auto-unlock never counts as proof.
+                  false;
   if (!ok) wrongPassword();
   if (req.method === 'recoveryCode') {
     const left = codes.filter((c) => c !== normalizeCode(req.code));
@@ -563,6 +594,7 @@ const handlers: Record<string, Handler> = {
       device: req.deviceUnlock,
     });
     lastOpened.set(req.name, Date.now());
+    unlockedOnce.add(req.name);
     return vaultState({
       vaults: [...vault.vaults, req.name].sort(),
       active: req.name,
@@ -573,6 +605,24 @@ const handlers: Record<string, Handler> = {
     const name = a.name as string;
     const req = a.request as UnlockRequest;
     const m = methodsByVault.get(name) ?? NO_METHODS;
+    const ready = withDerived(m, name);
+    if (
+      (req.method === 'device' && !ready.deviceReady) ||
+      (req.method === 'pin' && !ready.pinReady)
+    )
+      throw {
+        code: 'authentication',
+        message:
+          'unlock with your master password or a security key first: PIN and device unlock work again after that, until Termwire exits',
+      };
+    if (req.method === 'autoUnlock') {
+      if (!m.autoUnlock || lockedByHand.has(name))
+        throw {
+          code: 'authentication',
+          message: 'this vault was locked by hand: unlock it with another method',
+        };
+      return vaultState({ active: name, locked: false });
+    }
     switch (req.method) {
       case 'password':
         if (!m.password || req.password !== 'password') wrongPassword();
@@ -614,13 +664,19 @@ const handlers: Record<string, Handler> = {
         mockRecovery.set(name, left);
         methodsByVault.set(name, { ...m, recoveryCodes: left.length });
         lastOpened.set(name, Date.now());
+        unlockedOnce.add(name);
         return vaultState({ active: name, locked: false, needsNewPassword: true });
       }
     }
     lastOpened.set(name, Date.now());
+    unlockedOnce.add(name);
+    lockedByHand.delete(name);
     return vaultState({ active: name, locked: false });
   },
-  vault_lock: () => vaultState({ locked: true, needsNewPassword: false }),
+  vault_lock: (a) => {
+    if (a.reason === 'manual' && vault.active) lockedByHand.add(vault.active);
+    return vaultState({ locked: true, needsNewPassword: false });
+  },
   vault_delete: (a) => {
     const name = a.name as string;
     checkProof(name, a.request as UnlockRequest);
@@ -681,6 +737,41 @@ const handlers: Record<string, Handler> = {
     else mockPins.set(vault.active ?? '', pin);
     return setMethods({ pin: pin !== null, pinAttemptsLeft: pin === null ? 0 : 5 });
   },
+  vault_rotate_key: (a) => {
+    requireUnlocked();
+    const name = vault.active ?? '';
+    const m = methodsByVault.get(name) ?? NO_METHODS;
+    if (!m.password)
+      throw { code: 'invalid', message: 'rotating the vault key needs a master password' };
+    if (a.password !== 'password') wrongPassword();
+    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    const codes =
+      m.recoveryCodes > 0
+        ? Array.from({ length: 8 }, () =>
+            [...crypto.getRandomValues(new Uint8Array(20))]
+              .map((b) => alphabet[b & 31])
+              .join('')
+              .replace(/(.{4})(?=.)/g, '$1-'),
+          )
+        : [];
+    mockRecovery.set(name, codes.map(normalizeCode));
+    const keepPin = m.pin && m.sessionBound;
+    if (!keepPin) mockPins.delete(name);
+    const status = setMethods({
+      device: false,
+      passkeys: [],
+      pin: keepPin,
+      pinAttemptsLeft: keepPin ? 5 : 0,
+      recoveryCodes: codes.length,
+    });
+    vault = { ...status, rotationSuggested: false };
+    return { status: vault, recoveryCodes: codes, logsLost: 0 };
+  },
+  vault_set_session_unlock: (a) => {
+    if (!a.enabled) checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
+    mockPins.delete(vault.active ?? '');
+    return setMethods({ sessionBound: Boolean(a.enabled), pin: false, pinAttemptsLeft: 0 });
+  },
   vault_add_passkey: (a) => {
     checkProof(vault.active ?? '', a.proof as UnlockRequest);
     mockKeyCounter += 1;
@@ -698,6 +789,9 @@ const handlers: Record<string, Handler> = {
   vault_remove_unlock_method: (a) =>
     setMethods({ passkeys: vault.methods.passkeys.filter((p) => p.id !== a.id) }),
   vault_set_two_factor: (a) => {
+    // Like the core: proof unless a password-only slot checks the password.
+    if (!(a.enabled && vault.methods.password))
+      checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     if (a.enabled) {
       mockKeyCounter += 1;
       return setMethods({
@@ -821,6 +915,7 @@ const handlers: Record<string, Handler> = {
   },
   sync_remove_target: (a) => db.syncTargets.delete(a.id as string),
   sync_start_pairing: (a): PairingInfo => {
+    checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     const id = crypto.randomUUID();
     pairingOffer = { id, channel: a.events as PairingChannel };
     const target = [...db.syncTargets.values()][0];

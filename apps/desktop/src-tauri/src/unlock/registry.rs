@@ -7,10 +7,12 @@
 //! the vault id and when it was last opened — and remembers the last selected vault. It
 //! holds no secrets.
 //!
-//! **Auto-unlock at startup:** only the last selected vault, only once per process (a manual
-//! lock or the auto-lock timeout shows the lock screen until the app is restarted), and only
-//! if its header has an auto-unlock slot. The slot still needs its key from the OS key
-//! store, so a vault without one can never skip the lock screen.
+//! **Auto-unlock at startup:** only the last selected vault, only once per process, only if
+//! its header has an auto-unlock slot, and never while it is *locked by hand* ([`Entry::locked`]):
+//! a vault the user locked themselves stays locked across restarts until it is unlocked with
+//! another method. After an automatic lock (inactivity, sleep, the screen locking) the lock
+//! screen offers auto-unlock as a one-click button instead. The slot still needs its key from
+//! the OS key store, so a vault without one can never skip the lock screen.
 
 use crate::error::CmdResult;
 use serde::{Deserialize, Serialize};
@@ -27,6 +29,10 @@ pub struct Entry {
     /// Milliseconds since the epoch.
     #[serde(default)]
     pub last_opened: Option<i64>,
+    /// Locked by hand: auto-unlock stays off (also across restarts) until the vault is
+    /// unlocked with another method.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
 }
 
 /// The registry file.
@@ -72,6 +78,7 @@ impl Registry {
                     name: name.clone(),
                     id: None,
                     last_opened: None,
+                    locked: false,
                 });
             }
         }
@@ -96,14 +103,28 @@ impl Registry {
             Some(e) => {
                 e.id = Some(id);
                 e.last_opened = Some(now_ms);
+                e.locked = false;
             }
             None => self.vaults.push(Entry {
                 name: name.to_owned(),
                 id: Some(id),
                 last_opened: Some(now_ms),
+                locked: false,
             }),
         }
         self.select(name);
+    }
+
+    /// Records that the user locked `name` by hand (see [`Entry::locked`]).
+    pub fn lock_by_hand(&mut self, name: &str) {
+        if let Some(e) = self.vaults.iter_mut().find(|e| e.name == name) {
+            e.locked = true;
+        }
+    }
+
+    /// Whether `name` was locked by hand and not unlocked since.
+    pub fn locked_by_hand(&self, name: &str) -> bool {
+        self.vaults.iter().any(|e| e.name == name && e.locked)
     }
 
     /// The vault to show first: the last selected one, else the most recently opened, else
@@ -137,11 +158,11 @@ pub enum Startup {
     AutoUnlock(String),
 }
 
-/// Whether a vault may open without a prompt when the user switches to it: it needs an
-/// auto-unlock slot, and must not have been locked by the user (or by auto-lock or sleep)
-/// since the app started, unless they unlocked it again in between.
-pub const fn may_auto_unlock(has_slot: bool, locked_by_user: bool) -> bool {
-    has_slot && !locked_by_user
+/// Whether a vault may open without a prompt when the user switches to it or presses the
+/// lock screen's auto-unlock button: it needs an auto-unlock slot and must not be locked by
+/// hand (automatic locks do not count).
+pub const fn may_auto_unlock(has_slot: bool, locked_by_hand: bool) -> bool {
+    has_slot && !locked_by_hand
 }
 
 /// Decides between the lock screen and auto-unlock. `has_auto_unlock` reports whether a
@@ -158,7 +179,7 @@ pub fn startup_decision(
     };
     // Only the vault the user had selected last may open by itself.
     let last = registry.last_selected.as_deref() == Some(name.as_str());
-    if first_in_process && last && has_auto_unlock(&name) {
+    if first_in_process && last && !registry.locked_by_hand(&name) && has_auto_unlock(&name) {
         Startup::AutoUnlock(name)
     } else {
         Startup::LockScreen(Some(name))
@@ -199,6 +220,32 @@ mod tests {
         assert_eq!(
             startup_decision(&reg, &disk, |_| true, false),
             Startup::LockScreen(Some("work".into()))
+        );
+    }
+
+    #[test]
+    fn a_vault_locked_by_hand_stays_locked_across_restarts() {
+        let disk = names(&["work"]);
+        let mut reg = Registry::default();
+        reg.opened("work", Uuid::nil(), 1);
+        reg.lock_by_hand("work");
+        assert!(reg.locked_by_hand("work"));
+        // Saved and read back, as after a restart.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vaults.json");
+        reg.save(&path).unwrap();
+        let reg = Registry::load(&path);
+        assert_eq!(
+            startup_decision(&reg, &disk, |_| true, true),
+            Startup::LockScreen(Some("work".into()))
+        );
+        // Unlocking with another method ends it.
+        let mut reg = reg;
+        reg.opened("work", Uuid::nil(), 2);
+        assert!(!reg.locked_by_hand("work"));
+        assert_eq!(
+            startup_decision(&reg, &disk, |_| true, true),
+            Startup::AutoUnlock("work".into())
         );
     }
 

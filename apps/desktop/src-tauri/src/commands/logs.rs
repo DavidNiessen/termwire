@@ -85,6 +85,15 @@ pub fn logs_dir(state: &AppState) -> PathBuf {
     state.data_dir.join("logs")
 }
 
+/// [`load_index`], but an index that cannot be read is an error rather than empty.
+pub fn load_index_strict(v: &vault::Vault) -> CmdResult<LogIndex> {
+    match v.get_settings(LOG_INDEX)? {
+        None => Ok(LogIndex::default()),
+        Some(j) => serde_json::from_value(j)
+            .map_err(|e| CmdError::internal(format!("the session log index is unreadable: {e}"))),
+    }
+}
+
 pub fn load_index(v: &vault::Vault) -> CmdResult<LogIndex> {
     Ok(v.get_settings(LOG_INDEX)?
         .and_then(|j| serde_json::from_value(j).ok())
