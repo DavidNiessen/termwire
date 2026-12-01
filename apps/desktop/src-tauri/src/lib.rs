@@ -34,8 +34,8 @@ mod unlock;
 
 use commands::{
     agent as agent_cmd, ai, complete, data, entities, files, forwarding, keys,
-    launch as launch_cmd, logs, platform, sessions as session_cmd, sync as sync_cmd, update,
-    vault as vault_cmd,
+    launch as launch_cmd, logs, platform, runbooks, sessions as session_cmd, sync as sync_cmd,
+    update, vault as vault_cmd,
 };
 use state::AppState;
 use tauri::Manager;
@@ -94,6 +94,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             entities::list_workspaces,
             entities::save_workspace,
             entities::delete_workspace,
+            entities::list_runbooks,
+            entities::save_runbook,
+            runbooks::delete_runbook,
+            runbooks::list_runbook_runs,
+            runbooks::delete_runbook_run,
+            runbooks::runbook_start,
+            runbooks::runbook_respond,
+            runbooks::runbook_cancel,
             entities::store_secret,
             entities::delete_secret,
             entities::get_settings,
@@ -178,6 +186,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         ])
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()
+        .typ::<runbooks::RunbookRunEvent>()
 }
 
 /// Path of the generated TypeScript bindings, relative to the crate root.
@@ -282,6 +291,7 @@ pub fn run() {
         app.manage(forwarding::ForwardManager::default());
         app.manage(files::FilesState::new());
         app.manage(complete::CompletionState::default());
+        app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());
         app.manage(ai::AiManager::new(&app.path().app_data_dir()?));
         mobile::init(app.handle());
