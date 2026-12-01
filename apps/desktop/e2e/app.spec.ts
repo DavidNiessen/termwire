@@ -779,3 +779,24 @@ test('keeps every vault section within the phone screen', async ({ page, isMobil
     expect(overflow, `${name} has buttons off screen`).toBe(false);
   }
 });
+
+test('number settings keep what is typed until it is done', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('font');
+  const size = page.getByLabel('Font size', { exact: true });
+  // Typed key by key: `1` on the way to `16` must not jump to the smallest size.
+  await size.click();
+  await size.press('Control+a');
+  await page.keyboard.type('16');
+  await expect(size).toHaveValue('16');
+  await size.blur();
+  await expect(size).toHaveValue('16');
+  // Out of range is brought into range when the field is left.
+  await size.click();
+  await size.press('Control+a');
+  await page.keyboard.type('99');
+  await size.blur();
+  await expect(size).toHaveValue('32');
+});
