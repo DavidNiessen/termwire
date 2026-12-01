@@ -694,7 +694,9 @@
     "bellSound": "Ton",
     "bellNone": "Aus",
     "search": "Einstellungen durchsuchen",
-    "searchNone": "Keine Einstellung passt zu „{{query}}“."
+    "searchNone": "Keine Einstellung passt zu „{{query}}“.",
+    "pasteGuard": "Riskantes Einfügen prüfen",
+    "pasteGuardHint": "Vor dem Einfügen eines riskanten Befehls an einer Shell-Eingabe (curl … | sh, rm -rf /, mkfs, Force-Push) zeigen, was er tut, und nachfragen."
   },
   "sftp": {
     "actions": "Aktionen",
@@ -1072,7 +1074,14 @@
     "searchRegex": "Regulärer Ausdruck",
     "openLinkTitle": "Diesen Link im Browser öffnen?",
     "openLink": "Link öffnen",
-    "dismiss": "Verwerfen"
+    "dismiss": "Verwerfen",
+    "pasteRisk": {
+      "title": "Dieses Einfügen sieht riskant aus",
+      "description": "Prüfe, was es tut, bevor es die Shell erreicht:",
+      "confirm": "Trotzdem einfügen",
+      "level_high": "Hohes Risiko",
+      "level_critical": "Kritisches Risiko"
+    }
   },
   "window": {
     "close": "Schließen",

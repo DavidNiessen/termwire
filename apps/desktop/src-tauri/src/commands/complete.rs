@@ -948,6 +948,34 @@ pub async fn term_context(
     Ok(TermContext { git_head })
 }
 
+/// How risky a command line looks, with the reasons (see [`term_intel::risk`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TermRisk {
+    /// `low`, `medium`, `high` or `critical`.
+    pub level: String,
+    pub reasons: Vec<String>,
+}
+
+/// Rates text about to be pasted or run at a prompt: a hint for a confirmation, never a
+/// security boundary.
+#[tauri::command]
+#[specta::specta]
+pub fn term_assess_risk(command: String) -> TermRisk {
+    use term_intel::risk::{RiskLevel, assess_risk};
+    let risk = assess_risk(&command);
+    let level = match risk.level {
+        RiskLevel::Low => "low",
+        RiskLevel::Medium => "medium",
+        RiskLevel::High => "high",
+        RiskLevel::Critical => "critical",
+    };
+    TermRisk {
+        level: level.to_owned(),
+        reasons: risk.reasons,
+    }
+}
+
 /// Marker the loaders print (as `OSC 633 ; P ; TermwireReady=<shell>`) once the remote shell
 /// is ready to read the script without echoing it.
 pub const INTEGRATION_READY: &str = term_intel::scripts::READY;

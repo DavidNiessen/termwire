@@ -941,6 +941,7 @@ const handlers: Record<string, Handler> = {
   history_list: () => MOCK_HISTORY.map((command, i) => ({ command, count: 12 - i * 3 })),
   term_complete: mockTermComplete,
   term_context: () => ({ gitHead: 'main' }),
+  term_assess_risk: (a) => mockRisk(a.command as string),
   term_commands: () => ({ names: MOCK_COMMAND_NAMES, complete: true }),
   term_command_shapes: () => {
     const leaf = { subcommands: {}, valueOptions: [] };
@@ -1154,4 +1155,22 @@ export function installMockIpc(): void {
     },
     { shouldMockEvents: true },
   );
+}
+
+/** A few of the core's risk rules, enough to show the paste guard in the mock UI. */
+function mockRisk(command: string): { level: string; reasons: string[] } {
+  const rules: [RegExp, string, string][] = [
+    [
+      /\brm\s+-[a-z]*r[a-z]*f?\b.*(\s\/|~)/,
+      'critical',
+      'Recursive delete of a top-level directory',
+    ],
+    [/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b/, 'high', 'Runs a downloaded script'],
+    [/\bmkfs(\.\w+)?\b|\bdd\b.*\bof=\/dev\//, 'critical', 'Writes to a disk device'],
+    [/\bgit\s+push\b.*(--force|-f)\b/, 'high', 'Force push'],
+  ];
+  const hits = rules.filter(([re]) => re.test(command));
+  const order = ['low', 'medium', 'high', 'critical'];
+  const level = hits.reduce((l, [, lv]) => (order.indexOf(lv) > order.indexOf(l) ? lv : l), 'low');
+  return { level, reasons: hits.map(([, , r]) => r) };
 }

@@ -694,7 +694,9 @@
     "bellSound": "Sound",
     "bellNone": "Off",
     "search": "Search settings",
-    "searchNone": "No settings match “{{query}}”."
+    "searchNone": "No settings match “{{query}}”.",
+    "pasteGuard": "Check risky pastes",
+    "pasteGuardHint": "Before pasting a high-risk command at a shell prompt (curl … | sh, rm -rf /, mkfs, a force push), show what it does and ask."
   },
   "sftp": {
     "actions": "Actions",
@@ -1072,7 +1074,14 @@
     "searchRegex": "Regular expression",
     "openLinkTitle": "Open this link in your browser?",
     "openLink": "Open link",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "pasteRisk": {
+      "title": "This paste looks risky",
+      "description": "Check what it does before it reaches the shell:",
+      "confirm": "Paste anyway",
+      "level_high": "High risk",
+      "level_critical": "Critical risk"
+    }
   },
   "window": {
     "close": "Close",

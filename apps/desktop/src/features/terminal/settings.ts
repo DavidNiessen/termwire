@@ -46,6 +46,8 @@ export interface TerminalSettings {
   contextBar: boolean;
   /** Extra output highlighting rules. */
   highlightRules: HighlightRule[];
+  /** Ask before pasting a command the core rates as high or critical risk at a shell prompt. */
+  pasteGuard: boolean;
 }
 
 /** A user-defined output highlighting rule. */
@@ -89,4 +91,5 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   contextBar: true,
   restoreTabs: false,
   highlightRules: [],
+  pasteGuard: true,
 };

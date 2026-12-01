@@ -147,6 +147,7 @@ On desktop, other programs can open Termwire like any terminal: `termwire -e hto
 
 ## More
 
+- **Paste guard**: pasting a command Termwire rates as high or critical risk at a shell prompt — `curl … | sh`, `rm -rf /`, `mkfs`, a force push — first shows what it does and asks. Several lines pasted into a program without bracketed paste are shown before they run, too. Turn the risk check off with **Check risky pastes** in Settings → Terminal.
 - **Search** the output with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (<kbd>⌘</kbd>+<kbd>F</kbd> on macOS): results update as you type, show the match count, and can match case, whole words or a regular expression.
 - **Tab activity**: a tab shows a spinner while a command runs in it, and a check, a cross or a bell when a command finished, failed or the bell rang while you were elsewhere. **Bell** in Settings → Terminal chooses between a flash, a short tone or nothing.
 - **Zoom**: <kbd>Mod</kbd>+<kbd>=</kbd> / <kbd>Mod</kbd>+<kbd>-</kbd> / <kbd>Mod</kbd>+<kbd>0</kbd>; **clear** with <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>.

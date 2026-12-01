@@ -134,6 +134,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             complete::term_commands,
             complete::term_command_shapes,
             complete::term_context,
+            complete::term_assess_risk,
             complete::term_integration_bootstrap,
             files::fs_list,
             files::fs_mkdir,

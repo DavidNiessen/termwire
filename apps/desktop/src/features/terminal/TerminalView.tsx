@@ -80,13 +80,8 @@ import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
 import { compileRules, highlightKeywords, type Rule } from './highlight';
 import { confirmAndOpen, linkHandler } from './links';
-import {
-  isMultiLine,
-  plainTerminalText,
-  sanitizePaste,
-  stripControls,
-  visibleControls,
-} from './sanitize';
+import { plainTerminalText, sanitizePaste, stripControls, visibleControls } from './sanitize';
+import { reviewPaste } from './pasteGuard';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
@@ -360,7 +355,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       e.preventDefault();
       e.stopPropagation();
       const text = e.clipboardData?.getData('text/plain') ?? '';
-      if (text) void safePaste(term, text);
+      if (text) void safePaste(term, text, settingsRef.current.pasteGuard);
     };
     el.addEventListener('paste', onPaste, true);
 
@@ -1109,7 +1104,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       case 'paste':
         void readText()
           .then((text) => {
-            if (text) void safePaste(term, text);
+            if (text) void safePaste(term, text, settingsRef.current.pasteGuard);
           })
           .catch(() => undefined);
         return true;
@@ -1574,7 +1569,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (settingsRef.current.rightClickPaste) {
             void readText()
               .then((text) => {
-                if (text && termRef.current) void safePaste(termRef.current, text);
+                if (text && termRef.current)
+                  void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
               })
               .catch(() => undefined);
             return;
@@ -1610,7 +1606,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               onSelect: () =>
                 void readText()
                   .then((text) => {
-                    if (text && termRef.current) void safePaste(termRef.current, text);
+                    if (text && termRef.current)
+                      void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
                   })
                   .catch(() => undefined),
             },
@@ -1878,27 +1875,61 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
 /**
  * Pastes `raw` (from the clipboard) into `term`, the only way text is pasted: without
- * bracketed paste marks and control characters (see `sanitizePaste`), and, when the program
- * does not use bracketed paste (so every line break runs what is before it), only after the
- * user saw the lines and confirmed.
+ * bracketed paste marks and control characters (see `sanitizePaste`). The user sees the text
+ * and confirms first when the program does not use bracketed paste (so every line break runs
+ * what is before it), and, with the paste guard on, when the core rates it as a high-risk
+ * command pasted at a shell.
  */
-async function safePaste(term: Terminal, raw: string): Promise<void> {
+async function safePaste(term: Terminal, raw: string, guard: boolean): Promise<void> {
   const text = sanitizePaste(raw);
   if (!text) return;
-  if (isMultiLine(text) && !term.modes.bracketedPasteMode) {
-    const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').length;
-    const ok = await askConfirm({
-      title: i18n.t('terminal.pasteLines.title', { count: lines }),
-      description: (
-        <>
-          {i18n.t('terminal.pasteLines.description')}
-          <span className="bg-text/[0.06] text-text mt-2 block max-h-48 overflow-auto rounded-lg p-2 font-mono text-[12px] whitespace-pre">
-            {visibleControls(text)}
-          </span>
-        </>
-      ),
-      confirm: i18n.t('terminal.pasteLines.confirm'),
-    });
+  // Rated only where it would run: at a shell, not inside a full-screen program.
+  const atShell = guard && term.buffer.active.type === 'normal';
+  const risk = atShell ? await commands.termAssessRisk(text).catch(() => null) : null;
+  const review = reviewPaste(text, term.modes.bracketedPasteMode, risk);
+  if (review) {
+    const preview = (
+      <span className="bg-text/[0.06] text-text mt-2 block max-h-48 overflow-auto rounded-lg p-2 font-mono text-[12px] whitespace-pre">
+        {visibleControls(text)}
+      </span>
+    );
+    const ok = await askConfirm(
+      review.risk
+        ? {
+            title: i18n.t('terminal.pasteRisk.title'),
+            description: (
+              <>
+                {i18n.t('terminal.pasteRisk.description')}
+                <span className="text-danger mt-2 block text-[12px] font-medium">
+                  {i18n.t(`terminal.pasteRisk.level_${review.risk.level}`)}
+                </span>
+                <span className="mt-1 block">
+                  {review.risk.reasons.map((r) => (
+                    <span key={r} className="block text-[13px]">
+                      • {r}
+                    </span>
+                  ))}
+                </span>
+                {review.runsLines ? (
+                  <span className="mt-2 block">{i18n.t('terminal.pasteLines.description')}</span>
+                ) : null}
+                {preview}
+              </>
+            ),
+            confirm: i18n.t('terminal.pasteRisk.confirm'),
+            danger: true,
+          }
+        : {
+            title: i18n.t('terminal.pasteLines.title', { count: review.lines }),
+            description: (
+              <>
+                {i18n.t('terminal.pasteLines.description')}
+                {preview}
+              </>
+            ),
+            confirm: i18n.t('terminal.pasteLines.confirm'),
+          },
+    );
     term.focus();
     if (!ok) return;
   }

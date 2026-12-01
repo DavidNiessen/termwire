@@ -347,6 +347,7 @@ function Terminal() {
         {toggle('autoReconnect', t('settings.autoReconnect'))}
         {toggle('copyOnSelect', t('settings.copyOnSelect'))}
         {toggle('rightClickPaste', t('settings.rightClickPaste'))}
+        {toggle('pasteGuard', t('settings.pasteGuard'), t('settings.pasteGuardHint'))}
         {toggle('cursorBlink', t('settings.cursorBlink'))}
         {toggle('brightBold', t('settings.brightBold'))}
         {toggle('optionAsMeta', t('settings.optionAsMeta'))}

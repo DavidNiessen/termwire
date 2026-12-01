@@ -268,6 +268,11 @@ export const commands = {
 	/**  Context for the terminal's status bar, read from the machine the shell runs on. */
 	termContext: (req: TermContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermContext_Serialize>("term_context", { req }, options),
 	/**
+	 *  Rates text about to be pasted or run at a prompt: a hint for a confirmation, never a
+	 *  security boundary.
+	 */
+	termAssessRisk: (command: string, options?: InvokeOptions) => __TAURI_INVOKE<TermRisk>("term_assess_risk", { command }, options),
+	/**
 	 *  The bootstrap for loading shell integration into a running bash, zsh, fish, PowerShell or
 	 *  cmd, in session `session_id`: the scripts carry the session's nonce (sent with echo off),
 	 *  so the command lines they report are trusted.
@@ -2061,6 +2066,13 @@ export type TermContext_Deserialize = {
 export type TermContext_Serialize = {
 	/**  The git branch (or short commit id when detached) of the working directory. */
 	gitHead: string | null,
+};
+
+/**  How risky a command line looks, with the reasons (see [`term_intel::risk`]). */
+export type TermRisk = {
+	/**  `low`, `medium`, `high` or `critical`. */
+	level: string,
+	reasons: string[],
 };
 
 /**  Terminal appearance and behaviour. */
