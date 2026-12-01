@@ -126,7 +126,8 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       );
       break;
     case 'clear':
-      out(s, '\x1b[2J\x1b[H');
+      // As ncurses' clear does for xterm: the screen and the scrollback.
+      out(s, '\x1b[H\x1b[2J\x1b[3J');
       break;
     case 'cd':
       s.cwd = args[0] ?? '~';
