@@ -18,7 +18,10 @@ export interface PromptAnchor {
   width: number;
   rowTop: number;
   rowBottom: number;
-  /** Height of the root element, to tell whether the panel fits below the row. */
+  /**
+   * Where the terminal's area ends (above the bars under it), from the root's top: whether the
+   * panel fits below the row.
+   */
   height: number;
 }
 
@@ -33,12 +36,14 @@ export function promptAnchor(term: Terminal, root: HTMLElement | null): PromptAn
   // The cursor's row on screen: it may be scrolled out of view.
   const row = Math.max(0, Math.min(term.rows - 1, buf.baseY + buf.cursorY - buf.viewportY));
   const rowTop = sr.top - rr.top + row * ch;
+  // The panel stays within the terminal's area: not over the bars under it (context bar).
+  const area = term.element?.closest<HTMLElement>('.vp-scroll')?.getBoundingClientRect();
   return {
     left: sr.left - rr.left,
     width: sr.width,
     rowTop,
     rowBottom: rowTop + ch,
-    height: rr.height,
+    height: area ? area.bottom - rr.top : rr.height,
   };
 }
 
