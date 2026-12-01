@@ -104,7 +104,7 @@ With [shell integration](#shell-integration), every command and its output form 
 
 ## Mistyped commands
 
-When a command fails because it does not exist, Termwire offers the closest installed command — `gti status` → `git status` — with **Run** and **Edit** buttons. The rest of the line is kept.
+When a command fails because it does not exist, Termwire offers the closest installed command — `gti status` → `git status` — right under the next prompt. <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it, <kbd>Tab</kbd> puts it on the prompt to edit, and <kbd>Esc</kbd> or typing something else dismisses it. The rest of the line is kept.
 
 ## Context bar
 
