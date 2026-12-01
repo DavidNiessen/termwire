@@ -18,9 +18,35 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     done
     printf '\e]7;file://%s%s\a' "$HOST" "$out"
   }
+  # The working directory's names, for completing file names where the app cannot list them
+  # itself (an SSH server without SFTP): only with TERMWIRE_LIST set, after a command or a
+  # change of directory, at most 500 names (directories end in `/`).
+  __sshc_list() {
+    [[ -n ${TERMWIRE_LIST-} ]] || return 0
+    [[ $PWD == "${__sshc_ld-}" && -z $1 ]] && return 0
+    emulate -L zsh
+    typeset -g __sshc_ld=$PWD
+    local f e out= dir home
+    local -a names
+    names=( *(DN[1,500]) )
+    for f in $names; do
+      [[ $f == *[$'\001'-$'\037'$'\177']* ]] && continue
+      e=${f//\\/\\\\}
+      e=${e//;/\\x3b}
+      [[ -d $f ]] && e+=/
+      out+=";$e"
+    done
+    dir=${PWD//\\/\\\\}
+    dir=${dir//;/\\x3b}
+    home=${HOME//\\/\\\\}
+    home=${home//;/\\x3b}
+    printf '\e]633;P;Files=%s;%s;%s%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" \
+      "$dir" "$home" "$out"
+  }
   __sshc_precmd() {
     local ec=$?
     [[ -n $__sshc_ran ]] && printf '\e]133;D;%s\a' "$ec"
+    __sshc_list "$__sshc_ran"
     __sshc_ran=
     __sshc_osc7
     printf '\e]133;A\a'

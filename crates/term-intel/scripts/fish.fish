@@ -8,6 +8,31 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
     function __sshc_osc7
         printf '\e]7;file://%s%s\a' $hostname (string escape --style=url -- $PWD)
     end
+    # The working directory's names, for completing file names where the app cannot list
+    # them itself (an SSH server without SFTP): only with TERMWIRE_LIST set, after a command or
+    # a change of directory, at most 500 names (directories end in `/`).
+    function __sshc_list
+        set -q TERMWIRE_LIST; or return 0
+        if test "$PWD" = "$__sshc_ld"; and not set -q __sshc_listnow
+            return 0
+        end
+        set -e __sshc_listnow
+        set -g __sshc_ld $PWD
+        set -l out
+        set -l n 0
+        for f in * .*
+            string match -qr '[\x01-\x1f\x7f]' -- $f; and continue
+            set n (math $n + 1)
+            test $n -gt 500; and break
+            set -l e (string replace -a -- '\\' '\\\\' $f | string replace -a -- ';' '\\x3b')
+            test -d $f; and set e "$e/"
+            set -a out ";$e"
+        end
+        set -l dir (string replace -a -- '\\' '\\\\' $PWD | string replace -a -- ';' '\\x3b')
+        set -l home (string replace -a -- '\\' '\\\\' "$HOME" | string replace -a -- ';' '\\x3b')
+        set -l nonce (string replace -ra -- '[^A-Za-z0-9]' '' "$TERMWIRE_SHELL_INTEGRATION")
+        printf '\e]633;P;Files=%s;%s;%s%s\a' "$nonce" "$dir" "$home" (string join -- '' $out)
+    end
     function __sshc_restore_status
         return $argv[1]
     end
@@ -17,6 +42,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             string replace -a -- \a '\\x07' | string replace -a -- \e '\\x1b' | \
             string replace -a -- \r '\\x0d' | string replace -a -- \b '\\x08')
         set -l n (string replace -ra -- '[^A-Za-z0-9]' '' "$TERMWIRE_SHELL_INTEGRATION")
+        set -g __sshc_listnow 1
         printf '\e]633;E;%s;%s\a' (string join -- '\\x0a' $c) "$n"
         if not string match -qr '^[4-9]' -- $version
             printf '\e]133;C\a'
@@ -32,6 +58,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         function fish_prompt
             set -l ec $status
             __sshc_osc7
+            __sshc_list
             if not string match -qr '^[4-9]' -- $version
                 printf '\e]133;A\a'
             end
