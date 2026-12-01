@@ -113,10 +113,28 @@ const frame = (h: Hotspot) => ({
   rx: h.r + GAP,
 });
 
+/** The heading, word by word: it assembles as the build finishes. */
+const TITLE = ['Built', 'like', 'a', 'native', 'app.'];
+/** A release build of the real crates, as cargo prints it. */
+const BUILD = [
+  { kind: 'crate', verb: 'Compiling', what: 'vault v1.0.0' },
+  { kind: 'crate', verb: 'Compiling', what: 'ssh-engine v1.0.0' },
+  { kind: 'crate', verb: 'Compiling', what: 'sftp-engine v1.0.0' },
+  { kind: 'crate', verb: 'Compiling', what: 'term-intel v1.0.0' },
+  { kind: 'crate', verb: 'Compiling', what: 'hw-keys v1.0.0' },
+  { kind: 'crate', verb: 'Compiling', what: 'termwire v1.0.0' },
+  { kind: 'done', verb: 'Finished', what: '`release` profile [optimized]' },
+  { kind: 'done', verb: 'Bundled', what: 'macOS · Windows · Linux · iOS · Android' },
+];
+const head = ref<HTMLElement | null>(null);
+
 const cards = ref<HTMLElement[]>([]);
 let removers: (() => void)[] = [];
 
 onMounted(() => {
+  // --bp: how far the build has got, from the head entering the viewport to its top third.
+  if (head.value)
+    removers.push(addScene(head.value, { mode: 'enter', enterEnd: 0.3, prop: '--bp' }));
   const arrived = CHAPTERS.map(() => 0);
   // Only wide screens stack the cards; on narrow ones a card stays live once it has arrived.
   const stacked = window.matchMedia('(min-width: 961px)');
@@ -152,15 +170,40 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 
 <template>
   <section id="tour" class="tour">
-    <div v-parallax="0.14" class="head container">
-      <p class="eyebrow" v-reveal>Take the tour</p>
-      <h2 class="h-section" v-reveal="80">
-        Built like a native app. <span class="h-soft">Because it is one.</span>
-      </h2>
-      <p class="lede" v-reveal="160">
-        A Rust core does everything that touches a secret; a fast, keyboard-first interface does the
-        rest. Here is the real thing.
-      </p>
+    <div ref="head" class="head container">
+      <div class="head-copy">
+        <p class="eyebrow">Take the tour</p>
+        <h2 class="h-section title">
+          <span class="sr-only">Built like a native app. Because it is one.</span>
+          <span class="built" aria-hidden="true"
+            ><template v-for="(w, wi) in TITLE" :key="wi"
+              ><span class="w" :style="{ '--w': wi }">{{ w }}</span
+              >{{ wi < TITLE.length - 1 ? ' ' : '' }}</template
+            ></span
+          >
+          <span class="h-soft because" aria-hidden="true">Because it is one.</span>
+        </h2>
+        <p class="lede">
+          A Rust core does everything that touches a secret; a fast, keyboard-first interface does
+          the rest. Here is the real thing.
+        </p>
+      </div>
+      <!-- The build, scrubbed by the scroll: the app compiles as the section comes in. -->
+      <div class="build mono" aria-hidden="true">
+        <div class="build-bar"><i /><i /><i /><span>cargo tauri build --release</span></div>
+        <div class="build-log">
+          <p
+            v-for="(l, i) in BUILD"
+            :key="i"
+            class="build-line"
+            :class="l.kind"
+            :style="{ '--i': i }"
+          >
+            <b>{{ l.verb }}</b> {{ l.what }}<em v-if="l.kind === 'crate'">✓</em>
+          </p>
+        </div>
+        <div class="build-progress"><span /></div>
+      </div>
     </div>
 
     <div class="deck container">
@@ -227,12 +270,127 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   padding: 120px 0 80px;
 }
 .head {
+  --bp: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(28px, 5vw, 72px);
+}
+.head-copy {
   display: grid;
   justify-items: start;
   gap: 18px;
 }
 .head .lede {
   max-width: 620px;
+  opacity: clamp(0, var(--bp) * 3 - 2, 1);
+  transform: translate3d(0, calc((1 - var(--bp)) * 24px), 0);
+}
+
+/*
+ * The heading assembles as the build runs: each word drops into place out of a blur and a tilt,
+ * one after another, and the second line lands with a stamp once the build has finished.
+ */
+.title {
+  perspective: 900px;
+}
+.built {
+  display: block;
+}
+.w {
+  --t: clamp(0, var(--bp) * 2.1 - var(--w) * 0.2, 1);
+  display: inline-block;
+  transform-origin: 50% 100%;
+  transform: translate3d(0, calc((1 - var(--t)) * -0.5em), 0) rotateX(calc((1 - var(--t)) * 80deg));
+  opacity: var(--t);
+}
+.because {
+  --t: clamp(0, (var(--bp) - 0.82) * 6, 1);
+  display: inline-block;
+  transform: scale(calc(1.35 - var(--t) * 0.35));
+  transform-origin: 0 60%;
+  opacity: var(--t);
+}
+
+/* The build log, in a small terminal window. */
+.build {
+  align-self: center;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--border-strong);
+  background: color-mix(in oklab, var(--code-bg) 92%, transparent);
+  box-shadow:
+    0 30px 70px -30px rgb(0 0 0 / 0.6),
+    0 0 80px -40px rgb(var(--glow-1) / 0.7);
+  font-size: 12.5px;
+  transform: perspective(1200px) rotateY(calc((1 - var(--bp)) * -18deg))
+    translate3d(calc((1 - var(--bp)) * 60px), 0, 0);
+  opacity: clamp(0, var(--bp) * 4, 1);
+}
+.build-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-3);
+}
+.build-bar i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--surface-3);
+}
+.build-bar span {
+  margin-left: 8px;
+}
+.build-bar span::before {
+  content: '$ ';
+  color: var(--accent);
+}
+.build-log {
+  display: grid;
+  gap: 3px;
+  padding: 14px 16px 10px;
+}
+/* Each line prints when the build gets to it. */
+.build-line {
+  --t: clamp(0, (var(--bp) * 9.5 - var(--i) - 0.6) * 2, 1);
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+  color: var(--text-2);
+  opacity: var(--t);
+  transform: translate3d(calc((1 - var(--t)) * -10px), 0, 0);
+}
+.build-line b {
+  min-width: 9ch;
+  text-align: right;
+  font-weight: 600;
+  color: var(--mint-400);
+}
+.build-line.done b {
+  color: var(--cyan-400);
+}
+.build-line em {
+  margin-left: auto;
+  font-style: normal;
+  color: var(--mint-400);
+}
+.build-progress {
+  height: 3px;
+  margin: 4px 16px 16px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.build-progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--mint-400));
+  transform-origin: left;
+  transform: scaleX(var(--bp));
 }
 
 /* -------------------------------------------------------------- the deck */
@@ -481,6 +639,12 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 
 /* ---------------------------------------------------------- small screens */
 @media (max-width: 960px) {
+  .head {
+    grid-template-columns: 1fr;
+  }
+  .build {
+    font-size: 11px;
+  }
   .deck {
     display: grid;
     gap: 24px;
@@ -519,7 +683,12 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   }
   .copy > *,
   .shot,
-  .big-num {
+  .big-num,
+  .w,
+  .because,
+  .build,
+  .build-line,
+  .head .lede {
     transform: none;
     opacity: 1;
   }
