@@ -154,6 +154,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       while (split < end && term.buffer.active.getLine(split)?.isWrapped) split++;
     }
     const output = trimEnd(snap(split, end));
+    // Enter on an empty line where the shell still marks a command (PowerShell): no card.
+    if (!b.command.trim() && output.length === 0) return null;
     return {
       key: nextKey++,
       blockId: b.id,
