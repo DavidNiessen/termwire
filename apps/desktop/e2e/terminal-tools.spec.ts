@@ -135,3 +135,58 @@ test('screen reader support exposes the output to assistive technology', async (
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
   await expect(page.locator('.xterm-accessibility-tree')).toContainText('Welcome to router');
 });
+
+test('pins command blocks, filters their output and compares two runs', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('echo alpha\r');
+  await expect.poll(() => text(page)).toContain('\nalpha');
+  await page.keyboard.type('echo beta\r');
+  await expect.poll(() => text(page)).toContain('\nbeta');
+  await page.keyboard.type('echo alpha\r');
+  await expect(page.locator('.vp-block-badge')).toHaveCount(3);
+
+  // Compare the last `echo alpha` with its previous run: the same output.
+  await page.locator('.vp-block-badge').last().click();
+  await page
+    .getByTestId('block-menu')
+    .getByRole('menuitem', { name: 'Compare with the previous run' })
+    .click();
+  const panel = page.getByTestId('block-panel');
+  await expect(panel.getByTestId('block-diff')).toContainText('The outputs are the same.');
+  await panel.getByRole('button', { name: 'Back to the list' }).click();
+  await expect(panel.getByTestId('pinned-block')).toHaveCount(2);
+
+  // Pin `echo beta`, then compare it with the first `echo alpha` by marking both.
+  await page.locator('.vp-block-badge').nth(1).click();
+  await page
+    .getByTestId('block-menu')
+    .getByRole('menuitem', { name: 'Pin to the block panel' })
+    .click();
+  const entries = panel.getByTestId('pinned-block');
+  await expect(entries).toHaveCount(3);
+  await entries.nth(0).getByRole('button', { name: 'Mark for comparing' }).click();
+  await entries.nth(1).getByRole('button', { name: 'Mark for comparing' }).click();
+  await panel.getByRole('button', { name: 'Compare', exact: true }).click();
+  const diff = panel.getByTestId('block-diff');
+  await expect(diff).toContainText('+1');
+  await expect(diff).toContainText('−1');
+  await page.screenshot({ path: 'test-results/block-diff.png' });
+  await panel.getByRole('button', { name: 'Back to the list' }).click();
+
+  // Unfold a block and filter its output.
+  await entries.nth(1).getByRole('button', { name: 'Show the output' }).click();
+  await entries
+    .nth(1)
+    .getByRole('textbox', { name: /Filter lines/ })
+    .fill('bet');
+  await expect(entries.nth(1)).toContainText('1 matching line');
+  await entries
+    .nth(1)
+    .getByRole('textbox', { name: /Filter lines/ })
+    .fill('zzz');
+  await expect(entries.nth(1)).toContainText('No lines match');
+});

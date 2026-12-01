@@ -834,7 +834,8 @@
     "resizePaneDown": "Move divider down",
     "zoomPane": "Maximize / restore pane",
     "hints": "Select text by hint",
-    "copyMode": "Copy mode"
+    "copyMode": "Copy mode",
+    "blockPanel": "Pinned commands"
   },
   "snippets": {
     "all": "All",
@@ -1064,7 +1065,12 @@
       "copied": "Copied",
       "jumpToCommand": "Jump to the command",
       "agentPrompt": "In Termwire, use read_terminal on the terminal “{{title}}” (id {{id}}) and explain why `{{command}}` failed and how to fix it.",
-      "agentPromptCopied": "Prompt copied: paste it into Claude Code, Cursor or another agent connected to Termwire"
+      "agentPromptCopied": "Prompt copied: paste it into Claude Code, Cursor or another agent connected to Termwire",
+      "pin": "Pin to the block panel",
+      "pinned": "Pinned: open the block panel to fold, filter or compare it",
+      "copyMarkdown": "Copy as Markdown",
+      "comparePrevious": "Compare with the previous run",
+      "noPrevious": "This command has not run before in this terminal"
     },
     "integration": {
       "already": "Shell integration is already active in this session",
@@ -1121,6 +1127,24 @@
       "leave": "leave",
       "copied_one": "Copied {{count}} line",
       "copied_other": "Copied {{count}} lines"
+    },
+    "blockPanel": {
+      "title": "Pinned commands",
+      "empty": "Pin a command from its status badge menu to keep its output here: folded, filterable and comparable.",
+      "hint": "Mark two commands with the compare button to see what changed between them.",
+      "fold": "Fold the output",
+      "unfold": "Show the output",
+      "markCompare": "Mark for comparing",
+      "compare": "Compare",
+      "copyMarkdown": "Copy as Markdown",
+      "markdownCopied": "Copied as Markdown",
+      "unpin": "Unpin",
+      "filter": "Filter lines (text or /regex/)",
+      "noLines": "No lines match",
+      "matches_one": "{{count}} matching line",
+      "matches_other": "{{count}} matching lines",
+      "back": "Back to the list",
+      "same": "The outputs are the same."
     }
   },
   "window": {

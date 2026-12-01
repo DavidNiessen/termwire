@@ -30,7 +30,8 @@ export type TerminalAction =
   | 'paste'
   | 'installIntegration'
   | 'hints'
-  | 'copyMode';
+  | 'copyMode'
+  | 'blockPanel';
 
 export const terminalRegistry = new Map<string, TerminalHandle>();
 

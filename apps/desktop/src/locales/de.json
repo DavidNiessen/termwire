@@ -834,7 +834,8 @@
     "resizePaneDown": "Trennlinie nach unten",
     "zoomPane": "Bereich maximieren / wiederherstellen",
     "hints": "Text per Hinweis auswählen",
-    "copyMode": "Kopiermodus"
+    "copyMode": "Kopiermodus",
+    "blockPanel": "Angeheftete Befehle"
   },
   "snippets": {
     "all": "Alle",
@@ -1064,7 +1065,12 @@
       "copied": "Kopiert",
       "jumpToCommand": "Zum Befehl springen",
       "agentPrompt": "Nutze in Termwire read_terminal für das Terminal „{{title}}“ (ID {{id}}) und erkläre, warum `{{command}}` fehlgeschlagen ist und wie man es behebt.",
-      "agentPromptCopied": "Prompt kopiert: füge ihn in Claude Code, Cursor oder einen anderen mit Termwire verbundenen Agenten ein"
+      "agentPromptCopied": "Prompt kopiert: füge ihn in Claude Code, Cursor oder einen anderen mit Termwire verbundenen Agenten ein",
+      "pin": "An die Befehlsleiste anheften",
+      "pinned": "Angeheftet: In der Befehlsleiste lässt er sich falten, filtern und vergleichen",
+      "copyMarkdown": "Als Markdown kopieren",
+      "comparePrevious": "Mit dem vorigen Lauf vergleichen",
+      "noPrevious": "Dieser Befehl lief in diesem Terminal noch nicht"
     },
     "integration": {
       "already": "Die Shell-Integration ist in dieser Sitzung bereits aktiv",
@@ -1121,6 +1127,24 @@
       "leave": "verlassen",
       "copied_one": "{{count}} Zeile kopiert",
       "copied_other": "{{count}} Zeilen kopiert"
+    },
+    "blockPanel": {
+      "title": "Angeheftete Befehle",
+      "empty": "Hefte einen Befehl über das Menü seines Status-Abzeichens an, um seine Ausgabe hier zu behalten: gefaltet, filterbar und vergleichbar.",
+      "hint": "Markiere zwei Befehle mit der Vergleichen-Schaltfläche, um zu sehen, was sich geändert hat.",
+      "fold": "Ausgabe einklappen",
+      "unfold": "Ausgabe zeigen",
+      "markCompare": "Zum Vergleichen markieren",
+      "compare": "Vergleichen",
+      "copyMarkdown": "Als Markdown kopieren",
+      "markdownCopied": "Als Markdown kopiert",
+      "unpin": "Lösen",
+      "filter": "Zeilen filtern (Text oder /Regex/)",
+      "noLines": "Keine Zeile passt",
+      "matches_one": "{{count}} passende Zeile",
+      "matches_other": "{{count}} passende Zeilen",
+      "back": "Zurück zur Liste",
+      "same": "Die Ausgaben sind gleich."
     }
   },
   "window": {

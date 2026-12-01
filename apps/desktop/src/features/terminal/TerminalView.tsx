@@ -59,6 +59,8 @@ import {
   type PopupView,
 } from './autocomplete/controller';
 import { BlockMenu, type BlockMenuView } from './BlockMenu';
+import { BlockPanel } from './BlockPanel';
+import { blockMarkdown, type PinnedBlock } from './blockTools';
 import { attachBlocks, blockText, formatDuration, type Block, type BlockTracker } from './blocks';
 import { Composer } from './Composer';
 import { ContextBar, type TermContextView } from './ContextBar';
@@ -129,6 +131,9 @@ interface InlineAiState {
   request: AiRequest;
   selection: string;
 }
+
+/** Command blocks kept in the block panel at most. */
+const MAX_PINNED = 50;
 
 /** How often host vitals are read while the tab is on screen. */
 const VITALS_INTERVAL_MS = 5000;
@@ -214,6 +219,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     typed: string;
     geometry: CellGeometry;
   } | null>(null);
+  /** Command blocks pinned to the block panel (snapshots), and whether it is open. */
+  const [pinned, setPinned] = useState<PinnedBlock[]>([]);
+  const [blockPanel, setBlockPanel] = useState(false);
+  /** The two pinned blocks being compared in the panel. */
+  const [compare, setCompare] = useState<[number, number] | null>(null);
   /** Copy mode: a cursor and selection moved through the scrollback with the keyboard. */
   const [copyMode, setCopyMode] = useState<CopyState | null>(null);
   /** Where copy mode's cursor is drawn (screen row and column). */
@@ -1257,6 +1267,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setHintMode({ hints, typed: '', geometry });
         return true;
       }
+      case 'blockPanel':
+        setBlockPanel((open) => !open);
+        return true;
       case 'copyMode': {
         if (term.buffer.active.type !== 'normal') return false;
         const buf = term.buffer.active;
@@ -1566,6 +1579,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       ro.disconnect();
     };
   }, [showsInline]);
+
+  /** A snapshot of `b` for the block panel: its output stays when the scrollback moves on. */
+  const snapshot = (b: Block): PinnedBlock => ({
+    id: b.id,
+    command: b.command,
+    output: blocksRef.current?.outputOf(b) ?? '',
+    exit: b.exit,
+    ms: b.startedAt !== null && b.finishedAt !== null ? b.finishedAt - b.startedAt : null,
+    cwd: b.cwd,
+    finishedAt: b.finishedAt,
+  });
+  /** Pins blocks to the panel (kept in the order they ran, at most `MAX_PINNED`). */
+  const pin = (...blocks: Block[]) =>
+    setPinned((cur) => {
+      const add = blocks.filter((b) => !cur.some((p) => p.id === b.id)).map(snapshot);
+      return [...cur, ...add].sort((a, b) => a.id - b.id).slice(-MAX_PINNED);
+    });
 
   /** Uses a hint: copies its text, or with `alternate` opens a link / types it at the prompt. */
   const pickHint = (hint: Hint, alternate: boolean) => {
@@ -1901,6 +1931,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         />
       ) : null}
 
+      {blockPanel ? (
+        <BlockPanel
+          blocks={pinned}
+          compare={compare}
+          onCompare={setCompare}
+          onUnpin={(id) => {
+            setPinned((cur) => cur.filter((p) => p.id !== id));
+            setCompare((c) => (c?.includes(id) ? null : c));
+          }}
+          onClose={() => {
+            setBlockPanel(false);
+            termRef.current?.focus();
+          }}
+        />
+      ) : null}
+
       {copyMode && copyView ? (
         <CopyModeOverlay
           row={copyView.row}
@@ -2074,6 +2120,31 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             setBlockMenu(null);
             termRef.current?.focus();
             setInlineAi({ id: ++inlineAiId.current, request: { mode: 'fix' }, selection: '' });
+          }}
+          onPin={() => {
+            pin(blockMenu.block);
+            setBlockPanel(true);
+          }}
+          onCopyMarkdown={() =>
+            void writeText(blockMarkdown(snapshot(blockMenu.block))).then(() =>
+              toast.success(t('terminal.blockPanel.markdownCopied')),
+            )
+          }
+          onComparePrevious={() => {
+            const b = blockMenu.block;
+            const previous = (blocksRef.current?.blocks() ?? [])
+              .filter(
+                (x) =>
+                  x.id < b.id && x.finishedAt !== null && x.command.trim() === b.command.trim(),
+              )
+              .at(-1);
+            if (!previous) {
+              toast(t('terminal.block.noPrevious'));
+              return;
+            }
+            pin(previous, b);
+            setCompare([previous.id, b.id]);
+            setBlockPanel(true);
           }}
           onExplain={() =>
             void writeText(
