@@ -97,8 +97,7 @@ With [shell integration](#shell-integration), every command and its output form 
 
 - a thin divider separates the blocks, as in Warp. It appears as soon as a new prompt does, so the line you are typing (and the command while it runs) is always set off from the output before it. Pressing <kbd>Enter</kbd> on an empty line adds no divider, and after `clear` the first block starts without one;
 - a block whose command **failed** gets a light red background and a red bar on its left; the badge at the right shows the **exit status** and **how long it took** — green for success, red for failure (failures also show in the scrollbar);
-- **click the badge** to copy the command, its output or both (also as Markdown, ready for an issue or a chat), run it again, let the [local AI](/guide/local-ai) suggest a fix, or copy a ready-made prompt for your [AI agent](/guide/ai-agents);
-- **pin** a block from the same menu to keep it in the **block panel** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>M</kbd> on macOS). Its output stays there after the scrollback moves on or is cleared. Each block is folded to its command line; unfold it to read the output and **filter** its lines by text or by a `/regular expression/`. Mark two blocks with the compare button to see a **line diff** of their outputs, or choose **Compare with the previous run** in the badge menu to diff a command against the last time it ran in that terminal;
+- **click the badge** for the [block menu](#block-menu);
 - <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> (<kbd>⌘</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> on macOS) jumps between commands, and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> copies the output of the last one;
 - while you scroll through long output, the command it belongs to stays visible at the top — click it to jump there;
 - when a command that ran 10 seconds or longer finishes while you are in another tab or app, Termwire tells you, with a link back to the tab. Change the threshold (or turn it off with `0`) in **Settings → Terminal → Command blocks**.
@@ -108,8 +107,9 @@ With [shell integration](#shell-integration), every command and its output form 
 With **block rendering** (on by default, **Settings → Terminal → Command blocks → Block rendering**), finished commands leave the terminal: each becomes a card above the prompt, as in Warp, and the terminal itself only holds the prompt and the command that runs. Output from before the first prompt (the login message) gets a card of its own.
 
 - A card shows the prompt and command line as its header (the command coloured as it was while you typed it), separated from the next by a thin line, as in Warp. While you scroll through long output, its header stays at the top. Failed commands are tinted red with a red bar.
-- Hover a card for its exit status and duration and its actions at the top right: **copy** the command and its output, **pin** it to the block panel, or open its **menu** (`⋮`) with the same actions as the badge menu above. The arrow on its left **folds** it to its command.
-- **Click a card to select it** (highlighted in blue), or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> (<kbd>⌘</kbd>+<kbd>↑</kbd>) to select the last one. Then <kbd>↑</kbd>/<kbd>↓</kbd> move between cards, <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd>) copies the selected one, and <kbd>Esc</kbd> goes back to the prompt.
+- Hover a card for its actions at the top right: **copy** the command and its output, or open the [block menu](#block-menu) (`⋮`); right-clicking a card opens it too. **Click a card's command line** to collapse it to that line (it then shows how many lines it holds) and again to expand it.
+- To see each block's **exit status and duration** at its right (`✗ 1 · 82ms`), turn on **Settings → Terminal → Command blocks → Exit status and duration on blocks**. Failed commands are tinted red either way.
+- **Click a card's output to select it** (highlighted in blue), or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> (<kbd>⌘</kbd>+<kbd>↑</kbd>) to select the last one. Then <kbd>↑</kbd>/<kbd>↓</kbd> move between cards, <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd>) copies the selected one, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>B</kbd>) bookmarks it, and <kbd>Esc</kbd> goes back to the prompt.
 - Select text in cards with the mouse and copy it with <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd>) or the right-click menu. <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click opens a link. Typing anywhere goes to the prompt and scrolls back down to it.
 - While a command runs and its output fills the screen, its prompt and command line stay on top with the time it has been running; click them to scroll back to the command.
 - **Find** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) goes through the cards and then the output of a command that is still running, **hint mode** labels what is visible in cards too, and jumping between commands moves card by card. <kbd>Shift</kbd>+<kbd>PageUp</kbd>/<kbd>PageDown</kbd> scroll through them. [Copy mode](#copy-mode) shows the whole terminal, as without block rendering, until you leave it.
@@ -117,6 +117,17 @@ With **block rendering** (on by default, **Settings → Terminal → Command blo
 - Inline images go along into their card.
 - `clear`, `cls`, `Clear-Host`, `reset` (and anything that clears the scrollback) and **Clear** remove the cards. Cards keep the colours of the current theme when you switch themes. Full-screen programs (`vim`, `htop`, `less`) get the whole terminal while they run, and the cards come back when they exit.
 - The terminal itself does not change: rows that became cards are only hidden, so the shell (and Windows' ConPTY, which redraws the screen at fixed positions) sees it exactly as before, and turning the setting off shows everything in the terminal again. cmd reports no command lines, so it keeps classic rendering.
+
+### Block menu
+
+Right-click a block (with block rendering), click its `⋮`, or click its badge (without) for the same menu as in Warp:
+
+- **Copy** the selected text, or the whole block when nothing is selected; **copy the command**, its **output**, its **prompt**, the **working directory** it ran in or the **git branch** it ran on; **Paste**.
+- **Copy as Markdown** (a `console` code block, ready for an issue or a chat) and **Save as snippet…**, which opens the [snippet](/guide/snippets) editor with the command.
+- With the [local AI](/guide/local-ai) on, let it **suggest a fix** for a failed command; with [AI agents](/guide/ai-agents) on, copy a ready-made prompt about the block for your agent.
+- **Find within block** searches only that block (click **In block** in the search bar to search all of them again). **Filter block output** shows only the lines that match a text or a `/regular expression/`; <kbd>Esc</kbd> ends the filter. **Bookmark** marks the block with a yellow bar.
+- **Scroll to the top or bottom of the block**, **collapse or expand** it, **run it again**, **clear the blocks**.
+- **Split the pane** right, left, down or up, **maximize** the pane in a split, or **close** it.
 
 ## Mistyped commands
 
