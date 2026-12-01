@@ -11,6 +11,8 @@ export interface TerminalHandle {
   cwd: () => string | null;
   /** Runs a terminal action (from the command palette or a menu). */
   action: (action: TerminalAction) => void;
+  /** Text of the finished commands shown as cards (block rendering), above the terminal's. */
+  cardsText?: () => string;
 }
 
 /** Actions a terminal pane performs itself. */
@@ -28,7 +30,10 @@ export type TerminalAction =
   | 'zoomOut'
   | 'zoomReset'
   | 'paste'
-  | 'installIntegration';
+  | 'installIntegration'
+  | 'hints'
+  | 'copyMode'
+  | 'blockPanel';
 
 export const terminalRegistry = new Map<string, TerminalHandle>();
 
@@ -44,7 +49,8 @@ export function terminalText(tabId?: string): string {
     .map((h) => {
       if (!h) return '';
       const buf = h.term.buffer.active;
-      const lines: string[] = [];
+      const cards = h.cardsText?.() ?? '';
+      const lines: string[] = cards ? [cards] : [];
       for (let i = 0; i < buf.length; i++)
         lines.push(buf.getLine(i)?.translateToString(true) ?? '');
       return lines.join('\n');

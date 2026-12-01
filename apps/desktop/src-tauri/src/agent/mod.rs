@@ -72,6 +72,8 @@ pub struct AgentSettings {
     /// `true`: every saved SSH host; `false`: only [`AgentSettings::hosts`].
     pub all_hosts: bool,
     pub hosts: Vec<String>,
+    /// Mask secrets (tokens, keys, passwords) in terminal text before an agent reads it.
+    pub redact_secrets: bool,
 }
 
 impl Default for AgentSettings {
@@ -82,6 +84,7 @@ impl Default for AgentSettings {
             read_only: false,
             all_hosts: true,
             hosts: Vec::new(),
+            redact_secrets: true,
         }
     }
 }

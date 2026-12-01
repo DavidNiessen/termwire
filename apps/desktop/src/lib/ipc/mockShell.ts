@@ -4,6 +4,7 @@
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
 import type { SessionEvent } from './index';
+import { MockTmux } from './mockTmux';
 
 interface MockChannel {
   onmessage: (msg: SessionEvent) => void;
@@ -19,7 +20,14 @@ interface FakeSession {
   escape: boolean;
   /** Shell integration nonce, appended to reported command lines. */
   nonce: string;
+  /** A `sudo` command waiting for its password (typed without echo). */
+  sudo: string | null;
+  /** `tmux -CC` in control mode: what is typed are tmux commands. */
+  tmux: MockTmux | null;
 }
+
+/** The password `sudo` accepts in the mock (the one saved for every mock host). */
+export const MOCK_SUDO_PASSWORD = 'hunter22';
 
 const sessions = new Map<string, FakeSession>();
 const enc = new TextEncoder();
@@ -60,7 +68,7 @@ const MOTD = (host: string) =>
   ].join('\r\n');
 
 /** Runs a command line; returns whether the session is still open and the exit status. */
-function run(s: FakeSession, cmd: string): { alive: boolean; exit: number } {
+function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit: number } {
   const c = cmd.trim();
   const [name, ...args] = c.split(/\s+/);
   let exit = 0;
@@ -80,7 +88,16 @@ function run(s: FakeSession, cmd: string): { alive: boolean; exit: number } {
       );
       break;
     case 'whoami':
-      out(s, `${s.user}\r\n`);
+      out(s, `${user}\r\n`);
+      break;
+    case 'sudo':
+      if (args.length === 0) {
+        out(s, 'usage: sudo command\r\n');
+        exit = 1;
+        break;
+      }
+      out(s, `[sudo] password for ${s.user}: `);
+      s.sudo = args.join(' ');
       break;
     case 'uname':
       out(
@@ -109,7 +126,8 @@ function run(s: FakeSession, cmd: string): { alive: boolean; exit: number } {
       );
       break;
     case 'clear':
-      out(s, '\x1b[2J\x1b[H');
+      // As ncurses' clear does for xterm: the screen and the scrollback.
+      out(s, '\x1b[H\x1b[2J\x1b[3J');
       break;
     case 'cd':
       s.cwd = args[0] ?? '~';
@@ -119,6 +137,18 @@ function run(s: FakeSession, cmd: string): { alive: boolean; exit: number } {
       break;
     case 'sleep':
       break;
+    case 'echo':
+      out(s, `${args.join(' ')}\r\n`);
+      break;
+    case 'printf': {
+      // Enough of printf for escape sequences: `printf '\e]9;Build done\a'`.
+      const fmt = c
+        .slice('printf'.length)
+        .trim()
+        .replace(/^(['"])(.*)\1$/, '$2');
+      out(s, fmt.replace(/\\e/g, '\x1b').replace(/\\a/g, '\x07').replace(/\\n/g, '\r\n'));
+      break;
+    }
     case 'exit':
     case 'logout':
       out(s, 'logout\r\n');
@@ -151,6 +181,8 @@ export function mockSessionOpen(
     cwd: '~',
     escape: false,
     nonce: crypto.randomUUID().replace(/-/g, ''),
+    sudo: null,
+    tmux: null,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
@@ -166,15 +198,45 @@ export function mockSessionOpen(
 export function mockSessionWrite(args: Record<string, unknown>): null {
   const s = sessions.get(args.id as string);
   if (!s) return null;
+  if (s.tmux) {
+    if (s.tmux.input(args.data as string)) {
+      s.tmux = null;
+      out(s, '[detached (from session 0)]\r\n');
+      prompt(s);
+    }
+    return null;
+  }
   for (const ch of args.data as string) {
-    if (ch === '\r') {
+    if (ch === '\r' && s.sudo !== null) {
+      // The password line of `sudo`: checked, then the command runs (or not).
+      out(s, '\r\n');
+      const command = s.sudo;
+      const ok = s.line === MOCK_SUDO_PASSWORD;
+      s.sudo = null;
+      s.line = '';
+      const exit = ok ? run(s, command, 'root').exit : 1;
+      if (!ok) out(s, 'Sorry, try again.\r\nsudo: 1 incorrect password attempt\r\n');
+      out(s, OSC(`133;D;${String(exit)}`));
+      prompt(s);
+    } else if (ch === '\r') {
       out(s, '\r\n');
       const line = s.line;
       if (line.trim())
         out(s, `${OSC(`633;E;${line.replace(/;/g, '\\x3b')};${s.nonce}`)}${OSC('133;C')}`);
+      if (/^tmux\s+-CC\b/.test(line.trim())) {
+        // Control mode: the rest of the input goes to the mock tmux.
+        s.line = '';
+        out(s, OSC('133;D;0'));
+        // Set before it speaks: the client answers right away.
+        s.tmux = new MockTmux((text) => out(s, text), s.user);
+        s.tmux.start();
+        return null;
+      }
       const { alive, exit } = run(s, line);
-      if (line.trim()) out(s, OSC(`133;D;${String(exit)}`));
       s.line = '';
+      // `sudo` waits for its password: the command is still running.
+      if (s.sudo !== null) continue;
+      if (line.trim()) out(s, OSC(`133;D;${String(exit)}`));
       if (!alive) {
         sessions.delete(args.id as string);
         s.channel.onmessage({ type: 'closed', reason: null, error: false });
@@ -200,10 +262,19 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       prompt(s);
     } else if (ch >= ' ') {
       s.line += ch;
-      out(s, ch);
+      // Passwords are not echoed.
+      if (s.sudo === null) out(s, ch);
     }
   }
   return null;
+}
+
+/** Types the saved password at a `sudo` prompt, as `session_fill_password` does. */
+export function mockFillPassword(args: Record<string, unknown>): null {
+  const s = sessions.get(args.id as string);
+  if (s?.sudo === null || s?.sudo === undefined)
+    throw { code: 'invalid', message: 'the terminal is not asking for a password' };
+  return mockSessionWrite({ id: args.id, data: `${MOCK_SUDO_PASSWORD}\r` });
 }
 
 export function mockSessionClose(args: Record<string, unknown>): null {

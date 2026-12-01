@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Terminal } from '@xterm/xterm';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { attachBlocks } from '../blocks';
+import { attachBlockView, type Card, type ViewMode } from './controller';
+import { palette } from './snapshot';
+
+const NONCE = 'abcdefghijklmnop0123';
+const A = '\x1b]133;A\x07';
+const B = '\x1b]133;B\x07';
+const C = '\x1b]133;C\x07';
+const D = (code: number) => `\x1b]133;D;${String(code)}\x07`;
+const E = (cmd: string) => `\x1b]633;E;${cmd};${NONCE}\x07`;
+
+let term: Terminal | null = null;
+afterEach(() => {
+  term?.dispose();
+  term = null;
+});
+
+function setup() {
+  const t = new Terminal({ cols: 40, rows: 8, allowProposedApi: true });
+  term = t;
+  const tracker = attachBlocks(t, {
+    enabled: () => false,
+    nonce: () => NONCE,
+    colors: () => ({ ok: '#0f0', fail: '#f00', separator: '#888' }),
+  });
+  const cards: Card[] = [];
+  const modes: ViewMode[] = [];
+  let cleared = 0;
+  const view = attachBlockView(t, {
+    enabled: () => true,
+    tracker,
+    options: () => ({
+      palette: palette({}),
+      foreground: '#ddd',
+      background: '#111',
+      brightBold: false,
+    }),
+    onCards: (c) => cards.push(...c),
+    onClear: () => {
+      cleared++;
+      cards.length = 0;
+    },
+    onMode: (m) => modes.push(m),
+    onChange: () => undefined,
+  });
+  const write = (d: string) =>
+    new Promise<void>((resolve) => {
+      t.write(d, resolve);
+    });
+  /** The rows block rendering shows of the terminal. */
+  const shown = () => {
+    const buf = t.buffer.active;
+    const { skip, rows } = view.window();
+    const out: string[] = [];
+    for (let y = skip; y < skip + rows; y++) {
+      out.push((buf.getLine(buf.viewportY + y)?.translateToString(true) ?? '').trimEnd());
+    }
+    return out.join('\n');
+  };
+  const run = (cmd: string, out: string, code = 0) =>
+    write(`${cmd}\r\n${E(cmd)}${C}${out}${D(code)}${A}$ ${B}`);
+  return { t, view, cards, modes, write, shown, run, cleared: () => cleared };
+}
+
+describe('block view', () => {
+  it('turns the login text and finished commands into cards, showing only the prompt', async () => {
+    const s = setup();
+    await s.write(`Welcome\r\nLast login: today\r\n${A}$ ${B}`);
+    expect(s.cards.map((c) => [c.kind, c.outputText])).toEqual([
+      ['text', 'Welcome\nLast login: today'],
+    ]);
+    expect(s.shown()).toBe('$');
+    expect(s.view.mode()).toBe('blocks');
+
+    await s.run('ls', 'a.txt\r\nb.txt\r\n');
+    await s.run('false', '', 1);
+    expect(s.cards.slice(1).map((c) => [c.command, c.outputText, c.exit])).toEqual([
+      ['ls', 'a.txt\nb.txt', 0],
+      ['false', '', 1],
+    ]);
+    // The card keeps the prompt and the command as typed.
+    expect(s.cards[1]?.prompt.map((l) => l.runs.map((r) => r.text).join(''))).toEqual(['$ ls']);
+    expect(s.shown()).toBe('$');
+    // The terminal itself is not changed: the rows are hidden, not removed.
+    expect(s.t.buffer.active.getLine(0)?.translateToString(true)).toBe('Welcome');
+  });
+
+  it('shows a running command with its output, and all of the screen once it is full', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    await s.run('ls', 'a\r\n');
+    await s.write(`top\r\n${E('top')}${C}one\r\ntwo`);
+    expect(s.shown()).toBe('$ top\none\ntwo');
+    await s.write('\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight');
+    expect(s.view.window()).toEqual({ skip: 0, rows: 8 });
+    expect(s.view.firstLiveRow()).toBe(s.t.buffer.active.baseY - 1);
+  });
+
+  it('makes no card for Enter on an empty line or a line given up', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    await s.write(`\r\n${A}$ ${B}`);
+    await s.write(`sleep 10^C\r\n${A}$ ${B}`);
+    expect(s.cards).toEqual([]);
+    expect(s.shown()).toBe('$');
+  });
+
+  it('keeps output longer than the screen whole', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${String(i)}`);
+    await s.run('seq', `${lines.join('\r\n')}\r\n`);
+    expect(s.cards[0]?.outputText).toBe(lines.join('\n'));
+    expect(s.shown()).toBe('$');
+  });
+
+  it('clears the cards when a program clears the scrollback', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    await s.run('ls', 'a\r\n');
+    expect(s.cards).toHaveLength(1);
+    await s.run('clear', '\x1b[H\x1b[2J\x1b[3J');
+    expect(s.cleared()).toBe(1);
+    expect(s.cards).toEqual([]);
+    await s.run('echo hi', 'hi\r\n');
+    expect(s.cards.map((c) => c.command)).toEqual(['echo hi']);
+  });
+
+  it('switches to full screen for the alternate screen and back', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    await s.write('\x1b[?1049h');
+    expect(s.view.mode()).toBe('fullscreen');
+    await s.write('\x1b[?1049l');
+    expect(s.view.mode()).toBe('blocks');
+    expect(s.modes).toEqual(['blocks', 'fullscreen', 'blocks']);
+  });
+});

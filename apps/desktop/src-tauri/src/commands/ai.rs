@@ -292,7 +292,10 @@ pub async fn ai_generate_command(
     request_id: Option<String>,
 ) -> CmdResult<AiSuggestion> {
     let mut context = session_context(&app, session_id.as_deref());
-    context.selection = selection.filter(|s| !s.trim().is_empty());
+    // Selected output is context, never the command itself: secrets in it are masked.
+    context.selection = selection
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| term_intel::redact::redact(&s));
     suggest(&ai, prompt, context, request_id).await
 }
 
@@ -340,7 +343,7 @@ pub async fn ai_fix_command(
         failed.command
     );
     let mut context = session_context(&app, Some(&session_id));
-    context.selection = Some(tail).filter(|t| !t.trim().is_empty());
+    context.selection = Some(term_intel::redact::redact(&tail)).filter(|t| !t.trim().is_empty());
     suggest(&ai, prompt, context, request_id).await
 }
 

@@ -93,16 +93,16 @@ test('shows commands as blocks, searches history and suggests inline', async ({
     page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
   await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
 
-  // A failing command gets a red badge with its exit status.
+  // A failing command gets a red card with its exit status.
   await page.keyboard.type('false\r');
-  const badge = page.locator('.vp-block-badge.vp-fail').first();
-  await expect(badge).toContainText('✗ 1');
+  const card = page.locator('[data-testid="block-card"][data-failed]').first();
+  await expect(card.getByTestId('block-card-status')).toContainText('✗ 1');
   // The context bar shows the directory, the git branch and the last exit status.
   const bar = page.getByTestId('context-bar');
   await expect(bar).toContainText('~');
   await expect(bar).toContainText('main');
   await expect(bar).toContainText('Exit status 1');
-  await badge.click();
+  await card.getByTestId('block-card-menu').click();
   const menu = page.getByTestId('block-menu');
   await expect(menu.getByRole('menuitem', { name: 'Run again' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -618,6 +618,11 @@ test('opens the terminal side panel in a narrow window', async ({ page, isMobile
 test('Ctrl+C copies selected text and interrupts otherwise', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);
+  // Classic rendering: the interrupted lines stay in the terminal.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('block rendering');
+  await page.getByRole('switch', { name: 'Block rendering' }).click();
+  await page.getByRole('button', { name: 'Hosts', exact: true }).click();
   await page
     .getByRole('button', { name: /router/ })
     .first()
@@ -660,7 +665,7 @@ test('right-click opens the app menus instead of the browser menu', async ({ pag
   const text = () =>
     page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
   await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
-  await page.locator('.terminal-host').click({ button: 'right' });
+  await page.locator('.vp-live').click({ button: 'right' });
   await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeDisabled();
   await menu.getByRole('menuitem', { name: 'Find…' }).click();
   await expect(page.getByRole('textbox', { name: 'Search output' })).toBeVisible();

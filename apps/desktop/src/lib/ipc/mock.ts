@@ -45,6 +45,7 @@ import {
   mockSessionClose,
   mockSessionOpen,
   mockSessionWrite,
+  mockFillPassword,
   mockTermComplete,
 } from './mockShell';
 import { fsHandlers, installMockFs } from './mockFs';
@@ -1093,6 +1094,8 @@ const handlers: Record<string, Handler> = {
   delete_secret: (a) => db.secrets.delete(a.id as string),
   session_open: (a) => mockSessionOpen(a, (id) => db.hosts.get(id)?.label),
   session_write: mockSessionWrite,
+  session_has_password: () => true,
+  session_fill_password: mockFillPassword,
   session_resize: () => null,
   session_close: mockSessionClose,
   session_respond: () => null,
@@ -1142,6 +1145,17 @@ const handlers: Record<string, Handler> = {
   history_list: () => MOCK_HISTORY.map((command, i) => ({ command, count: 12 - i * 3 })),
   term_complete: mockTermComplete,
   term_context: () => ({ gitHead: 'main' }),
+  term_assess_risk: (a) => mockRisk(a.command as string),
+  term_vitals: () => ({
+    load: 0.42,
+    cpus: 4,
+    cpuPercent: 12.5,
+    memoryTotal: 8 * 1024 ** 3,
+    memoryAvailable: 4.6 * 1024 ** 3,
+    diskTotal: 80 * 1024 ** 3,
+    diskAvailable: 31 * 1024 ** 3,
+    uptime: 12 * 86_400,
+  }),
   term_commands: () => ({ names: MOCK_COMMAND_NAMES, complete: true }),
   term_command_shapes: () => {
     const leaf = { subcommands: {}, valueOptions: [] };
@@ -1243,6 +1257,7 @@ const agent = {
     enabled: false,
     approval: 'always' as 'always' | 'changesOnly',
     readOnly: false,
+    redactSecrets: true,
     allHosts: true,
     hosts: [] as string[],
   },
@@ -1355,4 +1370,22 @@ export function installMockIpc(): void {
     },
     { shouldMockEvents: true },
   );
+}
+
+/** A few of the core's risk rules, enough to show the paste guard in the mock UI. */
+function mockRisk(command: string): { level: string; reasons: string[] } {
+  const rules: [RegExp, string, string][] = [
+    [
+      /\brm\s+-[a-z]*r[a-z]*f?\b.*(\s\/|~)/,
+      'critical',
+      'Recursive delete of a top-level directory',
+    ],
+    [/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b/, 'high', 'Runs a downloaded script'],
+    [/\bmkfs(\.\w+)?\b|\bdd\b.*\bof=\/dev\//, 'critical', 'Writes to a disk device'],
+    [/\bgit\s+push\b.*(--force|-f)\b/, 'high', 'Force push'],
+  ];
+  const hits = rules.filter(([re]) => re.test(command));
+  const order = ['low', 'medium', 'high', 'critical'];
+  const level = hits.reduce((l, [, lv]) => (order.indexOf(lv) > order.indexOf(l) ? lv : l), 'low');
+  return { level, reasons: hits.map(([, , r]) => r) };
 }

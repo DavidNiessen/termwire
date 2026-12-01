@@ -32,6 +32,6 @@ Log metadata (host, time, size, device, bookmark) is stored in the vault. The lo
 
 - **Search logs** across sessions, or **Search in log** inside one — matching ignores colour and other escape sequences.
 - **Replay** a session with its original timing, and **pause** it at any point.
-- **Export as .cast** writes a plain, unencrypted asciicast file that tools like `asciinema play` understand. Treat exported files as sensitive.
+- **Export as .cast** writes a plain, unencrypted asciicast file that tools like `asciinema play` understand. Secrets Termwire recognises (tokens, API keys, private keys, passwords in URLs and settings) are masked in it; **Export as .cast, unmasked** keeps everything. Masking is a safety net, not a guarantee, and a secret printed across two output chunks may be missed, so treat exported files as sensitive either way.
 
 The **History** side panel and command history are separate from logs; see [Snippets & autocomplete](/guide/snippets#command-history).

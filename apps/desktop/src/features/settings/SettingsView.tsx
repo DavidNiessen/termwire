@@ -30,7 +30,7 @@ import { cn } from '@/lib/cn';
 import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
 import { formatShortcut, useBreakpoint, usePlatform } from '@/lib/platform';
 import { PRESETS, type PresetId } from '@/lib/presets';
-import { useSettings } from '@/lib/queries';
+import { useSettings, useSnippets } from '@/lib/queries';
 import { useApp, type ThemePref } from '@/stores/app';
 
 import { AgentSettingsCard } from '../agents/AgentSettings';
@@ -50,6 +50,7 @@ import { SyncSettings } from '../sync/SyncSettings';
 import { ProofDialog } from '../vault-lock/Proof';
 import { isValidPattern } from '../terminal/highlight';
 import { ProfilesSettings } from '../terminal/ProfilesSettings';
+import type { TriggerAction, TriggerRule } from '../terminal/triggers';
 import {
   DEFAULT_TERMINAL_SETTINGS,
   type HighlightRule,
@@ -268,8 +269,8 @@ function Terminal() {
             value={settings.cursorStyle}
             onChange={(v) => update({ cursorStyle: v })}
             options={[
-              { value: 'block', label: '█' },
               { value: 'bar', label: '▏' },
+              { value: 'block', label: '█' },
               { value: 'underline', label: '▁' },
             ]}
           />
@@ -317,7 +318,9 @@ function Terminal() {
           </Select>
         </Row>
         {toggle('commandBlocks', t('settings.commandBlocks'), t('settings.commandBlocksHint'))}
+        {toggle('blockRendering', t('settings.blockRendering'), t('settings.blockRenderingHint'))}
         {toggle('contextBar', t('settings.contextBar'), t('settings.contextBarHint'))}
+        {toggle('hostVitals', t('settings.hostVitals'), t('settings.hostVitalsHint'))}
         <Row label={t('settings.notifyAfter')} description={t('settings.notifyAfterHint')}>
           <span className="flex items-center gap-2">
             <Input
@@ -342,11 +345,25 @@ function Terminal() {
           onChange={(highlightRules) => update({ highlightRules })}
         />
       </Card>
+      <Card title={t('settings.triggers')}>
+        <TriggerRules rules={settings.triggers} onChange={(triggers) => update({ triggers })} />
+      </Card>
       <Card title={t('settings.behaviour')}>
         {toggle('restoreTabs', t('settings.restoreTabs'), t('settings.restoreTabsHint'))}
         {toggle('autoReconnect', t('settings.autoReconnect'))}
+        {toggle(
+          'tmuxIntegration',
+          t('settings.tmuxIntegration'),
+          t('settings.tmuxIntegrationHint'),
+        )}
         {toggle('copyOnSelect', t('settings.copyOnSelect'))}
         {toggle('rightClickPaste', t('settings.rightClickPaste'))}
+        {toggle('pasteGuard', t('settings.pasteGuard'), t('settings.pasteGuardHint'))}
+        {toggle(
+          'passwordAutofill',
+          t('settings.passwordAutofill'),
+          t('settings.passwordAutofillHint'),
+        )}
         {toggle('cursorBlink', t('settings.cursorBlink'))}
         {toggle('brightBold', t('settings.brightBold'))}
         {toggle('optionAsMeta', t('settings.optionAsMeta'))}
@@ -354,8 +371,15 @@ function Terminal() {
           ? null
           : toggle('editorShortcuts', t('settings.editorKeys'), t('settings.editorKeysHint'))}
         {toggle('remoteTitles', t('settings.remoteTitles'))}
+        {toggle('screenReader', t('settings.screenReader'), t('settings.screenReaderHint'))}
+        {toggle('inlineImages', t('settings.inlineImages'), t('settings.inlineImagesHint'))}
         {toggle('importHistory', t('settings.importHistory'), t('settings.execChannelsHint'))}
         {toggle('detectOs', t('settings.detectOs'), t('settings.execChannelsHint'))}
+        {toggle(
+          'programNotifications',
+          t('settings.programNotifications'),
+          t('settings.programNotificationsHint'),
+        )}
         <Row label={t('settings.bell')}>
           <Select
             aria-label={t('settings.bell')}
@@ -408,6 +432,108 @@ function Terminal() {
         </Row>
       </Card>
     </>
+  );
+}
+
+/** Editor for triggers: rules that act on matching lines of output. */
+function TriggerRules({
+  rules,
+  onChange,
+}: {
+  rules: TriggerRule[];
+  onChange: (rules: TriggerRule[]) => void;
+}) {
+  const { t } = useTranslation();
+  const snippets = useSnippets().data ?? [];
+  const set = (i: number, patch: Partial<TriggerRule>) =>
+    onChange(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="grid gap-3 py-2">
+      <p className="text-subtle text-[12px]">{t('settings.triggersHint')}</p>
+      {rules.map((r, i) => {
+        const valid = isValidPattern(r.pattern);
+        return (
+          <div
+            key={i}
+            data-testid="trigger-rule"
+            className="border-border/60 grid gap-2 rounded-lg border p-2"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-label={t('settings.rulePattern')}
+                placeholder={t('settings.rulePattern')}
+                className={cn('min-w-0 flex-1 font-mono', !valid && r.pattern && 'border-danger')}
+                spellCheck={false}
+                defaultValue={r.pattern}
+                title={!valid && r.pattern ? t('settings.invalidPattern') : undefined}
+                onBlur={(e) => {
+                  if (e.target.value !== r.pattern) set(i, { pattern: e.target.value });
+                }}
+              />
+              <Switch
+                label={t('settings.ruleCase')}
+                checked={r.caseSensitive}
+                onCheckedChange={(v) => set(i, { caseSensitive: v })}
+              />
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('settings.removeTrigger')}
+                onClick={() => onChange(rules.filter((_, j) => j !== i))}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                aria-label={t('settings.triggerAction')}
+                className="w-44"
+                value={r.action}
+                onChange={(e) => set(i, { action: e.target.value as TriggerAction })}
+              >
+                <option value="notify">{t('settings.triggerNotify')}</option>
+                <option value="bell">{t('settings.triggerBell')}</option>
+                <option value="snippet">{t('settings.triggerSnippet')}</option>
+              </Select>
+              {r.action === 'snippet' ? (
+                <Select
+                  aria-label={t('settings.triggerChooseSnippet')}
+                  className="w-48"
+                  value={r.snippetId ?? ''}
+                  onChange={(e) => set(i, { snippetId: e.target.value || null })}
+                >
+                  <option value="">—</option>
+                  {snippets.map((sn) => (
+                    <option key={sn.id} value={sn.id}>
+                      {sn.label}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
+              <Input
+                aria-label={t('settings.triggerHosts')}
+                placeholder={t('settings.triggerHosts')}
+                className="min-w-0 flex-1"
+                defaultValue={r.hosts ?? ''}
+                onBlur={(e) => {
+                  if (e.target.value !== (r.hosts ?? '')) set(i, { hosts: e.target.value });
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+      <Button
+        variant="ghost"
+        className="justify-self-start"
+        onClick={() =>
+          onChange([...rules, { pattern: '', caseSensitive: false, action: 'notify', hosts: '' }])
+        }
+      >
+        <Plus className="size-4" />
+        {t('settings.addTrigger')}
+      </Button>
+    </div>
   );
 }
 

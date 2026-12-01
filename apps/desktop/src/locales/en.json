@@ -46,7 +46,9 @@
       "policyHint": "Actions that change something always need your approval",
       "always": "Every action",
       "changesOnly": "Changes only"
-    }
+    },
+    "redactSecrets": "Mask secrets in terminal text",
+    "redactSecretsHint": "Tokens, API keys, private keys and passwords that Termwire recognises are replaced with [redacted] before an agent reads a terminal."
   },
   "ai": {
     "description": "Turn plain-language requests into shell commands with a small model that runs entirely on this device. Nothing you type leaves your computer.",
@@ -435,7 +437,7 @@
     "duration": "{{seconds}} s",
     "empty": "No session logs",
     "emptyDescription": "SSH, Telnet, serial and local sessions are recorded here when logging is enabled.",
-    "export": "Export as .cast",
+    "export": "Export as .cast (secrets masked)",
     "exported": "Log exported",
     "open": "Open",
     "pause": "Pause",
@@ -444,7 +446,8 @@
     "search": "Search logs",
     "searchIn": "Search in log",
     "unbookmark": "Remove bookmark",
-    "bookmarkTitle": "Bookmark this log"
+    "bookmarkTitle": "Bookmark this log",
+    "exportRaw": "Export as .cast, unmasked"
   },
   "nav": {
     "connections": "Connections",
@@ -675,7 +678,7 @@
     "notifyAfterHint": "When a command that ran at least this long finishes while you are elsewhere. 0 turns it off.",
     "seconds": "seconds",
     "sshIntegration": "Shell integration over SSH",
-    "sshIntegrationHint": "Loads it into bash, zsh, fish, PowerShell or cmd after you log in, without changing files on the server. The one-line loader is visible in the terminal.",
+    "sshIntegrationHint": "Automatic starts your login shell on the server with Termwire's integration loaded, like Warp does: nothing is typed or saved in your history, and the temporary files are removed right away. Servers that can't do that (cmd or PowerShell on Windows, a forced command) get a hidden one-line loader once you are idle at the prompt. Sessions started this way don't show the server's login message.",
     "sshIntegrationOff": "Ask (command palette)",
     "sshIntegrationAuto": "Automatic",
     "aiHashPrompt": "Ask AI with #",
@@ -697,7 +700,33 @@
     "bellSound": "Sound",
     "bellNone": "Off",
     "search": "Search settings",
-    "searchNone": "No settings match “{{query}}”."
+    "searchNone": "No settings match “{{query}}”.",
+    "pasteGuard": "Check risky pastes",
+    "pasteGuardHint": "Before pasting a high-risk command at a shell prompt (curl … | sh, rm -rf /, mkfs, a force push), show what it does and ask.",
+    "programNotifications": "Notifications from programs",
+    "programNotificationsHint": "Show messages that programs send with OSC 9 or OSC 777, such as printf '\\e]9;Build done\\a'.",
+    "hostVitals": "Host vitals",
+    "hostVitalsHint": "Show load, CPU, memory, disk and uptime of Linux hosts in the context bar. They are read from /proc over the session's SFTP channel every few seconds; nothing is run on the server.",
+    "screenReader": "Screen reader support",
+    "screenReaderHint": "Lets screen readers such as NVDA, JAWS, VoiceOver and Orca read the terminal's output and announce new lines. Uses a little more memory and CPU.",
+    "inlineImages": "Inline images",
+    "inlineImagesHint": "Show images that programs draw with Sixel or the iTerm2 image protocol (imgcat, chafa, timg, plots from Python). Images use up to 64 MB per terminal; older ones are dropped.",
+    "triggers": "Triggers",
+    "triggersHint": "When a line of output matches a regular expression, tell you, ring the tab's bell, or offer a snippet. Prompts, command lines and full-screen programs are not matched, and a trigger fires at most every 5 seconds per terminal.",
+    "triggerAction": "Action",
+    "triggerNotify": "Notify",
+    "triggerBell": "Ring the bell",
+    "triggerSnippet": "Offer a snippet",
+    "triggerChooseSnippet": "Snippet",
+    "triggerHosts": "Hosts (name or tag, empty: all)",
+    "addTrigger": "Add trigger",
+    "removeTrigger": "Remove trigger",
+    "passwordAutofill": "Offer saved passwords at password prompts",
+    "passwordAutofillHint": "When a command such as sudo asks for a password on a saved host, offer to type the host's saved password. Termwire types it straight from the vault, only after you confirm, and only while a password prompt is showing.",
+    "tmuxIntegration": "tmux integration",
+    "tmuxIntegrationHint": "When you run tmux -CC (or tmux -CC attach), show tmux windows as tabs and its panes as native splits with their own scrollback. They keep running on the server when you detach or the connection drops.",
+    "blockRendering": "Block rendering",
+    "blockRenderingHint": "Finished commands move out of the terminal into blocks above the prompt, each with its prompt as a header that stays on top while scrolling, a fold toggle and a menu. Full-screen programs still get the whole terminal. Needs shell integration; off in cmd."
   },
   "sftp": {
     "actions": "Actions",
@@ -824,7 +853,10 @@
     "resizePaneRight": "Move divider right",
     "resizePaneUp": "Move divider up",
     "resizePaneDown": "Move divider down",
-    "zoomPane": "Maximize / restore pane"
+    "zoomPane": "Maximize / restore pane",
+    "hints": "Select text by hint",
+    "copyMode": "Copy mode",
+    "blockPanel": "Pinned commands"
   },
   "snippets": {
     "all": "All",
@@ -1104,14 +1136,21 @@
       "copied": "Copied",
       "jumpToCommand": "Jump to the command",
       "agentPrompt": "In Termwire, use read_terminal on the terminal “{{title}}” (id {{id}}) and explain why `{{command}}` failed and how to fix it.",
-      "agentPromptCopied": "Prompt copied: paste it into Claude Code, Cursor or another agent connected to Termwire"
+      "agentPromptCopied": "Prompt copied: paste it into Claude Code, Cursor or another agent connected to Termwire",
+      "pin": "Pin to the block panel",
+      "pinned": "Pinned: open the block panel to fold, filter or compare it",
+      "copyMarkdown": "Copy as Markdown",
+      "comparePrevious": "Compare with the previous run",
+      "noPrevious": "This command has not run before in this terminal",
+      "running": "Running"
     },
     "integration": {
       "already": "Shell integration is already active in this session",
       "noAnswer": "The shell did not answer. Shell integration works with bash, zsh, fish, PowerShell and cmd at a prompt.",
       "unsupported": "This shell is not supported (bash, zsh, fish, PowerShell and cmd are)",
       "enabled": "Command blocks are on for this {{shell}} session",
-      "notAtPrompt": "Run this at a shell prompt, when no command is running."
+      "notAtPrompt": "Run this at a shell prompt, when no command is running.",
+      "lineNotEmpty": "Clear the command line first: the loader would run together with what is on it."
     },
     "didYouMean": "Did you mean",
     "edit": "Edit",
@@ -1125,7 +1164,96 @@
     "searchRegex": "Regular expression",
     "openLinkTitle": "Open this link in your browser?",
     "openLink": "Open link",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "pasteRisk": {
+      "title": "This paste looks risky",
+      "description": "Check what it does before it reaches the shell:",
+      "confirm": "Paste anyway",
+      "level_high": "High risk",
+      "level_critical": "Critical risk"
+    },
+    "vitals": {
+      "label": "Host vitals",
+      "load": "load {{value}}",
+      "loadTitle": "Load average over the last minute ({{cpus}} CPUs)",
+      "cpu": "cpu {{value}}%",
+      "mem": "mem {{value}}%",
+      "memTitle": "Memory: {{used}} of {{total}} used",
+      "disk": "disk {{value}}%",
+      "diskTitle": "Disk of the working directory: {{free}} free of {{total}}",
+      "up": "up {{value}}",
+      "upTitle": "Time since the machine started"
+    },
+    "hints": {
+      "copy": "label: copy",
+      "insert": "+ label: insert / open link",
+      "cancel": "cancel",
+      "none": "Nothing to select on screen",
+      "copied": "Copied {{text}}"
+    },
+    "copyMode": {
+      "title": "Copy mode",
+      "selecting": "Selecting",
+      "select": "select",
+      "lines": "lines",
+      "copy": "copy",
+      "leave": "leave",
+      "copied_one": "Copied {{count}} line",
+      "copied_other": "Copied {{count}} lines"
+    },
+    "blockPanel": {
+      "title": "Pinned commands",
+      "empty": "Pin a command from its status badge menu to keep its output here: folded, filterable and comparable.",
+      "hint": "Mark two commands with the compare button to see what changed between them.",
+      "fold": "Fold the output",
+      "unfold": "Show the output",
+      "markCompare": "Mark for comparing",
+      "compare": "Compare",
+      "copyMarkdown": "Copy as Markdown",
+      "markdownCopied": "Copied as Markdown",
+      "unpin": "Unpin",
+      "filter": "Filter lines (text or /regex/)",
+      "noLines": "No lines match",
+      "matches_one": "{{count}} matching line",
+      "matches_other": "{{count}} matching lines",
+      "back": "Back to the list",
+      "same": "The outputs are the same."
+    },
+    "triggers": {
+      "matched": "Trigger matched in {{title}}",
+      "offer": "Put “{{name}}” on the prompt"
+    },
+    "upload": {
+      "drop": "Drop to upload to {{dir}}",
+      "home": "the home directory",
+      "started_one": "Uploading {{name}} to {{dir}}",
+      "started_other": "Uploading {{count}} items to {{dir}}",
+      "done_one": "Uploaded {{name}} to {{dir}}",
+      "done_other": "Uploaded {{count}} items to {{dir}}",
+      "failed": "Upload of {{name}} failed",
+      "notConnected": "The session is not connected"
+    },
+    "password": {
+      "offer": "Fill the password saved for {{host}}?",
+      "label": "Password prompt",
+      "fill": "Fill"
+    },
+    "tmux": {
+      "windows": "tmux windows",
+      "newWindow": "New tmux window",
+      "closeWindow": "Close tmux window {{name}}",
+      "splitRight": "Split the pane right",
+      "splitDown": "Split the pane down",
+      "detach": "Detach",
+      "detachHint": "Detach from tmux: it keeps running on the server, and tmux -CC attach brings it back",
+      "ended": "tmux control mode ended"
+    },
+    "blockView": {
+      "label": "Finished commands",
+      "fold": "Fold output",
+      "unfold": "Show output",
+      "showHidden": "Show {{count}} more lines"
+    }
   },
   "window": {
     "close": "Close",

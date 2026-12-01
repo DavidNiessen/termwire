@@ -63,8 +63,8 @@ pub use edit::EditSession;
 pub use edit::EditWatcher;
 pub use error::FsError;
 pub use fs::{
-    Entry, EntryKind, FileReader, FileSystem, FileWriter, FsKind, RemoveLimits, RemoveStats,
-    WriteMode, mode_string,
+    DiskUsage, Entry, EntryKind, FileReader, FileSystem, FileWriter, FsKind, RemoveLimits,
+    RemoveStats, WriteMode, mode_string,
 };
 pub use local::Local;
 pub use ops::{MoveConflict, MoveReport, is_same_or_inside, move_into};

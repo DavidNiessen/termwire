@@ -170,6 +170,18 @@ export const commands = {
 	sessionOpen: (request: OpenSessionRequest_Deserialize, events: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<string>("session_open", { request, events }, options),
 	/**  Sends keystrokes / pasted text to a session. */
 	sessionWrite: (id: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_write", { id, data }, options),
+	/**
+	 *  Whether the host of session `id` has a saved password the terminal can offer at a
+	 *  password prompt. Never returns the password.
+	 */
+	sessionHasPassword: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("session_has_password", { id }, options),
+	/**
+	 *  Types the password saved for the session's host into the session, followed by Enter, when
+	 *  its last line is a password prompt (`[sudo] password for me:`). The password goes from
+	 *  the vault straight to the session and never reaches the web UI. Refused at the shell's
+	 *  own prompt (with shell integration), where it would end up on the command line.
+	 */
+	sessionFillPassword: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_fill_password", { id }, options),
 	/**  Resizes the remote pseudo terminal. */
 	sessionResize: (id: string, cols: number, rows: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_resize", { id, cols, rows }, options),
 	/**  Closes a session. */
@@ -265,9 +277,10 @@ export const commands = {
 	logRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LogContent>("log_read", { id }, options),
 	/**
 	 *  Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
-	 *  to `exports` in the app data directory; never a shared temporary directory).
+	 *  to `exports` in the app data directory; never a shared temporary directory). With
+	 *  `redact`, secrets the core recognises (tokens, keys, passwords) are masked in it.
 	 */
-	logExport: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("log_export", { id }, options),
+	logExport: (id: string, redact: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("log_export", { id, redact }, options),
 	/**  Recently used commands for a host (from shell integration), most frequent first. */
 	historyList: (hostId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryItem[]>("history_list", { hostId, limit }, options),
 	/**  Suggestions for the input line at the prompt. */
@@ -281,6 +294,16 @@ export const commands = {
 	termCommandShapes: (shell: ShellDialect | null, options?: InvokeOptions) => __TAURI_INVOKE<{ [key in string]: CommandShape }>("term_command_shapes", { shell }, options),
 	/**  Context for the terminal's status bar, read from the machine the shell runs on. */
 	termContext: (req: TermContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermContext_Serialize>("term_context", { req }, options),
+	/**
+	 *  Rates text about to be pasted or run at a prompt: a hint for a confirmation, never a
+	 *  security boundary.
+	 */
+	termAssessRisk: (command: string, options?: InvokeOptions) => __TAURI_INVOKE<TermRisk>("term_assess_risk", { command }, options),
+	/**
+	 *  Host vitals for the context bar, read from `/proc` over the session's SFTP channel (or the
+	 *  local file system): nothing is run on the machine.
+	 */
+	termVitals: (req: TermVitalsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermVitals_Serialize>("term_vitals", { req }, options),
 	/**
 	 *  The bootstrap for loading shell integration into a running bash, zsh, fish, PowerShell or
 	 *  cmd, in session `session_id`: the scripts carry the session's nonce (sent with echo off),
@@ -469,6 +492,8 @@ export type AgentSettings_Deserialize = {
 	/**  `true`: every saved SSH host; `false`: only [`AgentSettings::hosts`]. */
 	allHosts?: boolean,
 	hosts?: string[],
+	/**  Mask secrets (tokens, keys, passwords) in terminal text before an agent reads it. */
+	redactSecrets?: boolean,
 };
 
 /**  Device-local agent settings (never synced: granting an agent access is a per-device choice). */
@@ -480,6 +505,8 @@ export type AgentSettings_Serialize = {
 	/**  `true`: every saved SSH host; `false`: only [`AgentSettings::hosts`]. */
 	allHosts: boolean,
 	hosts: string[],
+	/**  Mask secrets (tokens, keys, passwords) in terminal text before an agent reads it. */
+	redactSecrets: boolean,
 };
 
 /**  Agent settings and live state for the UI. */
@@ -815,7 +842,9 @@ export type FsMoveResult = {
 	failed: string[],
 };
 
-export type FsSource = { type: "local" } | { type: "remote"; hostId: string };
+export type FsSource = { type: "local" } | { type: "remote"; hostId: string } | 
+/**  The SFTP channel on a terminal session's own connection (no second login). */
+{ type: "session"; sessionId: string };
 
 export type GenerateAlgorithm = "ed25519" | "ecdsaP256" | "ecdsaP384" | "rsa";
 
@@ -2262,6 +2291,69 @@ export type TermContext_Deserialize = {
 export type TermContext_Serialize = {
 	/**  The git branch (or short commit id when detached) of the working directory. */
 	gitHead: string | null,
+};
+
+/**  How risky a command line looks, with the reasons (see [`term_intel::risk`]). */
+export type TermRisk = {
+	/**  `low`, `medium`, `high` or `critical`. */
+	level: string,
+	reasons: string[],
+};
+
+/**
+ *  Load, CPU, memory, disk and uptime of the machine a terminal runs on. Every part is
+ *  `None` when the machine does not tell (no `/proc`, no `statvfs` in its SFTP server).
+ */
+export type TermVitals = TermVitals_Serialize | TermVitals_Deserialize;
+
+export type TermVitalsRequest = TermVitalsRequest_Serialize | TermVitalsRequest_Deserialize;
+
+export type TermVitalsRequest_Deserialize = {
+	hostId?: string | null,
+	sessionId?: string | null,
+	paths: PathSource,
+	/**  The shell's working directory: the disk shown is the one holding it. */
+	cwd?: string | null,
+};
+
+export type TermVitalsRequest_Serialize = {
+	hostId: string | null,
+	sessionId: string | null,
+	paths: PathSource,
+	/**  The shell's working directory: the disk shown is the one holding it. */
+	cwd: string | null,
+};
+
+/**
+ *  Load, CPU, memory, disk and uptime of the machine a terminal runs on. Every part is
+ *  `None` when the machine does not tell (no `/proc`, no `statvfs` in its SFTP server).
+ */
+export type TermVitals_Deserialize = {
+	load?: number | null,
+	cpus?: number | null,
+	/**  Since the previous call for the same machine. */
+	cpuPercent?: number | null,
+	memoryTotal?: number | null,
+	memoryAvailable?: number | null,
+	diskTotal?: number | null,
+	diskAvailable?: number | null,
+	uptime?: number | null,
+};
+
+/**
+ *  Load, CPU, memory, disk and uptime of the machine a terminal runs on. Every part is
+ *  `None` when the machine does not tell (no `/proc`, no `statvfs` in its SFTP server).
+ */
+export type TermVitals_Serialize = {
+	load: number | null,
+	cpus: number | null,
+	/**  Since the previous call for the same machine. */
+	cpuPercent: number | null,
+	memoryTotal: number | null,
+	memoryAvailable: number | null,
+	diskTotal: number | null,
+	diskAvailable: number | null,
+	uptime: number | null,
 };
 
 /**  Terminal appearance and behaviour. */

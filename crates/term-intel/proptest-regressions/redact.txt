@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ee4d55505d126f8495f51b3b4f7d8ba1530f7ed519510ebdb15c53a114989cd8 # shrinks to parts = ["://", "password", ":", "ghp_", "@"]
+cc 9a7d925d46640b14995c435cb3d688b08cdba6b8b0167138a1152d461fcb8954 # shrinks to parts = ["ghp_", "abcdefghijklmnopqrstuvwxyz0123456789", "ghp_", "password", "password", "://", "ghp_"]

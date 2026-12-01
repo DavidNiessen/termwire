@@ -22,6 +22,7 @@ import {
   type ShellDialect,
 } from '../shellDialect';
 import { readInput, wordBefore, type InputLine } from './inputLine';
+import { matchIndexes, queryFor } from './match';
 
 /** Rows shown at most. */
 export const MAX_ITEMS = 8;
@@ -142,6 +143,46 @@ export function ghostFor(input: InputLine, items: CompletionItem[]): string | nu
   return null;
 }
 
+/**
+ * What was typed after `base` was read, if it only added characters at the cursor: the part the
+ * screen shows now (`now`) followed by keys the shell has not echoed yet (`unechoed`). `null`
+ * when the line changed in any other way.
+ */
+export function typedSince(
+  base: InputLine,
+  now: InputLine | null,
+  unechoed: string,
+): string | null {
+  if (!now) return null;
+  const grown = now.cursor - base.cursor;
+  if (grown < 0 || now.line.length - base.line.length !== grown) return null;
+  const head = base.line.slice(0, base.cursor);
+  const tail = base.line.slice(base.cursor);
+  const extra = now.line.slice(base.cursor, now.cursor);
+  if (!now.line.startsWith(head) || now.line.slice(now.cursor) !== tail) return null;
+  return extra + unechoed;
+}
+
+/**
+ * `item` (suggested for `base`) for the input after `extra` was typed at the cursor: it then
+ * also replaces `extra`, if it still matches the word with it. `null` when it does not.
+ *
+ * Without this, a list still open from before the last key would leave that key in front of
+ * the accepted word (`cd D` → `cd DDocuments/`).
+ */
+export function rebaseItem(
+  item: CompletionItem,
+  base: InputLine,
+  extra: string,
+): CompletionItem | null {
+  if (!extra) return item;
+  if (/\s/.test(extra)) return null;
+  const replaced = base.line.slice(base.cursor - item.deleteBefore, base.cursor) + extra;
+  const query = queryFor(replaced, item.kind);
+  if (!query || matchIndexes(stripControls(item.text), query).length === 0) return null;
+  return { ...item, deleteBefore: item.deleteBefore + extra.length };
+}
+
 /** Whether `item` is the word as typed (ignoring case, which PowerShell and cmd do). */
 function isExact(item: CompletionItem, word: string): boolean {
   return item.text === word || item.text.toLowerCase() === word.toLowerCase();
@@ -207,6 +248,12 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   let typedAt = 0;
   /** The input the last request was made for (`line` + cursor), to skip repeats. */
   let asked: string | null = null;
+  /**
+   * Keys typed that the shell has not echoed yet (on a slow link, or while it is busy), and
+   * the input as the screen showed it when they were last checked.
+   */
+  let unechoed = '';
+  let echoBase: InputLine | null = null;
   const disposables: IDisposable[] = [];
 
   const setView = (v: PopupView | null) => {
@@ -240,6 +287,27 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   const setGhost = (line: string | null) => {
     ghostLine = line;
     syncGhost();
+  };
+  const resetUnechoed = () => {
+    unechoed = '';
+    echoBase = null;
+  };
+  /** Drops the keys from `unechoed` that the screen now shows (the cursor moved past them). */
+  const trackEcho = () => {
+    if (!unechoed) return;
+    const now = currentInput();
+    if (!now || !echoBase) {
+      resetUnechoed();
+      return;
+    }
+    const grown = now.cursor - echoBase.cursor;
+    if (grown >= 0 && now.line.length - echoBase.line.length === grown) {
+      unechoed = unechoed.slice(grown);
+      echoBase = now;
+    } else {
+      // The shell redrew the line some other way: assume it caught up.
+      resetUnechoed();
+    }
   };
   const close = () => {
     seq++;
@@ -399,6 +467,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
 
   disposables.push(
     term.onWriteParsed(() => {
+      trackEcho();
       if (ghostLine !== null) syncGhost();
       if (!pending && Date.now() - typedAt > ECHO_WINDOW_MS) return;
       pending = false;
@@ -410,10 +479,25 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   const blur = () => close();
   term.textarea?.addEventListener('blur', blur);
 
-  const accept = (index: number) => {
-    const item = view?.items[index];
-    if (!item) return;
+  /** Asks again for the input as it is now and opens the list with the answer. */
+  const refresh = () => {
     close();
+    wantOpen = true;
+    schedule();
+  };
+
+  const accept = (index: number) => {
+    const picked = view?.items[index];
+    if (!picked) return;
+    const base = ready ? { line: ready.line, cursor: ready.cursor } : null;
+    const extra = base ? typedSince(base, currentInput(), unechoed) : '';
+    const item = base && extra !== null ? rebaseItem(picked, base, extra) : null;
+    if (!item) {
+      refresh();
+      return;
+    }
+    close();
+    resetUnechoed();
     const keys = acceptKeys(item);
     pending = continuesWord(item);
     // Only a directory or `--opt=` reopens the list; other accepted words end it.
@@ -423,9 +507,13 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
 
   const acceptGhost = (text: string) => {
     setGhost(null);
+    // Keys typed but not echoed yet are already part of the ghost text on screen.
+    if (unechoed && !text.startsWith(unechoed)) return;
+    const rest = text.slice(unechoed.length);
+    resetUnechoed();
     pending = true;
     typedAt = Date.now();
-    const keys = stripControls(text);
+    const keys = stripControls(rest);
     if (keys) deps.send(keys);
   };
 
@@ -442,6 +530,14 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       if (isTyping(data)) {
         pending = true;
         typedAt = Date.now();
+        if (data === '\x7f' || data === '\b') {
+          if (unechoed) unechoed = unechoed.slice(0, -1);
+          // It deletes what the list was made for: the list waits for the next answer.
+          else ready = null;
+        } else {
+          if (!unechoed) echoBase = currentInput();
+          unechoed += data;
+        }
         // The ghost stays only while the typed text continues it; it moves along once the
         // shell has echoed the key (see syncGhost).
         if (!(ghost && data !== '\x7f' && ghost.startsWith(data) && ghost.length > data.length)) {
@@ -450,6 +546,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       } else {
         pending = false;
         typedAt = 0;
+        resetUnechoed();
         close();
       }
     },

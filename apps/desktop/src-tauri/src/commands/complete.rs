@@ -93,6 +93,11 @@ impl CompletionState {
         self.session_fs.lock().insert(session_id.to_owned(), fs);
     }
 
+    /// The SFTP channel of a remote terminal session, if it has one.
+    pub fn session_fs(&self, session_id: &str) -> Option<Arc<dyn sftp_engine::FileSystem>> {
+        self.session_fs.lock().get(session_id).cloned()
+    }
+
     /// Forgets a session that ended.
     pub fn detach(&self, session_id: &str) {
         if self.session_fs.lock().remove(session_id).is_some() {
@@ -946,6 +951,131 @@ pub async fn term_context(
     .ok()
     .flatten();
     Ok(TermContext { git_head })
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TermVitalsRequest {
+    pub host_id: Option<String>,
+    pub session_id: Option<String>,
+    pub paths: PathSource,
+    /// The shell's working directory: the disk shown is the one holding it.
+    pub cwd: Option<String>,
+}
+
+/// Load, CPU, memory, disk and uptime of the machine a terminal runs on. Every part is
+/// `None` when the machine does not tell (no `/proc`, no `statvfs` in its SFTP server).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TermVitals {
+    pub load: Option<f64>,
+    pub cpus: Option<u32>,
+    /// Since the previous call for the same machine.
+    pub cpu_percent: Option<f64>,
+    pub memory_total: Option<f64>,
+    pub memory_available: Option<f64>,
+    pub disk_total: Option<f64>,
+    pub disk_available: Option<f64>,
+    pub uptime: Option<f64>,
+}
+
+/// The previous CPU sample per machine, for the CPU use between two calls.
+static CPU_SAMPLES: std::sync::LazyLock<Mutex<HashMap<String, (u64, u64)>>> =
+    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Host vitals for the context bar, read from `/proc` over the session's SFTP channel (or the
+/// local file system): nothing is run on the machine.
+#[tauri::command]
+#[specta::specta]
+pub async fn term_vitals(
+    completions: State<'_, CompletionState>,
+    files: State<'_, FilesState>,
+    req: TermVitalsRequest,
+) -> CmdResult<TermVitals> {
+    use term_intel::vitals;
+    let Some(m) = machine(
+        &completions,
+        &files,
+        req.paths,
+        req.session_id.as_deref(),
+        req.host_id.as_deref(),
+    ) else {
+        return Ok(TermVitals::default());
+    };
+    let read = |path: &'static str| {
+        let fs = Arc::clone(&m.fs);
+        async move {
+            tokio::time::timeout(
+                discover::VALUES_TIMEOUT,
+                discover::read_text(fs.as_ref(), path),
+            )
+            .await
+            .ok()
+            .flatten()
+        }
+    };
+    let (loadavg, meminfo, stat, uptime) = tokio::join!(
+        read(vitals::LOADAVG),
+        read(vitals::MEMINFO),
+        read(vitals::STAT),
+        read(vitals::UPTIME),
+    );
+    let mem = meminfo.as_deref().and_then(vitals::memory);
+    let times = stat.as_deref().and_then(vitals::cpu_times);
+    let cpu_percent = times.and_then(|now| {
+        let before = CPU_SAMPLES.lock().insert(m.key.clone(), now);
+        before.and_then(|b| vitals::cpu_percent(b, now))
+    });
+    // The disk of the working directory (an absolute path from the terminal's output).
+    let disk_path = req
+        .cwd
+        .filter(|c| c.starts_with('/') && c.len() <= 4096 && !is_unc(c))
+        .unwrap_or_else(|| "/".to_owned());
+    let disk = tokio::time::timeout(discover::VALUES_TIMEOUT, m.fs.disk_usage(&disk_path))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+    #[allow(clippy::cast_precision_loss)]
+    let float = |v: u64| v as f64;
+    Ok(TermVitals {
+        load: loadavg.as_deref().and_then(vitals::load_1m),
+        cpus: stat.as_deref().and_then(vitals::cpu_count),
+        cpu_percent,
+        memory_total: mem.map(|(t, _)| float(t)),
+        memory_available: mem.map(|(_, a)| float(a)),
+        disk_total: disk.map(|d| float(d.total)),
+        disk_available: disk.map(|d| float(d.available)),
+        uptime: uptime.as_deref().and_then(vitals::uptime).map(float),
+    })
+}
+
+/// How risky a command line looks, with the reasons (see [`term_intel::risk`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TermRisk {
+    /// `low`, `medium`, `high` or `critical`.
+    pub level: String,
+    pub reasons: Vec<String>,
+}
+
+/// Rates text about to be pasted or run at a prompt: a hint for a confirmation, never a
+/// security boundary.
+#[tauri::command]
+#[specta::specta]
+pub fn term_assess_risk(command: String) -> TermRisk {
+    use term_intel::risk::{RiskLevel, assess_risk};
+    let risk = assess_risk(&command);
+    let level = match risk.level {
+        RiskLevel::Low => "low",
+        RiskLevel::Medium => "medium",
+        RiskLevel::High => "high",
+        RiskLevel::Critical => "critical",
+    };
+    TermRisk {
+        level: level.to_owned(),
+        reasons: risk.reasons,
+    }
 }
 
 /// Marker the loaders print (as `OSC 633 ; P ; TermwireReady=<shell>`) once the remote shell

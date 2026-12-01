@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { TriggerRule } from './triggers';
+
 /** Terminal preferences stored (encrypted) in the vault settings document `terminal`. */
 export interface TerminalSettings {
   theme: string;
   fontFamily: string;
   fontSize: number;
-  cursorStyle: 'block' | 'bar' | 'underline';
+  cursorStyle: 'bar' | 'block' | 'underline';
   cursorBlink: boolean;
   scrollback: number;
   brightBold: boolean;
@@ -34,6 +36,11 @@ export interface TerminalSettings {
   syntaxHighlight: boolean;
   /** Separators, exit status and duration per command (needs shell integration). */
   commandBlocks: boolean;
+  /**
+   * Block rendering: finished commands leave the terminal and show as cards above it, each
+   * with its prompt as a header (needs shell integration).
+   */
+  blockRendering: boolean;
   /** Tell when a command that ran at least this many seconds finishes in the background. */
   notifyAfterSeconds: number;
   /** Load shell integration into SSH sessions automatically (bash, zsh, fish, PowerShell, cmd). */
@@ -46,6 +53,22 @@ export interface TerminalSettings {
   contextBar: boolean;
   /** Extra output highlighting rules. */
   highlightRules: HighlightRule[];
+  /** Ask before pasting a command the core rates as high or critical risk at a shell prompt. */
+  pasteGuard: boolean;
+  /** Show the notifications programs send with OSC 9 / OSC 777. */
+  programNotifications: boolean;
+  /** Load, CPU, memory, disk and uptime of Linux hosts in the context bar (read from /proc). */
+  hostVitals: boolean;
+  /** Keep an accessible copy of the output for screen readers (xterm's screen reader mode). */
+  screenReader: boolean;
+  /** Draw Sixel and iTerm2 (IIP) images in the terminal. */
+  inlineImages: boolean;
+  /** Rules that act on matching lines of output. */
+  triggers: TriggerRule[];
+  /** Offer the host's saved password at a password prompt (`[sudo] password for me:`). */
+  passwordAutofill: boolean;
+  /** Draw `tmux -CC` windows and panes natively. */
+  tmuxIntegration: boolean;
 }
 
 /** A user-defined output highlighting rule. */
@@ -61,7 +84,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   theme: 'pulse',
   fontFamily: 'JetBrains Mono',
   fontSize: 14,
-  cursorStyle: 'block',
+  cursorStyle: 'bar',
   cursorBlink: true,
   scrollback: 10_000,
   brightBold: true,
@@ -83,10 +106,19 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   ghostText: true,
   syntaxHighlight: true,
   commandBlocks: true,
+  blockRendering: true,
   notifyAfterSeconds: 10,
-  sshIntegration: 'off',
+  sshIntegration: 'auto',
   aiHashPrompt: true,
   contextBar: true,
   restoreTabs: false,
   highlightRules: [],
+  pasteGuard: true,
+  programNotifications: true,
+  hostVitals: true,
+  screenReader: false,
+  inlineImages: true,
+  triggers: [],
+  passwordAutofill: true,
+  tmuxIntegration: true,
 };

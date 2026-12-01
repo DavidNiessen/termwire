@@ -224,10 +224,11 @@ pub fn log_read(state: State<'_, AppState>, id: String) -> CmdResult<LogContent>
 }
 
 /// Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
-/// to `exports` in the app data directory; never a shared temporary directory).
+/// to `exports` in the app data directory; never a shared temporary directory). With
+/// `redact`, secrets the core recognises (tokens, keys, passwords) are masked in it.
 #[tauri::command]
 #[specta::specta]
-pub fn log_export(state: State<'_, AppState>, id: String) -> CmdResult<String> {
+pub fn log_export(state: State<'_, AppState>, id: String, redact: bool) -> CmdResult<String> {
     let lid = parse_id(&id)?;
     let reader = open_reader(&state, lid)?;
     let downloads = dirs::download_dir()
@@ -245,9 +246,13 @@ pub fn log_export(state: State<'_, AppState>, id: String) -> CmdResult<String> {
         d
     };
     let (path, file) = create_private_file(&dir, &format!("session-{}", lid.0), "cast")?;
-    reader
-        .export_cast(std::io::BufWriter::new(file))
-        .map_err(|e| CmdError::internal(e.to_string()))?;
+    let out = std::io::BufWriter::new(file);
+    if redact {
+        reader.export_cast_mapped(out, term_intel::redact::redact)
+    } else {
+        reader.export_cast(out)
+    }
+    .map_err(|e| CmdError::internal(e.to_string()))?;
     Ok(path.to_string_lossy().into_owned())
 }
 

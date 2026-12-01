@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Actions for one command block, opened from its exit-status badge. */
-import { Copy, CopyPlus, FolderOpen, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
+import {
+  ClipboardCopy,
+  Copy,
+  CopyPlus,
+  FolderOpen,
+  GitCompare,
+  Pin,
+  RotateCw,
+  Sparkles,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,8 +19,13 @@ import { cn } from '@/lib/cn';
 
 import { formatDuration, type Block } from './blocks';
 
+/** What the menu shows of a command: a live block, or a card of block rendering. */
+export type BlockInfo = Pick<Block, 'id' | 'command' | 'cwd' | 'exit' | 'startedAt' | 'finishedAt'>;
+
 export interface BlockMenuView {
-  block: Block;
+  block: BlockInfo;
+  /** The command's output (read when an action needs it). */
+  output: () => string;
   /** Position relative to the terminal root element. */
   left: number;
   top: number;
@@ -39,6 +55,9 @@ export function BlockMenu({
   onRerun,
   onFix,
   onExplain,
+  onPin,
+  onCopyMarkdown,
+  onComparePrevious,
   onClose,
 }: {
   view: BlockMenuView;
@@ -50,6 +69,9 @@ export function BlockMenu({
   onRerun: () => void;
   onFix: () => void;
   onExplain: () => void;
+  onPin: () => void;
+  onCopyMarkdown: () => void;
+  onComparePrevious: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -126,7 +148,18 @@ export function BlockMenu({
       <Item icon={<Copy />} label={t('terminal.block.copyCommand')} onClick={run(onCopyCommand)} />
       <Item icon={<Copy />} label={t('terminal.block.copyOutput')} onClick={run(onCopyOutput)} />
       <Item icon={<CopyPlus />} label={t('terminal.block.copyBoth')} onClick={run(onCopyBoth)} />
+      <Item
+        icon={<ClipboardCopy />}
+        label={t('terminal.block.copyMarkdown')}
+        onClick={run(onCopyMarkdown)}
+      />
       <Item icon={<RotateCw />} label={t('terminal.block.rerun')} onClick={run(onRerun)} />
+      <Item icon={<Pin />} label={t('terminal.block.pin')} onClick={run(onPin)} />
+      <Item
+        icon={<GitCompare />}
+        label={t('terminal.block.comparePrevious')}
+        onClick={run(onComparePrevious)}
+      />
       {aiEnabled && failed ? (
         <Item icon={<Wand2 />} label={t('terminal.block.fix')} onClick={run(onFix)} />
       ) : null}

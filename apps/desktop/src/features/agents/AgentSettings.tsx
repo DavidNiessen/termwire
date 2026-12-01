@@ -118,6 +118,13 @@ export function AgentSettingsCard() {
             onCheckedChange={(v) => void save({ readOnly: v })}
           />
         </Row>
+        <Row label={t('agents.redactSecrets')} description={t('agents.redactSecretsHint')}>
+          <Switch
+            label={t('agents.redactSecrets')}
+            checked={s.settings.redactSecrets}
+            onCheckedChange={(v) => void save({ redactSecrets: v })}
+          />
+        </Row>
         <HostScope status={s} onSave={save} />
       </Card>
       <ClientSetup status={s} />

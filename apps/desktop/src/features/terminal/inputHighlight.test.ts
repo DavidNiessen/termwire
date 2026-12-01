@@ -87,3 +87,36 @@ describe('command line highlighting', () => {
     expect(await paint('git status', { marked: false })).toEqual([]);
   });
 });
+
+describe('highlighting after the screen changes', () => {
+  it('drops the marks of a line that was cleared away', async () => {
+    const t = new Terminal({ cols: 80, rows: 10, allowProposedApi: true, theme: THEME });
+    term = t;
+    const write = (d: string) =>
+      new Promise<void>((resolve) => {
+        t.write(d, resolve);
+      });
+    await write('$ gti status');
+    const ac = {
+      phase: () => 'input',
+      inputMark: () => ({ line: 0, col: 2 }),
+      input: () => ({ line: 'gti status', cursor: 10 }),
+    } as unknown as Autocomplete;
+    const made: ReturnType<Terminal['registerDecoration']>[] = [];
+    const register = t.registerDecoration.bind(t);
+    vi.spyOn(t, 'registerDecoration').mockImplementation((o) => {
+      const d = register(o);
+      made.push(d);
+      return d;
+    });
+    highlighter = attachInputHighlight(t, { enabled: () => true, ac, known: () => false });
+    highlighter.freeze();
+    expect(made.length).toBe(1);
+    // More output keeps the mark: the line still shows the command.
+    await write('\r\ngti: command not found\r\n$ ');
+    expect(made[0]?.isDisposed).toBe(false);
+    // Clearing the screen in place (as PowerShell does through ConPTY) keeps the rows.
+    await write('\x1b[H\x1b[2J$ ');
+    expect(made[0]?.isDisposed).toBe(true);
+  });
+});

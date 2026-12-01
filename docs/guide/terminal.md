@@ -97,10 +97,24 @@ With [shell integration](#shell-integration), every command and its output form 
 
 - a thin divider separates the blocks, as in Warp. It appears as soon as a new prompt does, so the line you are typing (and the command while it runs) is always set off from the output before it. Pressing <kbd>Enter</kbd> on an empty line adds no divider, and after `clear` the first block starts without one;
 - a block whose command **failed** gets a light red background and a red bar on its left; the badge at the right shows the **exit status** and **how long it took** — green for success, red for failure (failures also show in the scrollbar);
-- **click the badge** to copy the command, its output or both, run it again, let the [local AI](/guide/local-ai) suggest a fix, or copy a ready-made prompt for your [AI agent](/guide/ai-agents);
+- **click the badge** to copy the command, its output or both (also as Markdown, ready for an issue or a chat), run it again, let the [local AI](/guide/local-ai) suggest a fix, or copy a ready-made prompt for your [AI agent](/guide/ai-agents);
+- **pin** a block from the same menu to keep it in the **block panel** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>M</kbd> on macOS). Its output stays there after the scrollback moves on or is cleared. Each block is folded to its command line; unfold it to read the output and **filter** its lines by text or by a `/regular expression/`. Mark two blocks with the compare button to see a **line diff** of their outputs, or choose **Compare with the previous run** in the badge menu to diff a command against the last time it ran in that terminal;
 - <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> (<kbd>⌘</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> on macOS) jumps between commands, and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> copies the output of the last one;
 - while you scroll through long output, the command it belongs to stays visible at the top — click it to jump there;
 - when a command that ran 10 seconds or longer finishes while you are in another tab or app, Termwire tells you, with a link back to the tab. Change the threshold (or turn it off with `0`) in **Settings → Terminal → Command blocks**.
+
+### Block rendering
+
+With **block rendering** (on by default, **Settings → Terminal → Command blocks → Block rendering**), finished commands leave the terminal: each becomes a card above the prompt, as in Warp, and the terminal itself only holds the prompt and the command that runs. Output from before the first prompt (the login message) gets a card of its own.
+
+- A card shows the prompt and command line as its header, with the exit status and duration at the right. While you scroll through long output, its header stays at the top. Failed commands are tinted red.
+- Hover a card to **fold** it to its command (the arrow on its left) or open its **menu** (`…`): the same actions as the badge menu above.
+- Select text in cards with the mouse and copy it with <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd>) or the right-click menu. <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click opens a link. Typing anywhere goes to the prompt and scrolls back down to it.
+- **Find** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) goes through the cards, **hint mode** labels what is visible in cards too, and jumping between commands moves card by card. <kbd>Shift</kbd>+<kbd>PageUp</kbd>/<kbd>PageDown</kbd> scroll through them. [Copy mode](#copy-mode) shows the whole terminal, as without block rendering, until you leave it.
+- Outputs longer than 2,000 lines show their first and last 500 lines, with a button for the rest. The cards keep as many lines as the terminal's scrollback setting; the oldest go first.
+- Inline images go along into their card.
+- `clear` (anything that clears the scrollback) and **Clear** remove the cards. Full-screen programs (`vim`, `htop`, `less`) get the whole terminal while they run, and the cards come back when they exit.
+- The terminal itself does not change: rows that became cards are only hidden, so the shell (and Windows' ConPTY, which redraws the screen at fixed positions) sees it exactly as before, and turning the setting off shows everything in the terminal again. cmd reports no command lines, so it keeps classic rendering.
 
 ## Mistyped commands
 
@@ -110,9 +124,34 @@ When a command fails because it does not exist, Termwire offers the closest inst
 
 A slim bar under the terminal shows the working directory (click it to copy the path), the **git branch** (or commit, when detached) and the exit status and duration of the last command. Turn it off in **Settings → Terminal → Command blocks**.
 
+On Linux hosts (and local shells on Linux) it also shows **host vitals**: the load average, CPU use, memory in use, how full the disk of the working directory is and how long the machine has been up. A value turns amber from 80 % and red from 95 %; hover over it for the details. Termwire reads them every five seconds from `/proc` over the session's own SFTP channel, only while the tab is on screen, so nothing is run on the server. The disk needs an SFTP server with the `statvfs` extension (OpenSSH has it). Turn them off with **Host vitals** in the same settings.
+
 ## History search
 
 <kbd>Ctrl</kbd>+<kbd>R</kbd> opens a search over every command you ran on this host, newest and most frequent first, matching words in any order and fuzzy abbreviations. <kbd>Enter</kbd> puts the command on the prompt to edit, <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it. While a command or a full-screen program runs, <kbd>Ctrl</kbd>+<kbd>R</kbd> goes to it as usual.
+
+## Hint mode
+
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd> on macOS) labels everything worth grabbing on screen — links, IP addresses (with ports), file paths (with `:line:column`), UUIDs, git commits and other hex ids — with a letter or two, home row first. Type a label to **copy** that text; hold <kbd>Shift</kbd> on the last letter to **type it at the prompt** instead, or, for a link, to open it. The same text gets the same label everywhere on screen. <kbd>Backspace</kbd> takes back a letter and <kbd>Esc</kbd> leaves; clicking a label works too.
+
+## Copy mode
+
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd> on macOS) selects text in the output and scrollback with the keyboard, the way vi does. A cursor appears where the terminal's cursor is (or at the bottom of the screen when you have scrolled back), and the view follows it.
+
+| Keys                                                                                                                        | What they do                                                |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd>, arrows                                                                 | Move by a character or a line                               |
+| <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd>                                                                                      | Next word, start of the word, end of the word               |
+| <kbd>0</kbd> <kbd>^</kbd> <kbd>$</kbd>                                                                                      | Start of the line, first character, end of the text         |
+| <kbd>g</kbd> <kbd>G</kbd>                                                                                                   | Top and bottom of the scrollback                            |
+| <kbd>H</kbd> <kbd>M</kbd> <kbd>L</kbd>                                                                                      | Top, middle and bottom of the screen                        |
+| <kbd>Ctrl</kbd>+<kbd>U</kbd> / <kbd>D</kbd>, <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>F</kbd>, <kbd>PgUp</kbd> / <kbd>PgDn</kbd> | Half a page, a page                                         |
+| <kbd>v</kbd> / <kbd>V</kbd>                                                                                                 | Select characters / whole lines (press again to stop)       |
+| <kbd>o</kbd>                                                                                                                | Jump to the other end of the selection                      |
+| <kbd>y</kbd>, <kbd>Enter</kbd>                                                                                              | Copy the selection (or the line under the cursor) and leave |
+| <kbd>Esc</kbd>, <kbd>q</kbd>                                                                                                | Drop the selection, or leave                                |
+
+Nothing you press in copy mode reaches the shell.
 
 ## Command editor
 
@@ -134,12 +173,38 @@ Everything happens right in the terminal:
 
 The model gets the terminal's operating system, working directory and recent commands as context. Nothing runs until you press <kbd>Enter</kbd> on the pasted command. AI agents connected over MCP can also [read your open terminals and type into them](/guide/ai-agents#terminals) with your approval.
 
+## Password prompts
+
+When a command on a saved host asks for a password — `[sudo] password for me:`, `Password:`, `doas (me@host) password:` — and the host has a saved password (its own or its identity's), Termwire offers it right under the prompt. <kbd>Mod</kbd>+<kbd>Enter</kbd> (or **Fill**) types it, followed by Enter; <kbd>Esc</kbd> dismisses the offer, and typing answers the prompt yourself as usual.
+
+The password goes from the vault straight to the session: it never reaches the app's interface. Before typing it, the core checks again that the terminal's last line is a password prompt and, with [shell integration](#shell-integration), that a command is running, so it never lands on your command line or in your history. Prompts for a new password, a key passphrase or a PIN are not offered. Turn the offer off with **Offer saved passwords at password prompts** in Settings → Terminal.
+
+## Triggers
+
+A trigger watches the output of your terminals for a regular expression and acts on a matching line. Add them under **Settings → Terminal → Triggers**:
+
+- **Notify** shows the line, with a link back to the tab;
+- **Ring the bell** rings the tab's bell (a flash or a tone, as set under **Bell**);
+- **Offer a snippet** shows the line with a button that puts the snippet on the prompt — for example, offer a restart snippet when `Connection refused` appears. It is never run on its own.
+
+**Hosts** limits a trigger to hosts whose name or a tag contains the text (`prod`), and leaving it empty applies it everywhere, local shells included. Only complete lines of output are checked — with [shell integration](#shell-integration), never the prompt or the command you typed — and not inside full-screen programs. A trigger fires at most once every five seconds per terminal, so a log scrolling past cannot flood the screen. A tab you are not looking at gets a bell when one fires.
+
+## tmux
+
+Run `tmux -CC` (or `tmux -CC attach` to get back to a running session) and Termwire draws tmux natively: its **windows become tabs** in a strip above the terminal and the **panes of a window become terminals of their own**, laid out exactly as tmux lays them out, each with its own scrollback and selection. Everything you type goes to the pane you are in.
+
+- Click a tab to switch windows, **+** for a new window, × to close one; the buttons on the right split the current pane to the right or downwards. tmux's own key bindings and commands work too — Termwire follows what tmux reports.
+- The panes' size follows the terminal's: resize the window or the split and tmux re-lays them out.
+- **Detach** leaves tmux running on the server; so does a dropped connection. `tmux -CC attach` brings everything back, with each pane's recent history.
+
+This needs tmux 3.2 or newer on the server. Turn it off with **tmux integration** in Settings → Terminal; `tmux -CC` then prints tmux's raw protocol instead.
+
 ## Shell integration
 
 Command blocks, exit codes, the working directory for new tabs and the best suggestions need **shell integration**: a few lines of shell script that mark where prompts, commands and output start (OSC 133 / 633) and report the working directory (OSC 7). It is on by default (**Settings → Terminal → Command blocks**).
 
 - **Local shells** (bash, zsh, fish, PowerShell and cmd, whichever [terminal profile](#terminal-profiles) starts them) load it automatically, without changing your dotfiles; WSL shells get it typed in at the first prompt. cmd has no script: Termwire adds the marks to its `PROMPT`, which gives the working directory and prompt marks, but cmd reports neither command lines nor exit codes, so it has no command blocks.
-- **SSH sessions**: open the command palette and choose **Enable command blocks in this session**, or set **Shell integration over SSH** to **Automatic**. Termwire then types a one-line loader that turns echo off, asks the shell which one it is (the same line works in bash, zsh and fish), reads the script for that shell and evaluates it in the running shell. At a PowerShell prompt (`PS …>`, Windows PowerShell or `pwsh` on any system) it types a PowerShell loader instead, and at a cmd prompt (`C:\…>`) it adds the marks to the prompt with `prompt`. PowerShell is recognised by that default prompt; with a prompt of your own, load the script from your profile (below). Nothing on the server is changed and the next login starts clean, although PowerShell keeps the loader line in its history. To have it permanently, source (in PowerShell, dot-source from `$PROFILE`) the [script for your shell](https://github.com/DavidNiessen/termwire/tree/main/crates/term-intel/scripts) from your remote dotfile; it only activates when `TERMWIRE_SHELL_INTEGRATION` is set, which Termwire sends with every SSH session.
+- **SSH sessions** load it automatically (**Shell integration over SSH** → **Automatic**, the default), the way Warp's SSH wrapper does. Termwire starts the session with a short command instead of the plain login shell. That command reports the shell, writes the script for bash, zsh or fish to a private temporary directory and starts your login shell with it — bash with `--rcfile` after your login files, zsh with a temporary `ZDOTDIR` whose startup files run your own, fish with `--init-command`. The shell removes the directory as soon as it has read it. Nothing is typed into the shell, so nothing appears on screen or in your history, and your dotfiles are not changed. Sessions started with a command do not show the server's login message (MOTD) or "Last login" line. If the server can't run the command — cmd or PowerShell on Windows, a server that forces its own command, no `mktemp` or `base64` — Termwire opens the plain shell and, once you are idle at an empty prompt, types a one-line loader instead. The loader turns echo off, asks the shell which one it is, reads the script for that shell and evaluates it. Its echo is hidden and what you type meanwhile waits until the integration's prompt appears, and it is never typed into a line you have started. At a PowerShell prompt (`PS …>`, Windows PowerShell or `pwsh` on any system) it types a PowerShell loader instead, and at a cmd prompt (`C:\…>`) it adds the marks to the prompt with `prompt`. PowerShell is recognised by that default prompt; with a prompt of your own, load the script from your profile (below). PowerShell keeps the loader line in its history. With **Ask**, load it into a session from the command palette (**Enable command blocks in this session**). To have it permanently, source (in PowerShell, dot-source from `$PROFILE`) the [script for your shell](https://github.com/DavidNiessen/termwire/tree/main/crates/term-intel/scripts) from your remote dotfile; it only activates when `TERMWIRE_SHELL_INTEGRATION` is set, which Termwire sends with every SSH session.
 
 ## Default terminal
 
@@ -147,8 +212,13 @@ On desktop, other programs can open Termwire like any terminal: `termwire -e hto
 
 ## More
 
+- **Paste guard**: pasting a command Termwire rates as high or critical risk at a shell prompt — `curl … | sh`, `rm -rf /`, `mkfs`, a force push — first shows what it does and asks. Several lines pasted into a program without bracketed paste are shown before they run, too. Turn the risk check off with **Check risky pastes** in Settings → Terminal.
 - **Search** the output with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (<kbd>⌘</kbd>+<kbd>F</kbd> on macOS): results update as you type, show the match count, and can match case, whole words or a regular expression.
 - **Tab activity**: a tab shows a spinner while a command runs in it, and a check, a cross or a bell when a command finished, failed or the bell rang while you were elsewhere. **Bell** in Settings → Terminal chooses between a flash, a short tone or nothing.
+- **Notifications from programs**: a program can raise a notification with `OSC 9` or `OSC 777`, for example `make && printf '\e]9;Build done\a'` or `printf '\e]777;notify;deploy;finished\a'`. It appears with a link back to the tab, and a tab you are not looking at gets a bell. The text is shown as plain text, and a program printing many of them in a row is limited to a few. Turn them off with **Notifications from programs** in Settings → Terminal.
+- **Drop files to upload**: drag files or folders from your file manager onto an SSH terminal to upload them into the shell's working directory (known with [shell integration](#shell-integration); otherwise the home directory). They go over the session's own connection — no second login — through the same transfer queue as [SFTP](/guide/sftp), and a file with the same name is kept next to it, not overwritten.
+- **Inline images**: programs can draw images with Sixel or the iTerm2 image protocol — `imgcat`, `chafa`, `timg`, `img2sixel`, plots from Python and Jupyter console. Images use up to 64 MB per terminal; when that is used up the oldest are dropped. Turn them off with **Inline images** in Settings → Terminal.
+- **Screen readers**: turn on **Screen reader support** in Settings → Terminal so NVDA, JAWS, VoiceOver and Orca can read the output and announce new lines. It is off by default because it keeps an extra copy of the screen.
 - **Zoom**: <kbd>Mod</kbd>+<kbd>=</kbd> / <kbd>Mod</kbd>+<kbd>-</kbd> / <kbd>Mod</kbd>+<kbd>0</kbd>; **clear** with <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>.
 - **macOS line editing**: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> jump to the start or end of the line, <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> move by word, <kbd>⌘</kbd>+<kbd>⌫</kbd> deletes to the start of the line and <kbd>⌥</kbd>+<kbd>⌫</kbd> deletes a word.
 - **Themes, fonts, truecolor, OSC 52 clipboard, remote titles** and more are described under [Hosts & groups](/guide/hosts-and-groups#terminal-features); the full list of shortcuts is under [Keyboard shortcuts](/guide/keyboard-shortcuts).

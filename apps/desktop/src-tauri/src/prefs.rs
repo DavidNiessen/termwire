@@ -32,6 +32,8 @@ impl Default for SecurityPrefs {
 #[serde(rename_all = "camelCase", default)]
 pub struct TerminalPrefs {
     pub shell_integration: bool,
+    /// How shell integration gets into SSH sessions (`sshIntegration`).
+    pub ssh_integration: SshIntegration,
     pub import_history: bool,
     pub detect_os: bool,
     /// Suggestions while typing (also opens an SFTP channel on SSH sessions for them).
@@ -42,11 +44,24 @@ impl Default for TerminalPrefs {
     fn default() -> Self {
         Self {
             shell_integration: true,
+            ssh_integration: SshIntegration::Auto,
             import_history: false,
             detect_os: true,
             autocomplete: true,
         }
     }
+}
+
+/// How shell integration gets into SSH sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SshIntegration {
+    /// Only from the command palette (typed into the running shell).
+    Off,
+    /// The session starts the login shell with integration loaded (see
+    /// `term_intel::scripts::ssh_start_command`).
+    #[default]
+    Auto,
 }
 
 /// The `logging` settings document (`features/settings/logging.ts`).
