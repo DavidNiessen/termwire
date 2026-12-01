@@ -927,7 +927,7 @@ export function SettingsView({
       case 'security':
         return <Security status={status} onStatus={onStatus} />;
       case 'sync':
-        return <SyncSettings />;
+        return <SyncSettings status={status} />;
       case 'ai':
         return <AiSettingsCard />;
       case 'agents':

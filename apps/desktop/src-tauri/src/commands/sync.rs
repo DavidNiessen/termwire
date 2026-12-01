@@ -520,6 +520,10 @@ pub async fn sync_now(
 
 /// Exports the vault to an encrypted `.termwire` file. The destination is chosen in the
 /// native save dialog, never by the UI; returns `false` when the user cancels.
+///
+/// The file carries the vault key under `passphrase`: a new way to the vault's data, so it
+/// needs fresh `proof` that the user can open the vault (see `vault::prove`), as adding an
+/// unlock method does. Someone at an unlocked, unattended app cannot take a copy.
 #[tauri::command]
 #[specta::specta]
 pub async fn sync_export_file(
@@ -527,6 +531,7 @@ pub async fn sync_export_file(
     state: State<'_, AppState>,
     passphrase: String,
     title: String,
+    proof: crate::commands::vault::UnlockRequest,
 ) -> CmdResult<bool> {
     let passphrase = Zeroizing::new(passphrase);
     if passphrase.chars().count() < 8 {
@@ -534,6 +539,7 @@ pub async fn sync_export_file(
             "the passphrase must have at least 8 characters",
         ));
     }
+    crate::commands::vault::prove(&state, Some(proof)).await?;
     let Some(path) = crate::commands::data::pick_save_path(
         &window,
         &title,
@@ -755,12 +761,17 @@ fn pairing_content(
 /// (only while the offer runs: until one device paired, 10 minutes passed, three wrong codes
 /// were entered or [`sync_cancel_pairing`]) and returns the QR code plus the short code to
 /// show separately. Progress arrives on `events`.
+///
+/// The paired device receives the vault key: a new way to the vault's data, so starting an
+/// offer needs fresh `proof` that the user can open the vault (see `vault::prove`).
 #[tauri::command]
 #[specta::specta]
 pub async fn sync_start_pairing(
     state: State<'_, AppState>,
     events: Channel<PairingEvent>,
+    proof: crate::commands::vault::UnlockRequest,
 ) -> CmdResult<PairingInfo> {
+    crate::commands::vault::prove(&state, Some(proof)).await?;
     let (vault_id, target) = state.with_vault(|v| {
         let targets = load_targets(v)?;
         Ok((

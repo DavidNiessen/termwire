@@ -928,7 +928,10 @@
     "secretKey": "Secret access key",
     "syncNow": "Sync now",
     "title": "Sync",
-    "type": "Storage type"
+    "type": "Storage type",
+    "exportProve": "The file can open this vault with its passphrase. Confirm first that you can open it:",
+    "pairProve": "The other device receives this vault and its key. Confirm first that you can open the vault:",
+    "pairShowCode": "Show pairing code"
   },
   "tabs": {
     "close": "Close {{title}}",

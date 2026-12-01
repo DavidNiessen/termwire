@@ -213,8 +213,12 @@ export const commands = {
 	/**
 	 *  Exports the vault to an encrypted `.termwire` file. The destination is chosen in the
 	 *  native save dialog, never by the UI; returns `false` when the user cancels.
+	 * 
+	 *  The file carries the vault key under `passphrase`: a new way to the vault's data, so it
+	 *  needs fresh `proof` that the user can open the vault (see `vault::prove`), as adding an
+	 *  unlock method does. Someone at an unlocked, unattended app cannot take a copy.
 	 */
-	syncExportFile: (passphrase: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("sync_export_file", { passphrase, title }, options),
+	syncExportFile: (passphrase: string, title: string, proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("sync_export_file", { passphrase, title, proof }, options),
 	/**
 	 *  Restores an encrypted `.termwire` file as a new local vault named `name`, protected by
 	 *  the same passphrase as the file (it can be changed afterwards).
@@ -225,8 +229,11 @@ export const commands = {
 	 *  (only while the offer runs: until one device paired, 10 minutes passed, three wrong codes
 	 *  were entered or [`sync_cancel_pairing`]) and returns the QR code plus the short code to
 	 *  show separately. Progress arrives on `events`.
+	 * 
+	 *  The paired device receives the vault key: a new way to the vault's data, so starting an
+	 *  offer needs fresh `proof` that the user can open the vault (see `vault::prove`).
 	 */
-	syncStartPairing: (events: Channel<PairingEvent>, options?: InvokeOptions) => __TAURI_INVOKE<PairingInfo_Serialize>("sync_start_pairing", { events }, options),
+	syncStartPairing: (events: Channel<PairingEvent>, proof: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PairingInfo_Serialize>("sync_start_pairing", { events, proof }, options),
 	/**
 	 *  Pairs with the device that shows the pairing code: receives the vault over the local
 	 *  network and creates the local replica `name`. Progress arrives on `events`.

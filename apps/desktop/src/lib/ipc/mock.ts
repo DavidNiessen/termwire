@@ -405,7 +405,10 @@ function checkProof(name: string, req: UnlockRequest | null) {
             ? m.pin && req.pin === mockPins.get(name)
             : req.method === 'device'
               ? m.device
-              : m.passkeys.some((p) => !p.twoFactor);
+              : req.method === 'passkey'
+                ? m.passkeys.some((p) => !p.twoFactor)
+                : // Auto-unlock never counts as proof.
+                  false;
   if (!ok) wrongPassword();
   if (req.method === 'recoveryCode') {
     const left = codes.filter((c) => c !== normalizeCode(req.code));
@@ -890,6 +893,7 @@ const handlers: Record<string, Handler> = {
   },
   sync_remove_target: (a) => db.syncTargets.delete(a.id as string),
   sync_start_pairing: (a): PairingInfo => {
+    checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     const id = crypto.randomUUID();
     pairingOffer = { id, channel: a.events as PairingChannel };
     const target = [...db.syncTargets.values()][0];

@@ -928,7 +928,10 @@
     "secretKey": "Secret Access Key",
     "syncNow": "Jetzt synchronisieren",
     "title": "Synchronisierung",
-    "type": "Speichertyp"
+    "type": "Speichertyp",
+    "exportProve": "Mit ihrer Passphrase öffnet die Datei diesen Tresor. Bestätige zuerst, dass du ihn öffnen kannst:",
+    "pairProve": "Das andere Gerät erhält diesen Tresor und seinen Schlüssel. Bestätige zuerst, dass du den Tresor öffnen kannst:",
+    "pairShowCode": "Kopplungscode anzeigen"
   },
   "tabs": {
     "close": "{{title}} schließen",

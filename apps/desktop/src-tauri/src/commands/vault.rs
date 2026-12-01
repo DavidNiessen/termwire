@@ -994,7 +994,7 @@ fn unlocked_slots(state: &AppState) -> CmdResult<(Vec<Slot>, Uuid)> {
 /// Checks `proof` that the user can open the open, unlocked vault (any of its unlock methods;
 /// a recovery code is used up) before a change that adds a way in. Prompts for Windows Hello,
 /// Touch ID or a security key if the proof needs one.
-async fn prove(state: &AppState, proof: Option<UnlockRequest>) -> CmdResult<()> {
+pub(crate) async fn prove(state: &AppState, proof: Option<UnlockRequest>) -> CmdResult<()> {
     let proof = proof
         .ok_or_else(|| CmdError::invalid("confirm with one of the vault's unlock methods first"))?;
     let snap = {
