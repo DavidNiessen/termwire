@@ -44,7 +44,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'terminal',
     alt: 'A terminal session in the see-through Pulse theme with the snippets side panel open',
-    hotspot: { x: 78.2, y: 5.9, w: 21.4, h: 45.8, label: 'Side panel' },
+    hotspot: { x: 80.2, y: 5.6, w: 19.2, h: 59, label: 'Side panel' },
     link: { text: 'The terminal', href: '/guide/terminal' },
   },
   {
@@ -59,7 +59,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'hosts',
     alt: 'The hosts view with groups, tagged host cards and the omnibox',
-    hotspot: { x: 18.7, y: 17.6, w: 69.35, h: 5.44, label: 'Omnibox' },
+    hotspot: { x: 17, y: 16.3, w: 72.4, h: 3.8, label: 'Omnibox' },
     link: { text: 'Hosts & groups', href: '/guide/hosts-and-groups' },
   },
   {
@@ -70,7 +70,7 @@ const CHAPTERS: Chapter[] = [
     points: ['Split and focus modes', 'Broadcast to every pane', 'Saved workspace templates'],
     image: 'workspace',
     alt: 'A workspace with four terminals side by side and broadcast input turned on',
-    hotspot: { x: 79.1, y: 5.44, w: 8.3, h: 4.16, label: 'Broadcast' },
+    hotspot: { x: 77.4, y: 5, w: 7.6, h: 3.2, label: 'Broadcast' },
     link: { text: 'Workspaces & broadcast', href: '/guide/workspaces' },
   },
   {
@@ -86,7 +86,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'agent',
     alt: 'An approval dialog for a command that Claude Code wants to run on a host',
-    hotspot: { x: 31.9, y: 33.4, w: 36.2, h: 33.1, label: 'Your call' },
+    hotspot: { x: 33.4, y: 33.8, w: 32.2, h: 31.4, label: 'Your call' },
     link: { text: 'AI agents (MCP)', href: '/guide/ai-agents' },
   },
 ];
