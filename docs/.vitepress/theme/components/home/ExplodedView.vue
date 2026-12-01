@@ -80,27 +80,29 @@ useScene(root, {
             Pull Termwire apart and follow one connection through it. Your keys do their work deep
             in the stack, and the window you look at never holds one.
           </p>
-          <ol class="labels">
-            <li
-              v-for="(l, i) in LAYERS"
-              :key="l.key"
-              class="label"
-              :class="{ on: step === i, done: step > i }"
-            >
-              <span class="label-icon">
-                <component :is="l.icon" :size="18" class="icon-main" />
-                <Check :size="16" class="icon-done" />
-              </span>
-              <span>
-                <strong>{{ l.title }}</strong>
-                <span class="label-text">{{ l.text }}</span>
-              </span>
-            </li>
-          </ol>
-          <p class="result mono" :class="{ on: step === 4 }" aria-live="polite">
-            <span class="result-dot" aria-hidden="true" />
-            {{ step === 4 ? 'Signed in the chip, session #42 open. No key left it.' : ' ' }}
-          </p>
+          <div class="captions">
+            <ol class="labels">
+              <li
+                v-for="(l, i) in LAYERS"
+                :key="l.key"
+                class="label"
+                :class="{ on: step === i, done: step > i }"
+              >
+                <span class="label-icon">
+                  <component :is="l.icon" :size="18" class="icon-main" />
+                  <Check :size="16" class="icon-done" />
+                </span>
+                <span>
+                  <strong>{{ l.title }}</strong>
+                  <span class="label-text">{{ l.text }}</span>
+                </span>
+              </li>
+            </ol>
+            <p class="result mono" :class="{ on: step === 4 }" aria-live="polite">
+              <span class="result-dot" aria-hidden="true" />
+              {{ step === 4 ? 'Signed in the chip, session #42 open. No key left it.' : ' ' }}
+            </p>
+          </div>
         </header>
 
         <div class="stage" aria-hidden="true">
@@ -608,12 +610,22 @@ useScene(root, {
   .copy .lede {
     display: none;
   }
-  .labels {
+  /* One caption at a time, in the same place; the closing line takes that place at the end. */
+  .captions {
     position: relative;
     margin-top: 12px;
     min-height: 96px;
   }
-  /* One caption at a time, in the same place. */
+  .labels {
+    margin: 0;
+  }
+  .result {
+    position: absolute;
+    inset: 0 0 auto;
+    margin: 0;
+    min-height: 56px;
+    font-size: 12px;
+  }
   .label {
     position: absolute;
     inset: 0 0 auto;
@@ -656,8 +668,11 @@ useScene(root, {
   .copy .lede {
     display: block !important;
   }
-  .labels {
+  .captions {
     min-height: 0 !important;
+  }
+  .result {
+    position: static !important;
   }
   .token,
   .beam {
