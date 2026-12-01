@@ -112,9 +112,9 @@ const serviceName = computed(() => SERVICES[service.value]);
 </script>
 
 <template>
-  <section id="features" class="features" data-rail="Features">
+  <section id="features" class="features">
     <div class="container">
-      <div class="head">
+      <div v-parallax="0.14" class="head">
         <p class="eyebrow" v-reveal>Everything in one app</p>
         <h2 class="h-section" v-reveal="80">
           Every tool you reach for. <span class="h-soft">None you have to trust.</span>
@@ -123,7 +123,7 @@ const serviceName = computed(() => SERVICES[service.value]);
 
       <div ref="grid" class="bento" :class="{ live: inView }">
         <!-- Protocols -->
-        <article v-spotlight v-reveal class="card span-2">
+        <article v-parallax="0.04" v-spotlight v-reveal class="card span-2">
           <div class="visual term">
             <div class="term-bar"><span /><span /><span /><em class="mono">termwire</em></div>
             <div class="term-body mono">
@@ -143,7 +143,7 @@ const serviceName = computed(() => SERVICES[service.value]);
         </article>
 
         <!-- Jump hosts -->
-        <article v-spotlight v-reveal="80" class="card span-2">
+        <article v-parallax="-0.04" v-spotlight v-reveal="80" class="card span-2">
           <div class="visual route">
             <svg ref="routeSvg" viewBox="0 0 420 120" class="route-svg" aria-hidden="true">
               <defs>
@@ -182,7 +182,7 @@ const serviceName = computed(() => SERVICES[service.value]);
         </article>
 
         <!-- Hardware keys -->
-        <article v-spotlight v-reveal class="card">
+        <article v-parallax="0.07" v-spotlight v-reveal class="card">
           <div class="visual key">
             <div class="key-orb">
               <span class="r1 ring" /><span class="r2 ring" /><span class="r3 ring" />
@@ -200,7 +200,7 @@ const serviceName = computed(() => SERVICES[service.value]);
         </article>
 
         <!-- Post-quantum -->
-        <article v-spotlight v-reveal="80" class="card">
+        <article v-parallax="-0.02" v-spotlight v-reveal="80" class="card">
           <div class="visual pq">
             <div class="orbit">
               <span class="atom" /><span class="e e1" /><span class="e e2" /><span class="e e3" />
@@ -217,7 +217,7 @@ const serviceName = computed(() => SERVICES[service.value]);
         </article>
 
         <!-- Port forwarding -->
-        <article v-spotlight v-reveal="160" class="card span-2">
+        <article v-parallax="0.05" v-spotlight v-reveal="160" class="card span-2">
           <div class="visual fwd mono">
             <div class="fwd-row">
               <b>L</b><span>localhost:8080</span><i class="flow" /><span>web-staging:80</span>
@@ -239,7 +239,7 @@ const serviceName = computed(() => SERVICES[service.value]);
         </article>
 
         <!-- Snippets -->
-        <article v-spotlight v-reveal class="card span-2">
+        <article v-parallax="-0.05" v-spotlight v-reveal class="card span-2">
           <div class="visual snippet mono">
             <span class="ps">❯</span> sudo systemctl restart
             <span class="var">
@@ -259,7 +259,7 @@ const serviceName = computed(() => SERVICES[service.value]);
         </article>
 
         <!-- Local AI -->
-        <article v-spotlight v-reveal="80" class="card span-2">
+        <article v-parallax="0.03" v-spotlight v-reveal="80" class="card span-2">
           <div class="visual ai">
             <p class="ai-prompt"><Sparkles :size="14" /> show the five biggest files in /var/log</p>
             <p class="ai-out mono"><span class="ps">❯</span> {{ aiShown }}<span class="caret" /></p>
@@ -275,7 +275,7 @@ const serviceName = computed(() => SERVICES[service.value]);
         </article>
 
         <!-- Session logs -->
-        <article v-spotlight v-reveal class="card span-2">
+        <article v-parallax="-0.06" v-spotlight v-reveal class="card span-2">
           <div class="visual logs">
             <div class="bars">
               <span
@@ -299,7 +299,7 @@ const serviceName = computed(() => SERVICES[service.value]);
         </article>
 
         <!-- Import -->
-        <article v-spotlight v-reveal="80" class="card span-2">
+        <article v-parallax="0.06" v-spotlight v-reveal="80" class="card span-2">
           <div class="visual import">
             <div class="chips">
               <span
@@ -361,8 +361,6 @@ const serviceName = computed(() => SERVICES[service.value]);
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: linear-gradient(180deg, var(--surface-2), var(--surface) 40%);
-  backdrop-filter: blur(16px) saturate(1.3);
-  -webkit-backdrop-filter: blur(16px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
   overflow: hidden;
   transition:

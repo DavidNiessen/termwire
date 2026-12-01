@@ -23,7 +23,7 @@
  * and never animate, Lenis stays off, and CSS lays pinned sections out as ordinary flow.
  */
 import type Lenis from 'lenis';
-import { onBeforeUnmount, onMounted, type Ref } from 'vue';
+import { onBeforeUnmount, onMounted, type Directive, type Ref } from 'vue';
 
 import { prefersReducedMotion } from './motion';
 
@@ -98,8 +98,11 @@ function tick(time: number) {
 
   if (dirty) {
     dirty = false;
+    // Read every position first, then write: interleaving them would force a layout per scene.
     const vh = window.innerHeight;
-    for (const s of scenes) apply(s, measure(s, vh));
+    const list = [...scenes];
+    const values = list.map((s) => measure(s, vh));
+    list.forEach((s, i) => apply(s, values[i] ?? 0));
   }
   for (const fn of tickers) fn(time, dt);
 
@@ -175,6 +178,31 @@ export function useScene(target: Ref<HTMLElement | null | undefined>, options: S
   onBeforeUnmount(() => remove?.());
 }
 
+/* --------------------------------------------------------------- parallax */
+
+const parallaxRemovers = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * `v-parallax="0.12"`: the element drifts against the page as it scrolls through the viewport.
+ * Positive values lag behind (farther away), negative ones run ahead (nearer); 0.1 is about
+ * ±1.5% of the viewport height. It uses the `translate` property, so it composes with any
+ * `transform` the element already animates (reveals, hover lifts, tilts).
+ */
+export const vParallax: Directive<HTMLElement, number | undefined> = {
+  getSSRProps: () => ({}),
+  mounted(el, binding) {
+    el.classList.add('parallax');
+    el.style.setProperty('--plx-speed', String(binding.value ?? 0.1));
+    parallaxRemovers.set(el, addScene(el, { mode: 'through', prop: '--plx', rest: 0.5 }));
+  },
+  updated(el, binding) {
+    el.style.setProperty('--plx-speed', String(binding.value ?? 0.1));
+  },
+  beforeUnmount(el) {
+    parallaxRemovers.get(el)?.();
+  },
+};
+
 /** Recomputes every scene on the next frame (after layout changes the engine cannot see). */
 export function refreshScenes() {
   wake();
@@ -192,7 +220,8 @@ export async function setSmoothScroll(on: boolean) {
   if (!on || prefersReducedMotion()) {
     lenis?.destroy();
     lenis = null;
-    document.documentElement.classList.remove('lenis-on');
+    window.removeEventListener('pointerdown', yieldToPointer, { capture: true });
+    window.removeEventListener('scroll', yieldToForeignScroll);
     return;
   }
   if (lenis) return;
@@ -206,10 +235,33 @@ export async function setSmoothScroll(on: boolean) {
     allowNestedScroll: true,
     stopInertiaOnNavigate: true,
   });
-  // `scroll-behavior: smooth` on <html> fights Lenis; the class switches it off.
-  document.documentElement.classList.add('lenis-on');
+  // Grabbing the scrollbar (or anything) while Lenis is still gliding hands scrolling back to the
+  // browser at once; otherwise Lenis would keep steering towards its old target and the page
+  // would jump back while the scrollbar is dragged.
+  window.addEventListener('pointerdown', yieldToPointer, { passive: true, capture: true });
+  window.addEventListener('scroll', yieldToForeignScroll, { passive: true });
   listen();
   wake();
+}
+
+/** Ends Lenis's glide where the page is now (an immediate scroll resets its animation). */
+function settle() {
+  lenis?.scrollTo(window.scrollY, { immediate: true, force: true });
+}
+
+function yieldToPointer() {
+  if (lenis?.isScrolling === 'smooth') settle();
+}
+
+/**
+ * A scroll that did not land where Lenis put the page came from somewhere else: the scrollbar
+ * (browsers do not always report pointer events for it), the keyboard, find-in-page. Lenis lets
+ * go of its glide and follows.
+ */
+function yieldToForeignScroll() {
+  if (lenis?.isScrolling === 'smooth' && Math.abs(window.scrollY - lenis.animatedScroll) > 3) {
+    settle();
+  }
 }
 
 /** Scrolls to a position or element, through Lenis when it is on. */

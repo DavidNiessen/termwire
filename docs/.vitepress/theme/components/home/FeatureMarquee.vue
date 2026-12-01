@@ -44,6 +44,10 @@ const rows = ref<HTMLElement[]>([]);
 let remove: (() => void) | null = null;
 let observer: IntersectionObserver | null = null;
 const offsets = [0, 0];
+/** Half of each row's width (it holds two copies), measured on resize, never per frame. */
+let halves: number[] = [];
+let resize: ResizeObserver | null = null;
+const measure = () => (halves = rows.value.map((el) => el.scrollWidth / 2));
 
 function start() {
   remove ??= addTicker((_t, dt) => {
@@ -51,7 +55,7 @@ function start() {
     // Scrolling down pushes both rows along their direction; scrolling up reverses them.
     const push = Math.sign(v) * Math.min(1.2, Math.abs(v) * 0.06);
     rows.value.forEach((el, i) => {
-      const half = el.scrollWidth / 2;
+      const half = halves[i] ?? 0;
       if (!half) return;
       const dir = i === 0 ? -1 : 1;
       let x = ((offsets[i] ?? 0) + dir * (0.035 + push) * dt) % half;
@@ -67,7 +71,10 @@ function stop() {
 }
 
 onMounted(() => {
-  offsets[1] = -(rows.value[1]?.scrollWidth ?? 0) * 0.15;
+  measure();
+  offsets[1] = -(halves[1] ?? 0) * 0.3;
+  resize = new ResizeObserver(measure);
+  rows.value.forEach((el) => resize?.observe(el));
   observer = new IntersectionObserver(([e]) => (e?.isIntersecting ? start() : stop()), {
     rootMargin: '100px',
   });
@@ -76,6 +83,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stop();
   observer?.disconnect();
+  resize?.disconnect();
 });
 </script>
 
@@ -123,8 +131,6 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   border: 1px solid var(--border);
   background: linear-gradient(180deg, var(--surface-2), var(--surface));
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   font-size: clamp(16px, 1.6vw, 22px);
   font-weight: 560;
   letter-spacing: -0.02em;

@@ -4,11 +4,16 @@
  * Serverless sync, animated: sealed packets travel from each device to storage the visitor
  * picks (folder, WebDAV or S3) and back out to the others. The project's own cloud is drawn
  * crossed out, because it does not exist.
+ *
+ * Switching storage is a small choreography: the storage card flips over to the new backend, a
+ * ring pulses out of it, a beam of light races along every wire to re-route the devices, and the
+ * backend's examples drop in one by one. While the section is on screen the backends cycle by
+ * themselves (the active tab fills as a timer) until the visitor picks one.
  */
 import { Cloud, Folder, Globe, HardDrive, Laptop, Monitor, Smartphone } from '@lucide/vue';
-import { computed, onMounted, ref, type Component } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 
-import { prefersReducedMotion } from '../../composables/motion';
+import { prefersReducedMotion, useInView } from '../../composables/motion';
 
 interface Backend {
   id: string;
@@ -38,12 +43,40 @@ const BACKENDS: Backend[] = [
 ];
 const backend = ref(0);
 const current = computed(() => BACKENDS[backend.value]!);
+const examples = computed(() => current.value.examples.split(' · '));
 const hovered = ref<number | null>(null);
+
+/* Auto-cycling while visible, until the visitor chooses. */
+const CYCLE_MS = 4500;
+const panel = ref<HTMLElement | null>(null);
+const visible = useInView(panel, '0px');
+const auto = ref(true);
+const reduced = ref(false);
+let timer: ReturnType<typeof setTimeout> | null = null;
+function schedule() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  if (!auto.value || !visible.value || reduced.value) return;
+  timer = setTimeout(() => {
+    backend.value = (backend.value + 1) % BACKENDS.length;
+    schedule();
+  }, CYCLE_MS);
+}
+function pick(i: number) {
+  auto.value = false;
+  backend.value = i;
+  schedule();
+}
+watch(visible, schedule);
+onBeforeUnmount(() => {
+  if (timer) clearTimeout(timer);
+});
 
 // SVG (SMIL) motion ignores CSS, so stop it explicitly for reduced motion.
 const wires = ref<SVGSVGElement | null>(null);
 onMounted(() => {
-  if (prefersReducedMotion()) wires.value?.pauseAnimations();
+  reduced.value = prefersReducedMotion();
+  if (reduced.value) wires.value?.pauseAnimations();
 });
 
 const DEVICES = [
@@ -54,9 +87,9 @@ const DEVICES = [
 </script>
 
 <template>
-  <section class="sync" data-rail="Sync">
+  <section class="sync">
     <div class="container">
-      <div class="head">
+      <div v-parallax="0.14" class="head">
         <p class="eyebrow" v-reveal>Serverless sync</p>
         <h2 class="h-section" v-reveal="80">Your devices talk through your storage.</h2>
         <p class="lede" v-reveal="160">
@@ -66,13 +99,20 @@ const DEVICES = [
         </p>
       </div>
 
-      <div class="panel" v-reveal="120">
+      <div ref="panel" class="panel" v-reveal="120">
         <div class="tabs" role="group" aria-label="Storage backend">
           <span
             class="tab-pill"
             :style="{ transform: `translateX(${backend * 100}%)` }"
             aria-hidden="true"
-          />
+          >
+            <span
+              v-if="auto && visible && !reduced"
+              :key="`timer-${backend}`"
+              class="tab-timer"
+              :style="{ animationDuration: `${CYCLE_MS}ms` }"
+            />
+          </span>
           <button
             v-for="(b, i) in BACKENDS"
             :key="b.id"
@@ -80,7 +120,7 @@ const DEVICES = [
             :aria-pressed="i === backend"
             class="tab"
             :class="{ on: i === backend }"
-            @click="backend = i"
+            @click="pick(i)"
           >
             <component :is="b.icon" :size="15" /> {{ b.label }}
           </button>
@@ -95,6 +135,15 @@ const DEVICES = [
               :d="d.path"
               class="wire"
               :class="{ hot: hovered === i }"
+            />
+            <!-- A beam that races along every wire whenever the storage changes. -->
+            <path
+              v-for="(d, i) in DEVICES"
+              :key="`beam-${backend}-${d.label}`"
+              :d="d.path"
+              pathLength="100"
+              class="beam"
+              :style="{ animationDelay: `${120 + i * 90}ms` }"
             />
             <template v-for="(d, i) in DEVICES" :key="`p-${d.label}`">
               <g class="packet">
@@ -139,17 +188,27 @@ const DEVICES = [
           </div>
 
           <div class="storage">
-            <Transition name="swap" mode="out-in">
-              <div :key="current.id" class="storage-inner">
+            <span :key="`ring-${backend}`" class="ring" aria-hidden="true" />
+            <span :key="`ring2-${backend}`" class="ring ring-2" aria-hidden="true" />
+            <Transition name="flip" mode="out-in">
+              <div :key="current.id" class="storage-inner" aria-live="polite">
                 <span class="storage-icon"><component :is="current.icon" :size="28" /></span>
                 <strong>{{ current.label }}</strong>
-                <span class="mono storage-ex">{{ current.examples }}</span>
+                <span class="storage-ex">
+                  <span
+                    v-for="(ex, k) in examples"
+                    :key="ex"
+                    class="ex mono"
+                    :style="{ animationDelay: `${260 + k * 70}ms` }"
+                    >{{ ex }}</span
+                  >
+                </span>
               </div>
             </Transition>
             <span class="storage-note mono">sees ciphertext only</span>
           </div>
 
-          <div class="nocloud" aria-label="No Termwire servers">
+          <div v-parallax="-0.3" class="nocloud" aria-label="No Termwire servers">
             <Cloud :size="20" />
             <span>Termwire servers</span>
             <b class="mono">none</b>
@@ -208,7 +267,28 @@ const DEVICES = [
   width: calc((100% - 8px) / 3);
   border-radius: 999px;
   background: var(--text);
-  transition: transform 0.5s var(--ease-out);
+  overflow: hidden;
+  transition: transform 0.6s var(--ease-spring);
+}
+/* The auto-cycle timer: the active pill fills with the accent before it moves on. */
+.tab-timer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--accent) 45%, transparent)
+  );
+  transform-origin: left;
+  animation: timer linear both;
+}
+@keyframes timer {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 .tab {
   position: relative;
@@ -248,6 +328,30 @@ const DEVICES = [
 }
 .wire.hot {
   stroke: var(--accent);
+}
+.beam {
+  fill: none;
+  stroke: var(--accent-2);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 14 86;
+  stroke-dashoffset: 14;
+  opacity: 0;
+  filter: drop-shadow(0 0 6px rgb(var(--glow-2) / 0.9));
+  animation: beam 0.9s var(--ease-in-out) both;
+}
+@keyframes beam {
+  0% {
+    stroke-dashoffset: 14;
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -86;
+    opacity: 0;
+  }
 }
 .packet rect {
   fill: var(--accent);
@@ -307,6 +411,36 @@ const DEVICES = [
   justify-items: center;
   gap: 10px;
   width: min(34%, 260px);
+  perspective: 900px;
+}
+/* A shockwave from the storage card on every switch. */
+.ring {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 30px rgb(var(--glow-1) / 0.6);
+  transform: translate(-50%, -50%) scale(0.5);
+  opacity: 0;
+  pointer-events: none;
+  animation: ring 1.1s var(--ease-out) 0.2s both;
+}
+.ring-2 {
+  border-color: var(--accent-2);
+  animation-delay: 0.38s;
+}
+@keyframes ring {
+  0% {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.7);
+  }
 }
 .storage-inner {
   display: grid;
@@ -331,9 +465,35 @@ const DEVICES = [
   letter-spacing: -0.02em;
 }
 .storage-ex {
-  font-size: 12px;
-  color: var(--text-3);
-  line-height: 1.5;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.ex {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 11.5px;
+  color: var(--text-2);
+  animation: ex-in 0.5s var(--ease-spring) both;
+}
+@keyframes ex-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.85);
+  }
+}
+.storage-icon {
+  animation: icon-pop 0.7s var(--ease-spring) 0.15s both;
+}
+@keyframes icon-pop {
+  from {
+    transform: scale(0.4) rotate(-30deg);
+    opacity: 0;
+  }
 }
 .storage-note {
   padding: 3px 10px;
@@ -342,22 +502,30 @@ const DEVICES = [
   color: var(--accent);
   font-size: 12px;
 }
-.swap-enter-active,
-.swap-leave-active {
+/* The storage card turns over: out to its edge, in from the other side. */
+.flip-leave-active {
   transition:
-    opacity 0.25s,
-    transform 0.35s var(--ease-out),
-    filter 0.3s;
+    transform 0.26s cubic-bezier(0.5, 0, 0.9, 0.5),
+    opacity 0.26s;
 }
-.swap-enter-from {
-  opacity: 0;
-  transform: translateY(10px) scale(0.96);
-  filter: blur(6px);
+.flip-enter-active {
+  transition:
+    transform 0.6s var(--ease-spring),
+    opacity 0.3s;
 }
-.swap-leave-to {
-  opacity: 0;
-  transform: translateY(-10px) scale(0.96);
-  filter: blur(6px);
+.flip-leave-to {
+  transform: rotateY(88deg) scale(0.94);
+  opacity: 0.3;
+}
+.flip-enter-from {
+  transform: rotateY(-88deg) scale(0.94);
+  opacity: 0.3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .beam,
+  .ring {
+    display: none;
+  }
 }
 .nocloud {
   position: absolute;
@@ -404,6 +572,9 @@ const DEVICES = [
   .device-sub,
   .storage-ex {
     display: none;
+  }
+  .ring {
+    top: 50%;
   }
   .storage {
     width: 38%;

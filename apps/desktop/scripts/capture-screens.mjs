@@ -21,6 +21,8 @@ import { chromium } from '@playwright/test';
 const BASE = (process.env.TERMWIRE_URL ?? 'http://localhost:1420').replace(/\/$/, '');
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DOCS = join(ROOT, 'docs/public/screens');
+/** Where the hero's floating interface parts are described (see `heroScene`). */
+const HERO_LIFTS = join(ROOT, 'docs/.vitepress/theme/components/home/heroLifts.json');
 const README = join(ROOT, '.github/screenshots');
 
 /** The mock shell prints dates (e.g. "Last login"); a fixed clock keeps them the same. */
@@ -33,12 +35,39 @@ const SHELL_READY_MS = 2000;
 const WEBP_QUALITY = 0.9;
 const WEBP_MAX_BYTES = 350 * 1024;
 
-/** Website images: 2000×1250 and 780×1328. README images: 2880×1800. */
+/**
+ * Website images: 2000×1250, and 786×1518 for phones (an iPhone 15's app area between the status
+ * bar and the home indicator, which the site's phone mockup draws itself). README: 2880×1800.
+ */
 const DESKTOP_DOCS = { viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1.25 };
 const DESKTOP_README = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 };
-const PHONE = { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true };
+const PHONE = { viewport: { width: 393, height: 759 }, isMobile: true, hasTouch: true };
 
 const WORKSPACE_HOSTS = ['router', 'nas', 'raspberry-pi', 'web-staging'];
+
+/*
+ * The hero lifts parts of each screen off the window. For each part: a CSS selector, its height
+ * above the window (px at full size) and how much that height varies between repeated matches.
+ */
+const TERMINAL_LIFTS = [
+  { sel: 'header.drag-region', z: 16 },
+  { sel: '.vp-block-badge', z: 34, step: 6 },
+  { sel: '[data-testid="autocomplete"]', z: 64 },
+  { sel: '[data-testid="context-bar"]', z: 20 },
+];
+const HOSTS_LIFTS = [
+  { sel: 'header.drag-region', z: 16 },
+  { sel: 'nav.bg-sidebar', z: 22 },
+  { sel: 'main header.flex-wrap > div:last-child', z: 34 },
+  // The omnibox with its search icon and Connect button, a pill like the field inside it.
+  { sel: 'form:has(> input[aria-label^="Find a host"])', z: 48, round: true },
+  { sel: 'main button[class*="rounded-[var(--radius-card)]"]', z: 26, step: 9 },
+];
+const SFTP_LIFTS = [
+  { sel: 'header.drag-region', z: 16 },
+  { sel: 'section[data-drop-side] > header', z: 30 },
+  { sel: 'section[data-drop-side] [role="option"]', z: 22, step: 7 },
+];
 
 const written = [];
 /** The browser of the current scale factor (see `withScale`). */
@@ -52,9 +81,23 @@ const phones = await withScale(3, () =>
   ]),
 );
 
-await withScale(DESKTOP_DOCS.deviceScaleFactor, () =>
-  desktopScenes(DESKTOP_DOCS, (name, png) => saveWebp(name, png)),
-);
+await withScale(DESKTOP_DOCS.deviceScaleFactor, async () => {
+  await desktopScenes(DESKTOP_DOCS, (name, png) => saveWebp(name, png));
+  // Website only: the hero's three screens, each with a clean plate and its floating parts.
+  const lifts = {};
+  for (const [name, scene, specs] of [
+    ['terminal-pro', terminalProScene, TERMINAL_LIFTS],
+    ['hosts', async (page) => page, HOSTS_LIFTS],
+    ['sftp', sftpScene, SFTP_LIFTS],
+  ]) {
+    const hero = await capture(DESKTOP_DOCS, async (page) => heroScene(await scene(page), specs));
+    await saveWebp(name, hero.full);
+    await saveWebp(`${name}-base`, hero.base);
+    lifts[name] = hero.lifts;
+  }
+  await writeFile(HERO_LIFTS, `${JSON.stringify(lifts, null, 2)}\n`);
+  written.push(relative(ROOT, HERO_LIFTS));
+});
 
 await withScale(2, async () => {
   await desktopScenes(DESKTOP_README, (name, png) =>
@@ -63,6 +106,7 @@ await withScale(2, async () => {
   const phone = { ...PHONE, deviceScaleFactor: 2 };
   await saveWebp('phone-hosts', await capture(phone, hostsScene));
   await saveWebp('phone-terminal', await capture(phone, phoneTerminalScene));
+  await saveWebp('phone-sftp', await capture(phone, phoneSftpScene));
   await savePng(join(README, 'phones.png'), await composePhones(phones));
 });
 
@@ -138,6 +182,70 @@ async function workspaceScene(page) {
   return shot(page);
 }
 
+/**
+ * The terminal at work: command blocks with their status (one failed), the context bar, syntax
+ * highlighting, and the autocomplete popup open on a half-typed git command.
+ */
+async function terminalProScene(page) {
+  await openHost(page, 'router');
+  await run(page, 'router', ['uname -a', 'systemctl status nginx', 'false', 'df -h', 'ls']);
+  await page.keyboard.type('git ch');
+  await page
+    .getByTestId('autocomplete')
+    .getByRole('option', { name: /checkout/ })
+    .waitFor();
+  return page;
+}
+
+/** SFTP with this device on the left and a server on the right. */
+async function sftpScene(page) {
+  await page.getByRole('tab', { name: 'SFTP' }).click();
+  await page.getByLabel('Choose a location').selectOption({ index: 2 });
+  await page
+    .locator('section[data-drop-side="right"]')
+    .getByRole('listbox', { name: 'Files' })
+    .getByRole('option', { name: /^logs/ })
+    .waitFor();
+  return page;
+}
+
+/**
+ * The scene as it is (`full`), the same scene with the parts in `specs` hidden so the window's
+ * own background shows where they were (`base`), and where each part is, in image pixels.
+ */
+async function heroScene(page, specs) {
+  const scale = DESKTOP_DOCS.deviceScaleFactor;
+  const lifts = await page.evaluate(
+    ([list, k]) =>
+      list.flatMap(({ sel, z, step = 0, round = false }) =>
+        [...document.querySelectorAll(sel)].map((el, i) => {
+          const r = el.getBoundingClientRect();
+          const own = parseFloat(getComputedStyle(el).borderRadius) || 0;
+          const radius = round ? r.height / 2 : Math.min(own, r.height / 2);
+          return {
+            x: Math.round(r.x * k),
+            y: Math.round(r.y * k),
+            w: Math.round(r.width * k),
+            h: Math.round(r.height * k),
+            r: Math.round(radius * k),
+            z: z + (i % 3) * step,
+          };
+        }),
+      ),
+    [specs, scale],
+  );
+  const full = await shot(page);
+  await page.evaluate(
+    (sels) =>
+      sels.forEach((sel) =>
+        document.querySelectorAll(sel).forEach((el) => (el.style.visibility = 'hidden')),
+      ),
+    specs.map((s) => s.sel),
+  );
+  const base = await shot(page);
+  return { full, base, lifts };
+}
+
 async function phoneTerminalScene(page) {
   await page
     .getByRole('button', { name: /router/ })
@@ -145,6 +253,20 @@ async function phoneTerminalScene(page) {
     .tap();
   await waitForCount(page, 'Welcome to router', 1);
   await run(page, 'router', ['uptime', 'ls']);
+  return shot(page);
+}
+
+/** SFTP on a phone: a server's files, one pane at a time. */
+async function phoneSftpScene(page) {
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: /SFTP/ })
+    .tap();
+  await page.getByLabel('Choose a location').selectOption({ index: 2 });
+  await page
+    .getByRole('listbox', { name: 'Files' })
+    .getByRole('option', { name: /^logs/ })
+    .waitFor();
   return shot(page);
 }
 
@@ -253,7 +375,7 @@ async function composePhones([hosts, terminal]) {
             #0d0c12;
         }
         .phone {
-          width: 454px; height: 773px; overflow: hidden; border-radius: 50px;
+          width: 432px; height: 834px; overflow: hidden; border-radius: 50px;
           border: 2px solid #46425a;
           box-shadow: 0 40px 90px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.4);
         }
