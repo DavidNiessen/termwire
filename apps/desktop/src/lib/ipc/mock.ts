@@ -1092,7 +1092,12 @@ const handlers: Record<string, Handler> = {
     return id;
   },
   delete_secret: (a) => db.secrets.delete(a.id as string),
-  session_open: (a) => mockSessionOpen(a, (id) => db.hosts.get(id)?.label),
+  session_open: (a) =>
+    mockSessionOpen(
+      a,
+      (id) => db.hosts.get(id)?.label,
+      (id) => db.hosts.get(id)?.config.ssh.shellIntegration,
+    ),
   session_write: mockSessionWrite,
   session_has_password: () => true,
   session_fill_password: mockFillPassword,

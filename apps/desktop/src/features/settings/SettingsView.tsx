@@ -303,19 +303,6 @@ function Terminal() {
           t('settings.shellIntegration'),
           t('settings.shellIntegrationHint'),
         )}
-        <Row label={t('settings.sshIntegration')} description={t('settings.sshIntegrationHint')}>
-          <Select
-            aria-label={t('settings.sshIntegration')}
-            className="w-52"
-            value={settings.sshIntegration}
-            onChange={(e) =>
-              update({ sshIntegration: e.target.value as TerminalSettings['sshIntegration'] })
-            }
-          >
-            <option value="off">{t('settings.sshIntegrationOff')}</option>
-            <option value="auto">{t('settings.sshIntegrationAuto')}</option>
-          </Select>
-        </Row>
         {toggle('commandBlocks', t('settings.commandBlocks'), t('settings.commandBlocksHint'))}
         {toggle('blockRendering', t('settings.blockRendering'), t('settings.blockRenderingHint'))}
         {toggle('blockStatus', t('settings.blockStatus'), t('settings.blockStatusHint'))}

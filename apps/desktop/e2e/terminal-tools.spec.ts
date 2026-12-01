@@ -472,7 +472,7 @@ test('shows the header of a running command whose output fills the screen', asyn
   await expect(card).toHaveAttribute('data-failed', 'true');
 });
 
-test('loads integration after all when an SSH gateway drops the start command', async ({
+test('asks whether to load shell integration; closing the question loads nothing', async ({
   page,
   isMobile,
 }) => {
@@ -480,18 +480,45 @@ test('loads integration after all when an SSH gateway drops the start command', 
   await page.goto('/?platform=linux');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-  // The gateway reports the start command as run, but its shell has no integration.
+  // A shell without integration on a host set to Ask (the default).
   const omnibox = page.getByLabel('Find a host or type ssh user@hostname…');
   await omnibox.fill('ssh deploy@gateway');
   await omnibox.press('Enter');
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to gateway');
-  // Once no prompt mark came, the loader is typed into the idle shell: blocks follow.
+  const dialog = page.getByRole('dialog', { name: 'Enable shell integration for' });
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await page.screenshot({ path: 'test-results/integration-prompt.png' });
+  // Closing it changes nothing: no integration.
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
   const scroll = page.getByTestId('terminal-scroll');
-  await expect(scroll).toHaveAttribute('data-view', 'blocks', { timeout: 15_000 });
+  await expect(scroll).toHaveAttribute('data-view', 'classic');
+  // The terminal has the keyboard again.
+  await expect(page.locator('.xterm-helper-textarea').first()).toBeFocused();
+  await page.keyboard.type('ls\r');
+  await expect.poll(() => text(page)).toContain('deploy.sh');
+  await expect(page.getByTestId('block-card')).toHaveCount(0);
+});
+
+test('loads shell integration into the running shell when enabled', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  const omnibox = page.getByLabel('Find a host or type ssh user@hostname…');
+  await omnibox.fill('ssh deploy@gateway');
+  await omnibox.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Enable shell integration for' });
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await dialog.getByRole('button', { name: 'Enable' }).click();
+  // The loader is typed into the shell at its prompt (and never shows): blocks follow.
+  const scroll = page.getByTestId('terminal-scroll');
+  await expect(scroll).toHaveAttribute('data-view', 'blocks', { timeout: 10_000 });
   await page.keyboard.type('ls\r');
   await expect(page.getByTestId('block-card').filter({ hasText: 'deploy.sh' })).toHaveCount(1);
-  // The loader never shows.
   await expect.poll(() => text(page)).not.toContain('true');
+  // The login message is still there (the shell was not restarted).
+  await expect.poll(() => text(page)).toContain('Welcome to gateway');
 });
 
 test('the terminal gets the keyboard back when the palette closes', async ({ page, isMobile }) => {
@@ -513,4 +540,25 @@ test('the terminal gets the keyboard back when the palette closes', async ({ pag
   await expect(input).toBeFocused();
   await page.keyboard.type('echo back\r');
   await expect.poll(() => text(page)).toContain('\nback\n');
+});
+
+test('a saved host keeps the answer about shell integration', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  // The host card's own button (once a tab is open, other buttons carry its name too).
+  const pi = page.getByRole('button', { name: 'Connect raspberry-pi', exact: true });
+  await pi.click();
+  const dialog = page.getByRole('dialog', { name: 'Enable shell integration for' });
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await dialog.getByRole('button', { name: 'Not for this host' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('terminal-scroll')).toHaveAttribute('data-view', 'classic');
+  // The next connection does not ask again.
+  await page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab', { name: /Vault/ }).click();
+  await pi.dblclick();
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to raspberry-pi');
+  await page.waitForTimeout(2000);
+  await expect(dialog).toHaveCount(0);
 });

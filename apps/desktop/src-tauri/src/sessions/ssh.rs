@@ -3,10 +3,10 @@
 
 use super::record::Recorder;
 use super::resolve::SshPlan;
-use super::{EventSink, Input, SessionPhase};
+use super::{EventSink, Input, SessionEvent, SessionPhase};
 use crate::error::CmdResult;
 use crate::net::{self, Asker};
-use crate::prefs::{SshIntegration, TerminalPrefs};
+use crate::prefs::TerminalPrefs;
 use ssh_engine::{CloseCategory, ShellEvent, ShellRequest, X11Error, X11Forward};
 use tauri::Manager;
 use term_intel::scripts::ENABLE_VAR;
@@ -72,17 +72,11 @@ async fn run(
         command: None,
         x11,
     };
-    // Like Warp's SSH wrapper: the session starts the login shell with integration loaded
-    // instead of typing a loader into it.
-    let start = prefs.shell_integration && prefs.ssh_integration == SshIntegration::Auto;
-    let opened = if start {
-        open_with_integration(&conn, request, sink.nonce()).await
-    } else {
-        conn.open_shell(request)
-            .await
-            .map(|(s, e)| (s, e, Vec::new()))
-            .map_err(|e| e.to_string())
-    };
+    let opened = conn
+        .open_shell(request)
+        .await
+        .map(|(s, e)| (s, e, Vec::new()))
+        .map_err(|e| e.to_string());
     let (shell, mut events, early) = match opened {
         Ok(s) => s,
         Err(e) => {
@@ -92,6 +86,10 @@ async fn run(
         }
     };
     sink.status(SessionPhase::Connected);
+    // The terminal asks about, loads or leaves out shell integration (typed into the shell).
+    sink.event(SessionEvent::ShellIntegration {
+        mode: plan.shell_integration,
+    });
     if shell.x11_refused() {
         sink.output(
             b"[the server refused X11 forwarding; check X11Forwarding and xauth there]\r\n",
@@ -167,63 +165,6 @@ async fn run(
     rec.finish();
     conn.close().await;
     sink.closed(None, false);
-}
-
-/// How long the start command gets to report that the login shell is starting.
-const START_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
-/// Output held back while waiting for it (beyond it, the session goes on as it is).
-const START_HOLD: usize = 64 * 1024;
-
-/// Opens the terminal with [`term_intel::scripts::ssh_start_command`], which starts the login
-/// shell with shell integration. If the server cannot run it (a Windows server whose shell is
-/// cmd or PowerShell, a restricted shell) the channel ends before the start marker: then a plain
-/// shell is opened instead, and what the failed command printed is not shown. A server that
-/// forces its own command never prints the marker but keeps running: it goes on as it is.
-/// Returns the output read meanwhile, to be shown first.
-async fn open_with_integration(
-    conn: &ssh_engine::Connection,
-    request: ShellRequest,
-    nonce: &str,
-) -> Result<(ssh_engine::ShellHandle, mpsc::Receiver<ShellEvent>, Vec<u8>), String> {
-    let plain = request.clone();
-    let started = ShellRequest {
-        command: Some(term_intel::scripts::ssh_start_command(nonce)),
-        ..request
-    };
-    let marker = format!("\x1b]633;P;{}=", term_intel::scripts::HOOK);
-    if let Ok((shell, mut events)) = conn.open_shell(started).await {
-        let deadline = tokio::time::Instant::now() + START_WAIT;
-        let mut held = Vec::new();
-        loop {
-            match tokio::time::timeout_at(deadline, events.recv()).await {
-                Ok(Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. })) => {
-                    held.extend_from_slice(&d);
-                    let found = held.windows(marker.len()).any(|w| w == marker.as_bytes());
-                    if found || held.len() > START_HOLD {
-                        return Ok((shell, events, held));
-                    }
-                }
-                // The command ended (or never started): the server cannot run it.
-                Ok(
-                    Some(
-                        ShellEvent::ExitStatus(_)
-                        | ShellEvent::ExitSignal { .. }
-                        | ShellEvent::Closed
-                        | ShellEvent::Eof,
-                    )
-                    | None,
-                ) => break,
-                // Still running without the marker (a forced command): go on with it.
-                Err(_) => return Ok((shell, events, held)),
-            }
-        }
-        let _ = shell.close().await;
-        log::debug!("the SSH start command did not run; opening a plain shell");
-    }
-    conn.open_shell(plain)
-        .await
-        .map(|(s, e)| (s, e, Vec::new()))
-        .map_err(|e| e.to_string())
 }
 
 /// The local display that X11 connections are forwarded to: `$DISPLAY`, or where the usual X
@@ -351,6 +292,9 @@ async fn run_mosh(
         }
     };
     sink.status(SessionPhase::Connected);
+    sink.event(SessionEvent::ShellIntegration {
+        mode: plan.shell_integration,
+    });
     let _ = app.state::<crate::state::AppState>();
     loop {
         tokio::select! {

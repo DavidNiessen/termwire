@@ -27,9 +27,8 @@ interface FakeSession {
   /** `tail -f` printing a line now and then until Ctrl+C. */
   follow: ReturnType<typeof setInterval> | null;
   /**
-   * Whether the shell emits integration marks. The host `gateway` starts without them (an SSH
-   * gateway that reports the start command but drops its integration) until the loader is
-   * typed: its start line, then script lines up to a lone `.`.
+   * Whether the shell emits integration marks. [`PLAIN_SHELLS`] start without them until the
+   * loader is typed: its start line, then script lines up to a lone `.`.
    */
   marks: boolean;
   loading: 'script' | null;
@@ -66,6 +65,9 @@ function prompt(s: FakeSession) {
     `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${OSC('133;B')}`,
   );
 }
+
+/** Hosts whose shell has no integration of its own (a quick connection and a saved host). */
+const PLAIN_SHELLS = ['gateway', 'raspberry-pi'];
 
 const MOTD = (host: string) =>
   [
@@ -186,6 +188,8 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
 export function mockSessionOpen(
   args: Record<string, unknown>,
   hostLabel: (id: string) => string | undefined = () => undefined,
+  /** The saved host's shell integration setting (unset: Ask). */
+  integration: (id: string) => 'ask' | 'on' | 'off' | null | undefined = () => undefined,
 ): string {
   const id = crypto.randomUUID();
   const channel = args.events as MockChannel;
@@ -207,15 +211,19 @@ export function mockSessionOpen(
     sudo: null,
     tmux: null,
     follow: null,
-    marks: host !== 'gateway',
+    marks: !PLAIN_SHELLS.includes(host),
     loading: null,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
   setTimeout(() => {
     channel.onmessage({ type: 'status', status: 'connected' });
-    // The SSH start command reports integration as loaded; behind this gateway it never is.
-    if (host === 'gateway') out(s, OSC('633;P;TermwireHook=bash;1'));
+    // SSH sessions follow the host's setting (Ask by default): the mock shells have integration
+    // already, except behind `gateway`.
+    if (req.target.type !== 'local') {
+      const mode = integration(req.target.hostId ?? '') ?? 'ask';
+      channel.onmessage({ type: 'shellIntegration', mode });
+    }
     out(s, MOTD(host));
     out(s, `Last login: ${new Date(Date.now() - 86_400_000).toUTCString()} from 192.168.1.20\r\n`);
     prompt(s);

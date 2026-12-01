@@ -1954,7 +1954,12 @@ export type SessionEvent_Deserialize =
  *  Sent first: the nonce the shell integration scripts append to the command lines they
  *  report (`OSC 633 ; E ; cmd ; nonce`). Command lines without it are not trusted.
  */
-{ type: "shellNonce"; nonce: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "shellNonce"; nonce: string } | 
+/**
+ *  Sent once connected (SSH and Mosh): whether to ask about, load or leave out shell
+ *  integration in this session's shell (the host's setting).
+ */
+{ type: "shellIntegration"; mode: ShellIntegrationMode } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason?: string | null; error: boolean };
 
@@ -1966,7 +1971,12 @@ export type SessionEvent_Serialize =
  *  Sent first: the nonce the shell integration scripts append to the command lines they
  *  report (`OSC 633 ; E ; cmd ; nonce`). Command lines without it are not trusted.
  */
-{ type: "shellNonce"; nonce: string } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "shellNonce"; nonce: string } | 
+/**
+ *  Sent once connected (SSH and Mosh): whether to ask about, load or leave out shell
+ *  integration in this session's shell (the host's setting).
+ */
+{ type: "shellIntegration"; mode: ShellIntegrationMode } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason: string | null; error: boolean };
 
@@ -2049,6 +2059,16 @@ export type ShellDialect =
 /**  The Windows command prompt. */
 "cmd";
 
+/**
+ *  Whether shell integration (command blocks, exit codes, the working directory) is loaded into
+ *  the shells of SSH sessions to a host.
+ */
+export type ShellIntegrationMode = 
+/**  Ask on connecting (until the user answers yes or no). */
+"ask" | 
+/**  Load it into the shell at its first prompt. */
+"on" | "off";
+
 /**  A named shell script. */
 export type Snippet = Snippet_Serialize | Snippet_Deserialize;
 
@@ -2129,6 +2149,8 @@ export type SshConfig_Deserialize = {
 	hostKeyPolicy?: HostKeyPolicy | null,
 	x11Forwarding?: boolean | null,
 	connectTimeoutSecs?: number | null,
+	/**  Shell integration in this host's SSH sessions. */
+	shellIntegration?: ShellIntegrationMode | null,
 };
 
 /**  SSH protocol settings. */
@@ -2154,6 +2176,8 @@ export type SshConfig_Serialize = {
 	hostKeyPolicy: HostKeyPolicy | null,
 	x11Forwarding: boolean | null,
 	connectTimeoutSecs: number | null,
+	/**  Shell integration in this host's SSH sessions. */
+	shellIntegration: ShellIntegrationMode | null,
 };
 
 /**  Result of one step on one host. */

@@ -22,19 +22,20 @@ Choose **New host** and fill in what you need; everything is saved automatically
 
 **SSH options**
 
-| Option                    | What it does                                                                                                       |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Jump hosts                | Connect through other saved hosts, in order (ProxyJump). See [Jump hosts & proxies](/guide/jump-hosts-and-proxies) |
-| Proxy                     | HTTP CONNECT or SOCKS5 proxy for the first hop                                                                     |
-| Agent forwarding          | Lets the server use your keys for onward connections (with optional per-use confirmation)                          |
-| X11 forwarding            | Shows graphical programs started on the server on your screen. See [X11 forwarding](#x11-forwarding)               |
-| Environment variables     | Sent on connect; the server must allow them with `AcceptEnv`                                                       |
-| Startup snippet           | A [snippet](/guide/snippets) run right after login                                                                 |
-| Keepalive interval        | Seconds between keepalive messages (default 30)                                                                    |
-| Compression               | Enables `zlib@openssh.com` / `zlib`                                                                                |
-| Post-quantum key exchange | Prefers `mlkem768x25519-sha256`, falling back automatically (on by default)                                        |
-| Allow legacy algorithms   | Adds SHA-1, `ssh-rsa` and CBC ciphers for very old servers — always after the secure choices                       |
-| Strict host key checking  | Refuse unknown hosts instead of asking. See [Known hosts](/guide/known-hosts)                                      |
+| Option                    | What it does                                                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Jump hosts                | Connect through other saved hosts, in order (ProxyJump). See [Jump hosts & proxies](/guide/jump-hosts-and-proxies)                                     |
+| Proxy                     | HTTP CONNECT or SOCKS5 proxy for the first hop                                                                                                         |
+| Agent forwarding          | Lets the server use your keys for onward connections (with optional per-use confirmation)                                                              |
+| X11 forwarding            | Shows graphical programs started on the server on your screen. See [X11 forwarding](#x11-forwarding)                                                   |
+| Shell integration         | Command blocks, exit codes and more in the shell: ask when connecting (default), on or off. See [Shell integration](/guide/terminal#shell-integration) |
+| Environment variables     | Sent on connect; the server must allow them with `AcceptEnv`                                                                                           |
+| Startup snippet           | A [snippet](/guide/snippets) run right after login                                                                                                     |
+| Keepalive interval        | Seconds between keepalive messages (default 30)                                                                                                        |
+| Compression               | Enables `zlib@openssh.com` / `zlib`                                                                                                                    |
+| Post-quantum key exchange | Prefers `mlkem768x25519-sha256`, falling back automatically (on by default)                                                                            |
+| Allow legacy algorithms   | Adds SHA-1, `ssh-rsa` and CBC ciphers for very old servers — always after the secure choices                                                           |
+| Strict host key checking  | Refuse unknown hosts instead of asking. See [Known hosts](/guide/known-hosts)                                                                          |
 
 **Other protocols** — enable [Mosh](/guide/mosh) or [Telnet](/guide/telnet) for the host.
 

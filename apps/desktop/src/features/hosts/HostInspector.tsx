@@ -16,6 +16,7 @@ import {
   type Host,
   type HostConfig,
   type ProxyConfig,
+  type ShellIntegrationMode,
 } from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
 import { useBreakpoint } from '@/lib/platform';
@@ -429,6 +430,27 @@ export function ConfigEditor({
                 />
               </Row>
             </div>
+
+            <Field label={t('hosts.shellIntegration')} hint={t('hosts.shellIntegrationHint')}>
+              {(id) => (
+                <Select
+                  id={id}
+                  value={ssh.shellIntegration ?? ''}
+                  onChange={(e) =>
+                    setSsh({
+                      shellIntegration: (e.target.value || null) as ShellIntegrationMode | null,
+                    })
+                  }
+                >
+                  <option value="">
+                    {inheritedHint ? t('hosts.inherited') : t('hosts.shellIntegrationDefault')}
+                  </option>
+                  <option value="ask">{t('hosts.shellIntegrationAsk')}</option>
+                  <option value="on">{t('hosts.shellIntegrationOn')}</option>
+                  <option value="off">{t('hosts.shellIntegrationOff')}</option>
+                </Select>
+              )}
+            </Field>
 
             <Field label={t('hosts.keepalive')}>
               {(id) => (

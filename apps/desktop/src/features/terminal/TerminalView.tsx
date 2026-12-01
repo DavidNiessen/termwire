@@ -57,11 +57,12 @@ import {
   useColorScheme,
   usePlatform,
 } from '@/lib/platform';
-import { useHosts, useSettings, useSnippets } from '@/lib/queries';
+import { useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar } from './AccessoryBar';
 import { InlineAi, type AiRequest, type InlineKeys } from './InlineAi';
+import { IntegrationPrompt } from './IntegrationPrompt';
 import { InlinePanel, KeyHint, promptAnchor, type PromptAnchor } from './InlinePanel';
 import { AutocompletePopup, GhostText } from './autocomplete/AutocompletePopup';
 import {
@@ -176,11 +177,6 @@ const IMAGE_STORAGE_MB = 64;
 
 /** How long a new session waits for an idle prompt to load shell integration into. */
 const AUTO_INTEGRATION_MS = 120_000;
-/**
- * How long a session the SSH start command reported as integrated may take to show its first
- * prompt mark before the loader is typed after all.
- */
-const HOOK_GRACE_MS = 3_000;
 
 /** How often host vitals are read while the tab is on screen. */
 const VITALS_INTERVAL_MS = 5000;
@@ -437,11 +433,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, [tab.protocol, platform.kind, platform.windowsBuild]);
   /** Resolves when the shell answers the integration bootstrap. */
   const readyRef = useRef<((shell: string) => void) | null>(null);
-  /**
-   * The SSH start command's report (`TermwireHook`): the login shell, and whether it started
-   * with shell integration loaded (then nothing is ever typed into it).
-   */
-  const hookRef = useRef<{ shell: string; loaded: boolean; at: number } | null>(null);
+  const saveHost = useSaveHost();
+  /** The host asks whether to load shell integration (its setting is Ask). */
+  const [integrationAsk, setIntegrationAsk] = useState(false);
+  /** Loads shell integration at the session's next idle prompt (set by the session effect). */
+  const integrateRef = useRef<() => void>(() => undefined);
   /**
    * While a loader is typed into a running shell: its output is held back (see
    * `BootstrapMute`) and what the user types waits until the integration's prompt shows.
@@ -856,12 +852,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           .filter((n) => n.length > 0);
         for (const n of reportedRef.current) knownRef.current?.add(n);
         return false;
-      }
-      const hook = 'P;TermwireHook=';
-      if (data.startsWith(hook)) {
-        const [shell = '', loaded] = data.slice(hook.length).split(';');
-        hookRef.current = { shell, loaded: loaded === '1', at: Date.now() };
-        return true;
       }
       const ready = 'P;TermwireReady=';
       if (data.startsWith(ready)) {
@@ -2103,29 +2093,28 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (boot && boot.queue.length > 0) writeSession(boot.queue.join(''));
     };
     /**
-     * Loads shell integration once the session is idle at an empty prompt: never while the
-     * user types or output still arrives. A session the SSH start command opened with
-     * integration needs nothing typed.
+     * Waits for the shell's prompt: output has settled and the line is empty (the loader is
+     * never typed into a command being written or a question the login files ask). `false`
+     * when the shell has integration already (from the user's own dotfiles), or never got
+     * there.
      */
-    const autoIntegrate = async (gone: () => boolean) => {
+    const waitForPrompt = async (gone: () => boolean): Promise<boolean> => {
       const until = Date.now() + AUTO_INTEGRATION_MS;
       while (Date.now() < until) {
-        await new Promise((r) => setTimeout(r, 300));
-        if (gone() || blocksRef.current?.active()) return;
-        const hook = hookRef.current;
-        // Started with integration: its first prompt brings the marks. When none come, the
-        // shell that runs is not the one the start command set up (an SSH gateway that starts
-        // its own shell, a login file that execs another one): the loader is typed after all.
-        if (hook?.loaded && Date.now() - hook.at < HOOK_GRACE_MS) continue;
+        await new Promise((r) => setTimeout(r, 150));
+        if (gone() || blocksRef.current?.active()) return false;
         if (term.buffer.active.type !== 'normal') continue;
-        if (Date.now() - lastOutputRef.current < 500) continue;
-        if (!idleAtPrompt(acRef.current?.input()?.line ?? null, lastTypedRef.current, Date.now())) {
-          continue;
-        }
-        void installIntegration(true);
-        return;
+        if (Date.now() - lastOutputRef.current < 300) continue;
+        const line = acRef.current?.input()?.line ?? null;
+        if (idleAtPrompt(line, lastTypedRef.current, Date.now(), 300)) return true;
       }
+      return false;
     };
+    /** Loads shell integration into the running shell, at its prompt. */
+    const integrate = async (gone: () => boolean) => {
+      if (await waitForPrompt(gone)) void installIntegration(true);
+    };
+    integrateRef.current = () => void integrate(() => disposed);
     /** `tmux -CC` started: its windows and panes are drawn natively over the terminal. */
     const startTmux = () => {
       tmuxRef.current?.dispose();
@@ -2173,12 +2162,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (ev.status === 'connected') {
             updateTab(tab.id, { status: 'connected' });
             void loadKnownCommands();
-            const wanted =
-              settingsRef.current.shellIntegration &&
-              (((tab.protocol === 'ssh' || tab.protocol === 'mosh') &&
-                settingsRef.current.sshIntegration === 'auto') ||
-                needsIntegrationLoader(tab));
-            if (wanted) void autoIntegrate(() => disposed);
+            // Local shells that cannot be started with it (WSL) get it typed in; SSH sessions
+            // follow their host's setting (the `shellIntegration` event).
+            if (settingsRef.current.shellIntegration && needsIntegrationLoader(tab)) {
+              void integrate(() => disposed);
+            }
             const initial = useApp.getState().tabs.find((x) => x.id === tab.id);
             if (initial?.kind === 'terminal' && initial.initialInput) {
               const text = initial.initialInput;
@@ -2193,6 +2181,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         case 'shellNonce':
           nonceRef.current = ev.nonce || null;
           break;
+        case 'shellIntegration':
+          if (!settingsRef.current.shellIntegration || ev.mode === 'off') break;
+          if (ev.mode === 'on') {
+            void integrate(() => disposed);
+            break;
+          }
+          // Ask once the prompt shows, unless the shell has integration already.
+          void waitForPrompt(() => disposed).then((ready) => {
+            if (ready && !disposed) setIntegrationAsk(true);
+          });
+          break;
         case 'banner':
           // Sent by the server before login: shown as plain text, never as escape sequences
           // (which could fake a prompt, set the title or answer for the terminal).
@@ -2205,6 +2204,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           setPrompt({ kind: 'auth', event: ev });
           break;
         case 'closed':
+          setIntegrationAsk(false);
           if (splitterRef.current.active) endTmux();
           sessionRef.current = null;
           updateTab(tab.id, { status: ev.error ? 'error' : 'disconnected', sessionId: null });
@@ -2998,6 +2998,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   });
 
   const background = terminalBackdrop(themeId, scheme, preset);
+  /** Gives the terminal the keyboard after a dialog closed (once it has restored focus). */
+  const refocusTerminal = () => {
+    setTimeout(() => termRef.current?.focus(), 60);
+  };
+  /** Keeps the answer to the integration prompt on the saved host (not on a quick connection). */
+  const rememberIntegration = (mode: 'on' | 'off') => {
+    if (!host) return;
+    saveHost.mutate({
+      ...host,
+      config: { ...host.config, ssh: { ...host.config.ssh, shellIntegration: mode } },
+    });
+  };
   const closeOverlay = () => {
     setOverlay(null);
     requestAnimationFrame(() => termRef.current?.focus());
@@ -3590,6 +3602,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           items={blockMenu.items}
           dense
           onClose={() => setBlockMenu(null)}
+        />
+      ) : null}
+      {integrationAsk ? (
+        <IntegrationPrompt
+          host={tab.title}
+          saved={Boolean(host)}
+          onEnable={() => {
+            setIntegrationAsk(false);
+            rememberIntegration('on');
+            integrateRef.current();
+            refocusTerminal();
+          }}
+          onDecline={() => {
+            setIntegrationAsk(false);
+            rememberIntegration('off');
+            refocusTerminal();
+          }}
+          onClose={() => {
+            setIntegrationAsk(false);
+            refocusTerminal();
+          }}
         />
       ) : null}
       {snippetDraft !== null ? (

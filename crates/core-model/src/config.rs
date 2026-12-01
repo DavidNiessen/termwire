@@ -94,6 +94,20 @@ pub struct EnvVar {
     pub value: String,
 }
 
+/// Whether shell integration (command blocks, exit codes, the working directory) is loaded into
+/// the shells of SSH sessions to a host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum ShellIntegrationMode {
+    /// Ask on connecting (until the user answers yes or no).
+    #[default]
+    Ask,
+    /// Load it into the shell at its first prompt.
+    On,
+    Off,
+}
+
 /// Terminal backspace behaviour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -161,6 +175,8 @@ sparse_struct! {
         pub host_key_policy: HostKeyPolicy,
         pub x11_forwarding: bool,
         pub connect_timeout_secs: u32,
+        /// Shell integration in this host's SSH sessions.
+        pub shell_integration: ShellIntegrationMode,
     }
 }
 
@@ -266,6 +282,7 @@ impl Defaults {
                 host_key_policy: Some(HostKeyPolicy::Ask),
                 x11_forwarding: Some(false),
                 connect_timeout_secs: Some(Self::CONNECT_TIMEOUT_SECS),
+                shell_integration: Some(ShellIntegrationMode::Ask),
             },
             mosh: MoshConfig {
                 enabled: Some(false),

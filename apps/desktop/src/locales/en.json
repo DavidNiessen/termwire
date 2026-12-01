@@ -295,7 +295,13 @@
     "summary": "{{hosts}} · {{groups}}",
     "groupCount_one": "{{count}} group",
     "groupCount_other": "{{count}} groups",
-    "layout": "Layout"
+    "layout": "Layout",
+    "shellIntegration": "Shell integration",
+    "shellIntegrationHint": "Command blocks, exit codes, the working directory and file completion, loaded into the shell when you connect. Nothing on the server is changed.",
+    "shellIntegrationDefault": "Default (ask)",
+    "shellIntegrationAsk": "Ask when connecting",
+    "shellIntegrationOn": "On",
+    "shellIntegrationOff": "Off"
   },
   "import": {
     "addIntegration": "Add and sync",
@@ -677,10 +683,6 @@
     "notifyAfter": "Notify when long commands finish",
     "notifyAfterHint": "When a command that ran at least this long finishes while you are elsewhere. 0 turns it off.",
     "seconds": "seconds",
-    "sshIntegration": "Shell integration over SSH",
-    "sshIntegrationHint": "Automatic starts your login shell on the server with Termwire's integration loaded, like Warp does: nothing is typed or saved in your history, and the temporary files are removed right away. Servers that can't do that (cmd or PowerShell on Windows, a forced command) get a hidden one-line loader once you are idle at the prompt. Sessions started this way don't show the server's login message.",
-    "sshIntegrationOff": "Ask (command palette)",
-    "sshIntegrationAuto": "Automatic",
     "aiHashPrompt": "Ask AI with #",
     "aiHashPromptHint": "Typing “# what you want” and Enter asks the local AI for a command instead of running a comment.",
     "highlightRules": "Custom output highlighting",
@@ -1266,6 +1268,16 @@
       "closePane": "Close pane",
       "inBlock": "In block",
       "searchAll": "Search all blocks"
+    },
+    "integrationPrompt": {
+      "title": "Enable shell integration for {{host}}?",
+      "remembered": "Your answer is kept for this host. You can change it in the host's settings.",
+      "once": "This connection is not a saved host: the answer applies to this session.",
+      "what": "It turns commands into blocks, shows exit codes and durations, follows the working directory and completes file names.",
+      "how": "A short script is loaded into the running shell, now and on each connection. Nothing on the server is installed or changed.",
+      "enable": "Enable",
+      "never": "Not for this host",
+      "no": "Not now"
     }
   },
   "window": {

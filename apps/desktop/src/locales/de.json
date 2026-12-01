@@ -295,7 +295,13 @@
     "summary": "{{hosts}} · {{groups}}",
     "groupCount_one": "{{count}} Gruppe",
     "groupCount_other": "{{count}} Gruppen",
-    "layout": "Ansicht"
+    "layout": "Ansicht",
+    "shellIntegration": "Shell-Integration",
+    "shellIntegrationHint": "Befehlsblöcke, Exit-Codes, das Arbeitsverzeichnis und Dateivervollständigung, beim Verbinden in die Shell geladen. Auf dem Server wird nichts verändert.",
+    "shellIntegrationDefault": "Standard (fragen)",
+    "shellIntegrationAsk": "Beim Verbinden fragen",
+    "shellIntegrationOn": "An",
+    "shellIntegrationOff": "Aus"
   },
   "import": {
     "addIntegration": "Hinzufügen und synchronisieren",
@@ -677,10 +683,6 @@
     "notifyAfter": "Bei langen Befehlen benachrichtigen",
     "notifyAfterHint": "Wenn ein Befehl, der mindestens so lange lief, fertig wird, während du woanders bist. 0 schaltet es aus.",
     "seconds": "Sekunden",
-    "sshIntegration": "Shell-Integration über SSH",
-    "sshIntegrationHint": "Automatisch startet deine Login-Shell auf dem Server mit der Termwire-Integration, wie Warp es macht: Nichts wird getippt oder im Verlauf gespeichert, und die temporären Dateien werden sofort entfernt. Server, die das nicht können (cmd oder PowerShell unter Windows, ein erzwungener Befehl), bekommen eine versteckte einzeilige Ladeanweisung, sobald du an der Eingabe nichts tippst. So gestartete Sitzungen zeigen die Anmeldenachricht des Servers nicht.",
-    "sshIntegrationOff": "Auf Anfrage (Befehlspalette)",
-    "sshIntegrationAuto": "Automatisch",
     "aiHashPrompt": "KI mit # fragen",
     "aiHashPromptHint": "„# was du willst“ und Enter fragt die lokale KI nach einem Befehl, statt einen Kommentar auszuführen.",
     "highlightRules": "Eigene Hervorhebungen in der Ausgabe",
@@ -1266,6 +1268,16 @@
       "closePane": "Bereich schließen",
       "inBlock": "Im Block",
       "searchAll": "Alle Blöcke durchsuchen"
+    },
+    "integrationPrompt": {
+      "title": "Shell-Integration für {{host}} aktivieren?",
+      "remembered": "Deine Antwort wird für diesen Host gespeichert. Du kannst sie in den Einstellungen des Hosts ändern.",
+      "once": "Diese Verbindung ist kein gespeicherter Host: Die Antwort gilt für diese Sitzung.",
+      "what": "Sie macht Befehle zu Blöcken, zeigt Exit-Codes und Dauer, folgt dem Arbeitsverzeichnis und vervollständigt Dateinamen.",
+      "how": "Ein kurzes Skript wird in die laufende Shell geladen, jetzt und bei jeder Verbindung. Auf dem Server wird nichts installiert oder verändert.",
+      "enable": "Aktivieren",
+      "never": "Nicht für diesen Host",
+      "no": "Jetzt nicht"
     }
   },
   "window": {

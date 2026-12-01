@@ -47,8 +47,6 @@ export interface TerminalSettings {
   blockStatus: boolean;
   /** Tell when a command that ran at least this many seconds finishes in the background. */
   notifyAfterSeconds: number;
-  /** Load shell integration into SSH sessions automatically (bash, zsh, fish, PowerShell, cmd). */
-  sshIntegration: 'off' | 'auto';
   /** `# what you want` at the prompt asks the local AI (when it is on). */
   aiHashPrompt: boolean;
   /** Reopen the terminal tabs that were open, after unlocking. */
@@ -117,7 +115,6 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   blockRendering: true,
   blockStatus: false,
   notifyAfterSeconds: 10,
-  sshIntegration: 'auto',
   aiHashPrompt: true,
   contextBar: true,
   restoreTabs: false,
@@ -136,9 +133,8 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
  * The stored terminal settings brought up to date, or `null` when they are.
  *
  * Version 1 documents hold every setting with the defaults of their time (saving a change saved
- * them all), so defaults changed since were frozen in: shell integration over SSH (now
- * automatic, which block rendering over SSH needs) and the cursor (now a bar). Those come
- * along; a deliberate choice of the old default is reset once.
+ * them all), so defaults changed since were frozen in: the cursor (now a bar) comes along; a
+ * deliberate choice of the old default is reset once.
  */
 export function migrateTerminalSettings(
   stored: Record<string, unknown>,
@@ -146,7 +142,6 @@ export function migrateTerminalSettings(
   const version = typeof stored.version === 'number' ? stored.version : 1;
   if (version >= TERMINAL_SETTINGS_VERSION) return null;
   const next: Record<string, unknown> = { ...stored, version: TERMINAL_SETTINGS_VERSION };
-  if (next.sshIntegration === 'off') next.sshIntegration = 'auto';
   if (next.cursorStyle === 'block') next.cursorStyle = 'bar';
   return next;
 }
