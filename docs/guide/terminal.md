@@ -122,11 +122,17 @@ A slim bar under the terminal shows the working directory (click it to copy the 
 
 With [Local AI](/guide/local-ai) turned on:
 
-- <kbd>Ctrl</kbd>+<kbd>&#96;</kbd> opens the AI command bar: describe what you want, and the on-device model suggests one command with an explanation and a risk rating;
-- or type `# what you want` at the prompt and press <kbd>Enter</kbd> (with [shell integration](#shell-integration), so that `#` lines elsewhere — in a heredoc or a REPL — are left alone);
+- type `# what you want` at the prompt and press <kbd>Enter</kbd> (with [shell integration](#shell-integration), so that `#` lines elsewhere — in a heredoc or a REPL — are left alone). <kbd>Ctrl</kbd>+<kbd>&#96;</kbd> puts the `# ` in front of the line for you, and selected terminal text goes to the model as context;
 - after a command fails, **Fix with AI** in its block menu suggests a corrected command from the command and its output.
 
-The model gets the terminal's operating system, working directory and recent commands as context. Suggestions are put on the prompt (<kbd>Tab</kbd>) or run (<kbd>Mod</kbd>+<kbd>Enter</kbd>) only when you say so. AI agents connected over MCP can also [read your open terminals and type into them](/guide/ai-agents#terminals) with your approval.
+Everything happens right in the terminal:
+
+- while the model works, a line under your question says so; <kbd>Esc</kbd> cancels (the model stops) and leaves the question to edit, and typing does the same;
+- the answer is **pasted onto the prompt** in place of the question, with a line under it giving its risk rating and what it does. Press <kbd>Enter</kbd> to run it, edit it first, or press <kbd>Esc</kbd> to get your question back;
+- a **high** or **critical** risk command holds back the first <kbd>Enter</kbd> and asks you to check it and press <kbd>Enter</kbd> again;
+- if generating fails, <kbd>Enter</kbd> tries again.
+
+The model gets the terminal's operating system, working directory and recent commands as context. Nothing runs until you press <kbd>Enter</kbd> on the pasted command. AI agents connected over MCP can also [read your open terminals and type into them](/guide/ai-agents#terminals) with your approval.
 
 ## Shell integration
 

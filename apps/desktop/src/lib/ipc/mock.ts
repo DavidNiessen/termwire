@@ -61,6 +61,27 @@ const MOCK_QR =
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Running mock AI generations, by request id: calling one cancels it. */
+const aiRequests = new Map<string, () => void>();
+
+/** Answers like the local model: after a moment, or fails as cancelled. */
+function mockGeneration<T>(requestId: unknown, value: T, ms = 1200): Promise<T> {
+  const id = typeof requestId === 'string' ? requestId : null;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (id) aiRequests.delete(id);
+      resolve(value);
+    }, ms);
+    if (id) {
+      aiRequests.set(id, () => {
+        clearTimeout(timer);
+        aiRequests.delete(id);
+        reject(Object.assign(new Error('cancelled'), { code: 'cancelled' }));
+      });
+    }
+  });
+}
+
 /** Simulates the other device pairing with the open offer: progress, then done. */
 async function mockPairingPeer(wrong = false): Promise<void> {
   const offer = pairingOffer;
@@ -849,16 +870,27 @@ const handlers: Record<string, Handler> = {
     fish: [],
     powershell: [],
   }),
-  ai_generate_command: (a) => ({
-    command: `find . -type f -size +100M  # ${String(a.prompt).slice(0, 40)}`,
-    explanation: 'Lists files larger than 100 MB below the current directory.',
-    risk: 'low',
-  }),
-  ai_fix_command: () => ({
-    command: 'git push --set-upstream origin main',
-    explanation: 'The branch has no upstream yet; set it while pushing.',
-    risk: 'low',
-  }),
+  // Generation takes a moment, like the real model, and can be cancelled by its request id.
+  ai_generate_command: (a) =>
+    mockGeneration(a.requestId, {
+      command: /delete|remove|wipe/i.test(String(a.prompt))
+        ? 'rm -rf ./build'
+        : 'find . -type f -size +100M -exec ls -lh {} +',
+      explanation: /delete|remove|wipe/i.test(String(a.prompt))
+        ? 'Deletes the build folder and everything in it.'
+        : 'Lists files larger than 100 MB below the current directory.',
+      risk: /delete|remove|wipe/i.test(String(a.prompt)) ? 'high' : 'low',
+    }),
+  ai_fix_command: (a) =>
+    mockGeneration(a.requestId, {
+      command: 'git push --set-upstream origin main',
+      explanation: 'The branch has no upstream yet; set it while pushing.',
+      risk: 'low',
+    }),
+  ai_cancel_request: (a) => {
+    aiRequests.get(a.requestId as string)?.();
+    return null;
+  },
   ai_install: () => null,
   ai_status: () => ({
     state: 'notInstalled',

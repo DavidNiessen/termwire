@@ -43,7 +43,8 @@ import { useHosts, useSettings } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar } from './AccessoryBar';
-import { AiCommandBar, type AiRequest } from './AiCommandBar';
+import { InlineAi, type AiRequest, type InlineKeys } from './InlineAi';
+import { promptAnchor, type PromptAnchor } from './InlinePanel';
 import { AutocompletePopup, GhostText } from './autocomplete/AutocompletePopup';
 import {
   attachAutocomplete,
@@ -106,9 +107,14 @@ function pathSource(tab: TerminalTab): PathSource {
 }
 
 type Overlay =
-  | { kind: 'history'; query: string; session: string[] }
-  | { kind: 'ai'; request: AiRequest; selection: string }
-  | { kind: 'composer'; initial: string };
+  { kind: 'history'; query: string; session: string[] } | { kind: 'composer'; initial: string };
+
+/** An AI request shown inline under the prompt; `id` remounts the panel for a new one. */
+interface InlineAiState {
+  id: number;
+  request: AiRequest;
+  selection: string;
+}
 
 let audio: AudioContext | null = null;
 
@@ -177,6 +183,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const contextRef = useRef<() => void>(() => undefined);
   /** A corrected command line after "command not found". */
   const [didYouMean, setDidYouMean] = useState<string | null>(null);
+  /** The AI request answered inline under the prompt. */
+  const [inlineAi, setInlineAi] = useState<InlineAiState | null>(null);
+  const inlineAiId = useRef(0);
+  /** Keys for the AI line under the prompt, if shown. */
+  const inlineKeysRef = useRef<InlineKeys | null>(null);
+  /** Selected text when the AI shortcut started a question, given to the model as context. */
+  const aiSelectionRef = useRef('');
+  /** The AI shortcut put `# ` on the prompt: Enter asks even with the `#` prompt turned off. */
+  const aiArmedRef = useRef(false);
+  /** Where the prompt line is, while an inline panel is shown. */
+  const [anchor, setAnchor] = useState<PromptAnchor | null>(null);
   /** When the visual bell last rang (restarts the flash animation). */
   const [bellFlash, setBellFlash] = useState(0);
   const blocksRef = useRef<BlockTracker | null>(null);
@@ -446,7 +463,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
       dialect: () => dialectRef.current(),
       shapes: (name) => commandShapes(dialectRef.current(), () => highlighter.refresh())?.[name],
-      aiPrompt: () => aiRef.current.enabled && settingsRef.current.aiHashPrompt,
+      aiPrompt: () =>
+        aiRef.current.enabled && (settingsRef.current.aiHashPrompt || aiArmedRef.current),
     });
     highlightRef.current = highlighter;
     // The answer to the shell integration bootstrap, and freezing colours of a line that runs.
@@ -522,6 +540,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
     term.onData((data) => {
       setDidYouMean(null);
+      // Typing or pasting edits the line again: an answer under it no longer applies.
+      setInlineAi(null);
+      if (data === '\r') aiArmedRef.current = false;
       ac.noteInput(data);
       // Enter: the line as coloured now is the command that runs.
       if (data === '\r') highlighter.freeze();
@@ -635,6 +656,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       send(keys);
     };
     term.attachCustomKeyEventHandler((e) => {
+      // A panel under the prompt (AI answer, "did you mean") takes its keys first.
+      if (e.type === 'keydown' && inlineKeysRef.current?.(e)) {
+        e.preventDefault();
+        return false;
+      }
       if (ac.handleKey(e)) return false;
       if (e.type !== 'keydown') return true;
       // `# what you want` + Enter asks the local AI instead of running a comment.
@@ -645,18 +671,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         !e.metaKey &&
         !e.altKey &&
         aiRef.current.enabled &&
-        settingsRef.current.aiHashPrompt
+        (settingsRef.current.aiHashPrompt || aiArmedRef.current)
       ) {
         // Only at a prompt the shell marked (shell integration): a heredoc or a Python REPL
         // line can start with `#` too.
         const line = ac.phase() === 'input' ? (ac.input()?.line.trim() ?? '') : '';
         if (/^#\s*\S/.test(line)) {
           e.preventDefault();
-          send(clearLineKeys(dialectRef.current()));
-          setOverlay({
-            kind: 'ai',
+          // The question stays on the prompt line; the answer appears right under it.
+          ac.close();
+          const selection = aiSelectionRef.current;
+          aiSelectionRef.current = '';
+          aiArmedRef.current = false;
+          setInlineAi({
+            id: ++inlineAiId.current,
             request: { mode: 'ask', prompt: line.replace(/^#\s*/, '') },
-            selection: '',
+            selection,
           });
           return false;
         }
@@ -818,11 +848,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    * sends Enter: control characters in `text` are dropped, and a multi-line command is only
    * kept as such when it runs (inserted, its lines are joined).
    */
+  /** Replaces the prompt line with `raw` (and runs it). The AI line stays with `keepAi`. */
   const putLine = useCallback(
-    (raw: string, run: boolean) => {
+    (raw: string, run: boolean, keepAi = false) => {
       const term = termRef.current;
       setOverlay(null);
       setDidYouMean(null);
+      if (!keepAi) setInlineAi(null);
       term?.focus();
       const lines = raw.replace(/\r\n?/g, '\n').trim();
       const text = run ? lines : stripControls(lines.replace(/\s*\n\s*/g, ' '));
@@ -1085,11 +1117,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           session: (blocksRef.current?.blocks() ?? []).map((b) => b.command).filter(Boolean),
         });
         return true;
-      case 'aiCommand':
+      case 'aiCommand': {
         if (!atPrompt) return false;
         acRef.current?.close();
-        setOverlay({ kind: 'ai', request: { mode: 'ask', prompt: '' }, selection: selection() });
+        if (!aiRef.current.enabled) {
+          // Says inline how to turn it on.
+          setInlineAi({
+            id: ++inlineAiId.current,
+            request: { mode: 'ask', prompt: '' },
+            selection: '',
+          });
+          return true;
+        }
+        // Ask right at the prompt: `# ` goes in front of the line, Enter asks.
+        aiSelectionRef.current = selection();
+        aiArmedRef.current = true;
+        const line = currentLine();
+        if (/^\s*#/.test(line)) return true;
+        if (line.trim()) putLine(`# ${line.trim()}`, false);
+        else writeSession('# ');
         return true;
+      }
       case 'composer':
         if (!atPrompt) return false;
         acRef.current?.close();
@@ -1338,6 +1386,49 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       .catch((e: unknown) => toast.error(errorMessage(e)));
   };
 
+  // While a panel sits under the prompt, follow the prompt line: it moves as the shell redraws
+  // it, the terminal scrolls or resizes, or the window changes size.
+  const showsInline = inlineAi !== null;
+  useEffect(() => {
+    const term = termRef.current;
+    const root = rootRef.current;
+    if (!showsInline || !term || !root) {
+      setAnchor(null);
+      return;
+    }
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const next = promptAnchor(term, root);
+      setAnchor((cur) =>
+        next &&
+        cur?.left === next.left &&
+        cur.width === next.width &&
+        cur.rowTop === next.rowTop &&
+        cur.height === next.height
+          ? cur
+          : next,
+      );
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    const subs = [
+      term.onRender(schedule),
+      term.onScroll(schedule),
+      term.onResize(schedule),
+      term.onCursorMove(schedule),
+    ];
+    const ro = new ResizeObserver(schedule);
+    ro.observe(root);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      for (const d of subs) d.dispose();
+      ro.disconnect();
+    };
+  }, [showsInline]);
+
   const background = terminalBackdrop(themeId, scheme, preset);
   const closeOverlay = () => {
     setOverlay(null);
@@ -1559,7 +1650,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         </div>
       ) : null}
 
-      {ghost && !overlay ? (
+      {ghost && !overlay && !inlineAi ? (
         <GhostText
           {...ghost}
           fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
@@ -1568,7 +1659,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         />
       ) : null}
 
-      {acView && !overlay ? (
+      {acView && !overlay && !inlineAi ? (
         <AutocompletePopup
           view={acView}
           onPick={(i) => acRef.current?.pick(i)}
@@ -1586,17 +1677,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           onClose={closeOverlay}
         />
       ) : null}
-      {overlay?.kind === 'ai' ? (
-        <AiCommandBar
-          request={overlay.request}
+      {inlineAi && anchor ? (
+        <InlineAi
+          key={inlineAi.id}
+          request={inlineAi.request}
           enabled={ai.enabled}
           sessionId={tab.sessionId}
-          selection={overlay.selection}
-          onInsert={(c) => putLine(c, false)}
-          onRun={(c) => putLine(c, true)}
-          onClose={closeOverlay}
+          selection={inlineAi.selection}
+          anchor={anchor}
+          keysRef={inlineKeysRef}
+          look={{
+            fontFamily: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
+            fontSize,
+            // The terminal's own background, so the line reads as part of it.
+            background,
+          }}
+          theme={themeColors(themeId, scheme, preset)}
+          onPlace={(c) => putLine(c, false, true)}
+          onRunLine={() => writeSession('\r')}
+          onRestore={() => {
+            const r = inlineAi.request;
+            putLine(r.mode === 'ask' && r.prompt ? `# ${r.prompt}` : '', false);
+          }}
+          onClose={() => {
+            setInlineAi(null);
+            termRef.current?.focus();
+          }}
           onOpenSettings={() => {
-            closeOverlay();
+            setInlineAi(null);
             useApp.getState().setSection('settings');
           }}
         />
@@ -1634,7 +1742,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             ).then(() => toast.success(t('terminal.block.copied')))
           }
           onRerun={() => putLine(blockMenu.block.command, true)}
-          onFix={() => setOverlay({ kind: 'ai', request: { mode: 'fix' }, selection: '' })}
+          onFix={() => {
+            setBlockMenu(null);
+            termRef.current?.focus();
+            setInlineAi({ id: ++inlineAiId.current, request: { mode: 'fix' }, selection: '' });
+          }}
           onExplain={() =>
             void writeText(
               t('terminal.block.agentPrompt', {

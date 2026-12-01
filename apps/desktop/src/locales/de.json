@@ -1006,17 +1006,20 @@
     },
     "ai": {
       "title": "KI nach einem Befehl fragen",
-      "placeholder": "Beschreibe, was du tun willst, z. B. „Dateien über 1 GB finden“",
-      "disabled": "Die lokale KI ist aus. Schalte sie unter Einstellungen → Lokale KI ein, um Befehle aus einer Beschreibung zu erhalten; das Modell läuft auf diesem Gerät.",
       "openSettings": "Einstellungen öffnen",
       "fixing": "Sehe mir den letzten fehlgeschlagenen Befehl an…",
-      "local": "Auf diesem Gerät erzeugt · wird nie ohne dich ausgeführt",
       "risk": {
         "low": "Geringes Risiko",
         "medium": "Mittleres Risiko",
         "high": "Hohes Risiko",
         "critical": "Kritisch"
-      }
+      },
+      "thinking": "Befehl wird erstellt…",
+      "retry": "Erneut versuchen",
+      "back": "Zurück",
+      "runAnyway": "Trotzdem ausführen",
+      "confirmRisk": "{{risk}}: Prüfe den Befehl und drücke dann erneut Enter, um ihn auszuführen.",
+      "disabledShort": "Die lokale KI ist aus."
     },
     "composer": {
       "title": "Befehlseditor",
@@ -1059,7 +1062,8 @@
     "searchWord": "Ganzes Wort",
     "searchRegex": "Regulärer Ausdruck",
     "openLinkTitle": "Diesen Link im Browser öffnen?",
-    "openLink": "Link öffnen"
+    "openLink": "Link öffnen",
+    "dismiss": "Verwerfen"
   },
   "window": {
     "close": "Schließen",

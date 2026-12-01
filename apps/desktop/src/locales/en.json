@@ -1006,17 +1006,20 @@
     },
     "ai": {
       "title": "Ask AI for a command",
-      "placeholder": "Describe what you want to do, e.g. “find files over 1 GB”",
-      "disabled": "Local AI is off. Turn it on in Settings → Local AI to get commands from a description; the model runs on this device.",
       "openSettings": "Open settings",
       "fixing": "Looking at the last command that failed…",
-      "local": "Generated on this device · never run without you",
       "risk": {
         "low": "Low risk",
         "medium": "Medium risk",
         "high": "High risk",
         "critical": "Critical"
-      }
+      },
+      "thinking": "Generating a command…",
+      "retry": "Try again",
+      "back": "Back",
+      "runAnyway": "Run anyway",
+      "confirmRisk": "{{risk}}: check the command, then press Enter again to run it.",
+      "disabledShort": "Local AI is off."
     },
     "composer": {
       "title": "Command editor",
@@ -1059,7 +1062,8 @@
     "searchWord": "Whole word",
     "searchRegex": "Regular expression",
     "openLinkTitle": "Open this link in your browser?",
-    "openLink": "Open link"
+    "openLink": "Open link",
+    "dismiss": "Dismiss"
   },
   "window": {
     "close": "Close",

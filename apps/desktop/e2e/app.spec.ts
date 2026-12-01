@@ -441,6 +441,58 @@ test('offers the local AI once after unlocking', async ({ page, isMobile }) => {
   await expect(offer).toHaveCount(0);
 });
 
+test('answers a # question inline under the prompt', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__.invoke('save_settings', {
+      name: 'ai',
+      value: { enabled: true },
+      sync: false,
+    }),
+  );
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+
+  // While it works, Esc cancels and the question stays on the prompt.
+  await page.keyboard.type('# find big files');
+  await page.keyboard.press('Enter');
+  const panel = page.getByTestId('ai-inline');
+  await expect(page.getByTestId('ai-inline-loading')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect.poll(text).toContain('$ # find big files');
+
+  // The answer is pasted onto the prompt in place of the question; Enter runs it.
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('ai-inline-result')).toContainText('Low risk');
+  await expect.poll(text).toContain('$ find . -type f -size +100M -exec ls -lh {} +');
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveCount(0);
+  await expect.poll(text).toContain('find: command not found');
+
+  // A risky command holds back the first Enter; Esc puts the question back.
+  await page.keyboard.type('# delete the build folder');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('ai-inline-result')).toContainText('High risk');
+  await expect.poll(text).toMatch(/\$ rm -rf \.\/build\s*$/);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('press Enter again');
+  await expect.poll(text).not.toContain('rm: command not found');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect.poll(text).toMatch(/\$ # delete the build folder\s*$/);
+});
+
 test('Ctrl+A selects the typed command and typing replaces it', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);

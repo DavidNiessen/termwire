@@ -296,13 +296,16 @@ export const commands = {
 	/**
 	 *  Generates one shell command for a natural-language request. Never executes anything.
 	 *  With `session_id`, the terminal's OS, directory and recent commands are given as context.
+	 *  With `request_id`, [`ai_cancel_request`] can stop it (it then fails as cancelled).
 	 */
-	aiGenerateCommand: (prompt: string, sessionId: string | null, selection: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_generate_command", { prompt, sessionId, selection }, options),
+	aiGenerateCommand: (prompt: string, sessionId: string | null, selection: string | null, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_generate_command", { prompt, sessionId, selection, requestId }, options),
 	/**
 	 *  Suggests a corrected command for the most recent command of a terminal that failed (by
 	 *  its exit status), from the command and the end of its output. Never executes anything.
 	 */
-	aiFixCommand: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_fix_command", { sessionId }, options),
+	aiFixCommand: (sessionId: string, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_fix_command", { sessionId, requestId }, options),
+	/**  Stops a command generation started with this `request_id`, if it is still running. */
+	aiCancelRequest: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ai_cancel_request", { requestId }, options),
 	/**  Generates a snippet script from a description. */
 	aiGenerateSnippet: (description: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("ai_generate_snippet", { description }, options),
 	/**  Checks GitHub Releases for a newer, signed version. */
