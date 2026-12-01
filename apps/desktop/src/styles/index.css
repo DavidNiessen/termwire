@@ -494,13 +494,15 @@
 /*
  * Command blocks (features/terminal/blocks.ts): decorations drawn over the terminal cells.
  * xterm sizes a decoration once, in cells; the full-width ones follow the terminal's width
- * instead (a side panel opening and closing changes the column count).
+ * instead (a side panel opening and closing changes the column count). They also reach into
+ * the terminal's left padding (`.xterm` above), so a failed block's red bar sits in that
+ * gutter instead of over the first column of text, and the dividers line up with it.
  */
 .terminal-host .vp-block-sep,
 .terminal-host .vp-block-fail,
 .terminal-host .vp-block-flash {
-  left: 0 !important;
-  width: 100% !important;
+  left: -10px !important;
+  width: calc(100% + 10px) !important;
 }
 .terminal-host .vp-block-sep {
   pointer-events: none;
