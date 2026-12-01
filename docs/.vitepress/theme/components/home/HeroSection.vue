@@ -7,9 +7,9 @@
  *    app leaning back below it like a screen on a desk. Scrolling lifts the copy away while the
  *    window rises, stands upright and grows to fill the stage; glass status chips fly out of it
  *    to the parts of the app they describe.
- * 2. Held full-size, the terminal (command blocks, autocomplete, context bar) hands over to the
- *    SFTP browser: its chips drift off and the file transfer's own chips arrive, then the
- *    section scrolls away. Two captions name the halves: a modern terminal, an SSH/SFTP client.
+ * 2. Held full-size, the app shows three things in turn, each wiping in from the right with
+ *    its own chips and caption: the terminal (command blocks, autocomplete, context bar), the
+ *    vault's home view (hosts, groups, the omnibox) and the SFTP browser.
  *
  * Progress comes from the scroll engine as `--p` and every effect is CSS `calc()` on transform
  * and opacity. The pointer adds a small tilt (`--tx`/`--ty`) and moves a glare. Phones get a
@@ -22,12 +22,17 @@ import {
   ArrowRight,
   BookOpen,
   Download,
+  FileInput,
   FilePenLine,
   FolderSync,
+  FolderTree,
   GitBranch,
   History,
   ListTree,
+  Lock,
   Rows3,
+  Search,
+  Server,
   ShieldCheck,
   Sparkles,
   SquareTerminal,
@@ -55,8 +60,8 @@ useScene(root, { mode: 'pin', rest: 0 });
 /*
  * Parts of the app lifted off the screenshot onto their own depth layers: each is a slice of the
  * same image (in its 2000×1250 pixels) at a height above the window, so as the window tilts with
- * the scroll and the pointer, the interface itself has parallax. Act one lifts parts of the
- * terminal, act two the SFTP panes.
+ * the scroll and the pointer, the interface itself has parallax: parts of the terminal, then of
+ * the vault's home view, then of the SFTP panes.
  */
 const SHOT_W = 2000;
 const SHOT_H = 1250;
@@ -72,6 +77,7 @@ function slice(src: string, x: number, y: number, w: number, h: number) {
   };
 }
 const TERM = '/screens/terminal-pro.webp';
+const HOSTS = '/screens/hosts.webp';
 const SFTP = '/screens/sftp.webp';
 const lifts = [
   { key: 'tabs', act: 1, z: 18, style: slice(TERM, 0, 0, 2000, 58) },
@@ -80,11 +86,16 @@ const lifts = [
   { key: 'badges', act: 1, z: 42, style: slice(TERM, 1850, 300, 140, 345) },
   { key: 'popup', act: 1, z: 60, style: slice(TERM, 240, 692, 562, 122) },
   { key: 'context', act: 1, z: 20, style: slice(TERM, 0, 1214, 2000, 36) },
-  { key: 's-tabs', act: 2, z: 18, style: slice(SFTP, 0, 0, 2000, 58) },
-  { key: 's-head-l', act: 2, z: 30, style: slice(SFTP, 0, 70, 1000, 100) },
-  { key: 's-head-r', act: 2, z: 30, style: slice(SFTP, 1000, 70, 1000, 100) },
-  { key: 's-list-l', act: 2, z: 44, style: slice(SFTP, 0, 214, 1000, 345) },
-  { key: 's-list-r', act: 2, z: 52, style: slice(SFTP, 1000, 214, 1000, 345) },
+  { key: 'h-sidebar', act: 2, z: 22, style: slice(HOSTS, 0, 58, 270, 1180) },
+  { key: 'h-actions', act: 2, z: 34, style: slice(HOSTS, 1470, 120, 490, 56) },
+  { key: 'h-omni', act: 2, z: 48, style: slice(HOSTS, 330, 200, 1440, 52) },
+  { key: 'h-groups', act: 2, z: 30, style: slice(HOSTS, 330, 316, 1240, 84) },
+  { key: 'h-hosts', act: 2, z: 40, style: slice(HOSTS, 330, 466, 1630, 258) },
+  { key: 's-tabs', act: 3, z: 18, style: slice(SFTP, 0, 0, 2000, 58) },
+  { key: 's-head-l', act: 3, z: 30, style: slice(SFTP, 0, 70, 1000, 100) },
+  { key: 's-head-r', act: 3, z: 30, style: slice(SFTP, 1000, 70, 1000, 100) },
+  { key: 's-list-l', act: 3, z: 44, style: slice(SFTP, 0, 214, 1000, 345) },
+  { key: 's-list-r', act: 3, z: 52, style: slice(SFTP, 1000, 214, 1000, 345) },
 ];
 
 /**
@@ -159,7 +170,60 @@ const chips = [
     act: 1,
     tone: 'iris',
   },
-  // Act two: SFTP.
+  // Act two: the vault's home view.
+  {
+    icon: Lock,
+    title: 'Encrypted vault',
+    sub: 'XChaCha20-Poly1305 · Argon2id',
+    x: 19,
+    y: 8,
+    dx: 0,
+    dy: 0,
+    z: 150,
+    d: 0.2,
+    act: 2,
+    tone: 'iris',
+  },
+  {
+    icon: Search,
+    title: 'Omnibox',
+    sub: 'type ssh user@host, press Enter',
+    x: 70,
+    y: 24,
+    dx: 0,
+    dy: 0,
+    z: 170,
+    d: 0.3,
+    act: 2,
+    tone: 'cyan',
+  },
+  {
+    icon: FolderTree,
+    title: 'Groups pass settings down',
+    sub: 'per-setting inheritance',
+    x: 88,
+    y: 33,
+    dx: 0,
+    dy: 0,
+    z: 130,
+    d: 0.4,
+    act: 2,
+    tone: 'mint',
+  },
+  {
+    icon: FileInput,
+    title: 'Bring your setup',
+    sub: '~/.ssh/config · PuTTY · AWS',
+    x: 32,
+    y: 72,
+    dx: 0,
+    dy: 0,
+    z: 120,
+    d: 0.5,
+    act: 2,
+    tone: 'rose',
+  },
+  // Act three: SFTP.
   {
     icon: ArrowLeftRight,
     title: 'Drag between panes',
@@ -170,7 +234,7 @@ const chips = [
     dy: 0,
     z: 170,
     d: 0.35,
-    act: 2,
+    act: 3,
     tone: 'cyan',
   },
   {
@@ -183,7 +247,7 @@ const chips = [
     dy: 0,
     z: 140,
     d: 0.45,
-    act: 2,
+    act: 3,
     tone: 'mint',
   },
   {
@@ -196,7 +260,7 @@ const chips = [
     dy: 0,
     z: 120,
     d: 0.55,
-    act: 2,
+    act: 3,
     tone: 'rose',
   },
   {
@@ -209,7 +273,7 @@ const chips = [
     dy: 0,
     z: 100,
     d: 0.65,
-    act: 2,
+    act: 3,
     tone: 'iris',
   },
 ];
@@ -321,10 +385,6 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
         <div class="device">
           <div class="halo" aria-hidden="true" />
           <div class="window">
-            <div class="window-bar" aria-hidden="true">
-              <span /><span /><span />
-              <span class="window-title">Termwire</span>
-            </div>
             <div class="screens">
               <img
                 class="screen s1"
@@ -336,6 +396,14 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
               />
               <img
                 class="screen s2"
+                :src="withBase('/screens/hosts.webp')"
+                alt="The vault's home view: groups, tagged host cards and the omnibox"
+                width="2000"
+                height="1250"
+                loading="lazy"
+              />
+              <img
+                class="screen s3"
                 :src="withBase('/screens/sftp.webp')"
                 alt="The SFTP browser with this device and a server side by side"
                 width="2000"
@@ -350,17 +418,18 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
               v-for="l in lifts"
               :key="l.key"
               class="lift"
-              :class="`act-${l.act}`"
+              :class="`lift-${l.act}`"
               :style="{ ...l.style, '--z': l.z }"
             />
           </div>
           <PhoneMockup class="phone" shot="phone-terminal" :lazy="false" alt="" />
-          <PhoneMockup class="phone phone-2" shot="phone-sftp" alt="" />
+          <PhoneMockup class="phone phone-2" shot="phone-hosts" alt="" />
+          <PhoneMockup class="phone phone-3" shot="phone-sftp" alt="" />
           <div
             v-for="(c, i) in chips"
             :key="c.title"
             class="chip"
-            :class="[`tone-${c.tone}`, `c${i + 1}`]"
+            :class="[`tone-${c.tone}`, `c${i + 1}`, `chip-act-${c.act}`]"
             :style="{
               '--x': `${c.x}%`,
               '--y': `${c.y}%`,
@@ -368,7 +437,6 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
               '--dy': c.dy,
               '--z': `${c.z}px`,
               '--d': c.d,
-              '--act2': c.act === 2 ? 1 : 0,
               '--depth': c.z / 100,
             }"
             aria-hidden="true"
@@ -385,6 +453,10 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
           A terminal that thinks ahead.
         </p>
         <p class="caption cap-2" aria-hidden="true">
+          <Server :size="16" />
+          Every host, in one encrypted vault.
+        </p>
+        <p class="caption cap-3" aria-hidden="true">
           <ArrowLeftRight :size="16" />
           <span class="cap-wide">And a full SSH and SFTP client. Same app.</span>
           <span class="cap-phone">And a full SSH and SFTP client.</span>
@@ -402,19 +474,21 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
 <style scoped>
 /*
  * Timeline (p = pin progress):
- *   --a  0 → 1 over p 0 … 0.5    act one: copy leaves, the window stands up and grows
- *   --ae          the same, eased out
- *   --b  0 → 1 over p 0.55 … 0.9 act two: workspace takes over, chips drift away
+ *   --a  0 → 1 over p 0 … 0.4     the copy leaves, the window stands up and grows (terminal)
+ *   --ae           the same, eased out
+ *   --b  0 → 1 over p 0.44 … 0.6  the vault's home view wipes in
+ *   --v  0 → 1 over p 0.68 … 0.84 the SFTP browser wipes in
  */
 .hero {
   --p: 0;
   --tx: 0;
   --ty: 0;
-  --a: clamp(0, var(--p) * 2, 1);
+  --a: clamp(0, var(--p) * 2.5, 1);
   --ae: calc(var(--a) * (2 - var(--a)));
-  --b: clamp(0, (var(--p) - 0.55) * 2.86, 1);
+  --b: clamp(0, (var(--p) - 0.44) * 6.25, 1);
+  --v: clamp(0, (var(--p) - 0.68) * 6.25, 1);
   position: relative;
-  height: 320vh;
+  height: 420vh;
   isolation: isolate;
 }
 .pin {
@@ -559,10 +633,10 @@ h1 .plx {
   pointer-events: none;
 }
 .device {
-  --w: min(1160px, 90vw, calc((100svh - 200px) * 1.54));
+  --w: min(1160px, 90vw, calc((100svh - 200px) * 1.6));
   position: relative;
   width: var(--w);
-  aspect-ratio: 16 / 10.4;
+  aspect-ratio: 16 / 10;
   transform-style: preserve-3d;
   /* Act one: from leaning back low in the viewport to upright and centred. */
   transform: translate3d(0, calc((1 - var(--ae)) * 68svh + 2svh), 0)
@@ -611,39 +685,6 @@ h1 .plx {
     0 0 0 1px rgb(0 0 0 / 0.4);
   transform: translateZ(0);
 }
-.window-bar {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  flex: none;
-  padding: 0 12px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.02));
-  border-bottom: 1px solid rgb(255 255 255 / 0.06);
-}
-.window-bar > span:not(.window-title) {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.16);
-}
-.window-bar > span:nth-child(1) {
-  background: #ff5f57;
-}
-.window-bar > span:nth-child(2) {
-  background: #febc2e;
-}
-.window-bar > span:nth-child(3) {
-  background: #28c840;
-}
-.window-title {
-  margin-left: auto;
-  margin-right: auto;
-  transform: translateX(-24px);
-  font-size: 12px;
-  font-weight: 560;
-  color: rgb(255 255 255 / 0.5);
-}
 .screens {
   position: relative;
   flex: 1;
@@ -656,9 +697,15 @@ h1 .plx {
   object-fit: cover;
   object-position: top;
 }
-/* Act two: the workspace wipes in from the right with a soft edge. */
+/* The vault view, then SFTP, wipe in from the right with a soft edge. */
 .s2 {
   --w2: calc(var(--b) * 140% - 20%);
+}
+.s3 {
+  --w2: calc(var(--v) * 140% - 20%);
+}
+.s2,
+.s3 {
   mask-image: linear-gradient(
     90deg,
     transparent calc(100% - var(--w2) - 18%),
@@ -687,16 +734,16 @@ h1 .plx {
 }
 
 /*
- * The lifted interface: aligned with the screenshot under the window bar (30px + border), in
- * the device's 3D space (the window itself clips, which would flatten them). Each slice rises to
- * its height as the window stands up, drifts a little with the scroll by its height, and the
- * terminal's slices give way to the SFTP ones as the wipe crosses.
+ * The lifted interface: aligned with the screenshot inside the window's border, in the device's
+ * 3D space (the window itself clips, which would flatten them). Each slice rises to its height
+ * as the window stands up, drifts a little with the scroll by its height around the middle of
+ * its act, and gives way to the next act's slices as the wipe crosses.
  */
 .lifts {
   position: absolute;
   left: 1px;
   right: 1px;
-  top: 31px;
+  top: 1px;
   aspect-ratio: 16 / 10;
   transform-style: preserve-3d;
   pointer-events: none;
@@ -710,15 +757,21 @@ h1 .plx {
     0 14px 30px -12px rgb(0 0 0 / 0.75);
   transform: translate3d(
     calc(var(--tx) * var(--z) * -0.04px),
-    calc((0.35 + var(--b) * 0.4 - var(--p)) * var(--z) * 0.5px),
+    calc((var(--mid) - var(--p)) * var(--z) * 0.5px),
     calc(var(--z) * (0.35 + var(--a) * 0.65) * 1px)
   );
 }
-.act-1 {
+.lift-1 {
+  --mid: 0.3;
   opacity: clamp(0, 1 - var(--b) * 4.5, 1);
 }
-.act-2 {
-  opacity: clamp(0, var(--b) * 2.4 - 1.2, 1);
+.lift-2 {
+  --mid: 0.62;
+  opacity: calc(clamp(0, var(--b) * 2.4 - 1.2, 1) * clamp(0, 1 - var(--v) * 4.5, 1));
+}
+.lift-3 {
+  --mid: 0.9;
+  opacity: clamp(0, var(--v) * 2.4 - 1.2, 1);
 }
 
 /*
@@ -726,10 +779,6 @@ h1 .plx {
  * SFTP browser wipes in; act-two chips arrive one by one over it and stay.
  */
 .chip {
-  --in1: clamp(0, (var(--a) - var(--d)) * 5, 1);
-  --in2: clamp(0, (var(--b) - var(--d)) * 4, 1);
-  --in: calc(var(--in1) * (1 - var(--act2)) + var(--in2) * var(--act2));
-  --out: calc(var(--b) * (1 - var(--act2)));
   position: absolute;
   left: var(--x);
   top: var(--y);
@@ -754,10 +803,7 @@ h1 .plx {
   transform: translate(-50%, -50%)
     translate3d(
       calc(var(--tx) * var(--depth) * 3px),
-      calc(
-        (0.35 + var(--act2) * 0.45 - var(--p)) * var(--depth) * 16vh + var(--ty) * var(--depth) *
-          -3px
-      ),
+      calc((var(--mid) - var(--p)) * var(--depth) * 16vh + var(--ty) * var(--depth) * -3px),
       0
     )
     translate3d(
@@ -768,6 +814,22 @@ h1 .plx {
     scale(calc(0.7 + var(--in) * 0.3));
   opacity: calc(var(--in) * (1 - var(--out) * 1.6));
   will-change: transform, opacity;
+}
+/* Each act's chips arrive with its wipe (or, for the first, as the window rises) and leave with the next. */
+.chip-act-1 {
+  --in: clamp(0, (var(--a) - var(--d)) * 5, 1);
+  --out: var(--b);
+  --mid: 0.3;
+}
+.chip-act-2 {
+  --in: clamp(0, (var(--b) - var(--d)) * 4, 1);
+  --out: var(--v);
+  --mid: 0.62;
+}
+.chip-act-3 {
+  --in: clamp(0, (var(--v) - var(--d)) * 4, 1);
+  --out: 0;
+  --mid: 0.9;
 }
 .chip-icon {
   display: grid;
@@ -817,14 +879,19 @@ h1 .plx {
   color: var(--text-2);
   white-space: nowrap;
 }
-/* The terminal's caption once the window has landed, the SFTP one once the wipe is through. */
+/* One caption per act: each shows once its screen has landed and leaves with the next wipe. */
 .cap-1 {
   --c: calc(clamp(0, (var(--a) - 0.8) * 5, 1) * clamp(0, 1 - var(--b) * 3, 1));
   transform: translate(-50%, calc((1 - var(--c)) * 24px));
   opacity: var(--c);
 }
 .cap-2 {
-  --c: clamp(0, var(--b) * 2.2 - 0.9, 1);
+  --c: calc(clamp(0, var(--b) * 2.2 - 0.9, 1) * clamp(0, 1 - var(--v) * 3, 1));
+  transform: translate(-50%, calc((1 - var(--c)) * 24px));
+  opacity: var(--c);
+}
+.cap-3 {
+  --c: clamp(0, var(--v) * 2.2 - 0.9, 1);
   transform: translate(-50%, calc((1 - var(--c)) * 24px));
   opacity: var(--c);
 }
@@ -886,7 +953,7 @@ h1 .plx {
 /* Phones: a phone instead of a desktop window, and a shorter scene. */
 @media (max-width: 640px) {
   .hero {
-    height: 270vh;
+    height: 340vh;
   }
   .device {
     --w: min(290px, 66vw, calc((100svh - 150px) * 0.48));
@@ -903,9 +970,12 @@ h1 .plx {
     position: absolute;
     inset: 0;
   }
-  /* Act two on a phone: the same frame, its screen cross-fading to SFTP. */
+  /* On a phone: the same frame, its screen cross-fading to the vault, then to SFTP. */
   .phone-2 {
     opacity: clamp(0, var(--b) * 2.5 - 0.5, 1);
+  }
+  .phone-3 {
+    opacity: clamp(0, var(--v) * 2.5 - 0.5, 1);
   }
   .chip {
     --x: 50% !important;
@@ -926,15 +996,27 @@ h1 .plx {
     --y: 90% !important;
   }
   .c6 {
-    --y: 16% !important;
+    --y: 14% !important;
   }
   .c7 {
-    --y: 40% !important;
+    --y: 38% !important;
   }
   .c8 {
-    --y: 64% !important;
+    --y: 62% !important;
   }
   .c9 {
+    --y: 86% !important;
+  }
+  .c10 {
+    --y: 16% !important;
+  }
+  .c11 {
+    --y: 40% !important;
+  }
+  .c12 {
+    --y: 64% !important;
+  }
+  .c13 {
     --y: 86% !important;
   }
   .caption {
@@ -989,6 +1071,7 @@ h1 .plx {
   .caption,
   .cue,
   .s2,
+  .s3,
   .lifts {
     display: none;
   }
