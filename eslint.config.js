@@ -14,6 +14,7 @@ export default tseslint.config(
       '**/target/**',
       '**/node_modules/**',
       '**/dist/**',
+      '**/dist-e2e/**',
       '**/coverage/**',
       '**/gen/**',
       'apps/desktop/src/lib/ipc/bindings.ts',
