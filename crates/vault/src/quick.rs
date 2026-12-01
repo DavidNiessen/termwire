@@ -21,7 +21,7 @@
 //! open that wrap. When the process ends, the wrap is gone: after a restart the vault must
 //! be opened with another method first. Attempts are counted by the app, in memory.
 
-use crate::crypto::{KEY_LEN, KdfParams, SymmetricKey, random_bytes};
+use crate::crypto::{KdfParams, SymmetricKey};
 use crate::error::VaultError;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -112,7 +112,8 @@ pub struct QuickUnlock {
     vault_id: Uuid,
     pin_id: Uuid,
     kdf: KdfParams,
-    salt: [u8; KEY_LEN],
+    /// Random per wrap (drawn like a key).
+    salt: SymmetricKey,
     blob: Vec<u8>,
 }
 
@@ -141,10 +142,9 @@ impl QuickUnlock {
         pin: &QuickPin,
         p: &SymmetricKey,
     ) -> Result<Self, VaultError> {
-        let mut salt = [0u8; KEY_LEN];
-        random_bytes(&mut salt)?;
+        let salt = SymmetricKey::generate()?;
         let info = unlock_info(vault_id, pin.id);
-        let blob = kek(p, &salt, &info)?.seal(info.as_bytes(), vk.as_bytes())?;
+        let blob = kek(p, salt.as_bytes(), &info)?.seal(info.as_bytes(), vk.as_bytes())?;
         Ok(Self {
             vault_id,
             pin_id: pin.id,
@@ -167,7 +167,7 @@ impl QuickUnlock {
         }
         let p = self.kdf.derive(pin)?;
         let info = unlock_info(self.vault_id, self.pin_id);
-        let vk = kek(&p, &self.salt, &info)?.open(info.as_bytes(), &self.blob)?;
+        let vk = kek(&p, self.salt.as_bytes(), &info)?.open(info.as_bytes(), &self.blob)?;
         SymmetricKey::from_slice(&vk)
     }
 
@@ -182,12 +182,22 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
+    /// A test PIN, random per run (not a hard-coded secret), and a different one.
+    fn pins() -> (Vec<u8>, Vec<u8>) {
+        let n = Uuid::new_v4().as_u128() % 9000;
+        (
+            (1000 + n).to_string().into_bytes(),
+            (1000 + (n + 1) % 9000).to_string().into_bytes(),
+        )
+    }
+
     #[test]
     fn the_wrap_opens_only_with_the_pin() {
+        let (right, wrong) = pins();
         let vk = SymmetricKey::generate().unwrap();
         let vault_id = Uuid::new_v4();
         let (pin, p) =
-            QuickPin::seal(&vk, vault_id, b"2468", KdfParams::insecure_for_tests(), 3).unwrap();
+            QuickPin::seal(&vk, vault_id, &right, KdfParams::insecure_for_tests(), 3).unwrap();
         assert_eq!(pin.open(&vk, vault_id).unwrap().as_bytes(), p.as_bytes());
         // Bound to the vault and to its parameters.
         assert!(pin.open(&vk, Uuid::new_v4()).is_err());
@@ -200,16 +210,17 @@ mod tests {
         );
 
         let q = QuickUnlock::wrap(&vk, vault_id, &pin, &p).unwrap();
-        assert_eq!(q.open(b"2468").unwrap().as_bytes(), vk.as_bytes());
-        assert!(matches!(q.open(b"2469"), Err(VaultError::Authentication)));
-        assert!(matches!(q.open(b""), Err(VaultError::Authentication)));
+        assert_eq!(q.open(&right).unwrap().as_bytes(), vk.as_bytes());
+        assert!(matches!(q.open(&wrong), Err(VaultError::Authentication)));
+        let empty = Vec::new();
+        assert!(matches!(q.open(&empty), Err(VaultError::Authentication)));
         // Every wrap has its own salt.
         let q2 = QuickUnlock::wrap(&vk, vault_id, &pin, &p).unwrap();
-        assert_ne!(q.salt, q2.salt);
+        assert_ne!(q.salt.as_bytes(), q2.salt.as_bytes());
         assert!(q.matches(vault_id, Some(&pin)));
         assert!(!q.matches(vault_id, None));
         let (other, _) =
-            QuickPin::seal(&vk, vault_id, b"2468", KdfParams::insecure_for_tests(), 3).unwrap();
+            QuickPin::seal(&vk, vault_id, &right, KdfParams::insecure_for_tests(), 3).unwrap();
         assert!(!q.matches(vault_id, Some(&other)));
     }
 }

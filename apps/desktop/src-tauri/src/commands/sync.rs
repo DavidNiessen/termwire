@@ -994,9 +994,14 @@ mod tests {
     use super::*;
 
     fn open_vault(dir: &std::path::Path, name: &str) -> OpenVault {
+        // A random password per run (not a hard-coded credential).
+        let password = uuid::Uuid::new_v4().simple().to_string();
         let vault = Vault::create(
             dir.join(format!("{name}.vault")),
-            &vault::CreateOptions::with_password(b"correct horse", KdfParams::insecure_for_tests()),
+            &vault::CreateOptions::with_password(
+                password.as_bytes(),
+                KdfParams::insecure_for_tests(),
+            ),
         )
         .unwrap();
         OpenVault {
