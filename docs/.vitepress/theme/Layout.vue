@@ -11,6 +11,7 @@ import SiteFooter from './components/chrome/SiteFooter.vue';
 import SiteNav from './components/chrome/SiteNav.vue';
 import DocLayout from './components/docs/DocLayout.vue';
 import { setSmoothScroll } from './composables/scroll';
+import { useTerminalTitle } from './composables/title';
 
 const { page, frontmatter } = useData();
 const route = useRoute();
@@ -19,6 +20,9 @@ const layout = computed(() => {
   if (page.value.isNotFound) return 'notfound' as const;
   return frontmatter.value.layout === 'landing' ? ('landing' as const) : ('doc' as const);
 });
+
+// The tab title is typed in like a terminal command on every page.
+useTerminalTitle();
 
 // Inertia scrolling belongs to the cinematic landing pages; docs scroll natively.
 onMounted(() => {

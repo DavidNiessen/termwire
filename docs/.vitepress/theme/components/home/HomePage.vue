@@ -1,11 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 /**
- * The landing page, told as one story: the promise in the hero, the app taken apart layer by
- * layer, the app itself, what we promise, how the vault seals things, everything it does, every
- * device, how sync works, a cipher to break, why to trust it, and the way in.
+ * The landing page, told as one story: the promise in the hero, its inline AI, the app taken
+ * apart layer by layer, the app itself, what we promise, how the vault seals things, everything
+ * it does, every device, how sync works, a cipher to break, why to trust it, and the way in.
  */
 import AppTour from './AppTour.vue';
+import AskInline from './AskInline.vue';
 import CipherPlayground from './CipherPlayground.vue';
 import DecryptLens from './DecryptLens.vue';
 import DeviceParallax from './DeviceParallax.vue';
@@ -23,6 +24,7 @@ import TrustList from './TrustList.vue';
   <div class="home">
     <HeroSection />
     <FeatureMarquee />
+    <AskInline />
     <ExplodedView />
     <AppTour />
     <Manifesto />

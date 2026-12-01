@@ -42,6 +42,7 @@ import { REPO_URL } from '../../../site';
 import { prefersReducedMotion } from '../../composables/motion';
 import { OS_LABEL, usePlatform } from '../../composables/platform';
 import { useScene } from '../../composables/scroll';
+import Live from '../Live.vue';
 import PhoneMockup from '../PhoneMockup.vue';
 import AcceptLine from './AcceptLine.vue';
 import DecryptLine from './DecryptLine.vue';
@@ -67,7 +68,10 @@ const current = computed(() => ACTS[act.value - 1] ?? ACTS[0]!);
 useScene(root, {
   mode: 'pin',
   rest: 0,
-  onProgress: (p) => {
+  onProgress: (p, el) => {
+    // The copy has faded out by p 0.1 (see .plx). Taking it out of rendering after that keeps
+    // its few hundred animated letters from being restyled on every frame of the scene.
+    el.classList.toggle('copy-gone', p > 0.13);
     const n = p > 0.76 ? 3 : p > 0.52 ? 2 : 1;
     if (n === act.value) return;
     prevAct.value = act.value;
@@ -489,29 +493,38 @@ const LEDE =
           </div>
         </div>
         <div class="acts">
-          <div class="act" :class="{ typing: busy }">
-            <div class="act-head">
-              <p class="act-kicker">
-                <span class="mono act-count">0{{ act }} / 03</span>
-                <span class="act-bars" aria-hidden="true">
-                  <i v-for="n in 3" :key="n" :style="{ '--f': `var(--f${n})` }" />
-                </span>
-                <span class="mono act-cmd" aria-hidden="true"
-                  ><span class="prompt">~ ❯</span> {{ shown[0] }}<i v-if="cursor === 0" class="cur"
-                /></span>
+          <!-- Its own render: the typing below must not re-render the whole hero. -->
+          <Live>
+            <div class="act" :class="{ typing: busy }">
+              <div class="act-head">
+                <p class="act-kicker">
+                  <span class="mono act-count">0{{ act }} / 03</span>
+                  <span class="act-bars" aria-hidden="true">
+                    <i v-for="n in 3" :key="n" :style="{ '--f': `var(--f${n})` }" />
+                  </span>
+                  <span class="mono act-cmd" aria-hidden="true"
+                    ><span class="prompt">~ ❯</span> {{ shown[0]
+                    }}<i v-if="cursor === 0" class="cur"
+                  /></span>
+                </p>
+                <h2 class="act-title mono">
+                  <span class="sr-only">{{ current.lines.join(' ') }}</span>
+                  <span
+                    v-for="k in [1, 2]"
+                    :key="k"
+                    class="tl"
+                    :class="`tl-${k}`"
+                    aria-hidden="true"
+                    >{{ shown[k] }}<i v-if="cursor === k" class="cur"
+                  /></span>
+                </h2>
+              </div>
+              <p class="act-text">
+                <span class="sr-only">{{ current.text }}</span>
+                <span aria-hidden="true">{{ shown[3] }}<i v-if="cursor === 3" class="cur" /></span>
               </p>
-              <h2 class="act-title mono">
-                <span class="sr-only">{{ current.lines.join(' ') }}</span>
-                <span v-for="k in [1, 2]" :key="k" class="tl" :class="`tl-${k}`" aria-hidden="true"
-                  >{{ shown[k] }}<i v-if="cursor === k" class="cur"
-                /></span>
-              </h2>
             </div>
-            <p class="act-text">
-              <span class="sr-only">{{ current.text }}</span>
-              <span aria-hidden="true">{{ shown[3] }}<i v-if="cursor === 3" class="cur" /></span>
-            </p>
-          </div>
+          </Live>
         </div>
       </div>
 
@@ -579,6 +592,10 @@ const LEDE =
 }
 
 /* ---------------------------------------------------------------- copy */
+/* Gone once faded out (see the scene's onProgress): nothing beside it is laid out against it. */
+.copy-gone .copy {
+  display: none;
+}
 .copy {
   position: relative;
   z-index: 2;

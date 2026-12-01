@@ -23,6 +23,7 @@ import { withBase } from 'vitepress';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { prefersReducedMotion, useInView } from '../../composables/motion';
+import Live from '../Live.vue';
 
 const grid = ref<HTMLElement | null>(null);
 const routeSvg = ref<SVGSVGElement | null>(null);
@@ -100,10 +101,18 @@ function start() {
   aiLoop();
 }
 
-watch(inView, (v) => (v ? start() : stop()));
+/* SVG (SMIL) motion ignores CSS: it is paused off screen and for reduced motion by hand. */
+function smil(play: boolean) {
+  if (play && !prefersReducedMotion()) routeSvg.value?.unpauseAnimations();
+  else routeSvg.value?.pauseAnimations();
+}
+watch(inView, (v) => {
+  smil(v);
+  if (v) start();
+  else stop();
+});
 onMounted(() => {
-  // SVG (SMIL) motion ignores CSS, so stop it explicitly for reduced motion.
-  if (prefersReducedMotion()) routeSvg.value?.pauseAnimations();
+  smil(inView.value);
   if (inView.value) start();
 });
 onBeforeUnmount(stop);
@@ -127,10 +136,12 @@ const serviceName = computed(() => SERVICES[service.value]);
           <div class="visual term">
             <div class="term-bar"><span /><span /><span /><em class="mono">termwire</em></div>
             <div class="term-body mono">
-              <p v-for="(h, i) in history" :key="i + h" class="done">
-                <span class="ps">❯</span> {{ h }} <span class="ok">✓ connected</span>
-              </p>
-              <p><span class="ps">❯</span> {{ typed }}<span class="caret" /></p>
+              <Live>
+                <p v-for="(h, i) in history" :key="i + h" class="done">
+                  <span class="ps">❯</span> {{ h }} <span class="ok">✓ connected</span>
+                </p>
+                <p><span class="ps">❯</span> {{ typed }}<span class="caret" /></p>
+              </Live>
             </div>
           </div>
           <div class="text">
@@ -243,9 +254,11 @@ const serviceName = computed(() => SERVICES[service.value]);
           <div class="visual snippet mono">
             <span class="ps">❯</span> sudo systemctl restart
             <span class="var">
-              <Transition name="flip" mode="out-in">
-                <span :key="serviceName">{{ serviceName }}</span>
-              </Transition>
+              <Live>
+                <Transition name="flip" mode="out-in">
+                  <span :key="serviceName">{{ serviceName }}</span>
+                </Transition>
+              </Live>
             </span>
             <div v-pre class="snippet-meta">{{service:nginx}} · run in 4 tabs</div>
           </div>
@@ -262,7 +275,9 @@ const serviceName = computed(() => SERVICES[service.value]);
         <article v-parallax="0.03" v-spotlight v-reveal="80" class="card span-2">
           <div class="visual ai">
             <p class="ai-prompt"><Sparkles :size="14" /> show the five biggest files in /var/log</p>
-            <p class="ai-out mono"><span class="ps">❯</span> {{ aiShown }}<span class="caret" /></p>
+            <p class="ai-out mono">
+              <span class="ps">❯</span> <Live>{{ aiShown }}</Live><span class="caret" />
+            </p>
             <p class="ai-note mono">inserted, never run · model runs on this device</p>
           </div>
           <div class="text">
@@ -498,6 +513,8 @@ const serviceName = computed(() => SERVICES[service.value]);
   stroke: url(#fg-route);
   stroke-width: 2;
   stroke-dasharray: 5 7;
+}
+.live .route-line {
   animation: dash 1.2s linear infinite;
 }
 @keyframes dash {
@@ -617,6 +634,8 @@ const serviceName = computed(() => SERVICES[service.value]);
   inset: 0;
   border-radius: 50%;
   border: 1px solid var(--border-strong);
+}
+.live .e {
   animation: orbit 3s linear infinite;
 }
 .e::after {
@@ -677,11 +696,21 @@ const serviceName = computed(() => SERVICES[service.value]);
   color: var(--accent);
   font-weight: 600;
 }
+/* Dashes running along the tunnel: a strip slid with a transform, so the compositor runs it. */
 .flow {
+  position: relative;
   height: 2px;
   border-radius: 2px;
+  overflow: hidden;
+}
+.flow::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 -32px;
   background: repeating-linear-gradient(90deg, var(--accent) 0 8px, transparent 8px 16px);
   background-size: 32px 2px;
+}
+.live .flow::before {
   animation: flow 0.8s linear infinite;
 }
 .flow.rev {
@@ -691,7 +720,7 @@ const serviceName = computed(() => SERVICES[service.value]);
 }
 @keyframes flow {
   to {
-    background-position: 32px 0;
+    transform: translateX(32px);
   }
 }
 
@@ -791,11 +820,22 @@ const serviceName = computed(() => SERVICES[service.value]);
     transform: scaleY(0.45);
   }
 }
+/*
+ * The playhead is the line at the left edge of a track as wide as the timeline; the track slides
+ * its own width to the right (a transform, so no layout per frame).
+ */
 .playhead {
   position: absolute;
   top: 14px;
   bottom: 44px;
   left: 18px;
+  right: 20px;
+  pointer-events: none;
+}
+.playhead::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
   width: 2px;
   background: var(--accent-2);
   box-shadow: 0 0 10px var(--accent-2);
@@ -805,7 +845,7 @@ const serviceName = computed(() => SERVICES[service.value]);
 }
 @keyframes play {
   to {
-    left: calc(100% - 20px);
+    transform: translateX(100%);
   }
 }
 .logs-meta {

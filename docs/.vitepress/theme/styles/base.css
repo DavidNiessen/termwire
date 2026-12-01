@@ -117,7 +117,7 @@ figure {
 /* Film grain over everything: a subtle texture that keeps big gradients from banding. */
 .grain {
   position: fixed;
-  inset: -50%;
+  inset: 0;
   z-index: 100;
   pointer-events: none;
   opacity: var(--grain-opacity);
@@ -280,7 +280,21 @@ figure {
   -webkit-backdrop-filter: blur(18px) saturate(1.3);
 }
 
-/* Scroll parallax (see vParallax): a drift by --plx-speed around the moment it is centred. */
+/*
+ * Scroll parallax (see vParallax): a drift by --plx-speed around the moment it is centred. The
+ * two properties are registered as not inherited: the scroll engine writes --plx every frame,
+ * and an inherited property would restyle everything inside the element each time.
+ */
+@property --plx {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0.5;
+}
+@property --plx-speed {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0.1;
+}
 .parallax {
   translate: 0 calc((var(--plx, 0.5) - 0.5) * var(--plx-speed, 0.1) * 30vh);
 }
@@ -372,6 +386,41 @@ figure {
 }
 ::view-transition-new(root) {
   z-index: 9999;
+}
+
+/*
+ * Touch screens (phones and tablets, iOS above all) pay dearly for full-screen overlays, blurs
+ * that animate and glass that blurs what scrolls beneath it: there, the grain goes, reveals and
+ * page entrances fade and lift without a blur, and glass is a tint instead of a live blur.
+ */
+@media (hover: none), (pointer: coarse) {
+  .grain {
+    display: none;
+  }
+  .js [data-reveal] {
+    filter: none;
+    transition:
+      opacity 0.8s var(--ease-out),
+      transform 1s var(--ease-out);
+  }
+  .page-enter {
+    animation-name: page-in-lite;
+  }
+  .glass {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--bg-elev) 88%, transparent),
+      color-mix(in oklab, var(--bg-elev) 80%, transparent)
+    );
+  }
+}
+@keyframes page-in-lite {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

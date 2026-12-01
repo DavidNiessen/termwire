@@ -421,4 +421,13 @@ watch(menuOpen, async (open, wasOpen) => {
 .menu-leave-from {
   clip-path: circle(150% at calc(100% - 40px) 40px);
 }
+/* Touch screens: a lighter blur behind the bar, which is composited on every scroll frame. */
+@media (hover: none), (pointer: coarse) {
+  .nav--doc,
+  .nav--landing.scrolled .nav-inner,
+  .nav--landing.open .nav-inner {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+}
 </style>

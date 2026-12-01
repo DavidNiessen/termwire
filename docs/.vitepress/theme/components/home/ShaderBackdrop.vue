@@ -15,6 +15,14 @@ const canvas = ref<HTMLCanvasElement | null>(null);
 const ready = ref(false);
 const { isDark } = useData();
 
+/**
+ * Touch screens (phones, tablets) get a lighter aurora: fewer pixels, fewer frames and medium
+ * float precision. It is a soft, slow blur, so the difference does not show; the battery and
+ * the scrolling do.
+ */
+const touch =
+  typeof window !== 'undefined' && window.matchMedia('(hover: none), (pointer: coarse)').matches;
+
 const VERT = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
 const FRAG = `
 precision highp float;
@@ -81,8 +89,9 @@ function compile(type: number, src: string) {
 function resize() {
   const c = canvas.value;
   if (!c || !gl) return;
-  // It is a soft blur anyway: a third of the CSS resolution, whatever the screen's density.
-  const scale = 0.34;
+  // It is a soft blur anyway: a third of the CSS resolution (a fifth on touch screens), whatever
+  // the screen's density.
+  const scale = touch ? 0.2 : 0.34;
   c.width = Math.max(1, Math.round(c.clientWidth * scale));
   c.height = Math.max(1, Math.round(c.clientHeight * scale));
   gl.viewport(0, 0, c.width, c.height);
@@ -99,10 +108,13 @@ function draw(now: number) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
-/** About 30 frames a second: the aurora drifts slowly, and the main thread has scrolling to do. */
+/**
+ * About 30 frames a second (20 on touch screens): the aurora drifts slowly, and the main thread
+ * has scrolling to do.
+ */
 let last = 0;
 function loop(now: number) {
-  if (now - last >= 32) {
+  if (now - last >= (touch ? 48 : 32)) {
     last = now;
     draw(now);
   }
@@ -134,7 +146,13 @@ onMounted(() => {
   if (!gl) return;
   const prog = gl.createProgram()!;
   gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
-  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
+  gl.attachShader(
+    prog,
+    compile(
+      gl.FRAGMENT_SHADER,
+      touch ? FRAG.replace('precision highp', 'precision mediump') : FRAG,
+    ),
+  );
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
   gl.useProgram(prog);
