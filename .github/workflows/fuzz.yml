@@ -34,28 +34,22 @@ concurrency:
 
 jobs:
   fuzz:
-    name: cargo-fuzz (${{ matrix.target }})
+    name: cargo-fuzz (${{ matrix.shard }})
     runs-on: ubuntu-24.04
+    # Each job builds the fuzz crate once (most of a job's time) and runs its targets one after
+    # another, instead of sixteen jobs that each built it for a single target.
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - ssh_config
-          - known_hosts
-          - putty_reg
-          - csv_import
-          - telnet_decode
-          - mosh_datagram
-          - vault_crdt
-          - shell_integration
-          - session_log_reader
-          - term_generators
-          - command_blocks
-          - git_protocol
-          - git_pack
-          - fido2_auth_data
-          - tpm_response
-          - pairing_protocol
+        include:
+          - shard: importers
+            targets: ssh_config known_hosts putty_reg csv_import
+          - shard: protocols
+            targets: telnet_decode mosh_datagram fido2_auth_data tpm_response
+          - shard: terminal
+            targets: shell_integration term_generators command_blocks session_log_reader
+          - shard: vault-sync
+            targets: vault_crdt git_protocol git_pack pairing_protocol
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,7 +62,7 @@ jobs:
         env:
           SECS: ${{ inputs.seconds }}
           EVENT: ${{ github.event_name }}
-          TARGET: ${{ matrix.target }}
+          TARGETS: ${{ matrix.targets }}
         run: |
           secs="$SECS"
           if [ -z "$secs" ]; then
@@ -77,11 +71,23 @@ jobs:
           if ! [[ "$secs" =~ ^[0-9]+$ ]]; then
             echo "::error::seconds must be a whole number"; exit 1
           fi
-          # The prebuilt cargo-fuzz is a musl binary and would default to the musl target,
-          # which has no sanitizer support; fuzz against glibc explicitly.
-          cargo "+$NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu "$TARGET" -- -max_total_time="$secs" -rss_limit_mb=2048
+          # Every target runs, even after one fails; the job fails if any did.
+          failed=()
+          for target in $TARGETS; do
+            echo "::group::$target"
+            # The prebuilt cargo-fuzz is a musl binary and would default to the musl target,
+            # which has no sanitizer support; fuzz against glibc explicitly.
+            if ! cargo "+$NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu "$target" -- -max_total_time="$secs" -rss_limit_mb=2048; then
+              failed+=("$target")
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::fuzz targets failed: ${failed[*]}"
+            exit 1
+          fi
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-artifacts-${{ matrix.target }}
+          name: fuzz-artifacts-${{ matrix.shard }}
           path: fuzz/artifacts
