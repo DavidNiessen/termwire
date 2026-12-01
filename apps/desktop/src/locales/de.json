@@ -1226,6 +1226,7 @@
     "integrityTitle": "Änderungen an diesem Tresor",
     "integrityWarning": "Termwire hat in der Tresordatei Entsperrmethoden oder Einstellungen gefunden, die es nicht selbst angelegt hat, und sie rückgängig gemacht. Jemand könnte Zugriff auf dieses Gerät gehabt haben; erwäge, den Tresorschlüssel zu rotieren.",
     "turnOn": "Einschalten",
+    "turnOff": "Ausschalten",
     "proveDescription": "Bestätige mit einer der Entsperrmethoden des Tresors, dass du es bist.",
     "proveRecoveryHint": "Der Code wird verbraucht.",
     "provePrompted": "Du wirst beim Klick auf „{{action}}“ zur Bestätigung aufgefordert."

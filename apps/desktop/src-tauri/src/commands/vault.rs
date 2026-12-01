@@ -324,17 +324,27 @@ impl Snapshot {
 }
 
 /// Runs one counted session PIN attempt for vault `vault_id`: `f` gets the in-memory wrap and
-/// runs on a blocking thread (Argon2id).
+/// runs on a blocking thread (Argon2id). It returns `None` when it made no attempt (the vault
+/// was unlocked in the meantime), which takes the count back without resetting it.
 async fn session_pin_attempt(
     state: &AppState,
     vault_id: Uuid,
-    f: impl FnOnce(vault::QuickUnlock) -> CmdResult<Result<(), VaultError>> + Send + 'static,
+    f: impl FnOnce(vault::QuickUnlock) -> CmdResult<Option<Result<(), VaultError>>> + Send + 'static,
 ) -> CmdResult<()> {
     let wrap = unlock::begin_quick_attempt(state.sessions.lock().get_mut(&vault_id))?;
-    let result = tauri::async_runtime::spawn_blocking(move || f(wrap))
+    let outcome = tauri::async_runtime::spawn_blocking(move || f(wrap))
         .await
-        .map_err(join_err)??;
+        .map_err(join_err)?;
     let mut sessions = state.sessions.lock();
+    let result = match outcome {
+        Ok(Some(result)) => result,
+        other => {
+            if let Some(s) = sessions.get_mut(&vault_id) {
+                s.failures = s.failures.saturating_sub(1);
+            }
+            return other.map(drop);
+        }
+    };
     unlock::end_quick_attempt(sessions.get_mut(&vault_id), &result);
     result.map_err(|e| unlock::quick_error(e, sessions.get(&vault_id)))
 }
@@ -604,21 +614,27 @@ async fn unlock_with_recovery_code(
     let code = Zeroizing::new(code.to_owned());
     let slot = state.vault.clone();
     let name2 = name.to_owned();
-    let vault_id = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Uuid> {
+    let unlocked = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Option<Uuid>> {
         let mut guard = slot.lock();
         let open = guard
             .as_mut()
             .filter(|o| o.name == name2)
             .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "another vault was selected"))?;
-        if open.vault.is_locked() {
-            open.vault
-                .unlock_with_recovery_code(&code)
-                .map_err(recovery_code_error)?;
+        // Already open: the code was not checked, so it proves nothing (it must not stand in
+        // for the proof a new master password needs).
+        if !open.vault.is_locked() {
+            return Ok(None);
         }
-        Ok(open.vault.vault_id())
+        open.vault
+            .unlock_with_recovery_code(&code)
+            .map_err(recovery_code_error)?;
+        Ok(Some(open.vault.vault_id()))
     })
     .await
     .map_err(join_err)??;
+    let Some(vault_id) = unlocked else {
+        return Ok(());
+    };
     *state.recovered.lock() = Some(name.to_owned());
     record_opened(state, name, vault_id);
     Ok(())
@@ -647,6 +663,8 @@ async fn unlock_with(
     match &request {
         Method::Ui(r) if snap.is_session_pin(r) => {
             let pin = request_pin(r);
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let done2 = done.clone();
             session_pin_attempt(state, vault_id, move |wrap| {
                 let mut guard = slot.lock();
                 let open = guard
@@ -655,17 +673,21 @@ async fn unlock_with(
                     .ok_or_else(|| {
                         CmdError::new(ErrorCode::NoVault, "another vault was selected")
                     })?;
-                Ok(if open.vault.is_locked() {
-                    open.vault.unlock_quick(&wrap, pin.as_bytes())
-                } else {
-                    Ok(())
-                })
+                if !open.vault.is_locked() {
+                    return Ok(None);
+                }
+                let result = open.vault.unlock_quick(&wrap, pin.as_bytes());
+                done2.store(result.is_ok(), Ordering::SeqCst);
+                Ok(Some(result))
             })
             .await?;
+            if !done.load(Ordering::SeqCst) {
+                return Ok(());
+            }
         }
         _ => {
             let inputs = gather(state, &snap, &request).await?;
-            tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+            let unlocked = tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
                 let ks = platform::key_store();
                 let mut guard = slot.lock();
                 let open = guard
@@ -674,16 +696,21 @@ async fn unlock_with(
                     .ok_or_else(|| {
                         CmdError::new(ErrorCode::NoVault, "another vault was selected")
                     })?;
-                if open.vault.is_locked() {
-                    unlock::apply_unlock(&mut open.vault, &inputs, ks.as_ref())?;
-                    if let Err(e) = unlock::migrate_pin(&mut open.vault, &inputs, ks.as_ref()) {
-                        tracing::warn!(error = %e, "could not turn the PIN into a session PIN");
-                    }
+                // Opened in the meantime: these inputs were not checked.
+                if !open.vault.is_locked() {
+                    return Ok(false);
                 }
-                Ok(())
+                unlock::apply_unlock(&mut open.vault, &inputs, ks.as_ref())?;
+                if let Err(e) = unlock::migrate_pin(&mut open.vault, &inputs, ks.as_ref()) {
+                    tracing::warn!(error = %e, "could not turn the PIN into a session PIN");
+                }
+                Ok(true)
             })
             .await
             .map_err(join_err)??;
+            if !unlocked {
+                return Ok(());
+            }
         }
     }
     record_opened(state, name, vault_id);
@@ -746,7 +773,7 @@ pub async fn vault_delete(
         let shared = std::sync::Arc::new(parking_lot::Mutex::new(check));
         let handle = shared.clone();
         session_pin_attempt(&state, vault_id, move |wrap| {
-            Ok(handle.lock().unlock_quick(&wrap, pin.as_bytes()))
+            Ok(Some(handle.lock().unlock_quick(&wrap, pin.as_bytes())))
         })
         .await?;
         check = std::sync::Arc::into_inner(shared)
@@ -963,7 +990,7 @@ async fn prove(state: &AppState, proof: Option<UnlockRequest>) -> CmdResult<()> 
                 .as_ref()
                 .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
                 .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
-            Ok(open.vault.prove_quick(&wrap, pin.as_bytes()))
+            Ok(Some(open.vault.prove_quick(&wrap, pin.as_bytes())))
         })
         .await;
     }
@@ -1224,14 +1251,19 @@ fn forget_session_pin(state: &AppState) -> CmdResult<()> {
 }
 
 /// Ties PIN and device unlock to Termwire's session on this device (`enabled`), or lets them
-/// open the vault right after a restart. Switching removes the PIN, which is stored
-/// differently in the two modes: set it again afterwards.
+/// open the vault right after a restart, which needs `proof` that the user can open the
+/// vault (it widens what opens it). Switching removes the PIN, which is stored differently in
+/// the two modes: set it again afterwards.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_set_session_unlock(
     state: State<'_, AppState>,
     enabled: bool,
+    proof: Option<UnlockRequest>,
 ) -> CmdResult<VaultStatus> {
+    if !enabled {
+        prove(&state, proof).await?;
+    }
     let (slots, _) = unlocked_slots(&state)?;
     state.with_vault(|v| Ok(v.set_session_bound(enabled)?))?;
     if enabled {
@@ -1398,6 +1430,9 @@ pub async fn vault_remove_recovery_codes(state: State<'_, AppState>) -> CmdResul
 ///   one (or adds another key when two-factor unlock is already on). The password is
 ///   checked against the password-only slot when there is one.
 /// * not `enabled`: replaces every combined slot by a password-only slot with `password`.
+///
+/// Both add a way in, so they need fresh `proof` that the user can open the vault, except
+/// when turning it on with a password-only slot: then `password` is checked against it.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_set_two_factor(
@@ -1406,6 +1441,7 @@ pub async fn vault_set_two_factor(
     password: String,
     label: String,
     pin: Option<String>,
+    proof: Option<UnlockRequest>,
 ) -> CmdResult<VaultStatus> {
     let password = Zeroizing::new(password);
     let pin = pin.map(Zeroizing::new);
@@ -1440,6 +1476,10 @@ pub async fn vault_set_two_factor(
             return Err(CmdError::invalid(
                 "set a master password first: two-factor unlock combines it with a security key",
             ));
+        } else {
+            // Another key for two-factor unlock: nothing to check `password` against without
+            // a key, so the user proves they can open the vault first.
+            prove(&state, proof).await?;
         }
         let label = if label.trim().is_empty() {
             "Security key".to_owned()
@@ -1458,6 +1498,8 @@ pub async fn vault_set_two_factor(
         if combined.is_empty() {
             return status(&state).await;
         }
+        // The password alone will open the vault: a new way in.
+        prove(&state, proof).await?;
         let prepared = Prepared {
             kind: SlotKind::Password,
             label: String::new(),

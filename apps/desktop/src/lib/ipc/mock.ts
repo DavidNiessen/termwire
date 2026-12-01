@@ -743,6 +743,7 @@ const handlers: Record<string, Handler> = {
     return { status: vault, recoveryCodes: codes, logsLost: 0 };
   },
   vault_set_session_unlock: (a) => {
+    if (!a.enabled) checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     mockPins.delete(vault.active ?? '');
     return setMethods({ sessionBound: Boolean(a.enabled), pin: false, pinAttemptsLeft: 0 });
   },
@@ -763,6 +764,9 @@ const handlers: Record<string, Handler> = {
   vault_remove_unlock_method: (a) =>
     setMethods({ passkeys: vault.methods.passkeys.filter((p) => p.id !== a.id) }),
   vault_set_two_factor: (a) => {
+    // Like the core: proof unless a password-only slot checks the password.
+    if (!(a.enabled && vault.methods.password))
+      checkProof(vault.active ?? '', a.proof as UnlockRequest | null);
     if (a.enabled) {
       mockKeyCounter += 1;
       return setMethods({

@@ -63,8 +63,11 @@ export const commands = {
 	 *    one (or adds another key when two-factor unlock is already on). The password is
 	 *    checked against the password-only slot when there is one.
 	 *  * not `enabled`: replaces every combined slot by a password-only slot with `password`.
+	 * 
+	 *  Both add a way in, so they need fresh `proof` that the user can open the vault, except
+	 *  when turning it on with a password-only slot: then `password` is checked against it.
 	 */
-	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin }, options),
+	vaultSetTwoFactor: (enabled: boolean, password: string, label: string, pin: string | null, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_two_factor", { enabled, password, label, pin, proof }, options),
 	/**
 	 *  Creates a new set of recovery codes (replacing any earlier set), after `proof` that the
 	 *  user can open the vault, and returns them. They are shown once: the vault keeps only their
@@ -94,10 +97,11 @@ export const commands = {
 	vaultSetAutoUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled, proof }, options),
 	/**
 	 *  Ties PIN and device unlock to Termwire's session on this device (`enabled`), or lets them
-	 *  open the vault right after a restart. Switching removes the PIN, which is stored
-	 *  differently in the two modes: set it again afterwards.
+	 *  open the vault right after a restart, which needs `proof` that the user can open the
+	 *  vault (it widens what opens it). Switching removes the PIN, which is stored differently in
+	 *  the two modes: set it again afterwards.
 	 */
-	vaultSetSessionUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_session_unlock", { enabled }, options),
+	vaultSetSessionUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_session_unlock", { enabled, proof }, options),
 	/**
 	 *  Rotates the vault key of the open vault after checking its master password, which stays.
 	 *  Afterwards nothing that held the old key — a removed password or security key, a used

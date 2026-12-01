@@ -1226,6 +1226,7 @@
     "integrityTitle": "Changes to this vault",
     "integrityWarning": "Termwire found unlock methods or settings in the vault file that it did not make, and undid them. Someone may have had access to this device; consider rotating the vault key.",
     "turnOn": "Turn on",
+    "turnOff": "Turn off",
     "proveDescription": "Confirm with one of the vault's unlock methods that it is you.",
     "proveRecoveryHint": "The code is used up.",
     "provePrompted": "You will be asked to confirm when you press {{action}}."

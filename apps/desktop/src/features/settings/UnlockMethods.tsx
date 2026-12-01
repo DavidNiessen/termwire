@@ -36,7 +36,8 @@ import { ProofDialog } from '../vault-lock/Proof';
 type Run = (fn: () => Promise<VaultStatus>, ok: string) => Promise<boolean>;
 
 /** Changes that add a way into the vault, and so need proof first. */
-type Adding = 'device' | 'pin' | 'passkey' | 'autoUnlock';
+type Adding =
+  'device' | 'pin' | 'passkey' | 'autoUnlock' | 'twoFactorKey' | 'twoFactorOff' | 'sessionOff';
 
 function useRun(onStatus: (s: VaultStatus) => void): [Run, boolean] {
   const [busy, setBusy] = useState(false);
@@ -141,6 +142,34 @@ export function UnlockMethods({
       ok: t('settings.saved'),
       apply: (proof) => commands.vaultSetAutoUnlock(true, proof),
     },
+    twoFactorKey: {
+      title: t('unlock.addTwoFactorKey'),
+      confirm: t('unlock.addTwoFactorKey'),
+      ok: t('unlock.twoFactorOn'),
+      apply: (proof) =>
+        commands.vaultSetTwoFactor(true, tfPassword, keyLabel, keyPin || null, proof),
+      done: () => {
+        setTfPassword('');
+        setTfPassword2('');
+        setKeyPin('');
+      },
+    },
+    twoFactorOff: {
+      title: t('unlock.disableTwoFactor'),
+      confirm: t('unlock.disableTwoFactor'),
+      ok: t('unlock.twoFactorOff'),
+      apply: (proof) => commands.vaultSetTwoFactor(false, tfPassword, '', null, proof),
+      done: () => {
+        setTfPassword('');
+        setTfPassword2('');
+      },
+    },
+    sessionOff: {
+      title: t('unlock.sessionBound'),
+      confirm: t('unlock.turnOff'),
+      ok: t('settings.saved'),
+      apply: (proof) => commands.vaultSetSessionUnlock(false, proof),
+    },
   };
   const step = adding ? steps[adding] : null;
 
@@ -208,7 +237,10 @@ export function UnlockMethods({
                 ) {
                   return;
                 }
-                await run(() => commands.vaultSetSessionUnlock(v), t('settings.saved'));
+                // Turning it off widens what opens the vault: that needs proof.
+                if (v)
+                  await run(() => commands.vaultSetSessionUnlock(true, null), t('settings.saved'));
+                else setAdding('sessionOff');
               })()
             }
           />
@@ -385,9 +417,15 @@ export function UnlockMethods({
               Boolean(caps.passkeyUnavailable) ||
               (!m.password && !m.twoFactor)
             }
-            onClick={() =>
+            onClick={() => {
+              // With two-factor unlock on, there is no password-only slot to check the
+              // password against: another key needs proof first.
+              if (m.twoFactor && !m.password) {
+                setAdding('twoFactorKey');
+                return;
+              }
               void run(
-                () => commands.vaultSetTwoFactor(true, tfPassword, keyLabel, keyPin || null),
+                () => commands.vaultSetTwoFactor(true, tfPassword, keyLabel, keyPin || null, null),
                 t('unlock.twoFactorOn'),
               ).then((ok) => {
                 if (ok) {
@@ -395,8 +433,8 @@ export function UnlockMethods({
                   setTfPassword2('');
                   setKeyPin('');
                 }
-              })
-            }
+              });
+            }}
           >
             {m.twoFactor ? t('unlock.addTwoFactorKey') : t('unlock.enableTwoFactor')}
           </Button>
@@ -405,17 +443,7 @@ export function UnlockMethods({
               variant="ghost"
               className="text-danger"
               disabled={busy || tfPassword.length < 8 || tfPassword !== tfPassword2}
-              onClick={() =>
-                void run(
-                  () => commands.vaultSetTwoFactor(false, tfPassword, '', null),
-                  t('unlock.twoFactorOff'),
-                ).then((ok) => {
-                  if (ok) {
-                    setTfPassword('');
-                    setTfPassword2('');
-                  }
-                })
-              }
+              onClick={() => setAdding('twoFactorOff')}
             >
               {t('unlock.disableTwoFactor')}
             </Button>
