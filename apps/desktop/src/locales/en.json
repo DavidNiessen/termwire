@@ -707,7 +707,17 @@
     "screenReader": "Screen reader support",
     "screenReaderHint": "Lets screen readers such as NVDA, JAWS, VoiceOver and Orca read the terminal's output and announce new lines. Uses a little more memory and CPU.",
     "inlineImages": "Inline images",
-    "inlineImagesHint": "Show images that programs draw with Sixel or the iTerm2 image protocol (imgcat, chafa, timg, plots from Python). Images use up to 64 MB per terminal; older ones are dropped."
+    "inlineImagesHint": "Show images that programs draw with Sixel or the iTerm2 image protocol (imgcat, chafa, timg, plots from Python). Images use up to 64 MB per terminal; older ones are dropped.",
+    "triggers": "Triggers",
+    "triggersHint": "When a line of output matches a regular expression, tell you, ring the tab's bell, or offer a snippet. Prompts, command lines and full-screen programs are not matched, and a trigger fires at most every 5 seconds per terminal.",
+    "triggerAction": "Action",
+    "triggerNotify": "Notify",
+    "triggerBell": "Ring the bell",
+    "triggerSnippet": "Offer a snippet",
+    "triggerChooseSnippet": "Snippet",
+    "triggerHosts": "Hosts (name or tag, empty: all)",
+    "addTrigger": "Add trigger",
+    "removeTrigger": "Remove trigger"
   },
   "sftp": {
     "actions": "Actions",
@@ -1147,6 +1157,10 @@
       "matches_other": "{{count}} matching lines",
       "back": "Back to the list",
       "same": "The outputs are the same."
+    },
+    "triggers": {
+      "matched": "Trigger matched in {{title}}",
+      "offer": "Put “{{name}}” on the prompt"
     }
   },
   "window": {

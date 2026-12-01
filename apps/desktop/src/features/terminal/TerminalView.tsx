@@ -11,7 +11,7 @@ import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { Terminal, type IWindowsPty } from '@xterm/xterm';
+import { Terminal, type IMarker, type IWindowsPty } from '@xterm/xterm';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpToLine,
@@ -46,7 +46,7 @@ import {
   useColorScheme,
   usePlatform,
 } from '@/lib/platform';
-import { useHosts, useSettings } from '@/lib/queries';
+import { useHosts, useSettings, useSnippets } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar } from './AccessoryBar';
@@ -97,6 +97,7 @@ import { plainTerminalText, sanitizePaste, stripControls, visibleControls } from
 import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
 import { reviewPaste } from './pasteGuard';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
+import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } from './triggers';
 import type { Vitals } from './vitals';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
@@ -293,9 +294,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const scheme = useColorScheme(theme);
   const bp = useBreakpoint();
   const hosts = useHosts().data ?? EMPTY;
+  const snippets = useSnippets().data ?? EMPTY;
+  /** Snippets, for triggers that offer one. */
+  const snippetsRef = useRef(snippets);
+  useEffect(() => {
+    snippetsRef.current = snippets;
+  }, [snippets]);
   const host = hosts.find((h) => h.id === tab.hostId);
   const { settings } = useSettings<TerminalSettings>('terminal', DEFAULT_TERMINAL_SETTINGS);
   const settingsRef = useRef(settings);
+  /** Triggers that apply to this terminal, compiled (see `triggers.ts`). */
+  const triggersRef = useRef<CompiledTrigger[]>([]);
+  /** Runs what a trigger does (kept current by an effect). */
+  const triggerHitRef = useRef<(hit: TriggerHit) => void>(() => undefined);
   /** The user's output highlighting rules, compiled. */
   const rulesRef = useRef<Rule[]>([]);
   useEffect(() => {
@@ -659,6 +670,38 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         updateTab(tab.id, { activity: 'bell' });
       }
     });
+    // Triggers: complete lines of output are matched once, after they are written. A marker
+    // remembers where the next unchecked line starts (rows shift when the scrollback is full).
+    let scanFrom: IMarker | null = null;
+    const fired = new Map<number, number>();
+    const scanTriggers = () => {
+      const triggers = triggersRef.current;
+      const buf = term.buffer.active;
+      if (triggers.length === 0 || buf.type !== 'normal') {
+        scanFrom?.dispose();
+        scanFrom = null;
+        return;
+      }
+      const cursorRow = buf.baseY + buf.cursorY;
+      let y = scanFrom && !scanFrom.isDisposed ? scanFrom.line : cursorRow;
+      // The cursor's row may still be written to: only rows before it are done.
+      while (y < cursorRow) {
+        let end = y + 1;
+        while (end < cursorRow && buf.getLine(end)?.isWrapped) end++;
+        if (end === cursorRow && buf.getLine(end)?.isWrapped) break;
+        if (!blocksRef.current?.isPromptRow(y)) {
+          let text = '';
+          for (let r = y; r < end; r++) text += buf.getLine(r)?.translateToString(true) ?? '';
+          for (const hit of matchLine(triggers, text, Date.now(), fired)) {
+            triggerHitRef.current(hit);
+          }
+        }
+        y = end;
+      }
+      scanFrom?.dispose();
+      scanFrom = term.registerMarker(y - cursorRow);
+    };
+    term.onWriteParsed(scanTriggers);
     term.onTitleChange((title) => {
       const current = useApp.getState().tabs.find((x) => x.id === tab.id);
       if (current?.kind === 'terminal' && current.customTitle) return;
@@ -1593,6 +1636,55 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       ro.disconnect();
     };
   }, [showsInline]);
+
+  // The triggers that apply here, recompiled when they or the host change.
+  useEffect(() => {
+    triggersRef.current = compileTriggers(
+      settings.triggers,
+      host ? { label: host.label, tags: host.tags } : null,
+    );
+  }, [settings.triggers, host]);
+
+  /** Does what a trigger asks when it matched a line of this terminal's output. */
+  const onTriggerHit = ({ trigger, line }: TriggerHit) => {
+    const self = useApp.getState().tabs.find((x) => x.id === tab.id);
+    const title = self?.title ?? tab.title;
+    const away = !document.hasFocus() || !isVisible();
+    if (away && self?.kind === 'terminal' && self.activity !== 'running') {
+      updateTab(tab.id, { activity: 'bell' });
+    }
+    const show = {
+      label: t('terminal.block.show'),
+      onClick: () => useApp.getState().activate(tab.id),
+    };
+    switch (trigger.rule.action) {
+      case 'bell':
+        // Rings like the terminal's own bell (flash or tone, as set).
+        termRef.current?.write('\x07');
+        break;
+      case 'snippet': {
+        const snippet = snippetsRef.current.find((x) => x.id === trigger.rule.snippetId);
+        if (!snippet) break;
+        toast(t('terminal.triggers.matched', { title }), {
+          description: line,
+          action: {
+            label: t('terminal.triggers.offer', { name: snippet.label }),
+            onClick: () => {
+              useApp.getState().activate(tab.id);
+              putLine(snippet.script, false);
+            },
+          },
+        });
+        break;
+      }
+      default:
+        toast(t('terminal.triggers.matched', { title }), { description: line, action: show });
+    }
+  };
+
+  useEffect(() => {
+    triggerHitRef.current = onTriggerHit;
+  });
 
   /** A snapshot of `b` for the block panel: its output stays when the scrollback moves on. */
   const snapshot = (b: Block): PinnedBlock => ({

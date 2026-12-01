@@ -221,3 +221,28 @@ test('draws an inline image sent with the iTerm2 image protocol', async ({ page,
   }, shot.toString('base64'));
   expect(red).toBeGreaterThan(200);
 });
+
+test('a trigger notifies about a matching line of output', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'checked on the desktop layout');
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('trigger');
+  await page.getByRole('button', { name: 'Add trigger' }).click();
+  const rule = page.getByTestId('trigger-rule');
+  await rule.getByRole('textbox', { name: 'Pattern' }).fill('disk (is )?full');
+  await rule.getByRole('textbox', { name: 'Pattern' }).blur();
+  await page.getByRole('button', { name: 'Hosts', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
+  // The command line contains the words too: only the output line counts.
+  await page.keyboard.type('echo ERROR: disk is full\r');
+  const toast = page.getByText('Trigger matched in router');
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveCount(1);
+  await expect(page.getByText('ERROR: disk is full', { exact: true })).toBeVisible();
+});

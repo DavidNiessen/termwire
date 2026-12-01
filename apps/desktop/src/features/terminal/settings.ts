@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { TriggerRule } from './triggers';
+
 /** Terminal preferences stored (encrypted) in the vault settings document `terminal`. */
 export interface TerminalSettings {
   theme: string;
@@ -56,6 +58,8 @@ export interface TerminalSettings {
   screenReader: boolean;
   /** Draw Sixel and iTerm2 (IIP) images in the terminal. */
   inlineImages: boolean;
+  /** Rules that act on matching lines of output. */
+  triggers: TriggerRule[];
 }
 
 /** A user-defined output highlighting rule. */
@@ -104,4 +108,5 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   hostVitals: true,
   screenReader: false,
   inlineImages: true,
+  triggers: [],
 };

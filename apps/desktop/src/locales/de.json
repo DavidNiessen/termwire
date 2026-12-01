@@ -707,7 +707,17 @@
     "screenReader": "Screenreader-Unterstützung",
     "screenReaderHint": "Lässt Screenreader wie NVDA, JAWS, VoiceOver und Orca die Ausgabe des Terminals lesen und neue Zeilen ansagen. Braucht etwas mehr Speicher und CPU.",
     "inlineImages": "Bilder im Terminal",
-    "inlineImagesHint": "Bilder zeigen, die Programme mit Sixel oder dem iTerm2-Bildprotokoll ausgeben (imgcat, chafa, timg, Plots aus Python). Bilder belegen bis zu 64 MB pro Terminal; ältere werden verworfen."
+    "inlineImagesHint": "Bilder zeigen, die Programme mit Sixel oder dem iTerm2-Bildprotokoll ausgeben (imgcat, chafa, timg, Plots aus Python). Bilder belegen bis zu 64 MB pro Terminal; ältere werden verworfen.",
+    "triggers": "Auslöser",
+    "triggersHint": "Wenn eine Ausgabezeile zu einem regulären Ausdruck passt: Bescheid geben, die Glocke des Tabs läuten oder ein Snippet anbieten. Eingabezeilen, Befehle und Vollbildprogramme werden nicht geprüft, und ein Auslöser greift höchstens alle 5 Sekunden pro Terminal.",
+    "triggerAction": "Aktion",
+    "triggerNotify": "Benachrichtigen",
+    "triggerBell": "Glocke läuten",
+    "triggerSnippet": "Snippet anbieten",
+    "triggerChooseSnippet": "Snippet",
+    "triggerHosts": "Hosts (Name oder Tag, leer: alle)",
+    "addTrigger": "Auslöser hinzufügen",
+    "removeTrigger": "Auslöser entfernen"
   },
   "sftp": {
     "actions": "Aktionen",
@@ -1147,6 +1157,10 @@
       "matches_other": "{{count}} passende Zeilen",
       "back": "Zurück zur Liste",
       "same": "Die Ausgaben sind gleich."
+    },
+    "triggers": {
+      "matched": "Auslöser in {{title}} getroffen",
+      "offer": "„{{name}}“ an die Eingabe setzen"
     }
   },
   "window": {

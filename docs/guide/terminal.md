@@ -160,6 +160,16 @@ Everything happens right in the terminal:
 
 The model gets the terminal's operating system, working directory and recent commands as context. Nothing runs until you press <kbd>Enter</kbd> on the pasted command. AI agents connected over MCP can also [read your open terminals and type into them](/guide/ai-agents#terminals) with your approval.
 
+## Triggers
+
+A trigger watches the output of your terminals for a regular expression and acts on a matching line. Add them under **Settings → Terminal → Triggers**:
+
+- **Notify** shows the line, with a link back to the tab;
+- **Ring the bell** rings the tab's bell (a flash or a tone, as set under **Bell**);
+- **Offer a snippet** shows the line with a button that puts the snippet on the prompt — for example, offer a restart snippet when `Connection refused` appears. It is never run on its own.
+
+**Hosts** limits a trigger to hosts whose name or a tag contains the text (`prod`), and leaving it empty applies it everywhere, local shells included. Only complete lines of output are checked — with [shell integration](#shell-integration), never the prompt or the command you typed — and not inside full-screen programs. A trigger fires at most once every five seconds per terminal, so a log scrolling past cannot flood the screen. A tab you are not looking at gets a bell when one fires.
+
 ## Shell integration
 
 Command blocks, exit codes, the working directory for new tabs and the best suggestions need **shell integration**: a few lines of shell script that mark where prompts, commands and output start (OSC 133 / 633) and report the working directory (OSC 7). It is on by default (**Settings → Terminal → Command blocks**).
