@@ -33,10 +33,13 @@ const SHELL_READY_MS = 2000;
 const WEBP_QUALITY = 0.9;
 const WEBP_MAX_BYTES = 350 * 1024;
 
-/** Website images: 2000×1250 and 780×1328. README images: 2880×1800. */
+/**
+ * Website images: 2000×1250, and 786×1518 for phones (an iPhone 15's app area between the status
+ * bar and the home indicator, which the site's phone mockup draws itself). README: 2880×1800.
+ */
 const DESKTOP_DOCS = { viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1.25 };
 const DESKTOP_README = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 };
-const PHONE = { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true };
+const PHONE = { viewport: { width: 393, height: 759 }, isMobile: true, hasTouch: true };
 
 const WORKSPACE_HOSTS = ['router', 'nas', 'raspberry-pi', 'web-staging'];
 
@@ -52,9 +55,12 @@ const phones = await withScale(3, () =>
   ]),
 );
 
-await withScale(DESKTOP_DOCS.deviceScaleFactor, () =>
-  desktopScenes(DESKTOP_DOCS, (name, png) => saveWebp(name, png)),
-);
+await withScale(DESKTOP_DOCS.deviceScaleFactor, async () => {
+  await desktopScenes(DESKTOP_DOCS, (name, png) => saveWebp(name, png));
+  // Website only: the hero's terminal and SFTP shots.
+  await saveWebp('terminal-pro', await capture(DESKTOP_DOCS, terminalProScene));
+  await saveWebp('sftp', await capture(DESKTOP_DOCS, sftpScene));
+});
 
 await withScale(2, async () => {
   await desktopScenes(DESKTOP_README, (name, png) =>
@@ -63,6 +69,7 @@ await withScale(2, async () => {
   const phone = { ...PHONE, deviceScaleFactor: 2 };
   await saveWebp('phone-hosts', await capture(phone, hostsScene));
   await saveWebp('phone-terminal', await capture(phone, phoneTerminalScene));
+  await saveWebp('phone-sftp', await capture(phone, phoneSftpScene));
   await savePng(join(README, 'phones.png'), await composePhones(phones));
 });
 
@@ -138,6 +145,33 @@ async function workspaceScene(page) {
   return shot(page);
 }
 
+/**
+ * The terminal at work: command blocks with their status (one failed), the context bar, syntax
+ * highlighting, and the autocomplete popup open on a half-typed git command.
+ */
+async function terminalProScene(page) {
+  await openHost(page, 'router');
+  await run(page, 'router', ['uname -a', 'systemctl status nginx', 'false', 'df -h', 'ls']);
+  await page.keyboard.type('git ch');
+  await page
+    .getByTestId('autocomplete')
+    .getByRole('option', { name: /checkout/ })
+    .waitFor();
+  return shot(page);
+}
+
+/** SFTP with this device on the left and a server on the right. */
+async function sftpScene(page) {
+  await page.getByRole('tab', { name: 'SFTP' }).click();
+  await page.getByLabel('Choose a location').selectOption({ index: 2 });
+  await page
+    .locator('section[data-drop-side="right"]')
+    .getByRole('listbox', { name: 'Files' })
+    .getByRole('option', { name: /^logs/ })
+    .waitFor();
+  return shot(page);
+}
+
 async function phoneTerminalScene(page) {
   await page
     .getByRole('button', { name: /router/ })
@@ -145,6 +179,20 @@ async function phoneTerminalScene(page) {
     .tap();
   await waitForCount(page, 'Welcome to router', 1);
   await run(page, 'router', ['uptime', 'ls']);
+  return shot(page);
+}
+
+/** SFTP on a phone: a server's files, one pane at a time. */
+async function phoneSftpScene(page) {
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: /SFTP/ })
+    .tap();
+  await page.getByLabel('Choose a location').selectOption({ index: 2 });
+  await page
+    .getByRole('listbox', { name: 'Files' })
+    .getByRole('option', { name: /^logs/ })
+    .waitFor();
   return shot(page);
 }
 
@@ -253,7 +301,7 @@ async function composePhones([hosts, terminal]) {
             #0d0c12;
         }
         .phone {
-          width: 454px; height: 773px; overflow: hidden; border-radius: 50px;
+          width: 432px; height: 834px; overflow: hidden; border-radius: 50px;
           border: 2px solid #46425a;
           box-shadow: 0 40px 90px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.4);
         }

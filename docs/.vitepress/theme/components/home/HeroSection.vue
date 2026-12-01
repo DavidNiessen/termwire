@@ -7,8 +7,9 @@
  *    app leaning back below it like a screen on a desk. Scrolling lifts the copy away while the
  *    window rises, stands upright and grows to fill the stage; glass status chips fly out of it
  *    to the parts of the app they describe.
- * 2. Held full-size, the terminal hands over to a four-server workspace and the chips drift off,
- *    then the section scrolls away.
+ * 2. Held full-size, the terminal (command blocks, autocomplete, context bar) hands over to the
+ *    SFTP browser: its chips drift off and the file transfer's own chips arrive, then the
+ *    section scrolls away. Two captions name the halves: a modern terminal, an SSH/SFTP client.
  *
  * Progress comes from the scroll engine as `--p` and every effect is CSS `calc()` on transform
  * and opacity. The pointer adds a small tilt (`--tx`/`--ty`) and moves a glare. Phones get a
@@ -17,14 +18,19 @@
  */
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowRight,
   BookOpen,
   Download,
-  LayoutGrid,
-  Lock,
+  FilePenLine,
+  FolderSync,
+  GitBranch,
+  History,
+  ListTree,
+  Rows3,
   ShieldCheck,
   Sparkles,
-  Waypoints,
+  SquareTerminal,
 } from '@lucide/vue';
 import { withBase } from 'vitepress';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -47,57 +53,129 @@ const root = ref<HTMLElement | null>(null);
 useScene(root, { mode: 'pin', rest: 0 });
 
 /**
- * Chips: where each one rests on the window (percent of its box), how far it flies out in act
- * two (percent of the window), its depth, and when in act one it appears.
+ * Chips: where each one rests on the window (percent of its box), how far it flies out when its
+ * act ends (percent of the viewport), its depth, which act it belongs to (1: the terminal,
+ * 2: SFTP) and when in that act it appears. Each sits next to the feature it names.
  */
 const chips = [
+  // Act one: the terminal.
   {
-    icon: Lock,
-    title: 'Vault unlocked',
-    sub: 'XChaCha20-Poly1305',
-    x: 4,
-    y: 22,
-    dx: -18,
-    dy: -10,
-    z: 120,
+    icon: Rows3,
+    title: 'Command blocks',
+    sub: 'exit status · duration',
+    x: 86,
+    y: 30,
+    dx: 16,
+    dy: -8,
+    z: 150,
     d: 0.25,
+    act: 1,
     tone: 'iris',
+  },
+  {
+    icon: ListTree,
+    title: 'Autocomplete',
+    sub: '~300 tools · no AI needed',
+    x: 46,
+    y: 58,
+    dx: 4,
+    dy: 14,
+    z: 170,
+    d: 0.35,
+    act: 1,
+    tone: 'cyan',
+  },
+  {
+    icon: History,
+    title: 'Ctrl+R history',
+    sub: 'fuzzy, newest first',
+    x: 9,
+    y: 16,
+    dx: -16,
+    dy: -12,
+    z: 110,
+    d: 0.45,
+    act: 1,
+    tone: 'mint',
+  },
+  {
+    icon: Sparkles,
+    title: '# ask in plain words',
+    sub: 'on-device AI · off by default',
+    x: 78,
+    y: 74,
+    dx: 14,
+    dy: 14,
+    z: 130,
+    d: 0.5,
+    act: 1,
+    tone: 'rose',
+  },
+  {
+    icon: GitBranch,
+    title: 'Context bar',
+    sub: 'directory · git branch',
+    x: 14,
+    y: 90,
+    dx: -12,
+    dy: 10,
+    z: 90,
+    d: 0.55,
+    act: 1,
+    tone: 'iris',
+  },
+  // Act two: SFTP.
+  {
+    icon: ArrowLeftRight,
+    title: 'Drag between panes',
+    sub: 'parallel · resumable',
+    x: 50,
+    y: 34,
+    dx: 0,
+    dy: 0,
+    z: 170,
+    d: 0.35,
+    act: 2,
+    tone: 'cyan',
   },
   {
     icon: ShieldCheck,
     title: 'Host key verified',
     sub: 'mlkem768x25519-sha256',
-    x: 30,
-    y: 3,
-    dx: -6,
-    dy: -24,
-    z: 160,
-    d: 0.35,
+    x: 80,
+    y: 6,
+    dx: 0,
+    dy: 0,
+    z: 140,
+    d: 0.45,
+    act: 2,
     tone: 'mint',
   },
   {
-    icon: Sparkles,
-    title: 'Agent request approved',
-    sub: 'Claude Code · run_command',
-    x: 94,
-    y: 58,
-    dx: 18,
-    dy: 6,
-    z: 140,
-    d: 0.45,
+    icon: FilePenLine,
+    title: 'Edit locally',
+    sub: 'uploads on save, never clobbers',
+    x: 22,
+    y: 64,
+    dx: 0,
+    dy: 0,
+    z: 120,
+    d: 0.55,
+    act: 2,
     tone: 'rose',
   },
   {
-    icon: Waypoints,
-    title: 'Synced via Syncthing',
-    sub: 'ciphertext only',
-    x: 12,
-    y: 80,
-    dx: -14,
-    dy: 18,
+    icon: FolderSync,
+    title: 'Any host in your vault',
+    sub: 'or server to server',
+    x: 76,
+    y: 70,
+    dx: 0,
+    dy: 0,
     z: 100,
-    d: 0.55,
-    tone: 'cyan',
+    d: 0.65,
+    act: 2,
+    tone: 'iris',
   },
 ];
 
@@ -160,16 +238,12 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
 </script>
 
 <template>
-  <section ref="root" class="hero" data-rail="Start">
+  <section ref="root" class="hero">
     <div class="pin">
       <ShaderBackdrop />
       <div class="floor" aria-hidden="true" />
 
       <div class="copy container">
-        <p class="kicker" v-reveal="0">
-          <span class="pulse" aria-hidden="true" />
-          Open source · No account · No cloud
-        </p>
         <h1 class="display headline">
           <span class="line">
             <span v-for="(w, i) in words" :key="i" class="word" :style="{ '--i': i }"
@@ -181,8 +255,8 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
           </span>
         </h1>
         <p class="lede sub" v-reveal="300">
-          A serverless SSH, SFTP, Mosh, Telnet and serial client for every device. An end-to-end
-          encrypted vault, no telemetry — and sync only through storage you own.
+          An SSH and SFTP client with a terminal that keeps up: command blocks, autocomplete for
+          about 300 tools and on-device AI. End-to-end encrypted, no account, no telemetry.
         </p>
         <div class="ctas" v-reveal="420">
           <a v-magnetic="0.25" :href="withBase('/download')" class="btn btn-primary btn-lg">
@@ -212,16 +286,16 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
             <div class="screens">
               <img
                 class="screen s1"
-                :src="withBase('/screens/terminal.webp')"
-                alt="A terminal session in Termwire's see-through theme, with the snippets side panel"
+                :src="withBase('/screens/terminal-pro.webp')"
+                alt="A terminal session with command blocks, a failed command marked in red, and autocomplete suggesting git subcommands"
                 width="2000"
                 height="1250"
                 fetchpriority="high"
               />
               <img
                 class="screen s2"
-                :src="withBase('/screens/workspace.webp')"
-                alt="Four servers side by side in one workspace"
+                :src="withBase('/screens/sftp.webp')"
+                alt="The SFTP browser with this device and a server side by side"
                 width="2000"
                 height="1250"
                 loading="lazy"
@@ -230,6 +304,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
             <div class="glare" aria-hidden="true" />
           </div>
           <PhoneMockup class="phone" shot="phone-terminal" :lazy="false" alt="" />
+          <PhoneMockup class="phone phone-2" shot="phone-sftp" alt="" />
           <div
             v-for="(c, i) in chips"
             :key="c.title"
@@ -242,6 +317,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
               '--dy': c.dy,
               '--z': `${c.z}px`,
               '--d': c.d,
+              '--act2': c.act === 2 ? 1 : 0,
             }"
             aria-hidden="true"
           >
@@ -252,10 +328,14 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
             </span>
           </div>
         </div>
-        <p class="caption" aria-hidden="true">
-          <LayoutGrid :size="16" />
-          <span class="cap-wide">One keystroke, four servers. This is the real app.</span>
-          <span class="cap-phone">Your servers, in your pocket. The real app.</span>
+        <p class="caption cap-1" aria-hidden="true">
+          <SquareTerminal :size="16" />
+          A terminal that thinks ahead.
+        </p>
+        <p class="caption cap-2" aria-hidden="true">
+          <ArrowLeftRight :size="16" />
+          <span class="cap-wide">And a full SSH and SFTP client. Same app.</span>
+          <span class="cap-phone">And a full SSH and SFTP client.</span>
         </p>
       </div>
 
@@ -282,7 +362,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   --ae: calc(var(--a) * (2 - var(--a)));
   --b: clamp(0, (var(--p) - 0.55) * 2.86, 1);
   position: relative;
-  height: 280vh;
+  height: 320vh;
   isolation: isolate;
 }
 .pin {
@@ -329,37 +409,6 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   opacity: clamp(0, 1 - var(--a) * 3.4, 1);
   will-change: transform, opacity;
 }
-.kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 26px;
-  padding: 7px 14px 7px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: color-mix(in oklab, var(--bg) 55%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--text-2);
-}
-.pulse {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ok);
-  box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 60%, transparent);
-  animation: pulse 2.2s var(--ease-out) infinite;
-}
-@keyframes pulse {
-  70% {
-    box-shadow: 0 0 0 10px transparent;
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
 .headline {
   font-size: clamp(46px, 8.4vw, 124px);
   line-height: 0.95;
@@ -396,9 +445,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   margin-top: 30px;
 }
 .btn-glass {
-  background: color-mix(in oklab, var(--bg) 40%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: color-mix(in oklab, var(--bg) 70%, transparent);
 }
 .platforms {
   margin-top: 16px;
@@ -452,7 +499,7 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   inset: 4% 6% -6%;
   border-radius: 48px;
   background: conic-gradient(
-    from calc(var(--p) * 360deg) at 50% 50%,
+    from 0deg at 50% 50%,
     rgb(var(--glow-1)),
     rgb(var(--glow-2)),
     rgb(var(--glow-3)),
@@ -460,7 +507,9 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   );
   filter: blur(80px);
   opacity: calc(0.38 + var(--a) * 0.2);
-  transform: translateZ(-200px) scale(1.15);
+  /* Turned with a transform, so the blur is rasterised once and only composited after. */
+  transform: translateZ(-200px) scale(1.15) rotate(calc(var(--p) * 300deg));
+  will-change: transform, opacity;
 }
 .window {
   position: absolute;
@@ -552,9 +601,15 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   display: none;
 }
 
-/* Chips appear one by one in act one, then drift outwards and fade in act two. */
+/*
+ * Act-one chips appear one by one as the window rises, then drift outwards and fade when the
+ * SFTP browser wipes in; act-two chips arrive one by one over it and stay.
+ */
 .chip {
-  --in: clamp(0, (var(--a) - var(--d)) * 5, 1);
+  --in1: clamp(0, (var(--a) - var(--d)) * 5, 1);
+  --in2: clamp(0, (var(--b) - var(--d)) * 4, 1);
+  --in: calc(var(--in1) * (1 - var(--act2)) + var(--in2) * var(--act2));
+  --out: calc(var(--b) * (1 - var(--act2)));
   position: absolute;
   left: var(--x);
   top: var(--y);
@@ -564,9 +619,8 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   padding: 9px 14px 9px 9px;
   border-radius: 16px;
   border: 1px solid rgb(255 255 255 / 0.14);
-  background: rgb(18 16 28 / 0.62);
-  backdrop-filter: blur(16px) saturate(1.4);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  /* Solid glass: a backdrop blur on something that moves every frame is too costly. */
+  background: linear-gradient(180deg, rgb(34 30 52 / 0.92), rgb(18 16 28 / 0.9));
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.1),
     0 20px 50px -18px rgb(0 0 0 / 0.8);
@@ -575,12 +629,13 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   white-space: nowrap;
   transform: translate(-50%, -50%)
     translate3d(
-      calc(var(--dx) * var(--b) * 1vw),
-      calc(var(--dy) * var(--b) * 1vh + (1 - var(--in)) * 24px),
+      calc(var(--dx) * var(--out) * 1vw),
+      calc(var(--dy) * var(--out) * 1vh + (1 - var(--in)) * 24px),
       calc(var(--z) * var(--in))
     )
     scale(calc(0.7 + var(--in) * 0.3));
-  opacity: calc(var(--in) * (1 - var(--b) * 1.3));
+  opacity: calc(var(--in) * (1 - var(--out) * 1.6));
+  will-change: transform, opacity;
 }
 .chip-icon {
   display: grid;
@@ -625,14 +680,21 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   border-radius: 999px;
   border: 1px solid var(--border);
   background: color-mix(in oklab, var(--bg) 55%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   font-size: 14px;
   font-weight: 560;
   color: var(--text-2);
   white-space: nowrap;
-  transform: translate(-50%, calc((1 - var(--b)) * 30px));
-  opacity: clamp(0, var(--b) * 2 - 0.4, 1);
+}
+/* The terminal's caption once the window has landed, the SFTP one once the wipe is through. */
+.cap-1 {
+  --c: calc(clamp(0, (var(--a) - 0.8) * 5, 1) * clamp(0, 1 - var(--b) * 3, 1));
+  transform: translate(-50%, calc((1 - var(--c)) * 24px));
+  opacity: var(--c);
+}
+.cap-2 {
+  --c: clamp(0, var(--b) * 2.2 - 0.9, 1);
+  transform: translate(-50%, calc((1 - var(--c)) * 24px));
+  opacity: var(--c);
 }
 
 .cap-phone {
@@ -692,11 +754,11 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
 /* Phones: a phone instead of a desktop window, and a shorter scene. */
 @media (max-width: 640px) {
   .hero {
-    height: 230vh;
+    height: 270vh;
   }
   .device {
-    --w: min(300px, 70vw, calc((100svh - 140px) * 0.5));
-    aspect-ratio: 390 / 820;
+    --w: min(290px, 66vw, calc((100svh - 150px) * 0.48));
+    aspect-ratio: 1 / 2.08;
     transform: translate3d(0, calc((1 - var(--ae)) * 52svh), 0)
       rotateX(calc((1 - var(--ae)) * 30deg)) scale(calc(0.8 + var(--ae) * 0.2));
   }
@@ -708,19 +770,38 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
     position: absolute;
     inset: 0;
   }
+  /* Act two on a phone: the same frame, its screen cross-fading to SFTP. */
+  .phone-2 {
+    opacity: clamp(0, var(--b) * 2.5 - 0.5, 1);
+  }
   .chip {
     --x: 50% !important;
   }
   .c1 {
-    --y: 14% !important;
+    --y: 12% !important;
   }
   .c2 {
-    --y: 34% !important;
+    --y: 32% !important;
   }
   .c3 {
-    --y: 66% !important;
+    --y: 52% !important;
   }
   .c4 {
+    --y: 72% !important;
+  }
+  .c5 {
+    --y: 90% !important;
+  }
+  .c6 {
+    --y: 16% !important;
+  }
+  .c7 {
+    --y: 40% !important;
+  }
+  .c8 {
+    --y: 64% !important;
+  }
+  .c9 {
     --y: 86% !important;
   }
   .caption {
@@ -735,10 +816,6 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   }
   .copy {
     padding-top: calc(var(--nav-h) + 20px);
-  }
-  .kicker {
-    font-size: 12px;
-    margin-bottom: 18px;
   }
 }
 
