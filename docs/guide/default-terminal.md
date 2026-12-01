@@ -15,6 +15,8 @@ termwire ssh://user@host:port
 termwire <directory>
 ```
 
+`tw` is a short name for `termwire` wherever the command is installed: on Windows through App Paths (see below), on Linux through the `.deb` and `.rpm` packages.
+
 | Option                                                   | What it does                                                                                                                                                                  |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-e <program> [args…]`                                   | Runs the program in a new local tab instead of your shell; the tab ends when it exits. Everything after `-e` belongs to the command. `--command`, `-x` and `--` are the same. |
@@ -35,8 +37,10 @@ An `ssh://` link only ever connects: the user name, host and port are used, and 
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | "Open in Termwire" for folders | `Software\Classes\Directory\shell`, `Directory\Background\shell` and `Drive\shell` → `termwire --working-directory "<folder>"`              |
 | Handle ssh:// links            | The `Termwire.ssh` ProgID, Termwire's capabilities in `Software\RegisteredApplications`, and the `ssh` scheme if no other app registered it |
-| Start from Run                 | `Software\Microsoft\Windows\CurrentVersion\App Paths\termwire.exe`, so <kbd>Win</kbd>+<kbd>R</kbd> → `termwire` and `start termwire` work   |
+| Start from Run and Explorer    | `Software\Microsoft\Windows\CurrentVersion\App Paths\termwire.exe` and `tw.exe`, so `termwire` and `tw` work in Run, Explorer and `start`   |
 
+- Type `termwire` or `tw` into **Explorer's address bar** to open a tab in the folder you are looking at. Windows starts such commands in the current folder, and Termwire opens a local tab wherever it is started without arguments, except from its own folder (Start menu and taskbar shortcuts start there, and open no tab) or the Windows folder. The same works from <kbd>Win</kbd>+<kbd>R</kbd> (your user folder) and for `start tw` in a terminal.
+- `tw` is only registered if no other program uses the name, and switching the option off only removes it if it still points at Termwire.
 - On Windows 11 the folder entry is in the classic menu: right-click → **Show more options**, or <kbd>Shift</kbd>+right-click. The compact Windows 11 menu only shows entries of packaged apps.
 - If another app is already chosen for `ssh://` links, Windows keeps using it. Termwire then says so and opens **Settings → Apps → Default apps → Termwire**, where you pick it for `SSH`.
 - Uninstalling with the setup `.exe` removes the entries. With the `.msi`, switch the options off first.
@@ -80,6 +84,8 @@ X-TerminalArgTitle=--title=
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Make Termwire the default terminal | Puts `Termwire.desktop` first in `~/.config/xdg-terminals.list` (and in a desktop-specific list such as `gnome-xdg-terminals.list` if you have one), the [xdg-terminal-exec](https://gitlab.freedesktop.org/terminal-wg/specifications) choice used by launchers and file managers that support it. |
 | Handle ssh:// links                | Runs `xdg-mime default Termwire.desktop x-scheme-handler/ssh` (or edits `~/.config/mimeapps.list`). Switching it off gives the previous handler back.                                                                                                                                               |
+
+The `.deb` and `.rpm` packages also link `/usr/bin/tw` to `termwire`, unless another package already uses that name; uninstalling removes the link again.
 
 Without an installed desktop entry (an AppImage, a source build), Termwire writes one for itself to `~/.local/share/applications/Termwire.desktop` and removes it again when both options are off.
 

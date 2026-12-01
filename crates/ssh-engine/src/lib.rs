@@ -48,6 +48,8 @@
 //! * [`Connection`] offers shells, exec (also as a byte stream, [`ExecStream`]), SFTP,
 //!   local/remote/dynamic forwarding and agent forwarding (an in-process, read-only agent
 //!   serving the target hop's keys).
+//! * X11 forwarding ([`x11`]) hands the server a fake cookie and swaps in the real one only
+//!   for X11 channels that present it, so the display's cookie never leaves this machine.
 //!
 //! # Secrets
 //!
@@ -71,6 +73,8 @@ mod options;
 pub mod proxy;
 mod session;
 mod signer;
+mod transport;
+pub mod x11;
 
 pub use algorithms::{AlgorithmOptions, NegotiatedAlgorithms};
 pub use connection::{Connection, HopInfo, connect};
@@ -85,6 +89,7 @@ pub use proxy::{Proxy, ProxyAuth, ProxyKind};
 pub use session::{
     ExecOptions, ExecOutput, ExecStream, ShellEvent, ShellHandle, ShellRequest, Signal,
 };
+pub use x11::{X11Display, X11Error, X11Forward};
 
 /// Re-exported dependencies whose types appear in the public API.
 pub use russh::keys::ssh_key;

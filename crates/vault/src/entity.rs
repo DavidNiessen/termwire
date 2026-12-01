@@ -2,8 +2,8 @@
 //! Mapping between model entities and vault record kinds.
 
 use core_model::{
-    CloudIntegration, Group, Host, Identity, KeyMeta, KnownHost, PortForwardRule, Snippet,
-    SnippetPackage, Validate, WorkspaceTemplate,
+    CloudIntegration, Group, Host, Identity, KeyMeta, KnownHost, PortForwardRule, Runbook,
+    RunbookRun, Snippet, SnippetPackage, Validate, WorkspaceTemplate,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -59,6 +59,17 @@ entity!(PortForwardRule, "forward", validate);
 entity!(SnippetPackage, "package");
 entity!(KnownHost, "knownHost");
 entity!(WorkspaceTemplate, "workspace");
+entity!(Runbook, "runbook", validate);
+
+/// Run logs stay on the device that ran them: they hold server output, and every device keeps
+/// its own history.
+impl Entity for RunbookRun {
+    const KIND: &'static str = "runbookRun";
+    const SYNCED: bool = false;
+    fn record_id(&self) -> String {
+        self.id.to_string()
+    }
+}
 
 impl Entity for KeyMeta {
     const KIND: &'static str = "key";

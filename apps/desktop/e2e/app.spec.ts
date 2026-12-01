@@ -298,6 +298,68 @@ test('creates a snippet', async ({ page, isMobile }) => {
   await expect(page.getByText('Show uptime').first()).toBeVisible();
 });
 
+test('runs a runbook on two hosts, waits for a confirmation and keeps the log', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'covered by the desktop layout');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Runbooks', exact: true }).click();
+  await page.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const start = page.getByRole('dialog', { name: 'Run “Deploy the web app”' });
+  await expect(start.getByLabel('branch')).toHaveValue('main');
+  await start.getByLabel('branch').fill('release');
+  await expect(start.getByText('git pull --ff-only origin release')).toBeVisible();
+  await start.getByRole('button', { name: 'Run on 2 hosts' }).click();
+
+  const run = page.getByRole('dialog', { name: 'Deploy the web app' });
+  await expect(run.getByRole('alert')).toContainText('Restart the service');
+  await expect(
+    run.getByRole('button', { name: 'api-prod-eu-1 · Pull the release' }).getByRole('img', {
+      name: 'Succeeded',
+    }),
+  ).toBeVisible();
+  await run.getByRole('button', { name: 'Continue' }).click();
+  await expect(run.getByText('Succeeded', { exact: true }).first()).toBeVisible();
+  await run.getByRole('button', { name: 'web-staging · Health check' }).click();
+  await expect(run.getByText('curl -fsS localhost:8080/health')).toBeVisible();
+  await run.getByRole('button', { name: 'Close' }).first().click();
+
+  await page.getByRole('button', { name: 'History' }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Runs of “Deploy the web app”' })).toContainText(
+    '2 hosts',
+  );
+});
+
+test('creates a runbook and stops a failing run', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'covered by the desktop layout');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Runbooks', exact: true }).click();
+  await page.getByRole('button', { name: 'New runbook' }).first().click();
+  const editor = page.getByRole('dialog', { name: 'New runbook' });
+  await editor.getByLabel('Name', { exact: true }).fill('Check disks');
+  await editor.getByLabel('Name of step 1').fill('Fail');
+  await editor.getByLabel('Script of step 1').fill('exit 3');
+  await editor.getByRole('button', { name: 'Add step' }).click();
+  await editor.getByLabel('Name of step 2').fill('Never');
+  await editor.getByLabel('Script of step 2').fill('df -h');
+  await editor.getByRole('button', { name: 'Save' }).click();
+
+  await page
+    .getByText('Check disks')
+    .locator('xpath=ancestor::div[contains(@class,"flex-col")][1]')
+    .getByRole('button', { name: 'Run', exact: true })
+    .click();
+  const start = page.getByRole('dialog', { name: 'Run “Check disks”' });
+  await start.getByRole('checkbox', { name: 'nas' }).check();
+  await start.getByRole('button', { name: 'Run on 1 host' }).click();
+  const run = page.getByRole('dialog', { name: 'Check disks' });
+  await expect(run.getByText('Failed', { exact: true })).toBeVisible();
+  await expect(
+    run.getByRole('button', { name: 'nas · Never' }).getByRole('img', { name: 'Skipped' }),
+  ).toBeVisible();
+});
+
 test('has no critical accessibility violations', async ({ page }) => {
   await unlock(page);
   const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
@@ -693,7 +755,15 @@ test('reaches the vault menu, palette, SFTP and session tools from a phone', asy
 test('keeps every vault section within the phone screen', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'checks the phone layout');
   await unlock(page);
-  for (const name of ['Hosts', 'Keychain', 'Port Forwarding', 'Snippets', 'Known Hosts', 'Logs']) {
+  for (const name of [
+    'Hosts',
+    'Keychain',
+    'Port Forwarding',
+    'Snippets',
+    'Runbooks',
+    'Known Hosts',
+    'Logs',
+  ]) {
     await page.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
     const overflow = await page.evaluate(() => {
       const vw = document.documentElement.clientWidth;

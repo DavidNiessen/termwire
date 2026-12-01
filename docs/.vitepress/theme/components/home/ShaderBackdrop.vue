@@ -81,7 +81,8 @@ function compile(type: number, src: string) {
 function resize() {
   const c = canvas.value;
   if (!c || !gl) return;
-  const scale = Math.min(window.devicePixelRatio || 1, 2) * 0.45;
+  // It is a soft blur anyway: a third of the CSS resolution, whatever the screen's density.
+  const scale = 0.34;
   c.width = Math.max(1, Math.round(c.clientWidth * scale));
   c.height = Math.max(1, Math.round(c.clientHeight * scale));
   gl.viewport(0, 0, c.width, c.height);
@@ -98,8 +99,13 @@ function draw(now: number) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
+/** About 30 frames a second: the aurora drifts slowly, and the main thread has scrolling to do. */
+let last = 0;
 function loop(now: number) {
-  draw(now);
+  if (now - last >= 32) {
+    last = now;
+    draw(now);
+  }
   raf = running ? requestAnimationFrame(loop) : 0;
 }
 function play() {

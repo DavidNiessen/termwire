@@ -11,6 +11,7 @@ pub mod keys;
 pub mod launch;
 pub mod logs;
 pub mod platform;
+pub mod runbooks;
 pub mod sessions;
 pub mod sync;
 pub mod update;

@@ -8,6 +8,7 @@ import {
   Fingerprint,
   History,
   KeyRound,
+  ListChecks,
   Lock,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,7 +26,14 @@ import { Logo } from '@/components/Logo';
 import { Tooltip } from '@/components/ui/controls';
 import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
-import { useForwards, useHosts, useKeys, useKnownHosts, useSnippets } from '@/lib/queries';
+import {
+  useForwards,
+  useHosts,
+  useKeys,
+  useKnownHosts,
+  useRunbooks,
+  useSnippets,
+} from '@/lib/queries';
 import type { VaultStatus } from '@/lib/ipc';
 import { useApp, type VaultSection } from '@/stores/app';
 
@@ -37,6 +45,7 @@ export const SECTIONS: { id: VaultSection; icon: ReactNode; key: string }[] = [
   { id: 'keychain', icon: <KeyRound />, key: 'nav.keychain' },
   { id: 'forwarding', icon: <ArrowRightLeft />, key: 'nav.forwarding' },
   { id: 'snippets', icon: <Code2 />, key: 'nav.snippets' },
+  { id: 'runbooks', icon: <ListChecks />, key: 'nav.runbooks' },
   { id: 'knownHosts', icon: <Fingerprint />, key: 'nav.knownHosts' },
   { id: 'logs', icon: <History />, key: 'nav.logs' },
 ];
@@ -47,8 +56,9 @@ function useSectionCounts(): Partial<Record<VaultSection, number>> {
   const keys = useKeys().data?.length;
   const forwards = useForwards().data?.length;
   const snippets = useSnippets().data?.length;
+  const runbooks = useRunbooks().data?.length;
   const knownHosts = useKnownHosts().data?.length;
-  return { hosts, keychain: keys, forwarding: forwards, snippets, knownHosts };
+  return { hosts, keychain: keys, forwarding: forwards, snippets, runbooks, knownHosts };
 }
 
 /**

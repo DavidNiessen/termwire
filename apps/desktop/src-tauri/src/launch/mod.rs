@@ -63,10 +63,30 @@ mod runtime {
 
     /// Handles a command line: that of this process, or one a second launch forwarded.
     pub fn handle_args(app: &tauri::AppHandle, argv: &[String], cwd: &str) {
+        #[cfg(windows)]
+        if let Some(request) = bare_launch(argv, cwd) {
+            enqueue(app, vec![request]);
+            return;
+        }
         match super::args::parse(argv, cwd) {
             Ok(requests) => enqueue(app, requests),
             Err(e) => log::warn!("ignoring the command line: {e}"),
         }
+    }
+
+    /// `termwire` or `tw` typed into Explorer's address bar, Run or a shell: a tab in that
+    /// folder (see [`super::args::bare_launch`]).
+    #[cfg(windows)]
+    fn bare_launch(argv: &[String], cwd: &str) -> Option<LaunchRequest> {
+        let exe = std::env::current_exe().ok();
+        let own_dir = exe
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .map(|d| d.to_string_lossy().into_owned());
+        let system_dir = std::env::var("SystemRoot")
+            .or_else(|_| std::env::var("windir"))
+            .ok();
+        super::args::bare_launch(argv, cwd, own_dir.as_deref(), system_dir.as_deref())
     }
 
     /// Handles URLs macOS opened the app with: `ssh://` links and Finder files and folders.

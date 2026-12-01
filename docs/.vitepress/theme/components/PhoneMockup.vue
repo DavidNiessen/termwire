@@ -52,8 +52,8 @@ const meta = PHONE_SHOTS[props.shot];
         <img
           :src="withBase(`/screens/${shot}.webp`)"
           :alt="alt"
-          width="780"
-          height="1328"
+          width="786"
+          height="1518"
           :loading="lazy ? 'lazy' : undefined"
         />
         <div class="home-strip" aria-hidden="true"><span class="indicator" /></div>
@@ -94,7 +94,7 @@ const meta = PHONE_SHOTS[props.shot];
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 11cqw;
+  height: 13.6cqw;
   padding: 0 8cqw;
   background: var(--top);
   color: #f2f1f7;
@@ -106,9 +106,9 @@ const meta = PHONE_SHOTS[props.shot];
 .island {
   position: absolute;
   left: 50%;
-  top: 2.6cqw;
-  width: 26cqw;
-  height: 7.4cqw;
+  top: 3.2cqw;
+  width: 27cqw;
+  height: 8cqw;
   transform: translateX(-50%);
   border-radius: 99px;
   background: #000;
@@ -127,7 +127,7 @@ const meta = PHONE_SHOTS[props.shot];
 .home-strip {
   display: grid;
   place-items: center;
-  height: 6cqw;
+  height: 8cqw;
   background: var(--bottom);
 }
 .indicator {

@@ -51,6 +51,7 @@ import {
 } from '../features/palette/shortcuts';
 import { SettingsView } from '../features/settings/SettingsView';
 import { SftpView } from '../features/sftp/SftpView';
+import { RunbooksView } from '../features/runbooks/RunbooksView';
 import { SnippetsView } from '../features/snippets/SnippetsView';
 import { TerminalSidePanel } from '../features/terminal/SidePanel';
 import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
@@ -276,6 +277,8 @@ function SectionView({
       return <ForwardingView />;
     case 'snippets':
       return <SnippetsView />;
+    case 'runbooks':
+      return <RunbooksView />;
     case 'knownHosts':
       return <KnownHostsView onImport={onImport} />;
     case 'logs':

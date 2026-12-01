@@ -144,6 +144,20 @@ export const commands = {
 	listWorkspaces: (options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceTemplate_Serialize[]>("list_workspaces", undefined, options),
 	saveWorkspace: (entity: WorkspaceTemplate_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceTemplate_Serialize>("save_workspace", { entity }, options),
 	deleteWorkspace: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_workspace", { id }, options),
+	listRunbooks: (options?: InvokeOptions) => __TAURI_INVOKE<Runbook_Serialize[]>("list_runbooks", undefined, options),
+	saveRunbook: (entity: Runbook_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Runbook_Serialize>("save_runbook", { entity }, options),
+	/**  Deletes a runbook and the run logs kept for it. */
+	deleteRunbook: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_runbook", { id }, options),
+	/**  Lists finished runs kept on this device and the runs in progress, newest first. */
+	listRunbookRuns: (runbookId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RunbookRun_Serialize[]>("list_runbook_runs", { runbookId }, options),
+	/**  Deletes a finished run's log. */
+	deleteRunbookRun: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_runbook_run", { id }, options),
+	/**  Starts a runbook on the given hosts. Every variable without a default needs a value. */
+	runbookStart: (runbookId: string, hostIds: string[], values: RunbookValue[], options?: InvokeOptions) => __TAURI_INVOKE<RunbookRun_Serialize>("runbook_start", { runbookId, hostIds, values }, options),
+	/**  Answers the confirmation a run is waiting for. */
+	runbookRespond: (runId: string, proceed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("runbook_respond", { runId, proceed }, options),
+	/**  Stops a run. Steps that are running are abandoned; the rest are skipped. */
+	runbookCancel: (runId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("runbook_cancel", { runId }, options),
 	/**  Stores a secret (password, token, passphrase). Returns an opaque reference. */
 	storeSecret: (value: string, existing: SecretRef | null, deviceOnly: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SecretRef>("store_secret", { value, existing, deviceOnly }, options),
 	/**  Deletes a stored secret. */
@@ -934,6 +948,25 @@ export type HostKeyPolicy =
 "strict";
 
 export type HostKeyStatus = "unknown" | "changed" | "revoked";
+
+/**  Results of a run on one host. */
+export type HostRunResult = HostRunResult_Serialize | HostRunResult_Deserialize;
+
+/**  Results of a run on one host. */
+export type HostRunResult_Deserialize = {
+	host: HostId,
+	/**  Host label at the time of the run. */
+	label: string,
+	steps: StepResult_Deserialize[],
+};
+
+/**  Results of a run on one host. */
+export type HostRunResult_Serialize = {
+	host: HostId,
+	/**  Host label at the time of the run. */
+	label: string,
+	steps: StepResult_Serialize[],
+};
 
 /**  A remote machine reachable through one or more protocols. */
 export type Host_Deserialize = {
@@ -1759,6 +1792,142 @@ export type RotationResult_Serialize = {
 /**  Identifier of a [`crate::PortForwardRule`]. */
 export type RuleId = string;
 
+/**  State of a whole run. */
+export type RunStatus = "running" | 
+/**  Waiting for the user to confirm the step in [`RunbookRun::waiting_step`]. */
+"waiting" | "succeeded" | "failed" | "cancelled";
+
+/**
+ *  An ordered list of steps run on one or many hosts, with variables, checks and
+ *  confirmations.
+ */
+export type Runbook = Runbook_Serialize | Runbook_Deserialize;
+
+/**  Identifier of a [`crate::Runbook`]. */
+export type RunbookId = string;
+
+/**  One execution of a [`Runbook`], kept as a log on the device that ran it. */
+export type RunbookRun = RunbookRun_Serialize | RunbookRun_Deserialize;
+
+/**  Payload of a `runbook://run` event. */
+export type RunbookRunEvent = RunbookRunEvent_Serialize | RunbookRunEvent_Deserialize;
+
+/**  Payload of a `runbook://run` event. */
+export type RunbookRunEvent_Deserialize = {
+	run: RunbookRun_Deserialize,
+};
+
+/**  Payload of a `runbook://run` event. */
+export type RunbookRunEvent_Serialize = {
+	run: RunbookRun_Serialize,
+};
+
+/**  Identifier of a [`crate::RunbookRun`]. */
+export type RunbookRunId = string;
+
+/**  One execution of a [`Runbook`], kept as a log on the device that ran it. */
+export type RunbookRun_Deserialize = {
+	id: RunbookRunId,
+	runbook: RunbookId,
+	/**  Runbook label at the time of the run. */
+	label: string,
+	/**  Step labels at the time of the run. */
+	stepLabels: string[],
+	status: RunStatus,
+	waitingStep?: number | null,
+	hosts: HostRunResult_Deserialize[],
+	startedAt: number | null,
+	finishedAt?: number | null,
+};
+
+/**  One execution of a [`Runbook`], kept as a log on the device that ran it. */
+export type RunbookRun_Serialize = {
+	id: RunbookRunId,
+	runbook: RunbookId,
+	/**  Runbook label at the time of the run. */
+	label: string,
+	/**  Step labels at the time of the run. */
+	stepLabels: string[],
+	status: RunStatus,
+	waitingStep: number | null,
+	hosts: HostRunResult_Serialize[],
+	startedAt: number | null,
+	finishedAt: number | null,
+};
+
+/**  One step of a [`Runbook`]: a script run on every target host without a terminal. */
+export type RunbookStep = RunbookStep_Serialize | RunbookStep_Deserialize;
+
+/**  One step of a [`Runbook`]: a script run on every target host without a terminal. */
+export type RunbookStep_Deserialize = {
+	label: string,
+	/**  Shell script with optional `{{variables}}`, run with the login shell of the server. */
+	script: string,
+	/**  Ask before this step starts (once, for all hosts). */
+	confirm?: boolean,
+	/**  Run the next steps on a host even if this one fails there. */
+	continueOnError?: boolean,
+	/**  The step only succeeds if its output (stdout or stderr) contains this text. */
+	expect?: string | null,
+	/**  Seconds before the step is given up (default [`RunbookStep::DEFAULT_TIMEOUT_SECS`]). */
+	timeoutSecs?: number | null,
+};
+
+/**  One step of a [`Runbook`]: a script run on every target host without a terminal. */
+export type RunbookStep_Serialize = {
+	label: string,
+	/**  Shell script with optional `{{variables}}`, run with the login shell of the server. */
+	script: string,
+	/**  Ask before this step starts (once, for all hosts). */
+	confirm: boolean,
+	/**  Run the next steps on a host even if this one fails there. */
+	continueOnError: boolean,
+	/**  The step only succeeds if its output (stdout or stderr) contains this text. */
+	expect: string | null,
+	/**  Seconds before the step is given up (default [`RunbookStep::DEFAULT_TIMEOUT_SECS`]). */
+	timeoutSecs: number | null,
+};
+
+/**  A value for one `{{variable}}` of a runbook. */
+export type RunbookValue = {
+	name: string,
+	value: string,
+};
+
+/**
+ *  An ordered list of steps run on one or many hosts, with variables, checks and
+ *  confirmations.
+ */
+export type Runbook_Deserialize = {
+	id: RunbookId,
+	label: string,
+	description?: string,
+	steps: RunbookStep_Deserialize[],
+	tags?: string[],
+	/**  Hosts selected the last time the runbook was run. */
+	targets?: HostId[],
+	runCount?: number,
+	createdAt?: number | null,
+	updatedAt?: number | null,
+};
+
+/**
+ *  An ordered list of steps run on one or many hosts, with variables, checks and
+ *  confirmations.
+ */
+export type Runbook_Serialize = {
+	id: RunbookId,
+	label: string,
+	description: string,
+	steps: RunbookStep_Serialize[],
+	tags: string[],
+	/**  Hosts selected the last time the runbook was run. */
+	targets: HostId[],
+	runCount: number,
+	createdAt: number | null,
+	updatedAt: number | null,
+};
+
 /**  Identifier of a secret blob stored in the vault (password, private key, token). */
 export type SecretRef = string;
 
@@ -1986,6 +2155,38 @@ export type SshConfig_Serialize = {
 	x11Forwarding: boolean | null,
 	connectTimeoutSecs: number | null,
 };
+
+/**  Result of one step on one host. */
+export type StepResult = StepResult_Serialize | StepResult_Deserialize;
+
+/**  Result of one step on one host. */
+export type StepResult_Deserialize = {
+	status: StepStatus,
+	exitStatus?: number | null,
+	/**  Combined stdout and stderr, shortened to [`RunbookRun::MAX_STEP_OUTPUT`] bytes. */
+	output?: string,
+	/**  Why the step failed or was skipped, if not obvious from the exit status. */
+	note?: string | null,
+	startedAt?: number | null,
+	finishedAt?: number | null,
+};
+
+/**  Result of one step on one host. */
+export type StepResult_Serialize = {
+	status: StepStatus,
+	exitStatus: number | null,
+	/**  Combined stdout and stderr, shortened to [`RunbookRun::MAX_STEP_OUTPUT`] bytes. */
+	output: string,
+	/**  Why the step failed or was skipped, if not obvious from the exit status. */
+	note: string | null,
+	startedAt: number | null,
+	finishedAt: number | null,
+};
+
+/**  State of one step on one host in a [`RunbookRun`]. */
+export type StepStatus = "pending" | "running" | "succeeded" | "failed" | 
+/**  Not run: an earlier step failed, the host could not be reached or the run was stopped. */
+"skipped";
 
 export type SyncSummary = {
 	uploaded: number,

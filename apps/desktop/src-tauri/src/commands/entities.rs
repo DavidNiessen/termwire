@@ -8,7 +8,7 @@ use crate::error::{CmdError, CmdResult, JsonValue};
 use crate::state::AppState;
 use core_model::{
     Group, GroupId, Host, HostId, Identity, KeyMeta, KnownHost, PortForwardRule, ResolvedConfig,
-    Resolver, SecretRef, Snippet, SnippetPackage, WorkspaceTemplate,
+    Resolver, Runbook, SecretRef, Snippet, SnippetPackage, WorkspaceTemplate,
 };
 use serde::Serialize;
 use specta::Type;
@@ -143,6 +143,22 @@ crud!(
             e.created_at = now;
         }
         e.updated_at = now;
+    }
+);
+crud!(
+    Runbook,
+    list_runbooks,
+    save_runbook,
+    delete_runbook_record,
+    "runbook",
+    |e| {
+        let now = now_ms();
+        if e.created_at == 0 {
+            e.created_at = now;
+        }
+        e.updated_at = now;
+        e.tags.sort_unstable_by_key(|t| t.to_lowercase());
+        e.tags.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     }
 );
 crud!(

@@ -13,6 +13,7 @@ import {
   Eraser,
   History,
   KeyRound,
+  ListChecks,
   Lock,
   Maximize2,
   Moon,
@@ -324,6 +325,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               : null}
             {action(t('nav.keychain'), <KeyRound />, () => setSection('keychain'))}
             {action(t('nav.snippets'), <Code2 />, () => setSection('snippets'))}
+            {action(t('nav.runbooks'), <ListChecks />, () => setSection('runbooks'))}
             {action(t('hosts.import'), <Upload />, onImport)}
             {action(t('nav.settings'), <Settings />, () => setSection('settings'))}
             {action(

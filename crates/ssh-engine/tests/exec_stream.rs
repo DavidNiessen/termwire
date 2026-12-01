@@ -8,12 +8,13 @@ use russh::keys::{Algorithm, PrivateKey};
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Session};
 use russh::{Channel, ChannelId};
 use ssh_engine::{
-    AuthMethod, ConnectOptions, Hop, HostKeyCheck, HostKeyDecision, Interaction, MemoryKnownHosts,
-    connect,
+    AuthMethod, ConnectOptions, Connection, ExecStream, Hop, HostKeyCheck, HostKeyDecision,
+    Interaction, MemoryKnownHosts, connect,
 };
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 
 struct TrustOnce;
 
@@ -78,39 +79,37 @@ impl server::Handler for Echo {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn exec_stream_pipes_stdin_and_stdout() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+/// Starts the echo server on `listener` with `config`, connects to it and returns the
+/// connection.
+async fn connect_to_echo(listener: TcpListener, config: server::Config) -> Connection {
     let port = listener.local_addr().unwrap().port();
     let key = PrivateKey::random(&mut russh::keys::key::safe_rng(), Algorithm::Ed25519).unwrap();
     let config = Arc::new(server::Config {
         keys: vec![key],
-        ..Default::default()
+        ..config
     });
     tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
         let running = server::run_stream(config, socket, Echo).await.unwrap();
         let _ = running.await;
     });
-
     let opts = ConnectOptions::new(
         Hop::new("127.0.0.1", port, "git").with_auth(AuthMethod::password("pw")),
     );
-    let conn = connect(
+    connect(
         opts,
         Arc::new(TrustOnce),
         Arc::new(MemoryKnownHosts::default()),
     )
     .await
-    .unwrap();
+    .unwrap()
+}
 
-    // More than the channel window and the stream buffers, in both directions at once.
-    let stream = conn
-        .exec_stream("git-upload-pack 'me/vault.git'")
-        .await
-        .unwrap();
-    let stderr = stream.stderr_reader();
-    let data: Vec<u8> = (0..1_500_000u32).map(|i| (i % 251) as u8).collect();
+/// Writes `len` bytes to `stream` while reading the echo concurrently; returns the stream.
+/// A stall fails the test after a while instead of waiting for the server's 10-minute
+/// inactivity timeout.
+async fn echo_concurrently(stream: ExecStream, len: u32) -> ExecStream {
+    let data: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
     let (mut read, mut write) = tokio::io::split(stream);
     let sending = async {
         write.write_all(&data).await.unwrap();
@@ -121,14 +120,32 @@ async fn exec_stream_pipes_stdin_and_stdout() {
         read.read_to_end(&mut out).await.unwrap();
         out
     };
-    let ((), echoed) = tokio::join!(sending, receiving);
+    let ((), echoed) = tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::join!(sending, receiving)
+    })
+    .await
+    .expect("the echo stalled");
     assert_eq!(echoed.len(), data.len());
     assert!(
         echoed.iter().zip(&data).all(|(a, b)| a == b),
         "echo differs"
     );
+    read.unsplit(write)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exec_stream_pipes_stdin_and_stdout() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let conn = connect_to_echo(listener, server::Config::default()).await;
+
+    // More than the channel window and the stream buffers, in both directions at once.
+    let stream = conn
+        .exec_stream("git-upload-pack 'me/vault.git'")
+        .await
+        .unwrap();
+    let stderr = stream.stderr_reader();
+    let stream = echo_concurrently(stream, 1_500_000).await;
     assert_eq!(stderr(), "running git-upload-pack 'me/vault.git'\n");
-    let stream = read.unsplit(write);
     assert_eq!(stream.exit_status(), Some(7));
 
     // A second command on the same connection; a refused one is an error.
@@ -139,5 +156,28 @@ async fn exec_stream_pipes_stdin_and_stdout() {
     again.read_to_string(&mut out).await.unwrap();
     assert_eq!(out, "ping");
     assert!(conn.exec_stream("refuse").await.is_err());
+    conn.close().await;
+}
+
+/// russh's server, like its client, stops reading while its writes are blocked. When more
+/// data is in flight than the socket buffers hold, both ends used to block writing and the
+/// echo stalled until the server's inactivity timeout (what intermittently failed the test
+/// above on macOS, whose loopback buffers are smaller than the 2 MiB windows). Tiny server
+/// socket buffers and a huge server window make that state certain on any platform.
+#[tokio::test(flavor = "multi_thread")]
+async fn exec_stream_survives_a_peer_that_stops_reading_while_writing() {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.set_send_buffer_size(4096).unwrap();
+    socket.set_recv_buffer_size(4096).unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = socket.listen(1).unwrap();
+    let config = server::Config {
+        window_size: 64 << 20,
+        ..Default::default()
+    };
+    let conn = connect_to_echo(listener, config).await;
+    let stream = conn.exec_stream("cat").await.unwrap();
+    let stream = echo_concurrently(stream, 4_000_000).await;
+    assert_eq!(stream.exit_status(), Some(7));
     conn.close().await;
 }
