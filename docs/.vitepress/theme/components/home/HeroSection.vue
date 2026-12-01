@@ -460,19 +460,20 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
         </div>
         <div class="acts">
           <article v-for="(t, i) in ACTS" :key="t.kicker" class="act" :class="`act-${i + 1}`">
-            <span class="act-num" aria-hidden="true">0{{ i + 1 }}</span>
-            <p class="act-kicker">
-              <span class="mono act-count">0{{ i + 1 }} / 03</span>
-              <span class="act-bars" aria-hidden="true">
-                <i v-for="n in 3" :key="n" :class="{ on: n <= i + 1 }" />
-              </span>
-              {{ t.kicker }}
-            </p>
-            <h2 class="act-title">
-              <span v-for="(line, k) in t.lines" :key="k" class="act-line" :style="{ '--k': k }"
-                ><span>{{ line }}</span></span
-              >
-            </h2>
+            <div class="act-head">
+              <p class="act-kicker">
+                <span class="mono act-count">0{{ i + 1 }} / 03</span>
+                <span class="act-bars" aria-hidden="true">
+                  <i v-for="n in 3" :key="n" :class="{ on: n <= i + 1 }" />
+                </span>
+                {{ t.kicker }}
+              </p>
+              <h2 class="act-title">
+                <span v-for="(line, k) in t.lines" :key="k" class="act-line" :style="{ '--k': k }"
+                  ><span>{{ line }}</span></span
+                >
+              </h2>
+            </div>
             <p class="act-text">{{ t.text }}</p>
           </article>
         </div>
@@ -491,8 +492,8 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
  * Timeline (p = pin progress):
  *   --a  0 → 1 over p 0 … 0.4     the copy leaves, the window stands up and grows (terminal)
  *   --ae           the same, eased out
- *   --b  0 → 1 over p 0.44 … 0.6  the vault's home view wipes in
- *   --v  0 → 1 over p 0.68 … 0.84 the SFTP browser wipes in
+ *   --b  0 → 1 over p 0.44 … 0.6  the vault's home view takes over
+ *   --v  0 → 1 over p 0.68 … 0.84 the SFTP browser takes over
  */
 .hero {
   --p: 0;
@@ -502,11 +503,8 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
   --ae: calc(var(--a) * (2 - var(--a)));
   --b: clamp(0, (var(--p) - 0.44) * 6.25, 1);
   --v: clamp(0, (var(--p) - 0.68) * 6.25, 1);
-  /* Once the window has landed it moves aside for each act's text: right, left, right. */
+  /* Once the window has landed it rises a little to make room for the act's words beneath it. */
   --settle: clamp(0, (var(--a) - 0.6) * 2.5, 1);
-  --side: calc(var(--settle) - 2 * var(--b) + 2 * var(--v));
-  --shift: 16vw;
-  --shrink: 0.22;
   position: relative;
   height: 420vh;
   isolation: isolate;
@@ -653,16 +651,15 @@ h1 .plx {
   pointer-events: none;
 }
 .device {
-  --w: min(1160px, 90vw, calc((100svh - 200px) * 1.6));
+  --w: min(1100px, 86vw, calc((100svh - 330px) * 1.6));
   position: relative;
   width: var(--w);
   aspect-ratio: 16 / 10;
   transform-style: preserve-3d;
   /* Act one: from leaning back low in the viewport to upright and centred. */
-  transform: translate3d(calc(var(--side) * var(--shift)), calc((1 - var(--ae)) * 68svh + 2svh), 0)
+  transform: translate3d(0, calc((1 - var(--ae)) * 68svh + 2svh - var(--settle) * 9svh), 0)
     rotateX(calc((1 - var(--ae)) * 38deg + var(--ty) * 1deg))
-    rotateY(calc(var(--tx) * 1deg * (0.4 + var(--ae) * 0.6) + var(--side) * -9deg))
-    scale(calc(0.74 + var(--ae) * 0.26 - var(--settle) * var(--shrink)));
+    rotateY(calc(var(--tx) * 1deg * (0.4 + var(--ae) * 0.6))) scale(calc(0.74 + var(--ae) * 0.26));
   transform-origin: 50% 70%;
   will-change: transform;
   animation: device-in 1.4s var(--ease-out) 0.25s both;
@@ -717,25 +714,12 @@ h1 .plx {
   object-fit: cover;
   object-position: top;
 }
-/* The vault view, then SFTP, wipe in from the right with a soft edge. */
+/* The vault view, then SFTP, cross-fade in beneath the parts that change over. */
 .s2 {
-  --w2: calc(var(--b) * 140% - 20%);
+  opacity: clamp(0, (var(--b) - 0.3) * 3, 1);
 }
 .s3 {
-  --w2: calc(var(--v) * 140% - 20%);
-}
-.s2,
-.s3 {
-  mask-image: linear-gradient(
-    90deg,
-    transparent calc(100% - var(--w2) - 18%),
-    #000 calc(100% - var(--w2))
-  );
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent calc(100% - var(--w2) - 18%),
-    #000 calc(100% - var(--w2))
-  );
+  opacity: clamp(0, (var(--v) - 0.3) * 3, 1);
 }
 .glare {
   position: absolute;
@@ -756,8 +740,9 @@ h1 .plx {
 /*
  * The lifted interface: aligned with the screenshot inside the window's border, in the device's
  * 3D space (the window itself clips, which would flatten them). Each slice rises to its height
- * as the window stands up, drifts a little with the scroll by its height around the middle of
- * its act, and gives way to the next act's slices as the wipe crosses.
+ * as the window stands up and drifts a little with the scroll by its height. When the act
+ * changes, its parts lift off towards the viewer and fade while the next act's parts drop down
+ * into place, so the window itself never has to move.
  */
 .lifts {
   position: absolute;
@@ -778,26 +763,32 @@ h1 .plx {
   transform: translate3d(
     calc(var(--tx) * var(--z) * -0.04px),
     calc((var(--mid) - var(--p)) * var(--z) * 0.5px),
-    calc(var(--z) * (0.35 + var(--a) * 0.65) * 1px)
+    calc(var(--z) * (0.35 + var(--a) * 0.65) * 1px + var(--rise, 0px))
   );
 }
-/* Each act's parts hand over to the next while the wipe crosses the middle of the window. */
+/* Each act's parts lift off (--rise grows, they fade) and the next act's drop in (--rise shrinks). */
 .lift-1 {
   --mid: 0.3;
-  opacity: clamp(0, 1 - (var(--b) - 0.3) * 3, 1);
+  --rise: calc(clamp(0, var(--b) * 2, 1) * 180px);
+  opacity: clamp(0, 1 - var(--b) * 2.4, 1);
 }
 .lift-2 {
   --mid: 0.62;
-  opacity: calc(clamp(0, (var(--b) - 0.4) * 3, 1) * clamp(0, 1 - (var(--v) - 0.3) * 3, 1));
+  --in: clamp(0, (var(--b) - 0.35) * 2.2, 1);
+  --out: clamp(0, var(--v) * 2, 1);
+  --rise: calc((1 - var(--in)) * 180px + var(--out) * 180px);
+  opacity: calc(var(--in) * clamp(0, 1 - var(--v) * 2.4, 1));
 }
 .lift-3 {
   --mid: 0.9;
-  opacity: clamp(0, (var(--v) - 0.4) * 3, 1);
+  --in: clamp(0, (var(--v) - 0.35) * 2.2, 1);
+  --rise: calc((1 - var(--in)) * 180px);
+  opacity: var(--in);
 }
 
 /*
- * Act-one chips appear one by one as the window rises, then drift outwards and fade when the
- * SFTP browser wipes in; act-two chips arrive one by one over it and stay.
+ * Chips: each act's arrive one by one, pinned to the parts they name, and drift outwards and
+ * fade when the next act takes over; the last act's stay.
  */
 .chip {
   position: absolute;
@@ -836,7 +827,7 @@ h1 .plx {
   opacity: calc(var(--in) * (1 - var(--out) * 1.6));
   will-change: transform, opacity;
 }
-/* Each act's chips arrive with its wipe (or, for the first, as the window rises) and leave with the next. */
+/* Each act's chips arrive with it (the first as the window rises) and leave with the next. */
 .chip-act-1 {
   --in: clamp(0, (var(--a) - var(--d)) * 5, 1);
   --out: var(--b);
@@ -886,8 +877,8 @@ h1 .plx {
 }
 /* ------------------------------------------------------------ act text */
 /*
- * Each act's words, in the room the window leaves: a giant hollow numeral, a counter with three
- * bars, and the headline rising line by line out of masks. --s is the act's presence (0 … 1).
+ * Each act's words, in a band beneath the window: a 01/03 counter with three bars, the headline
+ * rising line by line out of masks, and a line of detail. --s is the act's presence (0 … 1).
  */
 .acts {
   position: absolute;
@@ -897,19 +888,15 @@ h1 .plx {
 }
 .act {
   position: absolute;
-  top: 50%;
-  width: min(30vw, 440px);
-  transform: translate3d(calc((1 - var(--s)) * var(--from) * 1vw), -50%, 0);
+  left: 50%;
+  bottom: clamp(14px, 3.5svh, 40px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
+  align-items: end;
+  column-gap: 48px;
+  width: min(1100px, 86vw);
+  transform: translate3d(-50%, calc((1 - var(--s)) * 20px), 0);
   opacity: clamp(0, var(--s) * 1.5, 1);
-}
-.act-1,
-.act-3 {
-  left: max(5vw, 24px);
-  --from: -4;
-}
-.act-2 {
-  right: max(5vw, 24px);
-  --from: 4;
 }
 .act-1 {
   --s: calc(clamp(0, (var(--a) - 0.72) * 5, 1) * clamp(0, 1 - var(--b) * 3, 1));
@@ -920,22 +907,8 @@ h1 .plx {
 .act-3 {
   --s: clamp(0, (var(--v) - 0.5) * 3, 1);
 }
-.act-num {
-  position: absolute;
-  left: -0.06em;
-  top: -0.62em;
-  z-index: -1;
-  font-size: clamp(140px, 17vw, 260px);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.06em;
-  color: transparent;
-  -webkit-text-stroke: 1px color-mix(in oklab, var(--accent) 45%, transparent);
-  transform: translate3d(calc((1 - var(--s)) * var(--from) * -2vw), 0, 0);
-}
-.act-2 .act-num {
-  left: auto;
-  right: -0.06em;
+.act-head {
+  min-width: 0;
 }
 .act-kicker {
   display: flex;
@@ -963,8 +936,8 @@ h1 .plx {
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
 }
 .act-title {
-  margin-top: 14px;
-  font-size: clamp(32px, 3.6vw, 54px);
+  margin-top: 12px;
+  font-size: clamp(30px, 3.2vw, 48px);
   line-height: 1.02;
   letter-spacing: -0.04em;
   font-weight: 620;
@@ -985,8 +958,8 @@ h1 .plx {
   color: transparent;
 }
 .act-text {
-  margin-top: 16px;
-  max-width: 380px;
+  max-width: 420px;
+  padding-bottom: 0.3em;
   font-size: 16px;
   line-height: 1.55;
   color: var(--text-2);
@@ -1027,24 +1000,14 @@ h1 .plx {
 /* ------------------------------------------------------- smaller screens */
 /* Tablets: no room beside the window, so each act's words sit beneath it. */
 @media (max-width: 1000px) {
-  .hero {
-    --shift: 0vw;
-    --shrink: 0.02;
-  }
   .device {
     --w: min(1160px, 92vw, calc((100svh - 330px) * 1.6));
-    margin-bottom: 150px;
   }
   .act {
-    top: auto;
-    bottom: clamp(16px, 4svh, 36px);
-    left: 50% !important;
-    right: auto !important;
+    display: block;
     width: min(92vw, 560px);
     text-align: center;
-    transform: translate3d(-50%, calc((1 - var(--s)) * 20px), 0);
   }
-  .act-num,
   .act-text {
     display: none;
   }
