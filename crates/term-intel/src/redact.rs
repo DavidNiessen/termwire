@@ -402,6 +402,51 @@ mod tests {
         );
     }
 
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(4000))]
+
+        #[test]
+        fn masking_twice_changes_nothing(s in "\\PC{0,200}") {
+            let (once, count) = redact_counted(&s);
+            if count == 0 {
+                proptest::prop_assert_eq!(&once, &s);
+            }
+            proptest::prop_assert_eq!(redact(&once), once);
+        }
+
+        #[test]
+        fn fragments_of_secrets_mask_the_same_twice(
+            parts in proptest::collection::vec(
+                proptest::sample::select(vec![
+                    "password", "Token", "api_key", "=", ":", " ", "\"", "'", "\n", ",",
+                    "ghp_", "AKIA", "eyJ", ".", "Bearer ", "://", "@", "x", "abcDEF123456",
+                    "abcdefghijklmnopqrstuvwxyz0123456789", "-----BEGIN RSA PRIVATE KEY-----",
+                    "-----END RSA PRIVATE KEY-----", "sk-ant-", "[redacted]", "$", "<",
+                ]),
+                0..24,
+            ),
+        ) {
+            let s: String = parts.concat();
+            let (once, count) = redact_counted(&s);
+            if count == 0 {
+                proptest::prop_assert_eq!(&once, &s);
+            }
+            proptest::prop_assert_eq!(redact(&once), once);
+        }
+
+        #[test]
+        fn secrets_in_text_are_masked_twice_the_same(
+            pre in "[ a-z=:\"]{0,12}",
+            key in "(password|token|api_key)",
+            sep in "(=|: |=\")",
+            val in "[A-Za-z0-9]{4,20}",
+        ) {
+            let s = format!("{pre}{key}{sep}{val} rest");
+            let once = redact(&s);
+            proptest::prop_assert_eq!(redact(&once), once);
+        }
+    }
+
     #[test]
     fn counts_what_it_masked() {
         let (_, n) = redact_counted("password=abcdef AKIAIOSFODNN7EXAMPLE");
