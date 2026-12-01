@@ -63,7 +63,7 @@ import { useApp, type TerminalTab } from '@/stores/app';
 import { AccessoryBar } from './AccessoryBar';
 import { InlineAi, type AiRequest, type InlineKeys } from './InlineAi';
 import { IntegrationPrompt } from './IntegrationPrompt';
-import { InlinePanel, KeyHint, promptAnchor, type PromptAnchor } from './InlinePanel';
+import { InlinePanel, InlineRoom, KeyHint, promptAnchor, type PromptAnchor } from './InlinePanel';
 import { AutocompletePopup, GhostText } from './autocomplete/AutocompletePopup';
 import {
   attachAutocomplete,
@@ -352,6 +352,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const aiArmedRef = useRef(false);
   /** Where the prompt line is, while an inline panel is shown. */
   const [anchor, setAnchor] = useState<PromptAnchor | null>(null);
+  /** How far the terminal is moved up to make room for a panel under the prompt, in px. */
+  const [inlineRoom, setInlineRoom] = useState(0);
+  const makeRoom = useCallback((short: number | null) => {
+    setInlineRoom((r) => (short === null ? 0 : Math.max(0, Math.round(r + short))));
+  }, []);
   /** When the visual bell last rang (restarts the flash animation). */
   const [bellFlash, setBellFlash] = useState(0);
   const blocksRef = useRef<BlockTracker | null>(null);
@@ -1924,6 +1929,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       : null;
   /** The rows above the live part are cards: the terminal is moved up to hide them. */
   const liveShift = blockMode && live.cell > 0 ? live.skip * live.cell : 0;
+  /** Everything moves up to make room for a panel under the prompt (see `InlineRoom`). */
+  const roomShift: CSSProperties | undefined = inlineRoom
+    ? { transform: `translateY(${String(-inlineRoom)}px)` }
+    : undefined;
   useLayoutEffect(() => {
     layoutRef.current = layout;
   }, [layout]);
@@ -2588,7 +2597,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       for (const d of subs) d.dispose();
       ro.disconnect();
     };
-  }, [showsInline]);
+  }, [showsInline, inlineRoom]);
 
   // The triggers that apply here, recompiled when they or the host change.
   useEffect(() => {
@@ -3015,689 +3024,695 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     requestAnimationFrame(() => termRef.current?.focus());
   };
   return (
-    <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" style={{ background }}>
-      {searchOpen ? (
-        <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-xl border p-1">
-          {searchScope !== null ? (
-            <button
-              type="button"
-              data-testid="search-scope"
-              title={t('terminal.blockMenu.searchAll')}
-              onClick={() => {
-                searchScopeRef.current = null;
-                setSearchScope(null);
-                runSearch('live');
+    <InlineRoom.Provider value={makeRoom}>
+      <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" style={{ background }}>
+        {searchOpen ? (
+          <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-xl border p-1">
+            {searchScope !== null ? (
+              <button
+                type="button"
+                data-testid="search-scope"
+                title={t('terminal.blockMenu.searchAll')}
+                onClick={() => {
+                  searchScopeRef.current = null;
+                  setSearchScope(null);
+                  runSearch('live');
+                }}
+                className="bg-surface-3 text-muted hover:text-text flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium whitespace-nowrap"
+              >
+                {t('terminal.blockMenu.inBlock')}
+                <X className="size-3" />
+              </button>
+            ) : null}
+            <Input
+              autoFocus
+              aria-label={t('terminal.search')}
+              placeholder={t('terminal.search')}
+              className="h-8 w-48 font-mono"
+              spellCheck={false}
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                runSearch('live', e.target.value);
               }}
-              className="bg-surface-3 text-muted hover:text-text flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium whitespace-nowrap"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') runSearch(e.shiftKey ? 'prev' : 'next');
+                if (e.key === 'Escape') {
+                  searchRef.current?.clearDecorations();
+                  clearCardSearch();
+                  setSearchOpen(false);
+                  termRef.current?.focus();
+                }
+              }}
+            />
+            <span
+              className="text-subtle min-w-12 text-center text-[11px] tabular-nums"
+              aria-live="polite"
             >
-              {t('terminal.blockMenu.inBlock')}
-              <X className="size-3" />
-            </button>
-          ) : null}
-          <Input
-            autoFocus
-            aria-label={t('terminal.search')}
-            placeholder={t('terminal.search')}
-            className="h-8 w-48 font-mono"
-            spellCheck={false}
-            value={searchTerm}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              runSearch('live', e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') runSearch(e.shiftKey ? 'prev' : 'next');
-              if (e.key === 'Escape') {
+              {searchTerm && searchResults
+                ? searchResults.count === 0
+                  ? t('terminal.searchNone')
+                  : `${String(searchResults.index + 1)}/${String(searchResults.count)}`
+                : ''}
+            </span>
+            {(
+              [
+                ['caseSensitive', 'Aa', t('terminal.searchCase')],
+                ['wholeWord', 'ab', t('terminal.searchWord')],
+                ['regex', '.*', t('terminal.searchRegex')],
+              ] as const
+            ).map(([key, label, title]) => (
+              <button
+                key={key}
+                type="button"
+                title={title}
+                aria-label={title}
+                aria-pressed={searchOpts[key]}
+                onClick={() => {
+                  const next = { ...searchOpts, [key]: !searchOpts[key] };
+                  setSearchOpts(next);
+                  runSearch('live', searchTerm, next);
+                }}
+                className={cn(
+                  'flex h-7 min-w-7 items-center justify-center rounded-md px-1 font-mono text-[12px]',
+                  searchOpts[key]
+                    ? 'bg-accent-soft text-accent-text'
+                    : 'text-muted hover:bg-surface-3',
+                  key === 'wholeWord' && 'underline decoration-dotted underline-offset-2',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('terminal.previous')}
+              onClick={() => runSearch('prev')}
+            >
+              <ChevronUp className="size-4" />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('terminal.next')}
+              onClick={() => runSearch('next')}
+            >
+              <ChevronDown className="size-4" />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('common.close')}
+              onClick={() => {
                 searchRef.current?.clearDecorations();
                 clearCardSearch();
                 setSearchOpen(false);
                 termRef.current?.focus();
-              }
-            }}
-          />
-          <span
-            className="text-subtle min-w-12 text-center text-[11px] tabular-nums"
-            aria-live="polite"
-          >
-            {searchTerm && searchResults
-              ? searchResults.count === 0
-                ? t('terminal.searchNone')
-                : `${String(searchResults.index + 1)}/${String(searchResults.count)}`
-              : ''}
-          </span>
-          {(
-            [
-              ['caseSensitive', 'Aa', t('terminal.searchCase')],
-              ['wholeWord', 'ab', t('terminal.searchWord')],
-              ['regex', '.*', t('terminal.searchRegex')],
-            ] as const
-          ).map(([key, label, title]) => (
-            <button
-              key={key}
-              type="button"
-              title={title}
-              aria-label={title}
-              aria-pressed={searchOpts[key]}
-              onClick={() => {
-                const next = { ...searchOpts, [key]: !searchOpts[key] };
-                setSearchOpts(next);
-                runSearch('live', searchTerm, next);
               }}
-              className={cn(
-                'flex h-7 min-w-7 items-center justify-center rounded-md px-1 font-mono text-[12px]',
-                searchOpts[key]
-                  ? 'bg-accent-soft text-accent-text'
-                  : 'text-muted hover:bg-surface-3',
-                key === 'wholeWord' && 'underline decoration-dotted underline-offset-2',
-              )}
             >
-              {label}
-            </button>
-          ))}
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t('terminal.previous')}
-            onClick={() => runSearch('prev')}
-          >
-            <ChevronUp className="size-4" />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t('terminal.next')}
-            onClick={() => runSearch('next')}
-          >
-            <ChevronDown className="size-4" />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t('common.close')}
-            onClick={() => {
-              searchRef.current?.clearDecorations();
-              clearCardSearch();
-              setSearchOpen(false);
-              termRef.current?.focus();
-            }}
-          >
-            <X className="size-4" />
-          </Button>
-        </div>
-      ) : null}
+              <X className="size-4" />
+            </Button>
+          </div>
+        ) : null}
 
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <div
-          ref={scrollRef}
-          data-testid="terminal-scroll"
-          data-view={viewMode}
-          className={cn(
-            'vp-scroll relative min-h-0 flex-1',
-            blockMode ? 'overflow-x-hidden overflow-y-auto' : 'overflow-hidden',
-          )}
-          style={blockColors}
-          onWheelCapture={() => {
-            userScrollRef.current = Date.now();
-          }}
-          onTouchMoveCapture={() => {
-            userScrollRef.current = Date.now();
-          }}
-          onPointerDownCapture={() => {
-            pointerDownRef.current = true;
-          }}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            markStuck();
-            // Only the user scrolling (wheel, touch, the scrollbar, selecting text) leaves
-            // the bottom: content growing or shrinking keeps following the prompt.
-            // Typing since then takes back to the prompt (a smooth scroll still running does
-            // not count).
-            const user =
-              pointerDownRef.current ||
-              (Date.now() - userScrollRef.current < 500 &&
-                userScrollRef.current > lastTypedRef.current);
-            if (!user) {
-              followBottomRef.current();
-              return;
-            }
-            stuckRef.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
-          }}
-        >
-          {blockMode && cards.length > 0 ? (
-            // The cards forward clicks and typing to the terminal, which has the keyboard.
-            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-            <div
-              ref={listRef}
-              role="log"
-              tabIndex={-1}
-              aria-label={t('terminal.blockView.label')}
-              className="outline-none"
-              onMouseUp={() => {
-                const text = window.getSelection()?.toString() ?? '';
-                if (text && settingsRef.current.copyOnSelect) void writeText(text);
-              }}
-              onClick={(e) => {
-                const link = (e.target as HTMLElement).closest<HTMLElement>('[data-url]');
-                if (link?.dataset.url && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault();
-                  void confirmAndOpen(link.dataset.url).finally(() => termRef.current?.focus());
-                }
-              }}
-              onKeyDown={(e) => {
-                const mod = e.ctrlKey || e.metaKey;
-                const selected = cardsRef.current.find((c) => c.key === selectedCardRef.current);
-                // The selected block: ↑/↓ move, Ctrl/⌘+C copies it, Escape goes back.
-                if (selected && !mod && !e.altKey && !e.shiftKey) {
-                  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    stepCard(e.key === 'ArrowUp' ? -1 : 1);
-                    return;
-                  }
-                  if (e.key === 'Escape') {
-                    e.preventDefault();
-                    selectCard(null);
-                    return;
-                  }
-                }
-                if (selected && mod && e.shiftKey && e.key.toLowerCase() === 'b') {
-                  e.preventDefault();
-                  toggleBookmark(selected.key);
-                  return;
-                }
-                if (
-                  selected &&
-                  mod &&
-                  !e.shiftKey &&
-                  e.key.toLowerCase() === 'c' &&
-                  !window.getSelection()?.toString()
-                ) {
-                  e.preventDefault();
-                  copyCard(selected);
-                  return;
-                }
-                // The terminal's shortcuts (find, jumping between blocks, …) work here too.
-                const { keymap, apple } = useKeymap.getState();
-                const action = actionFor(e.nativeEvent, keymap, apple, 'terminal');
-                if (action && runActionRef.current(action as TerminalAction, e.nativeEvent)) {
-                  e.preventDefault();
-                  return;
-                }
-                // Typing on a card types at the prompt.
-                if (mod || e.altKey) return;
-                if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') {
-                  e.preventDefault();
-                  const term = termRef.current;
-                  term?.focus();
-                  term?.input(e.key === 'Enter' ? '\r' : e.key === 'Backspace' ? '\x7f' : e.key);
-                }
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                // Over a block: its menu (as in Warp); elsewhere the terminal's.
-                const el = (e.target as HTMLElement).closest<HTMLElement>(
-                  '[data-testid="block-card"]',
-                );
-                const card = cardsRef.current.find((c) => String(c.key) === el?.dataset.key);
-                if (card && card.blockId !== null) {
-                  openCardMenu(card, e.clientX, e.clientY);
-                  return;
-                }
-                const text = window.getSelection()?.toString() ?? '';
-                setTermMenu({ x: e.clientX, y: e.clientY, selection: Boolean(text), text });
-              }}
-            >
-              <BlockList
-                cards={cards}
-                font={cardFont}
-                scheme={cardScheme}
-                folded={folded}
-                selected={selectedCard}
-                bookmarks={bookmarks}
-                filters={filters}
-                showStatus={settings.blockStatus}
-                matches={cardMatches}
-                current={currentMatch}
-                actions={cardActions}
-              />
-            </div>
-          ) : null}
+        <div className="relative flex min-h-0 flex-1 flex-col">
           <div
-            ref={liveRef}
-            className={cn('vp-live', blockMode && cards.length > 0 && 'vp-live-sep')}
-            style={{ height: blockMode && liveHeight !== null ? liveHeight : '100%' }}
+            ref={scrollRef}
+            data-testid="terminal-scroll"
+            data-view={viewMode}
+            className={cn(
+              'vp-scroll relative min-h-0 flex-1',
+              blockMode ? 'overflow-x-hidden overflow-y-auto' : 'overflow-hidden',
+            )}
+            style={blockColors}
+            onWheelCapture={() => {
+              userScrollRef.current = Date.now();
+            }}
+            onTouchMoveCapture={() => {
+              userScrollRef.current = Date.now();
+            }}
+            onPointerDownCapture={() => {
+              pointerDownRef.current = true;
+            }}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              markStuck();
+              // Only the user scrolling (wheel, touch, the scrollbar, selecting text) leaves
+              // the bottom: content growing or shrinking keeps following the prompt.
+              // Typing since then takes back to the prompt (a smooth scroll still running does
+              // not count).
+              const user =
+                pointerDownRef.current ||
+                (Date.now() - userScrollRef.current < 500 &&
+                  userScrollRef.current > lastTypedRef.current);
+              if (!user) {
+                followBottomRef.current();
+                return;
+              }
+              stuckRef.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+            }}
           >
-            {blockMode && running ? (
-              <LiveHeader
-                prompt={running.prompt}
-                startedAt={running.startedAt}
-                font={cardFont}
-                scheme={cardScheme}
-                onClick={() => {
-                  const term = termRef.current;
-                  const b = blocksRef.current?.blocks().find((x) => x.id === running.id);
-                  if (term && b && !b.prompt.isDisposed) term.scrollToLine(b.prompt.line);
-                  term?.focus();
+            {blockMode && cards.length > 0 ? (
+              // The cards forward clicks and typing to the terminal, which has the keyboard.
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+              <div
+                ref={listRef}
+                role="log"
+                tabIndex={-1}
+                aria-label={t('terminal.blockView.label')}
+                className="outline-none"
+                style={roomShift}
+                onMouseUp={() => {
+                  const text = window.getSelection()?.toString() ?? '';
+                  if (text && settingsRef.current.copyOnSelect) void writeText(text);
                 }}
-              />
+                onClick={(e) => {
+                  const link = (e.target as HTMLElement).closest<HTMLElement>('[data-url]');
+                  if (link?.dataset.url && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    void confirmAndOpen(link.dataset.url).finally(() => termRef.current?.focus());
+                  }
+                }}
+                onKeyDown={(e) => {
+                  const mod = e.ctrlKey || e.metaKey;
+                  const selected = cardsRef.current.find((c) => c.key === selectedCardRef.current);
+                  // The selected block: ↑/↓ move, Ctrl/⌘+C copies it, Escape goes back.
+                  if (selected && !mod && !e.altKey && !e.shiftKey) {
+                    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      stepCard(e.key === 'ArrowUp' ? -1 : 1);
+                      return;
+                    }
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      selectCard(null);
+                      return;
+                    }
+                  }
+                  if (selected && mod && e.shiftKey && e.key.toLowerCase() === 'b') {
+                    e.preventDefault();
+                    toggleBookmark(selected.key);
+                    return;
+                  }
+                  if (
+                    selected &&
+                    mod &&
+                    !e.shiftKey &&
+                    e.key.toLowerCase() === 'c' &&
+                    !window.getSelection()?.toString()
+                  ) {
+                    e.preventDefault();
+                    copyCard(selected);
+                    return;
+                  }
+                  // The terminal's shortcuts (find, jumping between blocks, …) work here too.
+                  const { keymap, apple } = useKeymap.getState();
+                  const action = actionFor(e.nativeEvent, keymap, apple, 'terminal');
+                  if (action && runActionRef.current(action as TerminalAction, e.nativeEvent)) {
+                    e.preventDefault();
+                    return;
+                  }
+                  // Typing on a card types at the prompt.
+                  if (mod || e.altKey) return;
+                  if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') {
+                    e.preventDefault();
+                    const term = termRef.current;
+                    term?.focus();
+                    term?.input(e.key === 'Enter' ? '\r' : e.key === 'Backspace' ? '\x7f' : e.key);
+                  }
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  // Over a block: its menu (as in Warp); elsewhere the terminal's.
+                  const el = (e.target as HTMLElement).closest<HTMLElement>(
+                    '[data-testid="block-card"]',
+                  );
+                  const card = cardsRef.current.find((c) => String(c.key) === el?.dataset.key);
+                  if (card && card.blockId !== null) {
+                    openCardMenu(card, e.clientX, e.clientY);
+                    return;
+                  }
+                  const text = window.getSelection()?.toString() ?? '';
+                  setTermMenu({ x: e.clientX, y: e.clientY, selection: Boolean(text), text });
+                }}
+              >
+                <BlockList
+                  cards={cards}
+                  font={cardFont}
+                  scheme={cardScheme}
+                  folded={folded}
+                  selected={selectedCard}
+                  bookmarks={bookmarks}
+                  filters={filters}
+                  showStatus={settings.blockStatus}
+                  matches={cardMatches}
+                  current={currentMatch}
+                  actions={cardActions}
+                />
+              </div>
             ) : null}
             <div
-              ref={containerRef}
-              data-testid="terminal-host"
-              className="terminal-host"
+              ref={liveRef}
+              className={cn('vp-live', blockMode && cards.length > 0 && 'vp-live-sep')}
               style={{
-                height: paneHeight ?? '100%',
-                // Moved up by the rows that are cards, which are cut off above its top padding.
-                transform: liveShift ? `translateY(${String(-liveShift)}px)` : undefined,
-                clipPath: liveShift
-                  ? `inset(${String(LIVE_TOP_PADDING + liveShift)}px 0 0 0)`
-                  : undefined,
+                height: blockMode && liveHeight !== null ? liveHeight : '100%',
+                ...roomShift,
               }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                if (settingsRef.current.rightClickPaste) {
+            >
+              {blockMode && running ? (
+                <LiveHeader
+                  prompt={running.prompt}
+                  startedAt={running.startedAt}
+                  font={cardFont}
+                  scheme={cardScheme}
+                  onClick={() => {
+                    const term = termRef.current;
+                    const b = blocksRef.current?.blocks().find((x) => x.id === running.id);
+                    if (term && b && !b.prompt.isDisposed) term.scrollToLine(b.prompt.line);
+                    term?.focus();
+                  }}
+                />
+              ) : null}
+              <div
+                ref={containerRef}
+                data-testid="terminal-host"
+                className="terminal-host"
+                style={{
+                  height: paneHeight ?? '100%',
+                  // Moved up by the rows that are cards, which are cut off above its top padding.
+                  transform: liveShift ? `translateY(${String(-liveShift)}px)` : undefined,
+                  clipPath: liveShift
+                    ? `inset(${String(LIVE_TOP_PADDING + liveShift)}px 0 0 0)`
+                    : undefined,
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (settingsRef.current.rightClickPaste) {
+                    void readText()
+                      .then((text) => {
+                        if (text && termRef.current)
+                          void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
+                      })
+                      .catch(() => undefined);
+                    return;
+                  }
+                  setTermMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    selection: termRef.current?.hasSelection() ?? false,
+                  });
+                }}
+              />
+            </div>
+          </div>
+          {tmux ? (
+            <TmuxView
+              client={tmux.client}
+              background={background}
+              look={{
+                fontFamily: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
+                fontSize,
+                theme: themeColors(themeId, scheme, preset),
+                cell: { width: tmux.cell.cw, height: tmux.cell.ch },
+                scrollback: settings.scrollback,
+              }}
+            />
+          ) : null}
+        </div>
+        {termMenu ? (
+          <PointMenu
+            x={termMenu.x}
+            y={termMenu.y}
+            onClose={() => {
+              setTermMenu(null);
+              termRef.current?.focus();
+            }}
+            items={[
+              {
+                label: t('menu.copy'),
+                icon: <Copy />,
+                disabled: !termMenu.selection,
+                onSelect: () => {
+                  const text = termMenu.text ?? termRef.current?.getSelection();
+                  if (text) void writeText(text);
+                },
+              },
+              {
+                label: t('menu.paste'),
+                icon: <ClipboardPaste />,
+                onSelect: () =>
                   void readText()
                     .then((text) => {
                       if (text && termRef.current)
                         void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
                     })
-                    .catch(() => undefined);
-                  return;
-                }
-                setTermMenu({
-                  x: e.clientX,
-                  y: e.clientY,
-                  selection: termRef.current?.hasSelection() ?? false,
-                });
-              }}
-            />
+                    .catch(() => undefined),
+              },
+              {
+                label: t('menu.selectAll'),
+                icon: <TextSelect />,
+                onSelect: () => termRef.current?.selectAll(),
+              },
+              { separator: true },
+              {
+                label: t('menu.find'),
+                icon: <Search />,
+                onSelect: () => runActionRef.current('search'),
+              },
+              {
+                label: t('menu.clear'),
+                icon: <Eraser />,
+                onSelect: () => runActionRef.current('clear'),
+              },
+            ]}
+          />
+        ) : null}
+
+        {hintMode ? (
+          <HintOverlay
+            hints={hintMode.hints}
+            typed={hintMode.typed}
+            geometry={hintMode.geometry}
+            fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
+            fontSize={fontSize}
+            onPick={pickHint}
+          />
+        ) : null}
+
+        {dropDir ? (
+          <div
+            data-testid="upload-drop"
+            className="border-accent bg-accent/10 pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed"
+          >
+            <span className="glass-pop text-text flex items-center gap-2 rounded-lg border px-3 py-2 text-[13px]">
+              <Upload className="size-4" aria-hidden />
+              {t('terminal.upload.drop', { dir: dropDir === '~' ? '~' : shortenHome(dropDir) })}
+            </span>
           </div>
-        </div>
-        {tmux ? (
-          <TmuxView
-            client={tmux.client}
-            background={background}
+        ) : null}
+
+        {copyMode && copyView ? (
+          <CopyModeOverlay
+            row={copyView.row}
+            col={copyView.col}
+            geometry={copyView.geometry}
+            selecting={copyMode.anchor !== null}
+          />
+        ) : null}
+
+        {bellFlash ? (
+          <div
+            key={bellFlash}
+            aria-hidden
+            className="vp-bell-flash pointer-events-none absolute inset-0 z-10"
+            onAnimationEnd={() => setBellFlash(0)}
+          />
+        ) : null}
+
+        {sticky && !searchOpen ? (
+          <button
+            type="button"
+            data-testid="sticky-command"
+            onClick={() => {
+              const b = blocksRef.current?.blocks().find((x) => x.id === sticky.id);
+              if (b) blocksRef.current?.reveal(b);
+            }}
+            className="glass-pop text-muted hover:text-text absolute top-0 right-4 left-2 z-10 flex h-7 items-center gap-2 truncate rounded-b-lg border border-t-0 px-3 text-left font-mono text-[12px]"
+            title={t('terminal.block.jumpToCommand')}
+          >
+            <ArrowUpToLine className="size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{sticky.command}</span>
+            {sticky.status === null ? (
+              <span className="text-subtle flex shrink-0 items-center gap-1 font-sans text-[11px]">
+                <Loader2 className="size-3 animate-spin" aria-hidden />
+                {t('terminal.block.running')}
+              </span>
+            ) : (
+              <span
+                className={cn(
+                  'shrink-0 font-sans text-[11px] tabular-nums',
+                  sticky.failed ? 'text-danger' : 'text-success',
+                )}
+              >
+                {sticky.status}
+              </span>
+            )}
+          </button>
+        ) : null}
+
+        {didYouMean && !inlineAi && !overlay && anchor ? (
+          <InlinePanel
+            anchor={anchor}
+            tone="warning"
+            label={t('terminal.didYouMean')}
+            testId="did-you-mean"
+          >
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
+              {/* Wraps the actions onto a second row before the command gets cut short. */}
+              <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
+                <Lightbulb className="text-warning size-4 shrink-0" aria-hidden />
+                <span className="text-muted shrink-0">{t('terminal.didYouMean')}</span>
+                <span className="text-muted min-w-0 truncate" title={didYouMean}>
+                  <code className="text-text font-mono">{didYouMean}</code>?
+                </span>
+              </div>
+              <div className="-mr-1 flex shrink-0 items-center gap-0.5">
+                <KeyHint
+                  primary
+                  testId="did-you-mean-run"
+                  keys={formatShortcut(platform, 'Mod+↵')}
+                  label={t('terminal.run')}
+                  onClick={() => putLine(didYouMean, true)}
+                />
+                <KeyHint
+                  testId="did-you-mean-edit"
+                  keys="Tab"
+                  label={t('terminal.edit')}
+                  onClick={() => putLine(didYouMean, false)}
+                />
+                <KeyHint
+                  keys="Esc"
+                  label={t('terminal.dismiss')}
+                  onClick={() => {
+                    setDidYouMean(null);
+                    termRef.current?.focus();
+                  }}
+                />
+              </div>
+            </div>
+          </InlinePanel>
+        ) : null}
+
+        {passwordOffer && !inlineAi && !didYouMean && !overlay && anchor ? (
+          <InlinePanel
+            anchor={anchor}
+            tone="accent"
+            label={t('terminal.password.label')}
+            testId="password-offer"
+          >
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
+              <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
+                <KeyRound className="text-accent-text size-4 shrink-0" aria-hidden />
+                <span className="text-muted min-w-0 truncate">
+                  {t('terminal.password.offer', { host: host?.label ?? tab.title })}
+                </span>
+              </div>
+              <div className="-mr-1 flex shrink-0 items-center gap-0.5">
+                <KeyHint
+                  primary
+                  testId="password-fill"
+                  keys={formatShortcut(platform, 'Mod+↵')}
+                  label={t('terminal.password.fill')}
+                  onClick={fillPassword}
+                />
+                <KeyHint
+                  keys="Esc"
+                  label={t('terminal.dismiss')}
+                  onClick={() => {
+                    const buf = termRef.current?.buffer.active;
+                    passwordDismissedRef.current = buf ? buf.baseY + buf.cursorY : null;
+                    setPasswordOffer(false);
+                    termRef.current?.focus();
+                  }}
+                />
+              </div>
+            </div>
+          </InlinePanel>
+        ) : null}
+
+        {ghost && !overlay && !inlineAi && !didYouMean ? (
+          <GhostText
+            {...ghost}
+            fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
+            fontSize={fontSize}
+            color={themeColors(themeId, scheme, preset).foreground ?? '#888888'}
+          />
+        ) : null}
+
+        {acView && !overlay && !inlineAi ? (
+          <AutocompletePopup
+            view={acView}
+            onPick={(i) => acRef.current?.pick(i)}
+            onHover={(i) => acRef.current?.hover(i)}
+          />
+        ) : null}
+
+        {overlay?.kind === 'history' ? (
+          <HistorySearch
+            hostId={tab.hostId}
+            sessionCommands={overlay.session}
+            initialQuery={overlay.query}
+            onInsert={(c) => putLine(c, false)}
+            onRun={(c) => putLine(c, true)}
+            onClose={closeOverlay}
+          />
+        ) : null}
+        {inlineAi && anchor ? (
+          <InlineAi
+            key={inlineAi.id}
+            request={inlineAi.request}
+            enabled={ai.enabled}
+            sessionId={tab.sessionId}
+            selection={inlineAi.selection}
+            anchor={anchor}
+            keysRef={inlineKeysRef}
             look={{
               fontFamily: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
               fontSize,
-              theme: themeColors(themeId, scheme, preset),
-              cell: { width: tmux.cell.cw, height: tmux.cell.ch },
-              scrollback: settings.scrollback,
+              // The terminal's own background, so the line reads as part of it.
+              background,
+            }}
+            theme={themeColors(themeId, scheme, preset)}
+            onPlace={(c) => putLine(c, false, true)}
+            onRunLine={() => writeSession('\r')}
+            onRestore={() => {
+              const r = inlineAi.request;
+              putLine(r.mode === 'ask' && r.prompt ? `# ${r.prompt}` : '', false);
+            }}
+            onClose={() => {
+              setInlineAi(null);
+              termRef.current?.focus();
+            }}
+            onOpenSettings={() => {
+              setInlineAi(null);
+              useApp.getState().setSection('settings');
             }}
           />
         ) : null}
+        {overlay?.kind === 'composer' ? (
+          <Composer
+            initial={overlay.initial}
+            fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
+            onInsert={(c) => putLine(c, false)}
+            onRun={(c) => putLine(c, true)}
+            onClose={closeOverlay}
+          />
+        ) : null}
+        {blockMenu ? (
+          <PointMenu
+            x={blockMenu.x}
+            y={blockMenu.y}
+            items={blockMenu.items}
+            dense
+            onClose={() => setBlockMenu(null)}
+          />
+        ) : null}
+        {integrationAsk ? (
+          <IntegrationPrompt
+            host={tab.title}
+            saved={Boolean(host)}
+            sessionId={tab.sessionId ?? null}
+            onEnable={() => {
+              setIntegrationAsk(false);
+              rememberIntegration('on');
+              integrateRef.current();
+              refocusTerminal();
+            }}
+            onDecline={() => {
+              setIntegrationAsk(false);
+              rememberIntegration('off');
+              refocusTerminal();
+            }}
+            onClose={() => {
+              setIntegrationAsk(false);
+              refocusTerminal();
+            }}
+          />
+        ) : null}
+        {snippetDraft !== null ? (
+          <SnippetEditor
+            snippet={newSnippet(snippetDraft)}
+            onClose={() => {
+              setSnippetDraft(null);
+              termRef.current?.focus();
+            }}
+          />
+        ) : null}
+
+        {tab.status === 'connecting' && !prompt ? (
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
+            <div className="glass-pop text-muted flex items-center gap-2 rounded-full border px-4 py-2 text-[13px]">
+              <Loader2 className="size-4 animate-spin" />
+              {t('terminal.connecting', { target: tab.title })}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Space is kept from the start so the terminal does not resize when the bar fills in. */}
+        {settings.contextBar &&
+        bp !== 'phone' &&
+        tab.protocol !== 'serial' &&
+        tab.protocol !== 'telnet' ? (
+          <ContextBar view={context} vitals={settings.hostVitals ? vitals : null} />
+        ) : null}
+
+        {(tab.status === 'disconnected' || tab.status === 'error') && (
+          <div
+            className={cn(
+              'border-border bg-surface-1 flex items-center justify-between gap-3 border-t px-4 py-2',
+              tab.status === 'error' && 'bg-danger-soft',
+            )}
+          >
+            <span className="text-muted min-w-0 truncate text-[13px]">
+              {tab.status === 'error'
+                ? (closedReason ?? t('terminal.connectionFailed'))
+                : t('terminal.disconnected')}
+            </span>
+            <Button size="sm" variant="primary" onClick={() => setAttempt((a) => a + 1)}>
+              <RotateCw className="size-4" />
+              {t('terminal.reconnect')}
+            </Button>
+          </div>
+        )}
+
+        {bp === 'phone' || (bp === 'tablet' && !isTauri()) ? (
+          <AccessoryBar
+            onKey={(seq) => {
+              const id = sessionRef.current;
+              if (id) void commands.sessionWrite(id, seq);
+              termRef.current?.focus();
+            }}
+            onFontSize={(delta) => setZoom((z) => z + delta)}
+          />
+        ) : null}
+
+        {prompt?.kind === 'hostKey' ? (
+          <HostKeyDialog
+            event={prompt.event}
+            onAccept={(remember) => respond(true, { remember })}
+            onReject={() => respond(false)}
+          />
+        ) : null}
+        {prompt?.kind === 'auth' ? (
+          <AuthPromptDialog
+            event={prompt.event}
+            onSubmit={(answers) => respond(true, { answers })}
+            onCancel={() => respond(false)}
+          />
+        ) : null}
       </div>
-      {termMenu ? (
-        <PointMenu
-          x={termMenu.x}
-          y={termMenu.y}
-          onClose={() => {
-            setTermMenu(null);
-            termRef.current?.focus();
-          }}
-          items={[
-            {
-              label: t('menu.copy'),
-              icon: <Copy />,
-              disabled: !termMenu.selection,
-              onSelect: () => {
-                const text = termMenu.text ?? termRef.current?.getSelection();
-                if (text) void writeText(text);
-              },
-            },
-            {
-              label: t('menu.paste'),
-              icon: <ClipboardPaste />,
-              onSelect: () =>
-                void readText()
-                  .then((text) => {
-                    if (text && termRef.current)
-                      void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
-                  })
-                  .catch(() => undefined),
-            },
-            {
-              label: t('menu.selectAll'),
-              icon: <TextSelect />,
-              onSelect: () => termRef.current?.selectAll(),
-            },
-            { separator: true },
-            {
-              label: t('menu.find'),
-              icon: <Search />,
-              onSelect: () => runActionRef.current('search'),
-            },
-            {
-              label: t('menu.clear'),
-              icon: <Eraser />,
-              onSelect: () => runActionRef.current('clear'),
-            },
-          ]}
-        />
-      ) : null}
-
-      {hintMode ? (
-        <HintOverlay
-          hints={hintMode.hints}
-          typed={hintMode.typed}
-          geometry={hintMode.geometry}
-          fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
-          fontSize={fontSize}
-          onPick={pickHint}
-        />
-      ) : null}
-
-      {dropDir ? (
-        <div
-          data-testid="upload-drop"
-          className="border-accent bg-accent/10 pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed"
-        >
-          <span className="glass-pop text-text flex items-center gap-2 rounded-lg border px-3 py-2 text-[13px]">
-            <Upload className="size-4" aria-hidden />
-            {t('terminal.upload.drop', { dir: dropDir === '~' ? '~' : shortenHome(dropDir) })}
-          </span>
-        </div>
-      ) : null}
-
-      {copyMode && copyView ? (
-        <CopyModeOverlay
-          row={copyView.row}
-          col={copyView.col}
-          geometry={copyView.geometry}
-          selecting={copyMode.anchor !== null}
-        />
-      ) : null}
-
-      {bellFlash ? (
-        <div
-          key={bellFlash}
-          aria-hidden
-          className="vp-bell-flash pointer-events-none absolute inset-0 z-10"
-          onAnimationEnd={() => setBellFlash(0)}
-        />
-      ) : null}
-
-      {sticky && !searchOpen ? (
-        <button
-          type="button"
-          data-testid="sticky-command"
-          onClick={() => {
-            const b = blocksRef.current?.blocks().find((x) => x.id === sticky.id);
-            if (b) blocksRef.current?.reveal(b);
-          }}
-          className="glass-pop text-muted hover:text-text absolute top-0 right-4 left-2 z-10 flex h-7 items-center gap-2 truncate rounded-b-lg border border-t-0 px-3 text-left font-mono text-[12px]"
-          title={t('terminal.block.jumpToCommand')}
-        >
-          <ArrowUpToLine className="size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{sticky.command}</span>
-          {sticky.status === null ? (
-            <span className="text-subtle flex shrink-0 items-center gap-1 font-sans text-[11px]">
-              <Loader2 className="size-3 animate-spin" aria-hidden />
-              {t('terminal.block.running')}
-            </span>
-          ) : (
-            <span
-              className={cn(
-                'shrink-0 font-sans text-[11px] tabular-nums',
-                sticky.failed ? 'text-danger' : 'text-success',
-              )}
-            >
-              {sticky.status}
-            </span>
-          )}
-        </button>
-      ) : null}
-
-      {didYouMean && !inlineAi && !overlay && anchor ? (
-        <InlinePanel
-          anchor={anchor}
-          tone="warning"
-          label={t('terminal.didYouMean')}
-          testId="did-you-mean"
-        >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
-            {/* Wraps the actions onto a second row before the command gets cut short. */}
-            <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
-              <Lightbulb className="text-warning size-4 shrink-0" aria-hidden />
-              <span className="text-muted shrink-0">{t('terminal.didYouMean')}</span>
-              <span className="text-muted min-w-0 truncate" title={didYouMean}>
-                <code className="text-text font-mono">{didYouMean}</code>?
-              </span>
-            </div>
-            <div className="-mr-1 flex shrink-0 items-center gap-0.5">
-              <KeyHint
-                primary
-                testId="did-you-mean-run"
-                keys={formatShortcut(platform, 'Mod+↵')}
-                label={t('terminal.run')}
-                onClick={() => putLine(didYouMean, true)}
-              />
-              <KeyHint
-                testId="did-you-mean-edit"
-                keys="Tab"
-                label={t('terminal.edit')}
-                onClick={() => putLine(didYouMean, false)}
-              />
-              <KeyHint
-                keys="Esc"
-                label={t('terminal.dismiss')}
-                onClick={() => {
-                  setDidYouMean(null);
-                  termRef.current?.focus();
-                }}
-              />
-            </div>
-          </div>
-        </InlinePanel>
-      ) : null}
-
-      {passwordOffer && !inlineAi && !didYouMean && !overlay && anchor ? (
-        <InlinePanel
-          anchor={anchor}
-          tone="accent"
-          label={t('terminal.password.label')}
-          testId="password-offer"
-        >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
-            <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
-              <KeyRound className="text-accent-text size-4 shrink-0" aria-hidden />
-              <span className="text-muted min-w-0 truncate">
-                {t('terminal.password.offer', { host: host?.label ?? tab.title })}
-              </span>
-            </div>
-            <div className="-mr-1 flex shrink-0 items-center gap-0.5">
-              <KeyHint
-                primary
-                testId="password-fill"
-                keys={formatShortcut(platform, 'Mod+↵')}
-                label={t('terminal.password.fill')}
-                onClick={fillPassword}
-              />
-              <KeyHint
-                keys="Esc"
-                label={t('terminal.dismiss')}
-                onClick={() => {
-                  const buf = termRef.current?.buffer.active;
-                  passwordDismissedRef.current = buf ? buf.baseY + buf.cursorY : null;
-                  setPasswordOffer(false);
-                  termRef.current?.focus();
-                }}
-              />
-            </div>
-          </div>
-        </InlinePanel>
-      ) : null}
-
-      {ghost && !overlay && !inlineAi && !didYouMean ? (
-        <GhostText
-          {...ghost}
-          fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
-          fontSize={fontSize}
-          color={themeColors(themeId, scheme, preset).foreground ?? '#888888'}
-        />
-      ) : null}
-
-      {acView && !overlay && !inlineAi ? (
-        <AutocompletePopup
-          view={acView}
-          onPick={(i) => acRef.current?.pick(i)}
-          onHover={(i) => acRef.current?.hover(i)}
-        />
-      ) : null}
-
-      {overlay?.kind === 'history' ? (
-        <HistorySearch
-          hostId={tab.hostId}
-          sessionCommands={overlay.session}
-          initialQuery={overlay.query}
-          onInsert={(c) => putLine(c, false)}
-          onRun={(c) => putLine(c, true)}
-          onClose={closeOverlay}
-        />
-      ) : null}
-      {inlineAi && anchor ? (
-        <InlineAi
-          key={inlineAi.id}
-          request={inlineAi.request}
-          enabled={ai.enabled}
-          sessionId={tab.sessionId}
-          selection={inlineAi.selection}
-          anchor={anchor}
-          keysRef={inlineKeysRef}
-          look={{
-            fontFamily: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
-            fontSize,
-            // The terminal's own background, so the line reads as part of it.
-            background,
-          }}
-          theme={themeColors(themeId, scheme, preset)}
-          onPlace={(c) => putLine(c, false, true)}
-          onRunLine={() => writeSession('\r')}
-          onRestore={() => {
-            const r = inlineAi.request;
-            putLine(r.mode === 'ask' && r.prompt ? `# ${r.prompt}` : '', false);
-          }}
-          onClose={() => {
-            setInlineAi(null);
-            termRef.current?.focus();
-          }}
-          onOpenSettings={() => {
-            setInlineAi(null);
-            useApp.getState().setSection('settings');
-          }}
-        />
-      ) : null}
-      {overlay?.kind === 'composer' ? (
-        <Composer
-          initial={overlay.initial}
-          fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
-          onInsert={(c) => putLine(c, false)}
-          onRun={(c) => putLine(c, true)}
-          onClose={closeOverlay}
-        />
-      ) : null}
-      {blockMenu ? (
-        <PointMenu
-          x={blockMenu.x}
-          y={blockMenu.y}
-          items={blockMenu.items}
-          dense
-          onClose={() => setBlockMenu(null)}
-        />
-      ) : null}
-      {integrationAsk ? (
-        <IntegrationPrompt
-          host={tab.title}
-          saved={Boolean(host)}
-          sessionId={tab.sessionId ?? null}
-          onEnable={() => {
-            setIntegrationAsk(false);
-            rememberIntegration('on');
-            integrateRef.current();
-            refocusTerminal();
-          }}
-          onDecline={() => {
-            setIntegrationAsk(false);
-            rememberIntegration('off');
-            refocusTerminal();
-          }}
-          onClose={() => {
-            setIntegrationAsk(false);
-            refocusTerminal();
-          }}
-        />
-      ) : null}
-      {snippetDraft !== null ? (
-        <SnippetEditor
-          snippet={newSnippet(snippetDraft)}
-          onClose={() => {
-            setSnippetDraft(null);
-            termRef.current?.focus();
-          }}
-        />
-      ) : null}
-
-      {tab.status === 'connecting' && !prompt ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
-          <div className="glass-pop text-muted flex items-center gap-2 rounded-full border px-4 py-2 text-[13px]">
-            <Loader2 className="size-4 animate-spin" />
-            {t('terminal.connecting', { target: tab.title })}
-          </div>
-        </div>
-      ) : null}
-
-      {/* Space is kept from the start so the terminal does not resize when the bar fills in. */}
-      {settings.contextBar &&
-      bp !== 'phone' &&
-      tab.protocol !== 'serial' &&
-      tab.protocol !== 'telnet' ? (
-        <ContextBar view={context} vitals={settings.hostVitals ? vitals : null} />
-      ) : null}
-
-      {(tab.status === 'disconnected' || tab.status === 'error') && (
-        <div
-          className={cn(
-            'border-border bg-surface-1 flex items-center justify-between gap-3 border-t px-4 py-2',
-            tab.status === 'error' && 'bg-danger-soft',
-          )}
-        >
-          <span className="text-muted min-w-0 truncate text-[13px]">
-            {tab.status === 'error'
-              ? (closedReason ?? t('terminal.connectionFailed'))
-              : t('terminal.disconnected')}
-          </span>
-          <Button size="sm" variant="primary" onClick={() => setAttempt((a) => a + 1)}>
-            <RotateCw className="size-4" />
-            {t('terminal.reconnect')}
-          </Button>
-        </div>
-      )}
-
-      {bp === 'phone' || (bp === 'tablet' && !isTauri()) ? (
-        <AccessoryBar
-          onKey={(seq) => {
-            const id = sessionRef.current;
-            if (id) void commands.sessionWrite(id, seq);
-            termRef.current?.focus();
-          }}
-          onFontSize={(delta) => setZoom((z) => z + delta)}
-        />
-      ) : null}
-
-      {prompt?.kind === 'hostKey' ? (
-        <HostKeyDialog
-          event={prompt.event}
-          onAccept={(remember) => respond(true, { remember })}
-          onReject={() => respond(false)}
-        />
-      ) : null}
-      {prompt?.kind === 'auth' ? (
-        <AuthPromptDialog
-          event={prompt.event}
-          onSubmit={(answers) => respond(true, { answers })}
-          onCancel={() => respond(false)}
-        />
-      ) : null}
-    </div>
+    </InlineRoom.Provider>
   );
 }
 
