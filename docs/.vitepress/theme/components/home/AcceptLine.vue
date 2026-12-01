@@ -2,7 +2,7 @@
 <script setup lang="ts">
 /**
  * A line that arrives the way Termwire's autocomplete does: it first shows up as dim ghost text
- * behind a blinking caret, a Tab key is pressed, and the caret runs along the suggestion,
+ * behind a blinking caret, then the caret runs along the suggestion,
  * accepting it letter by letter. Pure CSS once rendered, so it plays exactly once; with reduced
  * motion the text is simply there. Screen readers and search engines get the plain text.
  */
@@ -13,28 +13,26 @@ const props = withDefaults(
     text: string;
     /** When the ghost suggestion appears. */
     ghost?: number;
-    /** When the Tab key is pressed; acceptance starts just after. */
-    press?: number;
+    /** When the caret starts accepting the suggestion. */
+    start?: number;
     /** Time per letter while the caret accepts the suggestion. */
     step?: number;
   }>(),
-  { ghost: 120, press: 760, step: 24 },
+  { ghost: 40, start: 240, step: 11 },
 );
-
-const start = computed(() => props.press + 60);
 
 /** Words of letters, each letter with the moment the caret reaches it. */
 const words = computed(() => {
   let n = 0;
   return props.text.split(' ').map((w) => {
-    const letters = [...w].map((c) => ({ c, at: start.value + props.step * n++ }));
+    const letters = [...w].map((c) => ({ c, at: props.start + props.step * n++ }));
     n++; // the space after a word takes a step too, so the caret pauses between words
     return letters;
   });
 });
 
 /** When the last letter is accepted. */
-const end = computed(() => start.value + props.step * ([...props.text].length - 1));
+const end = computed(() => props.start + props.step * ([...props.text].length - 1));
 </script>
 
 <template>
@@ -42,7 +40,6 @@ const end = computed(() => start.value + props.step * ([...props.text].length - 
     class="accept"
     :style="{
       '--ghost': `${ghost}ms`,
-      '--press': `${press}ms`,
       '--start': `${start}ms`,
       '--step': `${step}ms`,
       '--end': `${end}ms`,
@@ -62,7 +59,7 @@ const end = computed(() => start.value + props.step * ([...props.text].length - 
             }"
             :style="{ '--at': `${l.at}ms` }"
             >{{ l.c }}</span
-          ><kbd v-if="wi === words.length - 1" class="tab">Tab ⇥</kbd></span
+          ></span
         >{{ wi < words.length - 1 ? ' ' : '' }}
       </template>
     </span>
@@ -165,66 +162,13 @@ const end = computed(() => start.value + props.step * ([...props.text].length - 
   }
 }
 
-/* The key that accepts the suggestion: it pops up, is pressed, and leaves. */
-.tab {
-  position: absolute;
-  left: calc(100% + 0.3em);
-  top: 50%;
-  padding: 0.28em 0.6em 0.32em;
-  border-radius: 0.5em;
-  border: 1px solid var(--border-strong);
-  border-bottom-width: 3px;
-  background: color-mix(in oklab, var(--bg-elev) 85%, transparent);
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: max(11px, 0.15em);
-  font-weight: 600;
-  letter-spacing: 0;
-  line-height: 1;
-  white-space: nowrap;
-  opacity: 0;
-  translate: 0 -50%;
-  animation:
-    tab-in 0.4s var(--ease-out) calc(var(--press) - 320ms) both,
-    tab-press 0.2s ease-out var(--press) both,
-    tab-out 0.5s var(--ease-out) calc(var(--end) + 150ms) forwards;
-}
-@keyframes tab-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.6em) scale(0.8);
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes tab-press {
-  50% {
-    transform: translateY(2px) scale(0.94);
-    border-bottom-width: 1px;
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--text);
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes tab-out {
-  to {
-    opacity: 0;
-    transform: translateX(0.6em);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .glyphs,
   .ch {
     animation: none;
   }
   .ch::after,
-  .first::before,
-  .tab {
+  .first::before {
     display: none;
   }
 }

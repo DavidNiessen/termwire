@@ -18,12 +18,12 @@ import { prefersReducedMotion } from '../../composables/motion';
 
 export type LineRole = 'type' | 'output';
 
-const BACKSPACE_MS = 11;
-const TYPE_MS = 34;
-const OUTPUT_MS = 10;
-const OUTPUT_CHUNK = 3;
+const BACKSPACE_MS = 5;
+const TYPE_MS = 16;
+const OUTPUT_MS = 8;
+const OUTPUT_CHUNK = 6;
 /** A beat after each typed line, like pressing Enter. */
-const ENTER_MS = 140;
+const ENTER_MS = 60;
 
 export function useTypist(target: Ref<string[]>, roles: LineRole[]) {
   const shown = ref<string[]>([...target.value]);

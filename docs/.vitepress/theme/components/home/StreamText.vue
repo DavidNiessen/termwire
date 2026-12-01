@@ -58,7 +58,7 @@ const parsed = computed(() => {
   // Highlights follow the stream, one key phrase after another.
   const end = props.start + n * props.step;
   let k = 0;
-  for (const s of segments) if (s.tone) s.hl = end + 120 + 170 * k++;
+  for (const s of segments) if (s.tone) s.hl = end + 60 + 90 * k++;
   return { segments, last: n - 1 };
 });
 </script>
@@ -96,7 +96,7 @@ const parsed = computed(() => {
 .tok {
   position: relative;
   display: inline-block;
-  animation: tok-in 0.7s var(--ease-out) calc(var(--start) + var(--i) * var(--step)) both;
+  animation: tok-in 0.45s var(--ease-out) calc(var(--start) + var(--i) * var(--step)) both;
 }
 @keyframes tok-in {
   from {
@@ -152,7 +152,7 @@ const parsed = computed(() => {
   background-repeat: no-repeat;
   background-position: 0 88%;
   background-size: 0% 0.32em;
-  animation: kw-in 0.8s var(--ease-out) var(--hl) both;
+  animation: kw-in 0.5s var(--ease-out) var(--hl) both;
 }
 :global(html:not(.dark)) .kw {
   --kw-mix: 52%;
