@@ -62,7 +62,7 @@ import { useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar } from './AccessoryBar';
 import { InlineAi, type AiRequest, type InlineKeys } from './InlineAi';
-import { IntegrationPrompt } from './IntegrationPrompt';
+import { IntegrationPrompt, type ScriptShell } from './IntegrationPrompt';
 import { InlinePanel, InlineRoom, KeyHint, promptAnchor, type PromptAnchor } from './InlinePanel';
 import { AutocompletePopup, GhostText } from './autocomplete/AutocompletePopup';
 import {
@@ -446,7 +446,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const readyRef = useRef<((shell: string) => void) | null>(null);
   const saveHost = useSaveHost();
   /** The host asks whether to load shell integration (its setting is Ask). */
-  const [integrationAsk, setIntegrationAsk] = useState(false);
+  /** The integration dialog is open, showing the script of this shell first. */
+  const [integrationAsk, setIntegrationAsk] = useState<ScriptShell | false>(false);
   /** Loads shell integration at the session's next idle prompt (set by the session effect). */
   const integrateRef = useRef<() => void>(() => undefined);
   /**
@@ -2232,7 +2233,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           }
           // Ask once the prompt shows, unless the shell has integration already.
           void waitForPrompt(() => disposed).then((ready) => {
-            if (ready && !disposed) setIntegrationAsk(true);
+            if (!ready || disposed) return;
+            // A Windows prompt (`PS C:\…>`, `C:\…>`): PowerShell first.
+            const buf = term.buffer.active;
+            const row = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? '';
+            setIntegrationAsk(guessWindowsDialect(row) === 'posix' ? 'bash' : 'powershell');
           });
           break;
         case 'banner':
@@ -3655,6 +3660,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         {integrationAsk ? (
           <IntegrationPrompt
             host={tab.title}
+            shell={integrationAsk}
             saved={Boolean(host)}
             sessionId={tab.sessionId ?? null}
             onEnable={() => {

@@ -17,7 +17,7 @@ import { Dialog } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { commands, type IntegrationBootstrap } from '@/lib/ipc';
 
-type ScriptShell = 'bash' | 'zsh' | 'fish' | 'powershell';
+export type ScriptShell = 'bash' | 'zsh' | 'fish' | 'powershell';
 
 /** The script the loader sends for `shell` (base64 lines), as text. */
 export function decodeScript(lines: string[]): string {
@@ -59,11 +59,11 @@ function CodeBlock({ code, label }: { code: string; label: string }) {
   );
 }
 
-function WhatRuns({ sessionId }: { sessionId: string | null }) {
+function WhatRuns({ sessionId, initial }: { sessionId: string | null; initial: ScriptShell }) {
   const { t } = useTranslation();
   const [boot, setBoot] = useState<IntegrationBootstrap | null>(null);
   const [failed, setFailed] = useState(false);
-  const [shell, setShell] = useState<ScriptShell>('bash');
+  const [shell, setShell] = useState<ScriptShell>(initial);
   useEffect(() => {
     if (!sessionId) return;
     let current = true;
@@ -114,6 +114,7 @@ function WhatRuns({ sessionId }: { sessionId: string | null }) {
 
 export function IntegrationPrompt({
   host,
+  shell = 'bash',
   saved,
   sessionId,
   onEnable,
@@ -122,6 +123,8 @@ export function IntegrationPrompt({
 }: {
   /** The host's name, as the tab shows it. */
   host: string;
+  /** The shell whose script "Show what runs" shows first (PowerShell on Windows). */
+  shell?: ScriptShell;
   /** The answer is remembered on a saved host. */
   saved: boolean;
   /** The session the integration would be loaded into (its scripts carry its nonce). */
@@ -175,7 +178,7 @@ export function IntegrationPrompt({
             aria-hidden
           />
         </button>
-        {details ? <WhatRuns sessionId={sessionId} /> : null}
+        {details ? <WhatRuns sessionId={sessionId} initial={shell} /> : null}
       </div>
     </Dialog>
   );
