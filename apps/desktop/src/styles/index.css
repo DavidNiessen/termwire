@@ -562,16 +562,26 @@
 }
 .vp-card {
   position: relative;
-  border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 22%, transparent);
-  padding: 2px 4px 6px 10px;
+  border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 18%, transparent);
+  padding: 10px 4px 12px 10px;
 }
 .vp-card:first-child {
   border-top: 0;
 }
+/* A failed command: a red tint and a red bar on its left, as in Warp. */
 .vp-card-failed {
   background: color-mix(in oklab, var(--vp-fail, #e05561) 8%, transparent);
   box-shadow: inset 3px 0 0 var(--vp-fail, #e05561);
 }
+/* The selected block (click, or Ctrl/⌘+Shift+↑/↓). */
+.vp-card[data-selected] {
+  background: color-mix(in oklab, var(--vp-select, #3b82f6) 22%, transparent);
+  box-shadow: inset 3px 0 0 var(--vp-select, #3b82f6);
+}
+/*
+ * The prompt and command line. It has no background of its own: it takes one only while it
+ * is stuck to the top over the block's output (`data-stuck`, set while scrolling).
+ */
 .vp-card-head {
   position: sticky;
   top: 0;
@@ -579,23 +589,35 @@
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  margin: 0 -4px 0 -10px;
-  padding: 4px 4px 2px 10px;
-  background: color-mix(in oklab, var(--bg) 90%, transparent);
-  backdrop-filter: blur(8px);
+  margin: -10px -4px 4px -10px;
+  padding: 10px 4px 0 10px;
 }
-.vp-card-failed .vp-card-head {
+.vp-card[data-stuck] > .vp-card-head {
+  padding-bottom: 6px;
+  background: color-mix(in oklab, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 18%, transparent);
+}
+.vp-card-failed[data-stuck] > .vp-card-head {
   background: color-mix(
     in oklab,
-    color-mix(in oklab, var(--vp-fail, #e05561) 8%, var(--bg)) 92%,
+    color-mix(in oklab, var(--vp-fail, #e05561) 8%, var(--bg)) 94%,
     transparent
   );
   box-shadow: inset 3px 0 0 var(--vp-fail, #e05561);
 }
+.vp-card[data-selected][data-stuck] > .vp-card-head {
+  background: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--vp-select, #3b82f6) 22%, var(--bg)) 94%,
+    transparent
+  );
+  box-shadow: inset 3px 0 0 var(--vp-select, #3b82f6);
+}
 .vp-card-fold {
   position: absolute;
   left: 0;
-  top: calc(4px + (var(--vp-line) - 14px) / 2);
+  top: calc(10px + (var(--vp-line) - 14px) / 2);
   display: grid;
   place-items: center;
   width: 10px;
@@ -613,38 +635,49 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   height: var(--vp-line);
   font-family: var(--font-sans, system-ui);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
-.vp-card-meta > span {
-  opacity: 0.6;
-  transition: opacity 120ms ease;
-}
-.vp-card:hover .vp-card-meta > span,
-.vp-card-failed .vp-card-meta > span {
-  opacity: 1;
-}
-.vp-card-menu {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 18px;
-  border-radius: 6px;
-  color: var(--text-muted);
+/* Status and actions show on hover (and on the selected block); a failure always shows. */
+.vp-card-status {
   opacity: 0;
   transition: opacity 120ms ease;
 }
-.vp-card-menu:hover {
+.vp-card:hover .vp-card-status,
+.vp-card[data-selected] .vp-card-status,
+.vp-card-failed .vp-card-status {
+  opacity: 0.85;
+}
+.vp-card-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.vp-card:hover .vp-card-actions,
+.vp-card[data-selected] .vp-card-actions,
+.vp-card-actions:focus-within {
+  opacity: 1;
+}
+.vp-card-action {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+.vp-card-action:hover {
   background: var(--surface-3);
   color: var(--text);
 }
-.vp-card:hover .vp-card-menu,
-.vp-card-menu:focus-visible {
-  opacity: 1;
+/* The prompt under the blocks, set off from them as Warp's input is. */
+.vp-live-sep {
+  border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 18%, transparent);
 }
 .vp-card-line {
   position: relative;
@@ -662,6 +695,8 @@
 }
 .vp-card-body {
   content-visibility: auto;
+  /* Keeps its height once laid out while it is out of view. */
+  contain-intrinsic-size: auto 200px;
 }
 .vp-card-more {
   display: block;
@@ -697,6 +732,37 @@
 @keyframes vp-card-flash {
   from {
     background-color: color-mix(in oklab, var(--primary) 18%, transparent);
+  }
+}
+/* The running command's header over the live terminal (its prompt scrolled away). */
+.vp-live-head {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 5;
+  margin: 0;
+  padding: 6px 4px 6px 10px;
+  background: color-mix(in oklab, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  width: 100%;
+  cursor: pointer;
+  color: var(--vp-fg, var(--text));
+  border-bottom: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 22%, transparent);
+}
+.vp-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--primary);
+  animation: vp-live-pulse 1.4s ease-in-out infinite;
+}
+@keyframes vp-live-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-live-dot {
+    animation: none;
   }
 }
 /* The live terminal under the cards shows only its rows in use. */

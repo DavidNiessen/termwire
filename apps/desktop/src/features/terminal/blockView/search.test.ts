@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Card } from './controller';
-import { searchCards, searchRegex } from './search';
+import { searchCards, searchRegex, searchRows } from './search';
 
 const line = (text: string) => ({ runs: [{ text, style: {} }] });
 const card = (key: number, prompt: string, output: string[]): Card => ({
@@ -41,5 +41,12 @@ describe('searchCards', () => {
   it('ignores invalid expressions and empty matches', () => {
     expect(searchRegex('(', { ...opts, regex: true })).toBeNull();
     expect(searchCards([card(1, 'x', ['abc'])], 'z*', { ...opts, regex: true })).toEqual([]);
+  });
+
+  it('finds matches in terminal rows by buffer row', () => {
+    expect(searchRows(['tail', 'log line 1', 'log line 2'], 40, 'line', opts)).toEqual([
+      { row: 41, start: 4, end: 8 },
+      { row: 42, start: 4, end: 8 },
+    ]);
   });
 });

@@ -3,16 +3,25 @@
  * The finished commands of a terminal in block rendering: one card per command, with its
  * prompt and command line as a header that stays on top while scrolling through its output.
  */
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
-import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { ChevronRight, Copy, MoreVertical, Pin } from 'lucide-react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
 
-import { badgeText } from '../blocks';
+import { badgeText, formatDuration } from '../blocks';
 import { findMatches } from '../hints';
 import type { Card } from './controller';
-import type { RunStyle, StyledLine } from './snapshot';
+import { resolveColour, type ColourScheme, type RunStyle, type StyledLine } from './snapshot';
 
 /** Outputs longer than this show their start and end, with the middle behind a button. */
 export const COLLAPSE_LINES = 2000;
@@ -33,10 +42,17 @@ export interface CardMatch {
   end: number;
 }
 
-function runStyle(s: RunStyle): CSSProperties | undefined {
+/** The theme's colours, which the cards' colours are resolved against when drawn. */
+const SchemeContext = createContext<ColourScheme>({
+  palette: [],
+  foreground: 'inherit',
+  background: 'transparent',
+});
+
+function runStyle(s: RunStyle, scheme: ColourScheme): CSSProperties | undefined {
   const css: CSSProperties = {};
-  if (s.fg) css.color = s.fg;
-  if (s.bg) css.backgroundColor = s.bg;
+  if (s.fg !== undefined) css.color = resolveColour(s.fg, scheme);
+  if (s.bg !== undefined) css.backgroundColor = resolveColour(s.bg, scheme);
   if (s.bold) css.fontWeight = 700;
   if (s.italic) css.fontStyle = 'italic';
   if (s.dim) css.opacity = 0.55;
@@ -58,12 +74,13 @@ interface Range {
 
 /** One logical line: its runs, cut where links and search matches start and end. */
 const Line = memo(function Line({ line, ranges }: { line: StyledLine; ranges: Range[] }) {
+  const scheme = useContext(SchemeContext);
   const parts: ReactNode[] = [];
   let x = 0;
   let k = 0;
   for (const run of line.runs) {
     const end = x + run.text.length;
-    const style = runStyle(run.style);
+    const style = runStyle(run.style, scheme);
     // Cut points inside this run.
     const cuts = new Set<number>([x, end]);
     for (const r of ranges) {
@@ -162,20 +179,29 @@ function Lines({
   });
 }
 
+/** What can be done with a card from its hover actions and the keyboard. */
+export interface CardActions {
+  onToggle: (key: number) => void;
+  onMenu: (card: Card, anchor: DOMRect) => void;
+  onCopy: (card: Card) => void;
+  onPin: (card: Card) => void;
+  onSelect: (key: number) => void;
+}
+
 const BlockCard = memo(function BlockCard({
   card,
   folded,
+  selected,
   matches,
   current,
-  onToggle,
-  onMenu,
+  actions,
 }: {
   card: Card;
   folded: boolean;
+  selected: boolean;
   matches: CardMatch[];
   current: CardMatch | null;
-  onToggle: (key: number) => void;
-  onMenu: (card: Card, anchor: DOMRect) => void;
+  actions: CardActions;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
@@ -194,16 +220,26 @@ const BlockCard = memo(function BlockCard({
   const isCurrent = current?.key === card.key;
 
   return (
+    // The keyboard reaches blocks through the list (↑/↓ on the selected one).
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <section
       data-testid="block-card"
       data-key={card.key}
       data-block={card.blockId ?? undefined}
       data-failed={failed || undefined}
+      data-selected={selected || undefined}
+      aria-current={selected || undefined}
       className={cn(
         'vp-card group',
         failed && 'vp-card-failed',
         card.kind === 'text' && 'vp-card-text',
       )}
+      onClick={(e) => {
+        // A click selects the block; dragging selects text instead.
+        if ((e.target as HTMLElement).closest('button, [data-url]')) return;
+        if (window.getSelection()?.toString()) return;
+        actions.onSelect(card.key);
+      }}
     >
       {card.kind === 'command' ? (
         <header className="vp-card-head">
@@ -212,7 +248,7 @@ const BlockCard = memo(function BlockCard({
             tabIndex={-1}
             aria-label={folded ? t('terminal.blockView.unfold') : t('terminal.blockView.fold')}
             aria-expanded={!folded}
-            onClick={() => onToggle(card.key)}
+            onClick={() => actions.onToggle(card.key)}
             className="vp-card-fold"
           >
             <ChevronRight className={cn('size-3 transition-transform', !folded && 'rotate-90')} />
@@ -229,21 +265,45 @@ const BlockCard = memo(function BlockCard({
             {card.exit !== null || ms !== null ? (
               <span
                 data-testid="block-card-status"
-                className={cn(failed ? 'text-danger' : 'text-success')}
+                className={cn('vp-card-status', failed ? 'text-danger' : 'text-success')}
               >
                 {badgeText(card.exit, ms)}
               </span>
             ) : null}
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={t('terminal.block.menu')}
-              data-testid="block-card-menu"
-              onClick={(e) => onMenu(card, e.currentTarget.getBoundingClientRect())}
-              className="vp-card-menu"
-            >
-              <MoreHorizontal className="size-4" />
-            </button>
+            <span className="vp-card-actions">
+              <button
+                type="button"
+                tabIndex={-1}
+                title={t('terminal.block.copyBoth')}
+                aria-label={t('terminal.block.copyBoth')}
+                data-testid="block-card-copy"
+                onClick={() => actions.onCopy(card)}
+                className="vp-card-action"
+              >
+                <Copy className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                title={t('terminal.block.pin')}
+                aria-label={t('terminal.block.pin')}
+                onClick={() => actions.onPin(card)}
+                className="vp-card-action"
+              >
+                <Pin className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                title={t('terminal.block.menu')}
+                aria-label={t('terminal.block.menu')}
+                data-testid="block-card-menu"
+                onClick={(e) => actions.onMenu(card, e.currentTarget.getBoundingClientRect())}
+                className="vp-card-action"
+              >
+                <MoreVertical className="size-3.5" />
+              </button>
+            </span>
           </div>
         </header>
       ) : null}
@@ -289,19 +349,23 @@ const BlockCard = memo(function BlockCard({
 export function BlockList({
   cards,
   font,
+  scheme,
   folded,
+  selected,
   matches,
   current,
-  onToggle,
-  onMenu,
+  actions,
 }: {
   cards: Card[];
   font: BlockFont;
+  /** The current theme's colours. */
+  scheme: ColourScheme;
   folded: ReadonlySet<number>;
+  /** The selected card's key. */
+  selected: number | null;
   matches: CardMatch[];
   current: CardMatch | null;
-  onToggle: (key: number) => void;
-  onMenu: (card: Card, anchor: DOMRect) => void;
+  actions: CardActions;
 }) {
   const byCard = useMemo(() => {
     const map = new Map<number, CardMatch[]>();
@@ -314,29 +378,91 @@ export function BlockList({
   }, [matches]);
   const none = useMemo<CardMatch[]>(() => [], []);
   return (
-    <div
-      data-testid="block-list"
-      className="vp-cards"
-      style={
-        {
-          fontFamily: font.family,
-          fontSize: font.size,
-          lineHeight: `${String(font.lineHeight)}px`,
-          '--vp-line': `${String(font.lineHeight)}px`,
-        } as CSSProperties
-      }
-    >
-      {cards.map((c) => (
-        <BlockCard
-          key={c.key}
-          card={c}
-          folded={folded.has(c.key)}
-          matches={byCard.get(c.key) ?? none}
-          current={current?.key === c.key ? current : null}
-          onToggle={onToggle}
-          onMenu={onMenu}
-        />
-      ))}
-    </div>
+    <SchemeContext.Provider value={scheme}>
+      <div
+        data-testid="block-list"
+        className="vp-cards"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        {cards.map((c) => (
+          <BlockCard
+            key={c.key}
+            card={c}
+            folded={folded.has(c.key)}
+            matches={byCard.get(c.key) ?? none}
+            current={current?.key === c.key ? current : null}
+            selected={selected === c.key}
+            actions={actions}
+          />
+        ))}
+      </div>
+    </SchemeContext.Provider>
+  );
+}
+
+/** Seconds since `since`, updated every second. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{formatDuration(Math.max(0, now - since))}</>;
+}
+
+/**
+ * The header of the command that runs, over the live terminal while its prompt is scrolled
+ * out of view (its output fills the screen).
+ */
+export function LiveHeader({
+  prompt,
+  startedAt,
+  font,
+  scheme,
+  onClick,
+}: {
+  prompt: StyledLine[];
+  startedAt: number | null;
+  font: BlockFont;
+  scheme: ColourScheme;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <SchemeContext.Provider value={scheme}>
+      <button
+        type="button"
+        tabIndex={-1}
+        data-testid="live-header"
+        title={t('terminal.blockView.toCommand')}
+        onClick={onClick}
+        className="vp-card-head vp-live-head"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        <div className="min-w-0 flex-1 text-left">
+          <Lines lines={prompt} offset={-prompt.length} matches={[]} current={null} />
+        </div>
+        <div className="vp-card-meta">
+          <span className="text-muted flex items-center gap-1.5">
+            <span className="vp-live-dot" aria-hidden />
+            {startedAt !== null ? <Elapsed since={startedAt} /> : t('terminal.blockView.running')}
+          </span>
+        </div>
+      </button>
+    </SchemeContext.Provider>
   );
 }

@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { attachBlocks } from '../blocks';
 import { attachBlockView, type Card, type ViewMode } from './controller';
-import { palette } from './snapshot';
 
 const NONCE = 'abcdefghijklmnop0123';
 const A = '\x1b]133;A\x07';
@@ -19,8 +18,8 @@ afterEach(() => {
   term = null;
 });
 
-function setup() {
-  const t = new Terminal({ cols: 40, rows: 8, allowProposedApi: true });
+function setup(rows = 8) {
+  const t = new Terminal({ cols: 40, rows, allowProposedApi: true });
   term = t;
   const tracker = attachBlocks(t, {
     enabled: () => false,
@@ -33,12 +32,7 @@ function setup() {
   const view = attachBlockView(t, {
     enabled: () => true,
     tracker,
-    options: () => ({
-      palette: palette({}),
-      foreground: '#ddd',
-      background: '#111',
-      brightBold: false,
-    }),
+    options: () => ({ brightBold: false }),
     onCards: (c) => cards.push(...c),
     onClear: () => {
       cleared++;
@@ -63,7 +57,13 @@ function setup() {
   };
   const run = (cmd: string, out: string, code = 0) =>
     write(`${cmd}\r\n${E(cmd)}${C}${out}${D(code)}${A}$ ${B}`);
-  return { t, view, cards, modes, write, shown, run, cleared: () => cleared };
+  const lastBlock = () => {
+    const all = tracker.blocks();
+    const b = all[all.length - 1];
+    if (!b) throw new Error('no block');
+    return b;
+  };
+  return { t, view, cards, modes, write, shown, run, lastBlock, cleared: () => cleared };
 }
 
 describe('block view', () => {
@@ -128,6 +128,66 @@ describe('block view', () => {
     expect(s.cards).toEqual([]);
     await s.run('echo hi', 'hi\r\n');
     expect(s.cards.map((c) => c.command)).toEqual(['echo hi']);
+  });
+
+  it('shows the prompt after clear and Ctrl+L, which draw it on the top row', async () => {
+    const s = setup(24);
+    await s.write(`${A}$ ${B}`);
+    await s.run('ls', 'a\r\nb\r\n');
+    await s.run('ls', 'a\r\nb\r\n');
+    await s.run('clear', '\x1b[H\x1b[2J\x1b[3J');
+    expect(s.shown()).toBe('$');
+    await s.run('echo hi', 'hi\r\n');
+    expect(s.cards.map((c) => c.command)).toEqual(['echo hi']);
+    expect(s.shown()).toBe('$');
+    // Ctrl+L at the prompt (bash): the screen is erased and the prompt drawn again on top.
+    await s.run('ls', 'a\r\n');
+    await s.write(`\x1b[H\x1b[2J${A}$ ${B}`);
+    expect(s.shown()).toBe('$');
+    expect(s.cards.map((c) => c.command)).toEqual(['echo hi', 'ls']);
+  });
+
+  it('shows the prompt after a clear that ConPTY redraws in place', async () => {
+    const s = setup(24);
+    await s.write(`${A}PS> ${B}`);
+    await s.run('dir', 'a\r\nb\r\n');
+    await s.run('dir', 'a\r\nb\r\n');
+    // Clear-Host through ConPTY: the cursor goes home and the rows are blanked one by one.
+    const blank = Array.from({ length: 24 }, (_, i) => `\x1b[${String(i + 1)};1H\x1b[K`).join('');
+    await s.write(`cls\r\n${E('cls')}${C}${blank}\x1b[H${D(0)}`);
+    s.view.finished(s.lastBlock());
+    await s.write(`${A}PS> ${B}`);
+    expect(s.shown()).toBe('PS>');
+    // cls clears the cards too, as clear does.
+    expect(s.cards).toEqual([]);
+    await s.run('echo hi', 'hi\r\n');
+    expect(s.cards.at(-1)?.command).toBe('echo hi');
+    expect(s.shown()).toBe('$');
+    // Commands drawn over the rows where `cls` was typed come out whole.
+    for (let i = 0; i < 5; i++) await s.run(`echo ${String(i)}`, `${String(i)}\r\n`);
+    expect(s.cards.slice(-6).map((c) => [c.command, c.outputText])).toEqual([
+      ['echo hi', 'hi'],
+      ['echo 0', '0'],
+      ['echo 1', '1'],
+      ['echo 2', '2'],
+      ['echo 3', '3'],
+      ['echo 4', '4'],
+    ]);
+  });
+
+  it('closes off a session that ended, before the next one logs in', async () => {
+    const s = setup(24);
+    await s.write(`${A}$ ${B}`);
+    await s.write(`exit\r\n${E('exit')}${C}logout\r\n${D(0)}`);
+    await s.write('\r\nSession closed\r\n');
+    s.view.sessionEnded();
+    expect(s.shown()).toBe('');
+    await s.write(`Welcome back\r\n${A}$ ${B}`);
+    expect(s.cards.map((c) => [c.command, c.outputText])).toEqual([
+      ['exit', 'logout\n\nSession closed'],
+      ['', 'Welcome back'],
+    ]);
+    expect(s.shown()).toBe('$');
   });
 
   it('switches to full screen for the alternate screen and back', async () => {

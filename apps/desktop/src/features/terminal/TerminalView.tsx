@@ -71,10 +71,16 @@ import {
   type PopupView,
 } from './autocomplete/controller';
 import { BlockMenu, type BlockInfo, type BlockMenuView } from './BlockMenu';
-import { BlockList, type CardMatch } from './blockView/BlockList';
+import { BlockList, LiveHeader, type CardActions, type CardMatch } from './blockView/BlockList';
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
-import { searchCards } from './blockView/search';
-import { palette, type SnapshotOptions } from './blockView/snapshot';
+import { searchCards, searchRows, type RowMatch } from './blockView/search';
+import { colourCommand } from './blockView/commandColour';
+import {
+  palette,
+  type ColourScheme,
+  type SnapshotOptions,
+  type StyledLine,
+} from './blockView/snapshot';
 import { BlockPanel } from './BlockPanel';
 import { blockMarkdown, type PinnedBlock } from './blockTools';
 import {
@@ -337,21 +343,45 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const layoutRef = useRef<ViewMode>('classic');
   const [cards, setCards] = useState<Card[]>([]);
   const cardsRef = useRef<Card[]>([]);
+  /** The selected card (click, or Ctrl/⌘+Shift+↑/↓), which the keyboard acts on. */
+  const [selectedCard, setSelectedCard] = useState<number | null>(null);
+  const selectedCardRef = useRef<number | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  /** The card whose header is stuck to the top (it gets a background). */
+  const stuckCardRef = useRef<HTMLElement | null>(null);
   /** Cards folded to their header, by key. */
   const [folded, setFolded] = useState<ReadonlySet<number>>(() => new Set());
   /** Rows of the live terminal in use, and the height of one, in block rendering. */
   const [live, setLive] = useState({ skip: 0, rows: 0, total: 0, cell: 0 });
+  /** The command that runs while its output fills the screen: its header over the terminal. */
+  const [running, setRunning] = useState<{
+    id: number;
+    prompt: StyledLine[];
+    startedAt: number | null;
+  } | null>(null);
   /** Height of the terminal area (the terminal keeps it while only part of it shows). */
   const [paneHeight, setPaneHeight] = useState<number | null>(null);
   /** The scroll container of block rendering, and whether it follows the bottom. */
   const scrollRef = useRef<HTMLDivElement>(null);
   const liveRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);
+  /** When the user last scrolled block rendering (wheel, touch), and a pointer is down. */
+  const userScrollRef = useRef(0);
+  const pointerDownRef = useRef(false);
   /** Scrolls block rendering to the bottom, when it follows the bottom. */
   const followBottomRef = useRef<() => void>(() => undefined);
+  const markStuckRef = useRef<() => void>(() => undefined);
   /** Search matches in the cards, and the selected one (`index` counts cards first). */
   const [cardMatches, setCardMatches] = useState<CardMatch[]>([]);
-  const cardSearchRef = useRef<{ matches: CardMatch[]; index: number }>({ matches: [], index: -1 });
+  /**
+   * Find in block rendering: matches in the cards, then in the live terminal (a running
+   * command's output); `index` counts through both.
+   */
+  const cardSearchRef = useRef<{ matches: CardMatch[]; live: RowMatch[]; index: number }>({
+    matches: [],
+    live: [],
+    index: -1,
+  });
   const [currentMatch, setCurrentMatch] = useState<CardMatch | null>(null);
   /** The terminal's own search results (the search addon's). */
   const termResultsRef = useRef({ index: -1, count: 0 });
@@ -670,22 +700,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
     });
     blocksRef.current = blocks;
-    let snapTheme: unknown = null;
-    let snapOptions: SnapshotOptions | null = null;
     const snapshotOptions = (): SnapshotOptions => {
-      const th = term.options.theme ?? {};
-      if (snapTheme !== th || !snapOptions) {
-        snapTheme = th;
-        snapOptions = {
-          palette: palette(th),
-          foreground: solidColor(th.foreground) ?? '#d4d4d4',
-          background: solidColor(th.background) ?? '#101010',
-          brightBold: false,
-        };
-      }
       const images = imagesRef.current;
       return {
-        ...snapOptions,
         brightBold: settingsRef.current.brightBold,
         // Images go with their block into the card.
         ...(images && images.storageUsage > 0
@@ -703,6 +720,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         const screen = term.element?.querySelector('.xterm-screen');
         const cell = screen && term.rows ? screen.clientHeight / term.rows : 0;
         const { skip, rows } = view.window();
+        // Not over the cursor (a program drawing at the top of the screen).
+        const buf = term.buffer.active;
+        const cursorRow = buf.baseY + buf.cursorY - buf.viewportY;
+        const b = cursorRow >= 2 ? view.runningOutOfView() : null;
+        setRunning((cur) =>
+          b
+            ? cur?.id === b.id
+              ? cur
+              : { id: b.id, prompt: view.promptOf(b), startedAt: b.startedAt }
+            : null,
+        );
         const total = term.rows;
         setLive((cur) =>
           cur.rows === rows && cur.skip === skip && cur.cell === cell && cur.total === total
@@ -719,8 +747,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         dialectRef.current() !== 'cmd',
       tracker: blocks,
       options: snapshotOptions,
-      onCards: (added) => {
+      onCards: (captured) => {
         const limit = settingsRef.current.scrollback;
+        // The command line as it was coloured while typed.
+        const dialect = dialectRef.current();
+        const added = captured.map((c) =>
+          c.kind === 'command' && settingsRef.current.syntaxHighlight
+            ? {
+                ...c,
+                prompt: colourCommand(c.prompt, c.command, dialect, {
+                  shapes: (name) => commandShapes(dialect, () => undefined)?.[name],
+                }),
+              }
+            : c,
+        );
         let next = [...cardsRef.current, ...added];
         // The cards keep as many lines as the terminal's scrollback would.
         let lines = next.reduce((n, c) => n + c.output.length + c.prompt.length, 0);
@@ -736,6 +776,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         cardsRef.current = [];
         setCards([]);
         setFolded(new Set());
+        selectedCardRef.current = null;
+        setSelectedCard(null);
       },
       onMode: (m) => {
         viewModeRef.current = m;
@@ -867,6 +909,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       lastTypedRef.current = Date.now();
       // Typing shows the prompt (block rendering scrolls back down to it).
       stuckRef.current = true;
+      if (selectedCardRef.current !== null) {
+        selectedCardRef.current = null;
+        setSelectedCard(null);
+      }
       followBottomRef.current();
       // Integration is being loaded: keys wait until its prompt shows.
       if (bootRef.current) {
@@ -1072,6 +1118,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       ) {
         e.preventDefault();
         const page = sc.clientHeight * 0.9;
+        userScrollRef.current = Date.now();
         sc.scrollTop += e.key === 'PageUp' ? -page : page;
         return false;
       }
@@ -1533,29 +1580,73 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     ]);
   };
 
-  /** Scrolls block rendering to the previous / next card, or back down to the prompt. */
-  const stepCard = (dir: -1 | 1): boolean => {
+  /** Selects a card (`null`: none, back to the prompt) and shows it. */
+  const selectCard = (key: number | null) => {
+    selectedCardRef.current = key;
+    setSelectedCard(key);
     const sc = scrollRef.current;
-    if (!sc) return false;
-    const els = [...sc.querySelectorAll<HTMLElement>('[data-testid="block-card"]')];
-    const atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
-    const top = atBottom && dir < 0 ? sc.scrollHeight : sc.scrollTop;
-    const target =
-      dir < 0
-        ? els.findLast((el) => el.offsetTop < top - 1)
-        : els.find((el) => el.offsetTop > top + 1);
-    if (!target) {
-      if (dir > 0) {
-        stuckRef.current = true;
-        followBottomRef.current();
-      }
-      return els.length > 0;
+    if (key === null) {
+      stuckRef.current = true;
+      followBottomRef.current();
+      termRef.current?.focus();
+      return;
     }
     stuckRef.current = false;
-    sc.scrollTop = target.offsetTop;
-    target.classList.remove('vp-card-flash');
-    requestAnimationFrame(() => target.classList.add('vp-card-flash'));
+    listRef.current?.focus({ preventScroll: true });
+    const el = sc?.querySelector<HTMLElement>(
+      `[data-testid="block-card"][data-key="${String(key)}"]`,
+    );
+    if (!sc || !el) return;
+    // Into view: a block taller than the view shows from its start.
+    const top = el.offsetTop;
+    const bottom = top + el.offsetHeight;
+    if (el.offsetHeight > sc.clientHeight || top < sc.scrollTop) sc.scrollTop = top;
+    else if (bottom > sc.scrollTop + sc.clientHeight) sc.scrollTop = bottom - sc.clientHeight;
+  };
+
+  /** Selects the previous / next card; past the last one, back to the prompt. */
+  const stepCard = (dir: -1 | 1): boolean => {
+    const list = cardsRef.current;
+    if (list.length === 0) return false;
+    const cur = list.findIndex((c) => c.key === selectedCardRef.current);
+    if (cur < 0) {
+      selectCard(dir < 0 ? (list[list.length - 1]?.key ?? null) : null);
+      return true;
+    }
+    const next = cur + dir;
+    selectCard(next >= list.length ? null : (list[Math.max(0, next)]?.key ?? null));
     return true;
+  };
+
+  /** Copies a card: its command line and output (a text card: its text). */
+  const copyCard = (card: Card) => {
+    const text =
+      card.kind === 'command' ? blockText(card.command, card.outputText) : card.outputText;
+    void writeText(text).then(() => toast.success(t('terminal.block.copied')));
+  };
+
+  /** Marks the card whose header is stuck to the top while scrolling through it. */
+  const markStuck = () => {
+    const sc = scrollRef.current;
+    if (!sc) return;
+    const top = sc.scrollTop;
+    const els = sc.querySelectorAll<HTMLElement>('[data-testid="block-card"]');
+    let found: HTMLElement | null = null;
+    let lo = 0;
+    let hi = els.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const el = els[mid];
+      if (el && el.offsetTop < top) {
+        found = el;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    if (found && found.offsetTop + found.offsetHeight <= top) found = null;
+    if (stuckCardRef.current === found) return;
+    stuckCardRef.current?.removeAttribute('data-stuck');
+    found?.setAttribute('data-stuck', '');
+    stuckCardRef.current = found;
   };
 
   const runAction = (action: TerminalAction): boolean => {
@@ -1712,12 +1803,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   };
 
   useEffect(() => {
+    markStuckRef.current = markStuck;
     publishResultsRef.current = () => {
       const cs = cardSearchRef.current;
       const tr = termResultsRef.current;
       setSearchResults(
         layoutRef.current === 'blocks'
-          ? { index: cs.index, count: cs.matches.length }
+          ? { index: cs.index, count: cs.matches.length + cs.live.length }
           : { index: tr.index, count: Math.max(0, tr.count) },
       );
     };
@@ -1749,12 +1841,25 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     }),
     [settings.fontFamily, fontSize, live.cell],
   );
+  /** The theme's colours, which the cards are drawn in (a theme change recolours them). */
+  const cardScheme = useMemo<ColourScheme>(() => {
+    const th = themeColors(themeId, scheme, preset);
+    return {
+      palette: palette(th),
+      foreground: solidColor(th.foreground) ?? 'var(--text)',
+      // The default background can be see-through (the backdrop shows): inverse text uses
+      // the app's background then.
+      background: solidColor(th.background) ?? 'var(--bg)',
+    };
+  }, [themeId, scheme, preset]);
   const blockColors = useMemo(() => {
     const th = themeColors(themeId, scheme, preset);
     return {
       '--vp-fg': solidColor(th.foreground) ?? undefined,
       '--vp-fail': solidColor(th.red) ?? '#f2687a',
       '--vp-sep': solidColor(th.foreground) ?? '#888888',
+      // The selected block, in the theme's blue as Warp's selection.
+      '--vp-select': solidColor(th.blue) ?? '#3b82f6',
     } as CSSProperties;
   }, [themeId, scheme, preset]);
   const layout: ViewMode = copyMode ? 'classic' : viewMode;
@@ -1789,7 +1894,33 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, []);
   useLayoutEffect(() => {
     followBottomRef.current();
+    markStuckRef.current();
   }, [cards, liveHeight, paneHeight, viewMode, folded]);
+  // A pointer pressed in block rendering is released anywhere (also outside of it).
+  useEffect(() => {
+    const up = () => {
+      pointerDownRef.current = false;
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, []);
+  // The cards also grow after they are rendered (bodies laid out when they come into view,
+  // images loading): the bottom is followed then too.
+  const hasCards = cards.length > 0;
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      followBottomRef.current();
+      markStuckRef.current();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasCards, viewMode]);
   // Leaving block rendering (a full-screen program, or the setting): the terminal fills it.
   useLayoutEffect(() => {
     if (viewMode !== 'blocks') stuckRef.current = true;
@@ -1816,6 +1947,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       e.stopPropagation();
       const unit =
         e.deltaMode === 1 ? cardFont.lineHeight : e.deltaMode === 2 ? sc.clientHeight : 1;
+      userScrollRef.current = Date.now();
       sc.scrollTop += e.deltaY * unit;
     };
     el.addEventListener('wheel', onWheel, { capture: true, passive: false });
@@ -1995,9 +2127,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           sessionRef.current = null;
           updateTab(tab.id, { status: ev.error ? 'error' : 'disconnected', sessionId: null });
           setClosedReason(ev.reason ?? null);
-          if (ev.error)
-            term.write(`\r\n\x1b[31m${ev.reason ?? t('terminal.connectionFailed')}\x1b[0m\r\n`);
-          else term.write(`\r\n\x1b[2m${t('terminal.sessionClosed')}\x1b[0m\r\n`);
+          {
+            // Block rendering closes off what the session printed.
+            const ended = () => blockViewRef.current?.sessionEnded();
+            if (ev.error) {
+              term.write(
+                `\r\n\x1b[31m${ev.reason ?? t('terminal.connectionFailed')}\x1b[0m\r\n`,
+                ended,
+              );
+            } else term.write(`\r\n\x1b[2m${t('terminal.sessionClosed')}\x1b[0m\r\n`, ended);
+          }
           if (!ev.error && settingsRef.current.autoReconnect && ev.reason === 'network') {
             setTimeout(() => setAttempt((a) => a + 1), 1500);
           }
@@ -2204,7 +2343,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, [active, tab.id]);
 
   const clearCardSearch = () => {
-    cardSearchRef.current = { matches: [], index: -1 };
+    const cs = cardSearchRef.current;
+    // A match in the terminal is selected there.
+    if (cs.index >= cs.matches.length) termRef.current?.clearSelection();
+    cardSearchRef.current = { matches: [], live: [], index: -1 };
     setCardMatches([]);
     setCurrentMatch(null);
   };
@@ -2223,7 +2365,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const cs = cardSearchRef.current;
       if (!term) {
         s.clearDecorations();
-        cardSearchRef.current = { matches: [], index: -1 };
+        cardSearchRef.current = { matches: [], live: [], index: -1 };
         setCardMatches([]);
         setCurrentMatch(null);
         setSearchResults(null);
@@ -2234,18 +2376,46 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (layoutRef.current === 'blocks') {
         s.clearDecorations();
         termResultsRef.current = { index: -1, count: 0 };
-        let { matches, index } = cs;
+        let { matches, live, index } = cs;
+        const xterm = termRef.current;
         if (dir === 'live') {
           matches = searchCards(cardsRef.current, term, options);
+          // The live part: the output of a command that runs (not the prompt being typed).
+          live = [];
+          const runningBlock = blocksRef.current?.blocks().at(-1);
+          const output = runningBlock?.finishedAt === null ? runningBlock.output : null;
+          if (xterm && output && !output.isDisposed) {
+            const buf = xterm.buffer.active;
+            const first = Math.max(output.line, blockViewRef.current?.firstLiveRow() ?? 0);
+            const rows: string[] = [];
+            for (let y = first; y < buf.length; y++) {
+              rows.push(buf.getLine(y)?.translateToString(true) ?? '');
+            }
+            live = searchRows(rows, first, term, options);
+          }
           // Start at the match closest to the prompt.
-          index = matches.length - 1;
+          index = matches.length + live.length - 1;
           setCardMatches(matches);
-        } else if (matches.length > 0) {
-          index = (index + (dir === 'next' ? 1 : matches.length - 1)) % matches.length;
+        } else if (matches.length + live.length > 0) {
+          const n = matches.length + live.length;
+          index = (index + (dir === 'next' ? 1 : n - 1)) % n;
         }
-        cardSearchRef.current = { matches, index };
-        setCurrentMatch(matches[index] ?? null);
-        if (matches.length > 0) stuckRef.current = false;
+        cardSearchRef.current = { matches, live, index };
+        const inLive = live[index - matches.length];
+        setCurrentMatch(inLive ? null : (matches[index] ?? null));
+        if (inLive && xterm) {
+          // In the terminal: selected, and the terminal scrolled to it.
+          xterm.select(inLive.start, inLive.row, inLive.end - inLive.start);
+          const buf = xterm.buffer.active;
+          if (inLive.row < buf.viewportY || inLive.row >= buf.viewportY + xterm.rows) {
+            xterm.scrollToLine(Math.min(buf.baseY, Math.max(0, inLive.row - (xterm.rows >> 1))));
+          }
+          stuckRef.current = true;
+          followBottomRef.current();
+        } else {
+          xterm?.clearSelection();
+          if (matches.length > 0) stuckRef.current = false;
+        }
         publishResultsRef.current();
         return;
       }
@@ -2380,6 +2550,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   });
 
   /** A snapshot of `b` for the block panel: its output stays when the scrollback moves on. */
+  const cardActionsRef = useRef<{
+    copy: (card: Card) => void;
+    pin: (card: Card) => void;
+    select: (key: number) => void;
+  }>({ copy: () => undefined, pin: () => undefined, select: () => undefined });
   const openCardMenu = useCallback((card: Card, rect: DOMRect) => {
     const root = rootRef.current?.getBoundingClientRect();
     if (!root || card.blockId === null) return;
@@ -2397,6 +2572,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       return next;
     });
   }, []);
+  /** The cards' actions: a stable object (the cards are memoised), calling the latest code. */
+  const cardActions = useMemo<CardActions>(
+    () => ({
+      onToggle: toggleFold,
+      onMenu: openCardMenu,
+      onCopy: (card) => cardActionsRef.current.copy(card),
+      onPin: (card) => cardActionsRef.current.pin(card),
+      onSelect: (key) => cardActionsRef.current.select(key),
+    }),
+    [toggleFold, openCardMenu],
+  );
   const snapshot = (b: BlockInfo, output: string): PinnedBlock => ({
     id: b.id,
     command: b.command,
@@ -2412,6 +2598,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const add = blocks.filter((b) => !cur.some((p) => p.id === b.id));
       return [...cur, ...add].sort((a, b) => a.id - b.id).slice(-MAX_PINNED);
     });
+
+  useEffect(() => {
+    cardActionsRef.current = {
+      copy: copyCard,
+      pin: (card) => {
+        if (card.blockId === null) return;
+        pin(snapshot(cardInfo(card, card.blockId), card.outputText));
+        setBlockPanel(true);
+      },
+      select: (key) => selectCard(selectedCardRef.current === key ? null : key),
+    };
+  });
 
   /** Uses a hint: copies its text, or with `alternate` opens a link / types it at the prompt. */
   const pickHint = (hint: Hint, alternate: boolean) => {
@@ -2702,12 +2900,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             blockMode ? 'overflow-x-hidden overflow-y-auto' : 'overflow-hidden',
           )}
           style={blockColors}
+          onWheelCapture={() => {
+            userScrollRef.current = Date.now();
+          }}
+          onTouchMoveCapture={() => {
+            userScrollRef.current = Date.now();
+          }}
+          onPointerDownCapture={() => {
+            pointerDownRef.current = true;
+          }}
           onScroll={(e) => {
             const el = e.currentTarget;
-            // Just after typing, the prompt stays in view (a wheel scroll still running
-            // does not take it away).
-            if (Date.now() - lastTypedRef.current < 400 && blockMode) {
-              stuckRef.current = true;
+            markStuck();
+            // Only the user scrolling (wheel, touch, the scrollbar, selecting text) leaves
+            // the bottom: content growing or shrinking keeps following the prompt.
+            // Typing since then takes back to the prompt (a smooth scroll still running does
+            // not count).
+            const user =
+              pointerDownRef.current ||
+              (Date.now() - userScrollRef.current < 500 &&
+                userScrollRef.current > lastTypedRef.current);
+            if (!user) {
               followBottomRef.current();
               return;
             }
@@ -2718,13 +2931,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             // The cards forward clicks and typing to the terminal, which has the keyboard.
             // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
             <div
+              ref={listRef}
               role="log"
+              tabIndex={-1}
               aria-label={t('terminal.blockView.label')}
+              className="outline-none"
               onMouseUp={() => {
-                // A click that selects nothing gives the keyboard back to the shell.
                 const text = window.getSelection()?.toString() ?? '';
-                if (!text) termRef.current?.focus();
-                else if (settingsRef.current.copyOnSelect) void writeText(text);
+                if (text && settingsRef.current.copyOnSelect) void writeText(text);
               }}
               onClick={(e) => {
                 const link = (e.target as HTMLElement).closest<HTMLElement>('[data-url]');
@@ -2734,8 +2948,41 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 }
               }}
               onKeyDown={(e) => {
+                const mod = e.ctrlKey || e.metaKey;
+                const selected = cardsRef.current.find((c) => c.key === selectedCardRef.current);
+                // The selected block: ↑/↓ move, Ctrl/⌘+C copies it, Escape goes back.
+                if (selected && !mod && !e.altKey && !e.shiftKey) {
+                  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    stepCard(e.key === 'ArrowUp' ? -1 : 1);
+                    return;
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    selectCard(null);
+                    return;
+                  }
+                }
+                if (
+                  selected &&
+                  mod &&
+                  !e.shiftKey &&
+                  e.key.toLowerCase() === 'c' &&
+                  !window.getSelection()?.toString()
+                ) {
+                  e.preventDefault();
+                  copyCard(selected);
+                  return;
+                }
+                // The terminal's shortcuts (find, jumping between blocks, …) work here too.
+                const { keymap, apple } = useKeymap.getState();
+                const action = actionFor(e.nativeEvent, keymap, apple, 'terminal');
+                if (action && runActionRef.current(action as TerminalAction, e.nativeEvent)) {
+                  e.preventDefault();
+                  return;
+                }
                 // Typing on a card types at the prompt.
-                if (e.ctrlKey || e.metaKey || e.altKey) return;
+                if (mod || e.altKey) return;
                 if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') {
                   e.preventDefault();
                   const term = termRef.current;
@@ -2752,19 +2999,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               <BlockList
                 cards={cards}
                 font={cardFont}
+                scheme={cardScheme}
                 folded={folded}
+                selected={selectedCard}
                 matches={cardMatches}
                 current={currentMatch}
-                onToggle={toggleFold}
-                onMenu={openCardMenu}
+                actions={cardActions}
               />
             </div>
           ) : null}
           <div
             ref={liveRef}
-            className="vp-live"
+            className={cn('vp-live', blockMode && cards.length > 0 && 'vp-live-sep')}
             style={{ height: blockMode && liveHeight !== null ? liveHeight : '100%' }}
           >
+            {blockMode && running ? (
+              <LiveHeader
+                prompt={running.prompt}
+                startedAt={running.startedAt}
+                font={cardFont}
+                scheme={cardScheme}
+                onClick={() => {
+                  const term = termRef.current;
+                  const b = blocksRef.current?.blocks().find((x) => x.id === running.id);
+                  if (term && b && !b.prompt.isDisposed) term.scrollToLine(b.prompt.line);
+                  term?.focus();
+                }}
+              />
+            ) : null}
             <div
               ref={containerRef}
               data-testid="terminal-host"

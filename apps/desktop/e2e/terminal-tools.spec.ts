@@ -98,7 +98,7 @@ test('shows a notification a program sends with OSC 9', async ({ page, isMobile 
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
   await page.keyboard.type("printf '\\e]9;Build done\\a'\r");
-  await expect(page.getByText('Build done')).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]').getByText('Build done')).toBeVisible();
 });
 
 test('copy mode moves through the output and selects with the keyboard', async ({
@@ -376,9 +376,7 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
     .toBeLessThan(80);
   await page.screenshot({ path: 'test-results/block-rendering.png' });
 
-  // Scrolling back through the output keeps its command on top (right after typing, the
-  // prompt stays in view for a moment).
-  await page.waitForTimeout(500);
+  // Scrolling back through the output keeps its command on top.
   await scroll.hover();
   await page.mouse.wheel(0, -600);
   const top = (await scroll.boundingBox())?.y ?? 0;
@@ -415,8 +413,55 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   await expect(scroll).toHaveAttribute('data-view', 'blocks');
   await expect(long).toHaveCount(1);
 
+  // Ctrl+Shift+↑ selects the last block, ↑ the one before; Escape goes back to the prompt.
+  await page.keyboard.press('Control+Shift+ArrowUp');
+  const selected = page.locator('[data-testid="block-card"][data-selected]');
+  await expect(selected).toHaveAttribute(
+    'data-key',
+    (await cards.last().getAttribute('data-key')) ?? '',
+  );
+  await page.keyboard.press('ArrowUp');
+  await expect(selected).toHaveAttribute(
+    'data-key',
+    (await cards.nth(-2).getAttribute('data-key')) ?? '',
+  );
+  await page.keyboard.press('Escape');
+  await expect(selected).toHaveCount(0);
+  // A click selects a block, Ctrl+C copies it, typing goes on at the prompt.
+  await long.locator('header').click({ position: { x: 40, y: 8 } });
+  await expect(long).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('Control+c');
+  await expect(page.getByText('Copied', { exact: true })).toBeVisible();
+  await page.keyboard.type('x');
+  await expect(selected).toHaveCount(0);
+  await page.keyboard.press('Backspace');
+
   // clear empties the blocks, as it empties the scrollback.
   await page.keyboard.type('clear\r');
   await expect(cards).toHaveCount(0);
   await expect.poll(() => text(page)).toMatch(/^\s*deploy@router:~\$\s*$/);
+});
+
+test('shows the header of a running command whose output fills the screen', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('tail -f /var/log/syslog\r');
+  const header = page.getByTestId('live-header');
+  // Once its output pushes the prompt out of the terminal, the command stays on top.
+  await expect(header).toContainText('tail -f /var/log/syslog', { timeout: 15_000 });
+  await page.screenshot({ path: 'test-results/live-header.png' });
+  // Find reaches the running command's output in the terminal.
+  await page.keyboard.press('Control+Shift+f');
+  await page.getByRole('textbox', { name: 'Search output' }).fill('log line 3');
+  await expect(page.getByText(/^\d+\/\d+$/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('.xterm-helper-textarea').first().focus();
+  // Ctrl+C ends it: it becomes a card, and the header goes.
+  await page.keyboard.press('Control+c');
+  await expect(header).toHaveCount(0);
+  const card = page.getByTestId('block-card').filter({ hasText: 'tail -f' });
+  await expect(card.getByTestId('block-card-status')).toContainText('✗ 130');
 });

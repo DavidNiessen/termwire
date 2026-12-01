@@ -71,12 +71,24 @@ export interface BlockView {
   window: () => LiveWindow;
   /** The first buffer row that is not a card (the terminal does not scroll above it). */
   firstLiveRow: () => number;
+  /** The command that runs while its prompt is scrolled out of the terminal's view. */
+  runningOutOfView: () => Block | null;
+  /** The prompt and command line of a block, as shown. */
+  promptOf: (b: Block) => StyledLine[];
   /** A finished command was reported (kept for cards whose prompt left the scrollback). */
   finished: (b: Block) => void;
   /** Clears the cards (the clear action). */
   clearCards: () => void;
+  /**
+   * The session ended: what it printed becomes cards up to the cursor, so the next session's
+   * login message does not count as output of the last command.
+   */
+  sessionEnded: () => void;
   dispose: () => void;
 }
+
+/** Commands that clear the terminal. */
+const CLEAR_COMMAND = /^\s*(clear|cls|clear-host|reset|tput\s+(clear|reset))\s*$/i;
 
 export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView {
   const disposables: IDisposable[] = [];
@@ -246,8 +258,20 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       return false;
     }),
   );
+  /**
+   * The cursor went above the first row that is not a card (`clear` or Ctrl+L redrawn in
+   * place, as ConPTY does, or a program moving to the top): what is drawn there shows.
+   */
+  const followCursor = () => {
+    const buf = term.buffer.active;
+    if (buf.type !== 'normal' || !floor || floor.isDisposed) return;
+    if (buf.baseY + buf.cursorY >= floor.line) return;
+    floor.dispose();
+    floor = term.registerMarker(0);
+  };
   disposables.push(
     term.onWriteParsed(() => {
+      followCursor();
       updateMode();
       if (pendingCapture) captureNow();
       deps.onChange();
@@ -279,10 +303,40 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       return { skip, rows: Math.max(1, last - skip + 1) };
     },
     firstLiveRow: floorLine,
+    runningOutOfView: () => {
+      const buf = term.buffer.active;
+      if (buf.type !== 'normal') return null;
+      const blocks = deps.tracker.blocks();
+      const b = blocks[blocks.length - 1];
+      if (!b?.output || b.finishedAt !== null || b.prompt.isDisposed) return null;
+      return b.prompt.line < buf.viewportY ? b : null;
+    },
+    promptOf: (b) => {
+      if (b.prompt.isDisposed) return [];
+      const end = b.output && !b.output.isDisposed ? b.output.line : b.prompt.line + 1;
+      return trimEnd(snap(b.prompt.line, end));
+    },
     finished: (b) => {
+      // A clear command clears the cards too, also where the screen is cleared without
+      // clearing the scrollback (ConPTY redraws Clear-Host in place).
+      if (b.exit === 0 && CLEAR_COMMAND.test(b.command)) {
+        clear();
+        return;
+      }
       if (!carded.has(b.id)) finishedBlocks.set(b.id, b);
     },
     clearCards: clear,
+    sessionEnded: () => {
+      const buf = term.buffer.active;
+      if (buf.type !== 'normal' || mode() !== 'blocks') return;
+      const top = buf.baseY + buf.cursorY;
+      const start = floorLine();
+      if (top <= start) return;
+      const cards = capture(start, top);
+      floor?.dispose();
+      floor = term.registerMarker(0);
+      if (cards.length > 0) deps.onCards(cards);
+    },
     dispose: () => {
       floor?.dispose();
       for (const d of disposables) d.dispose();

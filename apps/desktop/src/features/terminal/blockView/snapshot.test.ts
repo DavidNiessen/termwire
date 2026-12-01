@@ -2,7 +2,15 @@
 import { Terminal } from '@xterm/xterm';
 import { describe, expect, it } from 'vitest';
 
-import { palette, plainText, snapshotLines, trimEnd } from './snapshot';
+import {
+  DEFAULT_BG,
+  DEFAULT_FG,
+  palette,
+  plainText,
+  resolveColour,
+  snapshotLines,
+  trimEnd,
+} from './snapshot';
 
 const write = (t: Terminal, d: string) =>
   new Promise<void>((resolve) => {
@@ -15,12 +23,7 @@ const THEME = {
   foreground: '#dddddd',
   background: '#111111',
 };
-const opts = (brightBold = false) => ({
-  palette: palette(THEME),
-  foreground: '#dddddd',
-  background: '#111111',
-  brightBold,
-});
+const opts = (brightBold = false) => ({ brightBold });
 
 describe('block snapshots', () => {
   it('keeps colours and attributes as runs', async () => {
@@ -29,16 +32,25 @@ describe('block snapshots', () => {
     const [line] = snapshotLines(t.buffer.active, 0, 1, opts());
     expect(line?.runs).toEqual([
       { text: 'ok ', style: {} },
-      { text: 'fail', style: { fg: '#aa0000', bold: true } },
+      { text: 'fail', style: { fg: 1, bold: true } },
       { text: ' ', style: {} },
       { text: 'rgb', style: { fg: '#010203' } },
       { text: ' ', style: {} },
-      { text: 'inv', style: { fg: '#111111', bg: '#dddddd' } },
+      { text: 'inv', style: { fg: DEFAULT_BG, bg: DEFAULT_FG } },
     ]);
     // Bold in bright colours, as the terminal draws it with that setting.
     const [bright] = snapshotLines(t.buffer.active, 0, 1, opts(true));
-    expect(bright?.runs[1]?.style.fg).toBe('#ff5555');
+    expect(bright?.runs[1]?.style.fg).toBe(9);
     t.dispose();
+  });
+
+  it('resolves colours against the theme when drawn', () => {
+    const scheme = { palette: palette(THEME), foreground: '#dddddd', background: '#111111' };
+    expect(resolveColour(1, scheme)).toBe('#aa0000');
+    expect(resolveColour(9, scheme)).toBe('#ff5555');
+    expect(resolveColour('#010203', scheme)).toBe('#010203');
+    expect(resolveColour(DEFAULT_FG, scheme)).toBe('#dddddd');
+    expect(resolveColour(DEFAULT_BG, scheme)).toBe('#111111');
   });
 
   it('joins wrapped rows and drops trailing blanks', async () => {

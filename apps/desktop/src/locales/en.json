@@ -1252,7 +1252,9 @@
       "label": "Finished commands",
       "fold": "Fold output",
       "unfold": "Show output",
-      "showHidden": "Show {{count}} more lines"
+      "showHidden": "Show {{count}} more lines",
+      "toCommand": "Scroll to the command",
+      "running": "Running"
     }
   },
   "window": {

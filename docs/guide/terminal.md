@@ -107,13 +107,15 @@ With [shell integration](#shell-integration), every command and its output form 
 
 With **block rendering** (on by default, **Settings → Terminal → Command blocks → Block rendering**), finished commands leave the terminal: each becomes a card above the prompt, as in Warp, and the terminal itself only holds the prompt and the command that runs. Output from before the first prompt (the login message) gets a card of its own.
 
-- A card shows the prompt and command line as its header, with the exit status and duration at the right. While you scroll through long output, its header stays at the top. Failed commands are tinted red.
-- Hover a card to **fold** it to its command (the arrow on its left) or open its **menu** (`…`): the same actions as the badge menu above.
+- A card shows the prompt and command line as its header (the command coloured as it was while you typed it), separated from the next by a thin line, as in Warp. While you scroll through long output, its header stays at the top. Failed commands are tinted red with a red bar.
+- Hover a card for its exit status and duration and its actions at the top right: **copy** the command and its output, **pin** it to the block panel, or open its **menu** (`⋮`) with the same actions as the badge menu above. The arrow on its left **folds** it to its command.
+- **Click a card to select it** (highlighted in blue), or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> (<kbd>⌘</kbd>+<kbd>↑</kbd>) to select the last one. Then <kbd>↑</kbd>/<kbd>↓</kbd> move between cards, <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd>) copies the selected one, and <kbd>Esc</kbd> goes back to the prompt.
 - Select text in cards with the mouse and copy it with <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd>) or the right-click menu. <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click opens a link. Typing anywhere goes to the prompt and scrolls back down to it.
-- **Find** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) goes through the cards, **hint mode** labels what is visible in cards too, and jumping between commands moves card by card. <kbd>Shift</kbd>+<kbd>PageUp</kbd>/<kbd>PageDown</kbd> scroll through them. [Copy mode](#copy-mode) shows the whole terminal, as without block rendering, until you leave it.
+- While a command runs and its output fills the screen, its prompt and command line stay on top with the time it has been running; click them to scroll back to the command.
+- **Find** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) goes through the cards and then the output of a command that is still running, **hint mode** labels what is visible in cards too, and jumping between commands moves card by card. <kbd>Shift</kbd>+<kbd>PageUp</kbd>/<kbd>PageDown</kbd> scroll through them. [Copy mode](#copy-mode) shows the whole terminal, as without block rendering, until you leave it.
 - Outputs longer than 2,000 lines show their first and last 500 lines, with a button for the rest. The cards keep as many lines as the terminal's scrollback setting; the oldest go first.
 - Inline images go along into their card.
-- `clear` (anything that clears the scrollback) and **Clear** remove the cards. Full-screen programs (`vim`, `htop`, `less`) get the whole terminal while they run, and the cards come back when they exit.
+- `clear`, `cls`, `Clear-Host`, `reset` (and anything that clears the scrollback) and **Clear** remove the cards. Cards keep the colours of the current theme when you switch themes. Full-screen programs (`vim`, `htop`, `less`) get the whole terminal while they run, and the cards come back when they exit.
 - The terminal itself does not change: rows that became cards are only hidden, so the shell (and Windows' ConPTY, which redraws the screen at fixed positions) sees it exactly as before, and turning the setting off shows everything in the terminal again. cmd reports no command lines, so it keeps classic rendering.
 
 ## Mistyped commands
