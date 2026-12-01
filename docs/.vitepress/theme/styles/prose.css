@@ -22,18 +22,55 @@
   scroll-margin-top: calc(var(--nav-h) + 24px);
 }
 .prose h1 {
-  font-size: clamp(36px, 4.4vw, 52px);
-  line-height: 1.05;
-  letter-spacing: -0.045em;
-  margin-bottom: 20px;
+  font-size: clamp(38px, 4.8vw, 60px);
+  line-height: 1.02;
+  letter-spacing: -0.05em;
+  margin-bottom: 22px;
   text-wrap: balance;
+  background: linear-gradient(
+    180deg,
+    var(--text) 30%,
+    color-mix(in oklab, var(--text) 62%, var(--accent))
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: page-in 0.7s var(--ease-out) 0.05s both;
+}
+/* The paragraph right under the title is the page's lead. */
+.prose h1 + p {
+  font-size: 19px;
+  line-height: 1.6;
+  color: var(--text-2);
+  text-wrap: pretty;
+  animation: page-in 0.7s var(--ease-out) 0.12s both;
 }
 .prose h2 {
-  font-size: 28px;
+  font-size: 29px;
   line-height: 1.2;
-  margin: 64px 0 16px;
-  padding-top: 28px;
-  border-top: 1px solid var(--border);
+  margin: 72px 0 16px;
+  padding-top: 30px;
+}
+/*
+ * Each section's divider: a hairline that draws itself from the left, with a short glowing
+ * lead, once its heading scrolls into view (DocLayout sets data-seen). Without scripts it is
+ * simply there.
+ */
+.prose h2::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent) 0, var(--accent-2) 64px, var(--border) 140px);
+  transform-origin: left;
+}
+.js .prose h2:not([data-seen])::before {
+  transform: scaleX(0);
+}
+.js .prose h2::before {
+  transition: transform 1.1s var(--ease-out);
 }
 .prose h3 {
   font-size: 20px;
@@ -384,8 +421,13 @@ html.dark .vp-code span {
 .prose .custom-block {
   --tone: var(--accent);
   position: relative;
-  padding: 16px 20px 16px 52px;
-  border-radius: var(--radius);
+  padding: 18px 22px 18px 54px;
+  border-radius: var(--radius-lg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 16px 40px -24px color-mix(in oklab, var(--tone) 60%, transparent);
   border: 1px solid color-mix(in oklab, var(--tone) 28%, transparent);
   background:
     radial-gradient(

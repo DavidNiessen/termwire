@@ -1,23 +1,37 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 /**
- * Documentation page: sidebar, the Markdown content, "on this page" and the page footer
- * (edit link, last updated, previous/next). On small screens the sidebar becomes a drawer and
- * the outline a dropdown.
+ * Documentation page: a glass sidebar, the Markdown content under a header with the section,
+ * reading time and last update, "on this page" and the page footer (edit link, previous/next).
+ * Section dividers draw themselves as their heading scrolls in, over a slowly drifting aurora.
+ * On small screens the sidebar becomes a drawer and the outline a dropdown.
  */
-import { ArrowLeft, ArrowRight, ChevronDown, PanelLeft, PencilLine, X } from '@lucide/vue';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  CalendarClock,
+  ChevronDown,
+  Clock3,
+  PanelLeft,
+  PencilLine,
+  X,
+} from '@lucide/vue';
 import { onContentUpdated, useData, useRoute, withBase } from 'vitepress';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 import { sections } from '../../../nav';
 import { REPO_URL } from '../../../site';
 import DocOutline, { type Heading } from './DocOutline.vue';
 import DocSidebar from './DocSidebar.vue';
+import { SECTION_ICONS } from './sectionIcons';
 
 const { page, frontmatter } = useData();
 const route = useRoute();
 
 const headings = ref<Heading[]>([]);
+const minutes = ref(0);
+let headingObserver: IntersectionObserver | null = null;
 const drawerOpen = ref(false);
 const outlineOpen = ref(false);
 
@@ -28,7 +42,30 @@ onContentUpdated(() => {
     clone.querySelectorAll('.header-anchor, .VPBadge').forEach((a) => a.remove());
     return { id: n.id, text: clone.textContent?.trim() ?? '', level: n.tagName === 'H3' ? 3 : 2 };
   });
+  const words = document.querySelector('.prose')?.textContent?.split(/\s+/).length ?? 0;
+  minutes.value = Math.max(1, Math.round(words / 220));
+
+  // Each section's divider draws itself once its heading scrolls into view.
+  headingObserver?.disconnect();
+  const h2s = document.querySelectorAll<HTMLElement>('.prose h2');
+  if (!('IntersectionObserver' in window)) return;
+  headingObserver = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        (e.target as HTMLElement).dataset.seen = '';
+        headingObserver?.unobserve(e.target);
+      }
+    },
+    { rootMargin: '0px 0px -12% 0px' },
+  );
+  h2s.forEach((h) => {
+    // Headings already above the fold at load are simply drawn.
+    if (h.getBoundingClientRect().top < window.innerHeight) h.dataset.seen = '';
+    else headingObserver?.observe(h);
+  });
 });
+onBeforeUnmount(() => headingObserver?.disconnect());
 
 watch(
   () => route.path,
@@ -77,6 +114,7 @@ const lastUpdated = computed(() => {
 
 <template>
   <div class="doc-shell">
+    <div class="aurora" aria-hidden="true"><span /><span /><span /></div>
     <!-- Mobile toolbar -->
     <div class="doc-bar">
       <button type="button" class="bar-btn" @click="drawerOpen = true">
@@ -137,11 +175,23 @@ const lastUpdated = computed(() => {
     </Transition>
 
     <article :key="route.path" class="doc-main page-enter">
-      <p v-if="current" class="crumbs">
-        <span>{{ current.section }}</span>
-        <span class="crumb-sep" aria-hidden="true">/</span>
-        <span class="crumb-current">{{ current.text }}</span>
-      </p>
+      <div class="doc-head">
+        <p v-if="current" class="chip chip-section">
+          <component
+            :is="SECTION_ICONS[current.section] ?? BookOpen"
+            :size="14"
+            aria-hidden="true"
+          />
+          {{ current.section }}
+        </p>
+        <p v-if="minutes" class="chip">
+          <Clock3 :size="14" aria-hidden="true" /> {{ minutes }} min read
+        </p>
+        <p v-if="lastUpdated && frontmatter.lastUpdated !== false" class="chip">
+          <CalendarClock :size="14" aria-hidden="true" />
+          <time :datetime="lastUpdated.iso">{{ lastUpdated.text }}</time>
+        </p>
+      </div>
       <Content class="prose" />
 
       <footer class="doc-foot">
@@ -154,13 +204,19 @@ const lastUpdated = computed(() => {
           </span>
         </div>
         <nav v-if="prev || next" class="pager" aria-label="Previous and next pages">
-          <a v-if="prev" :href="withBase(prev.link)" class="pager-card prev">
-            <span class="pager-label"><ArrowLeft :size="14" aria-hidden="true" /> Previous</span>
+          <a v-if="prev" v-spotlight :href="withBase(prev.link)" class="pager-card prev">
+            <span class="pager-label"
+              ><ArrowLeft :size="14" class="pager-arrow" aria-hidden="true" /> Previous ·
+              {{ prev.section }}</span
+            >
             <span class="pager-title">{{ prev.text }}</span>
           </a>
           <span v-else />
-          <a v-if="next" :href="withBase(next.link)" class="pager-card next">
-            <span class="pager-label">Next <ArrowRight :size="14" aria-hidden="true" /></span>
+          <a v-if="next" v-spotlight :href="withBase(next.link)" class="pager-card next">
+            <span class="pager-label"
+              >Next · {{ next.section }}
+              <ArrowRight :size="14" class="pager-arrow" aria-hidden="true"
+            /></span>
             <span class="pager-title">{{ next.text }}</span>
           </a>
         </nav>
@@ -185,17 +241,56 @@ const lastUpdated = computed(() => {
   margin: 0 auto;
   padding: calc(var(--nav-h) + 32px) clamp(16px, 2.4vw, 32px) 80px;
 }
-/* A soft glow behind the page header */
-.doc-shell::before {
-  content: '';
+/* A slowly drifting aurora behind the page header, fading into the page. */
+.aurora {
   position: absolute;
   inset: 0 0 auto;
-  height: 520px;
+  height: 640px;
   z-index: -1;
+  overflow: hidden;
   pointer-events: none;
-  background:
-    radial-gradient(40% 60% at 30% 0%, rgb(var(--glow-1) / 0.16), transparent 70%),
-    radial-gradient(30% 50% at 75% 0%, rgb(var(--glow-2) / 0.1), transparent 70%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent);
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent);
+}
+.aurora span {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: 0.55;
+  animation: drift 26s var(--ease-in-out) infinite alternate;
+}
+.aurora span:nth-child(1) {
+  left: 8%;
+  top: -220px;
+  width: 640px;
+  height: 420px;
+  background: radial-gradient(closest-side, rgb(var(--glow-1) / 0.45), transparent);
+}
+.aurora span:nth-child(2) {
+  left: 46%;
+  top: -260px;
+  width: 520px;
+  height: 380px;
+  background: radial-gradient(closest-side, rgb(var(--glow-2) / 0.35), transparent);
+  animation-duration: 31s;
+  animation-delay: -9s;
+}
+.aurora span:nth-child(3) {
+  right: 4%;
+  top: -180px;
+  width: 420px;
+  height: 320px;
+  background: radial-gradient(closest-side, rgb(var(--glow-3) / 0.22), transparent);
+  animation-duration: 37s;
+  animation-delay: -17s;
+}
+@keyframes drift {
+  50% {
+    transform: translate3d(60px, 40px, 0) scale(1.15, 0.9);
+  }
+  100% {
+    transform: translate3d(-50px, 10px, 0) scale(0.9, 1.1);
+  }
 }
 .doc-sidebar,
 .doc-outline {
@@ -207,10 +302,23 @@ const lastUpdated = computed(() => {
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+/* Both side columns are panes of frosted glass. */
 .doc-sidebar {
-  margin-left: -10px;
-  padding-right: 6px;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+  padding: 14px 10px 18px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  backdrop-filter: blur(20px) saturate(1.3);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+.doc-outline {
+  padding: 16px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--surface), transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 .doc-main {
   min-width: 0;
@@ -218,23 +326,33 @@ const lastUpdated = computed(() => {
   width: 100%;
   margin: 0 auto;
 }
-.crumbs {
+.doc-head {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 18px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  margin-bottom: 22px;
+  animation: page-in 0.6s var(--ease-out) both;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in oklab, var(--bg) 50%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 12.5px;
+  font-weight: 540;
+  color: var(--text-3);
+}
+.chip-section {
   color: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 30%, transparent);
+  background: var(--accent-soft);
 }
-.crumb-sep {
-  color: var(--text-3);
-}
-.crumb-current {
-  color: var(--text-3);
-}
-
 .doc-foot {
   margin-top: 72px;
   padding-top: 24px;
@@ -269,11 +387,13 @@ const lastUpdated = computed(() => {
 .pager-card {
   position: relative;
   display: grid;
-  gap: 4px;
-  padding: 18px 20px;
-  border-radius: var(--radius);
+  gap: 6px;
+  padding: 22px 24px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   overflow: hidden;
   transition:
     border-color 0.3s,
@@ -314,9 +434,18 @@ const lastUpdated = computed(() => {
 .next .pager-label {
   justify-content: flex-end;
 }
+.pager-arrow {
+  transition: transform 0.4s var(--ease-out);
+}
+.prev:hover .pager-arrow {
+  transform: translateX(-4px);
+}
+.next:hover .pager-arrow {
+  transform: translateX(4px);
+}
 .pager-title {
   font-weight: 600;
-  font-size: 16px;
+  font-size: 18px;
   letter-spacing: -0.015em;
   color: var(--text);
 }
@@ -338,7 +467,9 @@ const lastUpdated = computed(() => {
   width: min(320px, 86vw);
   padding: 20px 16px;
   overflow-y: auto;
-  background: var(--bg-elev);
+  background: color-mix(in oklab, var(--bg-elev) 78%, transparent);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
   border-right: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
 }
@@ -371,6 +502,11 @@ const lastUpdated = computed(() => {
   transform: translateX(-100%);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .aurora span {
+    animation: none;
+  }
+}
 @media (max-width: 1280px) {
   .doc-shell {
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
@@ -396,6 +532,9 @@ const lastUpdated = computed(() => {
   }
   .doc-sidebar {
     display: none;
+  }
+  .aurora {
+    height: 420px;
   }
   .doc-bar {
     position: sticky;
@@ -453,7 +592,9 @@ const lastUpdated = computed(() => {
   padding: 8px;
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
-  background: var(--bg-elev);
+  background: color-mix(in oklab, var(--bg-elev) 82%, transparent);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
   box-shadow: var(--shadow-lg);
 }
 .outline-drop a {
