@@ -45,6 +45,7 @@ import { useScene } from '../../composables/scroll';
 import PhoneMockup from '../PhoneMockup.vue';
 import AcceptLine from './AcceptLine.vue';
 import DecryptLine from './DecryptLine.vue';
+import FlapText from './FlapText.vue';
 import LIFTS from './heroLifts.json';
 import ShaderBackdrop from './ShaderBackdrop.vue';
 import StreamText from './StreamText.vue';
@@ -56,7 +57,23 @@ const downloadLabel = computed(() => {
 });
 
 const root = ref<HTMLElement | null>(null);
-useScene(root, { mode: 'pin', rest: 0 });
+/*
+ * Which act the scene is in (the thresholds are the middles of the --b and --v cross-fades
+ * below). The words beneath the window follow it: the board flips, the detail is rewritten.
+ */
+const act = ref(1);
+const prevAct = ref(0);
+const current = computed(() => ACTS[act.value - 1] ?? ACTS[0]!);
+useScene(root, {
+  mode: 'pin',
+  rest: 0,
+  onProgress: (p) => {
+    const n = p > 0.76 ? 3 : p > 0.52 ? 2 : 1;
+    if (n === act.value) return;
+    prevAct.value = act.value;
+    act.value = n;
+  },
+});
 
 /*
  * The interface floats off the window. Each act's screen is shown as a clean plate (the app with
@@ -463,23 +480,38 @@ const LEDE =
           </div>
         </div>
         <div class="acts">
-          <article v-for="(t, i) in ACTS" :key="t.kicker" class="act" :class="`act-${i + 1}`">
+          <div class="act">
             <div class="act-head">
               <p class="act-kicker">
-                <span class="mono act-count">0{{ i + 1 }} / 03</span>
+                <FlapText class="act-count" :lines="[`0${act} / 03`]" />
                 <span class="act-bars" aria-hidden="true">
-                  <i v-for="n in 3" :key="n" :class="{ on: n <= i + 1 }" />
+                  <i v-for="n in 3" :key="n" :style="{ '--f': `var(--f${n})` }" />
                 </span>
-                {{ t.kicker }}
+                <FlapText :lines="[current.kicker]" :width="[12]" />
               </p>
               <h2 class="act-title">
-                <span v-for="(line, k) in t.lines" :key="k" class="act-line" :style="{ '--k': k }"
-                  ><span>{{ line }}</span></span
-                >
+                <span class="sr-only">{{ current.lines.join(' ') }}</span>
+                <FlapText
+                  aria-hidden="true"
+                  tiles
+                  :lines="current.lines"
+                  :width="[15, 17]"
+                  :accent="[1]"
+                />
               </h2>
             </div>
-            <p class="act-text">{{ t.text }}</p>
-          </article>
+            <div class="act-texts">
+              <p
+                v-for="(t, i) in ACTS"
+                :key="t.kicker"
+                class="act-text"
+                :class="{ on: act === i + 1, prev: prevAct === i + 1 }"
+                :aria-hidden="act !== i + 1"
+              >
+                {{ t.text }}
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -869,8 +901,11 @@ h1 .plx {
 }
 /* ------------------------------------------------------------ act text */
 /*
- * Each act's words, in a band beneath the window: a 01/03 counter with three bars, the headline
- * rising line by line out of masks, and a line of detail. --s is the act's presence (0 … 1).
+ * The words beneath the window: one band that stays for the whole scene and changes with it. A
+ * counter and the act's name flip like a departure board, three bars fill with the scroll, the
+ * headline is a split-flap board whose letters flip through to the next act's (shared letters
+ * stay put), and the detail is rewritten by a scan line sweeping across it. --s: the band's
+ * arrival as the window lands.
  */
 .acts {
   position: absolute;
@@ -879,6 +914,10 @@ h1 .plx {
   pointer-events: none;
 }
 .act {
+  --s: clamp(0, (var(--a) - 0.72) * 5, 1);
+  --f1: var(--s);
+  --f2: var(--b);
+  --f3: var(--v);
   position: absolute;
   left: 50%;
   bottom: clamp(14px, 3.5svh, 40px);
@@ -890,15 +929,6 @@ h1 .plx {
   transform: translate3d(-50%, calc((1 - var(--s)) * 20px), 0);
   opacity: clamp(0, var(--s) * 1.5, 1);
 }
-.act-1 {
-  --s: calc(clamp(0, (var(--a) - 0.72) * 5, 1) * clamp(0, 1 - var(--b) * 3, 1));
-}
-.act-2 {
-  --s: calc(clamp(0, (var(--b) - 0.5) * 3, 1) * clamp(0, 1 - var(--v) * 3, 1));
-}
-.act-3 {
-  --s: clamp(0, (var(--v) - 0.5) * 3, 1);
-}
 .act-head {
   min-width: 0;
 }
@@ -906,12 +936,11 @@ h1 .plx {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--accent);
 }
 .act-count {
-  font-size: 12px;
   color: var(--text-3);
 }
 .act-bars {
@@ -919,45 +948,103 @@ h1 .plx {
   gap: 4px;
 }
 .act-bars i {
-  width: 18px;
+  position: relative;
+  width: 22px;
   height: 3px;
   border-radius: 3px;
   background: var(--surface-3);
+  overflow: hidden;
 }
-.act-bars i.on {
+.act-bars i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transform-origin: left;
+  transform: scaleX(var(--f));
 }
 .act-title {
-  margin-top: 12px;
-  font-size: clamp(30px, 3.2vw, 48px);
-  line-height: 1.02;
-  letter-spacing: -0.04em;
-  font-weight: 620;
+  margin-top: 14px;
+  font-size: clamp(22px, 2.6vw, 38px);
+  line-height: 1.1;
+  letter-spacing: 0;
+  font-weight: 600;
 }
-.act-line {
-  display: block;
-  overflow: hidden;
-  padding-bottom: 0.08em;
+
+/* The detail: the new text is painted in behind a scan line while the old is wiped away. */
+@property --wipe {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
 }
-.act-line > span {
-  display: block;
-  transform: translate3d(0, calc((1 - clamp(0, var(--s) * 1.7 - var(--k) * 0.35, 1)) * 110%), 0);
-}
-.act-line:last-child > span {
-  background: var(--grad-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.act-texts {
+  display: grid;
 }
 .act-text {
+  grid-area: 1 / 1;
+  position: relative;
   max-width: 420px;
   padding-bottom: 0.3em;
   font-size: 16px;
   line-height: 1.55;
   color: var(--text-2);
+  opacity: 0;
   transform: translate3d(0, calc((1 - var(--s)) * 16px), 0);
 }
-
+.act-text.on,
+.act-text.prev {
+  opacity: 1;
+}
+.act-text.on {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--wipe) - 18%), transparent var(--wipe));
+  mask-image: linear-gradient(90deg, #000 calc(var(--wipe) - 18%), transparent var(--wipe));
+  animation: wipe-in 1s var(--ease-in-out) 0.15s both;
+}
+.act-text.prev {
+  -webkit-mask-image: linear-gradient(90deg, transparent calc(var(--wipe) - 18%), #000 var(--wipe));
+  mask-image: linear-gradient(90deg, transparent calc(var(--wipe) - 18%), #000 var(--wipe));
+  animation: wipe-out 1s var(--ease-in-out) both;
+}
+/* The scan line itself, riding the edge of the new text. */
+.act-text.on::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: 0;
+  left: calc(var(--wipe) - 9%);
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent-2);
+  box-shadow: 0 0 14px 2px rgb(var(--glow-2) / 0.8);
+  animation:
+    wipe-in 1s var(--ease-in-out) 0.15s both,
+    scan-fade 1.15s linear both;
+}
+@keyframes wipe-in {
+  from {
+    --wipe: 0%;
+  }
+  to {
+    --wipe: 118%;
+  }
+}
+@keyframes wipe-out {
+  from {
+    --wipe: 0%;
+  }
+  to {
+    --wipe: 118%;
+  }
+}
+@keyframes scan-fade {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
 .cue {
   position: absolute;
   left: 50%;
@@ -1007,7 +1094,7 @@ h1 .plx {
     justify-content: center;
   }
   .act-title {
-    font-size: clamp(26px, 5vw, 38px);
+    font-size: clamp(18px, 4.4vw, 30px);
   }
 }
 
