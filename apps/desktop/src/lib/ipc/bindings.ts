@@ -233,6 +233,11 @@ export const commands = {
 	termComplete: (req: CompleteRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CompletionList_Serialize>("term_complete", { req }, options),
 	/**  The commands found on the machine of a terminal. */
 	termCommands: (req: KnownCommandsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<KnownCommands>("term_commands", { req }, options),
+	/**
+	 *  The shapes of the built-in commands that have subcommands (`git`, `docker`, `kubectl`, …),
+	 *  by every spelling, so the terminal can colour subcommands as they are typed.
+	 */
+	termCommandShapes: (shell: ShellDialect | null, options?: InvokeOptions) => __TAURI_INVOKE<{ [key in string]: CommandShape }>("term_command_shapes", { shell }, options),
 	/**  Context for the terminal's status bar, read from the machine the shell runs on. */
 	termContext: (req: TermContextRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TermContext_Serialize>("term_context", { req }, options),
 	/**
@@ -291,13 +296,16 @@ export const commands = {
 	/**
 	 *  Generates one shell command for a natural-language request. Never executes anything.
 	 *  With `session_id`, the terminal's OS, directory and recent commands are given as context.
+	 *  With `request_id`, [`ai_cancel_request`] can stop it (it then fails as cancelled).
 	 */
-	aiGenerateCommand: (prompt: string, sessionId: string | null, selection: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_generate_command", { prompt, sessionId, selection }, options),
+	aiGenerateCommand: (prompt: string, sessionId: string | null, selection: string | null, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_generate_command", { prompt, sessionId, selection, requestId }, options),
 	/**
 	 *  Suggests a corrected command for the most recent command of a terminal that failed (by
 	 *  its exit status), from the command and the end of its output. Never executes anything.
 	 */
-	aiFixCommand: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_fix_command", { sessionId }, options),
+	aiFixCommand: (sessionId: string, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiSuggestion>("ai_fix_command", { sessionId, requestId }, options),
+	/**  Stops a command generation started with this `request_id`, if it is still running. */
+	aiCancelRequest: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ai_cancel_request", { requestId }, options),
 	/**  Generates a snippet script from a description. */
 	aiGenerateSnippet: (description: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("ai_generate_snippet", { description }, options),
 	/**  Checks GitHub Releases for a newer, signed version. */
@@ -538,6 +546,17 @@ export type CmdError = {
 	message: string,
 };
 
+/**
+ *  What the command-line highlighter needs to know about a command: its subcommands, and
+ *  the options that take a value (so that value is not mistaken for a subcommand).
+ */
+export type CommandShape = {
+	/**  Subcommands, under every spelling. */
+	subcommands: { [key in string]: CommandShape },
+	/**  Every spelling of the options that take a value. */
+	valueOptions: string[],
+};
+
 export type CompleteRequest = CompleteRequest_Serialize | CompleteRequest_Deserialize;
 
 export type CompleteRequest_Deserialize = {
@@ -672,6 +691,16 @@ export type DeviceKind =
 "touchId" | 
 /**  A key in the OS key store (Linux Secret Service, iOS Keychain, Android Keystore). */
 "keyStore";
+
+/**  Why "unlock with this device" cannot be set up here. */
+export type DeviceUnavailable = 
+/**  The platform feature is not configured (e.g. Windows Hello has no PIN yet). */
+"notSetUp" | 
+/**
+ *  This build of the app is not signed for it (macOS: no provisioning profile that grants
+ *  the keychain entitlement the Secure Enclave needs).
+ */
+"unsignedBuild";
 
 /**  An environment variable sent on connect (`SendEnv`). The server must `AcceptEnv` it. */
 export type EnvVar = {
@@ -2077,6 +2106,8 @@ export type UnlockCapabilities_Deserialize = {
 	device: DeviceKind,
 	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
 	deviceAvailable: boolean,
+	/**  Why device unlock cannot be set up, if it cannot. */
+	deviceUnavailable?: DeviceUnavailable | null,
 	/**  Why passkeys cannot be used here, if they cannot. */
 	passkeyUnavailable?: string | null,
 	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */
@@ -2089,6 +2120,8 @@ export type UnlockCapabilities_Serialize = {
 	device: DeviceKind,
 	/**  Whether device unlock can be set up now (e.g. Windows Hello is configured). */
 	deviceAvailable: boolean,
+	/**  Why device unlock cannot be set up, if it cannot. */
+	deviceUnavailable: DeviceUnavailable | null,
 	/**  Why passkeys cannot be used here, if they cannot. */
 	passkeyUnavailable: string | null,
 	/**  The app asks for the security key PIN itself (elsewhere the OS asks). */

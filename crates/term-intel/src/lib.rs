@@ -53,6 +53,6 @@ pub use complete::{
 pub use history::{HistoryEntry, HistoryFormat, HistoryIndex, HistoryItem};
 pub use risk::{Risk, RiskLevel, assess_risk};
 pub use shell::{ProgressState, ShellEvent, ShellIntegrationParser, is_password_prompt};
-pub use spec::{ArgKind, SpecSet};
+pub use spec::{ArgKind, CommandSpec, SpecSet};
 pub use tokenize::Dialect;
 pub use vt::{AnsiStripper, VtEvent, VtScanner, strip_ansi};

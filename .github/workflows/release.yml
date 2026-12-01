@@ -8,7 +8,7 @@ name: Release
 # Secrets (all optional, see docs/development/releasing.md):
 #   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD, TAURI_UPDATER_PUBKEY
 #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID,
-#   APPLE_PASSWORD, APPLE_TEAM_ID, IOS_PROVISIONING_PROFILE
+#   APPLE_PASSWORD, APPLE_TEAM_ID, MACOS_PROVISIONING_PROFILE, IOS_PROVISIONING_PROFILE
 #   WINDOWS_CERTIFICATE, WINDOWS_CERTIFICATE_PASSWORD
 #   ANDROID_KEYSTORE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 
@@ -230,6 +230,45 @@ jobs:
             fi
           done
           [ -n "$APPLE_CERTIFICATE" ] || echo "::notice::Apple signing not configured; building an unsigned macOS app."
+      # Touch ID unlock and Secure Enclave keys live in the data protection keychain, which
+      # needs the keychain-access-groups entitlement. On macOS that entitlement is restricted:
+      # only a provisioning profile embedded in the app authorizes it, and its value must name
+      # the team ID (Tauri does not expand Xcode's $(AppIdentifierPrefix)). Without the profile
+      # the app is signed without the entitlement and hides Touch ID.
+      - name: Configure the macOS provisioning profile
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+        working-directory: apps/desktop/src-tauri
+        run: |
+          if [ -z "${APPLE_CERTIFICATE:-}" ] || [ -z "${APPLE_TEAM_ID:-}" ] || [ -z "$MACOS_PROVISIONING_PROFILE" ]; then
+            echo "::notice::No macOS provisioning profile configured; Touch ID unlock and Secure Enclave keys are unavailable in this build."
+            exit 0
+          fi
+          printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 --decode > embedded.provisionprofile
+          python3 - <<'PY'
+          import json, os, plistlib
+          team = os.environ["APPLE_TEAM_ID"].strip()
+          app_id = f"{team}.{json.load(open('tauri.conf.json'))['identifier']}"
+          with open("entitlements.plist", "rb") as f:
+              entitlements = plistlib.load(f)
+          entitlements["com.apple.application-identifier"] = app_id
+          entitlements["com.apple.developer.team-identifier"] = team
+          entitlements["keychain-access-groups"] = [app_id]
+          with open("entitlements.signed.plist", "wb") as f:
+              plistlib.dump(entitlements, f)
+          config = {
+              "bundle": {
+                  "macOS": {
+                      "entitlements": "entitlements.signed.plist",
+                      "files": {"embedded.provisionprofile": "embedded.provisionprofile"},
+                  }
+              }
+          }
+          with open("tauri.macos-signing.json", "w") as f:
+              json.dump(config, f)
+          PY
       - name: Import Windows code-signing certificate
         if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
         shell: pwsh
@@ -257,7 +296,7 @@ jobs:
           releaseBody: Termwire ${{ inputs.version }} - https://github.com/${{ github.repository }}/releases/tag/${{ inputs.tag }}
           uploadUpdaterJson: ${{ steps.updater.outputs.json == 'true' }}
           updaterJsonPreferNsis: true
-          args: ${{ matrix.args }} ${{ steps.updater.outputs.args }} ${{ runner.os == 'Windows' && hashFiles('apps/desktop/src-tauri/tauri.windows-signing.json') != '' && '--config apps/desktop/src-tauri/tauri.windows-signing.json' || '' }}
+          args: ${{ matrix.args }} ${{ steps.updater.outputs.args }} ${{ runner.os == 'Windows' && hashFiles('apps/desktop/src-tauri/tauri.windows-signing.json') != '' && '--config apps/desktop/src-tauri/tauri.windows-signing.json' || '' }} ${{ runner.os == 'macOS' && hashFiles('apps/desktop/src-tauri/tauri.macos-signing.json') != '' && '--config apps/desktop/src-tauri/tauri.macos-signing.json' || '' }}
       # The provenance job signs only release assets whose digests a build job recorded.
       - name: Record the digests of the built files
         shell: bash

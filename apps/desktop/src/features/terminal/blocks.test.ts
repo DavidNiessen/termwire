@@ -51,10 +51,63 @@ afterEach(() => {
 });
 
 describe('command blocks', () => {
+  it('tells prompt and command rows from output rows', async () => {
+    const { blocks } = await setup();
+    // Row 0: prompt + `echo one`, row 1: its output, row 2: prompt + `echo two`, …
+    expect([0, 1, 2, 3, 4].map((r) => blocks.isPromptRow(r))).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
+
   it('tracks commands with their decorations', async () => {
     const { blocks } = await setup();
     expect(finished(blocks).map((b) => b.command)).toEqual(['echo one', 'echo two']);
-    expect(finished(blocks).every((b) => b.decorations.length === 2)).toBe(true);
+    // The first block starts on the top row, so it has only its badge; the next one also has
+    // the divider above its prompt.
+    expect(finished(blocks).map((b) => b.decorations.length)).toEqual([1, 2]);
+  });
+
+  describe('dividers, as in Warp', () => {
+    const dividers = (b: BlockTracker) => b.blocks().map((x) => x.divider !== null);
+
+    it('separates a new prompt from the block before as soon as it appears', async () => {
+      const { blocks } = await setup();
+      // echo one (top row), echo two, and the prompt being typed at.
+      expect(dividers(blocks)).toEqual([false, true, true]);
+      const typing = blocks.blocks().at(-1);
+      expect(typing?.output).toBeNull();
+      expect(typing?.divider).not.toBeNull();
+    });
+
+    it('draws one divider for a run of empty prompts', async () => {
+      const { t, blocks } = await setup();
+      // Enter on an empty line: just a new prompt, no command ran.
+      await write(t, `\r\n${PROMPT}`);
+      await write(t, `\r\n${PROMPT}`);
+      expect(dividers(blocks).slice(-3)).toEqual([true, false, false]);
+    });
+
+    it('starts without a divider after the screen was cleared', async () => {
+      const { t, blocks } = await setup();
+      await write(t, '\x1b[93mclear\r\n\x1b]633;C\x07\x1b[H\x1b[2J\x1b]633;D;0\x07');
+      await write(t, PROMPT);
+      expect(blocks.blocks().at(-1)?.divider).toBeNull();
+    });
+
+    it('tints a failed block instead of colouring its divider', async () => {
+      const { t, blocks } = await setup();
+      await write(t, run('false', '', 'false').replace('633;D;0', '633;D;1'));
+      const failed = finished(blocks).at(-1);
+      expect(failed?.exit).toBe(1);
+      // Divider, red tint over the block, exit badge.
+      expect(failed?.decorations).toHaveLength(3);
+      const ok = finished(blocks).at(-2);
+      expect(ok?.decorations).toHaveLength(2);
+    });
   });
 
   it('takes reported command lines only with the session nonce', async () => {

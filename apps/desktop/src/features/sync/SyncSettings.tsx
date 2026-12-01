@@ -530,7 +530,10 @@ export function SyncSettings() {
         ) : null}
         <div className="grid gap-2">
           {targets.map((tg) => (
-            <div key={tg.id} className="bg-surface-3 flex items-center gap-3 rounded-xl p-3">
+            <div
+              key={tg.id}
+              className="bg-surface-3 flex min-w-0 items-center gap-3 rounded-xl p-3"
+            >
               <span className="text-accent-text [&>svg]:size-5">{icon(tg.config.type)}</span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 text-[13px] font-medium">
@@ -541,12 +544,21 @@ export function SyncSettings() {
                     <Badge tone="success">{t('sync.ok')}</Badge>
                   ) : null}
                 </div>
-                <div className="text-subtle truncate text-xs">
-                  {tg.lastError ??
-                    (tg.lastSyncAt
+                {tg.lastError ? (
+                  // Git errors can carry the whole stderr; keep the row's actions reachable.
+                  <div
+                    className="text-subtle selectable line-clamp-2 text-xs break-all"
+                    title={tg.lastError}
+                  >
+                    {tg.lastError}
+                  </div>
+                ) : (
+                  <div className="text-subtle truncate text-xs">
+                    {tg.lastSyncAt
                       ? t('sync.lastSync', { time: new Date(tg.lastSyncAt).toLocaleString() })
-                      : t('sync.never'))}
-                </div>
+                      : t('sync.never')}
+                  </div>
+                )}
               </div>
               <Button
                 size="icon-sm"

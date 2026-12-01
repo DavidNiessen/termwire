@@ -5,7 +5,7 @@
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::{AppState, OpenVault};
 use crate::unlock::registry::{Startup, may_auto_unlock, startup_decision};
-use crate::unlock::{self, DeviceKind, Inputs, MethodsInfo, Prepared, platform};
+use crate::unlock::{self, DeviceKind, DeviceUnavailable, Inputs, MethodsInfo, Prepared, platform};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::sync::atomic::Ordering;
@@ -31,6 +31,8 @@ pub struct UnlockCapabilities {
     pub device: DeviceKind,
     /// Whether device unlock can be set up now (e.g. Windows Hello is configured).
     pub device_available: bool,
+    /// Why device unlock cannot be set up, if it cannot.
+    pub device_unavailable: Option<DeviceUnavailable>,
     /// Why passkeys cannot be used here, if they cannot.
     pub passkey_unavailable: Option<String>,
     /// The app asks for the security key PIN itself (elsewhere the OS asks).
@@ -183,9 +185,11 @@ pub(crate) fn create_vaults_dir(dir: &std::path::Path) -> std::io::Result<()> {
 async fn capabilities() -> UnlockCapabilities {
     let device = platform::device();
     let passkeys = platform::passkeys();
+    let device_unavailable = device.unavailable().await;
     UnlockCapabilities {
         device: device.kind(),
-        device_available: device.available().await,
+        device_available: device_unavailable.is_none(),
+        device_unavailable,
         passkey_unavailable: passkeys.unavailable(),
         passkey_needs_pin: passkeys.needs_pin(),
     }

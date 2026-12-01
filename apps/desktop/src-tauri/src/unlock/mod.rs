@@ -57,6 +57,18 @@ pub enum DeviceKind {
     KeyStore,
 }
 
+/// Why "unlock with this device" cannot be set up here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code, reason = "each platform constructs its own variant")]
+pub enum DeviceUnavailable {
+    /// The platform feature is not configured (e.g. Windows Hello has no PIN yet).
+    NotSetUp,
+    /// This build of the app is not signed for it (macOS: no provisioning profile that grants
+    /// the keychain entitlement the Secure Enclave needs).
+    UnsignedBuild,
+}
+
 /// A device slot's factor right after enrollment.
 #[derive(Debug)]
 pub struct Enrolled {
@@ -68,8 +80,8 @@ pub struct Enrolled {
 #[async_trait::async_trait]
 pub trait DeviceUnlock: Send + Sync {
     fn kind(&self) -> DeviceKind;
-    /// Whether it can be set up now (e.g. Windows Hello is configured).
-    async fn available(&self) -> bool;
+    /// `None` when it can be set up now, otherwise why not.
+    async fn unavailable(&self) -> Option<DeviceUnavailable>;
     /// Creates the device credential (may prompt) and returns the slot's metadata and factor.
     async fn enroll(&self, label: &str) -> CmdResult<Enrolled>;
     /// Recomputes the factor from the metadata (prompts for Hello / Touch ID).

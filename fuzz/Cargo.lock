@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "cloud-inventory"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "core-model",
  "hex",
@@ -353,7 +353,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "core-model"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -510,9 +510,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -673,9 +673,9 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.0",
  "ed25519",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "subtle",
  "zeroize",
 ]
@@ -1686,7 +1686,7 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "hw-keys"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1698,7 +1698,7 @@ dependencies = [
  "p256",
  "security-framework",
  "security-framework-sys",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "ssh-key",
  "thiserror",
  "tokio",
@@ -1892,7 +1892,7 @@ dependencies = [
 
 [[package]]
 name = "importers"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "core-model",
@@ -2125,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "mosh-proto"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -2194,7 +2194,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -2826,7 +2826,7 @@ dependencies = [
 
 [[package]]
 name = "session-log"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "core-model",
  "miniz_oxide 0.8.9",
@@ -2868,9 +2868,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -3000,7 +3000,7 @@ dependencies = [
  "p256",
  "rand_core 0.10.1",
  "sec1",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "signature",
  "ssh-cipher",
  "ssh-encoding",
@@ -3043,7 +3043,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3093,7 +3093,7 @@ dependencies = [
 
 [[package]]
 name = "telnet-proto"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "thiserror",
  "tokio",
@@ -3107,7 +3107,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -3115,11 +3115,28 @@ dependencies = [
 
 [[package]]
 name = "term-intel"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "core-model",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "termwire-fuzz"
+version = "0.0.0"
+dependencies = [
+ "hw-keys",
+ "importers",
+ "libfuzzer-sys",
+ "mosh-proto",
+ "serde_json",
+ "session-log",
+ "sync",
+ "telnet-proto",
+ "term-intel",
+ "uuid",
+ "vault",
 ]
 
 [[package]]
@@ -3370,7 +3387,7 @@ dependencies = [
 
 [[package]]
 name = "vault"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -3388,23 +3405,6 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
-]
-
-[[package]]
-name = "termwire-fuzz"
-version = "0.0.0"
-dependencies = [
- "hw-keys",
- "importers",
- "libfuzzer-sys",
- "mosh-proto",
- "serde_json",
- "session-log",
- "sync",
- "telnet-proto",
- "term-intel",
- "uuid",
- "vault",
 ]
 
 [[package]]
