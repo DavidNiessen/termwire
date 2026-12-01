@@ -14,11 +14,13 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { addScene } from '../../composables/scroll';
 
+/** A part of a screenshot, in its pixels (2000 × 1250), measured from the image: box and radius. */
 interface Hotspot {
   x: number;
   y: number;
   w: number;
   h: number;
+  r: number;
   label: string;
 }
 interface Chapter {
@@ -47,7 +49,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'terminal',
     alt: 'A terminal session with the snippets side panel open',
-    hotspot: { x: 80.2, y: 5.6, w: 19.2, h: 59, label: 'Side panel' },
+    hotspot: { x: 1621, y: 66, w: 359, h: 756, r: 16, label: 'Side panel' },
     tone: 'var(--iris-400)',
     link: { text: 'The terminal', href: '/guide/terminal' },
   },
@@ -63,7 +65,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'hosts',
     alt: 'The hosts view with groups, tagged host cards and the omnibox',
-    hotspot: { x: 17, y: 16.3, w: 72.4, h: 3.8, label: 'Omnibox' },
+    hotspot: { x: 340, y: 201, w: 1442, h: 55, r: 27, label: 'Omnibox' },
     tone: 'var(--cyan-400)',
     link: { text: 'Hosts & groups', href: '/guide/hosts-and-groups' },
   },
@@ -75,7 +77,7 @@ const CHAPTERS: Chapter[] = [
     points: ['Split and focus modes', 'Broadcast to every pane', 'Saved workspace templates'],
     image: 'workspace',
     alt: 'A workspace with four terminals side by side and broadcast input turned on',
-    hotspot: { x: 77.4, y: 5, w: 7.6, h: 3.2, label: 'Broadcast' },
+    hotspot: { x: 1562, y: 65, w: 142, h: 40, r: 20, label: 'Broadcast' },
     tone: 'var(--mint-400)',
     link: { text: 'Workspaces & broadcast', href: '/guide/workspaces' },
   },
@@ -92,14 +94,24 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'agent',
     alt: 'An approval dialog for a command that Claude Code wants to run on a host',
-    hotspot: { x: 33.4, y: 33.8, w: 32.2, h: 31.4, label: 'Your call' },
+    hotspot: { x: 674, y: 427, w: 652, h: 396, r: 28, label: 'Your call' },
     tone: 'var(--rose-400)',
     link: { text: 'AI agents (MCP)', href: '/guide/ai-agents' },
   },
 ];
 
-/** The hotspot in the screenshot's SVG space (160 × 100, the screenshot's 16:10). */
-const frame = (h: Hotspot) => ({ x: h.x * 1.6, y: h.y, width: h.w * 1.6, height: h.h });
+const SHOT_W = 2000;
+const SHOT_H = 1250;
+/** The gap between the part and the frame drawn round it, in screenshot pixels. */
+const GAP = 10;
+/** The frame round a hotspot, in the screenshot's own pixels (the SVG's viewBox). */
+const frame = (h: Hotspot) => ({
+  x: h.x - GAP,
+  y: h.y - GAP,
+  width: h.w + GAP * 2,
+  height: h.h + GAP * 2,
+  rx: h.r + GAP,
+});
 
 const cards = ref<HTMLElement[]>([]);
 let removers: (() => void)[] = [];
@@ -178,21 +190,26 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
         </div>
         <figure class="shot">
           <img :src="src(c.image)" :alt="c.alt" loading="lazy" width="2000" height="1250" />
-          <svg class="focus" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true">
+          <svg
+            class="focus"
+            :viewBox="`0 0 ${SHOT_W} ${SHOT_H}`"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
             <defs>
               <mask :id="`tour-mask-${c.id}`">
-                <rect width="160" height="100" fill="#fff" />
-                <rect v-bind="frame(c.hotspot)" rx="1.2" fill="#000" />
+                <rect :width="SHOT_W" :height="SHOT_H" fill="#fff" />
+                <rect v-bind="frame(c.hotspot)" fill="#000" />
               </mask>
             </defs>
-            <rect class="dim" width="160" height="100" :mask="`url(#tour-mask-${c.id})`" />
-            <rect class="ring" v-bind="frame(c.hotspot)" rx="1.2" pathLength="100" />
+            <rect class="dim" :width="SHOT_W" :height="SHOT_H" :mask="`url(#tour-mask-${c.id})`" />
+            <rect class="ring" v-bind="frame(c.hotspot)" pathLength="100" />
           </svg>
           <span
             class="label mono"
             :style="{
-              left: `${c.hotspot.x + c.hotspot.w / 2}%`,
-              top: `${c.hotspot.y + c.hotspot.h}%`,
+              left: `${((c.hotspot.x + c.hotspot.w / 2) / SHOT_W) * 100}%`,
+              top: `${((c.hotspot.y + c.hotspot.h + GAP) / SHOT_H) * 100}%`,
             }"
             aria-hidden="true"
             >{{ c.hotspot.label }}</span
