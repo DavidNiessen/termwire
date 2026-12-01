@@ -31,9 +31,12 @@ type Panel = 'snippets' | 'history' | 'themes' | 'ai';
 export function TerminalSidePanel({
   tabId,
   hostId: givenHostId,
+  variant = 'column',
 }: {
   tabId: string;
   hostId: string | null;
+  /** A column beside the terminal (desktop) or the content of a bottom sheet (phones, tablets). */
+  variant?: 'column' | 'sheet';
 }) {
   const { t } = useTranslation();
   // The terminal itself (also a workspace's pane, whose host the caller does not know).
@@ -54,7 +57,12 @@ export function TerminalSidePanel({
   return (
     <aside
       aria-label={t('terminal.sidePanel')}
-      className="border-border bg-surface-1 glass animate-slide-in-right flex w-80 shrink-0 flex-col border-l"
+      className={cn(
+        'flex flex-col',
+        variant === 'column'
+          ? 'border-border bg-surface-1 glass animate-slide-in-right w-80 shrink-0 border-l'
+          : 'h-[min(70dvh,640px)] w-full',
+      )}
     >
       <div className="flex h-12 shrink-0 items-center justify-between px-4">
         <h2 className="text-[14px] font-semibold">{current?.label}</h2>

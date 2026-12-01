@@ -459,7 +459,9 @@
     "unlocked": "Unlocked",
     "vault": "Vault",
     "collapse": "Collapse sidebar",
-    "expand": "Expand sidebar"
+    "expand": "Expand sidebar",
+    "main": "Main navigation",
+    "openConnections": "{{count}} open"
   },
   "palette": {
     "actions": "Actions",
@@ -956,7 +958,8 @@
       "bell": "The bell rang"
     },
     "confirmClose": "A command is still running here. Close it anyway? The command will be stopped.",
-    "confirmCloseTitle": "Close this tab?"
+    "confirmCloseTitle": "Close this tab?",
+    "actions": "Tab actions"
   },
   "terminal": {
     "autocomplete": {

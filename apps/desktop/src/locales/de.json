@@ -459,7 +459,9 @@
     "unlocked": "Entsperrt",
     "vault": "Tresor",
     "collapse": "Seitenleiste einklappen",
-    "expand": "Seitenleiste ausklappen"
+    "expand": "Seitenleiste ausklappen",
+    "main": "Hauptnavigation",
+    "openConnections": "{{count}} offen"
   },
   "palette": {
     "actions": "Aktionen",
@@ -956,7 +958,8 @@
       "bell": "Die Glocke hat geläutet"
     },
     "confirmClose": "Hier läuft noch ein Befehl. Trotzdem schließen? Der Befehl wird beendet.",
-    "confirmCloseTitle": "Diesen Tab schließen?"
+    "confirmCloseTitle": "Diesen Tab schließen?",
+    "actions": "Tab-Aktionen"
   },
   "terminal": {
     "autocomplete": {

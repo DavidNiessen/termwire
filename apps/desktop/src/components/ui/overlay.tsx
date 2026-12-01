@@ -191,11 +191,14 @@ export function Sheet({
   open,
   onOpenChange,
   title,
+  hideTitle = false,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: ReactNode;
+  /** The content brings its own heading: the title is only announced to screen readers. */
+  hideTitle?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -204,7 +207,12 @@ export function Sheet({
         <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-40 backdrop-blur-[6px]" />
         <DialogPrimitive.Content className="glass-pop animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col rounded-t-[24px] border border-b-0 pb-[env(safe-area-inset-bottom)] focus:outline-none">
           <div className="bg-surface-4 mx-auto mt-2 h-1 w-10 rounded-full" aria-hidden />
-          <DialogPrimitive.Title className="px-5 pt-3 pb-2 text-[15px] font-semibold">
+          <DialogPrimitive.Title
+            className={cn(
+              'px-5 pt-3 pb-2 text-[15px] font-semibold',
+              (hideTitle || !title) && 'sr-only',
+            )}
+          >
             {title}
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>

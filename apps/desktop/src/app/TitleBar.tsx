@@ -133,41 +133,26 @@ function PinnedTab({
   );
 }
 
-function SessionTab({
-  tab,
-  active,
-  activity,
-}: {
-  tab: Tab;
-  active: boolean;
-  activity: Activity | null;
-}) {
+/**
+ * The actions on a session tab (rename, split, duplicate, close…), shared by the tab's context
+ * menu on desktop and the tab menu of the phone layout. `onRename` starts renaming the tab.
+ */
+export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItemDef[] {
   const { t } = useTranslation();
   const platform = usePlatform();
   const keymap = useKeymap((s) => s.keymap);
-  const { activate, renaming, setRenaming, renameTab } = useApp();
-  const dragging = usePaneDrag((s) => s.source?.id === tab.id);
-  const dot = statusColor(tab);
-  const editing = renaming === tab.id;
   const hint = (id: ShortcutId) => {
     const k = primaryBinding(keymap, id);
     return k ? formatShortcut(platform, k) : undefined;
   };
-
-  const onAuxClick = (e: MouseEvent) => {
-    if (e.button === 1) {
-      e.preventDefault();
-      requestClose(tab.id);
-    }
-  };
-
   const s = useApp.getState;
-  const items: MenuItemDef[] = [
+  if (!tab) return [];
+  return [
     {
       label: t('tabs.rename'),
       icon: <Pencil className="size-4" />,
       shortcut: hint('renameTab'),
-      onSelect: () => setRenaming(tab.id),
+      onSelect: onRename,
     },
     ...(tab.kind === 'terminal' || tab.kind === 'workspace'
       ? [
@@ -211,6 +196,30 @@ function SessionTab({
       onSelect: () => s().reopenClosed(),
     },
   ];
+}
+
+function SessionTab({
+  tab,
+  active,
+  activity,
+}: {
+  tab: Tab;
+  active: boolean;
+  activity: Activity | null;
+}) {
+  const { t } = useTranslation();
+  const { activate, renaming, setRenaming, renameTab } = useApp();
+  const dragging = usePaneDrag((s) => s.source?.id === tab.id);
+  const dot = statusColor(tab);
+  const editing = renaming === tab.id;
+  const onAuxClick = (e: MouseEvent) => {
+    if (e.button === 1) {
+      e.preventDefault();
+      requestClose(tab.id);
+    }
+  };
+
+  const items = useTabMenu(tab, () => setRenaming(tab.id));
 
   return (
     <ContextMenu items={items}>

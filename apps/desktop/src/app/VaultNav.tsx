@@ -53,11 +53,13 @@ function useSectionCounts(): Partial<Record<VaultSection, number>> {
 
 /**
  * The vault this window has open, with a reminder that it is unlocked. Opens the vault
- * switcher: the vaults on this device, create / restore / pair, and lock.
+ * switcher: the vaults on this device, create / restore / pair, and lock. Used in the sidebar
+ * and in the phone layout's top bar.
  */
-function VaultBadge({
+export function VaultBadge({
   status,
   compact,
+  className,
   onLock,
   onSwitchVault,
   onVaultFlow,
@@ -65,6 +67,8 @@ function VaultBadge({
 }: {
   status: VaultStatus;
   compact: boolean;
+  /** Extra classes for the full (not compact) trigger, e.g. to drop its bottom margin. */
+  className?: string;
   onLock: () => void;
   onSwitchVault: (name: string) => void;
   onVaultFlow: (start: LockScreenStart) => void;
@@ -110,7 +114,10 @@ function VaultBadge({
     <button
       type="button"
       aria-label={t('vaults.switcher', { name })}
-      className="bg-text/[0.06] hover:bg-text/[0.09] glass-edge border-border mb-5 flex w-full items-center gap-2.5 rounded-[16px] border p-2.5 text-left transition-colors"
+      className={cn(
+        'bg-text/[0.06] hover:bg-text/[0.09] glass-edge border-border mb-5 flex w-full items-center gap-2.5 rounded-[16px] border p-2.5 text-left transition-colors',
+        className,
+      )}
     >
       <Logo className="size-8" />
       <div className="min-w-0 flex-1">
