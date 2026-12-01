@@ -27,6 +27,11 @@ env:
 permissions:
   contents: read
 
+# A new push to a pull request supersedes its earlier runs.
+concurrency:
+  group: fuzz-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   fuzz:
     name: cargo-fuzz (${{ matrix.target }})
