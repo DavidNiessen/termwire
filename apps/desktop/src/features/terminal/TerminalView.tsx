@@ -707,7 +707,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         return false;
       }
-      switch (clipboardKey(e, apple, term.hasSelection())) {
+      // Only a selection with text in it counts: a click that moved a little selects a few
+      // blank cells, and Ctrl+C would then copy nothing instead of interrupting.
+      const selected = term.hasSelection() && /\S/.test(term.getSelection());
+      switch (clipboardKey(e, apple, selected)) {
         case 'copy':
           // Never also sent to the shell; without a selection the next Ctrl+C interrupts.
           e.preventDefault();

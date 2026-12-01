@@ -510,6 +510,32 @@ test('Ctrl+A selects the typed command and typing replaces it', async ({ page, i
   expect(await text()).not.toContain('Linux router');
 });
 
+test('Ctrl+C copies selected text and interrupts otherwise', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  const interrupts = async () => (await text()).match(/\^C/g)?.length ?? 0;
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  await page.keyboard.type('sleep 10');
+  await page.keyboard.press('Control+c');
+  await expect.poll(interrupts).toBe(1);
+
+  // A click that moves a little selects only blank cells: Ctrl+C still interrupts.
+  const screen = await page.locator('.terminal-host .xterm-screen').boundingBox();
+  if (!screen) throw new Error('no terminal');
+  await page.mouse.move(screen.x + 300, screen.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(screen.x + 304, screen.y + 200);
+  await page.mouse.up();
+  await page.keyboard.press('Control+c');
+  await expect.poll(interrupts).toBe(2);
+});
+
 test('right-click opens the app menus instead of the browser menu', async ({ page, isMobile }) => {
   test.skip(isMobile, 'right-click is a desktop gesture');
   await unlock(page);
