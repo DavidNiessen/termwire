@@ -3,6 +3,8 @@ import type { TriggerRule } from './triggers';
 
 /** Terminal preferences stored (encrypted) in the vault settings document `terminal`. */
 export interface TerminalSettings {
+  /** Version of the stored document (see [`migrateTerminalSettings`]). */
+  version: number;
   theme: string;
   fontFamily: string;
   fontSize: number;
@@ -82,7 +84,11 @@ export interface HighlightRule {
   caseSensitive: boolean;
 }
 
+/** The version of the terminal settings document this build writes. */
+export const TERMINAL_SETTINGS_VERSION = 2;
+
 export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
+  version: TERMINAL_SETTINGS_VERSION,
   theme: 'pulse',
   fontFamily: 'JetBrains Mono',
   fontSize: 14,
@@ -125,3 +131,22 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   passwordAutofill: true,
   tmuxIntegration: true,
 };
+
+/**
+ * The stored terminal settings brought up to date, or `null` when they are.
+ *
+ * Version 1 documents hold every setting with the defaults of their time (saving a change saved
+ * them all), so defaults changed since were frozen in: shell integration over SSH (now
+ * automatic, which block rendering over SSH needs) and the cursor (now a bar). Those come
+ * along; a deliberate choice of the old default is reset once.
+ */
+export function migrateTerminalSettings(
+  stored: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const version = typeof stored.version === 'number' ? stored.version : 1;
+  if (version >= TERMINAL_SETTINGS_VERSION) return null;
+  const next: Record<string, unknown> = { ...stored, version: TERMINAL_SETTINGS_VERSION };
+  if (next.sshIntegration === 'off') next.sshIntegration = 'auto';
+  if (next.cursorStyle === 'block') next.cursorStyle = 'bar';
+  return next;
+}
