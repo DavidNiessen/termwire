@@ -41,7 +41,7 @@ The command palette (<kbd>Mod</kbd>+<kbd>K</kbd>) can also run a snippet in the 
 
 ### Running on several hosts
 
-Choose several target hosts in the **Run** dialog to execute the same snippet everywhere, each in its own tab, or use **All tabs** for sessions that are already open. For interactive work across many machines, see also [broadcast in workspaces](/guide/workspaces#broadcast).
+Choose several target hosts in the **Run** dialog to execute the same snippet everywhere, each in its own tab, or use **All tabs** for sessions that are already open. For interactive work across many machines, see also [broadcast in workspaces](/guide/workspaces#broadcast); for checked, multi-step procedures, use [runbooks](/guide/runbooks).
 
 ### Startup snippets
 
