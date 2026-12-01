@@ -10,7 +10,6 @@ import SearchPalette from './components/chrome/SearchPalette.vue';
 import SiteFooter from './components/chrome/SiteFooter.vue';
 import SiteNav from './components/chrome/SiteNav.vue';
 import DocLayout from './components/docs/DocLayout.vue';
-import ScrollRail from './components/home/ScrollRail.vue';
 import { setSmoothScroll } from './composables/scroll';
 
 const { page, frontmatter } = useData();
@@ -32,7 +31,6 @@ onMounted(() => {
     <a class="skip-link" href="#main">Skip to content</a>
     <SiteNav :variant="layout" />
     <ReadingProgress v-if="layout === 'doc'" />
-    <ScrollRail v-if="layout === 'landing' && frontmatter.rail" />
     <SearchPalette />
     <main id="main">
       <NotFound v-if="layout === 'notfound'" />

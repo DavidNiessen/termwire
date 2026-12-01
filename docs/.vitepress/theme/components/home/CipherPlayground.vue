@@ -87,7 +87,7 @@ const bodyHex = computed(() => shown.value.slice(0, -32));
 </script>
 
 <template>
-  <section class="play" data-rail="Try it">
+  <section class="play">
     <div class="container grid">
       <div class="copy">
         <p class="eyebrow" v-reveal>Try the cipher</p>

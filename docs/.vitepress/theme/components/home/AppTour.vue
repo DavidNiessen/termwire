@@ -113,7 +113,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 </script>
 
 <template>
-  <section id="tour" class="tour" data-rail="Tour">
+  <section id="tour" class="tour">
     <div class="head container">
       <p class="eyebrow" v-reveal>Take the tour</p>
       <h2 class="h-section" v-reveal="80">
