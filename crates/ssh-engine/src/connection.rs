@@ -10,6 +10,7 @@ use crate::interaction::Interaction;
 use crate::known_hosts::{KnownHosts, has_cert_authority, known_algorithms};
 use crate::options::{ConnectOptions, Hop};
 use crate::proxy;
+use crate::transport::{self, decouple};
 use russh::client::{self, Handle};
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
@@ -175,6 +176,7 @@ async fn connect_hop(
         keepalive_interval: opts.keepalive,
         keepalive_max: 3,
         inactivity_timeout: None,
+        window_size: transport::WINDOW,
         nodelay: true,
         ..client::Config::default()
     });
@@ -206,7 +208,7 @@ async fn connect_hop(
                 let _ = s.set_nodelay(true);
                 s
             };
-            client::connect_stream(config, stream, handler).await
+            client::connect_stream(config, decouple(stream), handler).await
         }
         Some(prev) => {
             let channel = prev
@@ -219,7 +221,7 @@ async fn connect_hop(
                         prev.label, hop.host, hop.port
                     ))
                 })?;
-            client::connect_stream(config, channel.into_stream(), handler).await
+            client::connect_stream(config, decouple(channel.into_stream()), handler).await
         }
     };
     let mut handle = match connected {

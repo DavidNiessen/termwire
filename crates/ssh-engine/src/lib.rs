@@ -71,6 +71,7 @@ mod options;
 pub mod proxy;
 mod session;
 mod signer;
+mod transport;
 
 pub use algorithms::{AlgorithmOptions, NegotiatedAlgorithms};
 pub use connection::{Connection, HopInfo, connect};
