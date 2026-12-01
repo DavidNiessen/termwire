@@ -36,12 +36,24 @@ describe('match highlighting', () => {
 });
 
 describe('ghost text', () => {
-  it('continues the line with the best history match', () => {
+  it('continues the line with the first suggestion that fits', () => {
     const items = [
       item({ kind: 'command', text: 'gitk', deleteBefore: 3 }),
       item({ text: 'git push origin main', deleteBefore: 6 }),
     ];
     expect(ghostFor({ line: 'git pu', cursor: 6 }, items)).toBe('sh origin main');
+    // Any kind: a subcommand first in the list wins over history after it.
+    expect(
+      ghostFor({ line: 'git pu', cursor: 6 }, [
+        item({ kind: 'subcommand', text: 'pull', deleteBefore: 2 }),
+        ...items,
+      ]),
+    ).toBe('ll');
+    expect(
+      ghostFor({ line: 'cd Doc', cursor: 6 }, [
+        item({ kind: 'path', text: 'Documents/', deleteBefore: 3 }),
+      ]),
+    ).toBe('uments/');
     // Not in the middle of the line, nor for history that does not continue it.
     expect(ghostFor({ line: 'git pu', cursor: 3 }, items)).toBeNull();
     expect(ghostFor({ line: 'git pull', cursor: 8 }, items)).toBeNull();
