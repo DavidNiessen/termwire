@@ -32,11 +32,11 @@ export function Dialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-50 backdrop-blur-[3px]" />
+        <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-50 backdrop-blur-[6px]" />
         <DialogPrimitive.Content
           className={cn(
-            'bg-surface-1 border-border-strong fixed z-50 flex max-h-[min(88vh,760px)] flex-col border shadow-[var(--shadow)] focus:outline-none',
-            'inset-x-0 bottom-0 rounded-t-2xl pb-[env(safe-area-inset-bottom)]',
+            'glass-pop fixed z-50 flex max-h-[min(88dvh,760px)] flex-col border focus:outline-none',
+            'inset-x-0 bottom-0 rounded-t-[24px] pb-[env(safe-area-inset-bottom)]',
             'animate-slide-up sm:animate-pop sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[min(92vw,520px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[22px] sm:pb-0',
             className,
           )}
@@ -76,7 +76,7 @@ export function Dialog({
 }
 
 const menuContent =
-  'bg-surface-3 animate-pop z-50 min-w-52 overflow-hidden rounded-[14px] p-1.5 shadow-[var(--shadow)]';
+  'glass-pop animate-pop z-50 max-h-[var(--radix-dropdown-menu-content-available-height,70vh)] min-w-52 overflow-y-auto rounded-[16px] border p-1.5';
 const menuItem =
   'text-text data-[highlighted]:bg-text/[0.08] flex h-9 cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-[13.5px] font-bold outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:text-muted';
 
@@ -191,20 +191,28 @@ export function Sheet({
   open,
   onOpenChange,
   title,
+  hideTitle = false,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: ReactNode;
+  /** The content brings its own heading: the title is only announced to screen readers. */
+  hideTitle?: boolean;
   children: ReactNode;
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-40" />
-        <DialogPrimitive.Content className="bg-surface-1 border-border animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92vh] flex-col rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow)] focus:outline-none">
+        <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-40 backdrop-blur-[6px]" />
+        <DialogPrimitive.Content className="glass-pop animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col rounded-t-[24px] border border-b-0 pb-[env(safe-area-inset-bottom)] focus:outline-none">
           <div className="bg-surface-4 mx-auto mt-2 h-1 w-10 rounded-full" aria-hidden />
-          <DialogPrimitive.Title className="px-5 pt-3 pb-2 text-[15px] font-semibold">
+          <DialogPrimitive.Title
+            className={cn(
+              'px-5 pt-3 pb-2 text-[15px] font-semibold',
+              (hideTitle || !title) && 'sr-only',
+            )}
+          >
             {title}
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>

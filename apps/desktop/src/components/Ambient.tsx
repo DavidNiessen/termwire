@@ -25,10 +25,11 @@ interface Blob {
   delay: number;
 }
 
-// A glow along the top edge of the window, behind the app.
-const TOP: Blob[] = [
+// Behind the app: lights in opposite corners and one drifting through the middle, so every
+// glass pane has some colour to frost wherever it sits (calmer than the lock screen).
+const APP: Blob[] = [
   {
-    box: { top: '-300px', left: '-12vw', width: '62vw', height: '520px' },
+    box: { top: '-30vh', left: '-14vw', width: '64vw', height: '72vh' },
     tone: 1,
     strength: 1.1,
     wander: 31,
@@ -37,22 +38,31 @@ const TOP: Blob[] = [
     delay: -4,
   },
   {
-    box: { top: '-280px', right: '-14vw', width: '52vw', height: '460px' },
+    box: { bottom: '-34vh', right: '-16vw', width: '60vw', height: '76vh' },
     tone: 2,
-    strength: 0.8,
+    strength: 0.95,
     wander: 37,
     morph: 29,
     path: 2,
     delay: -11,
   },
   {
-    box: { top: '-320px', left: '26vw', width: '38vw', height: '420px' },
+    box: { top: '28vh', left: '30vw', width: '40vw', height: '46vh' },
     tone: 1,
-    strength: 0.55,
+    strength: 0.45,
     wander: 43,
     morph: 19,
     path: 3,
     delay: -20,
+  },
+  {
+    box: { top: '-24vh', right: '2vw', width: '34vw', height: '48vh' },
+    tone: 2,
+    strength: 0.6,
+    wander: 47,
+    morph: 31,
+    path: 1,
+    delay: -26,
   },
 ];
 
@@ -96,8 +106,8 @@ const FULL: Blob[] = [
   },
 ];
 
-export function Ambient({ variant }: { variant: 'top' | 'full' }) {
-  const blobs = variant === 'full' ? FULL : TOP;
+export function Ambient({ variant }: { variant: 'app' | 'full' }) {
+  const blobs = variant === 'full' ? FULL : APP;
   return (
     <div className={cn('ambient', variant === 'full' && 'ambient-full')} aria-hidden>
       {blobs.map((b, i) => (

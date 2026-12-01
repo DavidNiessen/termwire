@@ -526,7 +526,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                     }}
                     data-host-drop={dropAttr(g.id)}
                     className={cn(
-                      'bg-surface-2 border-border hover:border-border-strong hover:bg-text/[0.04] group flex h-16 items-center gap-3 rounded-[var(--radius-card)] border px-3.5 text-left transition-[background-color,border-color,box-shadow] duration-150',
+                      'bg-surface-2 border-border glass-edge hover:border-border-strong hover:bg-text/[0.04] group flex h-16 items-center gap-3 rounded-[var(--radius-card)] border px-3.5 text-left transition-[background-color,border-color,box-shadow] duration-150',
                       selected?.id === g.id && 'border-accent! ring-accent-soft ring-3',
                       dropOver === g.id && 'border-accent! bg-accent-soft ring-accent ring-2',
                     )}
@@ -636,7 +636,7 @@ function HostDragPreview({ hosts, groups }: { hosts: Host[]; groups: Group[] }) 
       <div
         role="status"
         aria-live="polite"
-        className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] flex max-w-80 items-center gap-2 rounded-xl border px-3 py-1.5 text-[12.5px] shadow-[var(--shadow)]"
+        className="glass-pop pointer-events-none fixed z-[60] flex max-w-80 items-center gap-2 rounded-xl border px-3 py-1.5 text-[12.5px] shadow-[var(--shadow)]"
         style={{ left: drag.x + 14, top: drag.y + 12 }}
       >
         <Server className="text-accent size-4 shrink-0" />

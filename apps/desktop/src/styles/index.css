@@ -23,14 +23,24 @@
 [data-theme='dark'] {
   color-scheme: dark;
   --bg: #0b0f12;
-  --sidebar: #0d1216;
-  --surface-1: #12181d;
-  --surface-2: #141a1f;
-  --surface-3: #1b2228;
-  --surface-4: #252e35;
-  --border: rgb(255 255 255 / 0.06);
-  --border-strong: rgb(255 255 255 / 0.11);
-  --border-input: rgb(255 255 255 / 0.14);
+  /*
+   * Glass surfaces: translucent layers over the ambient glow (components/Ambient.tsx). Panels
+   * (surface-1, sidebar) are tinted with the page colour and frosted with the `glass`
+   * utility; cards, fields and chips (surface-2…4) are white washes of rising strength.
+   */
+  --sidebar: color-mix(in oklab, var(--bg) 45%, transparent);
+  --surface-1: color-mix(in oklab, var(--bg) 72%, transparent);
+  --surface-2: rgb(255 255 255 / 0.045);
+  --surface-3: rgb(255 255 255 / 0.075);
+  --surface-4: rgb(255 255 255 / 0.13);
+  /* Floating layers (menus, popovers, overlays on the terminal): nearly opaque frosted glass. */
+  --glass-pop: color-mix(in oklab, var(--bg) 82%, rgb(255 255 255 / 0.18));
+  --glass-border: rgb(255 255 255 / 0.1);
+  --glass-highlight: rgb(255 255 255 / 0.08);
+  --glass-blur: 22px;
+  --border: rgb(255 255 255 / 0.075);
+  --border-strong: rgb(255 255 255 / 0.13);
+  --border-input: rgb(255 255 255 / 0.15);
   --text: #f5f7fa;
   --text-muted: #aeb5bf;
   --text-subtle: #8a929d;
@@ -45,24 +55,30 @@
   --danger-soft: rgb(248 113 113 / 0.14);
   --info: #8ec5ff;
   --info-soft: rgb(142 197 255 / 0.14);
-  --overlay: rgb(3 5 8 / 0.7);
+  --overlay: rgb(3 5 8 / 0.5);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow: 0 24px 60px -16px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
-  --titlebar-bg: transparent;
-  --glow-strength: 0.24;
+  --shadow:
+    0 24px 60px -16px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.09),
+    inset 0 1px 0 0 var(--glass-highlight);
+  --titlebar-bg: color-mix(in oklab, var(--bg) 35%, transparent);
+  --glow-strength: 0.32;
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg: #f5f6f8;
-  --sidebar: #eef0f3;
-  --surface-1: #ffffff;
-  --surface-2: #ffffff;
-  --surface-3: #eef0f3;
-  --surface-4: #e2e5ea;
+  --bg: #eef0f5;
+  --sidebar: rgb(255 255 255 / 0.42);
+  --surface-1: rgb(255 255 255 / 0.72);
+  --surface-2: rgb(255 255 255 / 0.58);
+  --surface-3: rgb(11 15 18 / 0.05);
+  --surface-4: rgb(11 15 18 / 0.1);
+  --glass-pop: rgb(255 255 255 / 0.86);
+  --glass-border: rgb(255 255 255 / 0.75);
+  --glass-highlight: rgb(255 255 255 / 0.9);
+  --glass-blur: 22px;
   --border: rgb(11 15 18 / 0.08);
   --border-strong: rgb(11 15 18 / 0.13);
-  --border-input: rgb(11 15 18 / 0.18);
+  --border-input: rgb(11 15 18 / 0.16);
   --text: #0b0f12;
   --text-muted: #4a5260;
   --text-subtle: #5f6774;
@@ -77,11 +93,13 @@
   --danger-soft: rgb(220 38 38 / 0.1);
   --info: #1d4ed8;
   --info-soft: rgb(29 78 216 / 0.1);
-  --overlay: rgb(11 15 18 / 0.4);
+  --overlay: rgb(11 15 18 / 0.28);
   --shadow-sm: 0 1px 2px rgb(11 15 18 / 0.06);
-  --shadow: 0 20px 50px -20px rgb(11 15 18 / 0.3), 0 0 0 1px var(--border-strong);
-  --titlebar-bg: transparent;
-  --glow-strength: 0.12;
+  --shadow:
+    0 20px 50px -20px rgb(11 15 18 / 0.3), 0 0 0 1px var(--border-strong),
+    inset 0 1px 0 0 var(--glass-highlight);
+  --titlebar-bg: rgb(255 255 255 / 0.35);
+  --glow-strength: 0.3;
 }
 
 /*
@@ -117,11 +135,6 @@
 [data-theme='dark'][data-preset='iris'],
 :root:not([data-preset]):not([data-theme='light']) {
   --bg: #0d0c12;
-  --sidebar: #100f16;
-  --surface-1: #15141c;
-  --surface-2: #17161f;
-  --surface-3: #1f1e29;
-  --surface-4: #2a2836;
 }
 [data-theme='light'][data-preset='iris'],
 [data-theme='light']:not([data-preset]) {
@@ -141,11 +154,6 @@
 }
 [data-theme='dark'][data-preset='ember'] {
   --bg: #100d0c;
-  --sidebar: #13100f;
-  --surface-1: #181413;
-  --surface-2: #1a1614;
-  --surface-3: #231e1c;
-  --surface-4: #2e2826;
 }
 [data-theme='light'][data-preset='ember'] {
   --accent: #c2410c;
@@ -164,11 +172,6 @@
 }
 [data-theme='dark'][data-preset='rose'] {
   --bg: #110c0f;
-  --sidebar: #140f12;
-  --surface-1: #1a1418;
-  --surface-2: #1c161a;
-  --surface-3: #261e23;
-  --surface-4: #32282e;
 }
 [data-theme='light'][data-preset='rose'] {
   --accent: #be185d;
@@ -187,11 +190,6 @@
 }
 [data-theme='dark'][data-preset='moss'] {
   --bg: #0c100d;
-  --sidebar: #0e1310;
-  --surface-1: #131915;
-  --surface-2: #151b17;
-  --surface-3: #1c241e;
-  --surface-4: #263028;
 }
 [data-theme='light'][data-preset='moss'] {
   --accent: #2f7d3a;
@@ -210,17 +208,29 @@
 }
 [data-theme='dark'][data-preset='mono'] {
   --bg: #0e0e10;
-  --sidebar: #111113;
-  --surface-1: #161618;
-  --surface-2: #18181b;
-  --surface-3: #212124;
-  --surface-4: #2c2c30;
 }
 [data-theme='light'][data-preset='mono'] {
   --accent: #18181b;
   --accent-hover: #2c2c30;
   --accent-fg: #ffffff;
   --accent-text: #18181b;
+}
+
+/* Without backdrop-filter (old webviews), floating glass falls back to the solid page colour. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:root {
+    --glass-pop: var(--bg);
+    --surface-1: var(--bg);
+  }
+}
+
+/* Users who ask for less transparency get solid panels and menus. */
+@media (prefers-reduced-transparency: reduce) {
+  :root:root {
+    --glass-pop: var(--bg);
+    --surface-1: var(--bg);
+    --sidebar: var(--bg);
+  }
 }
 
 /* Derived from the preset in every theme. */
@@ -260,14 +270,37 @@
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
   --color-overlay: var(--overlay);
+  --color-glass-pop: var(--glass-pop);
+  --color-glass-border: var(--glass-border);
   --shadow-pop: var(--shadow);
   --shadow-xs: var(--shadow-sm);
   --font-sans: 'Manrope Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono:
     'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
-  --radius-card: 16px;
-  --radius-control: 10px;
+  --radius-card: 18px;
+  --radius-control: 12px;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/*
+ * Glassmorphism. `glass` frosts whatever sits behind an element (its colour comes from the
+ * surface token it already uses); `glass-edge` adds the lit top edge of a pane of glass;
+ * `glass-pop` is the complete recipe for floating layers (menus, popovers, palette, overlays
+ * on the terminal), which must stay readable over any content.
+ */
+@utility glass {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+}
+@utility glass-edge {
+  box-shadow: inset 0 1px 0 0 var(--glass-highlight);
+}
+@utility glass-pop {
+  background-color: var(--glass-pop);
+  border-color: var(--glass-border);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--shadow);
 }
 
 /* Wide display face for page titles and the wordmark. */
@@ -348,6 +381,15 @@
     > :not([data-settings-card]):not(h2):not(:has([data-settings-card])) {
     /* Utilities (e.g. flex) sit in a later layer: these must win over them. */
     display: none !important;
+  }
+
+  /*
+   * A grid without explicit columns has one implicit `auto` column, which grows to the widest
+   * unbreakable line (a truncated host key, a long command) and pushes rows off a phone screen.
+   * Make it shrink with its container; `grid-cols-*` utilities (a later layer) still win.
+   */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* WebView2 (Edge) adds its own reveal and clear buttons to inputs; PasswordInput has one. */

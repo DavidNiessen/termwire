@@ -34,12 +34,12 @@ export function Card({
       data-settings-card
       data-title-match={titleMatch || undefined}
       className={cn(
-        'bg-surface-2 border-border rounded-[var(--radius-card)] border p-5',
+        'bg-surface-2 border-border glass-edge rounded-[var(--radius-card)] border p-5',
         className,
       )}
     >
       {title ? (
-        <header className="mb-3 flex items-center justify-between gap-2">
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-extrabold">{title}</h3>
           {actions}
         </header>

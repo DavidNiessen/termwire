@@ -75,7 +75,7 @@ export function AutocompletePopup({
       tabIndex={-1}
       data-testid="autocomplete"
       className={cn(
-        'bg-surface-2/95 border-border animate-fade-in absolute z-20 w-[min(28rem,calc(100%-1rem))] overflow-hidden rounded-xl border py-1 shadow-[var(--shadow)] backdrop-blur-md',
+        'glass-pop animate-fade-in absolute z-20 w-[min(28rem,calc(100%-1rem))] overflow-hidden rounded-xl border py-1',
         view.above && '-translate-y-full',
       )}
       style={{ left: view.left, top: view.top }}

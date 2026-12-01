@@ -101,7 +101,7 @@ export function InlinePanel({
         'absolute z-20 overflow-hidden',
         look
           ? 'whitespace-pre-wrap'
-          : 'bg-surface-2/95 border-border animate-fade-in rounded-lg border border-l-2 text-[13px] shadow-[var(--shadow)] backdrop-blur-md',
+          : 'glass-pop animate-fade-in rounded-lg border border-l-2 text-[13px]',
         !look && tone === 'accent' && 'border-l-accent',
         !look && tone === 'warning' && 'border-l-warning',
         !look && tone === 'danger' && 'border-l-danger',

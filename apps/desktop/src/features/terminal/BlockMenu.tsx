@@ -90,7 +90,7 @@ export function BlockMenu({
           items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
         }
       }}
-      className="bg-surface-2 border-border animate-fade-in absolute z-30 w-72 -translate-x-full rounded-xl border p-1 shadow-[var(--shadow)]"
+      className="glass-pop animate-fade-in absolute z-30 w-72 -translate-x-full rounded-xl border p-1"
       style={{ left: view.left, top: view.top }}
     >
       <div className="border-border mb-1 border-b px-2.5 pt-1.5 pb-2">

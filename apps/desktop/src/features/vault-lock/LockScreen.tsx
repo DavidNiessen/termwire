@@ -94,7 +94,7 @@ function Promises() {
 }
 
 const panel =
-  'bg-surface-1/80 border-border-strong flex flex-col gap-4 rounded-[24px] border p-6 shadow-[var(--shadow)] backdrop-blur-xl sm:p-7';
+  'bg-surface-1 glass border-glass-border flex flex-col gap-4 rounded-[28px] border p-6 shadow-[var(--shadow)] sm:p-7';
 
 function RestoreOrPair({
   mode,

@@ -53,11 +53,13 @@ function useSectionCounts(): Partial<Record<VaultSection, number>> {
 
 /**
  * The vault this window has open, with a reminder that it is unlocked. Opens the vault
- * switcher: the vaults on this device, create / restore / pair, and lock.
+ * switcher: the vaults on this device, create / restore / pair, and lock. Used in the sidebar
+ * and in the phone layout's top bar.
  */
-function VaultBadge({
+export function VaultBadge({
   status,
   compact,
+  className,
   onLock,
   onSwitchVault,
   onVaultFlow,
@@ -65,6 +67,8 @@ function VaultBadge({
 }: {
   status: VaultStatus;
   compact: boolean;
+  /** Extra classes for the full (not compact) trigger, e.g. to drop its bottom margin. */
+  className?: string;
   onLock: () => void;
   onSwitchVault: (name: string) => void;
   onVaultFlow: (start: LockScreenStart) => void;
@@ -110,7 +114,10 @@ function VaultBadge({
     <button
       type="button"
       aria-label={t('vaults.switcher', { name })}
-      className="bg-text/[0.06] hover:bg-text/[0.09] mb-5 flex w-full items-center gap-2.5 rounded-[14px] p-2.5 text-left transition-colors"
+      className={cn(
+        'bg-text/[0.06] hover:bg-text/[0.09] glass-edge border-border mb-5 flex w-full items-center gap-2.5 rounded-[16px] border p-2.5 text-left transition-colors',
+        className,
+      )}
     >
       <Logo className="size-8" />
       <div className="min-w-0 flex-1">
@@ -164,7 +171,7 @@ export function VaultNav({
       'group relative flex h-9 items-center gap-3 rounded-[10px] text-[14px] font-bold transition-colors duration-150 pointer-coarse:h-11 [&>svg]:size-[18px] [&>svg]:shrink-0',
       compact ? 'w-10 justify-center pointer-coarse:w-11' : 'px-3',
       active
-        ? 'bg-text/[0.08] text-text [&>svg]:text-accent-text'
+        ? 'bg-text/[0.09] text-text glass-edge [&>svg]:text-accent-text'
         : 'text-text/80 hover:bg-text/[0.05] hover:text-text',
     );
   const item = (id: VaultSection, icon: ReactNode, label: string) => {
@@ -235,7 +242,7 @@ export function VaultNav({
     <nav
       aria-label={t('nav.label')}
       className={cn(
-        'border-border bg-sidebar/70 flex shrink-0 flex-col gap-1 border-r pt-3 pb-3',
+        'border-border bg-sidebar glass flex shrink-0 flex-col gap-1 border-r pt-3 pb-3',
         compact ? 'w-[64px] items-center' : 'w-60 px-3',
       )}
     >
