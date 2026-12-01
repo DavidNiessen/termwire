@@ -147,15 +147,13 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     // Where the output starts: the shell's mark, else the row after the prompt's line.
     let split = b.output && !b.output.isDisposed ? b.output.line : null;
     if (split === null) {
-      const rows = trimEnd(snap(from, end));
-      // Enter on an empty line, or a line given up with Ctrl+C: just a prompt, no card.
-      if (rows.length <= 1) return null;
+      // Enter on an empty line, or a line given up with Ctrl+C, is a card of its prompt alone
+      // (as a classic terminal keeps the line).
+      if (trimEnd(snap(from, end)).length === 0) return null;
       split = from + 1;
       while (split < end && term.buffer.active.getLine(split)?.isWrapped) split++;
     }
     const output = trimEnd(snap(split, end));
-    // Enter on an empty line where the shell still marks a command (PowerShell): no card.
-    if (!b.command.trim() && output.length === 0) return null;
     return {
       key: nextKey++,
       blockId: b.id,

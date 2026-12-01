@@ -100,22 +100,26 @@ describe('block view', () => {
     expect(s.view.firstLiveRow()).toBe(s.t.buffer.active.baseY - 1);
   });
 
-  it('makes no card for Enter on an empty line or a line given up', async () => {
+  it('makes a card of the prompt for Enter on an empty line or a line given up', async () => {
     const s = setup();
     await s.write(`${A}$ ${B}`);
     await s.write(`\r\n${A}$ ${B}`);
     await s.write(`sleep 10^C\r\n${A}$ ${B}`);
-    expect(s.cards).toEqual([]);
+    expect(
+      s.cards.map((c) => [c.command, c.prompt.map((l) => l.runs.map((r) => r.text).join(''))]),
+    ).toEqual([
+      ['', ['$']],
+      ['', ['$ sleep 10^C']],
+    ]);
     expect(s.shown()).toBe('$');
   });
 
-  it('makes no card for an empty line the shell still marks as a command', async () => {
+  it('makes a card of an empty line the shell still marks as a command', async () => {
     const s = setup();
     await s.write(`${A}PS> ${B}`);
     // PowerShell: Enter on an empty line still sends the command marks.
     await s.write(`\r\n${E('')}${C}${D(0)}${A}PS> ${B}`);
-    await s.write(`\r\n${E('')}${C}${D(0)}${A}PS> ${B}`);
-    expect(s.cards).toEqual([]);
+    expect(s.cards.map((c) => [c.command, c.outputText])).toEqual([['', '']]);
     expect(s.shown()).toBe('PS>');
   });
 
