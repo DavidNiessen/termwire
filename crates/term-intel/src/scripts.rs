@@ -266,6 +266,115 @@ SSHC_USER_ZDOTDIR=$ZDOTDIR
 ZDOTDIR=$__sshc_zd
 ";
 
+/// Standard base64 (for scripts sent to a remote shell, which decodes them with `base64 -d`).
+fn base64(data: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = c
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            s.push(if i <= c.len() {
+                char::from(A[(n >> (18 - 6 * i)) as usize & 63])
+            } else {
+                '='
+            });
+        }
+    }
+    s
+}
+
+/// Marker the SSH start command prints (`OSC 633 ; P ; TermwireHook=<shell>;<loaded>`) before
+/// it starts the login shell: `<loaded>` is `1` when the shell starts with shell integration.
+pub const HOOK: &str = "TermwireHook";
+
+/// Where the start command writes the integration files (replaced on the server).
+const REMOTE_DIR: &str = "@TWDIR@";
+
+/// The command an SSH session starts with instead of the plain login shell, the way Warp's SSH
+/// wrapper does it: nothing is typed into the shell, so nothing is echoed or saved in history.
+///
+/// It runs in `sh` (whatever the login shell is: the line has no single quotes, `!`, double
+/// backslashes or newlines, so bash, zsh, fish and csh pass it on unchanged). For bash, zsh and
+/// fish it writes the integration to a private temporary directory, which the shell removes
+/// once it has read it, and starts the login shell with it — bash with `--rcfile` (after the
+/// login startup files), zsh with a temporary `ZDOTDIR` (its startup files source the user's
+/// own), fish with `--init-command`. It prints [`HOOK`] with the shell's name first. Any other
+/// shell, or a server without `mktemp` or `base64`, starts as usual (`<loaded>` is `0`).
+#[must_use]
+pub fn ssh_start_command(nonce: &str) -> String {
+    use std::fmt::Write as _;
+    let nonce = if valid_nonce(nonce) { nonce } else { "1" };
+    let dir = Path::new(REMOTE_DIR);
+    let mut writes = String::new();
+    let mut starts = String::new();
+    for (name, shell) in [
+        ("bash", Shell::Bash),
+        ("zsh", Shell::Zsh),
+        ("fish", Shell::Fish),
+    ] {
+        let launch = local_launch(shell, dir, None, nonce);
+        let mut files = launch.files;
+        // The last startup file the shell reads removes the directory.
+        let cleanup = format!("command rm -rf -- \"{REMOTE_DIR}\" 2>/dev/null\n");
+        if let Some(last) = files
+            .iter_mut()
+            .find(|(p, _)| p.ends_with("bashrc") || p.ends_with(".zshrc"))
+        {
+            last.1.push_str(&cleanup);
+        }
+        let mut write = String::new();
+        for (path, content) in &files {
+            let file = path
+                .file_name()
+                .map(|f| f.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            // A decoder that fails still leaves `sed` succeeding: an empty file means it failed.
+            _ = write!(
+                write,
+                "tw_dec {} > \"$tw_d/{file}\" && [ -s \"$tw_d/{file}\" ] && ",
+                base64(content.as_bytes())
+            );
+        }
+        _ = write!(writes, "{name}) {write}tw_ok=1 ;; ");
+        let mut args: Vec<String> = launch
+            .args
+            .iter()
+            .map(|a| format!("\"{}\"", a.replace(REMOTE_DIR, "$tw_d")))
+            .collect();
+        if shell == Shell::Fish
+            && let Some(init) = args.last_mut()
+        {
+            // fish reads the script, then the directory goes.
+            "\"source $tw_d/fish.fish; command rm -rf -- $tw_d\"".clone_into(init);
+        }
+        let mut env = String::new();
+        for (k, v) in launch.env.iter().filter(|(k, _)| k != ENABLE_VAR) {
+            _ = write!(env, "{k}=\"{}\" ", v.replace(REMOTE_DIR, "$tw_d"));
+        }
+        _ = write!(
+            starts,
+            "{name}) {env}exec \"$SHELL\" {} ;; ",
+            args.join(" ")
+        );
+    }
+    // The startup files name the directory: it is put in when they are written.
+    let script = format!(
+        "tw_s=${{SHELL##*/}}; tw_ok=0; \
+         tw_dec() {{ {{ printf %s \"$1\" | base64 -d 2>/dev/null || printf %s \"$1\" | base64 -D 2>/dev/null; }} | sed \"s|{REMOTE_DIR}|$tw_d|g\"; }}; \
+         export {ENABLE_VAR}={nonce}; \
+         tw_d=$(umask 077 && mktemp -d \"${{TMPDIR:-/tmp}}/termwire.XXXXXXXX\" 2>/dev/null) && \
+         case $tw_s in {writes}esac; \
+         [ $tw_ok = 1 ] || {{ [ -n \"$tw_d\" ] && rm -rf -- \"$tw_d\"; }}; \
+         printf \"\\033]633;P;{HOOK}=%s;%s\\007\" \"$tw_s\" $tw_ok; \
+         [ $tw_ok = 1 ] && case $tw_s in {starts}esac; \
+         exec \"${{SHELL:-/bin/sh}}\" -l"
+    );
+    format!("sh -c '{script}'")
+}
+
 /// Arguments, environment and files that start `shell` as an interactive login shell with
 /// the integration script loaded, without the user editing their dotfiles.
 ///
@@ -485,6 +594,16 @@ mod tests {
             .stderr(Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
+    }
+
+    /// The path of `bin` on `PATH`, if it is installed.
+    fn which(bin: &str) -> Option<String> {
+        let out = std::process::Command::new("sh")
+            .args(["-c", &format!("command -v {bin}")])
+            .output()
+            .ok()?;
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        (out.status.success() && path.starts_with('/')).then_some(path)
     }
 
     /// Major and minor version of the `bash` on `PATH`, if it runs.
@@ -817,22 +936,83 @@ mod tests {
     }
 
     fn base64(data: &[u8]) -> String {
-        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut s = String::new();
-        for c in data.chunks(3) {
-            let n = c
-                .iter()
-                .enumerate()
-                .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
-            for i in 0..4 {
-                s.push(if i <= c.len() {
-                    char::from(A[(n >> (18 - 6 * i)) as usize & 63])
-                } else {
-                    '='
-                });
+        super::base64(data)
+    }
+
+    /// The SSH start command passes through any login shell unchanged and parses in each.
+    #[test]
+    fn ssh_start_command_is_safe_for_any_login_shell() {
+        use std::process::{Command, Stdio};
+        let cmd = ssh_start_command(crate::test_nonce());
+        let inner = cmd
+            .strip_prefix("sh -c '")
+            .and_then(|c| c.strip_suffix('\''))
+            .unwrap();
+        // No quote, history `!`, newline or `\\` that bash, zsh, fish or csh would change.
+        assert!(!inner.contains(['\'', '!', '\n', '\r']));
+        assert!(!inner.contains("\\\\"));
+        assert!(cmd.len() < 16 * 1024, "{} bytes", cmd.len());
+        assert!(inner.contains(crate::test_nonce()) && inner.contains(HOOK));
+        for bin in ["sh", "bash", "zsh", "fish"] {
+            if usable(bin) {
+                let script = if bin == "sh" { inner } else { cmd.as_str() };
+                let out = Command::new(bin)
+                    .args(["-n", "-c", script])
+                    .stdin(Stdio::null())
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "{bin}: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
             }
         }
-        s
+    }
+
+    /// Runs the start command the way sshd does (`$SHELL -c …`) with bash as the login shell:
+    /// it reports bash, loads the user's startup files and the integration, and leaves no files.
+    #[test]
+    fn ssh_start_command_starts_bash_with_integration() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let Some(bash) = which("bash") else { return };
+        if bash_version().is_none_or(|v| v < (4, 4)) {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("sshc-start-{}", std::process::id()));
+        let (home, tmp) = (base.join("home"), base.join("tmp"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(home.join(".bash_profile"), "echo user-profile\n").unwrap();
+        let mut child = Command::new(&bash)
+            .args(["-c", &ssh_start_command(crate::test_nonce())])
+            .env_clear()
+            .env("PATH", std::env::var("PATH").unwrap_or_default())
+            .env("HOME", &home)
+            .env("SHELL", &bash)
+            .env("TMPDIR", &tmp)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"echo si=$__sshc_si v=$TERMWIRE_SHELL_INTEGRATION\nexit\n")
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(text.contains(&format!("{HOOK}=bash;1")), "{text}");
+        assert!(text.contains("user-profile"), "{text}");
+        assert!(
+            text.contains(&format!("si=1 v={}", crate::test_nonce())),
+            "{text}"
+        );
+        assert!(std::fs::read_dir(&tmp).map_or(true, |mut d| d.next().is_none()));
     }
 
     /// Types the loader into an interactive bash, answers with the script and checks that the

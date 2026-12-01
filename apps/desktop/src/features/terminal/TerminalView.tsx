@@ -67,6 +67,7 @@ import { BlockPanel } from './BlockPanel';
 import { blockMarkdown, type PinnedBlock } from './blockTools';
 import { attachBlocks, blockText, formatDuration, type Block, type BlockTracker } from './blocks';
 import { Composer } from './Composer';
+import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
 import { ContextBar, shortenHome, type TermContextView } from './ContextBar';
 import { baseName, uploadToSession } from './uploads';
 import { physicalToClient } from '../sftp/dnd';
@@ -145,6 +146,9 @@ interface InlineAiState {
 
 /** Memory images may use per terminal, in MB (the oldest are dropped beyond it). */
 const IMAGE_STORAGE_MB = 64;
+
+/** How long a new session waits for an idle prompt to load shell integration into. */
+const AUTO_INTEGRATION_MS = 30_000;
 
 /** Command blocks kept in the block panel at most. */
 const MAX_PINNED = 50;
@@ -300,6 +304,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, [tab.protocol, platform.kind, platform.windowsBuild]);
   /** Resolves when the shell answers the integration bootstrap. */
   const readyRef = useRef<((shell: string) => void) | null>(null);
+  /**
+   * The SSH start command's report (`TermwireHook`): the login shell, and whether it started
+   * with shell integration loaded (then nothing is ever typed into it).
+   */
+  const hookRef = useRef<{ shell: string; loaded: boolean; at: number } | null>(null);
+  /**
+   * While a loader is typed into a running shell: its output is held back (see
+   * `BootstrapMute`) and what the user types waits until the integration's prompt shows.
+   */
+  const bootRef = useRef<{ mute: BootstrapMute; queue: string[] } | null>(null);
+  /** When the user last typed and output last arrived, to load integration only when idle. */
+  const lastTypedRef = useRef(0);
+  const lastOutputRef = useRef(0);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
   const aiRef = useRef(ai);
   useEffect(() => {
@@ -594,6 +611,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         for (const n of reportedRef.current) knownRef.current?.add(n);
         return false;
       }
+      const hook = 'P;TermwireHook=';
+      if (data.startsWith(hook)) {
+        const [shell = '', loaded] = data.slice(hook.length).split(';');
+        hookRef.current = { shell, loaded: loaded === '1', at: Date.now() };
+        return true;
+      }
       const ready = 'P;TermwireReady=';
       if (data.startsWith(ready)) {
         readyRef.current?.(data.slice(ready.length));
@@ -656,6 +679,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onResize(scheduleSticky);
 
     term.onData((data) => {
+      lastTypedRef.current = Date.now();
+      // Integration is being loaded: keys wait until its prompt shows.
+      if (bootRef.current) {
+        bootRef.current.queue.push(data);
+        return;
+      }
       setDidYouMean(null);
       // Typing at the prompt answers it: the offer goes away.
       setPasswordOffer(false);
@@ -1064,16 +1093,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       // The loader is typed at the prompt; anywhere else it would go to a running program.
       const term = termRef.current;
-      if (term?.buffer.active.type !== 'normal' || !acRef.current?.input()) {
+      const input = acRef.current?.input();
+      if (term?.buffer.active.type !== 'normal' || !input || bootRef.current) {
         if (!quiet) toast.error(t('terminal.integration.notAtPrompt'));
         return;
       }
+      // Never typed into a command being written: it would run with the loader.
+      if (input.line.trim()) {
+        if (!quiet) toast.error(t('terminal.integration.lineNotEmpty'));
+        return;
+      }
+      /** Shows what was held back and gives the user's keys to the shell again. */
+      const release = () => {
+        const boot = bootRef.current;
+        if (!boot) return;
+        const r = boot.mute.release();
+        if (r.show) term.write(r.show);
+        bootRef.current = null;
+        if (boot.queue.length > 0) writeSession(boot.queue.join(''));
+      };
       try {
         const sid = sessionRef.current;
         if (!sid) return;
         const b = await commands.termIntegrationBootstrap(sid);
         const buf = term.buffer.active;
         const kind = loaderFor(buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? '');
+        // From here on the loader and the shell's replies are not shown, and keys wait: the
+        // integration's first prompt takes the place of this one.
+        bootRef.current = { mute: new BootstrapMute(kind !== 'cmd'), queue: [] };
         if (kind === 'cmd') {
           // cmd has no script: the loader adds the marks to its prompt, which names the shell.
           writeSession(b.cmd);
@@ -1087,6 +1134,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }
             }, 100);
           });
+          release();
           if (quiet) return;
           if (named) toast.success(t('terminal.integration.enabled', { shell: 'cmd' }));
           else toast.error(t('terminal.integration.noAnswer'));
@@ -1106,15 +1154,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           // If the shell reads the loader late, it would wait (with echo off) for a lone `.`:
           // send it now so typing never disappears.
           writeSession('.\n');
+          release();
           if (!quiet) toast.error(t('terminal.integration.noAnswer'));
           return;
         }
         const lines = scriptLines(b, shell);
         writeSession(`${lines.map((l) => `${l}\n`).join('')}.\n`);
         if (lines.length === 0) {
+          release();
           if (!quiet) toast.error(t('terminal.integration.unsupported'));
-        } else if (!quiet) toast.success(t('terminal.integration.enabled', { shell }));
+          return;
+        }
+        // The integration's prompt ends the hiding; if it never comes, show what there is.
+        setTimeout(release, 5000);
+        if (!quiet) toast.success(t('terminal.integration.enabled', { shell }));
       } catch (e) {
+        release();
         if (!quiet) toast.error(errorMessage(e));
       }
     },
@@ -1416,7 +1471,21 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     updateTab(tab.id, { status: 'connecting' });
     splitterRef.current = new ControlSplitter();
     /** Output for the terminal itself (not tmux control mode). */
-    const showOutput = (bytes: Uint8Array) => {
+    const showOutput = (raw: Uint8Array) => {
+      lastOutputRef.current = Date.now();
+      let bytes = raw;
+      const boot = bootRef.current;
+      if (boot) {
+        // Loading integration: the loader's echo and replies are held back.
+        const r = boot.mute.feed(raw);
+        if (r.ready) {
+          readyRef.current?.(r.ready);
+          readyRef.current = null;
+        }
+        if (r.done) endBoot();
+        if (!r.show) return;
+        bytes = r.show;
+      }
       term.write(bytes);
       if (settingsRef.current.highlightKeywords) {
         highlightKeywords(
@@ -1424,6 +1493,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           rulesRef.current,
           (row) => blocksRef.current?.isPromptRow(row) ?? false,
         );
+      }
+    };
+    /** Loading integration is over: what the user typed meanwhile goes to the shell. */
+    const endBoot = () => {
+      const boot = bootRef.current;
+      bootRef.current = null;
+      if (boot && boot.queue.length > 0) writeSession(boot.queue.join(''));
+    };
+    /**
+     * Loads shell integration once the session is idle at an empty prompt: never while the
+     * user types or output still arrives. A session the SSH start command opened with
+     * integration needs nothing typed.
+     */
+    const autoIntegrate = async (gone: () => boolean) => {
+      const until = Date.now() + AUTO_INTEGRATION_MS;
+      while (Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 300));
+        if (gone() || blocksRef.current?.active()) return;
+        const hook = hookRef.current;
+        // Started with integration: its first prompt brings the marks.
+        if (hook?.loaded) continue;
+        if (term.buffer.active.type !== 'normal') continue;
+        if (Date.now() - lastOutputRef.current < 500) continue;
+        if (!idleAtPrompt(acRef.current?.input()?.line ?? null, lastTypedRef.current, Date.now())) {
+          continue;
+        }
+        void installIntegration(true);
+        return;
       }
     };
     /** `tmux -CC` started: its windows and panes are drawn natively over the terminal. */
@@ -1473,18 +1570,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (ev.status === 'connected') {
             updateTab(tab.id, { status: 'connected' });
             void loadKnownCommands();
-            setTimeout(() => {
-              if (disposed) return;
-              if (
-                (((tab.protocol === 'ssh' || tab.protocol === 'mosh') &&
-                  settingsRef.current.sshIntegration === 'auto') ||
-                  (settingsRef.current.shellIntegration && needsIntegrationLoader(tab))) &&
-                !blocksRef.current?.active() &&
-                term.buffer.active.type === 'normal'
-              ) {
-                void installIntegration(true);
-              }
-            }, 1500);
+            const wanted =
+              settingsRef.current.shellIntegration &&
+              (((tab.protocol === 'ssh' || tab.protocol === 'mosh') &&
+                settingsRef.current.sshIntegration === 'auto') ||
+                needsIntegrationLoader(tab));
+            if (wanted) void autoIntegrate(() => disposed);
             const initial = useApp.getState().tabs.find((x) => x.id === tab.id);
             if (initial?.kind === 'terminal' && initial.initialInput) {
               const text = initial.initialInput;

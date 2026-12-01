@@ -675,7 +675,7 @@
     "notifyAfterHint": "When a command that ran at least this long finishes while you are elsewhere. 0 turns it off.",
     "seconds": "seconds",
     "sshIntegration": "Shell integration over SSH",
-    "sshIntegrationHint": "Loads it into bash, zsh, fish, PowerShell or cmd after you log in, without changing files on the server. The one-line loader is visible in the terminal.",
+    "sshIntegrationHint": "Automatic starts your login shell on the server with Termwire's integration loaded, like Warp does: nothing is typed or saved in your history, and the temporary files are removed right away. Servers that can't do that (cmd or PowerShell on Windows, a forced command) get a hidden one-line loader once you are idle at the prompt. Sessions started this way don't show the server's login message.",
     "sshIntegrationOff": "Ask (command palette)",
     "sshIntegrationAuto": "Automatic",
     "aiHashPrompt": "Ask AI with #",
@@ -1093,7 +1093,8 @@
       "noAnswer": "The shell did not answer. Shell integration works with bash, zsh, fish, PowerShell and cmd at a prompt.",
       "unsupported": "This shell is not supported (bash, zsh, fish, PowerShell and cmd are)",
       "enabled": "Command blocks are on for this {{shell}} session",
-      "notAtPrompt": "Run this at a shell prompt, when no command is running."
+      "notAtPrompt": "Run this at a shell prompt, when no command is running.",
+      "lineNotEmpty": "Clear the command line first: the loader would run together with what is on it."
     },
     "didYouMean": "Did you mean",
     "edit": "Edit",

@@ -675,7 +675,7 @@
     "notifyAfterHint": "Wenn ein Befehl, der mindestens so lange lief, fertig wird, während du woanders bist. 0 schaltet es aus.",
     "seconds": "Sekunden",
     "sshIntegration": "Shell-Integration über SSH",
-    "sshIntegrationHint": "Lädt sie nach der Anmeldung in bash, zsh, fish, PowerShell oder cmd, ohne Dateien auf dem Server zu ändern. Die einzeilige Ladeanweisung ist im Terminal sichtbar.",
+    "sshIntegrationHint": "Automatisch startet deine Login-Shell auf dem Server mit der Termwire-Integration, wie Warp es macht: Nichts wird getippt oder im Verlauf gespeichert, und die temporären Dateien werden sofort entfernt. Server, die das nicht können (cmd oder PowerShell unter Windows, ein erzwungener Befehl), bekommen eine versteckte einzeilige Ladeanweisung, sobald du an der Eingabe nichts tippst. So gestartete Sitzungen zeigen die Anmeldenachricht des Servers nicht.",
     "sshIntegrationOff": "Auf Anfrage (Befehlspalette)",
     "sshIntegrationAuto": "Automatisch",
     "aiHashPrompt": "KI mit # fragen",
@@ -1093,7 +1093,8 @@
       "noAnswer": "Die Shell hat nicht geantwortet. Die Shell-Integration funktioniert mit bash, zsh, fish, PowerShell und cmd an einer Eingabeaufforderung.",
       "unsupported": "Diese Shell wird nicht unterstützt (bash, zsh, fish, PowerShell und cmd schon)",
       "enabled": "Befehlsblöcke sind für diese {{shell}}-Sitzung aktiv",
-      "notAtPrompt": "Führe das an einer Shell-Eingabeaufforderung aus, wenn kein Befehl läuft."
+      "notAtPrompt": "Führe das an einer Shell-Eingabeaufforderung aus, wenn kein Befehl läuft.",
+      "lineNotEmpty": "Leere zuerst die Eingabezeile: Die Ladeanweisung würde sonst zusammen mit dem Inhalt ausgeführt."
     },
     "didYouMean": "Meintest du",
     "edit": "Bearbeiten",

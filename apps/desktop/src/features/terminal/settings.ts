@@ -102,7 +102,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   syntaxHighlight: true,
   commandBlocks: true,
   notifyAfterSeconds: 10,
-  sshIntegration: 'off',
+  sshIntegration: 'auto',
   aiHashPrompt: true,
   contextBar: true,
   restoreTabs: false,

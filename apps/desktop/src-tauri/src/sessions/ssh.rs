@@ -6,7 +6,7 @@ use super::resolve::SshPlan;
 use super::{EventSink, Input, SessionPhase};
 use crate::error::CmdResult;
 use crate::net::{self, Asker};
-use crate::prefs::TerminalPrefs;
+use crate::prefs::{SshIntegration, TerminalPrefs};
 use ssh_engine::{CloseCategory, ShellEvent, ShellRequest};
 use tauri::Manager;
 use term_intel::scripts::ENABLE_VAR;
@@ -60,10 +60,21 @@ async fn run(
         agent_forwarding: plan.agent_forwarding,
         command: None,
     };
-    let (shell, mut events) = match conn.open_shell(request).await {
+    // Like Warp's SSH wrapper: the session starts the login shell with integration loaded
+    // instead of typing a loader into it.
+    let start = prefs.shell_integration && prefs.ssh_integration == SshIntegration::Auto;
+    let opened = if start {
+        open_with_integration(&conn, request, sink.nonce()).await
+    } else {
+        conn.open_shell(request)
+            .await
+            .map(|(s, e)| (s, e, Vec::new()))
+            .map_err(|e| e.to_string())
+    };
+    let (shell, mut events, early) = match opened {
         Ok(s) => s,
         Err(e) => {
-            sink.closed(Some(e.to_string()), true);
+            sink.closed(Some(e), true);
             conn.close().await;
             return;
         }
@@ -74,6 +85,10 @@ async fn run(
         attach_files(app, id, &conn);
     }
     let mut rec = Recorder::start(app, plan.host_id, &plan.label, cols, rows, sink.nonce());
+    if !early.is_empty() {
+        rec.output(&early);
+        sink.output(&early);
+    }
     if let Some(script) = &plan.startup_script {
         let mut s = script.clone();
         if !s.ends_with('\n') {
@@ -119,6 +134,63 @@ async fn run(
     rec.finish();
     conn.close().await;
     sink.closed(None, false);
+}
+
+/// How long the start command gets to report that the login shell is starting.
+const START_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+/// Output held back while waiting for it (beyond it, the session goes on as it is).
+const START_HOLD: usize = 64 * 1024;
+
+/// Opens the terminal with [`term_intel::scripts::ssh_start_command`], which starts the login
+/// shell with shell integration. If the server cannot run it (a Windows server whose shell is
+/// cmd or PowerShell, a restricted shell) the channel ends before the start marker: then a plain
+/// shell is opened instead, and what the failed command printed is not shown. A server that
+/// forces its own command never prints the marker but keeps running: it goes on as it is.
+/// Returns the output read meanwhile, to be shown first.
+async fn open_with_integration(
+    conn: &ssh_engine::Connection,
+    request: ShellRequest,
+    nonce: &str,
+) -> Result<(ssh_engine::ShellHandle, mpsc::Receiver<ShellEvent>, Vec<u8>), String> {
+    let plain = request.clone();
+    let started = ShellRequest {
+        command: Some(term_intel::scripts::ssh_start_command(nonce)),
+        ..request
+    };
+    let marker = format!("\x1b]633;P;{}=", term_intel::scripts::HOOK);
+    if let Ok((shell, mut events)) = conn.open_shell(started).await {
+        let deadline = tokio::time::Instant::now() + START_WAIT;
+        let mut held = Vec::new();
+        loop {
+            match tokio::time::timeout_at(deadline, events.recv()).await {
+                Ok(Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. })) => {
+                    held.extend_from_slice(&d);
+                    let found = held.windows(marker.len()).any(|w| w == marker.as_bytes());
+                    if found || held.len() > START_HOLD {
+                        return Ok((shell, events, held));
+                    }
+                }
+                // The command ended (or never started): the server cannot run it.
+                Ok(
+                    Some(
+                        ShellEvent::ExitStatus(_)
+                        | ShellEvent::ExitSignal { .. }
+                        | ShellEvent::Closed
+                        | ShellEvent::Eof,
+                    )
+                    | None,
+                ) => break,
+                // Still running without the marker (a forced command): go on with it.
+                Err(_) => return Ok((shell, events, held)),
+            }
+        }
+        let _ = shell.close().await;
+        log::debug!("the SSH start command did not run; opening a plain shell");
+    }
+    conn.open_shell(plain)
+        .await
+        .map(|(s, e)| (s, e, Vec::new()))
+        .map_err(|e| e.to_string())
 }
 
 /// Opens SFTP channels on the terminal's own connection so autocomplete can list remote
