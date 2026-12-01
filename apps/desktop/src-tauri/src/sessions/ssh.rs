@@ -82,7 +82,9 @@ async fn run(
     };
     sink.status(SessionPhase::Connected);
     if shell.x11_refused() {
-        sink.output(b"[the server refused X11 forwarding; check X11Forwarding and xauth there]\r\n");
+        sink.output(
+            b"[the server refused X11 forwarding; check X11Forwarding and xauth there]\r\n",
+        );
     }
     super::probe::spawn(app, &conn, plan.host_id, &prefs);
     if prefs.autocomplete {
