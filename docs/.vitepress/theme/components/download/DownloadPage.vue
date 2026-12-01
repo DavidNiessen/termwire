@@ -78,7 +78,7 @@ const PLATFORMS: PlatformInfo[] = [
     short: 'iOS',
     icon: Tablet,
     requirement: 'iOS & iPadOS 16 or later',
-    note: 'Termwire is not in the App Store. When a release is signed, the IPA reaches devices through TestFlight (when a beta is offered) or by re-signing it with a sideloading tool such as AltStore or Sideloadly.',
+    note: 'Termwire is not in the App Store. The IPA is unsigned: install it with a sideloading tool such as AltStore, SideStore or Sideloadly, which signs it with your own Apple ID. With a free Apple ID the app has to be refreshed every 7 days.',
     mobile: true,
   },
 ];

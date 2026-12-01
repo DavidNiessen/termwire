@@ -449,7 +449,7 @@ jobs:
           persist-credentials: false
       - run: |
           rustup show active-toolchain || rustup toolchain install
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          rustup target add aarch64-apple-ios
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -459,6 +459,9 @@ jobs:
         working-directory: apps/desktop
         run: |
           if [ ! -d src-tauri/gen/apple ]; then pnpm tauri ios init --ci; fi
+      # With Apple signing configured, publish an IPA exported for App Store Connect. Without it,
+      # publish an unsigned IPA instead: iOS cannot install it as is, but sideloading tools
+      # (AltStore, SideStore, Sideloadly) re-sign it with the user's own, even free, Apple ID.
       - name: Build signed IPA
         if: env.HAS_IOS_SIGNING == 'true'
         working-directory: apps/desktop
@@ -467,26 +470,35 @@ jobs:
           IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
           IOS_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           IOS_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag }}
           VERSION: ${{ inputs.version }}
         run: |
           pnpm tauri ios build --export-method app-store-connect -- --features metal
           ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)
           cp "$ipa" "../../termwire_${VERSION}_ios.ipa"
+      - name: Build unsigned IPA
+        if: env.HAS_IOS_SIGNING != 'true'
+        working-directory: apps/desktop
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          pnpm tauri ios build --no-sign -- --features metal
+          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)
+          if [ -z "$ipa" ]; then echo "::error::No IPA found under src-tauri/gen/apple/build"; exit 1; fi
+          cp "$ipa" "../../termwire_${VERSION}_ios-unsigned.ipa"
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          ipa=$(ls termwire_*_ios*.ipa)
           mkdir -p "$RUNNER_TEMP/digests"
-          shasum -a 256 "../../termwire_${VERSION}_ios.ipa" | cut -d' ' -f1 > "$RUNNER_TEMP/digests/ios.txt"
-          gh release upload "$TAG" "../../termwire_${VERSION}_ios.ipa" --clobber
+          shasum -a 256 "$ipa" | cut -d' ' -f1 > "$RUNNER_TEMP/digests/ios.txt"
+          gh release upload "$TAG" "$ipa" --clobber
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.HAS_IOS_SIGNING == 'true'
         with:
           name: digests-ios
           path: ${{ runner.temp }}/digests/
           retention-days: 1
-      - name: Verify the iOS build (unsigned, simulator)
-        if: env.HAS_IOS_SIGNING != 'true'
-        working-directory: apps/desktop
-        run: pnpm tauri ios build --target aarch64-sim --debug -- --no-default-features
 
   provenance:
     name: Checksums, SBOM, signatures and provenance

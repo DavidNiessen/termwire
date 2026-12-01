@@ -86,7 +86,13 @@ and run `sudo udevadm control --reload && sudo udevadm trigger`. If the device d
 
 **Requirements:** iOS or iPadOS 16 or later.
 
-Termwire is not distributed through the App Store. The release workflow only publishes `termwire_<version>_ios.ipa` when the project's Apple signing credentials are configured; the IPA is exported for App Store Connect, so it reaches devices through TestFlight when a beta is offered, or by re-signing it with a sideloading tool such as AltStore or Sideloadly. You can always [build it yourself](/development/building) with your own Apple developer account.
+Termwire is not distributed through the App Store. Releases contain `termwire_<version>_ios-unsigned.ipa`, which iOS does not install as is: a sideloading tool signs it with your own Apple ID on the way to the device.
+
+1. Install [AltStore](https://altstore.io/), [SideStore](https://sidestore.io/) or [Sideloadly](https://sideloadly.io/) and sign in with your Apple ID. A free Apple ID works.
+2. Download the IPA and open it with that tool (in AltStore or SideStore: **My Apps → +**).
+3. On iOS 16 or later, turn on **Settings → Privacy & Security → Developer Mode** when iOS asks for it, and restart.
+
+With a free Apple ID, Apple limits the signature to 7 days and to three sideloaded apps at a time. AltStore and SideStore refresh it in the background; if it lapses, the app will not open until it is refreshed, and your data stays in place. With a paid Apple developer account the signature lasts a year. You can also [build it yourself](/development/building).
 
 ## Android
 
