@@ -310,14 +310,22 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
               {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
               {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
             </div>
-            {active &&
-            sidePanelOpen &&
-            bp === 'desktop' &&
-            (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
-              <TerminalSidePanel
-                tabId={tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id}
-                hostId={tab.kind === 'terminal' ? tab.hostId : null}
-              />
+            {active && sidePanelOpen && (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
+              // Beside the terminal on wide windows; over it on narrow ones, where the terminal
+              // would otherwise be squeezed to a few columns.
+              <div
+                className={cn(
+                  'flex',
+                  bp !== 'desktop' && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl',
+                )}
+              >
+                <TerminalSidePanel
+                  tabId={
+                    tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id
+                  }
+                  hostId={tab.kind === 'terminal' ? tab.hostId : null}
+                />
+              </div>
             ) : null}
           </div>
         );

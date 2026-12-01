@@ -537,6 +537,22 @@ test('Shift with the arrows selects in the typed command on macOS', async ({ pag
   expect(await text()).not.toContain('Linux router');
 });
 
+test('opens the terminal side panel in a narrow window', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the phone layout has no side panel');
+  await page.setViewportSize({ width: 800, height: 700 });
+  await unlock(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await page.getByRole('button', { name: 'Side panel', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Side panel' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Snippets' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(panel).toHaveCount(0);
+});
+
 test('Ctrl+C copies selected text and interrupts otherwise', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);
