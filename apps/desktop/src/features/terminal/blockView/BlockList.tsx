@@ -504,12 +504,10 @@ export function HeldPrompt({
   lines,
   font,
   scheme,
-  background,
 }: {
   lines: StyledLine[];
   font: BlockFont;
   scheme: ColourScheme;
-  background: string;
 }) {
   return (
     <SchemeContext.Provider value={scheme}>
@@ -519,7 +517,6 @@ export function HeldPrompt({
         className="vp-held-prompt"
         style={
           {
-            background,
             fontFamily: font.family,
             fontSize: font.size,
             lineHeight: `${String(font.lineHeight)}px`,

@@ -750,6 +750,13 @@
   bottom: 0;
   z-index: 3;
 }
+/* Scrolled back: the prompt floats over the blocks, which show blurred under it. */
+.vp-live.vp-live-floating {
+  background: color-mix(in oklab, var(--bg) 80%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 -12px 24px -16px rgb(0 0 0 / 0.35);
+}
 /* The prompt held over the terminal while output of a background process settles. */
 .vp-held-prompt {
   position: absolute;

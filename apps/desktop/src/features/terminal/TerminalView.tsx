@@ -403,6 +403,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    */
   const [heldPrompt, setHeldPrompt] = useState<StyledLine[] | null>(null);
   const [atPrompt, setAtPrompt] = useState(false);
+  /** Block rendering is scrolled back from the bottom (the prompt floats over the blocks). */
+  const [scrolledUp, setScrolledUp] = useState(false);
   /** Height of the terminal area (the terminal keeps it while only part of it shows). */
   const [paneHeight, setPaneHeight] = useState<number | null>(null);
   /** The scroll container of block rendering, and whether it follows the bottom. */
@@ -1201,6 +1203,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         const page = sc.clientHeight * 0.9;
         userScrollRef.current = Date.now();
         sc.scrollTop += e.key === 'PageUp' ? -page : page;
+        return false;
+      }
+      // Escape, scrolled back through the blocks: down to the prompt (the shell does not get it).
+      if (
+        sc &&
+        layoutRef.current === 'blocks' &&
+        e.key === 'Escape' &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        sc.scrollHeight - sc.scrollTop - sc.clientHeight > 2
+      ) {
+        e.preventDefault();
+        stuckRef.current = true;
+        sc.scrollTo({ top: sc.scrollHeight, behavior: 'smooth' });
         return false;
       }
       // `# what you want` + Enter asks the local AI instead of running a comment.
@@ -3074,8 +3092,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   });
 
   const background = terminalBackdrop(themeId, scheme, preset);
-  /** The terminal's background over an opaque one (it can be see-through). */
-  const opaqueBackground = `linear-gradient(${background}, ${background}), ${cardScheme.background}`;
   /** Gives the terminal the keyboard after a dialog closed (once it has restored focus). */
   const refocusTerminal = () => {
     setTimeout(() => termRef.current?.focus(), 60);
@@ -3227,6 +3243,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             onScroll={(e) => {
               const el = e.currentTarget;
               markStuck();
+              setScrolledUp(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
               // Only the user scrolling (wheel, touch, the scrollbar, selecting text) leaves
               // the bottom: content growing or shrinking keeps following the prompt.
               // Typing since then takes back to the prompt (a smooth scroll still running does
@@ -3347,22 +3364,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 'vp-live',
                 blockMode && cards.length > 0 && 'vp-live-sep',
                 stickyPrompt && 'vp-live-sticky',
+                stickyPrompt && scrolledUp && 'vp-live-floating',
               )}
               style={{
                 height: blockMode && liveHeight !== null ? liveHeight : '100%',
-                // Opaque, so the blocks scrolling under it do not show through.
-                ...(stickyPrompt ? { background: opaqueBackground } : {}),
                 ...roomShift,
               }}
             >
-              {held ? (
-                <HeldPrompt
-                  lines={held}
-                  font={cardFont}
-                  scheme={cardScheme}
-                  background={opaqueBackground}
-                />
-              ) : null}
+              {held ? <HeldPrompt lines={held} font={cardFont} scheme={cardScheme} /> : null}
               {blockMode && running ? (
                 <LiveHeader
                   prompt={running.prompt}
@@ -3383,6 +3392,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 className="terminal-host"
                 style={{
                   height: paneHeight ?? '100%',
+                  // Under the held prompt (hidden, not removed: it keeps the keyboard).
+                  opacity: held ? 0 : undefined,
                   // Moved up by the rows that are cards, which are cut off above its top padding.
                   transform: liveShift ? `translateY(${String(-liveShift)}px)` : undefined,
                   clipPath: liveShift
