@@ -111,6 +111,21 @@ pub enum UnlockRequest {
     RecoveryCode {
         code: String,
     },
+    /// The auto-unlock key, after an automatic lock (never as proof for a change).
+    AutoUnlock,
+}
+
+/// Why the vault is being locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LockReason {
+    /// The user locked it (Lock vault, the shortcut): auto-unlock stays off, also across
+    /// restarts, until the vault is unlocked with another method.
+    Manual,
+    /// Automatically: inactivity, sleep, the screen locking, the app going to the background,
+    /// or leaving the vault for another screen. A vault with auto-unlock reopens with one
+    /// click.
+    Auto,
 }
 
 impl std::fmt::Debug for UnlockRequest {
@@ -123,6 +138,7 @@ impl std::fmt::Debug for UnlockRequest {
             Self::Pin { .. } => "Pin",
             Self::Passkey { .. } => "Passkey",
             Self::RecoveryCode { .. } => "RecoveryCode",
+            Self::AutoUnlock => "AutoUnlock",
         };
         write!(f, "UnlockRequest::{method}(<redacted>)")
     }
@@ -140,7 +156,7 @@ impl Drop for UnlockRequest {
             Self::Pin { pin } => pin.zeroize(),
             Self::Passkey { pin } => pin.zeroize(),
             Self::RecoveryCode { code } => code.zeroize(),
-            Self::Device => {}
+            Self::Device | Self::AutoUnlock => {}
         }
     }
 }
@@ -242,6 +258,11 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
             ),
             None => (None, true, MethodsInfo::default(), false, Vec::new()),
         };
+    let mut methods = methods;
+    if let Some(name) = &active {
+        methods.auto_unlock_ready =
+            methods.auto_unlock && !state.update_registry(|r| r.locked_by_hand(name))?;
+    }
     let needs_new_password = !locked && active.is_some() && *state.recovered.lock() == active;
     Ok(VaultStatus {
         vaults: names,
@@ -431,8 +452,8 @@ pub async fn vault_select(
         state.vault.lock().as_ref().is_some_and(|o| {
             o.vault.is_locked() && o.vault.slot_of(SlotKind::AutoUnlock).is_some()
         });
-    let locked_by_user = state.locked_by_user.lock().contains(&name);
-    if may_auto_unlock(has_slot, locked_by_user)
+    let locked_by_hand = state.update_registry(|r| r.locked_by_hand(&name))?;
+    if may_auto_unlock(has_slot, locked_by_hand)
         && let Err(e) = unlock_with(&app, &state, &name, Method::Auto).await
     {
         tracing::warn!(error = %e, "auto-unlock failed; showing the lock screen");
@@ -554,6 +575,10 @@ async fn gather(state: &AppState, snap: &Snapshot, method: &Method) -> CmdResult
         UnlockRequest::RecoveryCode { .. } => Err(CmdError::internal(
             "recovery codes are not gathered as slot inputs",
         )),
+        // Unlocking with it goes through `Method::Auto`; it never confirms a change.
+        UnlockRequest::AutoUnlock => Err(CmdError::invalid(
+            "auto-unlock cannot confirm this; use another unlock method",
+        )),
     }
 }
 
@@ -596,7 +621,6 @@ async fn unlock_with_recovery_code(
     .map_err(join_err)??;
     *state.recovered.lock() = Some(name.to_owned());
     record_opened(state, name, vault_id);
-    state.locked_by_user.lock().remove(name);
     Ok(())
 }
 
@@ -663,7 +687,6 @@ async fn unlock_with(
         }
     }
     record_opened(state, name, vault_id);
-    state.locked_by_user.lock().remove(name);
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         crate::commands::forwarding::autostart(&app2).await;
@@ -680,10 +703,20 @@ pub async fn vault_unlock(
     name: String,
     request: UnlockRequest,
 ) -> CmdResult<VaultStatus> {
-    if let UnlockRequest::RecoveryCode { code } = &request {
-        unlock_with_recovery_code(&app, &state, &name, code).await?;
-    } else {
-        unlock_with(&app, &state, &name, Method::Ui(request)).await?;
+    match &request {
+        UnlockRequest::RecoveryCode { code } => {
+            unlock_with_recovery_code(&app, &state, &name, code).await?;
+        }
+        UnlockRequest::AutoUnlock => {
+            if state.update_registry(|r| r.locked_by_hand(&name))? {
+                return Err(CmdError::new(
+                    ErrorCode::Authentication,
+                    "this vault was locked by hand: unlock it with another method",
+                ));
+            }
+            unlock_with(&app, &state, &name, Method::Auto).await?;
+        }
+        _ => unlock_with(&app, &state, &name, Method::Ui(request)).await?,
     }
     status(&state).await
 }
@@ -799,7 +832,6 @@ pub async fn vault_delete(
             let _ = std::fs::remove_dir_all(dir);
         }
     }
-    state.locked_by_user.lock().remove(&name);
     state.sessions.lock().remove(&vault_id);
     if state.recovered.lock().as_deref() == Some(name.as_str()) {
         *state.recovered.lock() = None;
@@ -856,15 +888,17 @@ async fn remove_with_retry(path: &std::path::Path) -> std::io::Result<()> {
 /// Emitted after the core locks the vault on its own (e.g. when the computer sleeps).
 pub const VAULT_LOCKED: &str = "vault://locked";
 
-/// Locks the open vault because the user asked (or auto-lock / sleep did): like
-/// [`lock_inner`], and the vault will not auto-unlock again until the app restarts or the
-/// user unlocks it.
-pub async fn lock_vault(app: &tauri::AppHandle) {
+/// Locks the open vault like [`lock_inner`]. Locked by hand, it will not auto-unlock again
+/// (not even after a restart) until it is unlocked with another method; locked automatically,
+/// the lock screen offers auto-unlock as a button.
+pub async fn lock_vault(app: &tauri::AppHandle, reason: LockReason) {
     use tauri::Manager;
     let state = app.state::<AppState>();
     let name = state.vault.lock().as_ref().map(|o| o.name.clone());
-    if let Some(name) = name {
-        state.locked_by_user.lock().insert(name);
+    if let (Some(name), LockReason::Manual) = (name, reason)
+        && let Err(e) = state.update_registry(|r| r.lock_by_hand(&name))
+    {
+        tracing::warn!(error = %e, "could not record the manual lock");
     }
     lock_inner(app).await;
 }
@@ -899,8 +933,9 @@ async fn lock_inner(app: &tauri::AppHandle) {
 pub async fn vault_lock(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
+    reason: LockReason,
 ) -> CmdResult<VaultStatus> {
-    lock_vault(&app).await;
+    lock_vault(&app, reason).await;
     status(&state).await
 }
 

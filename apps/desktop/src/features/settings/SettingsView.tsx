@@ -502,7 +502,12 @@ function Security({
   return (
     <>
       <Card title={t('settings.vaultSecurity')}>
-        <Row label={t('settings.autoLock')} description={t('settings.autoLockHint')}>
+        <Row
+          label={t('settings.autoLock')}
+          description={t(
+            status.methods.autoUnlock ? 'settings.autoLockHintAutoUnlock' : 'settings.autoLockHint',
+          )}
+        >
           <Select
             aria-label={t('settings.autoLock')}
             className="w-36"
@@ -522,6 +527,18 @@ function Security({
               label={t('settings.lockOnSleep')}
               checked={settings.lockOnSleep}
               onCheckedChange={(v) => update({ lockOnSleep: v })}
+            />
+          </Row>
+        ) : null}
+        {!platform.mobile ? (
+          <Row
+            label={t('settings.lockOnScreenLock')}
+            description={t('settings.lockOnScreenLockHint')}
+          >
+            <Switch
+              label={t('settings.lockOnScreenLock')}
+              checked={settings.lockOnScreenLock}
+              onCheckedChange={(v) => update({ lockOnScreenLock: v })}
             />
           </Row>
         ) : null}

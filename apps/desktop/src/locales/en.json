@@ -560,6 +560,7 @@
     "ask": "Ask",
     "autoLock": "Lock after inactivity",
     "autoLockHint": "Wipes decrypted data from memory",
+    "autoLockHintAutoUnlock": "Wipes decrypted data from memory and closes sessions. With auto-unlock on, one click opens the vault again: the lock hides it but does not keep anyone out.",
     "autoReconnect": "Reconnect automatically after network loss",
     "autocomplete": "Autocomplete",
     "autocompleteHint": "Suggestions from history, snippets, the commands installed on the machine, paths, git branches, scripts and about 300 command specs. Remote files are read over an SFTP channel of the same connection. No AI.",
@@ -586,6 +587,8 @@
     "lockOnBackgroundHint": "Phones and tablets",
     "lockOnSleep": "Lock when the computer sleeps",
     "lockOnSleepHint": "Locks as soon as the computer wakes up",
+    "lockOnScreenLock": "Lock when the screen locks",
+    "lockOnScreenLockHint": "Locks as soon as the operating system locks the screen",
     "minutes_one": "{{count}} minute",
     "minutes_other": "{{count}} minutes",
     "never": "Never",
@@ -1114,6 +1117,7 @@
     "keyStore": "this device",
     "unlockWith": "Unlock with {{method}}",
     "method": {
+      "autoUnlock": "Unlock",
       "password": "Unlock with master password",
       "pin": "Unlock with PIN",
       "passkey": "Unlock with a security key",
@@ -1121,6 +1125,7 @@
       "recoveryCode": "Recovery code"
     },
     "short": {
+      "autoUnlock": "Auto-unlock",
       "password": "Master password",
       "pin": "PIN",
       "passkey": "Security key",

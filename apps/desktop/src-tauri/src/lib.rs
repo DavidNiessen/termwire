@@ -23,6 +23,8 @@ mod launch;
 mod mobile;
 mod net;
 mod prefs;
+#[cfg(desktop)]
+mod screen_lock;
 mod sessions;
 #[cfg(desktop)]
 mod sleep;

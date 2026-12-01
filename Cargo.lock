@@ -8368,6 +8368,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "cloud-inventory",
+ "core-foundation 0.10.1",
  "core-model",
  "dirs 6.0.0",
  "futures",
@@ -8416,6 +8417,7 @@ dependencies = [
  "window-vibrancy",
  "windows",
  "windows-registry",
+ "zbus 5.19.0",
  "zeroize",
 ]
 

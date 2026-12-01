@@ -2,17 +2,20 @@
 /** Which unlock methods the lock screen offers, and in which order. */
 import type { DeviceKind, MethodsInfo } from '@/lib/ipc';
 
-export type LockMethod = 'device' | 'pin' | 'passkey' | 'twoFactor' | 'password' | 'recoveryCode';
+export type LockMethod =
+  'autoUnlock' | 'device' | 'pin' | 'passkey' | 'twoFactor' | 'password' | 'recoveryCode';
 
 /**
  * The methods configured for this vault on this device that can be used now, the most
  * convenient first: device (Windows Hello / Touch ID), PIN, passkey, then the master password
- * (alone or with a security key), and recovery codes last. Auto-unlock is never offered here:
- * a vault the user locked stays locked. PIN and device unlock tied to the session wait for
- * another unlock first (see {@link quickUnlockWaiting}).
+ * (alone or with a security key), and recovery codes last. Auto-unlock comes first as a
+ * one-click button after an automatic lock (inactivity, sleep, the screen locking), never
+ * after the user locked the vault by hand. PIN and device unlock tied to the session wait
+ * for another unlock first (see {@link quickUnlockWaiting}).
  */
 export function availableMethods(m: MethodsInfo): LockMethod[] {
   const out: LockMethod[] = [];
+  if (m.autoUnlock && m.autoUnlockReady) out.push('autoUnlock');
   if (m.device && m.deviceReady) out.push('device');
   if (m.pin && m.pinReady && m.pinAttemptsLeft > 0) out.push('pin');
   if (m.passkeys.some((p) => !p.twoFactor)) out.push('passkey');

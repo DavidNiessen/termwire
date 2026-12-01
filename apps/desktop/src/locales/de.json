@@ -560,6 +560,7 @@
     "ask": "Nachfragen",
     "autoLock": "Nach Inaktivität sperren",
     "autoLockHint": "Entfernt entschlüsselte Daten aus dem Speicher",
+    "autoLockHintAutoUnlock": "Entfernt entschlüsselte Daten aus dem Speicher und schließt Sitzungen. Mit automatischem Entsperren öffnet ein Klick den Tresor wieder: Die Sperre verbirgt ihn, hält aber niemanden fern.",
     "autoReconnect": "Nach Netzverlust automatisch neu verbinden",
     "autocomplete": "Autovervollständigung",
     "autocompleteHint": "Vorschläge aus Verlauf, Snippets, den auf dem Rechner installierten Befehlen, Pfaden, Git-Branches, Skripten und rund 300 Befehlsbeschreibungen. Entfernte Dateien werden über einen SFTP-Kanal derselben Verbindung gelesen. Keine KI.",
@@ -586,6 +587,8 @@
     "lockOnBackgroundHint": "Smartphones und Tablets",
     "lockOnSleep": "Sperren, wenn der Computer in den Ruhezustand geht",
     "lockOnSleepHint": "Sperrt, sobald der Computer wieder aufwacht",
+    "lockOnScreenLock": "Sperren, wenn der Bildschirm gesperrt wird",
+    "lockOnScreenLockHint": "Sperrt, sobald das Betriebssystem den Bildschirm sperrt",
     "minutes_one": "{{count}} Minute",
     "minutes_other": "{{count}} Minuten",
     "never": "Nie",
@@ -1114,6 +1117,7 @@
     "keyStore": "diesem Gerät",
     "unlockWith": "Mit {{method}} entsperren",
     "method": {
+      "autoUnlock": "Entsperren",
       "password": "Mit Master-Passwort entsperren",
       "pin": "Mit PIN entsperren",
       "passkey": "Mit Sicherheitsschlüssel entsperren",
@@ -1121,6 +1125,7 @@
       "recoveryCode": "Wiederherstellungscode"
     },
     "short": {
+      "autoUnlock": "Automatisch entsperren",
       "password": "Master-Passwort",
       "pin": "PIN",
       "passkey": "Sicherheitsschlüssel",

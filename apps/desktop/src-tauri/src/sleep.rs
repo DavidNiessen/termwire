@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Locks the vault after the computer has slept (Settings → Security → "Lock when the
-//! computer sleeps").
+//! computer sleeps") and when the screen locks ("Lock when the screen locks", see
+//! `screen_lock.rs`). Both are automatic locks: a vault with auto-unlock reopens with one
+//! click.
 //!
 //! A background thread wakes up every few seconds and compares how far the wall clock and the
 //! monotonic clock moved. On macOS and Linux the monotonic clock stops while the system is
@@ -38,8 +40,15 @@ pub fn start(app: &tauri::AppHandle) {
         .spawn(move || {
             let mut wall = SystemTime::now();
             let mut mono = Instant::now();
+            let mut screen = crate::screen_lock::Watcher::default();
+            let mut screen_locked = screen.locked();
             loop {
                 std::thread::sleep(TICK);
+                let now_locked = screen.locked();
+                if crate::screen_lock::just_locked(screen_locked, now_locked) {
+                    on_screen_lock(&app);
+                }
+                screen_locked = now_locked;
                 let (now_wall, now_mono) = (SystemTime::now(), Instant::now());
                 let slept = suspended(
                     now_wall.duration_since(wall).ok(),
@@ -58,6 +67,15 @@ pub fn start(app: &tauri::AppHandle) {
 }
 
 fn on_wake(app: &tauri::AppHandle) {
+    auto_lock(app, |s| s.lock_on_sleep, "system resumed from sleep");
+}
+
+fn on_screen_lock(app: &tauri::AppHandle) {
+    auto_lock(app, |s| s.lock_on_screen_lock, "the screen locked");
+}
+
+/// Locks the open, unlocked vault automatically if `enabled` says so in the settings.
+fn auto_lock(app: &tauri::AppHandle, enabled: impl Fn(&SecurityPrefs) -> bool, why: &str) {
     let unlocked = app
         .state::<AppState>()
         .vault
@@ -68,13 +86,13 @@ fn on_wake(app: &tauri::AppHandle) {
         return;
     }
     let security: SecurityPrefs = prefs::load(app, prefs::SECURITY);
-    if !security.lock_on_sleep {
+    if !enabled(&security) {
         return;
     }
-    log::info!("system resumed from sleep; locking the vault");
+    log::info!("{why}; locking the vault");
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        crate::commands::vault::lock_vault(&app).await;
+        crate::commands::vault::lock_vault(&app, crate::commands::vault::LockReason::Auto).await;
     });
 }
 

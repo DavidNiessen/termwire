@@ -818,6 +818,9 @@ pub struct MethodsInfo {
     pub session_bound: bool,
     pub passkeys: Vec<PasskeyInfo>,
     pub auto_unlock: bool,
+    /// The lock screen may offer auto-unlock as a one-click button: the vault has it and was
+    /// locked automatically (inactivity, sleep, the screen locking), not by hand.
+    pub auto_unlock_ready: bool,
     /// Unused recovery codes.
     pub recovery_codes: u32,
 }
@@ -873,6 +876,7 @@ impl MethodsInfo {
                 })
                 .collect(),
             auto_unlock: has(SlotKind::AutoUnlock),
+            auto_unlock_ready: false,
             recovery_codes: slots
                 .iter()
                 .filter(|s| s.kind == SlotKind::RecoveryCode)

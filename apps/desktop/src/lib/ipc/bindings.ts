@@ -31,7 +31,7 @@ export const commands = {
 	/**  Opens (selecting it if needed) and unlocks vault `name` with one of its unlock methods. */
 	vaultUnlock: (name: string, request: UnlockRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_unlock", { name, request }, options),
 	/**  Locks the open vault and wipes decrypted data from memory. */
-	vaultLock: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", undefined, options),
+	vaultLock: (reason: LockReason, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_lock", { reason }, options),
 	/**
 	 *  Sets or changes the master password of the open vault, after `proof` that the user can
 	 *  open it. Right after an unlock with a recovery code no proof is needed: the code was it.
@@ -1220,6 +1220,20 @@ export type LocalCommand_Serialize = {
 	env: ([string, string])[],
 };
 
+/**  Why the vault is being locked. */
+export type LockReason = 
+/**
+ *  The user locked it (Lock vault, the shortcut): auto-unlock stays off, also across
+ *  restarts, until the vault is unlocked with another method.
+ */
+"manual" | 
+/**
+ *  Automatically: inactivity, sleep, the screen locking, the app going to the background,
+ *  or leaving the vault for another screen. A vault with auto-unlock reopens with one
+ *  click.
+ */
+"auto";
+
 export type LogContent = {
 	cols: number,
 	rows: number,
@@ -1289,6 +1303,11 @@ export type MethodsInfo = {
 	sessionBound: boolean,
 	passkeys: PasskeyInfo[],
 	autoUnlock: boolean,
+	/**
+	 *  The lock screen may offer auto-unlock as a one-click button: the vault has it and was
+	 *  locked automatically (inactivity, sleep, the screen locking), not by hand.
+	 */
+	autoUnlockReady: boolean,
 	/**  Unused recovery codes. */
 	recoveryCodes: number,
 };
@@ -2167,7 +2186,9 @@ pin?: string | null } |
 /**  Windows Hello, Touch ID or the key store. */
 { method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin?: string | null } | 
 /**  A single-use recovery code (forgotten password, lost security key). */
-{ method: "recoveryCode"; code: string };
+{ method: "recoveryCode"; code: string } | 
+/**  The auto-unlock key, after an automatic lock (never as proof for a change). */
+{ method: "autoUnlock" };
 
 /**  How to unlock. */
 export type UnlockRequest_Serialize = { method: "password"; password: string } | 
@@ -2178,7 +2199,9 @@ pin: string | null } |
 /**  Windows Hello, Touch ID or the key store. */
 { method: "device" } | { method: "pin"; pin: string } | { method: "passkey"; pin: string | null } | 
 /**  A single-use recovery code (forgotten password, lost security key). */
-{ method: "recoveryCode"; code: string };
+{ method: "recoveryCode"; code: string } | 
+/**  The auto-unlock key, after an automatic lock (never as proof for a change). */
+{ method: "autoUnlock" };
 
 export type UpdateInfo = UpdateInfo_Serialize | UpdateInfo_Deserialize;
 

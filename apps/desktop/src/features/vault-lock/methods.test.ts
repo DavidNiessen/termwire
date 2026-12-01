@@ -18,6 +18,7 @@ const none: MethodsInfo = {
   sessionBound: true,
   passkeys: [],
   autoUnlock: false,
+  autoUnlockReady: false,
   recoveryCodes: 0,
 };
 
@@ -61,8 +62,11 @@ describe('availableMethods', () => {
     expect(availableMethods({ ...none, password: true, recoveryCodes: 0 })).toEqual(['password']);
   });
 
-  it('never offers auto-unlock and hides a used-up PIN', () => {
+  it('offers auto-unlock only after an automatic lock, and hides a used-up PIN', () => {
     expect(availableMethods({ ...none, autoUnlock: true, password: true })).toEqual(['password']);
+    expect(
+      availableMethods({ ...none, autoUnlock: true, autoUnlockReady: true, password: true }),
+    ).toEqual(['autoUnlock', 'password']);
     expect(
       availableMethods({ ...none, pin: true, pinReady: true, pinAttemptsLeft: 0, password: true }),
     ).toEqual(['password']);

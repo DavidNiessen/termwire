@@ -174,7 +174,7 @@ Threat model: the PRF output never leaves the authenticator without a touch and 
 
 An opt-in, **no-prompt** device slot: 32 random bytes in the OS key store. Anyone who can use your OS account — and on Windows any program running as you, since Credential Manager entries are readable by the user's processes — can open the vault without a password. It is off by default, and turning it off deletes the key-store entry.
 
-Auto-unlock is used only when Termwire starts (for the last selected vault) and when you switch to a vault. A vault you lock yourself — or that locks after inactivity or sleep — stays locked until Termwire restarts or you unlock it with another method; the lock screen never offers auto-unlock.
+Auto-unlock is used when Termwire starts (for the last selected vault), when you switch to a vault, and as a one-click button on the lock screen after an automatic lock (inactivity, sleep, the screen locking). A vault you lock by hand is recorded as such in `vaults.json` (in the app's data folder): auto-unlock then stays off, also across restarts, until the vault is unlocked with another method. That record is a guard against someone at the keyboard; programs running as you can change it, as they can read the key. Auto-unlock never counts as proof before a change.
 
 ### Recovery codes (`recovery-code`)
 

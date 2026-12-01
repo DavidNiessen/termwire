@@ -312,6 +312,7 @@ const NO_METHODS: MethodsInfo = {
   pinReady: false,
   pinAttemptsLeft: 0,
   sessionBound: true,
+  autoUnlockReady: false,
   passkeys: [],
   autoUnlock: false,
   recoveryCodes: 0,
@@ -343,6 +344,8 @@ let vault: VaultStatus = {
 
 /** Mock vaults unlocked since the (mock) app started: PIN and device unlock work for them. */
 const unlockedOnce = new Set<string>();
+/** Mock vaults locked by hand: no one-click auto-unlock until another method is used. */
+const lockedByHand = new Set<string>();
 
 /** The fields the core derives from the slots (the mock device is Windows Hello). */
 function withDerived(m: MethodsInfo, name: string): MethodsInfo {
@@ -353,6 +356,7 @@ function withDerived(m: MethodsInfo, name: string): MethodsInfo {
     ...m,
     canRemovePassword: m.password && (m.device || m.passkeys.some((p) => !p.twoFactor)),
     deviceReady: m.device && allowed,
+    autoUnlockReady: m.autoUnlock && !lockedByHand.has(name),
     sessionPin,
     pinReady: m.pin && m.pinAttemptsLeft > 0 && (sessionPin ? unlockedOnce.has(name) : allowed),
   };
@@ -586,6 +590,14 @@ const handlers: Record<string, Handler> = {
         message:
           'unlock with your master password or a security key first: PIN and device unlock work again after that, until Termwire exits',
       };
+    if (req.method === 'autoUnlock') {
+      if (!m.autoUnlock || lockedByHand.has(name))
+        throw {
+          code: 'authentication',
+          message: 'this vault was locked by hand: unlock it with another method',
+        };
+      return vaultState({ active: name, locked: false });
+    }
     switch (req.method) {
       case 'password':
         if (!m.password || req.password !== 'password') wrongPassword();
@@ -633,9 +645,13 @@ const handlers: Record<string, Handler> = {
     }
     lastOpened.set(name, Date.now());
     unlockedOnce.add(name);
+    lockedByHand.delete(name);
     return vaultState({ active: name, locked: false });
   },
-  vault_lock: () => vaultState({ locked: true, needsNewPassword: false }),
+  vault_lock: (a) => {
+    if (a.reason === 'manual' && vault.active) lockedByHand.add(vault.active);
+    return vaultState({ locked: true, needsNewPassword: false });
+  },
   vault_delete: (a) => {
     const name = a.name as string;
     checkProof(name, a.request as UnlockRequest);

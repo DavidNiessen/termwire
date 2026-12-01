@@ -7,6 +7,7 @@ import {
   KeyRound,
   LifeBuoy,
   Lock,
+  LockOpen,
   RefreshCw,
   ShieldCheck,
   Usb,
@@ -205,6 +206,7 @@ function RestoreOrPair({
 export type LockScreenStart = 'create' | 'restore' | 'pair';
 
 const methodIcon: Record<LockMethod, ReactNode> = {
+  autoUnlock: <LockOpen className="size-4" />,
   device: <Fingerprint className="size-4" />,
   pin: <Hash className="size-4" />,
   passkey: <Usb className="size-4" />,
@@ -275,6 +277,9 @@ function UnlockForm({
     if (busy || !method) return;
     const keyPinOrNull = caps.passkeyNeedsPin && keyPin ? keyPin : null;
     switch (method) {
+      case 'autoUnlock':
+        void unlock({ method: 'autoUnlock' });
+        break;
       case 'device':
         void unlock({ method: 'device' });
         break;
@@ -423,7 +428,7 @@ function UnlockForm({
 
       {keyPinField}
 
-      {(method === 'device' || method === 'passkey') && error ? (
+      {(method === 'device' || method === 'passkey' || method === 'autoUnlock') && error ? (
         <p className="text-danger text-xs" role="alert">
           {error}
         </p>
@@ -436,7 +441,7 @@ function UnlockForm({
           size="lg"
           loading={busy}
           disabled={!canSubmit}
-          autoFocus={method === 'device' || method === 'passkey'}
+          autoFocus={method === 'device' || method === 'passkey' || method === 'autoUnlock'}
         >
           {methodIcon[method]}
           {method === 'password' || method === 'pin' || method === 'recoveryCode'

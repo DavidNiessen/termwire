@@ -59,10 +59,13 @@ When the vault locks, decrypted data is wiped from memory and open sessions are 
 
 - after a period of inactivity (15 minutes by default, configurable or _never_),
 - when the computer wakes from sleep (desktop, on by default; **Settings → Security → Lock when the computer sleeps**) — Termwire notices the suspend as soon as it runs again, before you can use it,
+- when the operating system locks the screen (desktop, on by default; **Settings → Security → Lock when the screen locks**): Windows' session lock, macOS' screen lock, and on Linux the screen locker's `LockedHint` in logind (GNOME, KDE and most others set it), checked every few seconds,
 - when the app moves to the background (phones and tablets, on by default),
 - when you press <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> or choose **Lock vault**.
 
-A vault with auto-unlock opens by itself only when Termwire starts or when you switch to it. Once you lock it (or it locks after inactivity or sleep), it stays locked until Termwire restarts or you unlock it with another method.
+A vault with auto-unlock opens by itself when Termwire starts and when you switch to it. After an **automatic** lock (inactivity, sleep, the screen locking, the app going to the background) the lock screen offers it as a one-click **Unlock** button: anyone who can use your OS account could open the vault by restarting Termwire anyway, so asking for a password there would add friction without protection. The lock still hides the vault and closes sessions.
+
+A vault you lock **by hand** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> or **Lock vault**) stays locked, also across restarts of Termwire, until you unlock it with another method; until then neither the button nor the startup opens it. This is a barrier for someone at your keyboard, not for programs running as you, which can read the auto-unlock key from the system key store.
 
 ## Why an operation log?
 
