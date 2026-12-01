@@ -510,3 +510,11 @@ html.dark .vp-code span {
   margin: 72px auto 0;
   padding: 0 var(--gutter);
 }
+
+/* Touch screens: callouts are tinted, not blurring what scrolls beneath them (see base.css). */
+@media (hover: none), (pointer: coarse) {
+  .prose .custom-block {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
