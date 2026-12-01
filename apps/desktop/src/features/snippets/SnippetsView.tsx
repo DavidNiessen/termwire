@@ -303,13 +303,13 @@ export function SnippetsView() {
       />
       <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
         <Input
-          className="max-w-xs"
+          className="sm:max-w-xs"
           aria-label={t('common.search')}
           placeholder={t('snippets.search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <div className="ml-auto flex gap-2">
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
           <Button
             variant="secondary"
             onClick={() =>

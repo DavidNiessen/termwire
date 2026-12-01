@@ -383,6 +383,15 @@
     display: none !important;
   }
 
+  /*
+   * A grid without explicit columns has one implicit `auto` column, which grows to the widest
+   * unbreakable line (a truncated host key, a long command) and pushes rows off a phone screen.
+   * Make it shrink with its container; `grid-cols-*` utilities (a later layer) still win.
+   */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* WebView2 (Edge) adds its own reveal and clear buttons to inputs; PasswordInput has one. */
   input::-ms-reveal,
   input::-ms-clear {

@@ -39,7 +39,7 @@ export function Card({
       )}
     >
       {title ? (
-        <header className="mb-3 flex items-center justify-between gap-2">
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-extrabold">{title}</h3>
           {actions}
         </header>
