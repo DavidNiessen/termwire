@@ -1869,6 +1869,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       case 'search':
         setSearchOpen(true);
         return true;
+      case 'bookmarkBlock': {
+        // The selected block (block rendering); without one the key goes to the shell.
+        const key = selectedCardRef.current;
+        if (key === null) return false;
+        setBookmarks((cur) => {
+          const next = new Set(cur);
+          if (!next.delete(key)) next.add(key);
+          return next;
+        });
+        return true;
+      }
       case 'clear':
         acRef.current?.close();
         blockViewRef.current?.clearCards();
@@ -2886,7 +2897,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
   /** The shortcut of an action as menus show it. */
   const shortcutLabel = (id: string): string | undefined => {
-    const fixed: Record<string, string> = { copy: 'Mod+C', bookmark: 'Mod+Shift+B' };
+    // Copy is the system's; the rest follow Settings → Shortcuts.
+    const fixed: Record<string, string> = { copy: 'Mod+C' };
     const keys =
       fixed[id] ?? (useKeymap.getState().keymap as Partial<Record<string, string[]>>)[id]?.[0];
     return keys ? formatShortcut(platform, keys) : undefined;
@@ -3382,11 +3394,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                       selectCard(null);
                       return;
                     }
-                  }
-                  if (selected && mod && e.shiftKey && e.key.toLowerCase() === 'b') {
-                    e.preventDefault();
-                    toggleBookmark(selected.key);
-                    return;
                   }
                   if (
                     selected &&

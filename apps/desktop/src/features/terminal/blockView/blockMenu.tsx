@@ -174,7 +174,7 @@ export function blockMenuItems(m: BlockMenuState, env: BlockMenuEnv): MenuItemDe
     {
       label: env.bookmarked ? t('terminal.blockMenu.unbookmark') : t('terminal.blockMenu.bookmark'),
       icon: env.bookmarked ? <BookmarkCheck /> : <Bookmark />,
-      shortcut: env.shortcut('bookmark'),
+      shortcut: env.shortcut('bookmarkBlock'),
       disabled: !isCard,
       onSelect: env.toggleBookmark,
     },

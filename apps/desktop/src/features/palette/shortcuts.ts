@@ -61,6 +61,7 @@ export type ShortcutId =
   | 'copyLastOutput'
   | 'hints'
   | 'copyMode'
+  | 'bookmarkBlock'
   | 'zoomIn'
   | 'zoomOut'
   | 'zoomReset'
@@ -258,6 +259,14 @@ export const SHORTCUTS: Shortcut[] = [
     ...both('Mod+Shift+X'),
   },
   {
+    id: 'bookmarkBlock',
+    label: 'shortcuts.bookmarkBlock',
+    group: 'terminal',
+    scope: 'terminal',
+    // Only with a block selected: otherwise Ctrl+B goes to the shell.
+    ...both('Mod+B'),
+  },
+  {
     id: 'zoomIn',
     label: 'shortcuts.zoomIn',
     group: 'terminal',
@@ -412,15 +421,27 @@ export const SHORTCUTS_DOC = 'shortcuts';
 /** Bindings for every action on this platform, with the user's overrides applied. */
 export type Keymap = Record<ShortcutId, string[]>;
 
-export function buildKeymap(apple: boolean, overrides: ShortcutOverrides = {}): Keymap {
+/**
+ * The default bindings of `s`. With the terminal's text editor shortcuts on (Windows and
+ * Linux), Ctrl+F finds as in a text editor.
+ */
+export function defaultBindings(s: Shortcut, apple: boolean, editorShortcuts = false): string[] {
+  if (apple) return s.apple;
+  if (editorShortcuts && s.id === 'search') return [...s.other, 'Ctrl+F'];
+  return s.other;
+}
+
+export function buildKeymap(
+  apple: boolean,
+  overrides: ShortcutOverrides = {},
+  editorShortcuts = false,
+): Keymap {
   const map = {} as Keymap;
   for (const s of SHORTCUTS) {
     const custom = overrides[s.id];
     map[s.id] = Array.isArray(custom)
       ? custom.filter((k) => typeof k === 'string' && parseBinding(k) !== null)
-      : apple
-        ? s.apple
-        : s.other;
+      : defaultBindings(s, apple, editorShortcuts);
   }
   return map;
 }
@@ -429,9 +450,11 @@ interface KeymapState {
   apple: boolean;
   keymap: Keymap;
   overrides: ShortcutOverrides;
+  /** The terminal's text editor shortcuts are on (they add Ctrl+F for Find). */
+  editorShortcuts: boolean;
   /** A shortcut is being recorded in Settings: no action runs. */
   recording: boolean;
-  set: (apple: boolean, overrides: ShortcutOverrides) => void;
+  set: (apple: boolean, overrides: ShortcutOverrides, editorShortcuts?: boolean) => void;
   setRecording: (recording: boolean) => void;
 }
 
@@ -440,8 +463,15 @@ export const useKeymap = create<KeymapState>()((set) => ({
   apple: false,
   keymap: buildKeymap(false),
   overrides: {},
+  editorShortcuts: false,
   recording: false,
-  set: (apple, overrides) => set({ apple, overrides, keymap: buildKeymap(apple, overrides) }),
+  set: (apple, overrides, editorShortcuts = false) =>
+    set({
+      apple,
+      overrides,
+      editorShortcuts,
+      keymap: buildKeymap(apple, overrides, editorShortcuts),
+    }),
   setRecording: (recording) => set({ recording }),
 }));
 
