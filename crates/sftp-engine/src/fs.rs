@@ -141,10 +141,6 @@ pub type FileReader = Box<dyn AsyncRead + Send + Unpin>;
 /// last writes (and their errors).
 pub type FileWriter = Box<dyn AsyncWrite + Send + Unpin>;
 
-/// Async file system operations, implemented by [`crate::Local`] and [`crate::Remote`].
-///
-/// Paths are strings: native paths for [`crate::Local`], POSIX paths for [`crate::Remote`].
-/// Names coming from listings are validated (see [`crate::path`]) before being joined.
 /// Size and free space of a file system, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskUsage {
@@ -153,6 +149,10 @@ pub struct DiskUsage {
     pub available: u64,
 }
 
+/// Async file system operations, implemented by [`crate::Local`] and [`crate::Remote`].
+///
+/// Paths are strings: native paths for [`crate::Local`], POSIX paths for [`crate::Remote`].
+/// Names coming from listings are validated (see [`crate::path`]) before being joined.
 #[async_trait]
 pub trait FileSystem: Send + Sync + fmt::Debug {
     fn kind(&self) -> FsKind;
