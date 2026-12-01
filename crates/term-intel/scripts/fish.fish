@@ -43,6 +43,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         set -q __sshc_user; or set -g __sshc_user (test -n "$USER"; and echo $USER; or id -un 2>/dev/null)
         __sshc_prop User "$__sshc_user"
         __sshc_prop Host (string split -m1 . -- $hostname)[1]
+        __sshc_prop Shell fish
         __sshc_prop Venv (string replace -r '.*/' '' -- "$VIRTUAL_ENV")
         __sshc_prop Conda "$CONDA_DEFAULT_ENV"
         set -l cfg (string split -m1 : -- "$KUBECONFIG")[1]

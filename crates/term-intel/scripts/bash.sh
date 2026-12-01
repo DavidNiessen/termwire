@@ -79,6 +79,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     [[ -n ${__sshc_user-} ]] || __sshc_user=${USER:-$(id -un 2>/dev/null)}
     __sshc_prop User "$__sshc_user"
     __sshc_prop Host "${HOSTNAME%%.*}"
+    __sshc_prop Shell bash
     __sshc_prop Venv "${VIRTUAL_ENV##*/}"
     __sshc_prop Conda "${CONDA_DEFAULT_ENV-}"
     local cfg=${KUBECONFIG%%:*} kube= branch= changes=

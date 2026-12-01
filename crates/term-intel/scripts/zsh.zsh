@@ -55,6 +55,7 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     [[ ${TERMWIRE_PROMPT-} == 1 ]] || return 0
     __sshc_prop User "${USERNAME-}"
     __sshc_prop Host "${HOST%%.*}"
+    __sshc_prop Shell zsh
     __sshc_prop Venv "${VIRTUAL_ENV:t}"
     __sshc_prop Conda "${CONDA_DEFAULT_ENV-}"
     local cfg=${KUBECONFIG%%:*} kube= branch= changes=
