@@ -14,7 +14,7 @@
  * is the only thing set from script. With reduced motion the stack is shown apart, at rest, with
  * every label.
  */
-import { Cpu, Fingerprint, MonitorSmartphone, ShieldCheck } from '@lucide/vue';
+import { Check, Cpu, Fingerprint, MonitorSmartphone, ShieldCheck } from '@lucide/vue';
 import { withBase } from 'vitepress';
 import { ref } from 'vue';
 
@@ -49,31 +49,19 @@ const LAYERS = [
 
 const MODULES = ['vault', 'ssh', 'sftp', 'mosh', 'sync', 'term-intel', 'mcp', 'crypto'];
 
-/** Which caption is lit: 0 (none) while the stack comes apart, then one per phase. */
+/**
+ * How far the connection has got: -1 while the stack comes apart, then the layer the request is
+ * in on its way down (0 interface … 3 hardware), and 4 once the signature is back and the session
+ * is open. The list only ever moves forwards: layers already passed are ticked off, and the trip
+ * back up is told by the result line beneath, not by walking the list in reverse.
+ */
 const step = ref(-1);
 const root = ref<HTMLElement | null>(null);
 useScene(root, {
   mode: 'pin',
   rest: 0.62,
   onProgress: (p) => {
-    // Down through the layers in order, then back up: interface, IPC, core, hardware (signing),
-    // core, IPC, interface. Each step lights the layer the travelling token is in.
-    const s =
-      p < 0.2
-        ? -1
-        : p < 0.36
-          ? 0
-          : p < 0.44
-            ? 1
-            : p < 0.52
-              ? 2
-              : p < 0.66
-                ? 3
-                : p < 0.74
-                  ? 2
-                  : p < 0.8
-                    ? 1
-                    : 0;
+    const s = p < 0.2 ? -1 : p < 0.36 ? 0 : p < 0.44 ? 1 : p < 0.52 ? 2 : p < 0.74 ? 3 : 4;
     if (s !== step.value) step.value = s;
   },
 });
@@ -97,15 +85,22 @@ useScene(root, {
               v-for="(l, i) in LAYERS"
               :key="l.key"
               class="label"
-              :class="{ on: step === i, seen: step >= 0 }"
+              :class="{ on: step === i, done: step > i }"
             >
-              <span class="label-icon"><component :is="l.icon" :size="18" /></span>
+              <span class="label-icon">
+                <component :is="l.icon" :size="18" class="icon-main" />
+                <Check :size="16" class="icon-done" />
+              </span>
               <span>
                 <strong>{{ l.title }}</strong>
                 <span class="label-text">{{ l.text }}</span>
               </span>
             </li>
           </ol>
+          <p class="result mono" :class="{ on: step === 4 }" aria-live="polite">
+            <span class="result-dot" aria-hidden="true" />
+            {{ step === 4 ? 'Signed in the chip, session #42 open. No key left it.' : ' ' }}
+          </p>
         </header>
 
         <div class="stage" aria-hidden="true">
@@ -283,6 +278,67 @@ useScene(root, {
   color: var(--on-accent);
   border-color: transparent;
   background: var(--accent);
+}
+/* Passed layers are ticked off: their icon turns into a check. */
+.label-icon {
+  position: relative;
+}
+.label-icon :is(.icon-main, .icon-done) {
+  transition:
+    opacity 0.35s,
+    transform 0.5s var(--ease-spring);
+}
+.icon-done {
+  position: absolute;
+  opacity: 0;
+  transform: scale(0.4) rotate(-30deg);
+}
+.label.done .label-icon {
+  color: var(--ok);
+  border-color: color-mix(in oklab, var(--ok) 40%, var(--border));
+  background: color-mix(in oklab, var(--ok) 12%, transparent);
+}
+.label.done .icon-main {
+  opacity: 0;
+  transform: scale(0.4);
+}
+.label.done .icon-done {
+  opacity: 1;
+  transform: none;
+}
+.label.done strong {
+  color: var(--text);
+}
+/* The trip back up, told in one line once the session is open. */
+.result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  margin-top: 10px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+  font-size: 12.5px;
+  color: var(--ok);
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 0.4s,
+    transform 0.6s var(--ease-out),
+    background-color 0.4s;
+}
+.result.on {
+  opacity: 1;
+  transform: none;
+  background: color-mix(in oklab, var(--ok) 9%, transparent);
+}
+.result-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 10px var(--ok);
 }
 
 /* ---------------------------------------------------------------- stage */
