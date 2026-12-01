@@ -831,7 +831,8 @@
     "resizePaneUp": "Move divider up",
     "resizePaneDown": "Move divider down",
     "zoomPane": "Maximize / restore pane",
-    "hints": "Select text by hint"
+    "hints": "Select text by hint",
+    "copyMode": "Copy mode"
   },
   "snippets": {
     "all": "All",
@@ -1108,6 +1109,16 @@
       "cancel": "cancel",
       "none": "Nothing to select on screen",
       "copied": "Copied {{text}}"
+    },
+    "copyMode": {
+      "title": "Copy mode",
+      "selecting": "Selecting",
+      "select": "select",
+      "lines": "lines",
+      "copy": "copy",
+      "leave": "leave",
+      "copied_one": "Copied {{count}} line",
+      "copied_other": "Copied {{count}} lines"
     }
   },
   "window": {

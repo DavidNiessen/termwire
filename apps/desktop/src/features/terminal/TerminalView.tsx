@@ -74,6 +74,14 @@ import {
 import { HistorySearch } from './HistorySearch';
 import { cellGeometry, HintOverlay, type CellGeometry } from './HintOverlay';
 import { hintsFor, screenLines, type Hint } from './hints';
+import {
+  copyKey,
+  selectionLength,
+  selectionRange,
+  type CopyContext,
+  type CopyState,
+} from './copyMode';
+import { CopyModeOverlay } from './CopyModeOverlay';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
@@ -204,6 +212,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [hintMode, setHintMode] = useState<{
     hints: Hint[];
     typed: string;
+    geometry: CellGeometry;
+  } | null>(null);
+  /** Copy mode: a cursor and selection moved through the scrollback with the keyboard. */
+  const [copyMode, setCopyMode] = useState<CopyState | null>(null);
+  /** Where copy mode's cursor is drawn (screen row and column). */
+  const [copyView, setCopyView] = useState<{
+    row: number;
+    col: number;
     geometry: CellGeometry;
   } | null>(null);
   /**
@@ -1240,6 +1256,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setHintMode({ hints, typed: '', geometry });
         return true;
       }
+      case 'copyMode': {
+        if (term.buffer.active.type !== 'normal') return false;
+        const buf = term.buffer.active;
+        // Start at the cursor, or at the bottom of the screen when scrolled back.
+        const cursorRow = buf.baseY + buf.cursorY;
+        const bottom = buf.viewportY + term.rows - 1;
+        const start =
+          cursorRow <= bottom ? { row: cursorRow, col: buf.cursorX } : { row: bottom, col: 0 };
+        acRef.current?.close();
+        setHintMode(null);
+        setCopyMode({ cursor: start, anchor: null, lines: false });
+        return true;
+      }
       default:
         return false;
     }
@@ -1585,6 +1614,83 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
   });
 
+  // Copy mode takes the keyboard: the cursor moves, the selection follows it, `y` copies.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!copyMode || !term) return;
+    const ctx = (): CopyContext => {
+      const buf = term.buffer.active;
+      return {
+        text: (row) => buf.getLine(row)?.translateToString(false) ?? '',
+        length: buf.length,
+        cols: term.cols,
+        viewportY: buf.viewportY,
+        rows: term.rows,
+      };
+    };
+    const leave = () => {
+      term.clearSelection();
+      setCopyMode(null);
+      setCopyView(null);
+    };
+    // The selection on screen follows the state.
+    const c = ctx();
+    if (copyMode.anchor) {
+      const r = selectionRange(c, copyMode);
+      term.select(r.start.col, r.start.row, selectionLength(c, r));
+    } else {
+      term.clearSelection();
+    }
+    // Keep the cursor on screen.
+    const { row } = copyMode.cursor;
+    if (row < c.viewportY) term.scrollToLine(row);
+    else if (row >= c.viewportY + c.rows) term.scrollToLine(row - c.rows + 1);
+    const geometry = cellGeometry(term, rootRef.current);
+    const view = geometry
+      ? { row: row - term.buffer.active.viewportY, col: copyMode.cursor.col, geometry }
+      : null;
+    setCopyView((cur) =>
+      view && cur?.row === view.row && cur.col === view.col && cur.geometry.cw === view.geometry.cw
+        ? cur
+        : view,
+    );
+    modalKeysRef.current = (e) => {
+      if (MODIFIER_KEYS.has(e.key)) return;
+      const result = copyKey(ctx(), copyMode, { key: e.key, ctrl: e.ctrlKey || e.metaKey });
+      switch (result.kind) {
+        case 'move':
+          setCopyMode(result.state);
+          break;
+        case 'copy': {
+          const r = selectionRange(ctx(), result.state);
+          term.select(r.start.col, r.start.row, selectionLength(ctx(), r));
+          // Rows are padded to the terminal's width: trailing blanks are not copied.
+          const text = term
+            .getSelection()
+            .split('\n')
+            .map((l) => l.replace(/\s+$/, ''))
+            .join('\n');
+          leave();
+          void writeText(text).then(() =>
+            toast.success(t('terminal.copyMode.copied', { count: r.end.row - r.start.row + 1 })),
+          );
+          break;
+        }
+        case 'exit':
+          leave();
+          break;
+        case 'ignore':
+          break;
+      }
+    };
+    // Scrolling with the mouse moves the text under the cursor box: draw it again.
+    const sub = term.onScroll(() => setCopyMode((m) => (m ? { ...m } : m)));
+    return () => {
+      modalKeysRef.current = null;
+      sub.dispose();
+    };
+  }, [copyMode, t]);
+
   // "Did you mean": Mod+Enter runs the correction, Tab puts it on the prompt to edit, Esc
   // dismisses it. Typing anything else dismisses it as well (see `onData`).
   useEffect(() => {
@@ -1790,6 +1896,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
           fontSize={fontSize}
           onPick={pickHint}
+        />
+      ) : null}
+
+      {copyMode && copyView ? (
+        <CopyModeOverlay
+          row={copyView.row}
+          col={copyView.col}
+          geometry={copyView.geometry}
+          selecting={copyMode.anchor !== null}
         />
       ) : null}
 

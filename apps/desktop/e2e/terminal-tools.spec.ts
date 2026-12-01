@@ -92,3 +92,26 @@ test('shows a notification a program sends with OSC 9', async ({ page, isMobile 
   await page.keyboard.type("printf '\\e]9;Build done\\a'\r");
   await expect(page.getByText('Build done')).toBeVisible();
 });
+
+test('copy mode moves through the output and selects with the keyboard', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.press('Control+Shift+x');
+  const mode = page.getByTestId('copy-mode');
+  await expect(mode).toBeVisible();
+  // Keys go to copy mode, not to the shell.
+  await page.keyboard.type('kkkv$');
+  await expect(mode).toContainText('Selecting');
+  await expect.poll(() => text(page)).not.toContain('kkkv');
+  await page.screenshot({ path: 'test-results/copy-mode.png' });
+  await page.keyboard.press('Escape');
+  await expect(mode).toContainText('Copy mode');
+  await page.keyboard.press('q');
+  await expect(mode).toHaveCount(0);
+  // Back at the prompt, typing reaches the shell again.
+  await page.keyboard.type('whoami\r');
+  await expect.poll(() => text(page)).toContain('deploy\n');
+});

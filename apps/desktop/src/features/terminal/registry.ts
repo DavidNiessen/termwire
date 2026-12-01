@@ -29,7 +29,8 @@ export type TerminalAction =
   | 'zoomReset'
   | 'paste'
   | 'installIntegration'
-  | 'hints';
+  | 'hints'
+  | 'copyMode';
 
 export const terminalRegistry = new Map<string, TerminalHandle>();
 

@@ -831,7 +831,8 @@
     "resizePaneUp": "Trennlinie nach oben",
     "resizePaneDown": "Trennlinie nach unten",
     "zoomPane": "Bereich maximieren / wiederherstellen",
-    "hints": "Text per Hinweis auswählen"
+    "hints": "Text per Hinweis auswählen",
+    "copyMode": "Kopiermodus"
   },
   "snippets": {
     "all": "Alle",
@@ -1108,6 +1109,16 @@
       "cancel": "abbrechen",
       "none": "Nichts auf dem Bildschirm auszuwählen",
       "copied": "{{text}} kopiert"
+    },
+    "copyMode": {
+      "title": "Kopiermodus",
+      "selecting": "Auswahl",
+      "select": "auswählen",
+      "lines": "Zeilen",
+      "copy": "kopieren",
+      "leave": "verlassen",
+      "copied_one": "{{count}} Zeile kopiert",
+      "copied_other": "{{count}} Zeilen kopiert"
     }
   },
   "window": {

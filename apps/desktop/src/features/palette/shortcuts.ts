@@ -60,6 +60,7 @@ export type ShortcutId =
   | 'nextBlock'
   | 'copyLastOutput'
   | 'hints'
+  | 'copyMode'
   | 'zoomIn'
   | 'zoomOut'
   | 'zoomReset'
@@ -248,6 +249,13 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'terminal',
     scope: 'terminal',
     ...both('Mod+Shift+Space'),
+  },
+  {
+    id: 'copyMode',
+    label: 'shortcuts.copyMode',
+    group: 'terminal',
+    scope: 'terminal',
+    ...both('Mod+Shift+X'),
   },
   {
     id: 'zoomIn',

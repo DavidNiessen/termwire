@@ -51,6 +51,7 @@ The pinned Vault and SFTP tabs count as tabs 1 and 2. **New terminal tab** opens
 | Previous / next command       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
 | Copy last output              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
 | Select text by hint           | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>                           | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd>              |
+| Copy mode                     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd>                  |
 | Search in terminal            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                               | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
 | Clear terminal                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
 | Larger / smaller / reset text | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                  | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |

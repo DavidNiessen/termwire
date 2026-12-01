@@ -120,6 +120,25 @@ On Linux hosts (and local shells on Linux) it also shows **host vitals**: the lo
 
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd> on macOS) labels everything worth grabbing on screen — links, IP addresses (with ports), file paths (with `:line:column`), UUIDs, git commits and other hex ids — with a letter or two, home row first. Type a label to **copy** that text; hold <kbd>Shift</kbd> on the last letter to **type it at the prompt** instead, or, for a link, to open it. The same text gets the same label everywhere on screen. <kbd>Backspace</kbd> takes back a letter and <kbd>Esc</kbd> leaves; clicking a label works too.
 
+## Copy mode
+
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd> on macOS) selects text in the output and scrollback with the keyboard, the way vi does. A cursor appears where the terminal's cursor is (or at the bottom of the screen when you have scrolled back), and the view follows it.
+
+| Keys                                                                                                                        | What they do                                                |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd>, arrows                                                                 | Move by a character or a line                               |
+| <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd>                                                                                      | Next word, start of the word, end of the word               |
+| <kbd>0</kbd> <kbd>^</kbd> <kbd>$</kbd>                                                                                      | Start of the line, first character, end of the text         |
+| <kbd>g</kbd> <kbd>G</kbd>                                                                                                   | Top and bottom of the scrollback                            |
+| <kbd>H</kbd> <kbd>M</kbd> <kbd>L</kbd>                                                                                      | Top, middle and bottom of the screen                        |
+| <kbd>Ctrl</kbd>+<kbd>U</kbd> / <kbd>D</kbd>, <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>F</kbd>, <kbd>PgUp</kbd> / <kbd>PgDn</kbd> | Half a page, a page                                         |
+| <kbd>v</kbd> / <kbd>V</kbd>                                                                                                 | Select characters / whole lines (press again to stop)       |
+| <kbd>o</kbd>                                                                                                                | Jump to the other end of the selection                      |
+| <kbd>y</kbd>, <kbd>Enter</kbd>                                                                                              | Copy the selection (or the line under the cursor) and leave |
+| <kbd>Esc</kbd>, <kbd>q</kbd>                                                                                                | Drop the selection, or leave                                |
+
+Nothing you press in copy mode reaches the shell.
+
 ## Command editor
 
 <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> opens a text editor for long or multi-line commands, starting with what you typed. <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it; <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> puts it on the prompt. Multi-line text is sent as one bracketed paste, so the shell does not run the lines one by one.
