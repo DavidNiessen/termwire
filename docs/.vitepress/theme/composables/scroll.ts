@@ -220,7 +220,8 @@ export async function setSmoothScroll(on: boolean) {
   if (!on || prefersReducedMotion()) {
     lenis?.destroy();
     lenis = null;
-    document.documentElement.classList.remove('lenis-on');
+    window.removeEventListener('pointerdown', yieldToPointer, { capture: true });
+    window.removeEventListener('scroll', yieldToForeignScroll);
     return;
   }
   if (lenis) return;
@@ -234,10 +235,33 @@ export async function setSmoothScroll(on: boolean) {
     allowNestedScroll: true,
     stopInertiaOnNavigate: true,
   });
-  // `scroll-behavior: smooth` on <html> fights Lenis; the class switches it off.
-  document.documentElement.classList.add('lenis-on');
+  // Grabbing the scrollbar (or anything) while Lenis is still gliding hands scrolling back to the
+  // browser at once; otherwise Lenis would keep steering towards its old target and the page
+  // would jump back while the scrollbar is dragged.
+  window.addEventListener('pointerdown', yieldToPointer, { passive: true, capture: true });
+  window.addEventListener('scroll', yieldToForeignScroll, { passive: true });
   listen();
   wake();
+}
+
+/** Ends Lenis's glide where the page is now (an immediate scroll resets its animation). */
+function settle() {
+  lenis?.scrollTo(window.scrollY, { immediate: true, force: true });
+}
+
+function yieldToPointer() {
+  if (lenis?.isScrolling === 'smooth') settle();
+}
+
+/**
+ * A scroll that did not land where Lenis put the page came from somewhere else: the scrollbar
+ * (browsers do not always report pointer events for it), the keyboard, find-in-page. Lenis lets
+ * go of its glide and follows.
+ */
+function yieldToForeignScroll() {
+  if (lenis?.isScrolling === 'smooth' && Math.abs(window.scrollY - lenis.animatedScroll) > 3) {
+    settle();
+  }
 }
 
 /** Scrolls to a position or element, through Lenis when it is on. */

@@ -15,9 +15,14 @@ html {
   background: var(--bg);
 }
 
-/* Lenis drives scrolling on landing pages (composables/scroll.ts); native smoothing would fight it. */
-html.lenis-on {
-  scroll-behavior: auto;
+/*
+ * Lenis drives scrolling on landing pages (composables/scroll.ts). Native smooth scrolling would
+ * turn each of its scroll steps into an animation of its own and the two would fight (the page
+ * jumps), so it is off whenever Lenis is on. Lenis manages the classes on <html> that start with
+ * "lenis", so this keys on its own class.
+ */
+html.lenis {
+  scroll-behavior: auto !important;
 }
 
 body {
