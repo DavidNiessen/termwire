@@ -286,6 +286,8 @@ fn build_backend(
 }
 
 /// Temporarily takes the open vault out of the shared slot so it can be used across awaits.
+/// A lock requested meanwhile ([`AppState::lock_pending`]) is applied when it is put back,
+/// and a vault selected meanwhile keeps the slot (the borrowed one is locked and closed).
 struct Borrowed<'a> {
     slot: &'a AppState,
     open: Option<OpenVault>,
@@ -302,6 +304,9 @@ impl<'a> Borrowed<'a> {
             *state.vault.lock() = Some(open);
             return Err(CmdError::new(ErrorCode::Locked, "the vault is locked"));
         }
+        state
+            .lock_pending
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         Ok(Self {
             slot: state,
             open: Some(open),
@@ -316,8 +321,22 @@ impl<'a> Borrowed<'a> {
 
 impl Drop for Borrowed<'_> {
     fn drop(&mut self) {
-        if let Some(open) = self.open.take() {
-            *self.slot.vault.lock() = Some(open);
+        let Some(mut open) = self.open.take() else {
+            return;
+        };
+        let mut slot = self.slot.vault.lock();
+        if self
+            .slot
+            .lock_pending
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            open.vault.lock();
+        }
+        match slot.as_ref() {
+            // Another vault was selected meanwhile: it keeps the slot.
+            Some(other) if other.name != open.name => open.vault.lock(),
+            // Empty, or a locked handle of this vault that the lock screen opened meanwhile.
+            _ => *slot = Some(open),
         }
     }
 }
@@ -333,10 +352,12 @@ async fn run_engine(
     backend: Box<dyn SyncBackend>,
 ) -> CmdResult<Result<SyncReport, SyncError>> {
     let slot = state.vault.clone();
+    let lock_pending = state.lock_pending.clone();
     let id = id.to_owned();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<Result<SyncReport, SyncError>> {
         let mut state_ref = AppState::new(std::path::PathBuf::new());
         state_ref.vault = slot;
+        state_ref.lock_pending = lock_pending;
         let mut borrowed = Borrowed::take(&state_ref)?;
         let vault = borrowed.vault();
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -960,6 +981,49 @@ pub async fn sync_accept_pairing(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    fn open_vault(dir: &std::path::Path, name: &str) -> OpenVault {
+        let vault = Vault::create(
+            dir.join(format!("{name}.vault")),
+            &vault::CreateOptions::with_password(b"correct horse", KdfParams::insecure_for_tests()),
+        )
+        .unwrap();
+        OpenVault {
+            name: name.to_owned(),
+            vault,
+        }
+    }
+
+    #[test]
+    fn a_lock_during_sync_applies_when_the_vault_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path().to_path_buf());
+        *state.vault.lock() = Some(open_vault(dir.path(), "a"));
+        {
+            let _borrowed = Borrowed::take(&state).unwrap();
+            assert!(state.vault.lock().is_none());
+            // What `lock_inner` does when it finds the slot empty.
+            state
+                .lock_pending
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        assert!(state.vault.lock().as_ref().unwrap().vault.is_locked());
+
+        // Not requested: it comes back unlocked.
+        state.vault.lock().as_mut().unwrap().vault.lock();
+        *state.vault.lock() = Some(open_vault(dir.path(), "b"));
+        drop(Borrowed::take(&state).unwrap());
+        assert!(!state.vault.lock().as_ref().unwrap().vault.is_locked());
+
+        // Another vault selected meanwhile keeps the slot.
+        {
+            let _borrowed = Borrowed::take(&state).unwrap();
+            let mut other = open_vault(dir.path(), "c");
+            other.vault.lock();
+            *state.vault.lock() = Some(other);
+        }
+        assert_eq!(state.vault.lock().as_ref().unwrap().name, "c");
+    }
 
     fn git_parts(value: serde_json::Value) -> (String, Option<Credential>) {
         match serde_json::from_value(value).unwrap() {

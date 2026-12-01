@@ -32,6 +32,9 @@ pub struct AppState {
     /// device unlock of a session-bound vault work only while it has an entry. Never written
     /// anywhere, so a restart needs another method first.
     pub sessions: Mutex<std::collections::HashMap<uuid::Uuid, crate::unlock::QuickSession>>,
+    /// Set by a lock that found the vault's slot empty because sync has borrowed the vault
+    /// (`commands::sync::Borrowed`): the vault is locked when it is put back.
+    pub lock_pending: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -44,6 +47,7 @@ impl AppState {
             recovered: Mutex::new(None),
             deleting: Mutex::new(std::collections::HashSet::new()),
             sessions: Mutex::new(std::collections::HashMap::new()),
+            lock_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 

@@ -946,8 +946,16 @@ async fn lock_inner(app: &tauri::AppHandle) {
         .await;
     app.state::<crate::commands::complete::CompletionState>()
         .clear();
-    if let Some(open) = app.state::<AppState>().vault.lock().as_mut() {
-        open.vault.lock();
+    {
+        let state = app.state::<AppState>();
+        let mut slot = state.vault.lock();
+        match slot.as_mut() {
+            Some(open) => open.vault.lock(),
+            // Sync has borrowed the vault: it is locked when it comes back.
+            None => state
+                .lock_pending
+                .store(true, std::sync::atomic::Ordering::SeqCst),
+        }
     }
     // Until a new password is set, the next unlock needs a recovery code again anyway.
     *app.state::<AppState>().recovered.lock() = None;
