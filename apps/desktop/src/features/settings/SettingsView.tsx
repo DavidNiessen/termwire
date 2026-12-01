@@ -269,8 +269,8 @@ function Terminal() {
             value={settings.cursorStyle}
             onChange={(v) => update({ cursorStyle: v })}
             options={[
-              { value: 'block', label: '█' },
               { value: 'bar', label: '▏' },
+              { value: 'block', label: '█' },
               { value: 'underline', label: '▁' },
             ]}
           />

@@ -6,7 +6,7 @@ export interface TerminalSettings {
   theme: string;
   fontFamily: string;
   fontSize: number;
-  cursorStyle: 'block' | 'bar' | 'underline';
+  cursorStyle: 'bar' | 'block' | 'underline';
   cursorBlink: boolean;
   scrollback: number;
   brightBold: boolean;
@@ -79,7 +79,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   theme: 'pulse',
   fontFamily: 'JetBrains Mono',
   fontSize: 14,
-  cursorStyle: 'block',
+  cursorStyle: 'bar',
   cursorBlink: true,
   scrollback: 10_000,
   brightBold: true,
