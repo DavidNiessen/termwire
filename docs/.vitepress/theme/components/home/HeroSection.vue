@@ -44,7 +44,7 @@ import { OS_LABEL, usePlatform } from '../../composables/platform';
 import { useScene } from '../../composables/scroll';
 import PhoneMockup from '../PhoneMockup.vue';
 import AcceptLine from './AcceptLine.vue';
-import KeyReveal from './KeyReveal.vue';
+import DecryptLine from './DecryptLine.vue';
 import LIFTS from './heroLifts.json';
 import ShaderBackdrop from './ShaderBackdrop.vue';
 
@@ -362,7 +362,7 @@ const decryptAt = 760 + 60 + 24 * (HEADLINE.length - 1) + 200;
             <AcceptLine :text="HEADLINE" :press="760" :step="24" />
           </span>
           <span class="line serif accent-line plx" style="--k: 0.78">
-            <KeyReveal text="in one encrypted app." :delay="decryptAt" :duration="1200" />
+            <DecryptLine text="in one encrypted app." :delay="decryptAt" :duration="1200" />
           </span>
         </h1>
         <div class="plx" style="--k: 0.56">
