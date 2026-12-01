@@ -271,11 +271,15 @@ export function ProfilesSettings() {
           className="w-48"
           value={doc.newTab}
           onChange={(e) =>
-            change((d) => ({ ...d, newTab: e.target.value as ProfilesDoc['newTab'] }))
+            change((d) => ({
+              ...d,
+              newTab: e.target.value as ProfilesDoc['newTab'],
+              newTabChosen: true,
+            }))
           }
         >
-          <option value="last">{t('profiles.newTabLast')}</option>
           <option value="default">{t('profiles.newTabDefault')}</option>
+          <option value="last">{t('profiles.newTabLast')}</option>
         </Select>
       </Row>
       <Row label={t('profiles.default')}>

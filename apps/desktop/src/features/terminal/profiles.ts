@@ -20,8 +20,13 @@ export interface ProfilesDoc {
   profiles: TerminalProfile[];
   /** Id of the default profile; `null`: the first visible one. */
   defaultProfile: string | null;
-  /** What New tab (Ctrl+T / ⌘T) opens: the profile used last, or always the default. */
+  /** What New tab (Ctrl+T / ⌘T) opens: the default profile, or the profile used last. */
   newTab: 'last' | 'default';
+  /**
+   * `newTab` was picked by the user. Before the default became `default`, `last` was stored
+   * without being chosen: such a document opens the default.
+   */
+  newTabChosen: boolean;
   /** Id of the profile a local tab was last opened with. */
   lastUsed: string | null;
   /** Detection ran on this device (it runs once by itself, then on request). */
@@ -31,7 +36,8 @@ export interface ProfilesDoc {
 export const DEFAULT_PROFILES_DOC: ProfilesDoc = {
   profiles: [],
   defaultProfile: null,
-  newTab: 'last',
+  newTab: 'default',
+  newTabChosen: false,
   lastUsed: null,
   detected: false,
 };
@@ -96,7 +102,8 @@ export function normalizeProfiles(value: unknown): ProfilesDoc {
         }))
       : [],
     defaultProfile: str(v.defaultProfile),
-    newTab: v.newTab === 'default' ? 'default' : 'last',
+    newTab: v.newTab === 'last' && v.newTabChosen === true ? 'last' : 'default',
+    newTabChosen: v.newTabChosen === true,
     lastUsed: str(v.lastUsed),
     detected: v.detected === true,
   };
