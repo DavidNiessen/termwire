@@ -257,10 +257,11 @@ pub fn find_cookie(
                 _ => None,
             }
         } else {
-            let X11Endpoint::Tcp { host, .. } = &display.endpoint else {
-                return None;
+            let ip = match &display.endpoint {
+                X11Endpoint::Tcp { host, .. } => host.parse::<std::net::IpAddr>().ok(),
+                #[cfg(unix)]
+                X11Endpoint::Unix(_) => return None,
             };
-            let ip = host.parse::<std::net::IpAddr>().ok();
             match (e.family, ip) {
                 (FAMILY_INTERNET, Some(std::net::IpAddr::V4(v4))) if e.address == v4.octets() => {
                     Some(0)
