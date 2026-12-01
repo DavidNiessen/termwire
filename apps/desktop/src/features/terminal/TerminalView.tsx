@@ -1954,6 +1954,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (viewMode !== 'blocks') stuckRef.current = true;
   }, [viewMode]);
 
+  // The empty space under the prompt (and around the blocks) is the terminal too: a click
+  // there gives it the keyboard, as it would in a classic terminal.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      const term = termRef.current;
+      if (e.button !== 0 || !term) return;
+      if (target.closest('[role="log"]') || term.element?.contains(target)) return;
+      e.preventDefault();
+      if (selectedCardRef.current !== null) {
+        selectedCardRef.current = null;
+        setSelectedCard(null);
+      }
+      term.focus();
+    };
+    el.addEventListener('mousedown', onDown);
+    return () => el.removeEventListener('mousedown', onDown);
+  }, []);
+
   // The wheel over the live terminal scrolls the terminal while it has scrollback to show
   // (a long command running), else the cards above it.
   useEffect(() => {
