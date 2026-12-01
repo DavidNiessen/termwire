@@ -89,11 +89,15 @@
       "deb": {
         "section": "net",
         "depends": [],
-        "desktopTemplate": "linux/termwire.desktop"
+        "desktopTemplate": "linux/termwire.desktop",
+        "postInstallScript": "linux/postinst.sh",
+        "preRemoveScript": "linux/prerm.sh"
       },
       "rpm": {
         "release": "1",
-        "desktopTemplate": "linux/termwire.desktop"
+        "desktopTemplate": "linux/termwire.desktop",
+        "postInstallScript": "linux/postinst.sh",
+        "preRemoveScript": "linux/prerm.sh"
       },
       "appimage": {
         "bundleMediaFramework": false
