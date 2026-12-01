@@ -71,7 +71,7 @@ import {
   homeOf,
   normalizeChips,
   type PromptContext,
-} from './promptChips';
+} from './promptContext';
 import { InlinePanel, InlineRoom, KeyHint, promptAnchor, type PromptAnchor } from './InlinePanel';
 import { AutocompletePopup, GhostText } from './autocomplete/AutocompletePopup';
 import {

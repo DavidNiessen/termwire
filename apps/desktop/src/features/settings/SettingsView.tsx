@@ -50,7 +50,7 @@ import { SyncSettings } from '../sync/SyncSettings';
 import { ProofDialog } from '../vault-lock/Proof';
 import { isValidPattern } from '../terminal/highlight';
 import { ProfilesSettings } from '../terminal/ProfilesSettings';
-import { normalizeChips } from '../terminal/promptChips';
+import { normalizeChips } from '../terminal/promptContext';
 import { PromptSettings } from '../terminal/PromptSettings';
 import type { TriggerAction, TriggerRule } from '../terminal/triggers';
 import {

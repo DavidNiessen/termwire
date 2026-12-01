@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Context chips of Termwire's prompt (see `promptChips.ts`), as Warp draws them. */
+/** Context chips of Termwire's prompt (see `promptContext.ts`), as Warp draws them. */
 import {
   AtSign,
   Boxes,
@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
 
-import { chipText, type ChipId, type PromptContext } from './promptChips';
+import { chipText, type ChipId, type PromptContext } from './promptContext';
 
 const ICONS: Record<ChipId, LucideIcon> = {
   cwd: Folder,

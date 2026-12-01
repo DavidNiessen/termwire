@@ -24,7 +24,7 @@
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import type { Block, BlockTracker } from '../blocks';
-import type { PromptContext } from '../promptChips';
+import type { PromptContext } from '../promptContext';
 import {
   plainText,
   snapshotLines,
@@ -55,7 +55,7 @@ export interface Card {
   outputText: string;
   /** The git branch (or commit) when it was captured (set by the view). */
   branch?: string | null;
-  /** What Termwire's prompt showed for it (set by the view; see `promptChips.ts`). */
+  /** What Termwire's prompt showed for it (set by the view; see `promptContext.ts`). */
   context?: PromptContext;
 }
 
