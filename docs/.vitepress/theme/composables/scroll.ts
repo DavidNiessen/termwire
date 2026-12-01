@@ -47,7 +47,37 @@ interface Scene extends Required<Omit<SceneOptions, 'onProgress'>> {
   onProgress?: (p: number, el: HTMLElement) => void;
 }
 
+/** Every registered scene, and the ones near enough to the viewport to be measured each frame. */
 const scenes = new Set<Scene>();
+const active = new Set<Scene>();
+const sceneOf = new WeakMap<Element, Scene[]>();
+/*
+ * Measuring a scene costs a layout read and its writes restyle its subtree, so only scenes within
+ * a screen of the viewport are measured. A scene that leaves is measured once more on the way
+ * out, so it rests exactly at 0 or 1 however fast the page was flung past it.
+ */
+let nearObserver: IntersectionObserver | null = null;
+const leaving = new Set<Scene>();
+function getNearObserver(): IntersectionObserver {
+  nearObserver ??= new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        for (const scene of sceneOf.get(entry.target) ?? []) {
+          if (!scenes.has(scene)) continue;
+          if (entry.isIntersecting) {
+            active.add(scene);
+            leaving.delete(scene);
+          } else if (active.has(scene)) {
+            leaving.add(scene);
+          }
+        }
+      }
+      wake();
+    },
+    { rootMargin: '100% 0px' },
+  );
+  return nearObserver;
+}
 const tickers = new Set<(time: number, dt: number) => void>();
 let frame = 0;
 let lastTime = 0;
@@ -100,9 +130,12 @@ function tick(time: number) {
     dirty = false;
     // Read every position first, then write: interleaving them would force a layout per scene.
     const vh = window.innerHeight;
-    const list = [...scenes];
+    const list = [...active];
     const values = list.map((s) => measure(s, vh));
     list.forEach((s, i) => apply(s, values[i] ?? 0));
+    // Scenes that left the viewport's neighbourhood got their last measurement just now.
+    for (const s of leaving) active.delete(s);
+    leaving.clear();
   }
   for (const fn of tickers) fn(time, dt);
 
@@ -152,9 +185,23 @@ export function addScene(el: HTMLElement, options: SceneOptions = {}): () => voi
     return () => {};
   }
   scenes.add(scene);
+  // Measured until the observer has reported where it is (it reports on its first frame).
+  active.add(scene);
+  sceneOf.set(el, [...(sceneOf.get(el) ?? []), scene]);
+  getNearObserver().observe(el);
   listen();
   wake();
-  return () => scenes.delete(scene);
+  return () => {
+    scenes.delete(scene);
+    active.delete(scene);
+    leaving.delete(scene);
+    const rest = (sceneOf.get(el) ?? []).filter((s) => s !== scene);
+    if (rest.length) sceneOf.set(el, rest);
+    else {
+      sceneOf.delete(el);
+      nearObserver?.unobserve(el);
+    }
+  };
 }
 
 /**
@@ -196,7 +243,10 @@ export const vParallax: Directive<HTMLElement, number | undefined> = {
     parallaxRemovers.set(el, addScene(el, { mode: 'through', prop: '--plx', rest: 0.5 }));
   },
   updated(el, binding) {
-    el.style.setProperty('--plx-speed', String(binding.value ?? 0.1));
+    // Only on a real change: the parent re-rendering must not restyle the element.
+    if (binding.value !== binding.oldValue) {
+      el.style.setProperty('--plx-speed', String(binding.value ?? 0.1));
+    }
   },
   beforeUnmount(el) {
     parallaxRemovers.get(el)?.();
