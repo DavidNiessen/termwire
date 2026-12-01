@@ -579,3 +579,59 @@ test('selects part of the command with Shift and replaces or cuts it', async ({
   expect(all).not.toContain('zzz');
   expect(all).not.toContain('yyyuptime');
 });
+
+test('reaches the vault menu, palette, SFTP and session tools from a phone', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, 'checks the phone layout');
+  await unlock(page);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+
+  // Vault switcher with lock, create, restore and pair.
+  await page
+    .getByRole('button', { name: /personal/ })
+    .first()
+    .click();
+  await expect(page.getByRole('menuitem', { name: 'Lock vault' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Pair with another device' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Command palette from the top bar.
+  await page.getByRole('button', { name: 'Command palette' }).click();
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // SFTP is its own destination.
+  await nav.getByRole('button', { name: /SFTP/ }).click();
+  await expect(nav.getByRole('button', { name: /SFTP/ })).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('button', { name: /Vault/ }).click();
+
+  // A session: tab actions and the side panel (as a sheet).
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .click();
+  await page.getByRole('button', { name: 'Tab actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Split right' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Rename tab' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Side panel' }).click();
+  await expect(page.getByRole('dialog', { name: 'Side panel' })).toBeVisible();
+  await expect(page.getByPlaceholder('Search snippets')).toBeVisible();
+});
+
+test('keeps every vault section within the phone screen', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'checks the phone layout');
+  await unlock(page);
+  for (const name of ['Hosts', 'Keychain', 'Port Forwarding', 'Snippets', 'Known Hosts', 'Logs']) {
+    await page.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+    const overflow = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      return [...document.querySelectorAll('main button')]
+        .filter((el) => !el.closest('[role=tablist], [aria-hidden=true]'))
+        .some((el) => el.getBoundingClientRect().right > vw + 1);
+    });
+    expect(overflow, `${name} has buttons off screen`).toBe(false);
+  }
+});
