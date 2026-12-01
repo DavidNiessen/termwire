@@ -5,13 +5,13 @@
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::{AppState, OpenVault};
 use crate::unlock::registry::{Startup, may_auto_unlock, startup_decision};
-use crate::unlock::{self, DeviceKind, Inputs, MethodsInfo, Prepared, platform};
+use crate::unlock::{self, DeviceKind, Inputs, MethodsInfo, Prepared, QuickSession, platform};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::sync::atomic::Ordering;
 use tauri::State;
 use uuid::Uuid;
-use vault::{CreateOptions, KdfParams, Slot, SlotKind, SlotSecret, Vault};
+use vault::{CreateOptions, KdfParams, Slot, SlotKind, SlotSecret, Vault, VaultError};
 use zeroize::{Zeroize as _, Zeroizing};
 
 /// A vault known on this device.
@@ -226,7 +226,10 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
         Some(open) => (
             Some(open.name.clone()),
             open.vault.is_locked(),
-            MethodsInfo::of(open.vault.slots()),
+            MethodsInfo::for_vault(
+                &open.vault,
+                state.sessions.lock().get(&open.vault.vault_id()),
+            ),
         ),
         None => (None, true, MethodsInfo::default()),
     };
@@ -246,6 +249,69 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
 pub fn record_opened(state: &AppState, name: &str, id: Uuid) {
     if let Err(e) = state.update_registry(|r| r.opened(name, id, now_ms())) {
         tracing::warn!(error = %e, "could not update the vault registry");
+    }
+    start_session(state, id);
+}
+
+/// Remembers that vault `id` was unlocked in this process (see [`AppState::sessions`]) and
+/// prepares its session PIN.
+fn start_session(state: &AppState, id: Uuid) {
+    let session = state
+        .vault
+        .lock()
+        .as_ref()
+        .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == id)
+        .map(|o| QuickSession::after_unlock(&o.vault));
+    if let Some(session) = session {
+        state.sessions.lock().insert(id, session);
+    }
+}
+
+/// What unlocking needs to know about a vault, read without holding its lock afterwards.
+struct Snapshot {
+    slots: Vec<Slot>,
+    vault_id: Uuid,
+    session_bound: bool,
+    session_pin: bool,
+}
+
+impl Snapshot {
+    fn of(v: &Vault) -> Self {
+        Self {
+            slots: v.slots().to_vec(),
+            vault_id: v.vault_id(),
+            session_bound: v.session_bound(),
+            session_pin: v.has_quick_pin(),
+        }
+    }
+
+    /// Whether `request` is a session PIN.
+    fn is_session_pin(&self, request: &UnlockRequest) -> bool {
+        self.session_pin && matches!(request, UnlockRequest::Pin { .. })
+    }
+}
+
+/// Runs one counted session PIN attempt for vault `vault_id`: `f` gets the in-memory wrap and
+/// runs on a blocking thread (Argon2id).
+async fn session_pin_attempt(
+    state: &AppState,
+    vault_id: Uuid,
+    f: impl FnOnce(vault::QuickUnlock) -> CmdResult<Result<(), VaultError>> + Send + 'static,
+) -> CmdResult<()> {
+    let wrap = unlock::begin_quick_attempt(state.sessions.lock().get_mut(&vault_id))?;
+    let result = tauri::async_runtime::spawn_blocking(move || f(wrap))
+        .await
+        .map_err(join_err)??;
+    let mut sessions = state.sessions.lock();
+    unlock::end_quick_attempt(sessions.get_mut(&vault_id), &result);
+    result.map_err(|e| unlock::quick_error(e, sessions.get(&vault_id)))
+}
+
+/// The PIN of a PIN request.
+fn request_pin(request: &UnlockRequest) -> Zeroizing<String> {
+    match request {
+        UnlockRequest::Pin { pin } => Zeroizing::new(pin.clone()),
+        _ => Zeroizing::new(String::new()),
     }
 }
 
@@ -434,12 +500,22 @@ pub async fn vault_create(
 
 /// Gathers a slot's inputs (prompting for Hello / Touch ID / a security key if needed)
 /// without holding the vault lock.
-async fn gather(slots: &[Slot], vault_id: Uuid, method: &Method) -> CmdResult<Inputs> {
+async fn gather(state: &AppState, snap: &Snapshot, method: &Method) -> CmdResult<Inputs> {
+    let (slots, vault_id) = (snap.slots.as_slice(), snap.vault_id);
     let ks = platform::key_store();
     let request = match method {
         Method::Auto => return unlock::auto_input(slots, ks.as_ref(), vault_id),
         Method::Ui(r) => r,
     };
+    if matches!(request, UnlockRequest::Device | UnlockRequest::Pin { .. })
+        && !unlock::quick_allowed(
+            snap.session_bound,
+            slots,
+            state.sessions.lock().contains_key(&vault_id),
+        )
+    {
+        return Err(unlock::quick_not_yet());
+    }
     match request {
         UnlockRequest::Password { password } => unlock::password_input(slots, password),
         UnlockRequest::TwoFactor { password, pin } => {
@@ -512,7 +588,7 @@ async fn unlock_with(
     request: Method,
 ) -> CmdResult<()> {
     select(app, state, name).await?;
-    let (slots, vault_id) = {
+    let snap = {
         let guard = state.vault.lock();
         let open = guard
             .as_ref()
@@ -520,24 +596,53 @@ async fn unlock_with(
         if !open.vault.is_locked() {
             return Ok(());
         }
-        (open.vault.slots().to_vec(), open.vault.vault_id())
+        Snapshot::of(&open.vault)
     };
-    let inputs = gather(&slots, vault_id, &request).await?;
+    let vault_id = snap.vault_id;
     let slot = state.vault.clone();
     let name2 = name.to_owned();
-    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
-        let mut guard = slot.lock();
-        let open = guard
-            .as_mut()
-            .filter(|o| o.name == name2 && o.vault.vault_id() == vault_id)
-            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "another vault was selected"))?;
-        if open.vault.is_locked() {
-            unlock::apply_unlock(&mut open.vault, &inputs, platform::key_store().as_ref())?;
+    match &request {
+        Method::Ui(r) if snap.is_session_pin(r) => {
+            let pin = request_pin(r);
+            session_pin_attempt(state, vault_id, move |wrap| {
+                let mut guard = slot.lock();
+                let open = guard
+                    .as_mut()
+                    .filter(|o| o.name == name2 && o.vault.vault_id() == vault_id)
+                    .ok_or_else(|| {
+                        CmdError::new(ErrorCode::NoVault, "another vault was selected")
+                    })?;
+                Ok(if open.vault.is_locked() {
+                    open.vault.unlock_quick(&wrap, pin.as_bytes())
+                } else {
+                    Ok(())
+                })
+            })
+            .await?;
         }
-        Ok(())
-    })
-    .await
-    .map_err(join_err)??;
+        _ => {
+            let inputs = gather(state, &snap, &request).await?;
+            tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+                let ks = platform::key_store();
+                let mut guard = slot.lock();
+                let open = guard
+                    .as_mut()
+                    .filter(|o| o.name == name2 && o.vault.vault_id() == vault_id)
+                    .ok_or_else(|| {
+                        CmdError::new(ErrorCode::NoVault, "another vault was selected")
+                    })?;
+                if open.vault.is_locked() {
+                    unlock::apply_unlock(&mut open.vault, &inputs, ks.as_ref())?;
+                    if let Err(e) = unlock::migrate_pin(&mut open.vault, &inputs, ks.as_ref()) {
+                        tracing::warn!(error = %e, "could not turn the PIN into a session PIN");
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .map_err(join_err)??;
+        }
+    }
     record_opened(state, name, vault_id);
     state.locked_by_user.lock().remove(name);
     let app2 = app.clone();
@@ -582,13 +687,28 @@ pub async fn vault_delete(
         return Err(CmdError::not_found(format!("no vault named {name}")));
     }
     let mut check = Vault::open(&path)?;
-    let (slots, vault_id) = (check.slots().to_vec(), check.vault_id());
+    let snap = Snapshot::of(&check);
+    let vault_id = snap.vault_id;
+    if snap.is_session_pin(&request) {
+        let pin = request_pin(&request);
+        let shared = std::sync::Arc::new(parking_lot::Mutex::new(check));
+        let handle = shared.clone();
+        session_pin_attempt(&state, vault_id, move |wrap| {
+            Ok(handle.lock().unlock_quick(&wrap, pin.as_bytes()))
+        })
+        .await?;
+        check = std::sync::Arc::into_inner(shared)
+            .ok_or_else(|| CmdError::internal("the vault handle is still in use"))?
+            .into_inner();
+    }
     let inputs = match &request {
+        _ if !check.is_locked() => None,
         UnlockRequest::RecoveryCode { .. } => None,
-        r => Some(gather(&slots, vault_id, &Method::Ui(r.clone())).await?),
+        r => Some(gather(&state, &snap, &Method::Ui(r.clone())).await?),
     };
     let (check, logs, targets) = tauri::async_runtime::spawn_blocking(move || {
         match (&request, &inputs) {
+            _ if !check.is_locked() => {}
             (UnlockRequest::RecoveryCode { code }, _) => {
                 check
                     .unlock_with_recovery_code(code)
@@ -661,6 +781,7 @@ pub async fn vault_delete(
         }
     }
     state.locked_by_user.lock().remove(&name);
+    state.sessions.lock().remove(&vault_id);
     if state.recovered.lock().as_deref() == Some(name.as_str()) {
         *state.recovered.lock() = None;
     }
@@ -777,12 +898,25 @@ fn unlocked_slots(state: &AppState) -> CmdResult<(Vec<Slot>, Uuid)> {
 async fn prove(state: &AppState, proof: Option<UnlockRequest>) -> CmdResult<()> {
     let proof = proof
         .ok_or_else(|| CmdError::invalid("confirm with one of the vault's unlock methods first"))?;
-    let (slots, vault_id) = unlocked_slots(state)?;
+    let snap = state.with_vault(|v| Ok(Snapshot::of(v)))?;
+    let vault_id = snap.vault_id;
+    let slot = state.vault.clone();
+    if snap.is_session_pin(&proof) {
+        let pin = request_pin(&proof);
+        return session_pin_attempt(state, vault_id, move |wrap| {
+            let guard = slot.lock();
+            let open = guard
+                .as_ref()
+                .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
+                .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+            Ok(open.vault.prove_quick(&wrap, pin.as_bytes()))
+        })
+        .await;
+    }
     let inputs = match &proof {
         UnlockRequest::RecoveryCode { .. } => None,
-        r => Some(gather(&slots, vault_id, &Method::Ui(r.clone())).await?),
+        r => Some(gather(state, &snap, &Method::Ui(r.clone())).await?),
     };
-    let slot = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
         let mut guard = slot.lock();
         let open = guard
@@ -964,7 +1098,32 @@ pub async fn vault_set_pin(
     let pin = pin.map(Zeroizing::new);
     let (slots, vault_id) = unlocked_slots(&state)?;
     let existing = ids_of(&slots, SlotKind::Pin);
+    let session_bound = state.with_vault(|v| Ok(v.session_bound()))?;
     match pin {
+        Some(pin) if session_bound => {
+            unlock::check_pin(&pin)?;
+            prove(&state, proof).await?;
+            let slot = state.vault.clone();
+            let wrap = tauri::async_runtime::spawn_blocking(move || -> CmdResult<_> {
+                let kdf = unlock::pin_kdf()?;
+                let mut guard = slot.lock();
+                let open = guard
+                    .as_mut()
+                    .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
+                    .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+                Ok(open.vault.set_quick_pin(pin.as_bytes(), kdf)?)
+            })
+            .await
+            .map_err(join_err)??;
+            {
+                let mut sessions = state.sessions.lock();
+                let session = sessions.entry(vault_id).or_default();
+                session.pin = Some(wrap);
+                session.failures = 0;
+            }
+            // A stored PIN of this vault is replaced.
+            remove(&state, existing).await?;
+        }
         Some(pin) => {
             // Before the proof, so a bad PIN does not use up a recovery code.
             unlock::check_pin(&pin)?;
@@ -988,7 +1147,42 @@ pub async fn vault_set_pin(
                 }
             }
         }
-        None => remove(&state, existing).await?,
+        None => {
+            remove(&state, existing).await?;
+            forget_session_pin(&state)?;
+        }
+    }
+    status(&state).await
+}
+
+/// Removes the session PIN of the open, unlocked vault, in the file and in memory.
+fn forget_session_pin(state: &AppState) -> CmdResult<()> {
+    let id = state.with_vault(|v| {
+        v.remove_quick_pin()?;
+        Ok(v.vault_id())
+    })?;
+    if let Some(s) = state.sessions.lock().get_mut(&id) {
+        s.pin = None;
+        s.failures = 0;
+    }
+    Ok(())
+}
+
+/// Ties PIN and device unlock to Termwire's session on this device (`enabled`), or lets them
+/// open the vault right after a restart. Switching removes the PIN, which is stored
+/// differently in the two modes: set it again afterwards.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_set_session_unlock(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> CmdResult<VaultStatus> {
+    let (slots, _) = unlocked_slots(&state)?;
+    state.with_vault(|v| Ok(v.set_session_bound(enabled)?))?;
+    if enabled {
+        remove(&state, ids_of(&slots, SlotKind::Pin)).await?;
+    } else {
+        forget_session_pin(&state)?;
     }
     status(&state).await
 }

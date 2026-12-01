@@ -31,6 +31,10 @@ pub struct AppState {
     /// vault between closing it and removing its file (which Windows cannot remove while a
     /// handle is open).
     pub deleting: Mutex<std::collections::HashSet<String>>,
+    /// Vaults (by id) unlocked since the app started, with their session PIN wrap: PIN and
+    /// device unlock of a session-bound vault work only while it has an entry. Never written
+    /// anywhere, so a restart needs another method first.
+    pub sessions: Mutex<std::collections::HashMap<uuid::Uuid, crate::unlock::QuickSession>>,
 }
 
 impl AppState {
@@ -43,6 +47,7 @@ impl AppState {
             locked_by_user: Mutex::new(std::collections::HashSet::new()),
             recovered: Mutex::new(None),
             deleting: Mutex::new(std::collections::HashSet::new()),
+            sessions: Mutex::new(std::collections::HashMap::new()),
         }
     }
 

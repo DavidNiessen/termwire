@@ -92,6 +92,12 @@ export const commands = {
 	 *  needs `proof` that the user can open the vault; off deletes the key-store entry.
 	 */
 	vaultSetAutoUnlock: (enabled: boolean, proof: UnlockRequest_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_auto_unlock", { enabled, proof }, options),
+	/**
+	 *  Ties PIN and device unlock to Termwire's session on this device (`enabled`), or lets them
+	 *  open the vault right after a restart. Switching removes the PIN, which is stored
+	 *  differently in the two modes: set it again afterwards.
+	 */
+	vaultSetSessionUnlock: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_set_session_unlock", { enabled }, options),
 	listHosts: (options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize[]>("list_hosts", undefined, options),
 	saveHost: (entity: Host_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Host_Serialize>("save_host", { entity }, options),
 	/**  Deletes a host together with its inline secrets and port-forwarding rules. */
@@ -1256,9 +1262,21 @@ export type MethodsInfo = {
 	/**  Password + security key. */
 	twoFactor: boolean,
 	device: boolean,
+	/**  Device unlock can be used on the lock screen now (see [`quick_allowed`]). */
+	deviceReady: boolean,
+	/**  A PIN is set up (a session PIN or a stored one). */
 	pin: boolean,
-	/**  Wrong PINs left before PIN unlock is removed. */
+	/**  The PIN is a session PIN: it works only after another unlock since Termwire started. */
+	sessionPin: boolean,
+	/**  The PIN can be used on the lock screen now. */
+	pinReady: boolean,
+	/**
+	 *  Wrong PINs left before PIN unlock is removed (a stored PIN) or stops working until
+	 *  the next unlock with another method (a session PIN).
+	 */
 	pinAttemptsLeft: number,
+	/**  PIN and device unlock are tied to Termwire's session on this device (the setting). */
+	sessionBound: boolean,
 	passkeys: PasskeyInfo[],
 	autoUnlock: boolean,
 	/**  Unused recovery codes. */

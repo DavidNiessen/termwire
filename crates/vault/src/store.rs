@@ -7,6 +7,7 @@ use crate::crypto::{SymmetricKey, random_bytes};
 use crate::entity::{Entity, SECRET_KIND, SETTINGS_KIND};
 use crate::error::VaultError;
 use crate::hlc::{Clock, DeviceId, Hlc};
+use crate::quick::{QuickPin, QuickUnlock};
 use crate::slots::{
     MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret, check_change, check_remaining,
     legacy_aad,
@@ -64,6 +65,13 @@ struct Header {
     created_at: i64,
     #[serde(default)]
     slots: Vec<Slot>,
+    /// The session PIN, if one is set up (see [`crate::quick`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quick_pin: Option<QuickPin>,
+    /// Whether PIN and device unlock are tied to the app's session (see
+    /// [`Vault::session_bound`]); `None` is the default, on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session_bound: Option<bool>,
     // Format version 1 only: converted to legacy slots on open, never written again.
     #[serde(default, skip_serializing)]
     password: Option<LegacyWrapped>,
@@ -78,6 +86,8 @@ impl Header {
             vault_id,
             created_at: now_ms(),
             slots: Vec::new(),
+            quick_pin: None,
+            session_bound: None,
             password: None,
             device: None,
         }
@@ -765,6 +775,87 @@ impl Vault {
             Some(id) => self.replace_slot(id, &new).map(drop),
             None => self.add_slot(&new).map(drop),
         }
+    }
+
+    // ----- session-bound quick unlock ----------------------------------------------------
+
+    /// Whether PIN and device unlock (Windows Hello, Touch ID, the key store) are tied to the
+    /// app's session on this device: after the app starts, the vault must first be opened
+    /// with another method (the app enforces this), and a PIN is a session PIN
+    /// ([`crate::quick`]) rather than a [`SlotKind::Pin`] slot. On unless turned off.
+    #[must_use]
+    pub fn session_bound(&self) -> bool {
+        self.header.session_bound.unwrap_or(true)
+    }
+
+    /// Turns [`Self::session_bound`] on or off (requires the vault to be unlocked). The caller
+    /// removes the PIN of the other kind.
+    pub fn set_session_bound(&mut self, on: bool) -> Result<(), VaultError> {
+        self.unlocked()?;
+        self.update_header(|h| {
+            h.session_bound = Some(on);
+            Ok(())
+        })
+    }
+
+    /// Whether a session PIN is set up.
+    #[must_use]
+    pub fn has_quick_pin(&self) -> bool {
+        self.header.quick_pin.is_some()
+    }
+
+    /// Sets or replaces the session PIN (requires the vault to be unlocked) and returns the
+    /// in-memory wrap that opens the vault with it until the process ends.
+    pub fn set_quick_pin(&mut self, pin: &[u8], kdf: KdfParams) -> Result<QuickUnlock, VaultError> {
+        let vault_id = self.header.vault_id;
+        let vk = self.unlocked()?.key.clone();
+        let (quick, p) = QuickPin::seal(&vk, vault_id, pin, kdf, now_ms())?;
+        let wrap = QuickUnlock::wrap(&vk, vault_id, &quick, &p)?;
+        self.update_header(|h| {
+            h.quick_pin = Some(quick);
+            Ok(())
+        })?;
+        Ok(wrap)
+    }
+
+    /// Removes the session PIN (requires the vault to be unlocked). Returns whether there
+    /// was one.
+    pub fn remove_quick_pin(&mut self) -> Result<bool, VaultError> {
+        self.unlocked()?;
+        self.update_header(|h| Ok(h.quick_pin.take().is_some()))
+    }
+
+    /// The in-memory wrap for the session PIN, if one is set up (requires the vault to be
+    /// unlocked). The app asks for it after every unlock and keeps it until it exits.
+    pub fn quick_unlock(&self) -> Result<Option<QuickUnlock>, VaultError> {
+        let vault_id = self.header.vault_id;
+        let vk = &self.unlocked()?.key;
+        let Some(pin) = &self.header.quick_pin else {
+            return Ok(None);
+        };
+        let p = pin.open(vk, vault_id)?;
+        QuickUnlock::wrap(vk, vault_id, pin, &p).map(Some)
+    }
+
+    /// Opens the vault key of `wrap` with the session `pin`, checking that the wrap belongs to
+    /// the session PIN stored now (not one that was changed or removed since).
+    fn open_quick(&self, wrap: &QuickUnlock, pin: &[u8]) -> Result<SymmetricKey, VaultError> {
+        if !wrap.matches(self.header.vault_id, self.header.quick_pin.as_ref()) {
+            return Err(VaultError::NoSuchUnlockMethod);
+        }
+        wrap.open(pin)
+    }
+
+    /// Unlocks with the session PIN through its in-memory wrap. The app counts attempts.
+    pub fn unlock_quick(&mut self, wrap: &QuickUnlock, pin: &[u8]) -> Result<(), VaultError> {
+        let vk = self.open_quick(wrap, pin)?;
+        self.load(vk)
+    }
+
+    /// [`Self::prove`] with the session PIN.
+    pub fn prove_quick(&self, wrap: &QuickUnlock, pin: &[u8]) -> Result<(), VaultError> {
+        let vk = self.open_quick(wrap, pin)?;
+        self.check_same_key(&vk)
     }
 
     /// Removes the master password slot.

@@ -27,7 +27,7 @@ import {
   type VaultStatus,
 } from '@/lib/ipc';
 
-import { availableMethods, deviceLabelKey, type LockMethod } from './methods';
+import { availableMethods, deviceLabelKey, type LockMethod, quickUnlockWaiting } from './methods';
 
 /** Rough password strength estimate (0-4) for user feedback only. */
 export function passwordStrength(pw: string): number {
@@ -294,8 +294,10 @@ function UnlockForm({
   };
 
   const attemptsHint =
-    status.methods.pin && status.methods.pinAttemptsLeft < 5
-      ? t('unlock.pinAttemptsLeft', { count: status.methods.pinAttemptsLeft })
+    status.methods.pinReady && status.methods.pinAttemptsLeft < 5
+      ? t(status.methods.sessionPin ? 'unlock.sessionPinAttemptsLeft' : 'unlock.pinAttemptsLeft', {
+          count: status.methods.pinAttemptsLeft,
+        })
       : undefined;
 
   const keyPinField =
@@ -347,6 +349,12 @@ function UnlockForm({
       {method === null ? (
         <p className="text-muted text-[13px]" role="alert">
           {error ?? t('unlock.noMethods')}
+        </p>
+      ) : null}
+
+      {quickUnlockWaiting(status.methods) ? (
+        <p className="text-subtle text-xs" role="note">
+          {t('unlock.quickAfterUnlock', { device: t(deviceLabelKey(caps.device)) })}
         </p>
       ) : null}
 

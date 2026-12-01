@@ -352,3 +352,109 @@ async fn failed_add_rolls_back_the_key_store() {
     assert!(apply_add(&mut v, &prepared, &[], &ks).is_err());
     assert_eq!(ks.len(), 0);
 }
+
+#[tokio::test]
+async fn session_bound_quick_unlock_waits_for_another_method() {
+    let dir = tempfile::tempdir().unwrap();
+    let ks = MemKeyStore::default();
+    let dev = KeyStoreDevice(&ks);
+    let mut v = new_vault(dir.path());
+    let prepared = prepare_device(&dev, "laptop").await.unwrap();
+    apply_add(&mut v, &prepared, &[], &ks).unwrap();
+    assert!(v.session_bound());
+    // Fresh process: only the master password.
+    assert!(!quick_allowed(true, v.slots(), false));
+    let m = MethodsInfo::for_vault(&v, None);
+    assert!(m.device && !m.device_ready && m.session_bound);
+    // After an unlock, device unlock works until the process ends.
+    assert!(quick_allowed(true, v.slots(), true));
+    let session = QuickSession::after_unlock(&v);
+    assert!(MethodsInfo::for_vault(&v, Some(&session)).device_ready);
+    // Not tied to the session: as before.
+    assert!(quick_allowed(false, v.slots(), false));
+
+    // Without a method that opens the vault after a restart, device unlock must stay
+    // usable (here: a Windows Hello-like slot instead of the password).
+    let mut w = Vault::create(
+        dir.path().join("w.vault"),
+        &CreateOptions {
+            password: None,
+            kdf: KdfParams::insecure_for_tests(),
+            slots: vec![vault::NewSlot {
+                kind: SlotKind::Device,
+                label: String::new(),
+                meta: json!({"type": "windowsHello"}),
+                kdf: None,
+                secret: SlotSecret::factor(&[9u8; 32]),
+            }],
+        },
+    )
+    .unwrap();
+    assert!(quick_allowed(true, w.slots(), false));
+    w.lock();
+}
+
+#[test]
+fn session_pin_attempts_are_counted_in_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = new_vault(dir.path());
+    v.set_quick_pin(pins().0.as_bytes(), KdfParams::insecure_for_tests())
+        .unwrap();
+    // No session yet (e.g. after a restart): the PIN is set up but cannot be used.
+    let m = MethodsInfo::for_vault(&v, None);
+    assert!(m.pin && m.session_pin && !m.pin_ready && m.pin_attempts_left == 0);
+    assert!(begin_quick_attempt(None).is_err());
+
+    let mut session = QuickSession::after_unlock(&v);
+    assert!(MethodsInfo::for_vault(&v, Some(&session)).pin_ready);
+    v.lock();
+    for left in (0..vault::MAX_PIN_ATTEMPTS).rev() {
+        let wrap = begin_quick_attempt(Some(&mut session)).unwrap();
+        let r = v.unlock_quick(&wrap, pins().1.as_bytes());
+        assert!(matches!(r, Err(VaultError::Authentication)));
+        end_quick_attempt(Some(&mut session), &r);
+        assert_eq!(session.pin_attempts_left(), left);
+    }
+    // The wrap is gone: even the right PIN needs another unlock first.
+    assert!(session.pin.is_none());
+    let err = begin_quick_attempt(Some(&mut session)).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Authentication);
+    // The session PIN itself stays in the file for the next session.
+    assert!(v.has_quick_pin());
+    v.unlock_with_password(master().as_bytes()).unwrap();
+    let mut session = QuickSession::after_unlock(&v);
+    v.lock();
+    let wrap = begin_quick_attempt(Some(&mut session)).unwrap();
+    let r = v.unlock_quick(&wrap, pins().0.as_bytes());
+    end_quick_attempt(Some(&mut session), &r);
+    r.unwrap();
+    assert_eq!(session.failures, 0);
+}
+
+#[test]
+fn a_stored_pin_becomes_a_session_pin_after_its_next_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let ks = MemKeyStore::default();
+    let mut v = new_vault(dir.path());
+    let vault_id = v.vault_id();
+    // A PIN stored by an earlier version (or with the setting off).
+    v.set_session_bound(false).unwrap();
+    let prepared = prepare_pin(&ks, vault_id, &pins().0).unwrap();
+    apply_add(&mut v, &prepared, &[], &ks).unwrap();
+    v.lock();
+    let inputs = pin_input(v.slots(), &ks, vault_id, &pins().0).unwrap();
+    apply_unlock(&mut v, &inputs, &ks).unwrap();
+    // Not tied to the session: nothing changes.
+    migrate_pin(&mut v, &inputs, &ks).unwrap();
+    assert!(v.slot_of(SlotKind::Pin).is_some() && !v.has_quick_pin());
+
+    v.set_session_bound(true).unwrap();
+    migrate_pin(&mut v, &inputs, &ks).unwrap();
+    assert!(v.slot_of(SlotKind::Pin).is_none());
+    assert!(v.has_quick_pin());
+    assert_eq!(ks.len(), 0, "the PIN's device secret left the key store");
+    let session = QuickSession::after_unlock(&v);
+    v.lock();
+    v.unlock_quick(session.pin.as_ref().unwrap(), pins().0.as_bytes())
+        .unwrap();
+}

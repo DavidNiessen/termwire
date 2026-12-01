@@ -470,6 +470,25 @@ pub fn apply_unlock(vault: &mut Vault, inputs: &Inputs, ks: &dyn KeyStore) -> Cm
     }
 }
 
+/// After an unlock with a stored PIN while PIN unlock is tied to the session: turns it into a
+/// session PIN, so that neither the vault file nor the key store keeps anything to guess the
+/// PIN against offline any more.
+pub fn migrate_pin(vault: &mut Vault, inputs: &Inputs, ks: &dyn KeyStore) -> CmdResult<()> {
+    let Some(pin) = inputs.password.as_deref() else {
+        return Ok(());
+    };
+    let is_pin = vault
+        .slots()
+        .iter()
+        .any(|s| s.id == inputs.slot_id && s.kind == SlotKind::Pin);
+    if !is_pin || !vault.session_bound() {
+        return Ok(());
+    }
+    vault.set_quick_pin(pin, pin_kdf()?)?;
+    apply_remove(vault, inputs.slot_id, ks)?;
+    Ok(())
+}
+
 /// Deletes a wiped PIN slot's device secret from the key store.
 fn after_failure(
     e: VaultError,
@@ -574,6 +593,106 @@ pub fn forget_slot(slot: &Slot, vault_id: Uuid, ks: &dyn KeyStore) -> bool {
     }
 }
 
+// ----- session-bound quick unlock ------------------------------------------------------------
+
+/// What this process remembers about a vault it has unlocked since it started (see
+/// `AppState::sessions`). An entry exists once the vault was opened with any method; it is
+/// what lets PIN and device unlock in when they are tied to the session
+/// (`Vault::session_bound`).
+#[derive(Debug, Default)]
+pub struct QuickSession {
+    /// The in-memory wrap of the session PIN (`None`: no session PIN, or too many wrong
+    /// PINs since the last unlock with another method).
+    pub pin: Option<vault::QuickUnlock>,
+    /// Wrong session PINs since the last successful unlock.
+    pub failures: u32,
+}
+
+impl QuickSession {
+    /// Starts (or restarts) the session after a successful unlock of `vault`.
+    pub fn after_unlock(vault: &Vault) -> Self {
+        let pin = vault.quick_unlock().unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "could not prepare the session PIN");
+            None
+        });
+        Self { pin, failures: 0 }
+    }
+
+    /// Wrong PINs left before the session PIN stops working until the next unlock with
+    /// another method.
+    pub fn pin_attempts_left(&self) -> u32 {
+        if self.pin.is_some() {
+            vault::MAX_PIN_ATTEMPTS.saturating_sub(self.failures)
+        } else {
+            0
+        }
+    }
+}
+
+/// Whether a slot of `kind` opens the vault after the app restarts while PIN and device
+/// unlock are tied to the session. Recovery codes do not count: they would be used up.
+const fn opens_after_restart(kind: SlotKind) -> bool {
+    matches!(
+        kind,
+        SlotKind::Password | SlotKind::PasswordPasskey | SlotKind::Passkey
+    )
+}
+
+/// Whether PIN and device unlock may be used now: always when they are not tied to the
+/// session, otherwise only once the vault was opened with another method since the app
+/// started — unless the vault has no such method (its password was removed), which would
+/// lock the user out.
+pub fn quick_allowed(session_bound: bool, slots: &[Slot], unlocked_in_process: bool) -> bool {
+    !session_bound || unlocked_in_process || !slots.iter().any(|s| opens_after_restart(s.kind))
+}
+
+/// The error for a PIN or device unlock attempted before the session started.
+pub fn quick_not_yet() -> CmdError {
+    CmdError::new(
+        ErrorCode::Authentication,
+        "unlock with your master password or a security key first: PIN and device unlock work again after that, until Termwire exits",
+    )
+}
+
+/// Takes one session PIN attempt for `session`: counts it before it is made (so a crash
+/// does not save a guess) and returns the wrap to try.
+pub fn begin_quick_attempt(session: Option<&mut QuickSession>) -> CmdResult<vault::QuickUnlock> {
+    let session = session.ok_or_else(quick_not_yet)?;
+    let Some(pin) = session.pin.clone() else {
+        return Err(quick_not_yet());
+    };
+    if session.failures >= vault::MAX_PIN_ATTEMPTS {
+        session.pin = None;
+        return Err(quick_not_yet());
+    }
+    session.failures += 1;
+    Ok(pin)
+}
+
+/// Records the outcome of a session PIN attempt: success resets the count; the last allowed
+/// failure drops the wrap, so the PIN works again only after an unlock with another method.
+pub fn end_quick_attempt(session: Option<&mut QuickSession>, result: &Result<(), VaultError>) {
+    let Some(session) = session else { return };
+    match result {
+        Ok(()) => session.failures = 0,
+        Err(VaultError::Authentication) if session.failures >= vault::MAX_PIN_ATTEMPTS => {
+            session.pin = None;
+        }
+        Err(_) => {}
+    }
+}
+
+/// The error for a wrong session PIN.
+pub fn quick_error(e: VaultError, session: Option<&QuickSession>) -> CmdError {
+    match e {
+        VaultError::Authentication if session.is_none_or(|s| s.pin.is_none()) => CmdError::new(
+            ErrorCode::Authentication,
+            "too many wrong PINs: unlock with your master password or a security key; the PIN works again after that",
+        ),
+        e => e.into(),
+    }
+}
+
 // ----- state for the UI ----------------------------------------------------------------------
 
 /// A configured passkey.
@@ -599,9 +718,19 @@ pub struct MethodsInfo {
     /// Password + security key.
     pub two_factor: bool,
     pub device: bool,
+    /// Device unlock can be used on the lock screen now (see [`quick_allowed`]).
+    pub device_ready: bool,
+    /// A PIN is set up (a session PIN or a stored one).
     pub pin: bool,
-    /// Wrong PINs left before PIN unlock is removed.
+    /// The PIN is a session PIN: it works only after another unlock since Termwire started.
+    pub session_pin: bool,
+    /// The PIN can be used on the lock screen now.
+    pub pin_ready: bool,
+    /// Wrong PINs left before PIN unlock is removed (a stored PIN) or stops working until
+    /// the next unlock with another method (a session PIN).
     pub pin_attempts_left: u32,
+    /// PIN and device unlock are tied to Termwire's session on this device (the setting).
+    pub session_bound: bool,
     pub passkeys: Vec<PasskeyInfo>,
     pub auto_unlock: bool,
     /// Unused recovery codes.
@@ -609,8 +738,31 @@ pub struct MethodsInfo {
 }
 
 impl MethodsInfo {
+    /// The methods of `vault` and whether PIN and device unlock can be used now. `session`:
+    /// what this process remembers about the vault, if it was unlocked since it started.
+    pub fn for_vault(vault: &Vault, session: Option<&QuickSession>) -> Self {
+        let mut m = Self::of(vault.slots());
+        m.session_bound = vault.session_bound();
+        let allowed = quick_allowed(m.session_bound, vault.slots(), session.is_some());
+        m.device_ready = m.device && allowed;
+        if vault.has_quick_pin() {
+            m.pin = true;
+            m.session_pin = true;
+            m.pin_attempts_left = session.map_or(0, QuickSession::pin_attempts_left);
+            m.pin_ready = m.pin_attempts_left > 0;
+        } else {
+            m.pin_ready = m.pin_ready && allowed;
+        }
+        m
+    }
+
+    /// The methods of `slots` alone, as if PIN and device unlock were not tied to a session.
     pub fn of(slots: &[Slot]) -> Self {
         let has = |k| slots.iter().any(|s: &Slot| s.kind == k);
+        let pin_attempts_left = slots
+            .iter()
+            .find(|s| s.kind == SlotKind::Pin)
+            .map_or(0, |s| vault::MAX_PIN_ATTEMPTS.saturating_sub(s.failures));
         Self {
             password: has(SlotKind::Password),
             can_remove_password: has(SlotKind::Password)
@@ -619,11 +771,12 @@ impl MethodsInfo {
                     .any(|s| s.kind != SlotKind::Password && s.can_stand_alone()),
             two_factor: has(SlotKind::PasswordPasskey),
             device: has(SlotKind::Device),
+            device_ready: has(SlotKind::Device),
             pin: has(SlotKind::Pin),
-            pin_attempts_left: slots
-                .iter()
-                .find(|s| s.kind == SlotKind::Pin)
-                .map_or(0, |s| vault::MAX_PIN_ATTEMPTS.saturating_sub(s.failures)),
+            session_pin: false,
+            pin_ready: has(SlotKind::Pin) && pin_attempts_left > 0,
+            pin_attempts_left,
+            session_bound: false,
             passkeys: slots
                 .iter()
                 .filter(|s| matches!(s.kind, SlotKind::Passkey | SlotKind::PasswordPasskey))

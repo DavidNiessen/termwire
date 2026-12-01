@@ -96,7 +96,32 @@ A Secure Enclave P-256 key with the access control `privateKeyUsage | userPresen
 
 A random 32-byte key in the OS key store: the Secret Service on Linux (GNOME Keyring, KWallet), the iOS Keychain (this device only), or on Android encrypted with an AES-256-GCM key held in the Android Keystore (StrongBox when available). There is no biometric binding on these platforms: the store's own protection (login keyring, device lock) is what guards the key. For that reason such a slot does not count as a method that can stand alone: a vault always keeps a master password or a passkey next to it.
 
+### Session-bound PIN and device unlock
+
+By default, PIN and device unlock (Windows Hello, Touch ID, the key store) are **tied to Termwire's session** on each device (**Settings → Security → Ask for the master password after Termwire starts**, stored per device in the vault header). After Termwire starts, the lock screen offers only the master password, two-factor unlock and security keys; once the vault was opened with one of them (or with auto-unlock or a recovery code), the PIN and device unlock work until Termwire exits. A vault that has none of those methods (its password was removed in favour of Windows Hello or Touch ID) keeps device unlock usable, so it cannot lock you out. This is how password managers such as 1Password, Bitwarden ("require master password on app restart") and KeePassXC (Quick Unlock) treat biometrics and PINs.
+
+In this mode the PIN is a **session PIN**, not a key slot:
+
+```text
+P     = Argon2id(PIN, salt)                                  (PIN parameters below)
+file  : quickPin = XChaCha20-Poly1305(VK, P,
+          aad = "termwire/quick-pin/v1|<vault id>|<pin id>|" ‖ hex(SHA-256(json(kdf, created at))))
+memory: KEK  = HKDF-SHA256(salt = 32 random bytes per run, P,
+                           info = "termwire/quick-unlock/v1|<vault id>|<pin id>")
+        wrap = XChaCha20-Poly1305(KEK, VK, aad = info)
+```
+
+- The file holds `P` only encrypted with the vault key, and nothing in the OS key store belongs to the PIN, so a copy of the vault file and of the key store gives nothing to guess the PIN against.
+- After every unlock, Termwire decrypts `P` and wraps the vault key under it **in memory**. The PIN opens that wrap. When Termwire exits, the wrap is gone.
+- Attempts are counted in memory: after 5 wrong PINs the wrap is dropped, and the PIN works again only after an unlock with another method. The PIN itself stays set up.
+- Against malware that reads Termwire's memory while the vault is locked, the wrap can be attacked offline like any PIN (Argon2id slows it down); such malware can usually also wait for the next unlock.
+- A PIN stored by an earlier version (the `pin` slot below) is turned into a session PIN the next time it is used, and its key-store secret is deleted. Switching the setting removes the PIN, which is stored differently in the two modes.
+
+Turned off, PIN and device unlock open the vault right after a restart, and the PIN is a stored `pin` slot as described next.
+
 ### PIN (`pin`)
+
+This is the PIN when **Ask for the master password after Termwire starts** is off.
 
 The KEK combines `Argon2id(PIN)` with a random 32-byte device secret held in the OS key store (on Windows in Credential Manager: binding the PIN to Windows Hello would turn every PIN entry into a Hello prompt). PINs have at least 4 characters; digits and letters are allowed.
 

@@ -173,13 +173,43 @@ export function UnlockMethods({
           />
         </Row>
 
+        <Row
+          label={t('unlock.sessionBound')}
+          description={t('unlock.sessionBoundHint', { device: deviceName })}
+        >
+          <Switch
+            label={t('unlock.sessionBound')}
+            checked={m.sessionBound}
+            disabled={busy}
+            onCheckedChange={(v) =>
+              void (async () => {
+                // The PIN is stored differently in the two modes, so switching removes it.
+                if (
+                  m.pin &&
+                  !(await askConfirm({
+                    title: t('unlock.sessionBound'),
+                    description: t('unlock.sessionBoundRemovesPin'),
+                    confirm: t('common.ok'),
+                    danger: true,
+                  }))
+                ) {
+                  return;
+                }
+                await run(() => commands.vaultSetSessionUnlock(v), t('settings.saved'));
+              })()
+            }
+          />
+        </Row>
+
         <div className="border-border mt-2 border-t pt-3">
           <div className="flex items-center gap-2 text-[13.5px] font-bold">
             <Hash className="size-4" />
             {t('unlock.pinTitle')}
             {m.pin ? <span className="text-success text-xs">{t('unlock.on')}</span> : null}
           </div>
-          <p className="text-muted mt-0.5 mb-2 text-xs">{t('unlock.pinHint')}</p>
+          <p className="text-muted mt-0.5 mb-2 text-xs">
+            {t(m.sessionBound ? 'unlock.sessionPinHint' : 'unlock.pinHint')}
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={m.pin ? t('unlock.newPin') : t('unlock.pin')}>
               {(id) => (

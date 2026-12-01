@@ -10,6 +10,9 @@
 //!   password + passkey (two-factor), device (Windows Hello, Touch ID, OS key store), PIN,
 //!   passkey, opt-in auto-unlock and single-use recovery codes ([`recovery`]). At least one
 //!   slot that can stand alone always exists.
+//! * A **session PIN** ([`QuickUnlock`]) is not a slot: the file keeps only its Argon2id
+//!   output encrypted with the VK, and the app wraps the VK under it in memory after each
+//!   unlock, so the PIN works only until the app exits.
 //! * Data is an append-only **operation log** with per-field last-writer-wins semantics
 //!   ([`crdt`]), materialized into documents. Any two devices that have seen the same set of
 //!   operations have the same data, independent of order. This makes sync with dumb,
@@ -24,6 +27,7 @@ pub mod crypto;
 mod entity;
 mod error;
 pub mod hlc;
+mod quick;
 pub mod recovery;
 pub mod slots;
 mod store;
@@ -31,6 +35,7 @@ mod store;
 pub use crypto::{KdfParams, SymmetricKey};
 pub use entity::{Entity, SECRET_KIND, SETTINGS_KIND};
 pub use error::VaultError;
+pub use quick::QuickUnlock;
 pub use recovery::RECOVERY_CODE_COUNT;
 pub use slots::{KEY_STORE_DEVICE, MAX_PIN_ATTEMPTS, NewSlot, Slot, SlotKind, SlotSecret};
 pub use store::{

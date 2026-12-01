@@ -62,6 +62,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             vault_cmd::vault_save_recovery_codes,
             vault_cmd::vault_delete,
             vault_cmd::vault_set_auto_unlock,
+            vault_cmd::vault_set_session_unlock,
             entities::list_hosts,
             entities::save_host,
             entities::delete_host,

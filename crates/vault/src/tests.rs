@@ -832,3 +832,79 @@ fn subkeys_are_deterministic_and_distinct() {
     v.lock();
     assert!(matches!(v.derive_subkey("x"), Err(VaultError::Locked)));
 }
+
+#[test]
+fn session_pin_works_only_through_the_in_memory_wrap() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(
+        &path,
+        &CreateOptions::with_password(PW.as_bytes(), KdfParams::insecure_for_tests()),
+    )
+    .unwrap();
+    assert!(v.session_bound(), "on by default");
+    assert!(v.quick_unlock().unwrap().is_none());
+    let wrap = v
+        .set_quick_pin(pin(), KdfParams::insecure_for_tests())
+        .unwrap();
+    assert!(v.has_quick_pin());
+    v.prove_quick(&wrap, pin()).unwrap();
+    assert!(matches!(
+        v.prove_quick(&wrap, wrong_pin()),
+        Err(VaultError::Authentication)
+    ));
+    v.lock();
+    // The session PIN is not a slot: it never counts as a way in, and nothing in the file
+    // opens with it.
+    assert!(v.slots().iter().all(|s| s.kind == SlotKind::Password));
+    assert!(matches!(
+        v.unlock_quick(&wrap, wrong_pin()),
+        Err(VaultError::Authentication)
+    ));
+    v.unlock_quick(&wrap, pin()).unwrap();
+    assert!(!v.is_locked());
+
+    // A new process: the old wrap is gone; after another unlock the vault hands out a new one.
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    assert!(v.has_quick_pin());
+    assert!(matches!(v.quick_unlock(), Err(VaultError::Locked)));
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    let fresh = v.quick_unlock().unwrap().unwrap();
+    v.lock();
+    v.unlock_quick(&fresh, pin()).unwrap();
+
+    // A changed PIN invalidates wraps of the old one; a removed PIN all of them.
+    let newer = v
+        .set_quick_pin(new_pin(), KdfParams::insecure_for_tests())
+        .unwrap();
+    v.lock();
+    assert!(matches!(
+        v.unlock_quick(&fresh, pin()),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    v.unlock_quick(&newer, new_pin()).unwrap();
+    assert!(v.remove_quick_pin().unwrap());
+    v.lock();
+    assert!(matches!(
+        v.unlock_quick(&newer, new_pin()),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+}
+
+#[test]
+fn the_session_setting_persists() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(
+        &path,
+        &CreateOptions::with_password(PW.as_bytes(), KdfParams::insecure_for_tests()),
+    )
+    .unwrap();
+    v.set_session_bound(false).unwrap();
+    v.lock();
+    assert!(matches!(v.set_session_bound(true), Err(VaultError::Locked)));
+    drop(v);
+    let v = Vault::open(&path).unwrap();
+    assert!(!v.session_bound());
+}
