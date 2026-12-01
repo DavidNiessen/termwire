@@ -60,6 +60,8 @@ export interface BlockTracker {
   stickyAt: () => Block | null;
   /** The block containing absolute buffer row `row`. */
   at: (row: number) => Block | null;
+  /** Whether `row` holds a prompt or a command line, not output (needs shell integration). */
+  isPromptRow: (row: number) => boolean;
   dispose: () => void;
 }
 
@@ -407,6 +409,14 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     return found;
   };
 
+  const isPromptRow = (row: number): boolean => {
+    const b = at(row);
+    if (!b) return false;
+    // Output starts at OSC 133;C; until then the block is its prompt and command line.
+    const output = b.output && !b.output.isDisposed ? b.output.line : null;
+    return output === null || row < output;
+  };
+
   return {
     blocks: () => blocks,
     active: () => seen,
@@ -464,6 +474,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
       return b;
     },
     at,
+    isPromptRow,
     dispose: () => {
       flash?.dispose();
       inputMark?.marker.dispose();

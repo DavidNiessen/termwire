@@ -51,6 +51,18 @@ afterEach(() => {
 });
 
 describe('command blocks', () => {
+  it('tells prompt and command rows from output rows', async () => {
+    const { blocks } = await setup();
+    // Row 0: prompt + `echo one`, row 1: its output, row 2: prompt + `echo two`, …
+    expect([0, 1, 2, 3, 4].map((r) => blocks.isPromptRow(r))).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
+
   it('tracks commands with their decorations', async () => {
     const { blocks } = await setup();
     expect(finished(blocks).map((b) => b.command)).toEqual(['echo one', 'echo two']);

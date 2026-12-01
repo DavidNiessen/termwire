@@ -1155,7 +1155,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         case 'output': {
           const bytes = decodeBase64(ev.data);
           term.write(bytes);
-          if (settingsRef.current.highlightKeywords) highlightKeywords(term, rulesRef.current);
+          if (settingsRef.current.highlightKeywords) {
+            highlightKeywords(
+              term,
+              rulesRef.current,
+              (row) => blocksRef.current?.isPromptRow(row) ?? false,
+            );
+          }
           if (!document.hasFocus() || useApp.getState().activeTab !== tab.id) {
             updateTab(tab.id, { unread: true });
           }
