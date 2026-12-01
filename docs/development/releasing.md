@@ -95,9 +95,28 @@ The release job then embeds it as `Contents/embedded.provisionprofile` and signs
 
 No secret is needed for Sigstore or attestations; the jobs request `id-token: write` and `attestations: write`.
 
-::: warning Android without a keystore
-Android only installs signed APKs. Without the `ANDROID_KEYSTORE*` secrets the job uploads an unsigned release APK, which phones refuse to install. Configure the keystore before the first public release, and keep it safe: updates must be signed with the same key.
-:::
+### Android release key
+
+Android installs only signed APKs, and an update installs only when it is signed with the same key as the installed app. The key is one you create yourself; no Google Play developer account is needed. The generated Gradle project has no release signing config, so the Android job builds unsigned and then signs the APK with `apksigner` and the AAB with `jarsigner`. Without the `ANDROID_KEYSTORE*` secrets it uploads nothing for Android.
+
+1. Create the keystore once, on a trusted machine (any JDK provides `keytool`). Use a long password; it is asked for twice:
+
+   ```bash
+   keytool -genkeypair -v -keystore termwire-release.jks -alias termwire \
+     -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Termwire"
+   ```
+
+2. Encode it for the secret, for example `base64 -w0 termwire-release.jks` on Linux or `base64 -i termwire-release.jks | pbcopy` on macOS.
+3. Add these environment secrets to `release`:
+
+   | Secret                      | Value                                                          |
+   | --------------------------- | -------------------------------------------------------------- |
+   | `ANDROID_KEYSTORE`          | The base64 output from step 2                                  |
+   | `ANDROID_KEYSTORE_PASSWORD` | The keystore password from step 1                              |
+   | `ANDROID_KEY_ALIAS`         | `termwire` (the `-alias` from step 1)                          |
+   | `ANDROID_KEY_PASSWORD`      | The same password; optional, it defaults to the store password |
+
+4. Back up `termwire-release.jks` and its password offline, in at least two places. If the key is lost, installed apps cannot be updated: users must uninstall, which deletes their local vaults, and install again.
 
 ## Setting up the self-updater
 

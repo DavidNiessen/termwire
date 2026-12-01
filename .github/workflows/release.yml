@@ -368,30 +368,49 @@ jobs:
         working-directory: apps/desktop
         run: |
           if [ ! -d src-tauri/gen/android ]; then pnpm tauri android init --ci; fi
-      - name: Configure release signing
-        if: env.HAS_ANDROID_KEYSTORE == 'true'
-        working-directory: apps/desktop/src-tauri/gen/android
-        env:
-          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
-          {
-            echo "storeFile=$RUNNER_TEMP/release.jks"
-            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
-            echo "keyAlias=$ANDROID_KEY_ALIAS"
-            echo "keyPassword=$ANDROID_KEY_PASSWORD"
-          } > keystore.properties
       - name: Build APK and AAB
         working-directory: apps/desktop
         # Default features include local AI; it is compiled for the 64-bit ABIs only
         # (crates/local-ai/Cargo.toml), armv7 and x86 builds report it as unavailable.
         run: pnpm tauri android build --apk --aab
+      # The Gradle project that `tauri android init` generates has no release signing config, so
+      # Gradle always writes an unsigned release APK and AAB. Sign them here instead: apksigner for
+      # the APK (v2/v3 signatures leave the 16 KB alignment Gradle applied untouched), jarsigner
+      # for the AAB (the format app stores expect).
+      - name: Sign APK and AAB
+        if: env.HAS_ANDROID_KEYSTORE == 'true'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          ks="$RUNNER_TEMP/release.jks"
+          echo "$ANDROID_KEYSTORE" | base64 -d > "$ks"
+          # PKCS12 keystores (keytool's default) have one password for the store and the key.
+          : "${ANDROID_KEY_PASSWORD:=$ANDROID_KEYSTORE_PASSWORD}"
+          export ANDROID_KEY_PASSWORD
+          out=apps/desktop/src-tauri/gen/android/app/build/outputs
+          apk=$(find "$out/apk" -name '*universal*release*.apk' | head -1)
+          aab=$(find "$out/bundle" -name '*universal*release*.aab' | head -1)
+          if [ -z "$apk" ] || [ -z "$aab" ]; then
+            echo "::error::Release APK or AAB not found under $out"; exit 1
+          fi
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" sign \
+            --ks "$ks" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "termwire_${VERSION}_android-universal.apk" "$apk"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --print-certs \
+            "termwire_${VERSION}_android-universal.apk"
+          cp "$aab" "termwire_${VERSION}_android-universal.aab"
+          jarsigner -keystore "$ks" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -keypass:env ANDROID_KEY_PASSWORD -sigalg SHA256withRSA -digestalg SHA-256 \
+            "termwire_${VERSION}_android-universal.aab" "$ANDROID_KEY_ALIAS"
+          jarsigner -verify "termwire_${VERSION}_android-universal.aab"
       - name: Remove the signing key from disk
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks" apps/desktop/src-tauri/gen/android/keystore.properties
+        run: rm -f "$RUNNER_TEMP/release.jks"
       - name: Upload to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -403,11 +422,6 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE is not set; skipping the Android upload (unsigned APKs cannot be installed)."
             exit 0
           fi
-          out=apps/desktop/src-tauri/gen/android/app/build/outputs
-          apk=$(find "$out/apk" -name '*universal*release*.apk' | head -1)
-          aab=$(find "$out/bundle" -name '*universal*release*.aab' | head -1)
-          cp "$apk" "termwire_${VERSION}_android-universal.apk"
-          cp "$aab" "termwire_${VERSION}_android-universal.aab"
           mkdir -p "$RUNNER_TEMP/digests"
           sha256sum "termwire_${VERSION}_android-universal.apk" "termwire_${VERSION}_android-universal.aab" \
             | cut -d' ' -f1 > "$RUNNER_TEMP/digests/android.txt"
