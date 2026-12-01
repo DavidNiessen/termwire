@@ -117,6 +117,11 @@ pub enum SessionEvent {
     ShellNonce {
         nonce: String,
     },
+    /// Sent once connected (SSH and Mosh): whether to ask about, load or leave out shell
+    /// integration in this session's shell (the host's setting).
+    ShellIntegration {
+        mode: core_model::ShellIntegrationMode,
+    },
     #[serde(rename_all = "camelCase")]
     HostKey {
         prompt_id: String,
