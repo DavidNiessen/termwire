@@ -1144,47 +1144,75 @@ h1 .plx {
   .phone-3 {
     opacity: clamp(0, var(--v) * 2.5 - 0.5, 1);
   }
+  /*
+   * Chips hang off the phone's sides, left and right in turn, so they never cover its screen:
+   * each is centred on an edge, half over the frame and half beside it.
+   */
   .chip {
-    --x: 50% !important;
+    padding: 6px 10px 6px 6px;
+    gap: 7px;
+    width: max-content;
+    max-width: 38vw;
+    font-size: 11.5px;
+    line-height: 1.25;
+    white-space: normal;
+    border-radius: 13px;
+  }
+  .chip-icon {
+    width: 22px;
+    height: 22px;
   }
   .c1 {
-    --y: 12% !important;
+    --x: 3% !important;
+    --y: 13% !important;
   }
   .c2 {
-    --y: 32% !important;
+    --x: 97% !important;
+    --y: 30% !important;
   }
   .c3 {
-    --y: 52% !important;
+    --x: 3% !important;
+    --y: 48% !important;
   }
   .c4 {
-    --y: 72% !important;
+    --x: 97% !important;
+    --y: 66% !important;
   }
   .c5 {
-    --y: 90% !important;
+    --x: 3% !important;
+    --y: 84% !important;
   }
   .c6 {
-    --y: 14% !important;
+    --x: 3% !important;
+    --y: 16% !important;
   }
   .c7 {
+    --x: 97% !important;
     --y: 38% !important;
   }
   .c8 {
-    --y: 62% !important;
+    --x: 3% !important;
+    --y: 60% !important;
   }
   .c9 {
-    --y: 86% !important;
+    --x: 97% !important;
+    --y: 82% !important;
   }
   .c10 {
+    --x: 3% !important;
     --y: 16% !important;
   }
   .c11 {
-    --y: 40% !important;
+    --x: 97% !important;
+    --y: 38% !important;
   }
   .c12 {
-    --y: 64% !important;
+    --x: 3% !important;
+    --y: 60% !important;
   }
   .c13 {
-    --y: 86% !important;
+    --x: 97% !important;
+    --y: 82% !important;
   }
   .cue {
     display: none;
