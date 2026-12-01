@@ -176,6 +176,8 @@ pub fn rekey(
             Err(e) => return Err(e),
         };
         let (kind, body) = open_chunk(old, &id, index, &record)?;
+        // Terminal output in the clear: wiped after use.
+        let body = zeroize::Zeroizing::new(body);
         dst.write_all(&seal_chunk(new, &id, index, kind, &body)?)?;
         index += 1;
         if kind == KIND_END {

@@ -147,7 +147,14 @@ fn open_key(provider: NCRYPT_PROV_HANDLE, name: &str) -> Result<(Handle, NCRYPT_
             NCRYPT_SILENT_FLAG,
         )
     }
-    .map_err(|_| Error::KeyNotFound)?;
+    .map_err(|e| {
+        // NTE_BAD_KEYSET, NTE_NOT_FOUND: the key is gone; anything else is a real error.
+        if matches!(e.code().0 as u32, 0x8009_0016 | 0x8009_0011) {
+            Error::KeyNotFound
+        } else {
+            platform("opening a TPM key", &e)
+        }
+    })?;
     Ok((Handle(key.into()), key))
 }
 

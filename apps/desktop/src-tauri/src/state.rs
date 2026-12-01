@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vault::Vault;
 
+/// A vault's entry in [`AppState::sessions`]: its name and id.
+pub type SessionKey = (String, uuid::Uuid);
+
 /// Name of the active vault plus the open vault itself.
 pub struct OpenVault {
     pub name: String,
@@ -28,10 +31,11 @@ pub struct AppState {
     /// vault between closing it and removing its file (which Windows cannot remove while a
     /// handle is open).
     pub deleting: Mutex<std::collections::HashSet<String>>,
-    /// Vaults (by id) unlocked since the app started, with their session PIN wrap: PIN and
-    /// device unlock of a session-bound vault work only while it has an entry. Never written
-    /// anywhere, so a restart needs another method first.
-    pub sessions: Mutex<std::collections::HashMap<uuid::Uuid, crate::unlock::QuickSession>>,
+    /// Vaults unlocked since the app started, with their session PIN wrap: PIN and device
+    /// unlock of a session-bound vault work only while it has an entry. Keyed by name and id
+    /// (a restored copy of a vault keeps its id). Never written anywhere, so a restart needs
+    /// another method first.
+    pub sessions: Mutex<std::collections::HashMap<SessionKey, crate::unlock::QuickSession>>,
     /// Set by a lock that found the vault's slot empty because sync has borrowed the vault
     /// (`commands::sync::Borrowed`): the vault is locked when it is put back.
     pub lock_pending: Arc<std::sync::atomic::AtomicBool>,

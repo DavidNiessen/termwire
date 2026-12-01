@@ -12,6 +12,7 @@ publish.workspace = true
 [dependencies]
 core-model = { path = "../core-model" }
 vault = { path = "../vault" }
+zeroize = "1"
 term-intel = { path = "../term-intel" }
 miniz_oxide = "0.8"
 serde = { version = "1", features = ["derive"] }
