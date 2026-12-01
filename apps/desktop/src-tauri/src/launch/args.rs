@@ -174,6 +174,52 @@ pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError>
     Ok(out)
 }
 
+/// Windows starts a command typed into Explorer's address bar, Run (Win+R) or a shell in the
+/// folder it was typed in, but cannot pass that folder as an argument (App Paths take none).
+/// So a launch without arguments opens a local tab in its working directory, unless that is
+/// Termwire's own folder (Start menu and taskbar shortcuts start there) or inside the Windows
+/// folder (autostart and services start in `System32`).
+pub fn bare_launch(
+    argv: &[String],
+    cwd: &str,
+    own_dir: Option<&str>,
+    system_dir: Option<&str>,
+) -> Option<LaunchRequest> {
+    if argv.len() != 1 || check_limits(argv, cwd).is_err() || cwd.is_empty() {
+        return None;
+    }
+    let norm = |p: &str| {
+        let p = p.replace('/', "\\").to_lowercase();
+        let trimmed = p.trim_end_matches('\\');
+        // Keep the root of a drive (`c:\`) or of a Unix path (`/`) distinguishable.
+        if trimmed.is_empty() || trimmed.ends_with(':') {
+            format!("{trimmed}\\")
+        } else {
+            trimmed.to_owned()
+        }
+    };
+    let here = norm(cwd);
+    if own_dir.is_some_and(|d| norm(d) == here) {
+        return None;
+    }
+    if let Some(sys) = system_dir.map(norm)
+        && (here == sys || here.starts_with(&format!("{}\\", sys.trim_end_matches('\\'))))
+    {
+        return None;
+    }
+    let dir: PathBuf = Path::new(cwd).components().collect();
+    if !dir.is_dir() {
+        return None;
+    }
+    Some(LaunchRequest::Local {
+        program: None,
+        args: Vec::new(),
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        title: None,
+        confirm: false,
+    })
+}
+
 /// `-e` takes the command as separate words (`-e vim file`) or, as many `x-terminal-emulator`
 /// callers pass it, as one string (`-e "vim file"`). A single word with spaces is split, unless
 /// it names an existing file (`-e "/opt/My Tools/run"`).
@@ -643,5 +689,60 @@ mod tests {
         assert_eq!(split("'open", false), Err(ArgError::Quote));
         assert_eq!(split("\"open", true), Err(ArgError::Quote));
         assert_eq!(split("''", false), Ok(vec![String::new()]));
+    }
+
+    #[test]
+    fn a_bare_launch_opens_a_tab_in_its_folder() {
+        let dir = tmp();
+        let here = bare_launch(&argv(&[]), &dir, Some(r"C:\Termwire"), Some(r"C:\Windows"));
+        assert_eq!(
+            here,
+            Some(LaunchRequest::Local {
+                program: None,
+                args: Vec::new(),
+                cwd: Some(dir.clone()),
+                title: None,
+                confirm: false,
+            })
+        );
+        // Arguments are the regular command line's business.
+        assert_eq!(bare_launch(&argv(&["-e", "htop"]), &dir, None, None), None);
+        assert_eq!(bare_launch(&argv(&[&dir]), &dir, None, None), None);
+        // A folder that does not exist (any more) opens nothing.
+        assert_eq!(bare_launch(&argv(&[]), "/no/such/dir", None, None), None);
+        assert_eq!(bare_launch(&argv(&[]), "", None, None), None);
+    }
+
+    #[test]
+    fn shortcuts_and_system_launches_open_nothing() {
+        let dir = tmp();
+        // Start menu shortcuts start in Termwire's own folder (any case, any trailing slash).
+        assert_eq!(
+            bare_launch(
+                &argv(&[]),
+                &dir,
+                Some(&format!("{}/", dir.to_uppercase())),
+                None
+            ),
+            None
+        );
+        // Autostart and services start in System32.
+        assert_eq!(bare_launch(&argv(&[]), &dir, None, Some(&dir)), None);
+        let parent = std::path::Path::new(&dir)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        assert_eq!(bare_launch(&argv(&[]), &dir, None, Some(&parent)), None);
+        // A sibling whose name merely starts like the Windows folder is not inside it.
+        assert!(bare_launch(&argv(&[]), &dir, None, Some(&format!("{dir}x"))).is_some());
+        assert!(
+            bare_launch(
+                &argv(&[]),
+                &dir,
+                Some(r"C:\Program Files\Termwire"),
+                Some(r"C:\Windows")
+            )
+            .is_some()
+        );
     }
 }
