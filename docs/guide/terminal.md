@@ -103,6 +103,19 @@ With [shell integration](#shell-integration), every command and its output form 
 - while you scroll through long output, the command it belongs to stays visible at the top — click it to jump there;
 - when a command that ran 10 seconds or longer finishes while you are in another tab or app, Termwire tells you, with a link back to the tab. Change the threshold (or turn it off with `0`) in **Settings → Terminal → Command blocks**.
 
+### Block rendering
+
+With **block rendering** (on by default, **Settings → Terminal → Command blocks → Block rendering**), finished commands leave the terminal: each becomes a card above the prompt, as in Warp, and the terminal itself only holds the prompt and the command that runs. Output from before the first prompt (the login message) gets a card of its own.
+
+- A card shows the prompt and command line as its header, with the exit status and duration at the right. While you scroll through long output, its header stays at the top. Failed commands are tinted red.
+- Hover a card to **fold** it to its command (the arrow on its left) or open its **menu** (`…`): the same actions as the badge menu above.
+- Select text in cards with the mouse and copy it with <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>⌘</kbd>+<kbd>C</kbd>) or the right-click menu. <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click opens a link. Typing anywhere goes to the prompt and scrolls back down to it.
+- **Find** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) goes through the cards, **hint mode** labels what is visible in cards too, and jumping between commands moves card by card. <kbd>Shift</kbd>+<kbd>PageUp</kbd>/<kbd>PageDown</kbd> scroll through them. [Copy mode](#copy-mode) shows the whole terminal, as without block rendering, until you leave it.
+- Outputs longer than 2,000 lines show their first and last 500 lines, with a button for the rest. The cards keep as many lines as the terminal's scrollback setting; the oldest go first.
+- Inline images go along into their card.
+- `clear` (anything that clears the scrollback) and **Clear** remove the cards. Full-screen programs (`vim`, `htop`, `less`) get the whole terminal while they run, and the cards come back when they exit.
+- The terminal itself does not change: rows that became cards are only hidden, so the shell (and Windows' ConPTY, which redraws the screen at fixed positions) sees it exactly as before, and turning the setting off shows everything in the terminal again. cmd reports no command lines, so it keeps classic rendering.
+
 ## Mistyped commands
 
 When a command fails because it does not exist, Termwire offers the closest installed command — `gti status` → `git status` — right under the next prompt. <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it, <kbd>Tab</kbd> puts it on the prompt to edit, and <kbd>Esc</kbd> or typing something else dismisses it. The rest of the line is kept.
