@@ -12,6 +12,8 @@
  */
 import { computed } from 'vue';
 
+import { useSettled } from '../../composables/motion';
+
 const props = withDefaults(
   defineProps<{
     source: string;
@@ -59,12 +61,18 @@ const parsed = computed(() => {
   const end = props.start + n * props.step;
   let k = 0;
   for (const s of segments) if (s.tone) s.hl = end + 120 + 170 * k++;
-  return { segments, last: n - 1 };
+  return { segments, last: n - 1, end: end + 120 + 170 * k + 3000 };
 });
+/** After the highlights have landed and the cursor has blinked out. */
+const settled = useSettled(parsed.value.end);
 </script>
 
 <template>
-  <span class="stream" :style="{ '--start': `${start}ms`, '--step': `${step}ms` }">
+  <span
+    class="stream"
+    :class="{ settled }"
+    :style="{ '--start': `${start}ms`, '--step': `${step}ms` }"
+  >
     <template v-for="(seg, si) in parsed.segments" :key="si">
       <span v-if="seg.tone" class="kw" :style="{ '--tone': seg.tone, '--hl': `${seg.hl}ms` }"
         ><template v-for="(t, ti) in seg.tokens" :key="ti"
@@ -166,6 +174,17 @@ const parsed = computed(() => {
     color: color-mix(in oklab, var(--tone) var(--kw-mix), var(--text));
     background-size: 100% 0.32em;
   }
+}
+
+/* Once played, the animations come off: words and highlights stay as they ended. */
+.settled .tok,
+.settled .tok::after {
+  animation: none;
+}
+.settled .kw {
+  animation: none;
+  color: color-mix(in oklab, var(--tone) var(--kw-mix), var(--text));
+  background-size: 100% 0.32em;
 }
 
 @media (prefers-reduced-motion: reduce) {

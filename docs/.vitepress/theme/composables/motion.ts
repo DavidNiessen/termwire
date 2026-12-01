@@ -12,6 +12,23 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
+/**
+ * `true` once a one-off entrance has had `ms` to play. Finished CSS animations that keep their
+ * end state (`fill: both` / `forwards`) stay attached and are sampled again on every style
+ * recalculation; for text animated letter by letter that is hundreds of animations re-run on
+ * every scroll frame. Components switch their animations off once this turns true, leaving the
+ * same end state in plain CSS.
+ */
+export function useSettled(ms: number): Ref<boolean> {
+  const settled = ref(false);
+  let timer = 0;
+  onMounted(() => {
+    timer = window.setTimeout(() => (settled.value = true), prefersReducedMotion() ? 0 : ms);
+  });
+  onBeforeUnmount(() => clearTimeout(timer));
+  return settled;
+}
+
 /** Reactive `prefers-reduced-motion`, `false` until mounted. */
 export function useReducedMotion(): Ref<boolean> {
   const reduced = ref(false);

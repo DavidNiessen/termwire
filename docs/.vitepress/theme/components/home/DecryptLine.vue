@@ -13,7 +13,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-import { prefersReducedMotion } from '../../composables/motion';
+import { prefersReducedMotion, useSettled } from '../../composables/motion';
 
 const props = withDefaults(defineProps<{ text: string; delay?: number; duration?: number }>(), {
   delay: 600,
@@ -54,6 +54,8 @@ const words = computed(() => {
 });
 
 const root = ref<HTMLElement | null>(null);
+/** After the last letter has locked in. */
+const settled = useSettled(props.delay + props.duration + 1500);
 let raf = 0;
 
 onMounted(() => {
@@ -91,6 +93,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
   <span
     ref="root"
     class="decrypt"
+    :class="{ settled }"
     :style="{ '--delay': `${delay}ms`, '--step': `${step}ms`, '--lead': `${CHURN_LEAD}ms` }"
   >
     <span class="sr-only">{{ text }}</span>
@@ -214,6 +217,15 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
     left: 100%;
     opacity: 1;
   }
+}
+
+/* Once decrypted, the animations come off and the ciphertext goes. */
+.settled :is(.glyphs, .plain),
+.settled .ch::before {
+  animation: none;
+}
+.settled .cipher {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

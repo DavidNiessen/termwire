@@ -8,6 +8,8 @@
  */
 import { computed } from 'vue';
 
+import { useSettled } from '../../composables/motion';
+
 const props = withDefaults(
   defineProps<{
     text: string;
@@ -33,11 +35,14 @@ const words = computed(() => {
 
 /** When the last letter is accepted. */
 const end = computed(() => props.start + props.step * ([...props.text].length - 1));
+/** After the last letter is accepted and the caret has blinked out. */
+const settled = useSettled(end.value + 6000);
 </script>
 
 <template>
   <span
     class="accept"
+    :class="{ settled }"
     :style="{
       '--ghost': `${ghost}ms`,
       '--start': `${start}ms`,
@@ -160,6 +165,13 @@ const end = computed(() => props.start + props.step * ([...props.text].length - 
   100% {
     opacity: 0;
   }
+}
+
+/* Once played, the animations come off: the letters stay as they ended. */
+.settled :is(.glyphs, .ch),
+.settled .ch::after,
+.settled .first::before {
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
