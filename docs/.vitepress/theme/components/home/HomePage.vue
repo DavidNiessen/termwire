@@ -9,12 +9,14 @@ import FinalCta from './FinalCta.vue';
 import HeroSection from './HeroSection.vue';
 import SyncFlow from './SyncFlow.vue';
 import TrustList from './TrustList.vue';
+import WireJourney from './WireJourney.vue';
 </script>
 
 <template>
   <div class="home">
     <HeroSection />
     <FeatureMarquee />
+    <WireJourney />
     <AppTour />
     <DecryptLens />
     <FeatureGrid />
