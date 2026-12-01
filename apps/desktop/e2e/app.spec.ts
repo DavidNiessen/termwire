@@ -93,17 +93,17 @@ test('shows commands as blocks, searches history and suggests inline', async ({
     page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
   await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
 
-  // A failing command gets a red card with its exit status.
+  // A failing command gets a red card.
   await page.keyboard.type('false\r');
   const card = page.locator('[data-testid="block-card"][data-failed]').first();
-  await expect(card.getByTestId('block-card-status')).toContainText('✗ 1');
+  await expect(card).toContainText('false');
   // The context bar shows the directory, the git branch and the last exit status.
   const bar = page.getByTestId('context-bar');
   await expect(bar).toContainText('~');
   await expect(bar).toContainText('main');
   await expect(bar).toContainText('Exit status 1');
   await card.getByTestId('block-card-menu').click();
-  const menu = page.getByTestId('block-menu');
+  const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem', { name: 'Run again' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();

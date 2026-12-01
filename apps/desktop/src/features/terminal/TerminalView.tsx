@@ -43,7 +43,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { askConfirm } from '@/components/ask';
-import { PointMenu } from '@/components/ui/overlay';
+import { PointMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
@@ -70,7 +70,7 @@ import {
   type GhostView,
   type PopupView,
 } from './autocomplete/controller';
-import { BlockMenu, type BlockInfo, type BlockMenuView } from './BlockMenu';
+import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView/blockMenu';
 import { BlockList, LiveHeader, type CardActions, type CardMatch } from './blockView/BlockList';
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
 import { searchCards, searchRows, type RowMatch } from './blockView/search';
@@ -81,8 +81,8 @@ import {
   type SnapshotOptions,
   type StyledLine,
 } from './blockView/snapshot';
-import { BlockPanel } from './BlockPanel';
-import { blockMarkdown, type PinnedBlock } from './blockTools';
+import { blockMarkdown } from './blockTools';
+import { newSnippet, SnippetEditor } from '../snippets/SnippetsView';
 import {
   attachBlocks,
   badgeText,
@@ -151,6 +151,7 @@ import {
   type LineSelection,
 } from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
+import { requestClose, splitPane } from './tabActions';
 
 /** Where path suggestions can be listed for this tab. */
 function pathSource(tab: TerminalTab): PathSource {
@@ -175,9 +176,6 @@ const IMAGE_STORAGE_MB = 64;
 
 /** How long a new session waits for an idle prompt to load shell integration into. */
 const AUTO_INTEGRATION_MS = 30_000;
-
-/** Command blocks kept in the block panel at most. */
-const MAX_PINNED = 50;
 
 /** How often host vitals are read while the tab is on screen. */
 const VITALS_INTERVAL_MS = 5000;
@@ -228,6 +226,16 @@ function cardInfo(c: Card, id: number): BlockInfo {
   };
 }
 
+/** A prompt's text without the command line at its end. */
+function promptText(lines: StyledLine[], command: string): string {
+  const text = lines
+    .map((l) => l.runs.map((r) => r.text).join(''))
+    .join('\n')
+    .trimEnd();
+  const cmd = command.trim();
+  return (cmd && text.endsWith(cmd) ? text.slice(0, -cmd.length) : text).trimEnd();
+}
+
 /** A card as plain text: its prompt and command line, then its output. */
 function cardText(c: Card): string {
   const prompt = c.prompt.map((l) => l.runs.map((r) => r.text).join('')).join('\n');
@@ -267,7 +275,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [closedReason, setClosedReason] = useState<string | null>(null);
   const [ghost, setGhost] = useState<GhostView | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
-  const [blockMenu, setBlockMenu] = useState<BlockMenuView | null>(null);
+  /** The block menu: where it is open, and its items (built when it opens). */
+  const [blockMenu, setBlockMenu] = useState<{
+    x: number;
+    y: number;
+    items: MenuItemDef[];
+  } | null>(null);
+  /** Opens the block menu (set each render: the items use the latest state). */
+  const openBlockMenuRef = useRef<(m: BlockMenuState) => void>(() => undefined);
+  /** A command being saved as a snippet (from the block menu). */
+  const [snippetDraft, setSnippetDraft] = useState<string | null>(null);
+  /** Bookmarked cards, and cards whose output is filtered (with the filter text), by key. */
+  const [bookmarks, setBookmarks] = useState<ReadonlySet<number>>(() => new Set());
+  const [filters, setFilters] = useState<ReadonlyMap<number, string>>(() => new Map());
+  /** Find within one card (block menu), by key. */
+  const [searchScope, setSearchScope] = useState<number | null>(null);
+  const searchScopeRef = useRef<number | null>(null);
+  /** The latest context bar view: the git branch a command ran on. */
+  const contextViewRef = useRef<TermContextView | null>(null);
   /** The command header pinned at the top while its output fills the screen. */
   const [sticky, setSticky] = useState<{
     id: number;
@@ -305,11 +330,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const splitterRef = useRef(new ControlSplitter());
   /** Files from the OS dragged over this terminal: where they would be uploaded. */
   const [dropDir, setDropDir] = useState<string | null>(null);
-  /** Command blocks pinned to the block panel (snapshots), and whether it is open. */
-  const [pinned, setPinned] = useState<PinnedBlock[]>([]);
-  const [blockPanel, setBlockPanel] = useState(false);
-  /** The two pinned blocks being compared in the panel. */
-  const [compare, setCompare] = useState<[number, number] | null>(null);
   /** Copy mode: a cursor and selection moved through the scrollback with the keyboard. */
   const [copyMode, setCopyMode] = useState<CopyState | null>(null);
   /** Where copy mode's cursor is drawn (screen row and column). */
@@ -689,13 +709,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         blockFinishedRef.current(b);
       },
       onBadge: (b, rect) => {
-        const root = rootRef.current?.getBoundingClientRect();
-        if (!root) return;
-        setBlockMenu({
+        openBlockMenuRef.current({
+          x: rect.left,
+          y: rect.bottom + 2,
           block: b,
           output: () => blocks.outputOf(b),
-          left: rect.right - root.left,
-          top: rect.bottom - root.top + 4,
+          prompt: () => promptText(blockViewRef.current?.promptOf(b) ?? [], b.command),
+          branch: contextViewRef.current?.gitHead ?? null,
+          card: null,
+          selection: term.getSelection(),
         });
       },
     });
@@ -751,15 +773,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         const limit = settingsRef.current.scrollback;
         // The command line as it was coloured while typed.
         const dialect = dialectRef.current();
+        const branch = contextViewRef.current?.gitHead ?? null;
         const added = captured.map((c) =>
           c.kind === 'command' && settingsRef.current.syntaxHighlight
             ? {
                 ...c,
+                branch,
                 prompt: colourCommand(c.prompt, c.command, dialect, {
                   shapes: (name) => commandShapes(dialect, () => undefined)?.[name],
                 }),
               }
-            : c,
+            : { ...c, branch },
         );
         let next = [...cardsRef.current, ...added];
         // The cards keep as many lines as the terminal's scrollback would.
@@ -778,6 +802,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setFolded(new Set());
         selectedCardRef.current = null;
         setSelectedCard(null);
+        setBookmarks(new Set());
+        setFilters(new Map());
       },
       onMode: (m) => {
         viewModeRef.current = m;
@@ -1781,9 +1807,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setHintMode({ hints, typed: '', geometry });
         return true;
       }
-      case 'blockPanel':
-        setBlockPanel((open) => !open);
-        return true;
       case 'copyMode': {
         if (term.buffer.active.type !== 'normal') return false;
         const buf = term.buffer.active;
@@ -1817,6 +1840,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     blockFinishedRef.current = onBlockFinished;
     contextRef.current = () => void refreshContext();
   });
+
+  useEffect(() => {
+    contextViewRef.current = context;
+  }, [context]);
 
   // Block rendering: the terminal keeps the height of the whole area (its size for the
   // shell does not change), while only its rows in use show under the cards.
@@ -1860,6 +1887,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       '--vp-sep': solidColor(th.foreground) ?? '#888888',
       // The selected block, in the theme's blue as Warp's selection.
       '--vp-select': solidColor(th.blue) ?? '#3b82f6',
+      '--vp-bookmark': solidColor(th.yellow) ?? '#e5b84a',
     } as CSSProperties;
   }, [themeId, scheme, preset]);
   const layout: ViewMode = copyMode ? 'classic' : viewMode;
@@ -2349,6 +2377,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     cardSearchRef.current = { matches: [], live: [], index: -1 };
     setCardMatches([]);
     setCurrentMatch(null);
+    searchScopeRef.current = null;
+    setSearchScope(null);
   };
 
   // The selected match in the cards is scrolled into view.
@@ -2379,10 +2409,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         let { matches, live, index } = cs;
         const xterm = termRef.current;
         if (dir === 'live') {
-          matches = searchCards(cardsRef.current, term, options);
+          // Within one block (its menu), or all of them.
+          const scope = searchScopeRef.current;
+          matches = searchCards(
+            scope === null ? cardsRef.current : cardsRef.current.filter((c) => c.key === scope),
+            term,
+            options,
+          );
           // The live part: the output of a command that runs (not the prompt being typed).
           live = [];
-          const runningBlock = blocksRef.current?.blocks().at(-1);
+          const runningBlock = scope === null ? blocksRef.current?.blocks().at(-1) : undefined;
           const output = runningBlock?.finishedAt === null ? runningBlock.output : null;
           if (xterm && output && !output.isDisposed) {
             const buf = xterm.buffer.active;
@@ -2549,20 +2585,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     triggerHitRef.current = onTriggerHit;
   });
 
-  /** A snapshot of `b` for the block panel: its output stays when the scrollback moves on. */
   const cardActionsRef = useRef<{
     copy: (card: Card) => void;
-    pin: (card: Card) => void;
     select: (key: number) => void;
-  }>({ copy: () => undefined, pin: () => undefined, select: () => undefined });
-  const openCardMenu = useCallback((card: Card, rect: DOMRect) => {
-    const root = rootRef.current?.getBoundingClientRect();
-    if (!root || card.blockId === null) return;
-    setBlockMenu({
+    filter: (key: number, value: string | null) => void;
+  }>({ copy: () => undefined, select: () => undefined, filter: () => undefined });
+  /** Opens the block menu of a card at a point (client coordinates). */
+  const openCardMenu = useCallback((card: Card, x: number, y: number) => {
+    if (card.blockId === null) return;
+    openBlockMenuRef.current({
+      x,
+      y,
       block: cardInfo(card, card.blockId),
       output: () => card.outputText,
-      left: rect.right - root.left,
-      top: rect.bottom - root.top + 4,
+      prompt: () => promptText(card.prompt, card.command),
+      branch: card.branch ?? null,
+      card: card.key,
+      selection: window.getSelection()?.toString() ?? '',
     });
   }, []);
   const toggleFold = useCallback((key: number) => {
@@ -2572,43 +2611,158 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       return next;
     });
   }, []);
+  const toggleBookmark = (key: number) =>
+    setBookmarks((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   /** The cards' actions: a stable object (the cards are memoised), calling the latest code. */
   const cardActions = useMemo<CardActions>(
     () => ({
       onToggle: toggleFold,
-      onMenu: openCardMenu,
+      onMenu: (card, anchor) => openCardMenu(card, anchor.right - 4, anchor.bottom + 2),
       onCopy: (card) => cardActionsRef.current.copy(card),
-      onPin: (card) => cardActionsRef.current.pin(card),
       onSelect: (key) => cardActionsRef.current.select(key),
+      onFilter: (key, value) => cardActionsRef.current.filter(key, value),
     }),
     [toggleFold, openCardMenu],
   );
-  const snapshot = (b: BlockInfo, output: string): PinnedBlock => ({
-    id: b.id,
-    command: b.command,
-    output,
-    exit: b.exit,
-    ms: b.startedAt !== null && b.finishedAt !== null ? b.finishedAt - b.startedAt : null,
-    cwd: b.cwd,
-    finishedAt: b.finishedAt,
-  });
-  /** Pins blocks to the panel (kept in the order they ran, at most `MAX_PINNED`). */
-  const pin = (...blocks: PinnedBlock[]) =>
-    setPinned((cur) => {
-      const add = blocks.filter((b) => !cur.some((p) => p.id === b.id));
-      return [...cur, ...add].sort((a, b) => a.id - b.id).slice(-MAX_PINNED);
-    });
 
   useEffect(() => {
     cardActionsRef.current = {
       copy: copyCard,
-      pin: (card) => {
-        if (card.blockId === null) return;
-        pin(snapshot(cardInfo(card, card.blockId), card.outputText));
-        setBlockPanel(true);
-      },
-      select: (key) => selectCard(selectedCardRef.current === key ? null : key),
+      select: (key) => selectCard(key),
+      filter: (key, value) =>
+        setFilters((cur) => {
+          const next = new Map(cur);
+          if (value === null) next.delete(key);
+          else next.set(key, value);
+          return next;
+        }),
     };
+  });
+
+  /** The card element of `key`, in block rendering. */
+  const cardElement = (key: number) =>
+    scrollRef.current?.querySelector<HTMLElement>(
+      `[data-testid="block-card"][data-key="${String(key)}"]`,
+    ) ?? null;
+
+  /** The shortcut of an action as menus show it. */
+  const shortcutLabel = (id: string): string | undefined => {
+    const fixed: Record<string, string> = { copy: 'Mod+C', bookmark: 'Mod+Shift+B' };
+    const keys =
+      fixed[id] ?? (useKeymap.getState().keymap as Partial<Record<string, string[]>>)[id]?.[0];
+    return keys ? formatShortcut(platform, keys) : undefined;
+  };
+
+  /** The block menu's items for its block. */
+  const blockMenuEntries = (m: BlockMenuState) => {
+    const key = m.card;
+    const back = () => termRef.current?.focus();
+    const copy = (text: string) => {
+      void writeText(text).then(() => toast.success(t('terminal.block.copied')));
+      back();
+    };
+    const liveBlock = () => blocksRef.current?.blocks().find((x) => x.id === m.block.id) ?? null;
+    return blockMenuItems(m, {
+      t,
+      shortcut: shortcutLabel,
+      aiEnabled: ai.enabled,
+      agentsEnabled,
+      inSplit: Boolean(tab.workspace),
+      folded: key !== null && folded.has(key),
+      filtering: key !== null && filters.has(key),
+      bookmarked: key !== null && bookmarks.has(key),
+      copy,
+      copyMarkdown: () =>
+        void writeText(
+          blockMarkdown({ command: m.block.command, output: m.output(), exit: m.block.exit }),
+        ).then(() => toast.success(t('terminal.block.markdownCopied'))),
+      paste: () => {
+        back();
+        runActionRef.current('paste');
+      },
+      saveSnippet: () => setSnippetDraft(m.block.command),
+      fix: () => {
+        back();
+        setInlineAi({ id: ++inlineAiId.current, request: { mode: 'fix' }, selection: '' });
+      },
+      agentPrompt: () =>
+        void writeText(
+          t('terminal.block.agentPrompt', {
+            title: tab.title,
+            id: tab.sessionId ?? '',
+            command: m.block.command,
+          }),
+        ).then(() => toast.success(t('terminal.block.agentPromptCopied'))),
+      find: () => {
+        if (key === null) return;
+        searchScopeRef.current = key;
+        setSearchScope(key);
+        setSearchOpen(true);
+        if (searchTerm) runSearch('live', searchTerm);
+      },
+      toggleFilter: () => {
+        if (key !== null) cardActionsRef.current.filter(key, filters.has(key) ? null : '');
+      },
+      toggleBookmark: () => {
+        if (key !== null) toggleBookmark(key);
+      },
+      scrollTop: () => {
+        if (key !== null) {
+          const el = cardElement(key);
+          const sc = scrollRef.current;
+          if (el && sc) {
+            stuckRef.current = false;
+            sc.scrollTop = el.offsetTop;
+          }
+          return;
+        }
+        const b = liveBlock();
+        if (b) blocksRef.current?.reveal(b);
+      },
+      scrollBottom: () => {
+        if (key !== null) {
+          const el = cardElement(key);
+          const sc = scrollRef.current;
+          if (el && sc) {
+            stuckRef.current = false;
+            sc.scrollTop = Math.max(0, el.offsetTop + el.offsetHeight - sc.clientHeight);
+          }
+          return;
+        }
+        const b = liveBlock();
+        const term = termRef.current;
+        if (b?.end && !b.end.isDisposed && term) {
+          term.scrollToLine(Math.max(0, b.end.line - term.rows + 1));
+        }
+      },
+      toggleFold: () => {
+        if (key !== null) toggleFold(key);
+      },
+      rerun: () => {
+        back();
+        putLine(m.block.command, true);
+      },
+      clear: () => {
+        back();
+        runActionRef.current('clear');
+      },
+      split: (side) => splitPane(tab.id, side),
+      maximize: () => {
+        if (tab.workspace) useApp.getState().toggleZoom(tab.workspace, tab.id);
+      },
+      closePane: () => {
+        if (tab.workspace) requestClose(tab.workspace, tab.id);
+        else requestClose(tab.id);
+      },
+    });
+  };
+
+  useEffect(() => {
+    openBlockMenuRef.current = (m) => setBlockMenu({ x: m.x, y: m.y, items: blockMenuEntries(m) });
   });
 
   /** Uses a hint: copies its text, or with `alternate` opens a link / types it at the prompt. */
@@ -2798,6 +2952,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" style={{ background }}>
       {searchOpen ? (
         <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-xl border p-1">
+          {searchScope !== null ? (
+            <button
+              type="button"
+              data-testid="search-scope"
+              title={t('terminal.blockMenu.searchAll')}
+              onClick={() => {
+                searchScopeRef.current = null;
+                setSearchScope(null);
+                runSearch('live');
+              }}
+              className="bg-surface-3 text-muted hover:text-text flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium whitespace-nowrap"
+            >
+              {t('terminal.blockMenu.inBlock')}
+              <X className="size-3" />
+            </button>
+          ) : null}
           <Input
             autoFocus
             aria-label={t('terminal.search')}
@@ -2963,6 +3133,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                     return;
                   }
                 }
+                if (selected && mod && e.shiftKey && e.key.toLowerCase() === 'b') {
+                  e.preventDefault();
+                  toggleBookmark(selected.key);
+                  return;
+                }
                 if (
                   selected &&
                   mod &&
@@ -2992,6 +3167,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
+                // Over a block: its menu (as in Warp); elsewhere the terminal's.
+                const el = (e.target as HTMLElement).closest<HTMLElement>(
+                  '[data-testid="block-card"]',
+                );
+                const card = cardsRef.current.find((c) => String(c.key) === el?.dataset.key);
+                if (card && card.blockId !== null) {
+                  openCardMenu(card, e.clientX, e.clientY);
+                  return;
+                }
                 const text = window.getSelection()?.toString() ?? '';
                 setTermMenu({ x: e.clientX, y: e.clientY, selection: Boolean(text), text });
               }}
@@ -3002,6 +3186,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 scheme={cardScheme}
                 folded={folded}
                 selected={selectedCard}
+                bookmarks={bookmarks}
+                filters={filters}
+                showStatus={settings.blockStatus}
                 matches={cardMatches}
                 current={currentMatch}
                 actions={cardActions}
@@ -3143,22 +3330,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             {t('terminal.upload.drop', { dir: dropDir === '~' ? '~' : shortenHome(dropDir) })}
           </span>
         </div>
-      ) : null}
-
-      {blockPanel ? (
-        <BlockPanel
-          blocks={pinned}
-          compare={compare}
-          onCompare={setCompare}
-          onUnpin={(id) => {
-            setPinned((cur) => cur.filter((p) => p.id !== id));
-            setCompare((c) => (c?.includes(id) ? null : c));
-          }}
-          onClose={() => {
-            setBlockPanel(false);
-            termRef.current?.focus();
-          }}
-        />
       ) : null}
 
       {copyMode && copyView ? (
@@ -3359,65 +3530,21 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         />
       ) : null}
       {blockMenu ? (
-        <BlockMenu
-          view={blockMenu}
-          aiEnabled={ai.enabled}
-          agentsEnabled={agentsEnabled}
+        <PointMenu
+          x={blockMenu.x}
+          y={blockMenu.y}
+          items={blockMenu.items}
+          dense
+          onClose={() => setBlockMenu(null)}
+        />
+      ) : null}
+      {snippetDraft !== null ? (
+        <SnippetEditor
+          snippet={newSnippet(snippetDraft)}
           onClose={() => {
-            setBlockMenu(null);
+            setSnippetDraft(null);
             termRef.current?.focus();
           }}
-          onCopyCommand={() => void writeText(blockMenu.block.command)}
-          onCopyOutput={() =>
-            void writeText(blockMenu.output()).then(() => toast.success(t('terminal.block.copied')))
-          }
-          onCopyBoth={() =>
-            void writeText(blockText(blockMenu.block.command, blockMenu.output())).then(() =>
-              toast.success(t('terminal.block.copied')),
-            )
-          }
-          onRerun={() => putLine(blockMenu.block.command, true)}
-          onFix={() => {
-            setBlockMenu(null);
-            termRef.current?.focus();
-            setInlineAi({ id: ++inlineAiId.current, request: { mode: 'fix' }, selection: '' });
-          }}
-          onPin={() => {
-            pin(snapshot(blockMenu.block, blockMenu.output()));
-            setBlockPanel(true);
-          }}
-          onCopyMarkdown={() =>
-            void writeText(blockMarkdown(snapshot(blockMenu.block, blockMenu.output()))).then(() =>
-              toast.success(t('terminal.blockPanel.markdownCopied')),
-            )
-          }
-          onComparePrevious={() => {
-            const b = blockMenu.block;
-            const previous = finishedCommands()
-              .filter(
-                (x) =>
-                  x.info.id < b.id &&
-                  x.info.finishedAt !== null &&
-                  x.info.command.trim() === b.command.trim(),
-              )
-              .at(-1);
-            if (!previous) {
-              toast(t('terminal.block.noPrevious'));
-              return;
-            }
-            pin(snapshot(previous.info, previous.output()), snapshot(b, blockMenu.output()));
-            setCompare([previous.info.id, b.id]);
-            setBlockPanel(true);
-          }}
-          onExplain={() =>
-            void writeText(
-              t('terminal.block.agentPrompt', {
-                title: tab.title,
-                id: tab.sessionId ?? '',
-                command: blockMenu.block.command,
-              }),
-            ).then(() => toast.success(t('terminal.block.agentPromptCopied')))
-          }
         />
       ) : null}
 

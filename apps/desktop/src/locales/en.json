@@ -726,7 +726,9 @@
     "tmuxIntegration": "tmux integration",
     "tmuxIntegrationHint": "When you run tmux -CC (or tmux -CC attach), show tmux windows as tabs and its panes as native splits with their own scrollback. They keep running on the server when you detach or the connection drops.",
     "blockRendering": "Block rendering",
-    "blockRenderingHint": "Finished commands move out of the terminal into blocks above the prompt, each with its prompt as a header that stays on top while scrolling, a fold toggle and a menu. Full-screen programs still get the whole terminal. Needs shell integration; off in cmd."
+    "blockRenderingHint": "Finished commands move out of the terminal into blocks above the prompt, each with its prompt as a header that stays on top while scrolling, a fold toggle and a menu. Full-screen programs still get the whole terminal. Needs shell integration; off in cmd.",
+    "blockStatus": "Exit status and duration on blocks",
+    "blockStatusHint": "Show how a command ended and how long it took at the right of its block. Failed commands are tinted red either way."
   },
   "sftp": {
     "actions": "Actions",
@@ -855,8 +857,7 @@
     "resizePaneDown": "Move divider down",
     "zoomPane": "Maximize / restore pane",
     "hints": "Select text by hint",
-    "copyMode": "Copy mode",
-    "blockPanel": "Pinned commands"
+    "copyMode": "Copy mode"
   },
   "snippets": {
     "all": "All",
@@ -1121,10 +1122,7 @@
     },
     "block": {
       "menu": "Command actions",
-      "noStatus": "No exit status",
       "exit": "Exit status {{code}}",
-      "copyCommand": "Copy command",
-      "copyOutput": "Copy output",
       "copyBoth": "Copy command and output",
       "rerun": "Run again",
       "fix": "Fix with AI",
@@ -1137,12 +1135,8 @@
       "jumpToCommand": "Jump to the command",
       "agentPrompt": "In Termwire, use read_terminal on the terminal “{{title}}” (id {{id}}) and explain why `{{command}}` failed and how to fix it.",
       "agentPromptCopied": "Prompt copied: paste it into Claude Code, Cursor or another agent connected to Termwire",
-      "pin": "Pin to the block panel",
-      "pinned": "Pinned: open the block panel to fold, filter or compare it",
-      "copyMarkdown": "Copy as Markdown",
-      "comparePrevious": "Compare with the previous run",
-      "noPrevious": "This command has not run before in this terminal",
-      "running": "Running"
+      "running": "Running",
+      "markdownCopied": "Copied as Markdown"
     },
     "integration": {
       "already": "Shell integration is already active in this session",
@@ -1201,24 +1195,6 @@
       "copied_one": "Copied {{count}} line",
       "copied_other": "Copied {{count}} lines"
     },
-    "blockPanel": {
-      "title": "Pinned commands",
-      "empty": "Pin a command from its status badge menu to keep its output here: folded, filterable and comparable.",
-      "hint": "Mark two commands with the compare button to see what changed between them.",
-      "fold": "Fold the output",
-      "unfold": "Show the output",
-      "markCompare": "Mark for comparing",
-      "compare": "Compare",
-      "copyMarkdown": "Copy as Markdown",
-      "markdownCopied": "Copied as Markdown",
-      "unpin": "Unpin",
-      "filter": "Filter lines (text or /regex/)",
-      "noLines": "No lines match",
-      "matches_one": "{{count}} matching line",
-      "matches_other": "{{count}} matching lines",
-      "back": "Back to the list",
-      "same": "The outputs are the same."
-    },
     "triggers": {
       "matched": "Trigger matched in {{title}}",
       "offer": "Put “{{name}}” on the prompt"
@@ -1250,11 +1226,46 @@
     },
     "blockView": {
       "label": "Finished commands",
-      "fold": "Fold output",
-      "unfold": "Show output",
+      "fold": "Click to collapse",
+      "unfold": "Click to expand",
       "showHidden": "Show {{count}} more lines",
       "toCommand": "Scroll to the command",
-      "running": "Running"
+      "running": "Running",
+      "lines_one": "{{count}} line",
+      "lines_other": "{{count}} lines"
+    },
+    "blockMenu": {
+      "copy": "Copy",
+      "copyCommand": "Copy command",
+      "copyOutput": "Copy output",
+      "copyPrompt": "Copy prompt",
+      "copyCwd": "Copy working directory",
+      "copyBranch": "Copy git branch",
+      "paste": "Paste",
+      "copyMarkdown": "Copy as Markdown",
+      "saveSnippet": "Save as snippet…",
+      "find": "Find within block",
+      "filter": "Filter block output",
+      "filterOff": "Stop filtering",
+      "filterLabel": "Filter lines (text or /regex/)",
+      "filterCount_one": "{{count}} line",
+      "filterCount_other": "{{count}} lines",
+      "bookmark": "Bookmark",
+      "unbookmark": "Remove bookmark",
+      "bookmarked": "Bookmarked",
+      "scrollTop": "Scroll to top of block",
+      "scrollBottom": "Scroll to bottom of block",
+      "collapse": "Collapse block",
+      "expand": "Expand block",
+      "clear": "Clear blocks",
+      "splitRight": "Split pane right",
+      "splitLeft": "Split pane left",
+      "splitDown": "Split pane down",
+      "splitUp": "Split pane up",
+      "maximize": "Maximize pane",
+      "closePane": "Close pane",
+      "inBlock": "In block",
+      "searchAll": "Search all blocks"
     }
   },
   "window": {

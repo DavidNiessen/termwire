@@ -41,6 +41,8 @@ export interface TerminalSettings {
    * with its prompt as a header (needs shell integration).
    */
   blockRendering: boolean;
+  /** Exit status and duration at the right of each block (block rendering). */
+  blockStatus: boolean;
   /** Tell when a command that ran at least this many seconds finishes in the background. */
   notifyAfterSeconds: number;
   /** Load shell integration into SSH sessions automatically (bash, zsh, fish, PowerShell, cmd). */
@@ -107,6 +109,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   syntaxHighlight: true,
   commandBlocks: true,
   blockRendering: true,
+  blockStatus: false,
   notifyAfterSeconds: 10,
   sshIntegration: 'auto',
   aiHashPrompt: true,
