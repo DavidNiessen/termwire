@@ -1,21 +1,18 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 /**
- * A scroll-driven tour of the real app. The screenshot stage stays pinned while the chapters
- * scroll past; each chapter cross-fades to its screenshot and moves a pulsing hotspot onto the
- * part of the UI it talks about. Screens change with a 3D page turn: the outgoing one tilts back
- * and sinks, the next rises into place. On narrow screens every chapter shows its own screenshot.
- *
- * The stage is a camera on the scroll: as a chapter crosses the middle of the viewport the
- * screenshot zooms towards the part of the app it is about and the spotlight around it deepens,
- * then pulls back out between chapters, where the page turns. Each chapter has its own light
- * behind the stage, and the chapters hang on a timeline that fills as they pass.
+ * A tour of the real app as a deck of cards. Each chapter is a card with its text and a
+ * screenshot; the cards stick below the navigation one after another, so each new card slides
+ * up over the last, which sinks back, shrinks and dims beneath it, leaving its edge showing in
+ * the stack. As a card arrives its screenshot swings up from a tilt and its text rises in
+ * layers (all scrubbed by the scroll); once it has landed, a frame draws itself around the part
+ * of the app the chapter is about, the rest of the screen dims, and a sheen runs across it.
+ * On narrow screens the cards are a plain list that rises in.
  */
 import { withBase } from 'vitepress';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { addScene } from '../../composables/scroll';
-import PhoneMockup from '../PhoneMockup.vue';
 
 interface Hotspot {
   x: number;
@@ -32,8 +29,8 @@ interface Chapter {
   points: string[];
   image: string;
   alt: string;
-  hotspot?: Hotspot;
-  phones?: boolean;
+  hotspot: Hotspot;
+  tone: string;
   link: { text: string; href: string };
 }
 
@@ -51,6 +48,7 @@ const CHAPTERS: Chapter[] = [
     image: 'terminal',
     alt: 'A terminal session with the snippets side panel open',
     hotspot: { x: 80.2, y: 5.6, w: 19.2, h: 59, label: 'Side panel' },
+    tone: 'var(--iris-400)',
     link: { text: 'The terminal', href: '/guide/terminal' },
   },
   {
@@ -66,6 +64,7 @@ const CHAPTERS: Chapter[] = [
     image: 'hosts',
     alt: 'The hosts view with groups, tagged host cards and the omnibox',
     hotspot: { x: 17, y: 16.3, w: 72.4, h: 3.8, label: 'Omnibox' },
+    tone: 'var(--cyan-400)',
     link: { text: 'Hosts & groups', href: '/guide/hosts-and-groups' },
   },
   {
@@ -77,6 +76,7 @@ const CHAPTERS: Chapter[] = [
     image: 'workspace',
     alt: 'A workspace with four terminals side by side and broadcast input turned on',
     hotspot: { x: 77.4, y: 5, w: 7.6, h: 3.2, label: 'Broadcast' },
+    tone: 'var(--mint-400)',
     link: { text: 'Workspaces & broadcast', href: '/guide/workspaces' },
   },
   {
@@ -93,63 +93,48 @@ const CHAPTERS: Chapter[] = [
     image: 'agent',
     alt: 'An approval dialog for a command that Claude Code wants to run on a host',
     hotspot: { x: 33.4, y: 33.8, w: 32.2, h: 31.4, label: 'Your call' },
+    tone: 'var(--rose-400)',
     link: { text: 'AI agents (MCP)', href: '/guide/ai-agents' },
   },
 ];
 
-const active = ref(0);
-const chapterEls = ref<HTMLElement[]>([]);
-let observer: IntersectionObserver | null = null;
+/** The hotspot in the screenshot's SVG space (160 × 100, the screenshot's 16:10). */
+const frame = (h: Hotspot) => ({ x: h.x * 1.6, y: h.y, width: h.w * 1.6, height: h.h });
 
-onMounted(() => {
-  observer = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        if (e.isIntersecting) active.value = Number((e.target as HTMLElement).dataset.index);
-      }
-    },
-    { rootMargin: '-45% 0px -45% 0px' },
-  );
-  chapterEls.value.forEach((el) => observer?.observe(el));
-});
-onBeforeUnmount(() => observer?.disconnect());
-
-/* The camera: how far it has zoomed into the active chapter's hotspot (0 … 1), from the scroll. */
-const TONES = ['var(--iris-400)', 'var(--cyan-400)', 'var(--mint-400)', 'var(--rose-400)'];
-const stage = ref<HTMLElement | null>(null);
-const chaptersEl = ref<HTMLElement | null>(null);
+const cards = ref<HTMLElement[]>([]);
 let removers: (() => void)[] = [];
+
 onMounted(() => {
-  chapterEls.value.forEach((el, i) => {
+  const arrived = CHAPTERS.map(() => 0);
+  // Only wide screens stack the cards; on narrow ones a card stays live once it has arrived.
+  const stacked = window.matchMedia('(min-width: 961px)');
+  // How far each card has sunk into the stack: the sum of how far every later card has arrived.
+  const restack = () => {
+    let below = 0;
+    for (let i = cards.value.length - 1; i >= 0; i--) {
+      const el = cards.value[i];
+      if (!el) continue;
+      el.style.setProperty('--depth', below.toFixed(3));
+      el.classList.toggle('live', (arrived[i] ?? 0) > 0.97 && (!stacked.matches || below < 0.5));
+      below += arrived[i] ?? 0;
+    }
+  };
+  cards.value.forEach((el, i) => {
     removers.push(
       addScene(el, {
-        mode: 'through',
-        prop: '--cp',
-        rest: 0,
+        mode: 'enter',
+        enterEnd: 0.14,
+        prop: '--in',
         onProgress: (p) => {
-          if (i !== active.value) return;
-          // In for the middle of the chapter's pass, out towards its ends; eased both ways.
-          const z = Math.max(0, 1 - Math.abs(p - 0.5) * 3.2);
-          stage.value?.style.setProperty('--zoom', (z * z * (3 - 2 * z)).toFixed(3));
+          arrived[i] = p;
+          restack();
         },
       }),
     );
   });
-  if (chaptersEl.value) {
-    removers.push(addScene(chaptersEl.value, { mode: 'line', enterEnd: 0.5, prop: '--fill' }));
-  }
 });
 onBeforeUnmount(() => removers.forEach((r) => r()));
 
-const hotspot = computed(() => CHAPTERS[active.value]?.hotspot);
-/** The camera zooms towards the middle of the hotspot (or the middle of the screen). */
-const camStyle = computed(() => {
-  const h = hotspot.value;
-  return {
-    '--cx': h ? `${h.x + h.w / 2}%` : '50%',
-    '--cy': h ? `${h.y + h.h / 2}%` : '50%',
-  };
-});
 const src = (name: string) => withBase(`/screens/${name}.webp`);
 </script>
 
@@ -166,98 +151,55 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
       </p>
     </div>
 
-    <div class="body container">
-      <div ref="chaptersEl" class="chapters">
-        <article
-          v-for="(c, i) in CHAPTERS"
-          :key="c.id"
-          :ref="
-            (el) => {
-              if (el) chapterEls[i] = el as HTMLElement;
-            }
-          "
-          :data-index="i"
-          class="chapter"
-          :class="{ on: i === active }"
-        >
-          <span class="num" aria-hidden="true">0{{ i + 1 }}</span>
-          <p class="eyebrow">{{ c.kicker }}</p>
+    <div class="deck container">
+      <article
+        v-for="(c, i) in CHAPTERS"
+        :key="c.id"
+        :ref="
+          (el) => {
+            if (el) cards[i] = el as HTMLElement;
+          }
+        "
+        class="card"
+        :style="{ '--i': i, '--tone': c.tone }"
+      >
+        <span class="big-num" aria-hidden="true">0{{ i + 1 }}</span>
+        <div class="copy">
+          <p class="kicker mono">
+            <span class="count">0{{ i + 1 }} / 0{{ CHAPTERS.length }}</span
+            >{{ c.kicker }}
+          </p>
           <h3>{{ c.title }}</h3>
           <p class="text">{{ c.text }}</p>
           <ul>
             <li v-for="p in c.points" :key="p">{{ p }}</li>
           </ul>
           <a :href="withBase(c.link.href)" class="more">{{ c.link.text }} →</a>
-          <!-- Inline screenshot for narrow screens -->
-          <figure class="inline-shot">
-            <div v-if="c.phones" class="phones-inline">
-              <PhoneMockup shot="phone-hosts" alt="The hosts list on a phone" />
-              <PhoneMockup shot="phone-terminal" alt="A terminal session on a phone" />
-            </div>
-            <img
-              v-else
-              :src="src(c.image)"
-              :alt="c.alt"
-              loading="lazy"
-              width="2000"
-              height="1250"
-            />
-          </figure>
-        </article>
-      </div>
-
-      <div class="stage-col">
-        <div ref="stage" class="stage" :style="{ '--tone': TONES[active] }">
-          <div class="progress" aria-hidden="true">
-            <span
-              v-for="(c, i) in CHAPTERS"
-              :key="c.id"
-              :class="{ done: i < active, on: i === active }"
-            />
-          </div>
-          <div class="screen">
-            <div class="cam" :style="camStyle">
-              <template v-for="(c, i) in CHAPTERS" :key="c.id">
-                <div
-                  v-if="c.phones"
-                  class="shot phones"
-                  :class="{ on: i === active, past: i < active }"
-                >
-                  <PhoneMockup shot="phone-hosts" class="ph" />
-                  <PhoneMockup shot="phone-terminal" class="ph" />
-                </div>
-                <img
-                  v-else
-                  class="shot"
-                  :class="{ on: i === active, past: i < active }"
-                  :src="src(c.image)"
-                  :alt="i === active ? c.alt : ''"
-                  loading="lazy"
-                  width="2000"
-                  height="1250"
-                />
-              </template>
-              <div
-                class="hotspot"
-                :class="{ off: !hotspot }"
-                :style="
-                  hotspot
-                    ? {
-                        left: `${hotspot.x}%`,
-                        top: `${hotspot.y}%`,
-                        width: `${hotspot.w}%`,
-                        height: `${hotspot.h}%`,
-                      }
-                    : {}
-                "
-                aria-hidden="true"
-              >
-                <span class="hotspot-label mono">{{ hotspot?.label }}</span>
-              </div>
-            </div>
-          </div>
         </div>
-      </div>
+        <figure class="shot">
+          <img :src="src(c.image)" :alt="c.alt" loading="lazy" width="2000" height="1250" />
+          <svg class="focus" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <mask :id="`tour-mask-${c.id}`">
+                <rect width="160" height="100" fill="#fff" />
+                <rect v-bind="frame(c.hotspot)" rx="1.2" fill="#000" />
+              </mask>
+            </defs>
+            <rect class="dim" width="160" height="100" :mask="`url(#tour-mask-${c.id})`" />
+            <rect class="ring" v-bind="frame(c.hotspot)" rx="1.2" pathLength="100" />
+          </svg>
+          <span
+            class="label mono"
+            :style="{
+              left: `${c.hotspot.x + c.hotspot.w / 2}%`,
+              top: `${c.hotspot.y + c.hotspot.h}%`,
+            }"
+            aria-hidden="true"
+            >{{ c.hotspot.label }}</span
+          >
+          <span class="sheen" aria-hidden="true" />
+        </figure>
+      </article>
     </div>
   </section>
 </template>
@@ -265,110 +207,126 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 <style scoped>
 .tour {
   position: relative;
-  padding: 120px 0 40px;
+  padding: 120px 0 80px;
 }
 .head {
   display: grid;
   justify-items: start;
   gap: 18px;
-  max-width: var(--page-max);
 }
 .head .lede {
   max-width: 620px;
 }
-.body {
+
+/* -------------------------------------------------------------- the deck */
+.deck {
+  --stick: calc(var(--vp-nav-height, 64px) + 28px);
+  margin-top: 56px;
+}
+/*
+ * Every card sticks a little lower than the one before, so the stack keeps an edge of each.
+ * --in: how far this card has arrived (0 … 1); --depth: how far it has sunk under later cards.
+ */
+.card {
+  --in: 1;
+  --depth: 0;
+  position: sticky;
+  top: calc(var(--stick) + var(--i) * 14px);
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
-  gap: clamp(32px, 5vw, 72px);
-  margin-top: 40px;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.5fr);
+  align-items: center;
+  gap: clamp(28px, 4vw, 56px);
+  height: min(calc(100svh - var(--stick) - 90px), 640px);
+  min-height: 460px;
+  margin-bottom: 34vh;
+  padding: clamp(28px, 3.4vw, 48px);
+  border-radius: 28px;
+  border: 1px solid color-mix(in oklab, var(--tone) 28%, var(--border));
+  background:
+    radial-gradient(
+      70% 90% at 100% 0%,
+      color-mix(in oklab, var(--tone) 16%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(160deg, color-mix(in oklab, var(--tone) 7%, var(--bg-elev)), var(--bg-elev) 55%);
+  box-shadow:
+    0 -1px 0 color-mix(in oklab, var(--tone) 40%, transparent) inset,
+    0 40px 90px -30px rgb(0 0 0 / 0.55);
+  overflow: hidden;
+  isolation: isolate;
+  transform-origin: 50% 0;
+  transform: translate3d(0, calc(var(--depth) * -10px), 0)
+    scale(calc(1 - min(var(--depth), 3) * 0.045));
+  will-change: transform;
 }
-/* The timeline: a rail down the chapters that fills as they scroll past (--fill). */
-.chapters {
-  --fill: 0;
-  position: relative;
-  padding-left: 72px;
+.card:last-child {
+  margin-bottom: 0;
 }
-.chapters::before,
-.chapters::after {
+/* Sunk cards dim under a veil of the page colour, so the stack reads front to back. */
+.card::after {
   content: '';
   position: absolute;
-  left: 22px;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  border-radius: 2px;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  background: var(--bg);
+  opacity: min(0.72, calc(var(--depth) * 0.5));
+  pointer-events: none;
 }
-.chapters::before {
-  background: var(--border);
-}
-.chapters::after {
-  background: linear-gradient(180deg, var(--accent-2), var(--accent), rgb(var(--glow-3)));
-  transform-origin: top;
-  transform: scaleY(var(--fill));
-  box-shadow: 0 0 12px rgb(var(--glow-1) / 0.6);
-}
-.chapter {
-  position: relative;
-  min-height: 78vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 40px 0;
-  transition: opacity 0.6s var(--ease-out);
-}
-/* Each chapter's number sits on the rail and lights up with it. */
-.num {
+.big-num {
   position: absolute;
-  left: -72px;
-  top: 50%;
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-elev);
-  font-family: var(--font-mono);
-  font-size: 13px;
+  right: -0.06em;
+  bottom: -0.28em;
+  z-index: -1;
+  font-size: clamp(160px, 22vw, 320px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  color: transparent;
+  -webkit-text-stroke: 1px color-mix(in oklab, var(--tone) 30%, transparent);
+  transform: translate3d(0, calc((1 - var(--in)) * 120px), 0);
+}
+
+/* ------------------------------------------------------------------- copy */
+/* The copy rises in layers as the card arrives: further down the card, further to travel. */
+.copy > * {
+  --k: 0;
+  transform: translate3d(0, calc((1 - var(--in)) * (40px + var(--k) * 26px)), 0);
+  opacity: clamp(0, calc(var(--in) * 2.2 - var(--k) * 0.22), 1);
+}
+.copy > :nth-child(2) {
+  --k: 1;
+}
+.copy > :nth-child(3) {
+  --k: 2;
+}
+.copy > :nth-child(4) {
+  --k: 3;
+}
+.copy > :nth-child(5) {
+  --k: 4;
+}
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
   font-weight: 600;
-  color: var(--text-3);
-  transform: translateY(-50%) scale(0.9);
-  transition:
-    color 0.4s,
-    background-color 0.4s,
-    border-color 0.4s,
-    box-shadow 0.6s var(--ease-out),
-    transform 0.6s var(--ease-spring);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in oklab, var(--tone) 75%, var(--text));
 }
-.chapter.on .num {
-  color: var(--on-accent);
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
-  box-shadow:
-    0 0 0 6px var(--accent-soft),
-    0 0 30px rgb(var(--glow-1) / 0.6);
-  transform: translateY(-50%) scale(1.06);
+.count {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--tone) 40%, transparent);
+  background: color-mix(in oklab, var(--tone) 12%, transparent);
+  letter-spacing: 0.04em;
 }
-/* The active chapter's text slides in a little from the rail. */
-.chapter > :not(.num, .inline-shot) {
-  transition:
-    transform 0.7s var(--ease-out),
-    color 0.5s var(--ease-out);
-}
-.chapter:not(.on) > :not(.num, .inline-shot) {
-  transform: translateX(-8px);
-}
-/* Inactive chapters are dimmed by colour, not opacity, so they keep 4.5:1 contrast. */
-.chapter:not(.on) :is(h3, .text, li) {
-  color: var(--text-3);
-}
-.chapter :is(h3, .text, li) {
-  transition: color 0.5s var(--ease-out);
-}
-.chapter h3 {
-  margin-top: 10px;
-  font-size: clamp(28px, 3vw, 40px);
-  line-height: 1.08;
+.copy h3 {
+  margin-top: 16px;
+  font-size: clamp(28px, 3vw, 42px);
+  line-height: 1.06;
   letter-spacing: -0.035em;
   font-weight: 600;
   text-wrap: balance;
@@ -376,248 +334,192 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 .text {
   margin-top: 14px;
   color: var(--text-2);
-  font-size: 16.5px;
+  font-size: 16px;
   line-height: 1.65;
 }
-.chapter ul {
+.copy ul {
   list-style: none;
   padding: 0;
-  margin: 18px 0 0;
+  margin: 16px 0 0;
   display: grid;
-  gap: 8px;
+  gap: 7px;
 }
-.chapter li {
+.copy li {
   display: flex;
   gap: 10px;
   font-size: 14.5px;
   color: var(--text-2);
 }
-.chapter li::before {
+.copy li::before {
   content: '';
   flex: none;
   width: 6px;
   height: 6px;
   margin-top: 9px;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--tone);
   transform: rotate(45deg);
 }
 .more {
+  display: inline-block;
   margin-top: 18px;
   padding: 4px 0;
   font-weight: 550;
   font-size: 14.5px;
-  color: var(--accent);
-  width: fit-content;
+  color: color-mix(in oklab, var(--tone) 80%, var(--text));
 }
 .more:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.inline-shot {
-  display: none;
-}
 
-.stage-col {
+/* ------------------------------------------------------------- screenshot */
+/* It swings up from a tilt as the card arrives. */
+.shot {
   position: relative;
-}
-.stage {
-  --zoom: 0;
-  --tone: var(--iris-400);
-  position: sticky;
-  top: calc(50vh - min(26vw, 300px));
-  display: grid;
-  gap: 14px;
-  isolation: isolate;
-}
-/* A light in the active chapter's colour behind the stage. */
-.stage::before {
-  content: '';
-  position: absolute;
-  inset: 4% -8% -12%;
-  z-index: -1;
-  background-color: var(--tone);
-  -webkit-mask-image: radial-gradient(closest-side, #000, transparent);
-  mask-image: radial-gradient(closest-side, #000, transparent);
-  opacity: calc(0.22 + var(--zoom) * 0.16);
-  filter: blur(30px);
-  transition: background-color 0.9s var(--ease-out);
-}
-.progress {
-  display: flex;
-  gap: 6px;
-}
-.progress span {
-  position: relative;
-  flex: 1;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--surface-3);
-  overflow: hidden;
-}
-.progress span::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.6s var(--ease-out);
-}
-.progress span.done::after,
-.progress span.on::after {
-  transform: scaleX(1);
-}
-/* One border, and the screenshot fills it edge to edge, so hotspot percentages map 1:1 onto it. */
-.screen {
-  position: relative;
+  margin: 0;
   aspect-ratio: 16 / 10;
-  border-radius: 16px;
+  border-radius: 14px;
   border: 1px solid rgb(255 255 255 / 0.12);
   background: #0d0c12;
   box-shadow:
-    var(--shadow-lg),
-    0 0 140px -40px rgb(var(--glow-1) / 0.6);
+    0 30px 70px -20px rgb(0 0 0 / 0.6),
+    0 0 90px -30px color-mix(in oklab, var(--tone) 70%, transparent);
   overflow: hidden;
-  isolation: isolate;
+  transform-origin: 50% 100%;
+  transform: perspective(1400px) translate3d(0, calc((1 - var(--in)) * 90px), 0)
+    rotateX(calc((1 - var(--in)) * 22deg)) scale(calc(0.94 + var(--in) * 0.06));
 }
-/*
- * The camera: everything on the screen scales towards the hotspot (--cx/--cy) by --zoom, and the
- * screen leans back a touch whenever the camera pulls out.
- */
-.screen {
-  transform: perspective(1600px) rotateX(calc((1 - var(--zoom)) * 3deg));
+.shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-.cam {
-  position: absolute;
-  inset: 0;
-  perspective: 1600px;
-  transform-origin: var(--cx) var(--cy);
-  transform: scale(calc(1 + var(--zoom) * 0.6));
-  transition: transform-origin 0.9s var(--ease-out);
-  will-change: transform;
-}
-.shot {
+.focus {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  background: #0d0c12;
+}
+.dim {
+  fill: rgb(4 3 10 / 0.5);
   opacity: 0;
-  /* Waiting below: tipped forward, a little large. */
-  transform: translate3d(0, 14%, 0) rotateX(-14deg) scale(1.04);
-  transform-origin: 50% 100%;
-  transition:
-    opacity 0.6s var(--ease-out),
-    transform 1s var(--ease-out);
+  transition: opacity 0.9s var(--ease-out) 0.35s;
 }
-.shot.on {
-  opacity: 1;
-  transform: none;
+/* The frame draws itself round the hotspot once the card has landed. */
+.ring {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 6px var(--tone));
+  transition: stroke-dashoffset 1.1s var(--ease-in-out);
 }
-/* Gone: tilted back and sunk away. */
-.shot.past {
-  transform: translate3d(0, -10%, -120px) rotateX(18deg) scale(0.9);
-  transform-origin: 50% 0%;
-}
-.shot.phones {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6%;
-  background:
-    radial-gradient(60% 70% at 20% 0%, rgb(var(--glow-1) / 0.5), transparent 70%),
-    radial-gradient(50% 60% at 100% 100%, rgb(var(--glow-2) / 0.35), transparent 70%), #0d0c12;
-}
-.shot.phones .ph {
-  /* About 88% of the stage height: a mockup is ~1.94× as tall as it is wide. */
-  width: 27%;
-  transition: transform 0.9s var(--ease-out);
-}
-.shot.phones.on .ph:first-child {
-  transform: rotate(-4deg) translateY(2%);
-}
-.shot.phones.on .ph:last-child {
-  transform: rotate(4deg) translateY(-2%);
-}
-.hotspot {
+.label {
   position: absolute;
-  border-radius: 10px;
-  border: 1.5px solid var(--accent);
-  box-shadow:
-    0 0 0 4000px rgb(4 3 10 / calc(0.22 + var(--zoom) * 0.4)),
-    0 0 30px rgb(var(--glow-1) / 0.6),
-    inset 0 0 20px rgb(var(--glow-1) / 0.25);
-  transition:
-    left 0.8s var(--ease-out),
-    top 0.8s var(--ease-out),
-    width 0.8s var(--ease-out),
-    height 0.8s var(--ease-out),
-    opacity 0.4s;
-  pointer-events: none;
-  animation: pulse 2.4s var(--ease-in-out) infinite;
-}
-.hotspot.off {
-  opacity: 0;
-  left: 50%;
-  top: 50%;
-  width: 0;
-  height: 0;
-}
-@keyframes pulse {
-  50% {
-    border-color: var(--accent-2);
-    box-shadow:
-      0 0 0 4000px rgb(4 3 10 / calc(0.22 + var(--zoom) * 0.4)),
-      0 0 46px rgb(var(--glow-2) / 0.7),
-      inset 0 0 26px rgb(var(--glow-2) / 0.3);
-  }
-}
-.hotspot-label {
-  position: absolute;
-  left: 50%;
-  top: calc(100% + 8px);
-  transform: translateX(-50%);
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--tone);
+  color: #0b0a10;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 4px) scale(0.85);
+  transition:
+    opacity 0.4s var(--ease-out) 0.9s,
+    transform 0.6s var(--ease-spring) 0.9s;
+}
+.sheen {
+  position: absolute;
+  inset: -10% auto -10% 0;
+  width: 40%;
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgb(255 255 255 / 0.1) 45%,
+    rgb(255 255 255 / 0.16) 50%,
+    transparent 60%
+  );
+  transform: translateX(-120%) skewX(-12deg);
+  pointer-events: none;
+}
+.card.live .dim {
+  opacity: 1;
+}
+.card.live .ring {
+  stroke-dashoffset: 0;
+}
+.card.live .label {
+  opacity: 1;
+  transform: translate(-50%, 10px) scale(1);
+}
+.card.live .sheen {
+  transition: transform 1.3s var(--ease-in-out) 0.15s;
+  transform: translateX(320%) skewX(-12deg);
 }
 
+/* ---------------------------------------------------------- small screens */
 @media (max-width: 960px) {
-  .body {
-    grid-template-columns: 1fr;
+  .deck {
+    display: grid;
+    gap: 24px;
+    margin-top: 40px;
   }
-  .stage-col {
+  .card {
+    position: relative;
+    top: auto;
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 26px 20px 20px;
+    transform: none;
+  }
+  .card::after {
     display: none;
   }
-  .chapter {
-    min-height: 0;
+  .big-num {
+    font-size: 140px;
+    bottom: auto;
+    top: -0.2em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    position: relative;
+    top: auto;
+    margin-bottom: 32px;
+    transform: none;
+  }
+  .card::after,
+  .sheen {
+    display: none;
+  }
+  .copy > *,
+  .shot,
+  .big-num {
+    transform: none;
     opacity: 1;
-    padding: 32px 0;
   }
-  .inline-shot {
-    display: block;
-    margin-top: 24px;
+  .ring,
+  .dim,
+  .label {
+    transition: none;
   }
-  .inline-shot img {
-    width: 100%;
-    height: auto;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-md);
+  .ring {
+    stroke-dashoffset: 0;
   }
-  .phones-inline {
-    display: flex;
-    gap: 12px;
-    justify-content: center;
+  .dim,
+  .label {
+    opacity: 1;
   }
-  .phones-inline .phone {
-    width: min(44%, 220px);
+  .label {
+    transform: translate(-50%, 10px);
   }
 }
 </style>
