@@ -64,6 +64,11 @@ export interface BlockTracker {
   at: (row: number) => Block | null;
   /** Whether `row` holds a prompt or a command line, not output (needs shell integration). */
   isPromptRow: (row: number) => boolean;
+  /**
+   * The prompt being typed at was drawn again from absolute row `line` (below output of a
+   * background process): its block starts there now.
+   */
+  movePrompt: (line: number) => void;
   dispose: () => void;
 }
 
@@ -526,6 +531,14 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     },
     at,
     isPromptRow,
+    movePrompt: (line) => {
+      const b = current;
+      if (!b || b.output || b.prompt.isDisposed || b.prompt.line === line) return;
+      const buf = term.buffer.active;
+      const hadDivider = b.divider !== null;
+      anchor(b, term.registerMarker(line - (buf.baseY + buf.cursorY)));
+      if (hadDivider) placeDivider(b);
+    },
     dispose: () => {
       flash?.dispose();
       inputMark?.marker.dispose();

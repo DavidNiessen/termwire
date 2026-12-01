@@ -1235,7 +1235,8 @@
       "toCommand": "Scroll to the command",
       "running": "Running",
       "lines_one": "{{count}} line",
-      "lines_other": "{{count}} lines"
+      "lines_other": "{{count}} lines",
+      "background": "Background output"
     },
     "blockMenu": {
       "copy": "Copy",

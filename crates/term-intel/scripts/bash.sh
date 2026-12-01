@@ -76,9 +76,16 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_osc7
     __sshc_list
     printf '\e]133;A\a'
+    # The prompt's line can be drawn again under output of a background process.
+    [[ -n ${__sshc_redraw-} ]] && printf '\e]633;P;Redraw=line\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
     return "$ec"
   }
+  # A key no keyboard sends, which the app sends to draw the line again (background output).
+  for __sshc_km in emacs vi-insert vi-command; do
+    bind -m "$__sshc_km" '"\e[2425~": redraw-current-line' 2>/dev/null && __sshc_redraw=1
+  done
+  unset __sshc_km
   PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
   PS0='$(__sshc_preexec)\e]133;C\a'"${PS0-}"
 fi

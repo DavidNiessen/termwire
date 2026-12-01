@@ -18,6 +18,8 @@ interface FakeSession {
   cwd: string;
   /** Inside an escape sequence sent by the terminal. */
   escape: boolean;
+  /** The escape sequence being read (after ESC). */
+  seq: string;
   /** Shell integration nonce, appended to reported command lines. */
   nonce: string;
   /** A `sudo` command waiting for its password (typed without echo). */
@@ -54,15 +56,19 @@ function out(s: FakeSession, text: string) {
 /** Shell integration marks, as Termwire's bash/zsh scripts emit them. */
 const OSC = (body: string) => `\x1b]${body}\x07`;
 
+const promptText = (s: FakeSession) =>
+  `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${OSC('133;B')}`;
+
 function prompt(s: FakeSession) {
   const path = s.cwd === '~' ? `/home/${s.user}` : s.cwd;
   if (!s.marks) {
     out(s, `${s.user}@${s.host}:${s.cwd}$ `);
     return;
   }
+  // As bash's script: its line can be drawn again (readline's redraw-current-line).
   out(
     s,
-    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${OSC('133;B')}`,
+    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${OSC('633;P;Redraw=line')}${promptText(s)}`,
   );
 }
 
@@ -84,6 +90,22 @@ const MOTD = (host: string) =>
 
 /** Runs a command line; returns whether the session is still open and the exit status. */
 function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit: number } {
+  const bg = /^(.*?)\s*&$/.exec(cmd.trim());
+  if (bg) {
+    // A job in the background: its output comes later, at the prompt.
+    out(s, '[1] 4242\r\n');
+    // `(sleep 1; echo done) &`: the commands after the sleep.
+    const parts = (bg[1] ?? '')
+      .replace(/^\(|\)$/g, '')
+      .split(';')
+      .map((p) => p.trim())
+      .filter((p) => p && !p.startsWith('sleep'));
+    setTimeout(() => {
+      if (![...sessions.values()].includes(s)) return;
+      for (const p of parts) run(s, p, user);
+    }, 1500);
+    return { alive: true, exit: 0 };
+  }
   const c = cmd.trim();
   const [name, ...args] = c.split(/\s+/);
   let exit = 0;
@@ -207,6 +229,7 @@ export function mockSessionOpen(
     user: req.target.username ?? 'deploy',
     cwd: '~',
     escape: false,
+    seq: '',
     nonce: crypto.randomUUID().replace(/-/g, ''),
     sudo: null,
     tmux: null,
@@ -303,9 +326,15 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       prompt(s);
     } else if (s.escape) {
       // Skip the rest of an escape sequence (arrow keys, Delete, …).
-      if (/[A-Za-z~]/.test(ch) && ch !== '[') s.escape = false;
+      s.seq += ch;
+      if (/[A-Za-z~]/.test(ch) && ch !== '[') {
+        s.escape = false;
+        // The key the integration binds to drawing the line again.
+        if (s.seq === '[2425~' && s.marks) out(s, `\r\x1b[K\r${promptText(s)}${s.line}`);
+      }
     } else if (ch === '\x1b') {
       s.escape = true;
+      s.seq = '';
     } else if (ch === '\x15') {
       out(s, '\b \b'.repeat(s.line.length));
       s.line = '';

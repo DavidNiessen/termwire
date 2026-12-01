@@ -569,3 +569,30 @@ test('a saved host keeps the answer about shell integration', async ({ page, isM
   await page.waitForTimeout(2000);
   await expect(dialog).toHaveCount(0);
 });
+
+test('output of a background job is a block of its own, as in Warp', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('(sleep 1; echo build finished) &\r');
+  await expect(cards.filter({ hasText: '(sleep 1; echo build finished) &' })).toHaveCount(1);
+  // Typed before the job prints: the line stays at the prompt, under the job's block.
+  await page.keyboard.type('git st');
+  const background = page.locator('[data-kind="background"]');
+  await expect(background).toHaveText('build finished');
+  // The shell drew the line again under the job's output.
+  await expect.poll(() => text(page)).toMatch(/build finished\n\S*deploy@router:~\$ git st\s*$/);
+  await page.screenshot({ path: 'test-results/background-block.png' });
+  await page.keyboard.type('atus\r');
+  const command = cards.filter({ hasText: 'git status' });
+  await expect(command).toHaveCount(1);
+  await expect(command).toContainText('git: command not found');
+  await expect(command).not.toContainText('build finished');
+  // In order: the job's command, its output, then the command typed meanwhile.
+  const kinds = await cards.evaluateAll((els) =>
+    els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent ?? ''}`),
+  );
+  expect(kinds[0]).toMatch(/^command:.*echo build finished/);
+  expect(kinds[1]).toBe('background:build finished');
+  expect(kinds[2]).toMatch(/^command:.*git status/);
+});

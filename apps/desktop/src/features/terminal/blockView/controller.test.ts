@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { attachBlocks } from '../blocks';
-import { attachBlockView, type Card, type ViewMode } from './controller';
+import { attachBlockView, REDRAW_KEY, type Card, type ViewMode } from './controller';
 
 const NONCE = 'abcdefghijklmnop0123';
 const A = '\x1b]133;A\x07';
@@ -18,7 +18,7 @@ afterEach(() => {
   term = null;
 });
 
-function setup(rows = 8) {
+function setup(rows = 8, extra: { typedAt?: () => number; redraws?: string[] } = {}) {
   const t = new Terminal({ cols: 40, rows, allowProposedApi: true });
   term = t;
   const tracker = attachBlocks(t, {
@@ -40,6 +40,11 @@ function setup(rows = 8) {
     },
     onMode: (m) => modes.push(m),
     onChange: () => undefined,
+    typedAt: extra.typedAt ?? (() => 0),
+    redraw: () => {
+      extra.redraws?.push(REDRAW_KEY);
+      return true;
+    },
   });
   const write = (d: string) =>
     new Promise<void>((resolve) => {
@@ -212,5 +217,102 @@ describe('block view', () => {
     await s.write('\x1b[?1049l');
     expect(s.view.mode()).toBe('blocks');
     expect(s.modes).toEqual(['blocks', 'fullscreen', 'blocks']);
+  });
+});
+
+/** How long background output takes to settle into a block, with some slack. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 250));
+const text = (lines: { runs: { text: string }[] }[]) =>
+  lines.map((l) => l.runs.map((r) => r.text).join(''));
+
+describe('background blocks', () => {
+  const LINE = '\x1b]633;P;Redraw=line\x07';
+  const PROMPT = '\x1b]633;P;Redraw=prompt\x07';
+
+  it('makes a block of output at the prompt and asks the shell to draw the line again (bash)', async () => {
+    const redraws: string[] = [];
+    const s = setup(10, { redraws });
+    await s.write(`${A}${LINE}user$ ${B}`);
+    await s.write('git st');
+    await s.write('BG1\r\nBG2\r\n');
+    await settled();
+    expect(redraws).toEqual([REDRAW_KEY]);
+    // bash draws the line again where the cursor is.
+    await s.write(`\r\x1b[K\ruser$ ${B}git st`);
+    const bg = s.cards[s.cards.length - 1];
+    expect(bg?.kind).toBe('background');
+    expect(bg?.outputText).toBe('BG1\nBG2');
+    expect(s.shown()).toBe('user$ git st');
+    // The command typed meanwhile is a block of its own, without the background output.
+    await s.write(`atus\r\n${E('git status')}${C}fatal\r\n${D(128)}${A}${LINE}user$ ${B}`);
+    const cmd = s.cards[s.cards.length - 1];
+    expect(cmd?.command).toBe('git status');
+    expect(text(cmd?.prompt ?? [])).toEqual(['user$ git status']);
+    expect(cmd?.outputText).toBe('fatal');
+    expect(s.shown()).toBe('user$');
+  });
+
+  it('leaves room for all of a prompt that zsh draws again from its first row', async () => {
+    const redraws: string[] = [];
+    const s = setup(12, { redraws });
+    await s.write(`${A}${PROMPT}~/src\r\nuser$ ${B}`);
+    await s.write('BG1\r\nhalf');
+    await settled();
+    expect(redraws).toHaveLength(1);
+    // zsh goes up from the line typed on to the prompt's first row.
+    await s.write(`\r\x1b[A~/src\x1b[K\r\nuser$ ${B}\x1b[K`);
+    expect(s.cards[s.cards.length - 1]?.outputText).toBe('BG1\nhalf');
+    expect(s.shown()).toBe('~/src\nuser$');
+  });
+
+  it('does not ask a shell that drew its prompt again by itself (zsh after a job)', async () => {
+    const redraws: string[] = [];
+    const s = setup(12, { redraws });
+    await s.write(`${A}${PROMPT}user$ ${B}`);
+    await s.write('git st');
+    await s.write(
+      `BG1\r\nBG2\r\n\r\r\n[1]  + done       ( sleep 1 )\r\n\x1b[Juser$ ${B}git st\x1b[K`,
+    );
+    await settled();
+    expect(redraws).toEqual([]);
+    expect(s.cards[s.cards.length - 1]?.outputText).toBe(
+      'BG1\nBG2\n\n[1]  + done       ( sleep 1 )',
+    );
+    expect(s.shown()).toBe('user$ git st');
+  });
+
+  it('takes the new prompt of a shell that draws it with its marks (fish)', async () => {
+    const redraws: string[] = [];
+    const s = setup(12, { redraws });
+    await s.write(`${A}${PROMPT}user$ ${B}`);
+    await s.write('git st');
+    await s.write('BG1\r\n');
+    await s.write(`\r\nfish: Job 1 has ended\r\n\r${A}${PROMPT}user$ ${B}git st\x1b[K`);
+    await settled();
+    expect(redraws).toEqual([]);
+    expect(s.cards[s.cards.length - 1]?.outputText).toBe('BG1\n\nfish: Job 1 has ended');
+    expect(s.shown()).toBe('user$ git st');
+    await s.write(`atus\r\n${E('git status')}${C}ok\r\n${D(0)}${A}${PROMPT}user$ ${B}`);
+    expect(text(s.cards[s.cards.length - 1]?.prompt ?? [])).toEqual(['user$ git status']);
+  });
+
+  it('leaves output that answers a key alone (a list of completions)', async () => {
+    const redraws: string[] = [];
+    const s = setup(10, { redraws, typedAt: () => Date.now() });
+    await s.write(`${A}${LINE}user$ ${B}`);
+    await s.write('ls\r\na.txt  b.txt\r\nuser$ ls');
+    await settled();
+    expect(redraws).toEqual([]);
+    expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
+  });
+
+  it('needs a shell that can draw its prompt again', async () => {
+    const redraws: string[] = [];
+    const s = setup(10, { redraws });
+    await s.write(`${A}user$ ${B}`);
+    await s.write('BG1\r\n');
+    await settled();
+    expect(redraws).toEqual([]);
+    expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
   });
 });
