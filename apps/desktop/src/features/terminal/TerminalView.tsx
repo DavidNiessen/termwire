@@ -372,7 +372,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** Cards folded to their header, by key. */
   const [folded, setFolded] = useState<ReadonlySet<number>>(() => new Set());
   /** Rows of the live terminal in use, and the height of one, in block rendering. */
-  const [live, setLive] = useState({ skip: 0, rows: 0, total: 0, cell: 0 });
+  const [live, setLive] = useState({ skip: 0, rows: 0, total: 0, cell: 0, cellWidth: 0 });
   /** The command that runs while its output fills the screen: its header over the terminal. */
   const [running, setRunning] = useState<{
     id: number;
@@ -741,6 +741,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (!view) return;
         const screen = term.element?.querySelector('.xterm-screen');
         const cell = screen && term.rows ? screen.clientHeight / term.rows : 0;
+        const cellWidth =
+          screen && term.cols ? screen.getBoundingClientRect().width / term.cols : 0;
         const { skip, rows } = view.window();
         // Not over the cursor (a program drawing at the top of the screen).
         const buf = term.buffer.active;
@@ -755,9 +757,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         );
         const total = term.rows;
         setLive((cur) =>
-          cur.rows === rows && cur.skip === skip && cur.cell === cell && cur.total === total
+          cur.rows === rows &&
+          cur.skip === skip &&
+          cur.cell === cell &&
+          cur.total === total &&
+          cur.cellWidth === cellWidth
             ? cur
-            : { skip, rows, total, cell },
+            : { skip, rows, total, cell, cellWidth },
         );
       });
     };
@@ -1860,14 +1866,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     return () => ro.disconnect();
   }, []);
 
-  const cardFont = useMemo(
-    () => ({
-      family: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
+  // The font's own character width, to line the cards' text up with the terminal's cells
+  // (measured again once web fonts have loaded).
+  const fontFamily = `'${settings.fontFamily}', 'JetBrains Mono', monospace`;
+  const [naturalWidth, setNaturalWidth] = useState(0);
+  useEffect(() => {
+    let current = true;
+    const measure = () => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      if (!ctx || !current) return;
+      ctx.font = `${String(fontSize)}px ${fontFamily}`;
+      setNaturalWidth(ctx.measureText('W'.repeat(50)).width / 50);
+    };
+    measure();
+    void document.fonts.ready.then(measure);
+    return () => {
+      current = false;
+    };
+  }, [fontFamily, fontSize]);
+  const cardFont = useMemo(() => {
+    const spacing = live.cellWidth > 0 && naturalWidth > 0 ? live.cellWidth - naturalWidth : 0;
+    return {
+      family: fontFamily,
       size: fontSize,
       lineHeight: live.cell > 0 ? live.cell : Math.ceil(fontSize * 1.15),
-    }),
-    [settings.fontFamily, fontSize, live.cell],
-  );
+      // Only a rounding difference is evened out (not a font the terminal could not use).
+      letterSpacing: Math.abs(spacing) < 3 ? Math.round(spacing * 1000) / 1000 : 0,
+    };
+  }, [fontFamily, fontSize, live.cell, live.cellWidth, naturalWidth]);
   /** The theme's colours, which the cards are drawn in (a theme change recolours them). */
   const cardScheme = useMemo<ColourScheme>(() => {
     const th = themeColors(themeId, scheme, preset);
