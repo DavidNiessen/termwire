@@ -53,6 +53,13 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             printf '\e]133;D;%s\a' $status
         end
     end
+    # A key no keyboard sends, which the app sends to draw the prompt again under output of a
+    # background process (fish 3: fish 4 reads keys differently).
+    if not string match -qr '^[4-9]' -- $version
+        for m in default insert
+            bind -M $m \e\[2425~ 'commandline -f repaint'
+        end
+    end
     if functions -q fish_prompt
         functions -c fish_prompt __sshc_orig_prompt
         function fish_prompt
@@ -60,7 +67,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             __sshc_osc7
             __sshc_list
             if not string match -qr '^[4-9]' -- $version
-                printf '\e]133;A\a'
+                printf '\e]133;A\a\e]633;P;Redraw=prompt\a'
             end
             __sshc_restore_status $ec
             __sshc_orig_prompt

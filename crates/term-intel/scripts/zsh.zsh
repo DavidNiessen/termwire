@@ -49,7 +49,15 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     __sshc_list "$__sshc_ran"
     __sshc_ran=
     __sshc_osc7
-    printf '\e]133;A\a'
+    printf '\e]133;A\a\e]633;P;Redraw=prompt\a'
+  }
+  # A key no keyboard sends, which the app sends to draw the prompt again under output of a
+  # background process.
+  __sshc_redraw() { zle reset-prompt; }
+  zle -N __sshc_redraw
+  () {
+    local km
+    for km in emacs viins vicmd; do bindkey -M $km '\e[2425~' __sshc_redraw; done
   }
   __sshc_mark_b() {
     [[ $PS1 == *$'\e]133;B'* ]] || PS1+=$'%{\e]133;B\a%}'
