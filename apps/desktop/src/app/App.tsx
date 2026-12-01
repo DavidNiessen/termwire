@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Toaster, toast } from 'sonner';
 
 import { Ambient } from '@/components/Ambient';
@@ -9,7 +9,7 @@ import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
-import { useColorScheme, usePlatform } from '@/lib/platform';
+import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
@@ -75,7 +75,15 @@ function useAutoLock(enabled: boolean, lock: () => void) {
   }, [enabled, lock, settings, platform.mobile]);
 }
 
+/** Plain toasts are frosted glass like the app's other floating layers. */
+const TOAST_GLASS = {
+  '--normal-bg': 'var(--glass-pop)',
+  '--normal-border': 'var(--glass-border)',
+  '--normal-text': 'var(--text)',
+} as CSSProperties;
+
 function Root() {
+  const phone = useBreakpoint() === 'phone';
   const qc = useQueryClient();
   const scheme = useDocumentTheme();
   // Startup: the core opens the last vault by itself if it has auto-unlock (once per run).
@@ -213,10 +221,12 @@ function Root() {
       <AppContextMenu />
       <Toaster
         theme={scheme}
-        position="bottom-right"
+        // Phones: at the top, clear of the floating tab bar and the on-screen keyboard.
+        position={phone ? 'top-center' : 'bottom-right'}
         richColors
         closeButton
-        toastOptions={{ className: 'font-sans' }}
+        style={TOAST_GLASS}
+        toastOptions={{ className: 'font-sans glass rounded-[16px]!' }}
       />
     </>
   );
