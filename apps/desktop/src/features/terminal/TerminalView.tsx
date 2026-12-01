@@ -73,7 +73,7 @@ import {
 import { BlockMenu, type BlockInfo, type BlockMenuView } from './BlockMenu';
 import { BlockList, LiveHeader, type CardActions, type CardMatch } from './blockView/BlockList';
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
-import { searchCards } from './blockView/search';
+import { searchCards, searchRows, type RowMatch } from './blockView/search';
 import { colourCommand } from './blockView/commandColour';
 import {
   palette,
@@ -370,7 +370,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const markStuckRef = useRef<() => void>(() => undefined);
   /** Search matches in the cards, and the selected one (`index` counts cards first). */
   const [cardMatches, setCardMatches] = useState<CardMatch[]>([]);
-  const cardSearchRef = useRef<{ matches: CardMatch[]; index: number }>({ matches: [], index: -1 });
+  /**
+   * Find in block rendering: matches in the cards, then in the live terminal (a running
+   * command's output); `index` counts through both.
+   */
+  const cardSearchRef = useRef<{ matches: CardMatch[]; live: RowMatch[]; index: number }>({
+    matches: [],
+    live: [],
+    index: -1,
+  });
   const [currentMatch, setCurrentMatch] = useState<CardMatch | null>(null);
   /** The terminal's own search results (the search addon's). */
   const termResultsRef = useRef({ index: -1, count: 0 });
@@ -1797,7 +1805,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const tr = termResultsRef.current;
       setSearchResults(
         layoutRef.current === 'blocks'
-          ? { index: cs.index, count: cs.matches.length }
+          ? { index: cs.index, count: cs.matches.length + cs.live.length }
           : { index: tr.index, count: Math.max(0, tr.count) },
       );
     };
@@ -2298,7 +2306,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, [active, tab.id]);
 
   const clearCardSearch = () => {
-    cardSearchRef.current = { matches: [], index: -1 };
+    const cs = cardSearchRef.current;
+    // A match in the terminal is selected there.
+    if (cs.index >= cs.matches.length) termRef.current?.clearSelection();
+    cardSearchRef.current = { matches: [], live: [], index: -1 };
     setCardMatches([]);
     setCurrentMatch(null);
   };
@@ -2317,7 +2328,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const cs = cardSearchRef.current;
       if (!term) {
         s.clearDecorations();
-        cardSearchRef.current = { matches: [], index: -1 };
+        cardSearchRef.current = { matches: [], live: [], index: -1 };
         setCardMatches([]);
         setCurrentMatch(null);
         setSearchResults(null);
@@ -2328,18 +2339,46 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (layoutRef.current === 'blocks') {
         s.clearDecorations();
         termResultsRef.current = { index: -1, count: 0 };
-        let { matches, index } = cs;
+        let { matches, live, index } = cs;
+        const xterm = termRef.current;
         if (dir === 'live') {
           matches = searchCards(cardsRef.current, term, options);
+          // The live part: the output of a command that runs (not the prompt being typed).
+          live = [];
+          const runningBlock = blocksRef.current?.blocks().at(-1);
+          const output = runningBlock?.finishedAt === null ? runningBlock.output : null;
+          if (xterm && output && !output.isDisposed) {
+            const buf = xterm.buffer.active;
+            const first = Math.max(output.line, blockViewRef.current?.firstLiveRow() ?? 0);
+            const rows: string[] = [];
+            for (let y = first; y < buf.length; y++) {
+              rows.push(buf.getLine(y)?.translateToString(true) ?? '');
+            }
+            live = searchRows(rows, first, term, options);
+          }
           // Start at the match closest to the prompt.
-          index = matches.length - 1;
+          index = matches.length + live.length - 1;
           setCardMatches(matches);
-        } else if (matches.length > 0) {
-          index = (index + (dir === 'next' ? 1 : matches.length - 1)) % matches.length;
+        } else if (matches.length + live.length > 0) {
+          const n = matches.length + live.length;
+          index = (index + (dir === 'next' ? 1 : n - 1)) % n;
         }
-        cardSearchRef.current = { matches, index };
-        setCurrentMatch(matches[index] ?? null);
-        if (matches.length > 0) stuckRef.current = false;
+        cardSearchRef.current = { matches, live, index };
+        const inLive = live[index - matches.length];
+        setCurrentMatch(inLive ? null : (matches[index] ?? null));
+        if (inLive && xterm) {
+          // In the terminal: selected, and the terminal scrolled to it.
+          xterm.select(inLive.start, inLive.row, inLive.end - inLive.start);
+          const buf = xterm.buffer.active;
+          if (inLive.row < buf.viewportY || inLive.row >= buf.viewportY + xterm.rows) {
+            xterm.scrollToLine(Math.min(buf.baseY, Math.max(0, inLive.row - (xterm.rows >> 1))));
+          }
+          stuckRef.current = true;
+          followBottomRef.current();
+        } else {
+          xterm?.clearSelection();
+          if (matches.length > 0) stuckRef.current = false;
+        }
         publishResultsRef.current();
         return;
       }

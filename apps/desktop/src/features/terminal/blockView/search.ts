@@ -54,3 +54,30 @@ export function searchCards(cards: Card[], query: string, o: SearchOptions): Car
   }
   return out;
 }
+
+/** A match in the live terminal: buffer row and columns. */
+export interface RowMatch {
+  row: number;
+  start: number;
+  end: number;
+}
+
+/** Matches of `query` in `rows` (the terminal's rows from buffer row `first`), in order. */
+export function searchRows(
+  rows: string[],
+  first: number,
+  query: string,
+  o: SearchOptions,
+): RowMatch[] {
+  const re = searchRegex(query, o);
+  if (!re) return [];
+  const out: RowMatch[] = [];
+  rows.forEach((text, i) => {
+    re.lastIndex = 0;
+    for (const m of text.matchAll(re)) {
+      if (m[0].length === 0 || out.length >= MAX_MATCHES) continue;
+      out.push({ row: first + i, start: m.index, end: m.index + m[0].length });
+    }
+  });
+  return out;
+}

@@ -455,6 +455,12 @@ test('shows the header of a running command whose output fills the screen', asyn
   // Once its output pushes the prompt out of the terminal, the command stays on top.
   await expect(header).toContainText('tail -f /var/log/syslog', { timeout: 15_000 });
   await page.screenshot({ path: 'test-results/live-header.png' });
+  // Find reaches the running command's output in the terminal.
+  await page.keyboard.press('Control+Shift+f');
+  await page.getByRole('textbox', { name: 'Search output' }).fill('log line 3');
+  await expect(page.getByText(/^\d+\/\d+$/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('.xterm-helper-textarea').first().focus();
   // Ctrl+C ends it: it becomes a card, and the header goes.
   await page.keyboard.press('Control+c');
   await expect(header).toHaveCount(0);
