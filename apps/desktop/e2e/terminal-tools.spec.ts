@@ -648,3 +648,41 @@ test('the prompt stays at the bottom while scrolling back through the blocks', a
   await page.keyboard.press('Control+c');
   await expect(live).toHaveClass(/vp-live-sticky/);
 });
+
+test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=linux&prompt=termwire');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('prompt');
+  await page.getByRole('radio', { name: 'Shell prompt (PS1)' }).click();
+  await page.getByRole('radio', { name: 'Termwire prompt' }).click();
+  const editor = page.getByTestId('prompt-editor');
+  await expect(editor.getByTestId('prompt-chips')).toContainText('~/projects/api');
+  // Add the user chip, remove the changes chip.
+  await editor.getByRole('button', { name: 'Add User', exact: true }).click();
+  await editor.getByRole('button', { name: 'Remove Git changes' }).click();
+  await expect(page.getByTestId('prompt-chosen').locator('[data-chip-item]')).toHaveText([
+    /projects\/api/,
+    /main/,
+    /alice/,
+  ]);
+  await page.getByRole('button', { name: 'Hosts', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
+
+  // Over the empty line the shell leaves: the directory, the branch and the user.
+  const live = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+  await expect(live).toBeVisible();
+  await expect(live.locator('[data-chip]')).toHaveText(['~', 'main', 'deploy']);
+  // The line typed on starts at the left edge, under the chips.
+  await page.keyboard.type('echo hi\r');
+  const card = page.getByTestId('block-card').filter({ hasText: 'echo hi' });
+  await expect(card.locator('[data-chip]')).toHaveText(['~', 'main', 'deploy']);
+  await expect(card.locator('header .vp-card-line').first()).toHaveText('echo hi');
+  await page.screenshot({ path: 'test-results/termwire-prompt.png' });
+});
