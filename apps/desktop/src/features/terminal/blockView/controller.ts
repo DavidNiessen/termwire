@@ -12,6 +12,13 @@
  *
  * A program that clears the scrollback (`clear`, `Clear-Host`, `tput reset`) clears the cards
  * as well. Full-screen programs (the alternate screen) take the whole view meanwhile.
+ *
+ * Background blocks (as in Warp): output that arrives at the prompt while nothing runs and
+ * nothing was typed, most likely from a process left running in the background, becomes a
+ * card of its own between the commands. Once it is quiet, the shell is asked to draw its
+ * prompt again under it (a key the integration scripts bind, see `REDRAW_KEY`), and the
+ * prompt's block starts there; a shell that draws its prompt again by itself (zsh and fish
+ * after a job finished) needs no asking.
  */
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
@@ -29,8 +36,11 @@ export interface Card {
   key: number;
   /** The command block it was captured from (`null` for a text card). */
   blockId: number | null;
-  /** `command`: a command with its prompt; `text`: output outside commands (a login message). */
-  kind: 'command' | 'text';
+  /**
+   * `command`: a command with its prompt; `text`: output outside commands (a login message);
+   * `background`: output that came at the prompt while nothing ran (a background process).
+   */
+  kind: 'command' | 'text' | 'background';
   command: string;
   cwd: string | null;
   exit: number | null;
@@ -57,6 +67,36 @@ export interface BlockViewDeps {
   onMode: (mode: ViewMode) => void;
   /** Something in the terminal changed (the rows in view may have). */
   onChange: () => void;
+  /** When a key was last sent to the shell (ms), so output answering it is not background. */
+  typedAt?: () => number;
+  /** Sends `REDRAW_KEY` to the shell; `false` when it cannot be sent. */
+  redraw?: () => boolean;
+}
+
+/** The key the integration scripts bind to drawing the prompt again (an unused function key). */
+export const REDRAW_KEY = '\x1b[2425~';
+/** Output after a key that was sent this recently answers it (a completion list). */
+const TYPED_MS = 1000;
+/** Background output is taken as a block once quiet for this long. */
+const QUIET_MS = 150;
+
+/**
+ * How the shell draws its prompt again on `REDRAW_KEY` (`OSC 633;P;Redraw=…`): `line` redraws
+ * only the line typed on (bash), `prompt` all of the prompt, from that many rows up (zsh, fish).
+ */
+type RedrawKind = 'line' | 'prompt';
+
+/** Output arriving at the prompt, not answering anything typed. */
+interface Background {
+  /** Where it started: the row and column of the cursor before it. */
+  start: IMarker;
+  col: number;
+  /** Rows of the prompt above the line typed on. */
+  depth: number;
+  /** The shell drew its prompt again meanwhile: its prompt (OSC 133;A) or input (B) mark. */
+  prompt: IMarker | null;
+  input: IMarker | null;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 /** The part of the terminal's viewport to show in block rendering. */
@@ -104,6 +144,23 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   const finishedBlocks = new Map<number, Block>();
   /** The first row that is not a card: rows above it are hidden in block rendering. */
   let floor: IMarker | undefined;
+  let redrawKind: RedrawKind | null = null;
+  /** Where input starts at the current prompt (OSC 133;B). */
+  let inputAt: IMarker | null = null;
+  /** At the prompt, where the cursor was after the last write (its row, and column). */
+  let lastCursor: IMarker | null = null;
+  let lastCol = 0;
+  /** Rows of the prompt above the line typed on, after the last write. */
+  let lastDepth = 0;
+  /**
+   * Line feeds, whether a command ran or finished (C, D), and the last prompt (A) and input
+   * (B) marks, in the write being parsed.
+   */
+  let feeds = 0;
+  let commandMarked = false;
+  let writePrompt: IMarker | null = null;
+  let writeInput: IMarker | null = null;
+  let background: Background | null = null;
 
   const mode = (): ViewMode => {
     if (!deps.enabled() || !promptSeen) return 'classic';
@@ -123,13 +180,23 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     finishedAt: b.finishedAt,
   });
 
-  const textCard = (from: number, to: number): Card | null => {
-    const output = trimEnd(snap(from, to));
+  const textCard = (
+    from: number,
+    to: number,
+    kind: Card['kind'] = 'text',
+    col = 0,
+  ): Card | null => {
+    const lines = trimEnd(snapshotLines(term.buffer.active, from, to, deps.options(), col));
+    // Background output that starts with a line break: not an empty first line.
+    const first = lines.findIndex(
+      (l) => (l.images?.length ?? 0) > 0 || l.runs.some((r) => r.text.trim()),
+    );
+    const output = kind === 'background' && first > 0 ? lines.slice(first) : lines;
     if (output.length === 0) return null;
     return {
       key: nextKey++,
       blockId: null,
-      kind: 'text',
+      kind,
       command: '',
       cwd: null,
       exit: null,
@@ -238,10 +305,105 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     deps.onClear();
   };
 
+  const dropBackground = () => {
+    const b = background;
+    if (!b) return;
+    background = null;
+    if (b.timer) clearTimeout(b.timer);
+    b.start.dispose();
+    b.prompt?.dispose();
+    b.input?.dispose();
+  };
+
+  /** Background output is quiet: it becomes a card, and the prompt starts under it. */
+  const settleBackground = () => {
+    const b = background;
+    if (!b) return;
+    b.timer = null;
+    const buf = term.buffer.active;
+    const blocks = deps.tracker.blocks();
+    const current = blocks[blocks.length - 1];
+    if (
+      buf.type !== 'normal' ||
+      mode() !== 'blocks' ||
+      b.start.isDisposed ||
+      !current ||
+      current.output ||
+      current.prompt.isDisposed
+    ) {
+      dropBackground();
+      return;
+    }
+    const cursor = () => term.buffer.active.baseY + term.buffer.active.cursorY;
+    /** The prompt starts at `top` now: what came before it is the background block. */
+    const settle = (top: number) => {
+      const from = b.start.line;
+      const col = b.col;
+      dropBackground();
+      const card = top > from ? textCard(from, top, 'background', col) : null;
+      deps.tracker.movePrompt(top);
+      floor?.dispose();
+      floor = term.registerMarker(top - cursor());
+      pendingCapture = false;
+      if (card) deps.onCards([card]);
+      deps.onChange();
+    };
+    // The shell drew its prompt again by itself.
+    if (b.prompt && !b.prompt.isDisposed) {
+      settle(b.prompt.line);
+      return;
+    }
+    if (b.input && !b.input.isDisposed) {
+      settle(Math.max(b.start.line, b.input.line - b.depth));
+      return;
+    }
+    // Room for the prompt under the output, on a line of its own: a shell that draws all of
+    // its prompt goes up to its first row from the line typed on.
+    const depth = redrawKind === 'prompt' ? b.depth : 0;
+    const room = (buf.cursorX > 0 ? '\r\n' : '') + '\n'.repeat(depth);
+    const ask = () => {
+      if (background !== b) return;
+      if (!deps.redraw?.()) {
+        dropBackground();
+        return;
+      }
+      settle(cursor() - depth);
+    };
+    if (room) term.write(room, ask);
+    else ask();
+  };
+
+  /** Whether the write just parsed is output at the prompt that nothing typed asked for. */
+  const startsBackground = (): boolean => {
+    if (!redrawKind || !deps.redraw || feeds === 0 || commandMarked) return false;
+    if (!lastCursor || lastCursor.isDisposed) return false;
+    if (term.buffer.active.type !== 'normal' || mode() !== 'blocks') return false;
+    if (Date.now() - (deps.typedAt?.() ?? 0) < TYPED_MS) return false;
+    const blocks = deps.tracker.blocks();
+    const current = blocks[blocks.length - 1];
+    if (!current || current.output || current.prompt.isDisposed) return false;
+    // Only once the prompt is drawn: input starts on it or below.
+    return !!inputAt && !inputAt.isDisposed && inputAt.line >= current.prompt.line;
+  };
+
   const onMark = (data: string) => {
     if (data.startsWith('A')) {
       promptSeen = true;
       pendingCapture = true;
+      writePrompt?.dispose();
+      writePrompt = term.registerMarker(0);
+    } else if (data.startsWith('B')) {
+      inputAt?.dispose();
+      inputAt = term.registerMarker(0);
+      writeInput?.dispose();
+      writeInput = term.registerMarker(0);
+    } else if (data.startsWith('C') || data.startsWith('D')) {
+      // A command started: what came at the prompt stays with it.
+      commandMarked = true;
+      if (data.startsWith('C')) dropBackground();
+    } else if (data.startsWith('P;Redraw=')) {
+      const kind = data.slice('P;Redraw='.length);
+      redrawKind = kind === 'line' || kind === 'prompt' ? kind : null;
     }
     return false;
   };
@@ -275,11 +437,69 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     term.onWriteParsed(() => {
       followCursor();
       updateMode();
-      if (pendingCapture) captureNow();
+      const buf = term.buffer.active;
+      const blocks = deps.tracker.blocks();
+      const current = blocks[blocks.length - 1];
+      if (background) {
+        if (background.timer) clearTimeout(background.timer);
+        background.timer = setTimeout(settleBackground, QUIET_MS);
+      } else if (lastCursor && startsBackground()) {
+        background = {
+          start: lastCursor,
+          col: lastCol,
+          depth: lastDepth,
+          prompt: null,
+          input: null,
+          timer: setTimeout(settleBackground, QUIET_MS),
+        };
+        lastCursor = null;
+      }
+      // The shell drew its prompt again after background output (zsh and fish do when a job
+      // finished), in this write or a later one.
+      if (background) {
+        const start = background.start.line;
+        if (writePrompt && writePrompt.line > start) {
+          background.prompt?.dispose();
+          background.prompt = writePrompt;
+          writePrompt = null;
+        }
+        if (writeInput && writeInput.line > start) {
+          background.input?.dispose();
+          background.input = writeInput;
+          writeInput = null;
+        }
+      }
+      writePrompt?.dispose();
+      writePrompt = null;
+      writeInput?.dispose();
+      writeInput = null;
+      // Where background output would start: kept at the prompt only.
+      const row = buf.baseY + buf.cursorY;
+      if (current && !current.output && redrawKind) {
+        if (!lastCursor || lastCursor.isDisposed || lastCursor.line !== row) {
+          lastCursor?.dispose();
+          lastCursor = term.registerMarker(0);
+        }
+        lastCol = buf.cursorX;
+        lastDepth =
+          inputAt && !inputAt.isDisposed ? Math.max(0, inputAt.line - current.prompt.line) : 0;
+      } else {
+        lastCursor?.dispose();
+        lastCursor = null;
+      }
+      feeds = 0;
+      commandMarked = false;
+      // The prompt is drawn again under background output: it is captured once settled.
+      if (pendingCapture && !background) captureNow();
       deps.onChange();
     }),
   );
   disposables.push(term.buffer.onBufferChange(() => updateMode()));
+  disposables.push(
+    term.onLineFeed(() => {
+      feeds++;
+    }),
+  );
   disposables.push(term.onScroll(() => deps.onChange()));
 
   return {
@@ -340,6 +560,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (cards.length > 0) deps.onCards(cards);
     },
     dispose: () => {
+      dropBackground();
+      inputAt?.dispose();
+      lastCursor?.dispose();
       floor?.dispose();
       for (const d of disposables) d.dispose();
     },
