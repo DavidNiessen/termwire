@@ -16,6 +16,44 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       if ($m.Value -eq '\') { '\\' } else { '\x{0:x2}' -f [int][char]$m.Value }
     })
   }
+  # Termwire draws the prompt (TERMWIRE_PROMPT=1): what its context chips show.
+  function Global:__VpCtx {
+    $e = [char]27
+    $a = [char]7
+    $user = if ($env:USERNAME) { $env:USERNAME } else { $env:USER }
+    $kube = ''
+    $cfg = if ($env:KUBECONFIG) { ($env:KUBECONFIG -split [IO.Path]::PathSeparator)[0] } else { Join-Path $HOME '.kube/config' }
+    if ($cfg -and (Test-Path -LiteralPath $cfg -PathType Leaf)) {
+      $m = Select-String -LiteralPath $cfg -Pattern '^current-context:\s*(.*)$' -ErrorAction Ignore | Select-Object -First 1
+      if ($m) { $kube = $m.Matches[0].Groups[1].Value.Trim('"', ' ') }
+    }
+    $branch = ''
+    $changes = ''
+    if ((Get-Command git -CommandType Application -ErrorAction Ignore) -and
+        ((git rev-parse --is-inside-work-tree 2>$null) -eq 'true')) {
+      $branch = git symbolic-ref --short -q HEAD 2>$null
+      if (-not $branch) { $branch = git rev-parse --short HEAD 2>$null }
+      $changes = [string]@(git status --porcelain 2>$null).Count
+    }
+    $props = [ordered]@{
+      User = $user
+      Host = [Environment]::MachineName
+      Venv = if ($env:VIRTUAL_ENV) { Split-Path -Leaf $env:VIRTUAL_ENV } else { '' }
+      Conda = $env:CONDA_DEFAULT_ENV
+      Kube = $kube
+      Git = $branch
+      GitChanges = $changes
+    }
+    ($props.GetEnumerator() | ForEach-Object { "$e]633;P;$($_.Key)=$(__VpEsc ([string]$_.Value))$a" }) -join ''
+  }
+  # Termwire draws the prompt: an empty line for its chips, then the line typed on.
+  if ($env:TERMWIRE_PROMPT -eq '1') {
+    try {
+      if ((Get-Command Set-PSReadLineOption -ErrorAction Ignore).Parameters.ContainsKey('ExtraPromptLineCount')) {
+        Set-PSReadLineOption -ExtraPromptLineCount 1
+      }
+    } catch {}
+  }
   function Global:prompt {
     $ok = $global:?
     $code = $global:LASTEXITCODE
@@ -36,12 +74,16 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $out += "$e]633;D$a"
     }
     if ($last) { $Global:__VpHist = $last.Id }
+    $global:LASTEXITCODE = $code
+    if ($env:TERMWIRE_PROMPT -eq '1') { $out += __VpCtx }
     $out += "$e]633;A$a$e]633;P;Shell=powershell$a"
     $loc = $executionContext.SessionState.Path.CurrentLocation
     if ($loc.Provider.Name -eq 'FileSystem') {
       $out += "$e]633;P;Cwd=$(__VpEsc $loc.ProviderPath)$a"
     }
-    $text = if ($Global:__VpPrompt) { (& $Global:__VpPrompt) -join '' } else { "PS $loc> " }
+    $text = if ($env:TERMWIRE_PROMPT -eq '1') { "`n" }
+      elseif ($Global:__VpPrompt) { (& $Global:__VpPrompt) -join '' }
+      else { "PS $loc> " }
     $global:LASTEXITCODE = $code
     "$out$text$e]633;B$a"
   }

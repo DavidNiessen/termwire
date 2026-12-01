@@ -1178,6 +1178,7 @@ fn chunks(script: &str) -> Vec<String> {
 #[tauri::command]
 #[specta::specta]
 pub fn term_integration_bootstrap(
+    app: AppHandle,
     sessions: State<'_, crate::sessions::SessionManager>,
     session_id: String,
 ) -> IntegrationBootstrap {
@@ -1185,20 +1186,30 @@ pub fn term_integration_bootstrap(
     let ssh = sessions
         .get(&session_id)
         .is_some_and(|(info, _)| matches!(info.kind, "ssh" | "quick"));
-    bootstrap(&sessions.nonce(&session_id).unwrap_or_default(), ssh)
+    let prefs: crate::prefs::TerminalPrefs = crate::prefs::load(&app, crate::prefs::TERMINAL);
+    let prompt = prefs.prompt == crate::prefs::PromptStyle::Termwire;
+    bootstrap(
+        &sessions.nonce(&session_id).unwrap_or_default(),
+        term_intel::scripts::ScriptOptions { list: ssh, prompt },
+    )
 }
 
-fn bootstrap(nonce: &str, list: bool) -> IntegrationBootstrap {
+fn bootstrap(nonce: &str, options: term_intel::scripts::ScriptOptions) -> IntegrationBootstrap {
     use term_intel::scripts::{self, Shell, script_for};
+    // PowerShell has no listings (its servers have SFTP or are this computer).
+    let powershell = term_intel::scripts::ScriptOptions {
+        list: false,
+        ..options
+    };
     IntegrationBootstrap {
         start: scripts::posix_loader(),
         powershell_start: scripts::powershell_loader(),
         cmd: scripts::cmd_loader(),
         ready: INTEGRATION_READY.to_owned(),
-        bash: chunks(&script_for(Shell::Bash, nonce, list)),
-        zsh: chunks(&script_for(Shell::Zsh, nonce, list)),
-        fish: chunks(&script_for(Shell::Fish, nonce, list)),
-        powershell: chunks(&script_for(Shell::PowerShell, nonce, false)),
+        bash: chunks(&script_for(Shell::Bash, nonce, options)),
+        zsh: chunks(&script_for(Shell::Zsh, nonce, options)),
+        fish: chunks(&script_for(Shell::Fish, nonce, options)),
+        powershell: chunks(&script_for(Shell::PowerShell, nonce, powershell)),
     }
 }
 
@@ -1429,7 +1440,13 @@ mod tests {
         // Random per run (not a hard-coded value).
         let nonce = uuid::Uuid::now_v7().simple().to_string();
         let nonce = nonce.as_str();
-        let b = bootstrap(nonce, false);
+        let b = bootstrap(
+            nonce,
+            term_intel::scripts::ScriptOptions {
+                list: false,
+                prompt: true,
+            },
+        );
         assert!(b.start.starts_with(' '));
         assert!(b.start.ends_with('\r'));
         assert_eq!(b.start.matches('\r').count(), 1);
@@ -1457,6 +1474,8 @@ mod tests {
             // The nonce goes in the script, never in the echoed start line.
             let (set, rest) = decoded.split_once('\n').unwrap_or_default();
             assert!(set.contains(term_intel::scripts::ENABLE_VAR) && set.contains(nonce));
+            // Termwire draws the prompt: the scripts are told so.
+            assert!(set.contains(term_intel::scripts::PROMPT_VAR));
             assert_eq!(rest, script);
         }
         assert!(!b.start.contains(nonce) && !b.powershell_start.contains(nonce));

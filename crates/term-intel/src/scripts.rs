@@ -24,6 +24,10 @@ pub const ENABLE_VAR: &str = "TERMWIRE_SHELL_INTEGRATION";
 /// Set in SSH sessions: the scripts report the working directory's names at a prompt (see
 /// [`crate::listing`]), for completing file names where the server has no SFTP.
 pub const LIST_VAR: &str = "TERMWIRE_LIST";
+/// Set when Termwire draws the prompt (its context chips): the scripts replace the shell's
+/// prompt with an empty line above the line typed on, and report what the chips show
+/// (`OSC 633;P;User=…`, `Host=`, `Venv=`, `Conda=`, `Kube=`, `GitChanges=`).
+pub const PROMPT_VAR: &str = "TERMWIRE_PROMPT";
 
 /// Whether `nonce` can be used as a session nonce: 16 to 64 ASCII letters and digits (the
 /// scripts drop every other character).
@@ -37,24 +41,51 @@ pub fn valid_nonce(nonce: &str) -> bool {
 /// left out, so the shell's command lines are not trusted.
 #[must_use]
 pub fn script_with_nonce(shell: Shell, nonce: &str) -> String {
-    script_for(shell, nonce, false)
+    script_for(shell, nonce, ScriptOptions::default())
 }
 
-/// [`script_with_nonce`], also reporting directory listings (`list`, for SSH sessions).
+/// What a loaded script does besides marking prompts and commands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScriptOptions {
+    /// Report directory listings ([`LIST_VAR`], for SSH sessions).
+    pub list: bool,
+    /// Termwire draws the prompt ([`PROMPT_VAR`]).
+    pub prompt: bool,
+}
+
+/// [`script_with_nonce`], with `options` set as variables before the script.
 #[must_use]
-pub fn script_for(shell: Shell, nonce: &str, list: bool) -> String {
+pub fn script_for(shell: Shell, nonce: &str, options: ScriptOptions) -> String {
     let script = shell.script();
     if !valid_nonce(nonce) || script.is_empty() {
         return script.to_owned();
     }
+    let mut vars = vec![(ENABLE_VAR, nonce)];
+    if options.list {
+        vars.push((LIST_VAR, "1"));
+    }
+    if options.prompt {
+        vars.push((PROMPT_VAR, "1"));
+    }
     let set = match shell {
-        Shell::Bash | Shell::Zsh if list => {
-            format!("export {ENABLE_VAR}={nonce} {LIST_VAR}=1")
+        Shell::Bash | Shell::Zsh => {
+            let list: Vec<String> = vars.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            format!("export {}", list.join(" "))
         }
-        Shell::Bash | Shell::Zsh => format!("export {ENABLE_VAR}={nonce}"),
-        Shell::Fish if list => format!("set -gx {ENABLE_VAR} {nonce}; set -gx {LIST_VAR} 1"),
-        Shell::Fish => format!("set -gx {ENABLE_VAR} {nonce}"),
-        Shell::PowerShell => format!("$env:{ENABLE_VAR} = '{nonce}'"),
+        Shell::Fish => {
+            let list: Vec<String> = vars
+                .iter()
+                .map(|(k, v)| format!("set -gx {k} {v}"))
+                .collect();
+            list.join("; ")
+        }
+        Shell::PowerShell => {
+            let list: Vec<String> = vars
+                .iter()
+                .map(|(k, v)| format!("$env:{k} = '{v}'"))
+                .collect();
+            list.join("; ")
+        }
         Shell::Cmd => return String::new(),
     };
     format!("{set}\n{script}")
@@ -440,7 +471,8 @@ mod tests {
             assert!(s.contains("__sshc_si"));
             assert!(s.contains("]7;file://"));
             assert!(s.contains("]133;A"));
-            assert!(s.len() < 4096, "keep scripts small");
+            // Typed into the shell (base64) when loaded over SSH: kept small.
+            assert!(s.len() < 6144, "keep scripts small");
         }
     }
 
@@ -475,6 +507,22 @@ mod tests {
             ZSH
         );
         assert_eq!(script_with_nonce(Shell::Cmd, crate::test_nonce()), "");
+        // Listings and Termwire's prompt are switched on with variables before the script.
+        let both = ScriptOptions {
+            list: true,
+            prompt: true,
+        };
+        let n = crate::test_nonce();
+        assert_eq!(
+            script_for(Shell::Bash, n, both),
+            format!("export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1\n{BASH}")
+        );
+        assert!(script_for(Shell::Fish, n, both).starts_with(&format!(
+            "set -gx {ENABLE_VAR} {n}; set -gx {LIST_VAR} 1; set -gx {PROMPT_VAR} 1\n"
+        )));
+        assert!(script_for(Shell::PowerShell, n, both).starts_with(&format!(
+            "$env:{ENABLE_VAR} = '{n}'; $env:{LIST_VAR} = '1'; $env:{PROMPT_VAR} = '1'\n"
+        )));
         let l = local_launch(
             Shell::Bash,
             Path::new("/x"),

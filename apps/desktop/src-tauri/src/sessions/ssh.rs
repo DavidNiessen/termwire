@@ -67,7 +67,16 @@ async fn run(
         term: plan.term_type.clone(),
         cols: u32::from(cols),
         rows: u32::from(rows),
-        env: shell_env(&plan.env, prefs.shell_integration, sink.nonce()),
+        env: {
+            let mut env = shell_env(&plan.env, prefs.shell_integration, sink.nonce());
+            // Termwire draws the prompt (where the server accepts the variable; the typed
+            // loader sets it otherwise).
+            if prefs.shell_integration && prefs.prompt == crate::prefs::PromptStyle::Termwire {
+                env.retain(|(k, _)| k != term_intel::scripts::PROMPT_VAR);
+                env.push((term_intel::scripts::PROMPT_VAR.to_owned(), "1".to_owned()));
+            }
+            env
+        },
         agent_forwarding: plan.agent_forwarding,
         command: None,
         x11,

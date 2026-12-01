@@ -43,12 +43,41 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     printf '\e]633;P;Files=%s;%s;%s%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" \
       "$dir" "$home" "$out"
   }
+  # Termwire draws the prompt (TERMWIRE_PROMPT=1): what its context chips show.
+  __sshc_prop() {
+    emulate -L zsh
+    local v=${2//\\/\\\\}
+    v=${v//;/\\x3b}
+    printf '\e]633;P;%s=%s\a' "$1" "$v"
+  }
+  __sshc_ctx() {
+    emulate -L zsh
+    [[ ${TERMWIRE_PROMPT-} == 1 ]] || return 0
+    __sshc_prop User "${USERNAME-}"
+    __sshc_prop Host "${HOST%%.*}"
+    __sshc_prop Venv "${VIRTUAL_ENV:t}"
+    __sshc_prop Conda "${CONDA_DEFAULT_ENV-}"
+    local cfg=${KUBECONFIG%%:*} kube= branch= changes=
+    cfg=${cfg:-${HOME-}/.kube/config}
+    if [[ -r $cfg ]]; then
+      kube=$(sed -n 's/^current-context:[[:space:]]*//p' "$cfg" 2>/dev/null)
+      kube=${${kube%%$'\n'*}//\"/}
+    fi
+    __sshc_prop Kube "$kube"
+    if (( $+commands[git] )) && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)
+      changes=${$(git status --porcelain 2>/dev/null | wc -l)//[^0-9]/}
+    fi
+    __sshc_prop Git "$branch"
+    __sshc_prop GitChanges "$changes"
+  }
   __sshc_precmd() {
     local ec=$?
     [[ -n $__sshc_ran ]] && printf '\e]133;D;%s\a' "$ec"
     __sshc_list "$__sshc_ran"
     __sshc_ran=
     __sshc_osc7
+    __sshc_ctx
     printf '\e]133;A\a\e]633;P;Redraw=prompt\a'
   }
   # A key no keyboard sends, which the app sends to draw the prompt again under output of a
@@ -60,6 +89,11 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     for km in emacs viins vicmd; do bindkey -M $km '\e[2425~' __sshc_redraw; done
   }
   __sshc_mark_b() {
+    # Termwire draws the prompt: an empty line for its chips, then the line typed on.
+    if [[ ${TERMWIRE_PROMPT-} == 1 ]]; then
+      PS1=$'\n%{\e]133;B\a%}' RPS1=
+      return
+    fi
     [[ $PS1 == *$'\e]133;B'* ]] || PS1+=$'%{\e]133;B\a%}'
   }
   __sshc_preexec() {

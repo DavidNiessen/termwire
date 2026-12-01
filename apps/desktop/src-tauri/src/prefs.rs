@@ -36,6 +36,19 @@ pub struct TerminalPrefs {
     pub detect_os: bool,
     /// Suggestions while typing (also opens an SFTP channel on SSH sessions for them).
     pub autocomplete: bool,
+    /// Who draws the prompt: Termwire (its context chips) or the shell (`PS1`).
+    pub prompt: PromptStyle,
+}
+
+/// Who draws the prompt (`features/terminal/settings.ts`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PromptStyle {
+    /// Termwire's context chips above the line typed on, as in Warp.
+    #[default]
+    Termwire,
+    /// The shell's own prompt.
+    Shell,
 }
 
 impl Default for TerminalPrefs {
@@ -45,6 +58,7 @@ impl Default for TerminalPrefs {
             import_history: false,
             detect_os: true,
             autocomplete: true,
+            prompt: PromptStyle::Termwire,
         }
     }
 }
