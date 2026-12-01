@@ -175,7 +175,12 @@ interface InlineAiState {
 const IMAGE_STORAGE_MB = 64;
 
 /** How long a new session waits for an idle prompt to load shell integration into. */
-const AUTO_INTEGRATION_MS = 30_000;
+const AUTO_INTEGRATION_MS = 120_000;
+/**
+ * How long a session the SSH start command reported as integrated may take to show its first
+ * prompt mark before the loader is typed after all.
+ */
+const HOOK_GRACE_MS = 3_000;
 
 /** How often host vitals are read while the tab is on screen. */
 const VITALS_INTERVAL_MS = 5000;
@@ -2108,8 +2113,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         await new Promise((r) => setTimeout(r, 300));
         if (gone() || blocksRef.current?.active()) return;
         const hook = hookRef.current;
-        // Started with integration: its first prompt brings the marks.
-        if (hook?.loaded) continue;
+        // Started with integration: its first prompt brings the marks. When none come, the
+        // shell that runs is not the one the start command set up (an SSH gateway that starts
+        // its own shell, a login file that execs another one): the loader is typed after all.
+        if (hook?.loaded && Date.now() - hook.at < HOOK_GRACE_MS) continue;
         if (term.buffer.active.type !== 'normal') continue;
         if (Date.now() - lastOutputRef.current < 500) continue;
         if (!idleAtPrompt(acRef.current?.input()?.line ?? null, lastTypedRef.current, Date.now())) {

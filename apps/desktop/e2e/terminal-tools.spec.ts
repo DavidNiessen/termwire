@@ -471,3 +471,46 @@ test('shows the header of a running command whose output fills the screen', asyn
   const card = page.getByTestId('block-card').filter({ hasText: 'tail -f' });
   await expect(card).toHaveAttribute('data-failed', 'true');
 });
+
+test('loads integration after all when an SSH gateway drops the start command', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  // The gateway reports the start command as run, but its shell has no integration.
+  const omnibox = page.getByLabel('Find a host or type ssh user@hostname…');
+  await omnibox.fill('ssh deploy@gateway');
+  await omnibox.press('Enter');
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to gateway');
+  // Once no prompt mark came, the loader is typed into the idle shell: blocks follow.
+  const scroll = page.getByTestId('terminal-scroll');
+  await expect(scroll).toHaveAttribute('data-view', 'blocks', { timeout: 15_000 });
+  await page.keyboard.type('ls\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'deploy.sh' })).toHaveCount(1);
+  // The loader never shows.
+  await expect.poll(() => text(page)).not.toContain('true');
+});
+
+test('the terminal gets the keyboard back when the palette closes', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  // Opened from the title bar and closed with Escape: typing goes to the shell.
+  await page.getByRole('button', { name: 'Command palette' }).first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const input = page.locator('.xterm-helper-textarea').first();
+  await expect(input).toBeFocused();
+  await page.keyboard.type('whoami\r');
+  await expect.poll(() => text(page)).toMatch(/\ndeploy\n/);
+  // The same from the keyboard.
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('echo back\r');
+  await expect.poll(() => text(page)).toContain('\nback\n');
+});
