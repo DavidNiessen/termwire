@@ -295,6 +295,7 @@
   },
   "import": {
     "addIntegration": "Hinzufügen und synchronisieren",
+    "another": "Weiteren Import starten",
     "cloudNote": "Zugangsdaten bleiben auf diesem Gerät und werden nie synchronisiert. Verwende nur Lesezugriff.",
     "cloudSynced_one": "{{count}} Host importiert",
     "cloudSynced_other": "{{count}} Hosts importiert",

@@ -295,6 +295,7 @@
   },
   "import": {
     "addIntegration": "Add and sync",
+    "another": "Import another",
     "cloudNote": "Credentials stay on this device and are never synced. Use read-only credentials.",
     "cloudSynced_one": "Imported {{count}} host",
     "cloudSynced_other": "Imported {{count}} hosts",

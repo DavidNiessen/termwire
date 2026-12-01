@@ -43,6 +43,12 @@ export function ImportDialog({
   const [region, setRegion] = useState('us-east-1');
   const [subscriptions, setSubscriptions] = useState('');
 
+  /** Closes the dialog and drops the last result, so the next import starts from the source list. */
+  const close = () => {
+    setResult(null);
+    onOpenChange(false);
+  };
+
   const refresh = async () => {
     for (const k of ['hosts', 'groups', 'keys', 'knownHosts', 'forwards', 'identities'])
       await qc.invalidateQueries({ queryKey: [k] });
@@ -85,7 +91,7 @@ export function ImportDialog({
       );
       toast.success(t('import.cloudSynced', { count: n }));
       await refresh();
-      onOpenChange(false);
+      close();
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -97,8 +103,8 @@ export function ImportDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        setResult(null);
-        onOpenChange(o);
+        if (o) onOpenChange(true);
+        else close();
       }}
       title={t('import.title')}
       description={t('import.description')}
@@ -135,9 +141,14 @@ export function ImportDialog({
                 ))}
               </ul>
             ) : null}
-            <Button variant="primary" onClick={() => onOpenChange(false)}>
-              {t('common.done')}
-            </Button>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setResult(null)}>
+                {t('import.another')}
+              </Button>
+              <Button variant="primary" onClick={close}>
+                {t('common.done')}
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="grid gap-2">
