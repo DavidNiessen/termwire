@@ -45,8 +45,8 @@ function letterOf(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
 /**
  * Clipboard keys, as in Windows Terminal: outside macOS, Ctrl+C copies when text is selected
  * (and only then; otherwise it reaches the shell as ^C to interrupt), Ctrl+Shift+C copies too,
- * and Ctrl+V pastes. On macOS ⌘C copies and ⌘V is the browser's own paste, so Ctrl+C always
- * interrupts.
+ * and Ctrl+V pastes. On macOS ⌘C copies and ⌘V pastes, so Ctrl+C always interrupts. A paste
+ * is the browser's own paste event, which follows the key.
  */
 export function clipboardKey(
   e: Pick<KeyboardEvent, 'type' | 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
@@ -56,6 +56,7 @@ export function clipboardKey(
   if (e.type !== 'keydown' || e.altKey) return null;
   const letter = letterOf(e);
   if (apple) {
+    if (letter === 'v' && e.metaKey && !e.ctrlKey && !e.shiftKey) return 'paste';
     if (letter !== 'c' || !hasSelection) return null;
     // ⌘C (and ⌘⇧C); ⌃⇧C copies as well, plain ⌃C never does.
     if (e.metaKey && !e.ctrlKey) return 'copy';
@@ -66,6 +67,37 @@ export function clipboardKey(
   // Ctrl+Shift+V is the Paste shortcut (Settings → Shortcuts).
   if (letter === 'v' && !e.shiftKey) return 'paste';
   return null;
+}
+
+/** How a key moves the end of a selection in the command at the prompt. */
+export interface SelectionStep {
+  dir: -1 | 1;
+  by: 'char' | 'word' | 'line';
+}
+
+/**
+ * Selection keys in the command at the prompt, as in a text field. Shift with ←/→ selects by
+ * character and Shift+Home/End to the start or end of the line everywhere; by word is
+ * Ctrl+Shift+←/→ on Windows and Linux and ⌥⇧←/→ on macOS, where ⌘⇧←/→ select to the start or
+ * end of the line.
+ */
+export function selectionKey(
+  e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  apple: boolean,
+): SelectionStep | null {
+  if (e.type !== 'keydown' || !e.shiftKey) return null;
+  const dir = e.key === 'ArrowLeft' || e.key === 'Home' ? -1 : 1;
+  if (e.key === 'Home' || e.key === 'End') {
+    if (e.altKey || e.metaKey || (apple && e.ctrlKey)) return null;
+    return { dir, by: 'line' };
+  }
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return null;
+  if (!apple) {
+    if (e.altKey || e.metaKey) return null;
+    return { dir, by: e.ctrlKey ? 'word' : 'char' };
+  }
+  if (e.ctrlKey || (e.altKey && e.metaKey)) return null;
+  return { dir, by: e.metaKey ? 'line' : e.altKey ? 'word' : 'char' };
 }
 
 /** What a text-editor key does: send keys to the shell, or select everything on screen. */

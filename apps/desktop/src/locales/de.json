@@ -304,7 +304,7 @@
     "detect": "Datei wählen und Format erkennen …",
     "fromCloud": "Cloud",
     "fromFile": "Datei",
-    "knownHosts": "Vertrauenswürdige Host-Schlüssel inklusive @cert-authority",
+    "knownHosts": "Vertrauenswürdige Host-Schlüssel inklusive @cert-authority. Legt keine Hosts an: dafür ~/.ssh/config importieren",
     "moba": "Lesezeichen und Ordner aus MobaXterm",
     "openssh": "Hosts, Jump-Hosts, Weiterleitungen und Schlüsseldateien aus ~/.ssh/config",
     "provider": "Anbieter",

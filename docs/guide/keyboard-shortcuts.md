@@ -68,7 +68,7 @@ While typing a command:
 
 macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (start / end of line), <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (previous / next word), <kbd>⌘</kbd>+<kbd>⌫</kbd> (delete to the start of the line) and <kbd>⌥</kbd>+<kbd>⌫</kbd> (delete a word).
 
-Outside macOS, <kbd>Ctrl</kbd>+<kbd>C</kbd> works as in Windows Terminal: with text selected it copies it and clears the selection, so the next <kbd>Ctrl</kbd>+<kbd>C</kbd> goes to the program again (to interrupt it); without a selection it always goes to the program. On macOS <kbd>⌃</kbd>+<kbd>C</kbd> always interrupts. Pasting with <kbd>Ctrl</kbd>+<kbd>V</kbd> uses bracketed paste when the program supports it, so a pasted multi-line command does not run line by line. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
+Outside macOS, <kbd>Ctrl</kbd>+<kbd>C</kbd> works as in Windows Terminal: with text selected it copies it and clears the selection, so the next <kbd>Ctrl</kbd>+<kbd>C</kbd> goes to the program again (to interrupt it); without a selection it always goes to the program. A selection of only blank cells (a click that moved a little) does not count, so <kbd>Ctrl</kbd>+<kbd>C</kbd> still interrupts. On macOS <kbd>⌃</kbd>+<kbd>C</kbd> always interrupts. Pasting with <kbd>Ctrl</kbd>+<kbd>V</kbd> uses bracketed paste when the program supports it, so a pasted multi-line command does not run line by line. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
 
 On Windows and Linux, **Text-editor shortcuts** (on by default, in **Settings → Terminal**) make the command at the prompt edit like a text field:
 
@@ -84,6 +84,8 @@ On Windows and Linux, **Text-editor shortcuts** (on by default, in **Settings �
 | <kbd>Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd>                                                              | Move by word                                                     |
 
 Text selected with the mouse inside the command works the same way. The keys work in every shell, cmd and PowerShell included, because Termwire turns them into plain key presses for the line at the prompt; full-screen programs (vim, tmux, less, …) still receive them unchanged. <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> keep their shell meaning (suspend, yank). Turn the setting off to get the shell's own meaning back for the others, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> jumping to the start of the line in bash and zsh.
+
+On macOS the command at the prompt always selects like a text field: <kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> by character, <kbd>⌥</kbd>+<kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> by word, and <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> or <kbd>⇧</kbd>+<kbd>Home</kbd>/<kbd>End</kbd> to the start or end of the command. Typing, <kbd>⌫</kbd> and <kbd>Delete</kbd> replace or remove the selection, <kbd>⌘</kbd>+<kbd>X</kbd> / <kbd>C</kbd> / <kbd>V</kbd> cut, copy or paste over it, and <kbd>Esc</kbd> drops it.
 
 ## SFTP
 

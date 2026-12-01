@@ -510,6 +510,75 @@ test('Ctrl+A selects the typed command and typing replaces it', async ({ page, i
   expect(await text()).not.toContain('Linux router');
 });
 
+test('Shift with the arrows selects in the typed command on macOS', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=macos');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  // ⇧← by character: typing replaces the selection.
+  await page.keyboard.type('whoamiXY');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await expect.poll(text).toContain('deploy\n');
+  // ⌘⇧← to the start of the line.
+  await page.keyboard.type('uname -a');
+  await page.keyboard.press('Meta+Shift+ArrowLeft');
+  await page.keyboard.type('whoami\r');
+  await expect.poll(text).toMatch(/deploy\n[^]*deploy\n/);
+  expect(await text()).not.toContain('Linux router');
+});
+
+test('opens the terminal side panel in a narrow window', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the phone layout has no side panel');
+  await page.setViewportSize({ width: 800, height: 700 });
+  await unlock(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await page.getByRole('button', { name: 'Side panel', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Side panel' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Snippets' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(panel).toHaveCount(0);
+});
+
+test('Ctrl+C copies selected text and interrupts otherwise', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  const interrupts = async () => (await text()).match(/\^C/g)?.length ?? 0;
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  await page.keyboard.type('sleep 10');
+  await page.keyboard.press('Control+c');
+  await expect.poll(interrupts).toBe(1);
+
+  // A click that moves a little selects only blank cells: Ctrl+C still interrupts.
+  const screen = await page.locator('.terminal-host .xterm-screen').boundingBox();
+  if (!screen) throw new Error('no terminal');
+  await page.mouse.move(screen.x + 300, screen.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(screen.x + 304, screen.y + 200);
+  await page.mouse.up();
+  await page.keyboard.press('Control+c');
+  await expect.poll(interrupts).toBe(2);
+});
+
 test('right-click opens the app menus instead of the browser menu', async ({ page, isMobile }) => {
   test.skip(isMobile, 'right-click is a desktop gesture');
   await unlock(page);
