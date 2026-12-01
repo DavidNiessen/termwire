@@ -73,6 +73,7 @@ mod options;
 pub mod proxy;
 mod session;
 mod signer;
+mod transport;
 pub mod x11;
 
 pub use algorithms::{AlgorithmOptions, NegotiatedAlgorithms};
