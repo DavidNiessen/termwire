@@ -147,7 +147,7 @@ export function Tooltip({
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}
-          className="bg-surface-4 text-text animate-fade-in z-50 rounded-lg px-2.5 py-1 text-xs font-bold shadow-[var(--shadow)]"
+          className="glass-pop text-text animate-fade-in z-50 rounded-lg border px-2.5 py-1 text-xs font-bold"
         >
           {content}
         </TooltipPrimitive.Content>

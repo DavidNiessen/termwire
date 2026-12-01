@@ -1474,7 +1474,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   return (
     <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" style={{ background }}>
       {searchOpen ? (
-        <div className="bg-surface-2 absolute top-2 right-3 z-10 flex items-center gap-1 rounded-xl p-1 shadow-[var(--shadow)]">
+        <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-xl border p-1">
           <Input
             autoFocus
             aria-label={t('terminal.search')}
@@ -1650,7 +1650,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             const b = blocksRef.current?.blocks().find((x) => x.id === sticky.id);
             if (b) blocksRef.current?.reveal(b);
           }}
-          className="bg-surface-2/90 border-border text-muted hover:text-text absolute top-0 right-4 left-2 z-10 flex h-7 items-center gap-2 truncate rounded-b-lg border border-t-0 px-3 text-left font-mono text-[12px] shadow-[var(--shadow)] backdrop-blur-md"
+          className="glass-pop text-muted hover:text-text absolute top-0 right-4 left-2 z-10 flex h-7 items-center gap-2 truncate rounded-b-lg border border-t-0 px-3 text-left font-mono text-[12px]"
           title={t('terminal.block.jumpToCommand')}
         >
           <ArrowUpToLine className="size-3.5 shrink-0" aria-hidden />
@@ -1812,7 +1812,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
       {tab.status === 'connecting' && !prompt ? (
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
-          <div className="bg-surface-2 text-muted flex items-center gap-2 rounded-full px-4 py-2 text-[13px] shadow-[var(--shadow)]">
+          <div className="glass-pop text-muted flex items-center gap-2 rounded-full border px-4 py-2 text-[13px]">
             <Loader2 className="size-4 animate-spin" />
             {t('terminal.connecting', { target: tab.title })}
           </div>

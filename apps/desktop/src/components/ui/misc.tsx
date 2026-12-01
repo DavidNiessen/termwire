@@ -34,7 +34,7 @@ export function Card({
       data-settings-card
       data-title-match={titleMatch || undefined}
       className={cn(
-        'bg-surface-2 border-border rounded-[var(--radius-card)] border p-5',
+        'bg-surface-2 border-border glass-edge rounded-[var(--radius-card)] border p-5',
         className,
       )}
     >

@@ -169,7 +169,7 @@ function Root() {
   return (
     <>
       {/* Terminals sit on the full glow: the default Pulse terminal theme is see-through. */}
-      <Ambient variant={unlocked && !sessionActive ? 'top' : 'full'} />
+      <Ambient variant={unlocked && !sessionActive ? 'app' : 'full'} />
       <div className={hidden ? 'h-full blur-xl' : 'h-full'}>
         {current && unlocked && current.needsNewPassword ? (
           // Opened with a recovery code: a new master password comes first.

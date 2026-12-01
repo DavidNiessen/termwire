@@ -54,7 +54,7 @@ export function TerminalSidePanel({
   return (
     <aside
       aria-label={t('terminal.sidePanel')}
-      className="border-border bg-surface-1 animate-slide-in-right flex w-80 shrink-0 flex-col border-l"
+      className="border-border bg-surface-1 glass animate-slide-in-right flex w-80 shrink-0 flex-col border-l"
     >
       <div className="flex h-12 shrink-0 items-center justify-between px-4">
         <h2 className="text-[14px] font-semibold">{current?.label}</h2>

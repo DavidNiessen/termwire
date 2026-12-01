@@ -122,7 +122,9 @@ function PinnedTab({
       onClick={() => activate(id)}
       className={cn(
         'no-drag flex h-8 shrink-0 items-center gap-2 rounded-full px-3 text-[13px] font-bold transition-colors duration-150',
-        active ? 'bg-text/[0.1] text-text' : 'text-muted hover:bg-text/[0.06] hover:text-text',
+        active
+          ? 'bg-text/[0.1] text-text glass-edge'
+          : 'text-muted hover:bg-text/[0.06] hover:text-text',
       )}
     >
       {icon}
@@ -234,7 +236,9 @@ function SessionTab({
         title={tab.title}
         className={cn(
           'no-drag group relative flex h-8 max-w-56 min-w-28 shrink items-center gap-2 rounded-full pr-1.5 pl-3 text-[13px] font-bold transition-colors duration-150',
-          active ? 'bg-text/[0.1] text-text' : 'text-muted hover:bg-text/[0.06] hover:text-text',
+          active
+            ? 'bg-text/[0.1] text-text glass-edge'
+            : 'text-muted hover:bg-text/[0.06] hover:text-text',
           dragging && 'opacity-50',
         )}
       >
@@ -302,7 +306,7 @@ export function TitleBar() {
     <header
       data-tauri-drag-region
       className={cn(
-        'drag-region border-border flex h-12 shrink-0 items-center gap-1 border-b bg-[var(--titlebar-bg)] select-none',
+        'drag-region border-border glass relative z-10 flex h-12 shrink-0 items-center gap-1 border-b bg-[var(--titlebar-bg)] select-none',
         mac ? 'pl-[84px]' : controls.start.length ? 'pl-0' : 'pl-2',
       )}
     >

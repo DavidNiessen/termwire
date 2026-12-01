@@ -353,7 +353,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
             <SectionView status={status} onStatus={onStatus} onImport={() => setImportOpen(true)} />
           </div>
           {showInspector && bp === 'desktop' ? (
-            <aside className="border-border bg-surface-1 animate-slide-in-right w-[380px] shrink-0 border-l">
+            <aside className="border-border bg-surface-1 glass animate-slide-in-right w-[380px] shrink-0 border-l">
               <Inspector />
             </aside>
           ) : null}
