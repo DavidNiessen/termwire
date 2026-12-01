@@ -52,6 +52,41 @@ const downloadLabel = computed(() => {
 const root = ref<HTMLElement | null>(null);
 useScene(root, { mode: 'pin', rest: 0 });
 
+/*
+ * Parts of the app lifted off the screenshot onto their own depth layers: each is a slice of the
+ * same image (in its 2000×1250 pixels) at a height above the window, so as the window tilts with
+ * the scroll and the pointer, the interface itself has parallax. Act one lifts parts of the
+ * terminal, act two the SFTP panes.
+ */
+const SHOT_W = 2000;
+const SHOT_H = 1250;
+function slice(src: string, x: number, y: number, w: number, h: number) {
+  return {
+    left: `${(x / SHOT_W) * 100}%`,
+    top: `${(y / SHOT_H) * 100}%`,
+    width: `${(w / SHOT_W) * 100}%`,
+    height: `${(h / SHOT_H) * 100}%`,
+    backgroundImage: `url(${withBase(src)})`,
+    backgroundSize: `${(SHOT_W / w) * 100}% ${(SHOT_H / h) * 100}%`,
+    backgroundPosition: `${w < SHOT_W ? (x / (SHOT_W - w)) * 100 : 0}% ${h < SHOT_H ? (y / (SHOT_H - h)) * 100 : 0}%`,
+  };
+}
+const TERM = '/screens/terminal-pro.webp';
+const SFTP = '/screens/sftp.webp';
+const lifts = [
+  { key: 'tabs', act: 1, z: 18, style: slice(TERM, 0, 0, 2000, 58) },
+  { key: 'banner', act: 1, z: 26, style: slice(TERM, 0, 88, 760, 140) },
+  { key: 'failed', act: 1, z: 34, style: slice(TERM, 0, 480, 2000, 32) },
+  { key: 'badges', act: 1, z: 42, style: slice(TERM, 1850, 300, 140, 345) },
+  { key: 'popup', act: 1, z: 60, style: slice(TERM, 240, 692, 562, 122) },
+  { key: 'context', act: 1, z: 20, style: slice(TERM, 0, 1214, 2000, 36) },
+  { key: 's-tabs', act: 2, z: 18, style: slice(SFTP, 0, 0, 2000, 58) },
+  { key: 's-head-l', act: 2, z: 30, style: slice(SFTP, 0, 70, 1000, 100) },
+  { key: 's-head-r', act: 2, z: 30, style: slice(SFTP, 1000, 70, 1000, 100) },
+  { key: 's-list-l', act: 2, z: 44, style: slice(SFTP, 0, 214, 1000, 345) },
+  { key: 's-list-r', act: 2, z: 52, style: slice(SFTP, 1000, 214, 1000, 345) },
+];
+
 /**
  * Chips: where each one rests on the window (percent of its box), how far it flies out when its
  * act ends (percent of the viewport), its depth, which act it belongs to (1: the terminal,
@@ -309,6 +344,15 @@ const words = ['Your', 'servers.', 'Your', 'keys.'];
               />
             </div>
             <div class="glare" aria-hidden="true" />
+          </div>
+          <div class="lifts" aria-hidden="true">
+            <div
+              v-for="l in lifts"
+              :key="l.key"
+              class="lift"
+              :class="`act-${l.act}`"
+              :style="{ ...l.style, '--z': l.z }"
+            />
           </div>
           <PhoneMockup class="phone" shot="phone-terminal" :lazy="false" alt="" />
           <PhoneMockup class="phone phone-2" shot="phone-sftp" alt="" />
@@ -643,6 +687,41 @@ h1 .plx {
 }
 
 /*
+ * The lifted interface: aligned with the screenshot under the window bar (30px + border), in
+ * the device's 3D space (the window itself clips, which would flatten them). Each slice rises to
+ * its height as the window stands up, drifts a little with the scroll by its height, and the
+ * terminal's slices give way to the SFTP ones as the wipe crosses.
+ */
+.lifts {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  top: 31px;
+  aspect-ratio: 16 / 10;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+.lift {
+  position: absolute;
+  background-repeat: no-repeat;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.08),
+    0 14px 30px -12px rgb(0 0 0 / 0.75);
+  transform: translate3d(
+    calc(var(--tx) * var(--z) * -0.04px),
+    calc((0.35 + var(--b) * 0.4 - var(--p)) * var(--z) * 0.5px),
+    calc(var(--z) * (0.35 + var(--a) * 0.65) * 1px)
+  );
+}
+.act-1 {
+  opacity: clamp(0, 1 - var(--b) * 4.5, 1);
+}
+.act-2 {
+  opacity: clamp(0, var(--b) * 2.4 - 1.2, 1);
+}
+
+/*
  * Act-one chips appear one by one as the window rises, then drift outwards and fade when the
  * SFTP browser wipes in; act-two chips arrive one by one over it and stay.
  */
@@ -815,7 +894,8 @@ h1 .plx {
     transform: translate3d(0, calc((1 - var(--ae)) * 52svh), 0)
       rotateX(calc((1 - var(--ae)) * 30deg)) scale(calc(0.8 + var(--ae) * 0.2));
   }
-  .window {
+  .window,
+  .lifts {
     display: none;
   }
   .phone {
@@ -908,7 +988,8 @@ h1 .plx {
   .chip,
   .caption,
   .cue,
-  .s2 {
+  .s2,
+  .lifts {
     display: none;
   }
 }
