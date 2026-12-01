@@ -837,4 +837,18 @@ test('the inline AI answer stays inside the terminal at the bottom', async ({ pa
   });
   expect(overlap).not.toBeNull();
   expect(overlap ?? 1).toBeLessThanOrEqual(0);
+  // It is under the prompt, not over the output above it: the terminal moved up to make room.
+  const below = await page.evaluate(() => {
+    const panel = document.querySelector('[data-placement]')?.getBoundingClientRect();
+    const cursor = document.querySelector('.xterm-helper-textarea')?.getBoundingClientRect();
+    return panel && cursor ? panel.top - cursor.top : null;
+  });
+  expect(below).not.toBeNull();
+  expect(below ?? 0).toBeGreaterThan(0);
+  const live = page.locator('.vp-live');
+  await expect(live).toHaveAttribute('style', /translateY\(-/);
+  // Closing it gives the room back.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('ai-inline-loading')).toBeHidden();
+  await expect(live).not.toHaveAttribute('style', /translateY/);
 });

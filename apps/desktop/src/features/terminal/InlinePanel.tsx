@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * A panel that sits in the terminal right under the line being typed (or above it when there
- * is no room below), so suggestions read as part of the session instead of a dialog. Focus
+ * A panel that sits in the terminal right under the line being typed, so suggestions read as
+ * part of the session instead of a dialog. When there is no room under the line (the prompt on
+ * the last rows), the terminal moves up to make room, and back down when the panel goes. Focus
  * stays in the terminal: the owner handles the keys and the panel only shows them, as
  * clickable hints for the mouse.
  */
 import type { Terminal } from '@xterm/xterm';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { Kbd } from '@/components/ui/controls';
 import { cn } from '@/lib/cn';
@@ -50,6 +58,13 @@ export function promptAnchor(term: Terminal, root: HTMLElement | null): PromptAn
 /** Space kept between the panel and the edges of the terminal, in px. */
 const MARGIN = 4;
 
+/**
+ * Makes room under the prompt: told how many px the panel is short of (negative when it has
+ * more than it needs), the owner moves the terminal up by that much more (or less), never
+ * below where it was. `null` with no panel open, to put it back.
+ */
+export const InlineRoom = createContext<((short: number | null) => void) | null>(null);
+
 /** Drawn as terminal text instead of a card: in the terminal's font and colours, on its rows. */
 export interface TerminalLook {
   fontFamily: string;
@@ -86,11 +101,21 @@ export function InlinePanel({
   }, []);
   // Terminal text sits on the rows themselves; a card keeps a little distance.
   const gap = look ? 0 : MARGIN;
-  const fitsBelow = anchor.rowBottom + gap + panelHeight <= anchor.height - MARGIN;
-  const above = !fitsBelow && anchor.rowTop - gap - panelHeight >= MARGIN;
-  const top = above
-    ? anchor.rowTop - gap - panelHeight
-    : Math.min(anchor.rowBottom + gap, Math.max(MARGIN, anchor.height - panelHeight - MARGIN));
+  const room = useContext(InlineRoom);
+  // How much the panel is short of under the prompt: the terminal moves up by that much. Not
+  // so far that the prompt leaves the top.
+  const short = Math.min(
+    anchor.rowBottom + gap + panelHeight - (anchor.height - MARGIN),
+    anchor.rowTop - MARGIN,
+  );
+  useLayoutEffect(() => {
+    if (room && panelHeight && Math.abs(short) >= 1) room(short);
+  }, [room, short, panelHeight]);
+  useLayoutEffect(() => () => room?.(null), [room]);
+  const top = Math.min(
+    anchor.rowBottom + gap,
+    Math.max(MARGIN, anchor.height - panelHeight - MARGIN),
+  );
   return (
     <div
       ref={ref}
@@ -98,7 +123,7 @@ export function InlinePanel({
       aria-live="polite"
       aria-label={label}
       data-testid={testId}
-      data-placement={above ? 'above' : 'below'}
+      data-placement="below"
       className={cn(
         // Only its buttons take clicks: a click anywhere else reaches the terminal below, so
         // the focus (and with it the keys) stays in the terminal.
