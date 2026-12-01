@@ -26,6 +26,13 @@ interface FakeSession {
   tmux: MockTmux | null;
   /** `tail -f` printing a line now and then until Ctrl+C. */
   follow: ReturnType<typeof setInterval> | null;
+  /**
+   * Whether the shell emits integration marks. The host `gateway` starts without them (an SSH
+   * gateway that reports the start command but drops its integration) until the loader is
+   * typed: its start line, then script lines up to a lone `.`.
+   */
+  marks: boolean;
+  loading: 'script' | null;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -50,6 +57,10 @@ const OSC = (body: string) => `\x1b]${body}\x07`;
 
 function prompt(s: FakeSession) {
   const path = s.cwd === '~' ? `/home/${s.user}` : s.cwd;
+  if (!s.marks) {
+    out(s, `${s.user}@${s.host}:${s.cwd}$ `);
+    return;
+  }
   out(
     s,
     `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${OSC('133;B')}`,
@@ -196,11 +207,15 @@ export function mockSessionOpen(
     sudo: null,
     tmux: null,
     follow: null,
+    marks: host !== 'gateway',
+    loading: null,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
   setTimeout(() => {
     channel.onmessage({ type: 'status', status: 'connected' });
+    // The SSH start command reports integration as loaded; behind this gateway it never is.
+    if (host === 'gateway') out(s, OSC('633;P;TermwireHook=bash;1'));
     out(s, MOTD(host));
     out(s, `Last login: ${new Date(Date.now() - 86_400_000).toUTCString()} from 192.168.1.20\r\n`);
     prompt(s);
@@ -220,6 +235,24 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     return null;
   }
   for (const ch of args.data as string) {
+    if (s.loading === 'script') {
+      // The loader's script lines, up to a lone `.`: then the shell has integration.
+      if (ch !== '\n') s.line += ch;
+      else if (s.line === '.') {
+        s.line = '';
+        s.loading = null;
+        s.marks = true;
+        prompt(s);
+      } else s.line = '';
+      continue;
+    }
+    if (ch === '\r' && !s.marks && s.line.trim() === 'true') {
+      // The loader's start line: the shell answers which one it is.
+      s.line = '';
+      out(s, `\r\n${OSC('633;P;TermwireReady=bash')}`);
+      s.loading = 'script';
+      continue;
+    }
     if (ch === '\r' && s.sudo !== null) {
       // The password line of `sudo`: checked, then the command runs (or not).
       out(s, '\r\n');
@@ -238,7 +271,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     } else if (ch === '\r') {
       out(s, '\r\n');
       const line = s.line;
-      if (line.trim())
+      if (line.trim() && s.marks)
         out(s, `${OSC(`633;E;${line.replace(/;/g, '\\x3b')};${s.nonce}`)}${OSC('133;C')}`);
       if (/^tmux\s+-CC\b/.test(line.trim())) {
         // Control mode: the rest of the input goes to the mock tmux.
@@ -253,7 +286,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.line = '';
       // `sudo` waits for its password, `tail -f` runs: the command is still running.
       if (s.sudo !== null || s.follow) continue;
-      if (line.trim()) out(s, OSC(`133;D;${String(exit)}`));
+      if (line.trim() && s.marks) out(s, OSC(`133;D;${String(exit)}`));
       if (!alive) {
         sessions.delete(args.id as string);
         s.channel.onmessage({ type: 'closed', reason: null, error: false });

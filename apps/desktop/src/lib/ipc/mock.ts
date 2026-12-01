@@ -1175,7 +1175,7 @@ const handlers: Record<string, Handler> = {
     powershellStart: ' $null\r',
     cmd: ' rem\r',
     ready: 'TermwireReady',
-    bash: [],
+    bash: ['# shell integration'],
     zsh: [],
     fish: [],
     powershell: [],
