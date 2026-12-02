@@ -14,12 +14,14 @@ import type { LaunchRequest_Serialize as LaunchRequest } from '@/lib/ipc/binding
 import i18n from '@/lib/i18n';
 import { useApp } from '@/stores/app';
 
+import { openFolder, openInEditor } from '../editor/open';
 import { protocolFor } from '../terminal/sessions';
 
 export const LAUNCH_EVENT = 'launch://request';
 
 type SshRequest = Extract<LaunchRequest, { type: 'ssh' }>;
 type LocalRequest = Extract<LaunchRequest, { type: 'local' }>;
+type OpenRequest = Extract<LaunchRequest, { type: 'open' }>;
 
 /** A saved host as an `ssh://` link is compared against. */
 export interface HostCandidate {
@@ -160,9 +162,32 @@ async function openLocal(req: LocalRequest): Promise<void> {
   });
 }
 
+/** `termwire open <file>`: the file in the editor, a folder in an editor tab. */
+async function openFile(req: OpenRequest): Promise<void> {
+  const source = { type: 'local' as const };
+  const entry = await commands.fsStat(source, req.path);
+  if (entry.kind === 'dir') {
+    openFolder(source, req.path);
+    return;
+  }
+  openInEditor({
+    source,
+    path: req.path,
+    ...(req.line !== null ? { line: req.line } : {}),
+    ...(req.column !== null ? { column: req.column } : {}),
+  });
+}
+
 /** Opens the tab for one request. */
 export function handleLaunchRequest(req: LaunchRequest): Promise<void> {
-  return req.type === 'ssh' ? openSsh(req) : openLocal(req);
+  switch (req.type) {
+    case 'ssh':
+      return openSsh(req);
+    case 'open':
+      return openFile(req);
+    case 'local':
+      return openLocal(req);
+  }
 }
 
 /** Opens queued requests now and whenever new ones arrive (while the vault is unlocked). */

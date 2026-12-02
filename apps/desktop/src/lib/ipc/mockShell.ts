@@ -171,9 +171,9 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       const [sub = 'open', ...rest] = args;
       const cmd = ['open', 'files', 'diff', 'folder'].includes(sub) ? sub : 'open';
       const paths = cmd === sub ? rest : args;
-      const json = JSON.stringify({ cmd, cwd: absolute(s, '.'), paths });
-      const escaped = json.replace(/\\/g, '\\\\').replace(/;/g, '\\x3b');
-      out(s, OSC(`633;P;TermwireOpen=${s.nonce};${escaped}`));
+      const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/;/g, '\\x3b');
+      const fields = [cmd, absolute(s, '.'), ...paths].map(esc).join(';');
+      out(s, OSC(`633;P;TermwireOpen=${s.nonce};${fields}`));
       break;
     }
     case 'whoami':

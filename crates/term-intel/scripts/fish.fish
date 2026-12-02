@@ -119,4 +119,12 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             end
         end
     end
+    # `tw [open] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in Termwire.
+    function termwire-open
+        set -l c open
+        contains -- "$argv[1]" open files folder diff; and set c $argv[1]; and set -e argv[1]
+        set -l o $c (string replace -a -- '\\' '\\\\' $PWD $argv | string replace -a -- ';' '\\x3b')
+        printf '\e]633;P;TermwireOpen=%s;%s\a' (string replace -ra -- '[^A-Za-z0-9]' '' "$TERMWIRE_SHELL_INTEGRATION") (string join ';' $o)
+    end
+    type -q tw; or function tw; termwire-open $argv; end
 end

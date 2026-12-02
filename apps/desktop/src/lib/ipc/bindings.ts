@@ -1321,7 +1321,11 @@ confirm: boolean } |
  *  An SSH connection from an `ssh://` URL: a saved host with this address, else a quick
  *  connection. Nothing from the URL is ever run on the server.
  */
-{ type: "ssh"; host: string; port?: number | null; username?: string | null };
+{ type: "ssh"; host: string; port?: number | null; username?: string | null } | 
+/**  A file (or folder) on this device to open in the editor (`termwire open notes.md:12`). */
+{ type: "open"; 
+/**  Absolute path; existed when the request was made. */
+path: string; line?: number | null; column?: number | null };
 
 /**
  *  A tab another program asked for: from the command line (`termwire -e htop`), a second
@@ -1340,7 +1344,11 @@ confirm: boolean } |
  *  An SSH connection from an `ssh://` URL: a saved host with this address, else a quick
  *  connection. Nothing from the URL is ever run on the server.
  */
-{ type: "ssh"; host: string; port: number | null; username: string | null };
+{ type: "ssh"; host: string; port: number | null; username: string | null } | 
+/**  A file (or folder) on this device to open in the editor (`termwire open notes.md:12`). */
+{ type: "open"; 
+/**  Absolute path; existed when the request was made. */
+path: string; line: number | null; column: number | null };
 
 /**  A program for a local terminal to run in place of the shell. */
 export type LocalCommand = LocalCommand_Serialize | LocalCommand_Deserialize;

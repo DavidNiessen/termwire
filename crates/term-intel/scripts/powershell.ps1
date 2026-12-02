@@ -105,4 +105,13 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $line
     }
   }
+  # `tw [open] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in Termwire.
+  function Global:termwire-open {
+    $c = 'open'; $a = @($args)
+    if ($a.Count -and @('open', 'files', 'folder', 'diff') -contains $a[0]) { $c = $a[0]; $a = @($a | Select-Object -Skip 1) }
+    $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+    $p = @($c, (__VpEsc (Get-Location).ProviderPath)) + @($a | ForEach-Object { __VpEsc ([string]$_) })
+    [Console]::Write("$([char]27)]633;P;TermwireOpen=$n;$($p -join ';')$([char]7)")
+  }
+  if (-not (Get-Command tw -ErrorAction SilentlyContinue)) { Set-Alias -Scope Global tw termwire-open }
 }

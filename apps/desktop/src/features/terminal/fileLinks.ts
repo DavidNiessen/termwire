@@ -20,6 +20,7 @@ import { currentEditorSettings } from '../editor/settings';
 import { useFilesStore } from '../files/store';
 import { FILES_TAB } from '@/stores/app';
 import { findPaths } from './hints';
+import { unescape633 } from './shellDialect';
 import { terminalRegistry } from './registry';
 
 export interface Candidate {
@@ -226,29 +227,40 @@ export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
 }
 
 /** What `tw` asked for (see the shell integration scripts). */
-interface OpenRequest {
+export interface OpenReport {
   cmd: 'open' | 'files' | 'diff' | 'folder';
-  cwd?: string;
-  paths?: string[];
+  cwd: string | null;
+  paths: string[];
 }
 
+const COMMANDS = new Set(['open', 'files', 'diff', 'folder']);
+
 /**
- * Handles a `TermwireOpen` report of terminal `tabId`: `<nonce>;<json>` with the nonce of the
- * session's shell integration (anything else is ignored).
+ * Reads a `TermwireOpen` report: `<nonce>;<command>;<cwd>;<path>…`, each field escaped as in
+ * other 633 reports (`\\`, `\x3b`). `null` unless it carries `nonce` (the session's shell
+ * integration nonce), so other output cannot ask for files.
  */
-export function handleOpenReport(tabId: string, payload: string, nonce: string | null): boolean {
-  const sep = payload.indexOf(';');
-  if (!nonce || sep < 0 || payload.slice(0, sep) !== nonce) return false;
-  let req: OpenRequest;
-  try {
-    req = JSON.parse(payload.slice(sep + 1)) as OpenRequest;
-  } catch {
-    return false;
-  }
+export function parseOpenReport(raw: string, nonce: string | null): OpenReport | null {
+  const [given, cmd, cwd, ...paths] = raw.split(';');
+  if (!nonce || given !== nonce || !cmd || !COMMANDS.has(cmd)) return null;
+  return {
+    cmd: cmd as OpenReport['cmd'],
+    cwd: cwd ? unescape633(cwd) : null,
+    paths: paths
+      .map(unescape633)
+      .filter((p) => p.length > 0)
+      .slice(0, 20),
+  };
+}
+
+/** Handles a `TermwireOpen` report of terminal `tabId` (see [`parseOpenReport`]). */
+export function handleOpenReport(tabId: string, raw: string, nonce: string | null): boolean {
+  const req = parseOpenReport(raw, nonce);
+  if (!req) return false;
   const tab = tabOf(tabId);
   if (!tab) return false;
   const cwd = req.cwd ?? terminalRegistry.get(tabId)?.cwd() ?? null;
-  const paths = (req.paths ?? []).filter((p) => typeof p === 'string' && p.length > 0).slice(0, 20);
+  const { paths } = req;
   switch (req.cmd) {
     case 'open':
       for (const raw of paths) {

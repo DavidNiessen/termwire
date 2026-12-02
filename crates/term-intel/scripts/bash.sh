@@ -121,6 +121,15 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     bind -m "$__sshc_km" '"\e[2425~": redraw-current-line' 2>/dev/null && __sshc_redraw=1
   done
   unset __sshc_km
+  # `tw [open] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in Termwire.
+  termwire-open() {
+    local c=open f o REPLY
+    case ${1-} in open | files | folder | diff) c=$1; shift ;; esac
+    __sshc_esc "$PWD"; o="$c;$REPLY"
+    for f; do __sshc_esc "$f"; o+=";$REPLY"; done
+    printf '\e]633;P;TermwireOpen=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$o"
+  }
+  type -t tw >/dev/null || tw() { termwire-open "$@"; }
   PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND};__sshc_ps1"
   PS0='$(__sshc_preexec)\e]133;C\a'"${PS0-}"
 fi

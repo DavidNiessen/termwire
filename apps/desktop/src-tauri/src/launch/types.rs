@@ -27,6 +27,13 @@ pub enum LaunchRequest {
         port: Option<u16>,
         username: Option<String>,
     },
+    /// A file (or folder) on this device to open in the editor (`termwire open notes.md:12`).
+    Open {
+        /// Absolute path; existed when the request was made.
+        path: String,
+        line: Option<u32>,
+        column: Option<u32>,
+    },
 }
 
 /// One way of making Termwire the app the OS opens for terminals.

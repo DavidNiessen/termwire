@@ -108,6 +108,16 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     c=${c//$'\e'/\\x1b}
     printf '\e]633;E;%s;%s\a\e]133;C\a' "$c" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
   }
+  # `tw [open] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in Termwire.
+  termwire-open() {
+    emulate -L zsh
+    local c=open f o e
+    case ${1-} in open|files|folder|diff) c=$1; shift ;; esac
+    o=$c
+    for f in "$PWD" "$@"; do e=${f//\\/\\\\}; o+=";${e//;/\\x3b}"; done
+    printf '\e]633;P;TermwireOpen=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$o"
+  }
+  (( $+commands[tw] || $+functions[tw] || $+aliases[tw] )) || tw() { termwire-open "$@" }
   typeset -ga precmd_functions preexec_functions
   # Capture $? first, add the B mark last (after themes that rebuild PS1).
   precmd_functions=(__sshc_precmd ${precmd_functions:#__sshc_*} __sshc_mark_b)

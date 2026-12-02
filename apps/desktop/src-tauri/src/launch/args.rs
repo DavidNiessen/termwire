@@ -88,6 +88,9 @@ pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError>
         };
     }
     let base = Path::new(cwd);
+    if argv.get(1).map(String::as_str) == Some("open") {
+        return Ok(open_requests(base, &argv[2..]));
+    }
     let mut out = Vec::new();
     let mut command: Option<Vec<String>> = None;
     let mut dir: Option<PathBuf> = None;
@@ -316,6 +319,44 @@ pub fn split(s: &str, windows: bool) -> Result<Vec<String>, ArgError> {
 
 /// `p` made absolute against `base`, without `.` components (Explorer passes `C:\dir\.` so a
 /// trailing backslash cannot escape the closing quote).
+/// `termwire open <file>[:line[:col]]…`: files and folders to open in the editor (at most 20;
+/// names that do not exist are skipped).
+fn open_requests(base: &Path, args: &[String]) -> Vec<LaunchRequest> {
+    args.iter()
+        .filter(|a| !a.starts_with('-'))
+        .take(20)
+        .filter_map(|a| {
+            let raw = file_url_path(a).unwrap_or_else(|| a.clone());
+            let (path, line, column) = split_position(base, &raw);
+            path.exists().then(|| LaunchRequest::Open {
+                path: path.to_string_lossy().into_owned(),
+                line,
+                column,
+            })
+        })
+        .collect()
+}
+
+/// A path with an optional `:line[:column]` suffix, unless a file with that very name exists.
+fn split_position(base: &Path, raw: &str) -> (PathBuf, Option<u32>, Option<u32>) {
+    let whole = resolve(base, raw);
+    if whole.exists() {
+        return (whole, None, None);
+    }
+    let mut parts = raw.rsplitn(3, ':');
+    let last = parts.next().and_then(|s| s.parse::<u32>().ok());
+    let middle = parts.next();
+    let rest = parts.next();
+    match (last, middle.and_then(|s| s.parse::<u32>().ok()), rest) {
+        (Some(col), Some(line), Some(path)) => (resolve(base, path), Some(line), Some(col)),
+        (Some(line), _, _) => {
+            let path = raw.rsplit_once(':').map_or(raw, |(p, _)| p);
+            (resolve(base, path), Some(line), None)
+        }
+        _ => (whole, None, None),
+    }
+}
+
 fn resolve(base: &Path, p: &str) -> PathBuf {
     let path = Path::new(p);
     let path = if path.is_absolute() {
@@ -376,6 +417,40 @@ fn clean_title(t: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_takes_existing_files_with_positions() {
+        let d = tempfile::tempdir().expect("tmp");
+        let dir = d.path().to_string_lossy().into_owned();
+        std::fs::write(d.path().join("a.rs"), "x").expect("w");
+        std::fs::create_dir(d.path().join("sub")).expect("mkdir");
+        let got = parse(
+            &argv(&["open", "a.rs:12:5", "sub", "missing.txt", "a.rs:3"]),
+            &dir,
+        )
+        .expect("parse");
+        let file = d.path().join("a.rs").to_string_lossy().into_owned();
+        assert_eq!(
+            got,
+            vec![
+                LaunchRequest::Open {
+                    path: file.clone(),
+                    line: Some(12),
+                    column: Some(5)
+                },
+                LaunchRequest::Open {
+                    path: d.path().join("sub").to_string_lossy().into_owned(),
+                    line: None,
+                    column: None,
+                },
+                LaunchRequest::Open {
+                    path: file,
+                    line: Some(3),
+                    column: None
+                },
+            ]
+        );
+    }
 
     fn argv(args: &[&str]) -> Vec<String> {
         std::iter::once("termwire")

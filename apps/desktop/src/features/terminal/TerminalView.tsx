@@ -1043,7 +1043,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // `tw open …` of the shell integration (nonce-checked).
       const open = 'P;TermwireOpen=';
       if (data.startsWith(open)) {
-        handleOpenReport(tab.id, unescape633(data.slice(open.length)), nonceRef.current);
+        handleOpenReport(tab.id, data.slice(open.length), nonceRef.current);
         return true;
       }
       const ready = 'P;TermwireReady=';
