@@ -1,13 +1,13 @@
 ---
 title: File explorer & SFTP
-description: File explorer tabs for this device and your hosts over SFTP — open as many as you like, split one into two panes to copy between places, multi-select, drag and drop (also from your file manager), transfers with resume, permissions and edit-and-upload.
+description: File explorer tabs for this device and your hosts over SFTP — open as many as you like, split them like terminals (also next to terminals) to copy between places, multi-select, drag and drop (also from your file manager), transfers with resume, permissions and edit-and-upload.
 ---
 
 # File explorer & SFTP
 
 A **file explorer tab** browses the files of **this device** or of any saved host. Files on a host are read and written over **SFTP**, through the host's saved connection settings (jump hosts, proxy, credentials). File explorers are tabs like terminals: open as many as you like, rename them, drag them to reorder, close them with the middle mouse button and bring them back with **Reopen closed tab**.
 
-A tab shows one place. **Split** it to show a second place beside it — your computer next to a server, or two servers — and copy files between them.
+A file explorer shows one place. **Split** it like a terminal to show another place beside it — your computer next to a server, or two servers — and copy files between them, or put a terminal next to it.
 
 ## Opening a file explorer
 
@@ -24,17 +24,23 @@ The tab is named after the place and the folder it shows, for example `web-1: ap
 
 ## Browsing
 
-Each pane has a place picker at its top left (**Choose a location**): switch it to this device or any host. A pane on a host opens in the host's configured SFTP start path, or the home directory.
+Each file explorer has a place picker at its top left (**Choose a location**): switch it to this device or any host. A pane on a host opens in the host's configured SFTP start path, or the home directory.
 
 Navigate with double-click, **Back**/**Forward**, the path bar (double-click it to type a path) and **Refresh**. **Filter** the listing, sort by name, date or size from the column headers, and toggle **hidden files** under **Actions**.
 
 Per host or group you can set the **start path**, whether **hidden files** are shown, and whether **symlinks are followed**.
 
-## Two panes
+## Splitting
 
-**Split** (the button at the top right of the pane) adds a second pane beside the first: this device when the tab shows a host, otherwise the home folder of the same place. Change either pane's place with its picker. **Close pane** (**×**) removes a pane again; the other one fills the tab. The tab's menu (right-click the tab) has **Split** and **Close pane** too.
+File explorers split exactly like terminals: they become [panes of a split tab](./workspaces.md), with the same headers, dividers, shortcuts, maximizing, dragging and saved workspaces, and a split can mix both.
 
-On phones the two panes take turns: the bar above them switches between them.
+- **Split** (the button at the top right of a file explorer tab) has **Split right**, **Split down**, **Split right with terminal** and **Split down with terminal**. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> (<kbd>⌘</kbd>+<kbd>D</kbd> / <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>D</kbd>), the tab's right-click menu and the command palette split too. In a split, the pane's header has these actions.
+- A new file explorer opens on this device beside a host, otherwise at the home folder of the same place; change its place with its picker. A new terminal opens in the folder shown: a local shell, or an SSH connection to the host that changes to that folder.
+- A terminal pane's menu has **Split right/down with file explorer**: a file explorer at the terminal's machine and working directory.
+- Drag a file explorer tab onto the edge of a terminal (or a terminal onto a file explorer) to split it; drag a pane's header to the tab bar, or use **Move to new tab**, to take it out again.
+- **Close pane** (the pane's **×**, or <kbd>Mod</kbd>+<kbd>W</kbd>) removes a pane; the last one left becomes a tab of its own again.
+
+On phones the panes take turns: the chips above them switch between them.
 
 ## Selecting files
 
@@ -45,11 +51,11 @@ Each list works like a desktop file manager:
 - With the list focused, <kbd>↑</kbd>/<kbd>↓</kbd>, <kbd>Home</kbd>/<kbd>End</kbd> and <kbd>PgUp</kbd>/<kbd>PgDn</kbd> move through it and <kbd>Shift</kbd> extends the selection. See [Keyboard shortcuts](./keyboard-shortcuts.md#file-explorer) for the rest.
 - On touch screens, **long-press** an entry to start selecting; then tap entries to add or remove them. Tapping a folder otherwise opens it.
 
-The bar at the bottom of each pane shows how many entries are selected and has buttons to copy them to the other pane (in a split tab), delete them, open the full menu (**More actions**) and clear the selection.
+The bar at the bottom of each file explorer shows how many entries are selected and has buttons to copy them to another file explorer of the split (with several, it asks which), delete them, open the full menu (**More actions**) and clear the selection.
 
 ## File operations
 
-Double-click a file to open it in Termwire's [editor](./editor.md) (or, with **Settings → Editor → Open files with → The system's app**, in your default application). Right-click (or use **Actions**) for **Open in editor**, **Open with system app**, **Open folder in editor**, **Download**, **Upload to …** / **Download to this device** / **Copy to other pane** (in a split tab), **Rename**, **New folder**, **Delete** and **Permissions…** (octal, for example `644`). Right-clicking a selected entry acts on the whole selection; right-clicking any other entry selects just that one first.
+Double-click a file to open it in Termwire's [editor](./editor.md) (or, with **Settings → Editor → Open files with → The system's app**, in your default application). Right-click (or use **Actions**) for **Open in editor**, **Open with system app**, **Open folder in editor**, **Download**, **Upload to …** / **Download to this device** / **Copy to other pane** (in a split with another file explorer; **Copy to pane** lists them when there are several), **Rename**, **New folder**, **Delete** and **Permissions…** (octal, for example `644`). Right-clicking a selected entry acts on the whole selection; right-clicking any other entry selects just that one first.
 
 Deleting asks once for the whole selection and lists what will go. Deleting a folder is recursive but **never follows symbolic links**, so a link to `/` cannot take your system with it.
 
@@ -61,7 +67,7 @@ Drag one entry, or everything selected, and drop it:
 | -------------------------------------------------- | ----------------------------------------------------------------- |
 | A folder in the same pane                          | **Moves** the entries into it (a rename on the server)            |
 | A folder of the path bar in the same pane          | **Moves** them up into that folder                                |
-| The other pane, one of its folders or its path bar | **Copies** them there (upload, download or server-to-server copy) |
+| Another file explorer, its folders or its path bar | **Copies** them there (upload, download or server-to-server copy) |
 
 The target is highlighted while you drag, and the label next to the pointer shows how many entries you are dragging and whether they will be moved or copied. A folder cannot be dropped onto itself or into one of its own subfolders, and dropping entries onto the folder they are already in does nothing. Press <kbd>Esc</kbd> to cancel a drag. SFTP has no server-side copy, so drags within a pane always move and drags between panes always copy.
 
