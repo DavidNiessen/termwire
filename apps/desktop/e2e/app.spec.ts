@@ -264,9 +264,9 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await expect(tabs.getByRole('tab')).toHaveCount(4);
   await expect(closeButtons).toHaveCount(0);
   // …and back into the split by dragging its tab onto a pane's right edge.
-  await tabs.getByRole('tab').nth(3).click();
+  await tabs.getByRole('tab').nth(2).click();
   await expect(closeButtons).toHaveCount(2);
-  const tab = await tabs.getByRole('tab').nth(4).boundingBox();
+  const tab = await tabs.getByRole('tab').nth(3).boundingBox();
   const target = await page.locator('[data-drop-pane][data-focused]').boundingBox();
   if (!tab || !target) throw new Error('tab or pane not visible');
   await page.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2);
