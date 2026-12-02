@@ -87,7 +87,7 @@ pub use known_hosts::{
 pub use options::{AuthMethod, ConnectOptions, ExternalSigner, Hop, SignerError};
 pub use proxy::{Proxy, ProxyAuth, ProxyKind};
 pub use session::{
-    ExecOptions, ExecOutput, ExecStream, ShellEvent, ShellHandle, ShellRequest, Signal,
+    ExecEvents, ExecOptions, ExecOutput, ExecStream, ShellEvent, ShellHandle, ShellRequest, Signal,
 };
 pub use x11::{X11Display, X11Error, X11Forward};
 

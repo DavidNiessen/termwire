@@ -384,6 +384,107 @@ impl Connection {
     }
 }
 
+/// A command started with [`Connection::exec_events`]: its output, stderr and exit status as
+/// they arrive (the same events as a shell's).
+///
+/// [`Self::kill`] (or dropping it before the command ended) sends the command `SIGTERM` and
+/// closes the channel, so a command that is no longer wanted stops on the server.
+pub struct ExecEvents {
+    channel: Option<russh::Channel<Msg>>,
+    early: std::collections::VecDeque<ShellEvent>,
+}
+
+impl std::fmt::Debug for ExecEvents {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecEvents")
+            .field("open", &self.channel.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ExecEvents {
+    /// The next event; `None` once the channel closed ([`ShellEvent::Closed`] comes last).
+    /// Cancel-safe: no event is lost when the future is dropped before it resolves.
+    pub async fn next(&mut self) -> Option<ShellEvent> {
+        if let Some(e) = self.early.pop_front() {
+            return Some(e);
+        }
+        loop {
+            let msg = self.channel.as_mut()?.wait().await;
+            let Some(msg) = msg else {
+                self.channel = None;
+                return None;
+            };
+            if matches!(msg, ChannelMsg::Close) {
+                self.channel = None;
+            }
+            if let Some(e) = to_event(msg) {
+                return Some(e);
+            }
+        }
+    }
+
+    /// Stops the command (`SIGTERM`, which servers may ignore) and closes the channel.
+    pub async fn kill(mut self) {
+        if let Some(channel) = self.channel.take() {
+            stop(channel).await;
+        }
+    }
+}
+
+async fn stop(channel: russh::Channel<Msg>) {
+    let _ = channel.signal(Sig::TERM).await;
+    let _ = channel.close().await;
+}
+
+impl Drop for ExecEvents {
+    fn drop(&mut self) {
+        if let Some(channel) = self.channel.take()
+            && let Ok(rt) = tokio::runtime::Handle::try_current()
+        {
+            rt.spawn(stop(channel));
+        }
+    }
+}
+
+impl Connection {
+    /// Starts `cmd` (no PTY), writes `stdin` to it (followed by EOF) and returns its events as
+    /// they arrive. Fails if the server refuses to run the command.
+    pub async fn exec_events(
+        &self,
+        cmd: &str,
+        stdin: Option<&[u8]>,
+    ) -> Result<ExecEvents, SshError> {
+        let mut channel = self.handle().channel_open_session().await?;
+        channel.exec(true, cmd.as_bytes()).await?;
+        let mut early = std::collections::VecDeque::new();
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Success) => break,
+                Some(ChannelMsg::Failure) => {
+                    let _ = channel.close().await;
+                    return Err(SshError::Refused(
+                        "the server refused to execute the command".into(),
+                    ));
+                }
+                Some(ChannelMsg::Close) | None => {
+                    return Err(SshError::Refused("the channel was closed".into()));
+                }
+                Some(msg) => early.extend(to_event(msg)),
+            }
+        }
+        let events = ExecEvents {
+            channel: Some(channel),
+            early,
+        };
+        if let (Some(data), Some(channel)) = (stdin, events.channel.as_ref()) {
+            channel.data(data).await?;
+            channel.eof().await?;
+        }
+        Ok(events)
+    }
+}
+
 /// Maximum stderr kept by an [`ExecStream`] (diagnostics only).
 const MAX_STDERR: usize = 64 * 1024;
 /// Buffer between the channel and the [`ExecStream`] in each direction.

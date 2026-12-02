@@ -2,11 +2,14 @@
 //! Finding files and searching their contents for the editor ("Go to file", "Find in files").
 //!
 //! On this device the walk honours `.gitignore` / `.ignore` files (the `ignore` crate) and runs
-//! on a blocking thread; on hosts it lists folders over SFTP. Both skip version-control and
-//! dependency folders, stop at limits (entries walked, files read, file size, results) and can
-//! be cancelled. Search results are streamed in batches over a channel as they are found.
+//! on a blocking thread. On hosts (and terminal sessions) the server's own `rg`, or `find` and
+//! GNU `grep`, do the work when they are there ([`search_remote`]); otherwise folders are listed
+//! over SFTP. All skip version-control and dependency folders, stop at limits (entries walked,
+//! files read, file size, results) and can be cancelled. Search results are streamed in
+//! batches over a channel as they are found.
 
 use crate::commands::files::{FilesState, FsSource};
+use crate::commands::search_remote;
 use crate::error::{CmdError, CmdResult};
 use futures::StreamExt;
 use globset::{Glob, GlobSet, GlobSetBuilder};
@@ -22,7 +25,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
 /// Folders never walked (besides what `.gitignore` excludes).
-const SKIP_DIRS: &[&str] = &[
+pub(crate) const SKIP_DIRS: &[&str] = &[
     ".git",
     ".hg",
     ".svn",
@@ -44,7 +47,7 @@ const MAX_REMOTE_DIRS: usize = 5_000;
 const MAX_SEARCH_FILES: usize = 25_000;
 /// Files larger than this are not searched (bytes), on this device and on hosts.
 const MAX_LOCAL_FILE: u64 = 4 * 1024 * 1024;
-const MAX_REMOTE_FILE: u64 = 1024 * 1024;
+pub(crate) const MAX_REMOTE_FILE: u64 = 1024 * 1024;
 const DEFAULT_MAX_RESULTS: u32 = 2_000;
 /// Characters of a matching line shown around the match.
 const PREVIEW: usize = 220;
@@ -53,6 +56,8 @@ const PREVIEW: usize = 220;
 #[derive(Default)]
 pub struct SearchState {
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// The search tools of the servers connected to.
+    tools: search_remote::ToolCache,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -113,7 +118,7 @@ pub enum SearchEvent {
 }
 
 /// Globs from a comma-separated list; a glob without `/` matches in any folder.
-fn globs(list: &str) -> CmdResult<Option<GlobSet>> {
+pub(crate) fn globs(list: &str) -> CmdResult<Option<GlobSet>> {
     let mut b = GlobSetBuilder::new();
     let mut any = false;
     for raw in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
@@ -136,21 +141,25 @@ fn globs(list: &str) -> CmdResult<Option<GlobSet>> {
         .map_err(|e| CmdError::invalid(e.to_string()))
 }
 
-fn matcher(q: &SearchQuery) -> CmdResult<Regex> {
-    if q.pattern.is_empty() {
-        return Err(CmdError::invalid("empty search"));
-    }
+/// The regular expression searched for (the `regex` crate's syntax, which ripgrep shares).
+pub(crate) fn regex_source(q: &SearchQuery) -> String {
     let base = if q.regex {
         q.pattern.clone()
     } else {
         regex::escape(&q.pattern)
     };
-    let pat = if q.whole_word {
+    if q.whole_word {
         format!(r"\b(?:{base})\b")
     } else {
         base
-    };
-    RegexBuilder::new(&pat)
+    }
+}
+
+pub(crate) fn matcher(q: &SearchQuery) -> CmdResult<Regex> {
+    if q.pattern.is_empty() {
+        return Err(CmdError::invalid("empty search"));
+    }
+    RegexBuilder::new(&regex_source(q))
         .case_insensitive(!q.case_sensitive)
         .multi_line(true)
         .size_limit(1 << 22)
@@ -177,42 +186,67 @@ fn find_in_text(re: &Regex, path: &str, text: &str, budget: usize) -> Vec<Search
         if out.len() >= budget {
             break;
         }
-        for m in re.find_iter(line) {
-            if m.start() == m.end() {
-                continue;
-            }
-            let before = &line[..m.start()];
-            let (preview, preview_start) = if line.len() <= PREVIEW {
-                (line.to_owned(), utf16_len(before))
-            } else {
-                let mut from = m.start().saturating_sub(PREVIEW / 3);
-                while !line.is_char_boundary(from) {
-                    from -= 1;
-                }
-                let mut to = (m.end() + PREVIEW).min(line.len());
-                while !line.is_char_boundary(to) {
-                    to += 1;
-                }
-                let prefix = if from > 0 { "…" } else { "" };
-                (
-                    format!("{prefix}{}", &line[from..to]),
-                    utf16_len(prefix) + utf16_len(&line[from..m.start()]),
-                )
-            };
-            out.push(SearchMatch {
-                path: path.to_owned(),
-                line: u32::try_from(i + 1).unwrap_or(u32::MAX),
-                column: utf16_len(before) + 1,
-                length: utf16_len(m.as_str()),
-                preview,
-                preview_start,
-            });
-            if out.len() >= budget {
-                break;
-            }
-        }
+        let number = u32::try_from(i + 1).unwrap_or(u32::MAX);
+        find_in_line(re, path, number, line, budget, &mut out);
     }
     out
+}
+
+/// Adds the matches of `re` in line `number` of file `path` to `out`, until it holds `budget`.
+pub(crate) fn find_in_line(
+    re: &Regex,
+    path: &str,
+    number: u32,
+    line: &str,
+    budget: usize,
+    out: &mut Vec<SearchMatch>,
+) {
+    if out.len() >= budget {
+        return;
+    }
+    for m in re.find_iter(line) {
+        if m.start() == m.end() {
+            continue;
+        }
+        let before = &line[..m.start()];
+        let (preview, preview_start) = if line.len() <= PREVIEW {
+            (line.to_owned(), utf16_len(before))
+        } else {
+            let mut from = m.start().saturating_sub(PREVIEW / 3);
+            while !line.is_char_boundary(from) {
+                from -= 1;
+            }
+            let mut to = (m.end() + PREVIEW).min(line.len());
+            while !line.is_char_boundary(to) {
+                to += 1;
+            }
+            let prefix = if from > 0 { "…" } else { "" };
+            (
+                format!("{prefix}{}", &line[from..to]),
+                utf16_len(prefix) + utf16_len(&line[from..m.start()]),
+            )
+        };
+        out.push(SearchMatch {
+            path: path.to_owned(),
+            line: number,
+            column: utf16_len(before) + 1,
+            length: utf16_len(m.as_str()),
+            preview,
+            preview_start,
+        });
+        if out.len() >= budget {
+            break;
+        }
+    }
+}
+
+/// The files the walk on this device finds under `root`, relative and sorted.
+#[cfg(test)]
+pub(crate) fn walk_local_for_tests(root: &str) -> (Vec<String>, bool) {
+    let (files, truncated) = walk_local(root, usize::MAX, None, None, &AtomicBool::new(false));
+    let mut rel: Vec<String> = files.iter().map(|f| relative(root, f)).collect();
+    rel.sort();
+    (rel, truncated)
 }
 
 /// Files under `root` on this device (honouring ignore files), at most `limit`.
@@ -315,10 +349,18 @@ fn register(state: &SearchState, id: &str) -> Arc<AtomicBool> {
 pub async fn fs_find(
     app: AppHandle,
     files: State<'_, FilesState>,
+    search: State<'_, SearchState>,
     source: FsSource,
     root: String,
 ) -> CmdResult<FoundFiles> {
     let fs = files.fs(&app, &source).await?;
+    if fs.kind() != FsKind::Local
+        && let Some((mut files, truncated)) =
+            search_remote::list(&app, &search.tools, &source, &root, MAX_FIND).await
+    {
+        files.sort_unstable();
+        return Ok(FoundFiles { files, truncated });
+    }
     let never = AtomicBool::new(false);
     let (paths, truncated) = if fs.kind() == FsKind::Local {
         let r = root.clone();
@@ -358,6 +400,28 @@ pub async fn fs_search(
         .unwrap_or(DEFAULT_MAX_RESULTS)
         .clamp(1, 20_000) as usize;
     let local = fs.kind() == FsKind::Local;
+    if !local {
+        let target = search_remote::Target {
+            root: &query.root,
+            re: &re,
+            include: include.as_ref(),
+            exclude: exclude.as_ref(),
+            max,
+        };
+        let emit = |matches| channel.send(SearchEvent::Matches { matches }).is_ok();
+        let done = search_remote::search(&app, &search.tools, &query, &target, &cancel, emit).await;
+        if let Some(done) = done {
+            search.running.lock().remove(&search_id);
+            let _ = channel.send(SearchEvent::Done {
+                files: done.files,
+                matches: u32::try_from(done.matches).unwrap_or(u32::MAX),
+                truncated: done.truncated,
+                cancelled: done.cancelled,
+                error: None,
+            });
+            return Ok(());
+        }
+    }
     let (paths, mut truncated): (Vec<(String, u64)>, bool) = if local {
         let r = query.root.clone();
         let c = cancel.clone();

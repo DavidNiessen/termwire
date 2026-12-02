@@ -11,13 +11,14 @@
 //! go after `-C` or inside a `<rev>:<path>` argument.
 
 use crate::commands::files::FsSource;
+use crate::commands::remote_sh::{self, sh_quote};
 use crate::error::{CmdError, CmdResult};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 /// Most bytes of `git status` output read (larger repositories are cut off).
 const MAX_STATUS_OUTPUT: usize = 8 * 1024 * 1024;
@@ -400,11 +401,6 @@ pub(crate) enum Runner {
     Ssh(ssh_engine::Connection),
 }
 
-/// Quotes `s` for a POSIX shell.
-fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
-
 /// The script run on a host for `git <args>` (read by `sh -s`, whatever the login shell is).
 fn remote_script(args: &[String]) -> String {
     use std::fmt::Write as _;
@@ -589,14 +585,9 @@ fn usable(git: &Path) -> bool {
 async fn runner(app: &AppHandle, source: &FsSource) -> CmdResult<Option<Runner>> {
     Ok(match source {
         FsSource::Local => local_git().map(Runner::Local),
-        FsSource::Remote { host_id } => {
-            let pool = app.state::<crate::net::ConnectionPool>();
-            Some(Runner::Ssh(pool.get(app, host_id).await?))
+        FsSource::Remote { .. } | FsSource::Session { .. } => {
+            remote_sh::connection(app, source).await?.map(Runner::Ssh)
         }
-        FsSource::Session { session_id } => app
-            .state::<crate::commands::complete::CompletionState>()
-            .session_conn(session_id)
-            .map(Runner::Ssh),
     })
 }
 

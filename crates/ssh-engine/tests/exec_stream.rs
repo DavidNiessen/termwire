@@ -9,7 +9,7 @@ use russh::server::{self, Auth, ChannelOpenHandle, Msg, Session};
 use russh::{Channel, ChannelId};
 use ssh_engine::{
     AuthMethod, ConnectOptions, Connection, ExecStream, Hop, HostKeyCheck, HostKeyDecision,
-    Interaction, MemoryKnownHosts, connect,
+    Interaction, MemoryKnownHosts, ShellEvent, connect,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -179,5 +179,47 @@ async fn exec_stream_survives_a_peer_that_stops_reading_while_writing() {
     let stream = conn.exec_stream("cat").await.unwrap();
     let stream = echo_concurrently(stream, 4_000_000).await;
     assert_eq!(stream.exit_status(), Some(7));
+    conn.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exec_events_report_output_and_exit() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let conn = connect_to_echo(listener, server::Config::default()).await;
+
+    let mut events = conn.exec_events("cat", Some(b"hello")).await.unwrap();
+    let (mut out, mut err, mut exit, mut closed) = (Vec::new(), Vec::new(), None, false);
+    while let Some(e) = tokio::time::timeout(Duration::from_secs(30), events.next())
+        .await
+        .expect("the command stalled")
+    {
+        match e {
+            ShellEvent::Data(d) => out.extend(d),
+            ShellEvent::ExtendedData { data, .. } => err.extend(data),
+            ShellEvent::ExitStatus(c) => exit = Some(c),
+            ShellEvent::Closed => closed = true,
+            _ => {}
+        }
+    }
+    assert_eq!(out, b"hello");
+    assert_eq!(err, b"running cat\n");
+    assert_eq!(exit, Some(7));
+    assert!(closed);
+
+    // A command still running (no EOF sent) is stopped; the connection stays usable.
+    let running = conn.exec_events("cat", None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), running.kill())
+        .await
+        .expect("kill returns");
+    drop(conn.exec_events("cat", None).await.unwrap());
+    let mut again = conn.exec_events("cat", Some(b"x")).await.unwrap();
+    let mut echoed = Vec::new();
+    while let Some(e) = again.next().await {
+        if let ShellEvent::Data(d) = e {
+            echoed.extend(d);
+        }
+    }
+    assert_eq!(echoed, b"x");
+    assert!(conn.exec_events("refuse", None).await.is_err());
     conn.close().await;
 }

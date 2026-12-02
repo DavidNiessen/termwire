@@ -273,6 +273,13 @@ impl Connection {
         &self.inner.target().handle
     }
 
+    /// A number that identifies this connection (and its clones) while it exists, e.g. to
+    /// remember what was learned about the server it is connected to.
+    #[must_use]
+    pub fn id(&self) -> usize {
+        Arc::as_ptr(&self.inner) as usize
+    }
+
     /// Whether the connection (any hop) is closed.
     pub fn is_closed(&self) -> bool {
         self.inner.close.get().is_some() || self.inner.hops.iter().any(|h| h.handle.is_closed())
