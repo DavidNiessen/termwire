@@ -34,7 +34,7 @@ export const sections: DocSection[] = [
       { text: 'Jump hosts & proxies', link: '/guide/jump-hosts-and-proxies' },
       { text: 'Port forwarding', link: '/guide/port-forwarding' },
       { text: 'The editor', link: '/guide/editor' },
-      { text: 'File explorer', link: '/guide/files' },
+      { text: 'Project explorer', link: '/guide/files' },
       { text: 'SFTP', link: '/guide/sftp' },
       { text: 'Split panes & workspaces', link: '/guide/workspaces' },
       { text: 'Snippets & autocomplete', link: '/guide/snippets' },

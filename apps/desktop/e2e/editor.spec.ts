@@ -687,8 +687,8 @@ test.describe('file explorer beside the terminal', () => {
     await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
     await expect.poll(() => terminalText(page)).toContain('$');
 
-    await page.getByRole('button', { name: 'File explorer' }).click();
-    const explorer = page.getByRole('complementary', { name: 'File explorer' });
+    await page.getByRole('button', { name: 'Project explorer' }).click();
+    const explorer = page.getByRole('complementary', { name: 'Project explorer' });
     const tree = explorer.getByRole('tree', { name: 'Files' });
     await expect(tree).toContainText('Documents');
 
@@ -745,9 +745,9 @@ test.describe('file explorer beside the terminal', () => {
     await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
     await expect.poll(() => terminalText(page)).toContain('$');
     await page.keyboard.type('cd Projects/site\n');
-    await page.getByRole('button', { name: 'File explorer' }).click();
+    await page.getByRole('button', { name: 'Project explorer' }).click();
     const tree = page
-      .getByRole('complementary', { name: 'File explorer' })
+      .getByRole('complementary', { name: 'Project explorer' })
       .getByRole('tree', { name: 'Files' });
     await expect(
       tree.getByRole('treeitem', { name: /app\.ts/ }).locator('[data-git-letter="M"]'),

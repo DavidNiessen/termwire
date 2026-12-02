@@ -1,17 +1,17 @@
 ---
-title: File explorer
+title: Project explorer
 description: A file tree beside the terminal that follows the folder you are in, on this device or over SSH — open files in the editor, search the folder, cd, insert paths and drag them into the terminal.
 ---
 
-# File explorer
+# Project explorer
 
-The file explorer is a panel on the left of your terminal tabs, like Warp's project explorer. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login).
+The project explorer is a panel on the left of your terminal tabs, like Warp's project explorer. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login).
 
 ## Show and hide it
 
-- The **File explorer** button at the left end of the tab bar.
+- The **Project explorer** button at the left end of the tab bar.
 - <kbd>⌘</kbd>+<kbd>\\</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> on Windows and Linux (plain <kbd>Ctrl</kbd>+<kbd>\\</kbd> stays the terminal's quit signal). The key works from the terminal and from inside the panel; change it in **Settings → Keyboard shortcuts**.
-- **Toggle file explorer** in the command palette.
+- **Toggle project explorer** in the command palette.
 - The **✕** at the top of the panel.
 
 It stays open (with its width) across tabs and restarts. Drag its right edge to resize it. <kbd>Esc</kbd> in the panel gives the keyboard back to the terminal. On phones it opens as a sheet from the session bar.

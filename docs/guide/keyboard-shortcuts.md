@@ -116,9 +116,9 @@ In an [editor](./editor.md) tab (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file the
 
 Inside a file, the editor's own keys apply as in VS Code: <kbd>F1</kbd> for its commands, <kbd>Mod</kbd>+<kbd>F</kbd> / <kbd>Mod</kbd>+<kbd>H</kbd> to find and replace, <kbd>Mod</kbd>+<kbd>D</kbd> for the next match, <kbd>Mod</kbd>+<kbd>G</kbd> (<kbd>Ctrl</kbd>+<kbd>G</kbd> on macOS) to go to a line, <kbd>F12</kbd> to go to the definition, <kbd>F2</kbd> to rename and <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> to format.
 
-## File explorer
+## Project explorer
 
-<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [file explorer](./files.md) beside the terminal. In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in the editor, and <kbd>Esc</kbd> returns to the terminal.
+<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal. In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in the editor, and <kbd>Esc</kbd> returns to the terminal.
 
 ## SFTP
 

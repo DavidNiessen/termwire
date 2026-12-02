@@ -1030,7 +1030,7 @@
     "runSelection": "Auswahl im Terminal ausführen",
     "runTask": "Task ausführen",
     "askAi": "KI fragen",
-    "fileExplorer": "Datei-Explorer ein-/ausblenden"
+    "fileExplorer": "Projekt-Explorer ein-/ausblenden"
   },
   "snippets": {
     "all": "Alle",
@@ -2200,11 +2200,11 @@
     }
   },
   "explorer": {
-    "label": "Datei-Explorer",
+    "label": "Projekt-Explorer",
     "files": "Dateien",
     "search": "Suchen",
-    "close": "Explorer schließen",
-    "toggle": "Datei-Explorer",
+    "close": "Projekt-Explorer schließen",
+    "toggle": "Projekt-Explorer",
     "cdHere": "In diesen Ordner wechseln",
     "insertPath": "Pfad im Terminal einfügen",
     "copyRelativePath": "Relativen Pfad kopieren",

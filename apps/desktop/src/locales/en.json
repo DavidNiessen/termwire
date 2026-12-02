@@ -1030,7 +1030,7 @@
     "runSelection": "Run selection in terminal",
     "runTask": "Run task",
     "askAi": "Ask AI",
-    "fileExplorer": "Toggle file explorer"
+    "fileExplorer": "Toggle project explorer"
   },
   "snippets": {
     "all": "All",
@@ -2200,11 +2200,11 @@
     }
   },
   "explorer": {
-    "label": "File explorer",
+    "label": "Project explorer",
     "files": "Files",
     "search": "Search",
-    "close": "Close the explorer",
-    "toggle": "File explorer",
+    "close": "Close the project explorer",
+    "toggle": "Project explorer",
     "cdHere": "Change to this folder",
     "insertPath": "Insert path in terminal",
     "copyRelativePath": "Copy relative path",

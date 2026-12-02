@@ -11,7 +11,7 @@ Termwire has a full code editor built in, based on [Monaco](https://microsoft.gi
 
 - **From the terminal**: <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the output of `ls`, a compiler error such as `src/main.rs:12:5`, a stack trace or `git status`. See [Opening files from the terminal](#opening-files-from-the-terminal).
 - **With `tw`**: run `tw open notes.md` in a terminal with shell integration.
-- **From the [file explorer](./files.md)** beside the terminal: click a file. **From [SFTP](./sftp.md)**: double-click a file (or choose **Open with system app** to use another program; **Settings → Editor → Open files with** sets the default).
+- **From the [project explorer](./files.md)** beside the terminal: click a file. **From [SFTP](./sftp.md)**: double-click a file (or choose **Open with system app** to use another program; **Settings → Editor → Open files with** sets the default).
 - **By drag and drop**: drop files from Explorer, Finder or your file manager onto an editor tab; a dropped folder becomes the tab's folder if it has none.
 - **From your file manager**: once Termwire is the [default app](#termwire-as-the-default-app-for-files) for a type, double-click a file in Explorer, Finder or your Linux file manager.
 - **From the command palette** (<kbd>Mod</kbd>+<kbd>K</kbd>): **Open file…**, **Open folder…**, **New file**, and your recent files (kept across restarts with **Reopen files after unlocking**).
@@ -35,7 +35,7 @@ Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a 
 | `tw FILE…` / `tw open FILE…` | Opens files in the editor; `FILE:LINE` and `FILE:LINE:COL` jump        |
 | `tw --wait FILE…`            | Opens files and returns once you close them (see below)                |
 | `tw folder [DIR]`            | Opens a folder (default: the current one) in an editor tab             |
-| `tw files [DIR]`             | Shows a folder in the [file explorer](./files.md)                      |
+| `tw files [DIR]`             | Shows a folder in the [project explorer](./files.md)                   |
 | `tw diff A B`                | Compares two files side by side                                        |
 | `tw log FILE…`               | Opens files in the [log viewer](#viewers), following them as they grow |
 
