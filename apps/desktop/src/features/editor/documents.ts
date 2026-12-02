@@ -16,6 +16,7 @@ import { detectLanguage, fileName, languageFor, viewerFor, type ViewerKind } fro
 import { loadMonaco, monacoIfLoaded, type MonacoApi } from './monaco/loader';
 import { registerExtraLanguages } from './monaco/languages';
 import { currentEditorSettings } from './settings';
+import { releaseFromDiffs } from './viewers/diffEditors';
 import {
   addDoc,
   docKey,
@@ -537,7 +538,9 @@ function disposeModel(id: string): void {
   listeners.get(id)?.dispose();
   listeners.delete(id);
   savedVersion.delete(id);
-  models.get(id)?.dispose();
+  const model = models.get(id);
+  if (model) releaseFromDiffs(model);
+  model?.dispose();
   models.delete(id);
   const t = autoSaveTimers.get(id);
   if (t) clearTimeout(t);
