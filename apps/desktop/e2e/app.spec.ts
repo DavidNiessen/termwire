@@ -314,6 +314,19 @@ test('creates a snippet', async ({ page, isMobile }) => {
   await expect(page.getByText('Show uptime').first()).toBeVisible();
 });
 
+test('deletes a snippet package and keeps its snippets', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'covered by the desktop layout');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Snippets', exact: true }).click();
+  await page.getByRole('button', { name: 'Maintenance', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete package' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete the package “Maintenance”?' });
+  await expect(confirm.getByText('The 2 snippets in it are kept')).toBeVisible();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Maintenance', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Disk usage').first()).toBeVisible();
+});
+
 test('runs a runbook on two hosts, waits for a confirmation and keeps the log', async ({
   page,
   isMobile,
