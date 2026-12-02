@@ -1813,7 +1813,11 @@
     "expand": "Ausklappen",
     "runFile": "Datei im Terminal ausführen",
     "runSelection": "Auswahl im Terminal ausführen",
-    "noRunner": "Termwire weiß nicht, wie {{language}}-Dateien ausgeführt werden. Starte sie im Terminalbereich."
+    "noRunner": "Termwire weiß nicht, wie {{language}}-Dateien ausgeführt werden. Starte sie im Terminalbereich.",
+    "pasteImageSaveFirst": "Speichere das Dokument zuerst: Eingefügte Bilder werden daneben gespeichert.",
+    "pasteImageTooLarge": "Bilder über 20 MB können nicht eingefügt werden.",
+    "pasteImageSaved": "Bild gespeichert als {{path}}",
+    "pasteImageFailed": "Das Bild konnte nicht gespeichert werden: {{error}}"
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

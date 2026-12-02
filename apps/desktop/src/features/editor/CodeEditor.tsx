@@ -18,6 +18,7 @@ import i18n from '@/lib/i18n';
 import { docOfUri, modelOf, saveDoc } from './documents';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
+import { installImagePaste } from './pasteImage';
 import { runFile, runSelection } from './run';
 import { currentEditorSettings, useEditorSettings, type EditorSettings } from './settings';
 import { focusGroup, pinEverywhere, updateDoc, useEditor } from './store';
@@ -178,6 +179,7 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
       });
       editors.set(groupId, instance);
       addRunActions(instance, tabId);
+      installImagePaste(instance);
       setMonaco(m);
       setEd(instance);
     });

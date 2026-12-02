@@ -420,6 +420,19 @@ async function stage(text: string): Promise<{ staged: string | null; rest: strin
   return { staged: stageId, rest: text.slice(i) };
 }
 
+/** Writes `bytes` to the file `ref` (in pieces when large); the core's answer. */
+export async function writeBytes(ref: FileRef, bytes: Uint8Array, mode: SaveMode) {
+  const { staged, rest } = await stage(toBase64(bytes));
+  return commands.fsWriteText({
+    source: ref.source,
+    path: ref.path,
+    text: rest,
+    encoding: 'base64',
+    mode,
+    staged,
+  });
+}
+
 /** Asks where to save a document (local: the system's save dialog; remote: a path). */
 export async function askSavePath(
   name: string,

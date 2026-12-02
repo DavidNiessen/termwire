@@ -213,6 +213,37 @@ test.describe('editor', () => {
     expect(saved).toBe(Buffer.from('AZLF').toString('base64'));
   });
 
+  test('saves an image pasted into Markdown next to the file', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Documents/notes.md`);
+    await page.getByRole('radio', { name: 'Source' }).click();
+    await expect(editorLines(page)).toContainText('Notes');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.evaluate(() => {
+      // A 1×1 PNG, as a screenshot tool would put it on the clipboard.
+      const png = Uint8Array.from(
+        atob(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        ),
+        (c) => c.charCodeAt(0),
+      );
+      const dt = new DataTransfer();
+      dt.items.add(new File([png], 'image.png', { type: 'image/png' }));
+      const target = document.activeElement ?? document.body;
+      target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+    });
+    await expect(editorLines(page)).toContainText('](images/notes-');
+    await expect(docTab(page, 'notes.md')).toHaveAttribute('data-dirty', 'true');
+    const listing = await invoke<{ entries: { name: string }[] }>(page, 'fs_list', {
+      source: { type: 'local' },
+      path: `${HOME}/Documents/images`,
+    });
+    expect(listing.entries.map((e) => e.name)).toEqual([
+      expect.stringMatching(/^notes-\d{8}-\d{6}\.png$/),
+    ]);
+  });
+
   test('opens file names from terminal output and tw open', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+t');

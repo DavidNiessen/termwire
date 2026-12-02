@@ -1813,7 +1813,11 @@
     "expand": "Expand",
     "runFile": "Run File in Terminal",
     "runSelection": "Run Selection in Terminal",
-    "noRunner": "Termwire doesn't know how to run {{language}} files. Run them from the terminal panel."
+    "noRunner": "Termwire doesn't know how to run {{language}} files. Run them from the terminal panel.",
+    "pasteImageSaveFirst": "Save the document first: pasted images are saved next to it.",
+    "pasteImageTooLarge": "Images over 20 MB can't be pasted.",
+    "pasteImageSaved": "Image saved as {{path}}",
+    "pasteImageFailed": "Couldn't save the image: {{error}}"
   },
   "markdown": {
     "mode": "Markdown view",

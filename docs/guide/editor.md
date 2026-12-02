@@ -111,6 +111,8 @@ Markdown files open with a **live preview**: side by side with the source, the p
 
 The toolbar formats the selection: headings, bold, italic, strikethrough, inline code, lists, task lists, quotes, links, images, code blocks, tables and rules.
 
+**Paste an image** (a screenshot, or an image copied from a web page) into a Markdown file and it is saved in an `images` folder next to the file, on this device or on the server, as `<file>-<date>-<time>.png`, with a link to it inserted at the cursor. Save the file once first if it is new.
+
 **Export as HTML** saves the document as a standalone web page (next to the file by default, on its machine), styled for light and dark mode, with relative images left pointing where they were.
 
 ## Viewers
