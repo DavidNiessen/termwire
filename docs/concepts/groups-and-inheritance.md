@@ -35,7 +35,7 @@ Practically everything that describes _how_ to connect:
 - **Mosh**: enabled and server command.
 - **Telnet**: enabled, port, username and password.
 - **Terminal**: theme, font family and size, backspace key (DEL or Ctrl+H), terminal type, encoding, scrollback, cursor blink, bright bold.
-- **SFTP**: start path, show hidden files, follow symlinks.
+- **SFTP**: start path, follow symlinks.
 
 The address, label, tags, notes and favorite flag belong to each host.
 
