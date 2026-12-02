@@ -366,6 +366,17 @@ export const commands = {
 	fsReadRange: (source: FsSource, path: string, offset: number | null, length: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("fs_read_range", { source, path, offset, length }, options),
 	/**  A token the webview can load `path` with through the `twfile:` scheme. */
 	mediaToken: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("media_token", { source, path }, options),
+	/**  The language servers the editor can use, and whether each is installed. */
+	lspServers: (options?: InvokeOptions) => __TAURI_INVOKE<LspServerInfo_Serialize[]>("lsp_servers", undefined, options),
+	/**
+	 *  Starts server `server_id` for folder `root`; its messages and its end arrive on `channel`.
+	 *  Returns the session id for [`lsp_send`] and [`lsp_stop`].
+	 */
+	lspStart: (serverId: string, root: string, channel: Channel<LspEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<string>("lsp_start", { serverId, root, channel }, options),
+	/**  Sends a JSON-RPC message to server session `session`. */
+	lspSend: (session: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("lsp_send", { session, message }, options),
+	/**  Stops server session `session`. */
+	lspStop: (session: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("lsp_stop", { session }, options),
 	/**  Lists the files under `root` (for "Go to file"). */
 	fsFind: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundFiles>("fs_find", { source, root }, options),
 	/**
@@ -1421,6 +1432,98 @@ export type LogInfo_Serialize = {
 	bookmarked: boolean,
 	comment: string | null,
 	deviceName: string,
+};
+
+/**  What a running server sends the UI. */
+export type LspEvent = LspEvent_Serialize | LspEvent_Deserialize;
+
+/**  What a running server sends the UI. */
+export type LspEvent_Deserialize = 
+/**  A JSON-RPC message. */
+{ type: "message"; data: string } | 
+/**  The server's diagnostic output (stderr), line by line. */
+{ type: "log"; line: string } | 
+/**  The server stopped. */
+{ type: "exit"; code?: number | null };
+
+/**  What a running server sends the UI. */
+export type LspEvent_Serialize = 
+/**  A JSON-RPC message. */
+{ type: "message"; data: string } | 
+/**  The server's diagnostic output (stderr), line by line. */
+{ type: "log"; line: string } | 
+/**  The server stopped. */
+{ type: "exit"; code: number | null };
+
+/**  The settings document `editor-lsp`. */
+export type LspPrefs = LspPrefs_Serialize | LspPrefs_Deserialize;
+
+/**  The settings document `editor-lsp`. */
+export type LspPrefs_Deserialize = {
+	servers?: LspServerPref_Deserialize[],
+	/**  Folders whose servers may start (and their subfolders). */
+	trusted?: string[],
+};
+
+/**  The settings document `editor-lsp`. */
+export type LspPrefs_Serialize = {
+	servers: LspServerPref_Serialize[],
+	/**  Folders whose servers may start (and their subfolders). */
+	trusted: string[],
+};
+
+/**  A server as the editor sees it. */
+export type LspServerInfo = LspServerInfo_Serialize | LspServerInfo_Deserialize;
+
+/**  A server as the editor sees it. */
+export type LspServerInfo_Deserialize = {
+	id: string,
+	name: string,
+	languages: string[],
+	command: string,
+	args: string[],
+	enabled: boolean,
+	/**  Where the command was found; `None` when it is not installed. */
+	path?: string | null,
+	/**  One of the built-in servers (removing the user's entry restores it). */
+	builtin: boolean,
+};
+
+/**  A server as the editor sees it. */
+export type LspServerInfo_Serialize = {
+	id: string,
+	name: string,
+	languages: string[],
+	command: string,
+	args: string[],
+	enabled: boolean,
+	/**  Where the command was found; `None` when it is not installed. */
+	path: string | null,
+	/**  One of the built-in servers (removing the user's entry restores it). */
+	builtin: boolean,
+};
+
+/**  The user's settings for one server (overrides a known one with the same id, or adds one). */
+export type LspServerPref = LspServerPref_Serialize | LspServerPref_Deserialize;
+
+/**  The user's settings for one server (overrides a known one with the same id, or adds one). */
+export type LspServerPref_Deserialize = {
+	id?: string,
+	name?: string | null,
+	languages?: string[] | null,
+	command?: string | null,
+	args?: string[] | null,
+	enabled?: boolean | null,
+};
+
+/**  The user's settings for one server (overrides a known one with the same id, or adds one). */
+export type LspServerPref_Serialize = {
+	id: string,
+	name: string | null,
+	languages: string[] | null,
+	command: string | null,
+	args: string[] | null,
+	enabled: boolean | null,
 };
 
 /**  The unlock methods of a vault on this device. */

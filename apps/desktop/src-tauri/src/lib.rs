@@ -20,6 +20,7 @@ mod commands;
 mod error;
 mod keystore;
 mod launch;
+mod lsp;
 mod media;
 mod mobile;
 mod net;
@@ -167,6 +168,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             editor::fs_write_text,
             editor::fs_read_range,
             media::media_token,
+            lsp::lsp_servers,
+            lsp::lsp_start,
+            lsp::lsp_send,
+            lsp::lsp_stop,
             search::fs_find,
             search::fs_search,
             search::fs_search_cancel,
@@ -202,6 +207,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()
         .typ::<runbooks::RunbookRunEvent>()
+        .typ::<lsp::LspPrefs>()
 }
 
 /// Path of the generated TypeScript bindings, relative to the crate root.
@@ -308,6 +314,7 @@ pub fn run() {
         app.manage(files::FilesState::new());
         app.manage(editor::EditorState::default());
         app.manage(media::MediaState::default());
+        app.manage(lsp::LspState::default());
         app.manage(search::SearchState::default());
         app.manage(complete::CompletionState::default());
         app.manage(runbooks::RunbookManager::default());
@@ -339,6 +346,10 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = &event {
             launch::handle_opened(app, urls);
+        }
+        if let tauri::RunEvent::Exit = &event {
+            app.state::<lsp::LspState>()
+                .stop_all_and_wait(std::time::Duration::from_millis(500));
         }
         let _ = (app, event);
     });
