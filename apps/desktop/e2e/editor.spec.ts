@@ -438,6 +438,20 @@ test.describe('editor', () => {
     await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('shows the outline of the file', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await page.getByRole('button', { name: 'Outline' }).click();
+    const tree = page.getByRole('tree', { name: 'Outline' });
+    await expect(tree).toContainText('loadChecks', { timeout: 15_000 });
+    await expect(tree).toContainText('summary');
+    await page.getByRole('textbox', { name: 'Filter symbols' }).fill('sum');
+    await expect(tree).not.toContainText('loadChecks');
+    await tree.getByRole('button', { name: 'summary' }).click();
+    await expect(statusBar(page)).toContainText('Ln 13');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

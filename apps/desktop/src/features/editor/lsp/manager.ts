@@ -325,6 +325,28 @@ export function serverLog(key: string): string[] {
   return clients.get(key)?.conn.log ?? [];
 }
 
+/**
+ * The document symbols of `model` from its language server, or `null` when none serves it (or
+ * the server has no outline).
+ */
+export async function lspDocumentSymbols(
+  model: editor.ITextModel,
+): Promise<(L.DocumentSymbol | L.SymbolInformation)[] | null> {
+  const key = useLsp.getState().byUri[model.uri.toString()];
+  const client = key ? clients.get(key) : undefined;
+  if (!client?.caps.documentSymbolProvider || !client.conn.running) return null;
+  try {
+    return (
+      (await client.conn.request<(L.DocumentSymbol | L.SymbolInformation)[] | null>(
+        'textDocument/documentSymbol',
+        { textDocument: { uri: model.uri.toString() } },
+      )) ?? []
+    );
+  } catch {
+    return null;
+  }
+}
+
 /** Tells servers that a document was saved. */
 export function notifySaved(model: editor.ITextModel): void {
   const key = useLsp.getState().byUri[model.uri.toString()];

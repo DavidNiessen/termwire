@@ -1771,7 +1771,14 @@
     "restorePanel": "Bereichsgröße wiederherstellen",
     "hidePanel": "Bereich ausblenden",
     "killTerminal": "Terminal schließen",
-    "dropToOpen": "Zum Öffnen im Editor ablegen"
+    "dropToOpen": "Zum Öffnen im Editor ablegen",
+    "outline": "Gliederung",
+    "outlineFilter": "Symbole filtern",
+    "outlineNoFile": "Öffne eine Datei, um ihre Gliederung zu sehen.",
+    "outlineNone": "Keine Symbole. Ein Language-Server ergänzt sie für weitere Sprachen.",
+    "outlineNoMatch": "Kein Symbol passt.",
+    "collapse": "Einklappen",
+    "expand": "Ausklappen"
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

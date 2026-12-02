@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** The panels of the editor's sidebar, in rail order. */
-import { CircleAlert, Files, GitBranch, Search } from 'lucide-react';
+import { CircleAlert, Files, GitBranch, ListTree, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import type { EditorTab } from '@/stores/app';
 
 import type { ShortcutId } from '../palette/shortcuts';
 import { GitPanel } from './git/GitPanel';
+import { OutlinePanel } from './OutlinePanel';
 import { ProblemsPanel } from './ProblemsPanel';
 import { SearchPanel } from './SearchPanel';
 import type { EditorWorkspace, SidebarView } from './store';
@@ -42,6 +43,12 @@ export const SIDEBAR_PANELS: SidebarPanelDef[] = [
     icon: <GitBranch />,
     shortcut: 'sourceControl',
     render: (tab) => <GitPanel tab={tab} />,
+  },
+  {
+    id: 'outline',
+    label: 'editor.outline',
+    icon: <ListTree />,
+    render: (tab) => <OutlinePanel tab={tab} />,
   },
   {
     id: 'problems',

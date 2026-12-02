@@ -12,7 +12,7 @@ import type { FileRef } from '@/stores/app';
 
 import type { ViewerKind } from './fileTypes';
 
-export type SidebarView = 'explorer' | 'search' | 'git' | 'problems';
+export type SidebarView = 'explorer' | 'search' | 'git' | 'outline' | 'problems';
 
 /** What the quick-open dialog lists: files or languages. */
 export type QuickOpenMode = 'files' | 'languages';

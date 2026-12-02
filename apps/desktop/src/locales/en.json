@@ -1771,7 +1771,14 @@
     "restorePanel": "Restore panel size",
     "hidePanel": "Hide panel",
     "killTerminal": "Close terminal",
-    "dropToOpen": "Drop to open in the editor"
+    "dropToOpen": "Drop to open in the editor",
+    "outline": "Outline",
+    "outlineFilter": "Filter symbols",
+    "outlineNoFile": "Open a file to see its outline.",
+    "outlineNone": "No symbols here. A language server adds them for more languages.",
+    "outlineNoMatch": "No symbol matches.",
+    "collapse": "Collapse",
+    "expand": "Expand"
   },
   "markdown": {
     "mode": "Markdown view",
