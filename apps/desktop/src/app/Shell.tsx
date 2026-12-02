@@ -5,6 +5,7 @@
  */
 import {
   ArrowLeft,
+  Code2,
   FolderOpen,
   LayoutGrid,
   Lock,
@@ -79,6 +80,10 @@ import { useTerminalFocusReturn } from '../features/terminal/focusReturn';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
 import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
+import { EditorView } from '../features/editor/EditorView';
+import { closeDoc } from '../features/editor/documents';
+import { watchEditorTabs } from '../features/editor/lifecycle';
+import { activeGroup, useEditor } from '../features/editor/store';
 import { SerialDialog } from '../features/terminal/SerialDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
@@ -118,6 +123,38 @@ const PANE_DIRECTION: Record<
   resizePaneDown: 'down',
 };
 
+/** Global shortcuts that give way to the code editor while it has the keyboard. */
+const EDITOR_YIELDS = new Set<string>([
+  'palette',
+  'jump',
+  'lock',
+  'sidePanel',
+  'splitRight',
+  'splitDown',
+  'broadcast',
+  'nextPane',
+  'prevPane',
+  'focusPaneLeft',
+  'focusPaneRight',
+  'focusPaneUp',
+  'focusPaneDown',
+  'resizePaneLeft',
+  'resizePaneRight',
+  'resizePaneUp',
+  'resizePaneDown',
+  'zoomPane',
+  'moveTabLeft',
+  'moveTabRight',
+]);
+
+/** Whether a key goes to a code editor (Monaco), where some app shortcuts give way. */
+function inCodeEditor(e: KeyboardEvent): boolean {
+  const el = e.target instanceof Element ? e.target : null;
+  if (!el?.closest('.monaco-editor')) return false;
+  // Mod+Shift+P stays the app's command palette (with the editor's commands in it).
+  return !(e.shiftKey && e.key.toLowerCase() === 'p');
+}
+
 function useShortcuts(onLock: () => void) {
   const platform = usePlatform();
   const sessions = useSessions();
@@ -137,7 +174,10 @@ function useShortcuts(onLock: () => void) {
       const { keymap, recording } = useKeymap.getState();
       if (recording) return;
       const s = useApp.getState();
-      const action = actionFor(e, keymap, apple, 'global');
+      let action = actionFor(e, keymap, apple, 'global');
+      // In the code editor, keys it needs for editing win over app shortcuts that only make
+      // sense elsewhere (⌘D adds a cursor, Mod+K starts chords, Alt+arrows move lines…).
+      if (action && EDITOR_YIELDS.has(action) && inCodeEditor(e)) action = null;
       let handled = true;
       switch (action) {
         case 'palette':
@@ -158,9 +198,14 @@ function useShortcuts(onLock: () => void) {
         case 'closeTab': {
           const id = currentTabId();
           const tab = s.tabs.find((x) => x.id === id);
-          // In a split, Mod+W closes the focused pane, as in other terminal apps.
+          const editor = tab?.kind === 'editor' ? useEditor.getState().workspaces[tab.id] : null;
+          const doc = editor ? activeGroup(editor) : null;
+          // In a split, Mod+W closes the focused pane, as in other terminal apps; in an editor
+          // tab it closes the file.
           if (tab?.kind === 'workspace' && tab.focused && tab.panes.length > 1) {
             requestClose(tab.id, tab.focused);
+          } else if (tab && doc?.active) {
+            void closeDoc(tab.id, doc.id, doc.active);
           } else if (id) requestClose(id);
           break;
         }
@@ -333,6 +378,7 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
               ) : null}
               {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
               {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
+              {tab.kind === 'editor' ? <EditorView tab={tab} active={active} /> : null}
             </div>
             {active && sidePanelOpen && (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
               // Beside the terminal on wide windows; over it on narrow ones, where the terminal
@@ -702,13 +748,17 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                           >
                             {tab.kind === 'workspace' ? (
                               <LayoutGrid className="text-muted size-5" />
+                            ) : tab.kind === 'editor' ? (
+                              <Code2 className="text-muted size-5" />
                             ) : (
                               <OsIcon os={host?.os} />
                             )}
                             <span className="min-w-0 flex-1">
                               <span className="block truncate font-bold">{tab.title}</span>
                               <span className="text-subtle block text-xs">
-                                {tab.kind === 'terminal' ? t(`status.${tab.status}`) : tab.kind}
+                                {tab.kind === 'terminal'
+                                  ? t(`status.${tab.status}`)
+                                  : t(`tabs.kinds.${tab.kind}`)}
                               </span>
                             </span>
                           </button>
@@ -804,5 +854,6 @@ export function Shell(props: ShellProps) {
   useTabRestore();
   useProfileSetup(platform.localTerminal);
   useLaunchRequests();
+  useEffect(() => watchEditorTabs(), []);
   return bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />;
 }

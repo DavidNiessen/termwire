@@ -1362,6 +1362,7 @@ export function registerMockHandler(cmd: string, handler: Handler): void {
 }
 
 export function installMockIpc(): void {
+  (window as unknown as { __termwireMockIpc: boolean }).__termwireMockIpc = true;
   mockWindows('main');
   installMockFs();
   (window as unknown as { __mockAgentRequest: typeof mockAgentRequest }).__mockAgentRequest =

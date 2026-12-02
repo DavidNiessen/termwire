@@ -1,0 +1,508 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * One editor group: its document tabs (drag to reorder or onto another group, middle-click to
+ * close), the path of the active document, notices (changed on disk, deleted, read-only) and the
+ * document itself in the viewer that fits it.
+ */
+import {
+  ChevronRight,
+  Columns2,
+  Copy,
+  FileText,
+  FolderOpen,
+  MoreHorizontal,
+  Pin,
+  RefreshCw,
+  Save,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { Button } from '@/components/ui/button';
+import { Tooltip } from '@/components/ui/controls';
+import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
+import { cn } from '@/lib/cn';
+import { formatShortcut, usePlatform } from '@/lib/platform';
+import { useHosts } from '@/lib/queries';
+import { EMPTY } from '@/lib/empty';
+import type { FileRef } from '@/stores/app';
+
+import { primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts';
+import { copyText, openTerminalAt, openWithSystem } from '../files/actions';
+import { EntryIcon } from '../files/fileIcons';
+import { breadcrumbs } from '../sftp/SftpView';
+import { parentDir } from '../sftp/paths';
+import { closeDoc, closeDocs, reloadDoc, saveDoc, switchViewer } from './documents';
+import { EmptyGroup } from './EmptyGroup';
+import { hasSource } from './fileTypes';
+import { openDiffWithDisk } from './diff';
+import {
+  focusGroup,
+  MAX_GROUPS,
+  moveDoc,
+  pinDoc,
+  showDoc,
+  splitGroup,
+  useEditor,
+  type EditorDoc,
+  type EditorGroup as Group,
+} from './store';
+import { DocViewer } from './viewers/DocViewer';
+
+const DRAG_THRESHOLD = 5;
+
+/** A human label for where a file lives (this device, a host's name, a session). */
+export function useSourceLabel(ref: FileRef | null): string {
+  const { t } = useTranslation();
+  const hosts = useHosts().data ?? EMPTY;
+  if (!ref) return t('editor.unsaved');
+  if (ref.source.type === 'local') return t('sftp.local');
+  if (ref.source.type === 'remote') {
+    const id = ref.source.hostId;
+    return hosts.find((h) => h.id === id)?.label ?? t('sftp.remote');
+  }
+  return t('editor.sessionSource');
+}
+
+function useHint() {
+  const platform = usePlatform();
+  const keymap = useKeymap((s) => s.keymap);
+  return (id: ShortcutId) => {
+    const k = primaryBinding(keymap, id);
+    return k ? formatShortcut(platform, k) : undefined;
+  };
+}
+
+interface TabProps {
+  tabId: string;
+  group: Group;
+  doc: EditorDoc;
+  active: boolean;
+  focused: boolean;
+}
+
+/** Drag state shared by the tab strips of all groups. */
+let dragging: { docId: string; fromGroup: string } | null = null;
+
+function DocTab({ tabId, group, doc, active, focused }: TabProps) {
+  const { t } = useTranslation();
+  const hint = useHint();
+  const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
+  const preview = group.preview === doc.id;
+  const close = () => void closeDoc(tabId, group.id, doc.id);
+  const others = group.docs.filter((d) => d !== doc.id);
+  const right = group.docs.slice(group.docs.indexOf(doc.id) + 1);
+  const items: MenuItemDef[] = [
+    { label: t('editor.close'), icon: <X />, shortcut: hint('closeTab'), onSelect: close },
+    {
+      label: t('tabs.closeOthers'),
+      disabled: others.length === 0,
+      onSelect: () => void closeDocs(tabId, group.id, others),
+    },
+    {
+      label: t('tabs.closeRight'),
+      disabled: right.length === 0,
+      onSelect: () => void closeDocs(tabId, group.id, right),
+    },
+    {
+      label: t('editor.closeSaved'),
+      onSelect: () => {
+        const docs = useEditor.getState().docs;
+        void closeDocs(
+          tabId,
+          group.id,
+          group.docs.filter((d) => !docs[d]?.dirty),
+        );
+      },
+    },
+    { separator: true },
+    ...(preview
+      ? [{ label: t('editor.keepOpen'), icon: <Pin />, onSelect: () => pinDoc(tabId, doc.id) }]
+      : []),
+    {
+      label: t('editor.splitRight'),
+      icon: <Columns2 />,
+      shortcut: hint('splitEditor'),
+      onSelect: () => {
+        showDoc(tabId, doc.id, false, group.id);
+        splitGroup(tabId);
+      },
+    },
+    ...(doc.ref
+      ? [
+          { separator: true as const },
+          {
+            label: t('files.copyPath'),
+            icon: <Copy />,
+            onSelect: () => void copyText(doc.ref?.path ?? ''),
+          },
+          {
+            label: t('files.openTerminalHere'),
+            icon: <SquareTerminal />,
+            onSelect: () => {
+              if (doc.ref) openTerminalAt(doc.ref.source, parentDir(doc.ref.path) ?? doc.ref.path);
+            },
+          },
+          {
+            label: t('files.openWithSystem'),
+            icon: <FolderOpen />,
+            onSelect: () => {
+              if (doc.ref) openWithSystem(doc.ref);
+            },
+          },
+        ]
+      : []),
+  ];
+
+  const onPointerDown = (ev: ReactPointerEvent) => {
+    if (ev.button !== 0 || ev.pointerType === 'touch') return;
+    const start = { x: ev.clientX, y: ev.clientY };
+    let active = false;
+    const move = (m: PointerEvent) => {
+      if (!active && Math.hypot(m.clientX - start.x, m.clientY - start.y) < DRAG_THRESHOLD) return;
+      active = true;
+      dragging = { docId: doc.id, fromGroup: group.id };
+      setGhost({ x: m.clientX, y: m.clientY });
+    };
+    const up = (u: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setGhost(null);
+      const d = dragging;
+      dragging = null;
+      if (!active || !d) return;
+      window.addEventListener('click', (c) => c.stopPropagation(), { capture: true, once: true });
+      const el = document.elementFromPoint(u.clientX, u.clientY);
+      const overTab = el?.closest<HTMLElement>('[data-doc-tab]');
+      const overGroup = el?.closest<HTMLElement>('[data-editor-group-drop]');
+      const toGroup = overTab?.dataset.groupId ?? overGroup?.dataset.editorGroupDrop;
+      if (!toGroup) return;
+      const before = overTab?.dataset.docTab ?? null;
+      if (before === d.docId) return;
+      moveDoc(tabId, d.docId, d.fromGroup, toGroup, before);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  return (
+    <ContextMenu items={items}>
+      <div
+        role="tab"
+        aria-selected={active}
+        tabIndex={active ? 0 : -1}
+        data-doc-tab={doc.id}
+        data-group-id={group.id}
+        title={doc.ref?.path ?? doc.name}
+        onPointerDown={onPointerDown}
+        onClick={() => {
+          focusGroup(tabId, group.id);
+          showDoc(tabId, doc.id, preview, group.id);
+        }}
+        onDoubleClick={() => pinDoc(tabId, doc.id)}
+        onAuxClick={(e) => {
+          if (e.button === 1) {
+            e.preventDefault();
+            close();
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') showDoc(tabId, doc.id, preview, group.id);
+        }}
+        className={cn(
+          'group relative flex h-7 max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-full pr-1 pl-2.5 text-[12.5px] font-semibold transition-colors duration-150',
+          active
+            ? focused
+              ? 'bg-text/[0.1] text-text glass-edge'
+              : 'bg-text/[0.06] text-text'
+            : 'text-muted hover:bg-text/[0.06] hover:text-text',
+        )}
+      >
+        <EntryIcon name={doc.name} kind="file" className="size-3.5" />
+        <span className={cn('min-w-0 truncate', preview && 'italic')}>{doc.name}</span>
+        <button
+          type="button"
+          aria-label={t('editor.closeNamed', { name: doc.name })}
+          onClick={(e) => {
+            e.stopPropagation();
+            close();
+          }}
+          className={cn(
+            'text-subtle hover:bg-text/[0.12] hover:text-text relative flex size-5 shrink-0 items-center justify-center rounded-full transition-opacity focus:opacity-100',
+            doc.dirty || active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+          )}
+        >
+          {doc.dirty ? (
+            <>
+              <span className="bg-text size-2 rounded-full group-hover:hidden" aria-hidden />
+              <span className="sr-only">{t('editor.unsaved')}</span>
+              <X className="hidden size-3.5 group-hover:block" />
+            </>
+          ) : (
+            <X className="size-3.5" />
+          )}
+        </button>
+        {ghost ? (
+          <div
+            className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] max-w-64 truncate rounded-xl border px-3 py-1.5 text-[12.5px] font-semibold shadow-[var(--shadow)]"
+            style={{ left: ghost.x + 14, top: ghost.y + 12 }}
+          >
+            {doc.name}
+          </div>
+        ) : null}
+      </div>
+    </ContextMenu>
+  );
+}
+
+function Notice({
+  tone,
+  children,
+  actions,
+}: {
+  tone: 'warning' | 'danger' | 'info';
+  children: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        'flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-3 py-1.5 text-[12.5px]',
+        tone === 'warning' && 'bg-warning-soft text-text',
+        tone === 'danger' && 'bg-danger-soft text-text',
+        tone === 'info' && 'bg-info-soft text-text',
+      )}
+    >
+      <span className="min-w-0 flex-1">{children}</span>
+      {actions}
+    </div>
+  );
+}
+
+function DocNotices({ doc }: { doc: EditorDoc }) {
+  const { t } = useTranslation();
+  if (doc.changedOnDisk)
+    return (
+      <Notice
+        tone="warning"
+        actions={
+          <>
+            <Button size="sm" variant="ghost" onClick={() => void openDiffWithDisk(doc.id)}>
+              {t('editor.compare')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => void reloadDoc(doc.id)}>
+              <RefreshCw className="size-3.5" />
+              {t('editor.reload')}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void saveDoc(doc.id, { force: true })}
+            >
+              <Save className="size-3.5" />
+              {t('editor.overwrite')}
+            </Button>
+          </>
+        }
+      >
+        {t('editor.changedOnDisk')}
+      </Notice>
+    );
+  if (doc.deleted)
+    return (
+      <Notice
+        tone="danger"
+        actions={
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void saveDoc(doc.id, { force: true })}
+          >
+            <Save className="size-3.5" />
+            {t('editor.saveAgain')}
+          </Button>
+        }
+      >
+        {t('editor.deletedOnDisk')}
+      </Notice>
+    );
+  if (doc.tooLarge) return <Notice tone="info">{t('editor.tooLarge')}</Notice>;
+  if (doc.readOnly && (doc.viewer === 'text' || doc.viewer === 'markdown'))
+    return <Notice tone="info">{t('editor.readOnlyLarge')}</Notice>;
+  return null;
+}
+
+function Breadcrumbs({ doc }: { doc: EditorDoc }) {
+  const source = useSourceLabel(doc.ref);
+  const crumbs = doc.ref ? breadcrumbs(doc.ref.path) : [];
+  return (
+    <nav
+      aria-label={doc.ref?.path ?? doc.name}
+      className="text-subtle flex h-7 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto px-3 text-[12px] whitespace-nowrap"
+    >
+      <span className="text-muted font-semibold">{source}</span>
+      {crumbs.slice(1).map((c, i, arr) => (
+        <span key={c.path} className="flex items-center gap-0.5">
+          <ChevronRight className="size-3 shrink-0 opacity-70" />
+          {i === arr.length - 1 ? (
+            <span className="text-text flex items-center gap-1 font-medium">
+              <EntryIcon name={c.name} kind="file" className="size-3.5" />
+              {c.name}
+            </span>
+          ) : (
+            <span>{c.name}</span>
+          )}
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+export function EditorGroupView({
+  tabId,
+  group,
+  focused,
+  visible,
+  canSplit,
+}: {
+  tabId: string;
+  group: Group;
+  focused: boolean;
+  visible: boolean;
+  canSplit: boolean;
+}) {
+  const { t } = useTranslation();
+  const hint = useHint();
+  const docs = useEditor((s) => s.docs);
+  const active = group.active ? docs[group.active] : undefined;
+  const strip = useRef<HTMLDivElement>(null);
+  const more: MenuItemDef[] = active
+    ? [
+        {
+          label: t('common.save'),
+          icon: <Save />,
+          shortcut: hint('save'),
+          disabled: !active.dirty && Boolean(active.ref),
+          onSelect: () => void saveDoc(active.id),
+        },
+        {
+          label: t('editor.saveAs'),
+          shortcut: hint('saveAs'),
+          disabled:
+            active.viewer !== 'text' && active.viewer !== 'markdown' && active.viewer !== 'table',
+          onSelect: () => void saveDoc(active.id, { saveAs: true }),
+        },
+        ...(active.ref
+          ? [
+              {
+                label: t('editor.reload'),
+                icon: <RefreshCw />,
+                onSelect: () => void reloadDoc(active.id),
+              },
+              {
+                label: t('editor.compareWithDisk'),
+                disabled: !active.dirty,
+                onSelect: () => void openDiffWithDisk(active.id),
+              },
+            ]
+          : []),
+        ...(active.viewer !== 'text' &&
+        active.viewer !== 'diff' &&
+        hasSource(active.name, active.viewer)
+          ? [
+              {
+                label: t('editor.openAsText'),
+                icon: <FileText />,
+                onSelect: () => switchViewer(active.id, 'text'),
+              },
+            ]
+          : []),
+        { separator: true },
+        {
+          label: t('editor.closeAll'),
+          onSelect: () => void closeDocs(tabId, group.id, group.docs),
+        },
+      ]
+    : [];
+  return (
+    <section
+      aria-label={active?.name ?? t('editor.emptyGroup')}
+      data-editor-group-drop={group.id}
+      onPointerDownCapture={() => focusGroup(tabId, group.id)}
+      className="flex h-full min-h-0 min-w-0 flex-col"
+    >
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-[var(--border)] px-1.5">
+        <div
+          ref={strip}
+          role="tablist"
+          aria-label={t('editor.openFiles')}
+          data-group-id={group.id}
+          className="flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-1 overflow-x-auto"
+          onWheel={(e) => {
+            if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX))
+              strip.current.scrollLeft += e.deltaY;
+          }}
+        >
+          {group.docs.map((id) => {
+            const d = docs[id];
+            return d ? (
+              <DocTab
+                key={id}
+                tabId={tabId}
+                group={group}
+                doc={d}
+                active={group.active === id}
+                focused={focused}
+              />
+            ) : null;
+          })}
+        </div>
+        {canSplit && active ? (
+          <Tooltip
+            content={[t('editor.splitRight'), hint('splitEditor')].filter(Boolean).join(' ')}
+          >
+            <button
+              type="button"
+              aria-label={t('editor.splitRight')}
+              onClick={() => splitGroup(tabId)}
+              className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 shrink-0 items-center justify-center rounded-full transition-colors"
+            >
+              <Columns2 className="size-3.5" />
+            </button>
+          </Tooltip>
+        ) : null}
+        {active ? (
+          <DropdownMenu
+            align="end"
+            items={more}
+            trigger={
+              <button
+                type="button"
+                aria-label={t('editor.more')}
+                className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 shrink-0 items-center justify-center rounded-full transition-colors"
+              >
+                <MoreHorizontal className="size-3.5" />
+              </button>
+            }
+          />
+        ) : null}
+      </div>
+      {active ? (
+        <>
+          {active.ref ? <Breadcrumbs doc={active} /> : null}
+          <DocNotices doc={active} />
+          <div className="relative min-h-0 flex-1">
+            <DocViewer tabId={tabId} groupId={group.id} doc={active} visible={visible} />
+          </div>
+        </>
+      ) : (
+        <EmptyGroup tabId={tabId} />
+      )}
+    </section>
+  );
+}
+
+export { MAX_GROUPS };

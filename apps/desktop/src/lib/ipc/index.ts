@@ -97,6 +97,16 @@ export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+/** Whether the in-browser mock core answers (dev server, Playwright): no native dialogs. */
+export function isMockIpc(): boolean {
+  return typeof window !== 'undefined' && '__termwireMockIpc' in window;
+}
+
+/** Whether the system's file dialogs are available (the real app). */
+export function hasNativeDialogs(): boolean {
+  return isTauri() && !isMockIpc();
+}
+
 export function isCmdError(e: unknown): e is CmdError {
   return (
     typeof e === 'object' &&

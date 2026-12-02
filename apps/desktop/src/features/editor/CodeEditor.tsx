@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * A Monaco editor showing one document of an editor group. Each group has one editor instance;
+ * switching documents swaps the model and restores where the cursor and scroll position were.
+ */
+import type { editor as MonacoEditor } from 'monaco-editor';
+import { useEffect, useRef, useState } from 'react';
+import { create } from 'zustand';
+
+import { Spinner } from '@/components/ui/controls';
+import { cn } from '@/lib/cn';
+import { useBreakpoint } from '@/lib/platform';
+import { useSettings } from '@/lib/queries';
+
+import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
+import { modelOf, saveDoc } from './documents';
+import { loadMonaco, type MonacoApi } from './monaco/loader';
+import { THEME_NAME } from './monaco/theme';
+import { currentEditorSettings, useEditorSettings, type EditorSettings } from './settings';
+import { focusGroup, pinEverywhere, updateDoc, useEditor } from './store';
+
+/** Editors by group id (commands such as "format document" act on the focused one). */
+const editors = new Map<string, MonacoEditor.IStandaloneCodeEditor>();
+/** Cursor and scroll state per group and document. */
+const viewStates = new Map<string, MonacoEditor.ICodeEditorViewState | null>();
+
+export function editorOfGroup(groupId: string): MonacoEditor.IStandaloneCodeEditor | null {
+  return editors.get(groupId) ?? null;
+}
+
+/** Where the cursor is in the focused editor (for the status bar). */
+export interface CursorInfo {
+  groupId: string;
+  line: number;
+  column: number;
+  /** Selected characters and number of cursors. */
+  selected: number;
+  cursors: number;
+}
+
+export const useCursor = create<{ info: CursorInfo | null }>()(() => ({ info: null }));
+
+const MONO_FALLBACK =
+  "'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace";
+
+export function editorOptions(
+  s: EditorSettings,
+  terminalFont: string,
+  compact: boolean,
+): MonacoEditor.IEditorOptions {
+  const family = s.fontFamily ?? terminalFont;
+  return {
+    fontFamily: family ? `'${family}', ${MONO_FALLBACK}` : MONO_FALLBACK,
+    fontSize: s.fontSize,
+    lineHeight: s.lineHeight,
+    fontLigatures: s.ligatures,
+    wordWrap: compact ? 'on' : s.wordWrap === 'bounded' ? 'bounded' : s.wordWrap,
+    wordWrapColumn: 120,
+    minimap: { enabled: s.minimap && !compact, renderCharacters: false, scale: 1 },
+    lineNumbers: compact && s.lineNumbers === 'relative' ? 'on' : s.lineNumbers,
+    renderWhitespace: s.renderWhitespace,
+    bracketPairColorization: { enabled: s.bracketPairColorization },
+    guides: {
+      bracketPairs: s.guides ? 'active' : false,
+      indentation: s.guides,
+      highlightActiveIndentation: s.guides,
+    },
+    stickyScroll: { enabled: s.stickyScroll && !compact },
+    cursorStyle: s.cursorStyle,
+    cursorBlinking: s.cursorBlinking,
+    cursorSmoothCaretAnimation: s.smoothScrolling ? 'on' : 'off',
+    smoothScrolling: s.smoothScrolling,
+    scrollBeyondLastLine: false,
+    padding: { top: 10, bottom: 10 },
+    automaticLayout: true,
+    fixedOverflowWidgets: true,
+    mouseWheelZoom: true,
+    renderLineHighlight: 'all',
+    linkedEditing: true,
+    inlayHints: { enabled: 'onUnlessPressed' },
+    unicodeHighlight: { ambiguousCharacters: true, invisibleCharacters: true },
+    folding: !compact,
+    glyphMargin: !compact,
+    lineDecorationsWidth: compact ? 4 : 10,
+    lineNumbersMinChars: compact ? 3 : 4,
+    contextmenu: true,
+    dragAndDrop: true,
+    links: true,
+    colorDecorators: true,
+    suggest: { preview: true, showStatusBar: true },
+    quickSuggestions: { other: true, comments: false, strings: true },
+    scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
+    overviewRulerBorder: false,
+    accessibilitySupport: 'auto',
+  };
+}
+
+function trackCursor(ed: MonacoEditor.IStandaloneCodeEditor, groupId: string): void {
+  const pos = ed.getPosition();
+  const model = ed.getModel();
+  const sels = ed.getSelections() ?? [];
+  const selected = model ? sels.reduce((n, s) => n + model.getValueLengthInRange(s), 0) : 0;
+  useCursor.setState({
+    info: pos
+      ? { groupId, line: pos.lineNumber, column: pos.column, selected, cursors: sels.length }
+      : null,
+  });
+}
+
+interface Props {
+  tabId: string;
+  groupId: string;
+  docId: string;
+  /** The group's tab is the active app tab (the editor takes focus when a document opens). */
+  visible: boolean;
+  className?: string;
+  /** Called with the editor once it exists (markdown scroll sync). */
+  onEditor?: (ed: MonacoEditor.IStandaloneCodeEditor | null) => void;
+}
+
+export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const [ed, setEd] = useState<MonacoEditor.IStandaloneCodeEditor | null>(null);
+  const [monaco, setMonaco] = useState<MonacoApi | null>(null);
+  const { settings } = useEditorSettings();
+  const { settings: terminal } = useSettings<TerminalSettings>(
+    'terminal',
+    DEFAULT_TERMINAL_SETTINGS,
+  );
+  const bp = useBreakpoint();
+  const compact = bp === 'phone';
+  const doc = useEditor((s) => s.docs[docId]);
+  const ready = doc?.state === 'ready';
+  const readOnly = doc?.readOnly ?? false;
+  const reveal = doc?.reveal ?? null;
+  const shown = useRef<string | null>(null);
+
+  // Create the editor once.
+  useEffect(() => {
+    let disposed = false;
+    let instance: MonacoEditor.IStandaloneCodeEditor | null = null;
+    void loadMonaco().then((m) => {
+      if (disposed || !host.current) return;
+      instance = m.editor.create(host.current, {
+        ...editorOptions(currentEditorSettings(), terminal.fontFamily, compact),
+        model: null,
+        theme: THEME_NAME,
+      });
+      editors.set(groupId, instance);
+      setMonaco(m);
+      setEd(instance);
+    });
+    return () => {
+      disposed = true;
+      if (instance) {
+        const current = shown.current;
+        if (current) viewStates.set(`${groupId}\n${current}`, instance.saveViewState());
+        editors.delete(groupId);
+        instance.dispose();
+      }
+    };
+    // The editor lives as long as its group; options are updated below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupId]);
+
+  useEffect(() => {
+    onEditor?.(ed);
+  }, [ed, onEditor]);
+
+  // Options follow the settings.
+  useEffect(() => {
+    ed?.updateOptions({ ...editorOptions(settings, terminal.fontFamily, compact), readOnly });
+  }, [ed, settings, terminal.fontFamily, compact, readOnly]);
+
+  // Show the document's model (once it is loaded).
+  useEffect(() => {
+    if (!ed || !ready) return;
+    const model = modelOf(docId);
+    if (!model || ed.getModel() === model) return;
+    const prev = shown.current;
+    if (prev) viewStates.set(`${groupId}\n${prev}`, ed.saveViewState());
+    ed.setModel(model);
+    shown.current = docId;
+    const state = viewStates.get(`${groupId}\n${docId}`);
+    if (state) ed.restoreViewState(state);
+    if (visible) ed.focus();
+    trackCursor(ed, groupId);
+  }, [ed, ready, docId, groupId, visible]);
+
+  // Jump to a line (opened from the terminal, search results, go to definition).
+  useEffect(() => {
+    if (!ed || !ready || !reveal || ed.getModel() !== modelOf(docId)) return;
+    const pos = { lineNumber: reveal.line, column: reveal.column };
+    ed.setPosition(pos);
+    ed.revealPositionInCenter(pos);
+    ed.focus();
+    updateDoc(docId, { reveal: null });
+  }, [ed, ready, reveal, docId]);
+
+  // Focus, cursor and auto save on focus change.
+  useEffect(() => {
+    if (!ed || !monaco) return;
+    const subs = [
+      ed.onDidFocusEditorText(() => {
+        focusGroup(tabId, groupId);
+        trackCursor(ed, groupId);
+      }),
+      ed.onDidChangeCursorSelection(() => trackCursor(ed, groupId)),
+      ed.onDidBlurEditorText(() => {
+        const id = shown.current;
+        if (id && currentEditorSettings().autoSave === 'onFocusChange') {
+          const d = useEditor.getState().docs[id];
+          if (d?.dirty && d.ref) void saveDoc(id, { quiet: true });
+        }
+      }),
+      // Double-click in a preview document keeps it open.
+      ed.onMouseDown((e) => {
+        if (e.event.detail >= 2 && shown.current) pinEverywhere(shown.current);
+      }),
+    ];
+    return () => {
+      for (const s of subs) s.dispose();
+    };
+  }, [ed, monaco, tabId, groupId]);
+
+  return (
+    <div className={cn('relative h-full min-h-0 w-full', className)}>
+      <div ref={host} className="absolute inset-0" data-editor-group={groupId} />
+      {!ready ? (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <Spinner />
+        </div>
+      ) : null}
+    </div>
+  );
+}

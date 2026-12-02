@@ -8,7 +8,7 @@ import { AppContextMenu } from '@/components/AppContextMenu';
 import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
-import { clearMediaUrls } from '@/features/editor/media';
+import { resetEditorState } from '@/features/editor/lifecycle';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
 import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
@@ -95,7 +95,7 @@ function Root() {
   useVaultEvents(unlocked);
   const sessionActive = useApp((s) => {
     const kind = s.tabs.find((t) => t.id === s.activeTab)?.kind;
-    return kind === 'terminal' || kind === 'workspace';
+    return kind === 'terminal' || kind === 'workspace' || kind === 'editor';
   });
   const [lockStart, setLockStart] = useState<LockScreenStart | null>(null);
   const shownVault = useRef<string | null>(null);
@@ -111,7 +111,7 @@ function Root() {
           predicate: (q) => q.queryKey[0] !== 'platform' && q.queryKey[0] !== 'vaultStatus',
         });
         useApp.setState({ tabs: [], activeTab: 'vault', selected: null, closedTabs: [] });
-        clearMediaUrls();
+        resetEditorState();
       }
       if (!s.locked) void qc.invalidateQueries();
     },

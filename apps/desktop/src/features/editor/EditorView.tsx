@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * An editor tab: the activity rail and sidebar, the editor groups side by side (resizable) and
+ * the status bar. Handles the editor's keyboard shortcuts and notices files changed on disk.
+ */
+import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+
+import { useColorScheme } from '@/lib/platform';
+import { useSettings } from '@/lib/queries';
+import { useApp, type EditorTab } from '@/stores/app';
+
+import { actionFor, useKeymap } from '../palette/shortcuts';
+import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
+import { editorOfGroup } from './CodeEditor';
+import { checkOnDisk, saveAll, saveAllQuietly, saveDoc } from './documents';
+import { EditorGroupView } from './EditorGroup';
+import { loadMonaco } from './monaco/loader';
+import { applyTheme, editorBackdrop, type ThemeInput } from './monaco/theme';
+import { newFile, openInEditor } from './open';
+import { pickFile } from './pickers';
+import { useEditorSettings } from './settings';
+import { ActivityRail, SidebarPanel } from './Sidebar';
+import { StatusBar } from './StatusBar';
+import {
+  activeGroup,
+  ensureWorkspace,
+  MAX_GROUPS,
+  setSizes,
+  splitGroup,
+  updateWorkspace,
+  useEditor,
+  type SidebarView,
+} from './store';
+
+/** How often visible documents are compared with their files (milliseconds). */
+const DISK_POLL = 4000;
+
+/** The theme input for the current app and terminal settings. */
+export function useThemeInput(): ThemeInput {
+  const theme = useApp((s) => s.theme);
+  const preset = useApp((s) => s.preset);
+  const scheme = useColorScheme(theme);
+  const { settings: terminal } = useSettings<TerminalSettings>(
+    'terminal',
+    DEFAULT_TERMINAL_SETTINGS,
+  );
+  const { settings } = useEditorSettings();
+  return useMemo(
+    () => ({ scheme, preset, terminalTheme: terminal.theme, colors: settings.colors }),
+    [scheme, preset, terminal.theme, settings.colors],
+  );
+}
+
+/** Keeps Monaco's theme in line with the app; returns the editor's backdrop (CSS). */
+export function useEditorTheme(): string {
+  const input = useThemeInput();
+  useEffect(() => {
+    let cancelled = false;
+    // The app sets data-theme / data-preset in its own effect, which runs after this one:
+    // read the design tokens on the next frame.
+    const raf = requestAnimationFrame(() => {
+      void loadMonaco().then((m) => {
+        if (!cancelled) applyTheme(m, input);
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [input]);
+  return editorBackdrop(input);
+}
+
+function GroupDivider({ tabId, index }: { tabId: string; index: number }) {
+  const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
+    ev.preventDefault();
+    const parent = ev.currentTarget.parentElement;
+    const w = useEditor.getState().workspaces[tabId];
+    if (!parent || !w) return;
+    const total = parent.getBoundingClientRect().width;
+    const startX = ev.clientX;
+    const start = [...w.sizes];
+    const move = (m: PointerEvent) => {
+      const delta = (m.clientX - startX) / total;
+      const a = start[index] ?? 0;
+      const b = start[index + 1] ?? 0;
+      const min = 0.12;
+      const na = Math.max(min, Math.min(a + b - min, a + delta));
+      const next = [...start];
+      next[index] = na;
+      next[index + 1] = a + b - na;
+      setSizes(tabId, next);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    // A pointer-only splitter (the groups can also be rearranged from the tab menus).
+
+    <div
+      onPointerDown={onPointerDown}
+      className="group relative w-px shrink-0 cursor-col-resize bg-[var(--border)]"
+    >
+      <div className="group-hover:bg-accent/40 absolute inset-y-0 -left-[3px] w-[7px] transition-colors" />
+    </div>
+  );
+}
+
+export function EditorView({ tab, active }: { tab: EditorTab; active: boolean }) {
+  useEffect(() => ensureWorkspace(tab.id, tab.root), [tab.id, tab.root]);
+  const w = useEditor((s) => s.workspaces[tab.id]);
+  const backdrop = useEditorTheme();
+  const root = useRef<HTMLDivElement>(null);
+  const visibleDocs = useMemo(
+    () => (w ? w.groups.map((g) => g.active).filter((d): d is string => d !== null) : []),
+    [w],
+  );
+
+  // Files changed on disk: checked when the tab shows, when the window gets focus, and while
+  // it is visible.
+  const visibleKey = visibleDocs.join('\n');
+  useEffect(() => {
+    if (!active || visibleKey === '') return;
+    const ids = visibleKey.split('\n');
+    void checkOnDisk(ids);
+    const onFocus = () => void checkOnDisk(ids);
+    window.addEventListener('focus', onFocus);
+    const timer = setInterval(() => {
+      if (document.hasFocus()) void checkOnDisk(ids);
+    }, DISK_POLL);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      clearInterval(timer);
+    };
+  }, [active, visibleKey]);
+
+  // Auto save "on focus change" also covers leaving the window or the tab.
+  const { settings } = useEditorSettings();
+  useEffect(() => {
+    if (settings.autoSave !== 'onFocusChange') return;
+    const onBlur = () => saveAllQuietly();
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, [settings.autoSave]);
+  useEffect(() => {
+    if (!active && settings.autoSave === 'onFocusChange') saveAllQuietly();
+  }, [active, settings.autoSave]);
+
+  if (!w) return null;
+
+  const showSidebar = (view: SidebarView) =>
+    updateWorkspace(tab.id, (x) => ({ ...x, sidebar: x.sidebar === view ? null : view }));
+
+  const onKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>) => {
+    const { keymap, apple, recording } = useKeymap.getState();
+    if (recording || e.nativeEvent.isComposing) return;
+    const action = actionFor(e.nativeEvent, keymap, apple, 'editor');
+    if (!action) return;
+    const g = activeGroup(w);
+    const doc = g.active;
+    switch (action) {
+      case 'save':
+        if (doc) void saveDoc(doc, { where: tab.root });
+        break;
+      case 'saveAs':
+        if (doc) void saveDoc(doc, { saveAs: true, where: tab.root });
+        break;
+      case 'saveAll':
+        void saveAll(tab.id);
+        break;
+      case 'quickOpen':
+        useEditor.setState({ quickOpen: { tabId: tab.id, mode: 'files' } });
+        break;
+      case 'newFile':
+        newFile();
+        break;
+      case 'openFile': {
+        const source = tab.root?.source ?? { type: 'local' as const };
+        void pickFile(source, tab.root?.path).then((p) => {
+          if (p) openInEditor({ source, path: p, tabId: tab.id });
+        });
+        break;
+      }
+      case 'toggleSidebar':
+        updateWorkspace(tab.id, (x) => ({
+          ...x,
+          sidebar: x.sidebar ? null : x.root ? 'explorer' : 'search',
+        }));
+        break;
+      case 'explorer':
+        showSidebar('explorer');
+        break;
+      case 'findInFiles':
+        updateWorkspace(tab.id, (x) => ({ ...x, sidebar: 'search' }));
+        break;
+      case 'problems':
+        showSidebar('problems');
+        break;
+      case 'splitEditor':
+        splitGroup(tab.id);
+        break;
+      case 'markdownPreview':
+        window.dispatchEvent(new CustomEvent('termwire:markdown-preview', { detail: g.id }));
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  return (
+    // Keyboard shortcuts of the editor tab (the editors inside take the keys themselves).
+
+    <div
+      ref={root}
+      className="relative flex h-full min-h-0"
+      style={{ background: backdrop }}
+      onKeyDownCapture={onKeyDownCapture}
+      data-editor-tab={tab.id}
+    >
+      <ActivityRail tabId={tab.id} w={w} />
+      <SidebarPanel tab={tab} w={w} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1">
+          {w.groups.map((g, i) => (
+            <div
+              key={g.id}
+              className="flex min-w-0"
+              style={{ flex: `${String(w.sizes[i] ?? 1)} 1 0` }}
+            >
+              <div className="min-w-0 flex-1">
+                <EditorGroupView
+                  tabId={tab.id}
+                  group={g}
+                  focused={g.id === w.activeGroup}
+                  visible={active}
+                  canSplit={w.groups.length < MAX_GROUPS}
+                />
+              </div>
+              {i < w.groups.length - 1 ? <GroupDivider tabId={tab.id} index={i} /> : null}
+            </div>
+          ))}
+        </div>
+        <StatusBar tabId={tab.id} w={w} />
+      </div>
+    </div>
+  );
+}
+
+/** Focuses the editor of the active group of editor tab `tabId` (after a dialog closed). */
+export function focusEditor(tabId: string): void {
+  const w = useEditor.getState().workspaces[tabId];
+  if (w) editorOfGroup(activeGroup(w).id)?.focus();
+}

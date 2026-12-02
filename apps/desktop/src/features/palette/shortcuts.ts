@@ -13,13 +13,14 @@
  */
 import { create } from 'zustand';
 
-export type ShortcutGroup = 'tabs' | 'app' | 'terminal' | 'workspaces';
+export type ShortcutGroup = 'tabs' | 'app' | 'terminal' | 'workspaces' | 'editor';
 
 /**
  * `global` shortcuts work everywhere; `terminal` ones only while a terminal has focus (they
- * are handled by the terminal so the key is not also sent to the shell).
+ * are handled by the terminal so the key is not also sent to the shell); `editor` ones only in
+ * an editor tab.
  */
-export type ShortcutScope = 'global' | 'terminal';
+export type ShortcutScope = 'global' | 'terminal' | 'editor';
 
 export interface Shortcut {
   id: ShortcutId;
@@ -79,7 +80,19 @@ export type ShortcutId =
   | 'resizePaneRight'
   | 'resizePaneUp'
   | 'resizePaneDown'
-  | 'zoomPane';
+  | 'zoomPane'
+  | 'save'
+  | 'saveAs'
+  | 'saveAll'
+  | 'quickOpen'
+  | 'newFile'
+  | 'openFile'
+  | 'toggleSidebar'
+  | 'explorer'
+  | 'findInFiles'
+  | 'splitEditor'
+  | 'markdownPreview'
+  | 'problems';
 
 const both = (...keys: string[]) => ({ apple: keys, other: keys });
 
@@ -409,9 +422,84 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+Shift+Enter'),
   },
+  // Editor (only in an editor tab; Mod+W closes the file, Mod+K and Mod+D go to the editor)
+  { id: 'save', label: 'shortcuts.save', group: 'editor', scope: 'editor', ...both('Mod+S') },
+  {
+    id: 'saveAs',
+    label: 'shortcuts.saveAs',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+S'),
+  },
+  {
+    id: 'saveAll',
+    label: 'shortcuts.saveAll',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Alt+S'),
+  },
+  {
+    id: 'quickOpen',
+    label: 'shortcuts.quickOpen',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+P'),
+  },
+  { id: 'newFile', label: 'shortcuts.newFile', group: 'editor', scope: 'editor', ...both('Mod+N') },
+  // ⌘O connects on Apple platforms.
+  {
+    id: 'openFile',
+    label: 'shortcuts.openFile',
+    group: 'editor',
+    scope: 'editor',
+    apple: [],
+    other: ['Ctrl+O'],
+  },
+  {
+    id: 'toggleSidebar',
+    label: 'shortcuts.toggleSidebar',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+B'),
+  },
+  {
+    id: 'explorer',
+    label: 'shortcuts.explorer',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+E'),
+  },
+  {
+    id: 'findInFiles',
+    label: 'shortcuts.findInFiles',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+F'),
+  },
+  {
+    id: 'problems',
+    label: 'shortcuts.problems',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+M'),
+  },
+  {
+    id: 'splitEditor',
+    label: 'shortcuts.splitEditor',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+\\'),
+  },
+  {
+    id: 'markdownPreview',
+    label: 'shortcuts.markdownPreview',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+V'),
+  },
 ];
 
-export const SHORTCUT_GROUPS: ShortcutGroup[] = ['tabs', 'app', 'terminal', 'workspaces'];
+export const SHORTCUT_GROUPS: ShortcutGroup[] = ['tabs', 'app', 'terminal', 'workspaces', 'editor'];
 
 /** User overrides: action id → bindings (an empty list disables the action). */
 export type ShortcutOverrides = Partial<Record<ShortcutId, string[]>>;
@@ -635,14 +723,24 @@ export function primaryBinding(keymap: Keymap, id: ShortcutId): string | undefin
   return keymap[id][0];
 }
 
-/** Which actions share a binding with another action in the same or global scope. */
+/**
+ * Which actions share a binding with another action in the same or global scope (terminal and
+ * editor shortcuts never compete: a key goes to one or the other).
+ */
 export function conflicts(keymap: Keymap): Map<string, ShortcutId[]> {
-  const byKey = new Map<string, ShortcutId[]>();
+  const byKey = new Map<string, Shortcut[]>();
   for (const s of SHORTCUTS) {
     for (const k of keymap[s.id]) {
       const norm = k.toLowerCase();
-      byKey.set(norm, [...(byKey.get(norm) ?? []), s.id]);
+      byKey.set(norm, [...(byKey.get(norm) ?? []), s]);
     }
   }
-  return new Map([...byKey].filter(([, ids]) => ids.length > 1));
+  const clash = (a: Shortcut, b: Shortcut) =>
+    a.scope === b.scope || a.scope === 'global' || b.scope === 'global';
+  const out = new Map<string, ShortcutId[]>();
+  for (const [k, list] of byKey) {
+    const ids = list.filter((a) => list.some((b) => b !== a && clash(a, b))).map((s) => s.id);
+    if (ids.length > 1) out.set(k, ids);
+  }
+  return out;
 }

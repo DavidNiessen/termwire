@@ -10,6 +10,13 @@ import {
   MousePointerClick,
   TextCursor,
   Eraser,
+  FilePlus,
+  FileSearch,
+  FolderOpen,
+  ListTree,
+  PanelLeft,
+  Replace,
+  Save,
   History,
   KeyRound,
   ListChecks,
@@ -44,6 +51,11 @@ import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { VAULT_TAB, useApp } from '@/stores/app';
 
+import { editorOfGroup } from '../editor/CodeEditor';
+import { saveAll, saveDoc } from '../editor/documents';
+import { newFile, openFolder, openInEditor } from '../editor/open';
+import { pickFile, pickFolder } from '../editor/pickers';
+import { activeGroup, splitGroup, toggleSidebar, useEditor } from '../editor/store';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
 import { useSessions } from '../terminal/sessions';
@@ -113,6 +125,26 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
     );
   };
   const term = activeTerminalTab();
+  const editorTab = current?.kind === 'editor' ? current : null;
+  const workspace = useEditor((s) => (editorTab ? s.workspaces[editorTab.id] : undefined));
+  const group = workspace ? activeGroup(workspace) : null;
+  const doc = useEditor((s) => (group?.active ? s.docs[group.active] : undefined));
+  const textDoc = doc && (doc.viewer === 'text' || doc.viewer === 'markdown') ? doc : null;
+  /** Runs a Monaco action in the focused editor once the palette has closed. */
+  const monacoAction = (id: string, label: string, icon: ReactNode, keywords: string[] = []) =>
+    group && textDoc
+      ? action(
+          label,
+          icon,
+          () => {
+            const ed = editorOfGroup(group.id);
+            ed?.focus();
+            setTimeout(() => void ed?.getAction(id)?.run(), 0);
+          },
+          keywords,
+        )
+      : null;
+  const localSource = { type: 'local' as const };
   const termAction = (id: TerminalAction & ShortcutId, icon: ReactNode, keywords?: string[]) =>
     term
       ? action(
@@ -158,7 +190,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   onSelect={run(() => activate(tab.id))}
                   className={itemCls}
                 >
-                  <SquareTerminal />
+                  {tab.kind === 'editor' ? <Code2 /> : <SquareTerminal />}
                   {tab.title}
                 </Command.Item>
               ))}
@@ -229,6 +261,114 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               {termAction('zoomIn', <ZoomIn />, ['font', 'bigger'])}
               {termAction('zoomOut', <ZoomOut />, ['font', 'smaller'])}
               {termAction('zoomReset', <Type />, ['font'])}
+            </Command.Group>
+          ) : null}
+          {editorTab && group ? (
+            <Command.Group
+              heading={t('palette.editor')}
+              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
+            >
+              {action(
+                t('shortcuts.quickOpen'),
+                <FileSearch />,
+                () => useEditor.setState({ quickOpen: { tabId: editorTab.id, mode: 'files' } }),
+                ['go to file', 'find file'],
+                'quickOpen',
+              )}
+              {doc
+                ? action(
+                    t('shortcuts.save'),
+                    <Save />,
+                    () => void saveDoc(doc.id, { where: editorTab.root }),
+                    ['write'],
+                    'save',
+                  )
+                : null}
+              {textDoc
+                ? action(
+                    t('shortcuts.saveAs'),
+                    <Save />,
+                    () => void saveDoc(textDoc.id, { saveAs: true, where: editorTab.root }),
+                    [],
+                    'saveAs',
+                  )
+                : null}
+              {action(
+                t('shortcuts.saveAll'),
+                <Save />,
+                () => void saveAll(editorTab.id),
+                [],
+                'saveAll',
+              )}
+              {action(
+                t('shortcuts.toggleSidebar'),
+                <PanelLeft />,
+                () => toggleSidebar(editorTab.id),
+                ['explorer', 'tree'],
+                'toggleSidebar',
+              )}
+              {doc
+                ? action(
+                    t('shortcuts.splitEditor'),
+                    <Columns2 />,
+                    () => splitGroup(editorTab.id),
+                    ['split', 'side by side'],
+                    'splitEditor',
+                  )
+                : null}
+              {monacoAction('editor.action.formatDocument', t('editor.format'), <Wand2 />, [
+                'prettier',
+                'beautify',
+              ])}
+              {monacoAction('actions.find', t('editor.find'), <Search />, ['search'])}
+              {monacoAction(
+                'editor.action.startFindReplaceAction',
+                t('editor.replace'),
+                <Replace />,
+                ['substitute'],
+              )}
+              {monacoAction('editor.action.gotoLine', t('editor.goToLine'), <ArrowDown />, [
+                'line',
+                'jump',
+              ])}
+              {monacoAction('editor.action.quickOutline', t('editor.goToSymbol'), <ListTree />, [
+                'outline',
+                'function',
+                'class',
+              ])}
+              {monacoAction(
+                'editor.action.revealDefinition',
+                t('editor.goToDefinition'),
+                <Code2 />,
+                ['declaration'],
+              )}
+              {monacoAction(
+                'editor.action.referenceSearch.trigger',
+                t('editor.findReferences'),
+                <Search />,
+                ['usages'],
+              )}
+              {monacoAction('editor.action.rename', t('editor.renameSymbol'), <Pencil />, [
+                'refactor',
+              ])}
+              {monacoAction('editor.action.commentLine', t('editor.toggleComment'), <Code2 />, [
+                'comment',
+              ])}
+              {monacoAction('editor.foldAll', t('editor.foldAll'), <ArrowUp />, ['collapse'])}
+              {monacoAction('editor.unfoldAll', t('editor.unfoldAll'), <ArrowDown />, ['expand'])}
+              {monacoAction('editor.action.quickCommand', t('editor.allCommands'), <Search />, [
+                'monaco',
+                'command',
+              ])}
+              {textDoc
+                ? action(
+                    t('editor.changeLanguage'),
+                    <Type />,
+                    () =>
+                      useEditor.setState({ quickOpen: { tabId: editorTab.id, mode: 'languages' } }),
+                    ['syntax', 'mode', 'highlighting'],
+                  )
+                : null}
             </Command.Group>
           ) : null}
           <Command.Group
@@ -321,6 +461,32 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   'reopenTab',
                 )
               : null}
+            {action(t('editor.newFile'), <FilePlus />, () => newFile(), [
+              'editor',
+              'untitled',
+              'create',
+            ])}
+            {action(
+              t('editor.openFile'),
+              <FileSearch />,
+              () => {
+                const source = editorTab?.root?.source ?? localSource;
+                void pickFile(source, editorTab?.root?.path).then((p) => {
+                  if (p) openInEditor({ source, path: p });
+                });
+              },
+              ['editor', 'open'],
+            )}
+            {action(
+              t('editor.openFolder'),
+              <FolderOpen />,
+              () => {
+                void pickFolder(localSource).then((p) => {
+                  if (p) openFolder(localSource, p);
+                });
+              },
+              ['editor', 'ide', 'project', 'workspace'],
+            )}
             {action(t('nav.keychain'), <KeyRound />, () => setSection('keychain'))}
             {action(t('nav.snippets'), <Code2 />, () => setSection('snippets'))}
             {action(t('nav.runbooks'), <ListChecks />, () => setSection('runbooks'))}

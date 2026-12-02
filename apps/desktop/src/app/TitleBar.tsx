@@ -8,6 +8,7 @@ import {
   Bell,
   CircleCheck,
   CircleX,
+  Code2,
   Columns2,
   Copy,
   FolderOpen,
@@ -35,7 +36,14 @@ import { SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/store
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
 import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
 import { profileOf } from '../features/terminal/profiles';
-import { duplicate, requestClose, splitPane } from '../features/terminal/tabActions';
+import {
+  closeOthers,
+  closeToRight,
+  duplicate,
+  requestClose,
+  splitPane,
+} from '../features/terminal/tabActions';
+import { useEditor } from '../features/editor/store';
 import { endedDrag, startDrag, usePaneDrag } from '../features/workspaces/paneDrag';
 
 import { LinuxControls, WindowsControls, useWindowControls } from './WindowControls';
@@ -97,6 +105,8 @@ function TabIcon({ tab }: { tab: Tab }) {
       return <LayoutGrid className={cls} />;
     case 'log':
       return <History className={cls} />;
+    case 'editor':
+      return <Code2 className={cls} />;
     case 'sftp':
       return <FolderOpen className={cls} />;
   }
@@ -187,8 +197,8 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
       shortcut: hint('closeTab'),
       onSelect: () => requestClose(tab.id),
     },
-    { label: t('tabs.closeOthers'), onSelect: () => s().closeOthers(tab.id) },
-    { label: t('tabs.closeRight'), onSelect: () => s().closeToRight(tab.id) },
+    { label: t('tabs.closeOthers'), onSelect: () => closeOthers(tab.id) },
+    { label: t('tabs.closeRight'), onSelect: () => closeToRight(tab.id) },
     {
       label: t('tabs.reopen'),
       shortcut: hint('reopenTab'),
@@ -210,7 +220,13 @@ function SessionTab({
   const { t } = useTranslation();
   const { activate, renaming, setRenaming, renameTab } = useApp();
   const dragging = usePaneDrag((s) => s.source?.id === tab.id);
-  const dot = statusColor(tab);
+  // An editor tab with unsaved files shows a dot, as the files' own tabs do.
+  const unsaved = useEditor((s) =>
+    tab.kind === 'editor'
+      ? (s.workspaces[tab.id]?.groups.some((g) => g.docs.some((d) => s.docs[d]?.dirty)) ?? false)
+      : false,
+  );
+  const dot = unsaved ? 'bg-text' : statusColor(tab);
   const editing = renaming === tab.id;
   const onAuxClick = (e: MouseEvent) => {
     if (e.button === 1) {

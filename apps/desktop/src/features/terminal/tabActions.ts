@@ -6,13 +6,15 @@ import { askConfirm } from '@/components/ask';
 import { newId } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import {
-  SFTP_TAB,
-  VAULT_TAB,
+  isPinnedTab,
+  PINNED_TABS,
   useApp,
   type Tab,
   type TerminalTab,
   type WorkspaceTab,
 } from '@/stores/app';
+
+import { confirmCloseEditors } from '../editor/lifecycle';
 
 import { currentProfiles, newTabProfile, rememberProfile, visibleProfiles } from './profiles';
 import { MAX_PANES, type Side } from '../workspaces/paneTree';
@@ -158,7 +160,8 @@ function confirmClose(message: string): Promise<boolean> {
 
 /**
  * Closes tab `id`, or only pane `paneId` of a workspace. Asks first when a command is
- * running there, so a stray Ctrl+W does not end a long job.
+ * running there, so a stray Ctrl+W does not end a long job, and about unsaved files of an
+ * editor tab.
  */
 export function requestClose(id: string, paneId?: string): void {
   const target = paneId ?? id;
@@ -167,6 +170,13 @@ export function requestClose(id: string, paneId?: string): void {
     if (paneId) s.closePane(id, paneId);
     else s.closeTab(id);
   };
+  const tab = useApp.getState().tabs.find((t) => t.id === id);
+  if (tab?.kind === 'editor' && !paneId) {
+    void confirmCloseEditors([id]).then((ok) => {
+      if (ok) close();
+    });
+    return;
+  }
   if (!isBusy(target)) {
     close();
     return;
@@ -176,16 +186,39 @@ export function requestClose(id: string, paneId?: string): void {
   });
 }
 
+/** Closes the session tabs `ids`, asking once about unsaved files of editor tabs among them. */
+async function closeMany(ids: string[]): Promise<void> {
+  const s = useApp.getState();
+  const editors = ids.filter((id) => s.tabs.find((t) => t.id === id)?.kind === 'editor');
+  if (!(await confirmCloseEditors(editors))) return;
+  for (const id of ids) useApp.getState().closeTab(id);
+}
+
+/** Closes every session tab except `id`. */
+export function closeOthers(id: string): void {
+  const ids = visibleTabs()
+    .filter((t) => t.id !== id)
+    .map((t) => t.id);
+  void closeMany(ids).then(() => useApp.getState().activate(id));
+}
+
+/** Closes the session tabs to the right of `id`. */
+export function closeToRight(id: string): void {
+  const visible = visibleTabs();
+  const i = visible.findIndex((t) => t.id === id);
+  if (i >= 0) void closeMany(visible.slice(i + 1).map((t) => t.id));
+}
+
 /** The tab that tab-level actions (close, rename, duplicate) apply to. */
 export function currentTabId(): string | null {
   const { activeTab } = useApp.getState();
-  return activeTab === VAULT_TAB || activeTab === SFTP_TAB ? null : activeTab;
+  return isPinnedTab(activeTab) ? null : activeTab;
 }
 
-/** Activates the tab `delta` steps away in the tab bar (Vault and SFTP included), wrapping. */
+/** Activates the tab `delta` steps away in the tab bar (the pinned tabs included), wrapping. */
 export function cycleTab(delta: number): void {
   const s = useApp.getState();
-  const ids = [VAULT_TAB, SFTP_TAB, ...visibleTabs(s.tabs).map((t) => t.id)];
+  const ids = [...PINNED_TABS, ...visibleTabs(s.tabs).map((t) => t.id)];
   const i = ids.indexOf(s.activeTab);
   const next = ids[(i + delta + ids.length * 2) % ids.length];
   if (next) s.activate(next);
@@ -194,7 +227,7 @@ export function cycleTab(delta: number): void {
 /** Activates the n-th tab (1-based; 9 is always the last tab, as in browsers). */
 export function goToTab(n: number): void {
   const s = useApp.getState();
-  const ids = [VAULT_TAB, SFTP_TAB, ...visibleTabs(s.tabs).map((t) => t.id)];
+  const ids = [...PINNED_TABS, ...visibleTabs(s.tabs).map((t) => t.id)];
   const target = n === 9 ? ids[ids.length - 1] : ids[n - 1];
   if (target) s.activate(target);
 }

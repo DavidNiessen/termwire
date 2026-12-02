@@ -19,6 +19,7 @@ import {
   type PaneNode,
   type Side,
 } from '@/features/workspaces/paneTree';
+import type { FsSource } from '@/lib/ipc';
 import { DEFAULT_PRESET, isPreset, type PresetId } from '@/lib/presets';
 
 export type VaultSection =
@@ -105,10 +106,34 @@ export interface LogTab {
   logId: string;
 }
 
-export type Tab = TerminalTab | SftpTab | WorkspaceTab | LogTab;
+/** A file or folder on this device, a saved host or a terminal session's SFTP channel. */
+export interface FileRef {
+  source: FsSource;
+  path: string;
+}
+
+/** The built-in editor: a folder (`root`) with its open files, or loose files. */
+export interface EditorTab {
+  id: string;
+  kind: 'editor';
+  title: string;
+  /** The folder shown in the explorer; `null` for files opened on their own. */
+  root: FileRef | null;
+}
+
+export type Tab = TerminalTab | SftpTab | WorkspaceTab | LogTab | EditorTab;
 
 export const VAULT_TAB = 'vault';
 export const SFTP_TAB = 'sftp';
+export const FILES_TAB = 'files';
+
+/** The pinned tabs left of the session tabs, in order. */
+export const PINNED_TABS = [VAULT_TAB, SFTP_TAB] as const;
+
+/** Whether `id` is one of the pinned tabs (Vault, Files, SFTP). */
+export function isPinnedTab(id: string): boolean {
+  return (PINNED_TABS as readonly string[]).includes(id);
+}
 
 /** Closed terminal tabs remembered for "Reopen closed tab". */
 const MAX_CLOSED = 20;
