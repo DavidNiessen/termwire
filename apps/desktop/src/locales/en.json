@@ -1796,7 +1796,11 @@
     "imageText": "description",
     "codeBlock": "Code block",
     "table": "Table",
-    "rule": "Horizontal rule"
+    "rule": "Horizontal rule",
+    "export": "Export as HTML",
+    "exported": "Exported {{name}}",
+    "exportExists": "Replace the existing file?",
+    "overwrite": "Replace"
   },
   "viewer": {
     "kinds": {

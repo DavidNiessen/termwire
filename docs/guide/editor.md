@@ -104,6 +104,8 @@ Markdown files open with a **live preview**: side by side with the source, the p
 
 The toolbar formats the selection: headings, bold, italic, strikethrough, inline code, lists, task lists, quotes, links, images, code blocks, tables and rules.
 
+**Export as HTML** saves the document as a standalone web page (next to the file by default, on its machine), styled for light and dark mode, with relative images left pointing where they were.
+
 ## Viewers
 
 Files that are not text open in a viewer; **Open as text** or **Show as hex** is always one click away.

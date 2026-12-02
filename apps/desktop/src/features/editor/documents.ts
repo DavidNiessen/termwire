@@ -358,8 +358,8 @@ async function stage(text: string): Promise<{ staged: string | null; rest: strin
 }
 
 /** Asks where to save a document (local: the system's save dialog; remote: a path). */
-async function askSavePath(
-  doc: EditorDoc,
+export async function askSavePath(
+  name: string,
   source: FsSource,
   dir: string | null,
 ): Promise<string | null> {
@@ -368,7 +368,7 @@ async function askSavePath(
       const { save } = await import('@tauri-apps/plugin-dialog');
       const picked = await save({
         title: i18n.t('editor.saveAs'),
-        defaultPath: dir ? `${dir}/${doc.name}` : doc.name,
+        defaultPath: dir ? `${dir}/${name}` : name,
       });
       return picked;
     } catch {
@@ -378,7 +378,7 @@ async function askSavePath(
   const p = await askText({
     title: i18n.t('editor.saveAs'),
     label: i18n.t('editor.savePath'),
-    initial: dir ? `${dir.replace(/[\\/]+$/, '')}/${doc.name}` : doc.name,
+    initial: dir ? `${dir.replace(/[\\/]+$/, '')}/${name}` : name,
     confirm: i18n.t('common.save'),
   });
   return p?.trim() ? p.trim() : null;
@@ -432,7 +432,7 @@ async function saveBinary(
   if (!ref || opts.saveAs) {
     const source = ref?.source ?? opts.where?.source ?? { type: 'local' as const };
     const dir = ref ? ref.path.replace(/[\\/][^\\/]*$/, '') : (opts.where?.path ?? null);
-    const path = await askSavePath(doc, source, dir);
+    const path = await askSavePath(doc.name, source, dir);
     if (!path) return false;
     ref = { source, path };
     mode = { type: 'overwrite' };
@@ -502,7 +502,7 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
   if (!ref || opts.saveAs) {
     const source = ref?.source ?? opts.where?.source ?? { type: 'local' as const };
     const dir = ref ? ref.path.replace(/[\\/][^\\/]*$/, '') : (opts.where?.path ?? null);
-    const path = await askSavePath(doc, source, dir);
+    const path = await askSavePath(doc.name, source, dir);
     if (!path) return false;
     ref = { source, path };
     mode = { type: 'overwrite' };

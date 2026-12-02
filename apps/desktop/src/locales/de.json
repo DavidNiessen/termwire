@@ -1796,7 +1796,11 @@
     "imageText": "Beschreibung",
     "codeBlock": "Codeblock",
     "table": "Tabelle",
-    "rule": "Trennlinie"
+    "rule": "Trennlinie",
+    "export": "Als HTML exportieren",
+    "exported": "{{name}} exportiert",
+    "exportExists": "Vorhandene Datei ersetzen?",
+    "overwrite": "Ersetzen"
   },
   "viewer": {
     "kinds": {

@@ -306,6 +306,20 @@ test.describe('editor', () => {
     await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(4);
   });
 
+  test('exports markdown as an HTML page', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Documents/notes.md`);
+    await expect(page.getByText('Rotate the deploy key').first()).toBeAttached();
+    await page.getByRole('button', { name: 'Export as HTML' }).click();
+    const prompt = page.getByRole('dialog');
+    await expect(prompt.getByRole('textbox')).toHaveValue(`${HOME}/Documents/notes.html`);
+    await prompt.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Exported notes.html')).toBeVisible();
+    const html = await readText(page, `${HOME}/Documents/notes.html`);
+    expect(html).toContain('<title>Notes</title>');
+    expect(html).toContain('Rotate the deploy key');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

@@ -10,6 +10,7 @@ import {
   Code,
   Columns2,
   Eye,
+  FileDown,
   Heading,
   Image,
   Italic,
@@ -45,6 +46,7 @@ import { useEditorSettings, type MarkdownMode } from '../settings';
 import { useEditor, type EditorDoc } from '../store';
 import { resolvePath } from './paths';
 import { isExternal, isRelative, renderMarkdown, taskLines, toggleTask } from './markdown';
+import { exportMarkdown } from './markdownExport';
 
 /** Loads the preview's relative images (`data-src`) from the folder of `ref`. */
 export function loadImages(el: HTMLElement, ref: FileRef, cancelled: () => boolean): void {
@@ -467,6 +469,16 @@ export function MarkdownView({
           ]}
         />
         {mode !== 'preview' && !doc.readOnly ? <Toolbar ed={ed} /> : null}
+        <span className="min-w-0 flex-1" />
+        <ToolButton
+          label={t('markdown.export')}
+          onClick={() => {
+            const model = modelOf(doc.id);
+            if (model) void exportMarkdown(doc, model.getValue());
+          }}
+        >
+          <FileDown />
+        </ToolButton>
       </div>
       <div className="flex min-h-0 flex-1">
         <div className={cn('min-w-0 flex-1', mode === 'preview' && 'hidden')}>
