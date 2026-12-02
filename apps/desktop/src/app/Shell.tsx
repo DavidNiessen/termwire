@@ -384,7 +384,10 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
               {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
               {tab.kind === 'editor' ? <EditorView tab={tab} active={active} /> : null}
             </div>
-            {active && sidePanelOpen && (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
+            {active &&
+            sidePanelOpen &&
+            bp !== 'phone' &&
+            (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
               // Beside the terminal on wide windows; over it on narrow ones, where the terminal
               // would otherwise be squeezed to a few columns.
               <div
@@ -486,7 +489,8 @@ function SidePanelSheet() {
   const tab = useApp((s) => s.tabs.find((x) => x.id === s.activeTab));
   const open = useApp((s) => s.sidePanelOpen);
   const setOpen = useApp((s) => s.setSidePanelOpen);
-  if (bp === 'desktop' || !open || !tab || (tab.kind !== 'terminal' && tab.kind !== 'workspace'))
+  // Phones only: wider screens show the panel beside or over the terminal (SessionArea).
+  if (bp !== 'phone' || !open || !tab || (tab.kind !== 'terminal' && tab.kind !== 'workspace'))
     return null;
   return (
     <Sheet
