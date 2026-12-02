@@ -417,6 +417,8 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
         ref={host}
         className={cn('absolute inset-x-0 top-0', vim ? 'bottom-6' : 'bottom-0')}
         data-editor-code={paneId}
+        // Vim's control keys stay with the editor (see `editorKeeps`).
+        data-vim={vim ? '' : undefined}
       />
       {ed && settings.minimap && !compact ? <MinimapResizer ed={ed} /> : null}
       {vim ? (
