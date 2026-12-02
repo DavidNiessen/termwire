@@ -46,11 +46,11 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     ($props.GetEnumerator() | ForEach-Object { "$e]633;P;$($_.Key)=$(__VpEsc ([string]$_.Value))$a" }) -join ''
   }
-  # Termwire draws the prompt: an empty line for its chips, then the line typed on.
+  # Termwire draws the prompt: a line for its chips and one of space, then the line typed on.
   if ($env:TERMWIRE_PROMPT -eq '1') {
     try {
       if ((Get-Command Set-PSReadLineOption -ErrorAction Ignore).Parameters.ContainsKey('ExtraPromptLineCount')) {
-        Set-PSReadLineOption -ExtraPromptLineCount 1
+        Set-PSReadLineOption -ExtraPromptLineCount 2
       }
     } catch {}
   }
@@ -82,7 +82,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     if ($loc.Provider.Name -eq 'FileSystem') {
       $out += "$e]633;P;Cwd=$(__VpEsc $loc.ProviderPath)$a"
     }
-    $text = if ($env:TERMWIRE_PROMPT -eq '1') { "`n" }
+    $text = if ($env:TERMWIRE_PROMPT -eq '1') { "`n`n" }
       elseif ($Global:__VpPrompt) { (& $Global:__VpPrompt) -join '' }
       else { "PS $loc> " }
     $global:LASTEXITCODE = $code

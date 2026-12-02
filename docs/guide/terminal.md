@@ -121,7 +121,7 @@ With **block rendering** (on by default, **Settings → Terminal → Command blo
 
 ### Prompt
 
-As in Warp, Termwire can draw the prompt itself: **context chips** on a line of their own, with the line you type on under them, starting at the left edge. Finished blocks keep the chips they had when the command ran. Choose in **Settings → Terminal → Prompt**:
+As in Warp, Termwire can draw the prompt itself: **context chips** on a line of their own, with the line you type on under them, starting at the left edge. Finished blocks show the same values as a line of muted text above their command (`~/src git:(main) ± 0 (0.298s)`, with how long the command ran), as Warp does. Choose in **Settings → Terminal → Prompt**:
 
 - **Termwire prompt** (the default): pick the chips and their order. Click a chip under **Add a chip** to add it, drag chips to reorder them (or focus one and press <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>), and click a chip's × to remove it. **Restore default** goes back to the working directory, git branch and git changes. The chips are:
   - working directory, from your home folder as `~`;
@@ -133,7 +133,7 @@ As in Warp, Termwire can draw the prompt itself: **context chips** on a line of 
   - date and time.
 - **Shell prompt (PS1)**: your shell's own prompt, as configured in its startup files (Starship, Powerlevel10k, oh-my-posh, …).
 
-The Termwire prompt needs [shell integration](#shell-integration) (bash, zsh, fish and PowerShell; cmd keeps its own prompt). With it, the integration replaces the shell's prompt with an empty line for the chips and reports the chips' values before each prompt; your startup files are not changed. A change applies to sessions started after it. Prompt themes that redraw the prompt by themselves after it appears (Powerlevel10k's asynchronous segments) can show through; choose the shell prompt for those.
+The Termwire prompt needs [shell integration](#shell-integration) (bash, zsh, fish and PowerShell; cmd keeps its own prompt). With it, the integration replaces the shell's prompt with two empty lines (the chips go on the first) and reports the chips' values before each prompt; your startup files are not changed. A change applies to sessions started after it. Prompt themes that redraw the prompt by themselves after it appears (Powerlevel10k's asynchronous segments) can show through; choose the shell prompt for those.
 
 ### Block menu
 

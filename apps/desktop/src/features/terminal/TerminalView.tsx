@@ -207,6 +207,12 @@ const AUTO_INTEGRATION_MS = 120_000;
 const VITALS_INTERVAL_MS = 5000;
 
 /** Keys that only modify others. */
+/**
+ * Termwire's prompt: lines between the chips and the line typed on (the scripts print a line
+ * for the chips and one of space, as Warp spaces them).
+ */
+const CHIP_ROWS = 2;
+
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph']);
 
 let audio: AudioContext | null = null;
@@ -421,8 +427,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    * drawn on (decorations over the empty line the scripts leave above the line typed on).
    */
   const promptContextsRef = useRef(new Map<number, PromptContext>());
+  /** `live`: the prompt being typed at (chips); earlier ones show text. */
   const [chipRows, setChipRows] = useState<
-    ReadonlyMap<number, { host: HTMLElement; ctx: PromptContext }>
+    ReadonlyMap<number, { host: HTMLElement; ctx: PromptContext; live: boolean }>
   >(new Map());
   /** Block rendering is scrolled back from the bottom (the prompt floats over the blocks). */
   const [scrolledUp, setScrolledUp] = useState(false);
@@ -755,6 +762,25 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     let promptReported = false;
     /** Each block's chip row (a decoration). */
     const chipDecos = new Map<number, IDecoration>();
+    /** The block whose prompt is being typed at: its chips show as chips. */
+    const liveChips = new Set<number>();
+    /** Only `id` shows chips now (`null`: none, a command runs). */
+    const setLiveChips = (id: number | null) => {
+      liveChips.clear();
+      if (id !== null) liveChips.add(id);
+      setChipRows((m) => {
+        let changed = false;
+        const next = new Map(m);
+        for (const [k, row] of m) {
+          const live = k === id;
+          if (row.live !== live) {
+            next.set(k, { ...row, live });
+            changed = true;
+          }
+        }
+        return changed ? next : m;
+      });
+    };
     /** The chips of block `b`, on the empty line above its command line (`row`). */
     const drawChips = (b: Block, row: IMarker) => {
       const deco = term.registerDecoration({ marker: row, x: 0, width: term.cols, height: 1 });
@@ -769,7 +795,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         el.dataset.vpChips = '1';
         el.classList.add('vp-chip-row');
         const ctx = promptContextsRef.current.get(b.id);
-        if (ctx) setChipRows((m) => new Map(m).set(b.id, { host: el, ctx }));
+        if (!ctx) return;
+        setChipRows((m) => {
+          const live = m.get(b.id)?.live ?? liveChips.has(b.id);
+          return new Map(m).set(b.id, { host: el, ctx, live });
+        });
       });
       deco.onDispose(() => {
         gone.dispose();
@@ -787,7 +817,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       });
     };
     /**
-     * Where input starts (OSC 133;B): the chips are on the line above it. Windows' ConPTY can
+     * Where input starts (OSC 133;B): the chips are `CHIP_ROWS` lines above it. Windows' ConPTY can
      * pass the prompt mark on before the empty line it draws, which would put them elsewhere;
      * and PowerShell reports its directory only after the prompt mark.
      */
@@ -798,9 +828,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (!b || b.output || b.prompt.isDisposed) return;
       snapshotContext(b, promptCtx);
       const buf = term.buffer.active;
-      const row = buf.baseY + buf.cursorY - 1;
+      const row = buf.baseY + buf.cursorY - CHIP_ROWS;
       if (row < 0 || chipDecos.get(b.id)?.marker.line === row) return;
-      drawChips(b, term.registerMarker(-1));
+      drawChips(b, term.registerMarker(-CHIP_ROWS));
     };
     term.parser.registerOscHandler(633, (data) => {
       if (data === 'B' || data.startsWith('B;')) {
@@ -844,10 +874,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       onPrompt: (b) => {
         if (!promptReported) return;
         snapshotContext(b, promptCtx);
+        setLiveChips(b.id);
         drawChips(b, b.prompt);
       },
       onStarted: (b) => {
         updateTab(tab.id, { activity: 'running' });
+        setLiveChips(null);
         // As it was when the command ran (PowerShell reports its directory after the prompt).
         const ctx = promptContextsRef.current.get(b.id);
         if (ctx) snapshotContext(b, ctx);
@@ -2129,6 +2161,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const th = themeColors(themeId, scheme, preset);
     return {
       '--vp-fg': solidColor(th.foreground) ?? undefined,
+      // Opaque, for muted text mixed towards it (see-through text loses ClearType).
+      '--vp-bg': solidColor(th.background) ?? undefined,
       '--vp-fail': solidColor(th.red) ?? '#f2687a',
       '--vp-sep': solidColor(th.foreground) ?? '#888888',
       // The selected block, in the theme's blue as Warp's selection.
@@ -2162,7 +2196,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     liveHeight !== null &&
     liveHeight < (paneHeight ?? 0);
   /** The rows above the live part are cards: the terminal is moved up to hide them. */
-  const liveShift = blockMode && live.cell > 0 ? live.skip * live.cell : 0;
+  // On whole device pixels: a terminal moved by a fraction of one is drawn blurred.
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+  const liveShift = blockMode && live.cell > 0 ? Math.round(live.skip * live.cell * dpr) / dpr : 0;
   /** Everything moves up to make room for a panel under the prompt (see `InlineRoom`). */
   const roomShift: CSSProperties | undefined = inlineRoom
     ? { transform: `translateY(${String(-inlineRoom)}px)` }
@@ -3832,12 +3868,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             onClose={closeOverlay}
           />
         ) : null}
-        {[...chipRows].map(([id, { host, ctx }]) =>
+        {[...chipRows].map(([id, { host, ctx, live }]) =>
           createPortal(
             <PromptChips
               chips={promptChips}
               ctx={ctx}
               palette={cardScheme.palette}
+              variant={live ? 'pill' : 'text'}
               style={{
                 fontFamily: cardFont.family,
                 fontSize: Math.max(10, Math.round(fontSize * 0.86)),

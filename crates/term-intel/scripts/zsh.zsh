@@ -90,9 +90,9 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     for km in emacs viins vicmd; do bindkey -M $km '\e[2425~' __sshc_redraw; done
   }
   __sshc_mark_b() {
-    # Termwire draws the prompt: an empty line for its chips, then the line typed on.
+    # Termwire draws the prompt: a line for its chips and one of space, then the line typed on.
     if [[ ${TERMWIRE_PROMPT-} == 1 ]]; then
-      PS1=$'\n%{\e]133;B\a%}' RPS1=
+      PS1=$'\n\n%{\e]133;B\a%}' RPS1=
       return
     fi
     [[ $PS1 == *$'\e]133;B'* ]] || PS1+=$'%{\e]133;B\a%}'

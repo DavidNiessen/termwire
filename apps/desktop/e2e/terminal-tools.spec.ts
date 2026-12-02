@@ -706,7 +706,15 @@ test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isM
   // The line typed on starts at the left edge, under the chips.
   await page.keyboard.type('echo hi\r');
   const card = page.getByTestId('block-card').filter({ hasText: 'echo hi' });
-  await expect(card.locator('[data-chip]')).toHaveText(['~', 'main', 'deploy']);
+  // Earlier prompts show the values as text, with how long the command ran (as Warp).
+  await expect(card.locator('[data-variant="text"] [data-chip]')).toHaveText([
+    '~',
+    'git:(main)',
+    'deploy',
+  ]);
+  await expect(card.locator('[data-chip-suffix]')).toHaveText(/^\(\d+\.\d{3}s\)$/);
+  // The prompt being typed at keeps its chips.
+  await expect(live.locator('[data-chip]')).toHaveText(['~', 'main', 'deploy']);
   await expect(card.locator('header .vp-card-line').first()).toHaveText('echo hi');
   await page.screenshot({ path: 'test-results/termwire-prompt.png' });
 });

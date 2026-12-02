@@ -352,6 +352,8 @@ const BlockCard = memo(function BlockCard({
                 chips={chips}
                 ctx={card.context}
                 palette={scheme.palette}
+                variant="text"
+                suffix={ms !== null ? `(${(ms / 1000).toFixed(3)}s)` : null}
                 className="vp-card-chips"
               />
             ) : null}

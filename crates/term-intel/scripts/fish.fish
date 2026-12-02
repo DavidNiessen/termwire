@@ -109,8 +109,8 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             end
             __sshc_restore_status $ec
             if test "$TERMWIRE_PROMPT" = 1
-                # An empty line for the chips, then the line typed on.
-                printf '\n'
+                # A line for the chips and one of space, then the line typed on.
+                printf '\n\n'
             else
                 __sshc_orig_prompt
             end

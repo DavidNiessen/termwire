@@ -85,25 +85,51 @@ export function Chip({
   );
 }
 
-/** The chips `chips` for `ctx`, leaving out those with nothing to show. */
+/**
+ * The chips `chips` for `ctx`, leaving out those with nothing to show. As in Warp, the prompt
+ * being typed at shows them as chips (`pill`); earlier prompts as a line of muted text
+ * (`text`), with `suffix` (how long the command ran) at its end.
+ */
 export function PromptChips({
   chips,
   ctx,
   palette,
+  variant = 'pill',
+  suffix,
   className,
   style,
 }: {
   chips: ChipId[];
   ctx: PromptContext;
   palette: string[];
+  variant?: 'pill' | 'text';
+  suffix?: string | null;
   className?: string;
   style?: CSSProperties;
 }) {
   const { i18n } = useTranslation();
   const shown = chips.flatMap((id) => {
     const text = chipText(id, ctx, i18n.language);
-    return text ? [{ id, text }] : [];
+    return text ? [{ id, text: variant === 'text' && id === 'git' ? `git:(${text})` : text }] : [];
   });
+  if (shown.length === 0 && !suffix) return null;
+  if (variant === 'text') {
+    return (
+      <span
+        data-testid="prompt-chips"
+        data-variant="text"
+        className={cn('vp-chips-text', className)}
+        style={style}
+      >
+        {shown.map(({ id, text }) => (
+          <span key={id} data-chip={id}>
+            {text}
+          </span>
+        ))}
+        {suffix ? <span data-chip-suffix>{suffix}</span> : null}
+      </span>
+    );
+  }
   if (shown.length === 0) return null;
   return (
     <span data-testid="prompt-chips" className={cn('vp-chips', className)} style={style}>

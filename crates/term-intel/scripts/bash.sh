@@ -97,9 +97,10 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_prop Git "$branch"
     __sshc_prop GitChanges "$changes"
   }
-  # Last in PROMPT_COMMAND (after themes): an empty line for the chips, then the line typed on.
+  # Last in PROMPT_COMMAND (after themes): a line for the chips and one of space, then the line
+  # typed on.
   __sshc_ps1() {
-    [[ ${TERMWIRE_PROMPT-} == 1 ]] && PS1='\n\[\e]133;B\a\]'
+    [[ ${TERMWIRE_PROMPT-} == 1 ]] && PS1='\n\n\[\e]133;B\a\]'
     return 0
   }
   __sshc_prompt() {
