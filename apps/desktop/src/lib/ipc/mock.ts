@@ -48,6 +48,7 @@ import {
   MOCK_HISTORY,
   mockSessionClose,
   mockSessionOpen,
+  mockSessionResize,
   mockSessionWrite,
   mockFillPassword,
   mockTermComplete,
@@ -1107,11 +1108,12 @@ const handlers: Record<string, Handler> = {
       () =>
         new URLSearchParams(window.location.search).get('prompt') === 'termwire' &&
         (db.settings.get('terminal') as { prompt?: string } | undefined)?.prompt !== 'shell',
+      () => platform().kind === 'windows',
     ),
   session_write: mockSessionWrite,
   session_has_password: () => true,
   session_fill_password: mockFillPassword,
-  session_resize: () => null,
+  session_resize: mockSessionResize,
   session_close: mockSessionClose,
   session_respond: () => null,
   serial_list_ports: () => [{ path: '/dev/ttyUSB0', description: 'FTDI USB Serial' }],
