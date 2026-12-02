@@ -518,7 +518,8 @@
 /* xterm container fills its pane */
 .terminal-host .xterm {
   height: 100%;
-  padding: 8px 4px 4px 10px;
+  /* Room under the last row: the line typed on never touches the bottom of the window. */
+  padding: 8px 4px 14px 10px;
 }
 .terminal-host .xterm-viewport,
 .tmux-pane .xterm-viewport {

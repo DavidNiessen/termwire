@@ -2271,9 +2271,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, [themeId, scheme, preset]);
   const layout: ViewMode = copyMode ? 'classic' : viewMode;
   const blockMode = layout === 'blocks';
-  /** The live terminal's top and bottom padding (`.terminal-host .xterm`). */
+  /** The live terminal's top and bottom padding (`.terminal-host .xterm`: 8px and 14px). */
   const LIVE_TOP_PADDING = 8;
-  const LIVE_PADDING = 12;
+  const LIVE_PADDING = 22;
   const promptChips = useMemo(() => normalizeChips(settings.promptChips), [settings.promptChips]);
   const held = blockMode ? heldPrompt : null;
   const liveHeight =
