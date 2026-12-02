@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * A split tab: terminals in a pane tree with draggable dividers. Each pane has a header (drag
- * it to move the pane, buttons and a menu to split, maximize, move to a new tab or close), the
- * focused pane is outlined, and broadcast sends keystrokes to all panes. Phones show one pane
- * at a time with a switcher.
+ * A split tab: terminals and file explorers in a pane tree with draggable dividers. Each pane
+ * has a header (drag it to move the pane, buttons and a menu to split, maximize, move to a new
+ * tab or close), the focused pane is outlined, and broadcast sends keystrokes to all terminal
+ * panes. Phones show one pane at a time with a switcher.
  */
 import {
   Columns2,
   Equal,
+  FolderOpen,
   Maximize2,
   Minimize2,
   MoreHorizontal,
@@ -35,13 +36,16 @@ import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/ove
 import { cn } from '@/lib/cn';
 import { formatShortcut, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useSaveWorkspace } from '@/lib/queries';
-import { useApp, type TerminalTab, type WorkspaceTab } from '@/stores/app';
+import { isPaneTab, useApp, type PaneTab, type TerminalTab, type WorkspaceTab } from '@/stores/app';
 
 import { primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts';
+import { ExplorerPane } from '../sftp/ExplorerView';
+import { shownDir } from '../sftp/store';
 import { terminalRegistry } from '../terminal/registry';
 import { MIN_PANE, moveToNewTab, requestClose, splitPane } from '../terminal/tabActions';
 import { TerminalSlot } from '../terminal/TerminalLayer';
 import { startDrag } from './paneDrag';
+import { focusPaneElement } from './paneFocus';
 import { equalize, moveDivider, setSizes, type PaneNode } from './paneTree';
 import { templateFor } from './templates';
 
@@ -70,7 +74,7 @@ function refocus(wsId: string): void {
   setTimeout(() => {
     const ws = useApp.getState().tabs.find((x) => x.id === wsId);
     const id = ws?.kind === 'workspace' ? ws.focused : null;
-    if (id) terminalRegistry.get(id)?.focus();
+    if (id) focusPaneElement(id);
   }, 50);
 }
 
@@ -78,7 +82,7 @@ function refocus(wsId: string): void {
 function paneMenu(
   t: (k: string) => string,
   ws: WorkspaceTab,
-  pane: TerminalTab,
+  pane: PaneTab,
   shortcut: (id: ShortcutId) => string | undefined,
 ): MenuItemDef[] {
   const s = useApp.getState;
@@ -100,6 +104,32 @@ function paneMenu(
       shortcut: shortcut('splitDown'),
       onSelect: then(() => splitPane(pane.id, 'bottom')),
     },
+    // The other kind of pane: a file explorer beside a terminal, a terminal beside one.
+    ...(pane.kind === 'terminal'
+      ? [
+          {
+            label: t('panes.splitRightExplorer'),
+            icon: <FolderOpen />,
+            onSelect: then(() => splitPane(pane.id, 'right', 'explorer')),
+          },
+          {
+            label: t('panes.splitDownExplorer'),
+            icon: <FolderOpen />,
+            onSelect: then(() => splitPane(pane.id, 'bottom', 'explorer')),
+          },
+        ]
+      : [
+          {
+            label: t('panes.splitRightTerminal'),
+            icon: <SquareTerminal />,
+            onSelect: then(() => splitPane(pane.id, 'right', 'terminal')),
+          },
+          {
+            label: t('panes.splitDownTerminal'),
+            icon: <SquareTerminal />,
+            onSelect: then(() => splitPane(pane.id, 'bottom', 'terminal')),
+          },
+        ]),
     { separator: true },
     {
       label: zoomed ? t('panes.restore') : t('panes.maximize'),
@@ -127,15 +157,7 @@ function paneMenu(
   ];
 }
 
-function PaneHeader({
-  ws,
-  pane,
-  focused,
-}: {
-  ws: WorkspaceTab;
-  pane: TerminalTab;
-  focused: boolean;
-}) {
+function PaneHeader({ ws, pane, focused }: { ws: WorkspaceTab; pane: PaneTab; focused: boolean }) {
   const { t } = useTranslation();
   const hint = useHint();
   const platform = usePlatform();
@@ -177,17 +199,23 @@ function PaneHeader({
         }}
         title={t('panes.dragHint')}
       >
-        <SquareTerminal className={cn('size-3.5 shrink-0', focused && 'text-accent-text')} />
+        {pane.kind === 'terminal' ? (
+          <SquareTerminal className={cn('size-3.5 shrink-0', focused && 'text-accent-text')} />
+        ) : (
+          <FolderOpen className={cn('size-3.5 shrink-0', focused && 'text-accent-text')} />
+        )}
         <span className={cn('min-w-0 flex-1 truncate font-medium', focused && 'font-bold')}>
           {pane.title}
         </span>
-        <span
-          className={cn(
-            'mr-1 size-1.5 shrink-0 rounded-full',
-            pane.unread ? 'bg-info' : dot[pane.status],
-          )}
-          aria-label={t(`status.${pane.status}`)}
-        />
+        {pane.kind === 'terminal' ? (
+          <span
+            className={cn(
+              'mr-1 size-1.5 shrink-0 rounded-full',
+              pane.unread ? 'bg-info' : dot[pane.status],
+            )}
+            aria-label={t(`status.${pane.status}`)}
+          />
+        ) : null}
         <div className="hidden items-center gap-0.5 @[15rem]:flex">
           {icon(
             t('shortcuts.splitRight'),
@@ -238,7 +266,7 @@ function Pane({
   header,
 }: {
   ws: WorkspaceTab;
-  pane: TerminalTab;
+  pane: PaneTab;
   active: boolean;
   header: boolean;
 }) {
@@ -257,14 +285,22 @@ function Pane({
         zoomed ? 'visible absolute inset-0 z-[1]' : 'relative h-full w-full',
       )}
       onPointerDown={(e) => {
-        // A click on the header focuses the pane; its buttons and menu keep their own focus.
-        if ((e.target as HTMLElement).closest('button')) return;
+        // A click on the header focuses the pane; its buttons and menu keep their own focus
+        // (a file explorer's own buttons focus its pane, see focusPaneElement).
+        const hit = e.target as HTMLElement;
+        if (hit.closest('button') && !hit.closest('[data-explorer-pane]')) return;
         focusPane(ws.id, pane.id);
-        if (e.button === 0) requestAnimationFrame(() => terminalRegistry.get(pane.id)?.focus());
+        if (e.button === 0) requestAnimationFrame(() => focusPaneElement(pane.id));
       }}
     >
       {header ? <PaneHeader ws={ws} pane={pane} focused={focused} /> : null}
-      <TerminalSlot id={pane.id} visible={active && shown} className="min-h-0 flex-1" />
+      {pane.kind === 'terminal' ? (
+        <TerminalSlot id={pane.id} visible={active && shown} className="min-h-0 flex-1" />
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <ExplorerPane pane={pane} header={header} />
+        </div>
+      )}
       {/* Drawn above the terminal layer: which pane gets the keyboard, and broadcast. */}
       {ws.broadcast || (focused && many) ? (
         <div
@@ -400,7 +436,7 @@ function PaneTree({
   ws: WorkspaceTab;
   node: PaneNode;
   path: number[];
-  panes: Map<string, TerminalTab>;
+  panes: Map<string, PaneTab>;
   active: boolean;
   header: boolean;
 }) {
@@ -446,7 +482,7 @@ function PaneTree({
 }
 
 /** Phones: one pane at a time, chosen from a row of chips. */
-function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: TerminalTab[] }) {
+function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
   const { t } = useTranslation();
   const focusPane = useApp((s) => s.focusPane);
   return (
@@ -467,7 +503,11 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: TerminalTab[] })
             p.id === ws.focused ? 'bg-surface-3 text-text' : 'text-muted',
           )}
         >
-          <span className={cn('size-1.5 rounded-full', p.unread ? 'bg-info' : dot[p.status])} />
+          {p.kind === 'terminal' ? (
+            <span className={cn('size-1.5 rounded-full', p.unread ? 'bg-info' : dot[p.status])} />
+          ) : (
+            <FolderOpen className="size-3.5" />
+          )}
           {p.title}
         </button>
       ))}
@@ -484,11 +524,13 @@ export function WorkspaceView({ ws, active }: { ws: WorkspaceTab; active: boolea
   const toggleZoom = useApp((s) => s.toggleZoom);
   const saveWs = useSaveWorkspace();
   const phone = bp === 'phone';
-  const panes = new Map<string, TerminalTab>();
+  const panes = new Map<string, PaneTab>();
   for (const id of ws.panes) {
     const p = tabs.find((x) => x.id === id);
-    if (p?.kind === 'terminal') panes.set(id, p);
+    if (isPaneTab(p)) panes.set(id, p);
   }
+  // Broadcast types into the terminals; a split of file explorers has none.
+  const terminals = [...panes.values()].some((p) => p.kind === 'terminal');
   // Phones show the focused pane on its own.
   const view: WorkspaceTab = phone ? { ...ws, zoomed: ws.focused ?? ws.panes[0] ?? null } : ws;
 
@@ -499,12 +541,17 @@ export function WorkspaceView({ ws, active }: { ws: WorkspaceTab; active: boolea
     requestAnimationFrame(() => {
       // Not away from a menu that just opened (e.g. right-clicking a pane's header).
       if (document.querySelector('[role="menu"]')) return;
-      terminalRegistry.get(id)?.focus();
+      focusPaneElement(id);
     });
   }, [active, ws.focused, ws.zoomed, ws.panes.length]);
 
   const saveTemplate = () => {
-    const template = templateFor(ws, tabs, (p) => terminalRegistry.get(p.id)?.cwd() ?? p.cwd);
+    const template = templateFor(
+      ws,
+      tabs,
+      (p) => terminalRegistry.get(p.id)?.cwd() ?? p.cwd,
+      (p) => shownDir(p.id),
+    );
     if (template.panes.length === 0) {
       toast.error(t('workspaces.nothingToSave'));
       return;
@@ -534,17 +581,19 @@ export function WorkspaceView({ ws, active }: { ws: WorkspaceTab; active: boolea
           </button>
         ) : null}
         <div className="flex-1" />
-        <Tooltip content={hint(t('workspaces.broadcastHint'), 'broadcast')}>
-          <Button
-            size="sm"
-            variant={ws.broadcast ? 'danger' : 'ghost'}
-            aria-pressed={ws.broadcast}
-            onClick={() => updateTab(ws.id, { broadcast: !ws.broadcast })}
-          >
-            <Radio className="size-4" />
-            <span className="hidden md:inline">{t('workspaces.broadcast')}</span>
-          </Button>
-        </Tooltip>
+        {terminals ? (
+          <Tooltip content={hint(t('workspaces.broadcastHint'), 'broadcast')}>
+            <Button
+              size="sm"
+              variant={ws.broadcast ? 'danger' : 'ghost'}
+              aria-pressed={ws.broadcast}
+              onClick={() => updateTab(ws.id, { broadcast: !ws.broadcast })}
+            >
+              <Radio className="size-4" />
+              <span className="hidden md:inline">{t('workspaces.broadcast')}</span>
+            </Button>
+          </Tooltip>
+        ) : null}
         {!phone ? (
           <>
             <Tooltip content={hint(t('shortcuts.splitRight'), 'splitRight')}>

@@ -15,20 +15,32 @@ vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: vi.fn() }));
 
 const remote = { kind: 'remote', hostId: 'h1', path: '/home/deploy' } as const;
 const pos = (x: number, y: number) => ({ x, y }) as never;
-const R = { tabId: 't1', side: 'right' } as const;
+const R = { paneId: 'right' } as const;
 
+/** A split of a file explorer on this device and one on `right` (gone: `null`). */
 function explorer(right: typeof remote | null) {
   useApp.setState({
     tabs: [
       {
-        id: 't1',
+        id: 'left',
         kind: 'explorer',
         title: 'Files',
-        left: { kind: 'local', path: 'C:\\Users\\me' },
-        right,
+        place: { kind: 'local', path: 'C:\\Users\\me' },
+        workspace: 'ws',
       },
+      ...(right
+        ? [
+            {
+              id: 'right',
+              kind: 'explorer' as const,
+              title: 'Files',
+              place: right,
+              workspace: 'ws',
+            },
+          ]
+        : []),
     ],
-    activeTab: 't1',
+    activeTab: 'ws',
   });
 }
 
@@ -38,9 +50,9 @@ describe('drops from the operating system', () => {
     useDnd.setState({ drag: null, os: null });
     explorer(remote);
     document.body.innerHTML = `
-      <div data-explorer-tab="t1">
-        <section id="left" data-drop-side="left" data-drop-path="C:\\Users\\me"></section>
-        <section id="right" data-drop-side="right" data-drop-path="/home/deploy">
+      <div>
+        <section id="left" data-explorer-pane="left" data-drop-path="C:\\Users\\me"></section>
+        <section id="right" data-explorer-pane="right" data-drop-path="/home/deploy">
           <div id="app" data-drop-path="/home/deploy/app"><span id="app-name">app</span></div>
           <div id="file"><span id="file-name">a.txt</span></div>
         </section>
@@ -86,7 +98,7 @@ describe('drops from the operating system', () => {
   it('tracks the target while hovering and clears it on leave', () => {
     at({ '5,5': 'left', '50,50': 'app' });
     void handleOsDragEvent({ type: 'enter', paths: ['C:\\tmp\\a.txt'], position: pos(5, 5) }, 1);
-    expect(useDnd.getState().os?.target?.side).toBe('left');
+    expect(useDnd.getState().os?.target?.paneId).toBe('left');
     void handleOsDragEvent({ type: 'over', position: pos(50, 50) }, 1);
     expect(useDnd.getState().os).toMatchObject({
       paths: ['C:\\tmp\\a.txt'],

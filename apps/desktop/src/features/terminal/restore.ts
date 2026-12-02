@@ -1,20 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Restoring tabs on start (opt-in, Settings → Terminal): the open terminal tabs, split
- * workspaces and file explorer tabs are saved in the device-only vault settings document `openTabs` (encrypted like
- * the rest of the vault, not synced) and reopened, as new connections, after the next unlock.
- * Only references are saved — host ids, titles, working directories and the folders a file
- * explorer shows — never credentials or output.
+ * workspaces (of terminals and file explorers) and file explorer tabs are saved in the
+ * device-only vault settings document `openTabs` (encrypted like the rest of the vault, not
+ * synced) and reopened, as new connections, after the next unlock. Only references are saved —
+ * host ids, titles, working directories and the folders a file explorer shows — never
+ * credentials or output.
  */
 import { useEffect, useRef } from 'react';
 
 import { commands, newId } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
-import { useApp, type ExplorerTab, type Tab, type TerminalTab } from '@/stores/app';
+import { useApp, type ExplorerTab, type PaneTab, type Tab, type TerminalTab } from '@/stores/app';
 
-import type { PaneSource } from '../sftp/store';
+import { dirOn, useShownDirs, type PaneSource } from '../sftp/store';
 import { newWorkspace } from '../workspaces/paneOps';
-import { deserializeLayout, serializeLayout, type SavedLayout } from '../workspaces/paneTree';
+import {
+  deserializeLayout,
+  insertAt,
+  leaf,
+  removeLeaf,
+  serializeLayout,
+  type PaneNode,
+  type SavedLayout,
+} from '../workspaces/paneTree';
 import { terminalRegistry } from './registry';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 
@@ -25,16 +34,34 @@ type SavedTerminal = Pick<
   'title' | 'hostId' | 'protocol' | 'quick' | 'serial' | 'cwd' | 'profileId' | 'customTitle'
 >;
 
+/** A file explorer: a tab, or a pane of a split. */
+export interface SavedExplorer {
+  kind: 'explorer';
+  title: string;
+  customTitle?: boolean | undefined;
+  place: PaneSource;
+}
+
+/** A pane of a split: a terminal (saved without a `kind`) or a file explorer. */
+export type SavedPane = SavedTerminal | SavedExplorer;
+
+/**
+ * A file explorer tab as saved before file explorers became panes: one place, or two side by
+ * side (restored as a split of two file explorers).
+ */
+interface LegacyExplorer {
+  kind: 'explorer';
+  title: string;
+  customTitle?: boolean | undefined;
+  left: PaneSource;
+  right: PaneSource | null;
+}
+
 export type SavedTab =
   | { kind: 'terminal'; tab: SavedTerminal }
-  | { kind: 'workspace'; title: string; panes: SavedTerminal[]; layout?: SavedLayout | null }
-  | {
-      kind: 'explorer';
-      title: string;
-      customTitle?: boolean | undefined;
-      left: PaneSource;
-      right: PaneSource | null;
-    };
+  | { kind: 'workspace'; title: string; panes: SavedPane[]; layout?: SavedLayout | null }
+  | SavedExplorer
+  | LegacyExplorer;
 
 export interface SavedTabs {
   tabs: SavedTab[];
@@ -67,6 +94,17 @@ function place(p: unknown): PaneSource | null {
   return null;
 }
 
+function saveExplorer(t: ExplorerTab): SavedExplorer {
+  // The folder it shows (the home folder resolved), so it comes back there.
+  const path = dirOn(t.place, useShownDirs.getState().dirs[t.id]);
+  return {
+    kind: 'explorer',
+    title: t.title,
+    customTitle: t.customTitle,
+    place: { ...t.place, path },
+  };
+}
+
 /** What to save for the tabs in `tabs` (log viewers and editors are left out). */
 export function snapshot(tabs: Tab[], activeTab: string): SavedTabs {
   const out: SavedTab[] = [];
@@ -75,28 +113,22 @@ export function snapshot(tabs: Tab[], activeTab: string): SavedTabs {
     if (t.kind === 'terminal' && !t.workspace) {
       if (t.id === activeTab) active = out.length;
       out.push({ kind: 'terminal', tab: saveTerminal(t) });
-    } else if (t.kind === 'explorer') {
+    } else if (t.kind === 'explorer' && !t.workspace) {
       if (t.id === activeTab) active = out.length;
-      out.push({
-        kind: 'explorer',
-        title: t.title,
-        customTitle: t.customTitle,
-        left: t.left,
-        right: t.right,
-      });
+      out.push(saveExplorer(t));
     } else if (t.kind === 'workspace') {
-      const terminals = t.panes
+      const panes = t.panes
         .map((id) => tabs.find((x) => x.id === id))
-        .filter((x): x is TerminalTab => x?.kind === 'terminal');
-      if (terminals.length === 0) continue;
+        .filter((x): x is PaneTab => x?.kind === 'terminal' || x?.kind === 'explorer');
+      if (panes.length === 0) continue;
       if (t.id === activeTab) active = out.length;
       out.push({
         kind: 'workspace',
         title: t.title,
-        panes: terminals.map(saveTerminal),
+        panes: panes.map((p) => (p.kind === 'terminal' ? saveTerminal(p) : saveExplorer(p))),
         layout: serializeLayout(
           t.layout,
-          terminals.map((x) => x.id),
+          panes.map((x) => x.id),
         ),
       });
     }
@@ -116,40 +148,72 @@ function terminal(saved: SavedTerminal, workspace?: string): TerminalTab {
   };
 }
 
+/** A file explorer for a saved one at `at` (`null` if the place is not understood). */
+function explorer(
+  s: { title?: unknown; customTitle?: unknown },
+  at: unknown,
+  workspace?: string,
+): ExplorerTab | null {
+  const p = place(at);
+  if (!p) return null;
+  return {
+    id: newId(),
+    kind: 'explorer',
+    title: typeof s.title === 'string' ? s.title : '',
+    place: p,
+    customTitle: s.customTitle === true ? true : undefined,
+    workspace,
+  };
+}
+
+/** A split tab `id` of `panes` laid out as `layout`, or the pane on its own if only one is left. */
+function workspace(id: string, title: string, layout: PaneNode | null, panes: PaneTab[]): Tab[] {
+  if (!layout || panes.length === 0) return [];
+  const [only] = panes;
+  if (panes.length === 1 && only) return [{ ...only, workspace: undefined }];
+  return [newWorkspace(id, title, layout), ...panes];
+}
+
 /** Tabs (new ids, not connected) for a snapshot, and which one to activate. */
 export function restoreTabs(saved: SavedTabs): { tabs: Tab[]; active: string | null } {
   const tabs: Tab[] = [];
   let active: string | null = null;
   saved.tabs.forEach((s, i) => {
-    let id: string;
+    let opened: Tab[];
     if (s.kind === 'terminal') {
-      const t = terminal(s.tab);
-      tabs.push(t);
-      id = t.id;
-    } else if (s.kind === 'explorer') {
-      const left = place(s.left);
+      opened = [terminal(s.tab)];
+    } else if (s.kind === 'explorer' && 'left' in s) {
+      // Saved by an older version: a second pane becomes a split of two file explorers.
+      const id = newId();
+      const left = explorer(s, s.left, id);
+      const right = s.right ? explorer({ title: '' }, s.right, id) : null;
       if (!left) return;
-      const tab: ExplorerTab = {
-        id: newId(),
-        kind: 'explorer',
-        title: typeof s.title === 'string' ? s.title : '',
-        left,
-        right: place(s.right),
-        customTitle: s.customTitle === true ? true : undefined,
-      };
-      tabs.push(tab);
-      id = tab.id;
+      opened = right
+        ? workspace(id, left.title, insertAt(leaf(left.id), left.id, 'right', leaf(right.id)), [
+            left,
+            right,
+          ])
+        : [{ ...left, workspace: undefined }];
+    } else if (s.kind === 'explorer') {
+      const tab = explorer(s, s.place);
+      if (!tab) return;
+      opened = [tab];
     } else {
-      id = newId();
-      const panes = s.panes.map((p) => terminal(p, id));
-      const layout = deserializeLayout(
-        s.layout,
-        panes.map((p) => p.id),
-      );
-      if (!layout) return;
-      tabs.push(newWorkspace(id, s.title, layout), ...panes);
+      const id = newId();
+      const ids = s.panes.map(() => newId());
+      let layout = deserializeLayout(s.layout, ids);
+      const panes: PaneTab[] = [];
+      s.panes.forEach((p, n) => {
+        const paneId = ids[n] ?? newId();
+        const pane = 'kind' in p ? explorer(p, p.place, id) : terminal(p, id);
+        if (pane) panes.push({ ...pane, id: paneId });
+        else if (layout) layout = removeLeaf(layout, paneId);
+      });
+      opened = workspace(id, s.title, layout, panes);
     }
-    if (i === saved.active) active = id;
+    if (opened.length === 0) return;
+    tabs.push(...opened);
+    if (i === saved.active) active = opened[0]?.id ?? null;
   });
   return { tabs, active };
 }

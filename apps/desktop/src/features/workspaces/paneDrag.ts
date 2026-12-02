@@ -9,16 +9,18 @@
  *   on the centre of a pane, the two swap places.
  * - Hovering over another tab for a moment shows that tab, so you can drop into it.
  *
- * Drop targets are found by DOM attributes: `data-tab-strip` on the tab bar, `data-tab-id` on
- * its tabs, and `data-drop-tab` / `data-drop-pane` on panes (and on a plain terminal tab).
+ * Terminals and file explorers (and whole splits of them) go into splits; editors and logs do
+ * not. Drop targets are found by DOM attributes: `data-tab-strip` on the tab bar, `data-tab-id`
+ * on its tabs, and `data-drop-tab` / `data-drop-pane` on panes (and on a plain terminal or file
+ * explorer tab).
  */
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { create } from 'zustand';
 
 import { newId } from '@/lib/ipc';
-import { useApp } from '@/stores/app';
+import { isPaneTab, useApp } from '@/stores/app';
 
-import { terminalRegistry } from '../terminal/registry';
+import { focusPaneElement } from './paneFocus';
 import { MAX_PANES, dropPreview, dropZoneAt, type DropZone, type Rect } from './paneTree';
 
 export type DragSource =
@@ -90,9 +92,9 @@ function tabBarTarget(x: number, y: number): (DropTarget & { kind: 'tabbar' }) |
 
 function paneTarget(x: number, y: number, source: DragSource): DropTarget | null {
   const { tabs, activeTab } = useApp.getState();
-  // Only terminals and splits go into a split (not file explorers, editors or logs).
-  const moving = source.kind === 'tab' ? tabs.find((t) => t.id === source.id)?.kind : 'terminal';
-  if (moving !== 'terminal' && moving !== 'workspace') return null;
+  // Only terminals, file explorers and splits go into a split (not editors or logs).
+  const moving = source.kind === 'tab' ? tabs.find((t) => t.id === source.id) : undefined;
+  if (source.kind === 'tab' && !isPaneTab(moving) && moving?.kind !== 'workspace') return null;
   for (const el of document.querySelectorAll<HTMLElement>('[data-drop-pane]')) {
     const tabId = el.dataset.dropTab ?? '';
     const paneId = el.dataset.dropPane ?? '';
@@ -135,7 +137,7 @@ function drop(source: DragSource, target: DropTarget): void {
   const moved = after.tabs.find((t) => t.id === source.id);
   const focus = moved?.kind === 'workspace' ? moved.focused : source.id;
   requestAnimationFrame(() => {
-    if (focus) terminalRegistry.get(focus)?.focus();
+    if (focus) focusPaneElement(focus);
   });
 }
 

@@ -8,17 +8,16 @@
  * `dragover`/`drop` events to the page. Files dropped from the OS arrive as Tauri webview
  * drag-drop events instead, with a position in physical pixels that is mapped to the element
  * under it. Both kinds of drop resolve their target the same way: the innermost element with a
- * `data-drop-path` (a folder row, a breadcrumb or the pane itself) inside a `data-drop-side`
- * pane of a `data-explorer-tab` (only the visible tab's panes are under the pointer).
+ * `data-drop-path` (a folder row, a breadcrumb or the pane itself) inside a file explorer marked
+ * `data-explorer-pane` (a tab of its own or a pane of a split; only visible ones are under the
+ * pointer).
  */
 import { create } from 'zustand';
 
 import type { FileEntry } from '@/lib/ipc';
 
 import { isSameOrInside, isWindowsPath, parentDir, samePath } from './paths';
-import type { PaneSource, Side } from './store';
-
-export type { Side } from './store';
+import type { PaneSource } from './store';
 
 export interface DragItem {
   path: string;
@@ -26,10 +25,9 @@ export interface DragItem {
   kind: FileEntry['kind'];
 }
 
-/** A pane of a file explorer tab. */
+/** A file explorer (a tab of its own or a pane of a split). */
 export interface PaneRef {
-  tabId: string;
-  side: Side;
+  paneId: string;
 }
 
 /** Where a drop lands: a directory in one of the panes. */
@@ -70,20 +68,18 @@ export function validateDrop(
     const parents = from.paths.map(parentDir);
     if (parents.every((p) => p !== null && samePath(p, dir))) return null;
   }
-  const samePane = from.pane !== 'os' && from.pane.tabId === to.tabId && from.pane.side === to.side;
+  const samePane = from.pane !== 'os' && from.pane.paneId === to.paneId;
   return samePane && sameFs ? 'move' : 'copy';
 }
 
 /** The drop target an element belongs to (innermost `data-drop-path`). */
 export function dropTargetFromElement(el: Element | null): DropTarget | null {
   const target = el?.closest<HTMLElement>('[data-drop-path]');
-  const pane = el?.closest<HTMLElement>('[data-drop-side]');
-  const tabId = pane?.closest<HTMLElement>('[data-explorer-tab]')?.dataset.explorerTab;
-  const side = pane?.dataset.dropSide;
+  const pane = el?.closest<HTMLElement>('[data-explorer-pane]');
+  const paneId = pane?.dataset.explorerPane;
   const path = target?.dataset.dropPath;
-  if (!target || !pane || !pane.contains(target) || !path || !tabId) return null;
-  if (side !== 'left' && side !== 'right') return null;
-  return { tabId, side, path };
+  if (!target || !pane || !pane.contains(target) || !path || !paneId) return null;
+  return { paneId, path };
 }
 
 /** The drop target under a viewport point (CSS pixels). */

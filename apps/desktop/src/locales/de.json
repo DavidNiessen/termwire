@@ -960,7 +960,8 @@
     "uploaded": "{{name}} hochgeladen",
     "permissionsTitle": "Berechtigungen",
     "create": "Erstellen",
-    "openInEditor": "Im Editor öffnen"
+    "openInEditor": "Im Editor öffnen",
+    "copyToPane": "In Bereich kopieren"
   },
   "shortcuts": {
     "broadcast": "Broadcast ein/aus",
@@ -1510,7 +1511,11 @@
       "top": "Oben",
       "bottom": "Unten",
       "center": "Tauschen"
-    }
+    },
+    "splitRightTerminal": "Rechts mit Terminal teilen",
+    "splitDownTerminal": "Unten mit Terminal teilen",
+    "splitRightExplorer": "Rechts mit Datei-Explorer teilen",
+    "splitDownExplorer": "Unten mit Datei-Explorer teilen"
   },
   "unlock": {
     "windowsHello": "Windows Hello",
@@ -2215,8 +2220,7 @@
     "onHost": "Datei-Explorer auf einem Host",
     "onNamed": "Datei-Explorer auf {{name}}",
     "split": "Teilen",
-    "splitHint": "Teilen: einen zweiten Ort daneben zeigen, um Dateien zwischen beiden zu kopieren",
-    "closePane": "Bereich schließen",
-    "panes": "Bereiche"
+    "splitHint": "Teilen: einen Datei-Explorer oder ein Terminal daneben öffnen",
+    "closePane": "Bereich schließen"
   }
 }

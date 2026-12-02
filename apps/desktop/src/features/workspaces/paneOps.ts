@@ -3,11 +3,11 @@
  * Split-tab operations on the tab list, kept pure so they can be tested: each takes the tabs
  * and the active tab id and returns new ones (or `null` when the operation does not apply).
  *
- * A split tab is a `workspace` tab whose `layout` is a pane tree; its terminals stay in the tab
- * list with `workspace` set to the split's id, hidden from the tab bar. A split left with one
- * pane turns back into that terminal's own tab.
+ * A split tab is a `workspace` tab whose `layout` is a pane tree; its panes (terminals and file
+ * explorers) stay in the tab list with `workspace` set to the split's id, hidden from the tab
+ * bar. A split left with one pane turns back into that pane's own tab.
  */
-import type { Tab, TerminalTab, WorkspaceTab } from '@/stores/app';
+import { isPaneTab, type PaneTab, type Tab, type WorkspaceTab } from '@/stores/app';
 
 import {
   MAX_PANES,
@@ -82,8 +82,8 @@ function collapse(tabs: Tab[], wsId: string): { tabs: Tab[]; id: string } {
   if (ws?.kind !== 'workspace' || ws.panes.length !== 1) return { tabs, id: wsId };
   const lastId = ws.panes[0] ?? '';
   const last = tabs.find((t) => t.id === lastId);
-  if (last?.kind !== 'terminal') return { tabs, id: wsId };
-  const plain: TerminalTab = { ...last, workspace: undefined };
+  if (!isPaneTab(last)) return { tabs, id: wsId };
+  const plain: PaneTab = { ...last, workspace: undefined };
   return {
     tabs: tabs.filter((t) => t.id !== lastId).map((t) => (t.id === wsId ? plain : t)),
     id: lastId,
@@ -91,14 +91,15 @@ function collapse(tabs: Tab[], wsId: string): { tabs: Tab[]; id: string } {
 }
 
 /**
- * Splits `target` (a terminal tab, a pane, or a split tab's focused pane) and puts the new
- * terminal `pane` on `side` of it. A plain tab becomes a split tab with id `wsId`.
+ * Splits `target` (a terminal or file explorer tab, a pane, or a split tab's focused pane) and
+ * puts the new `pane` (a terminal or file explorer) on `side` of it. A plain tab becomes a
+ * split tab with id `wsId`.
  */
 export function splitTabs(
   s: TabsState,
   target: string,
   side: Side,
-  pane: TerminalTab,
+  pane: PaneTab,
   wsId: string,
 ): TabsState | null {
   const tab = s.tabs.find((t) => t.id === target);
@@ -106,7 +107,7 @@ export function splitTabs(
     const focused = tab.focused ?? tab.panes[0];
     return focused ? splitTabs(s, focused, side, pane, wsId) : null;
   }
-  if (tab?.kind !== 'terminal') return null;
+  if (!isPaneTab(tab)) return null;
   if (tab.workspace) {
     const ws = s.tabs.find((t) => t.id === tab.workspace);
     if (ws?.kind !== 'workspace' || ws.panes.length >= MAX_PANES) return null;
@@ -131,7 +132,7 @@ export function splitTabs(
   };
 }
 
-/** Removes pane `paneId` from split `wsId` (the terminal itself goes too). */
+/** Removes pane `paneId` from split `wsId` (its terminal or file explorer goes too). */
 export function closePaneTabs(s: TabsState, wsId: string, paneId: string): TabsState | null {
   const ws = s.tabs.find((t) => t.id === wsId);
   if (ws?.kind !== 'workspace' || !ws.panes.includes(paneId)) return null;
@@ -161,7 +162,7 @@ export function detachPaneTabs(
 ): TabsState | null {
   const ws = s.tabs.find((t) => t.id === wsId);
   const pane = s.tabs.find((t) => t.id === paneId);
-  if (ws?.kind !== 'workspace' || pane?.kind !== 'terminal' || !ws.panes.includes(paneId)) {
+  if (ws?.kind !== 'workspace' || !isPaneTab(pane) || !ws.panes.includes(paneId)) {
     return null;
   }
   const layout = removeLeaf(ws.layout, paneId);
@@ -198,7 +199,7 @@ export function dropTabs(
   if (tgt.kind === 'workspace') {
     if (!tgt.panes.includes(targetPane)) return null;
     ws = tgt;
-  } else if (tgt.kind === 'terminal' && !tgt.workspace && targetPane === tgt.id) {
+  } else if (isPaneTab(tgt) && !tgt.workspace && targetPane === tgt.id) {
     if (zone === 'center') return null;
     ws = newWorkspace(wsId, tgt.title, leaf(tgt.id));
     created = true;
@@ -212,7 +213,7 @@ export function dropTabs(
   if (src.kind === 'workspace') {
     if (contains(src.layout, targetPane)) return null;
     node = src.layout;
-  } else if (src.kind === 'terminal') {
+  } else if (isPaneTab(src)) {
     if (src.workspace) {
       const o = find(src.workspace);
       if (o?.kind !== 'workspace') return null;
@@ -252,7 +253,7 @@ export function dropTabs(
   }
   for (const id of moved) {
     const t = tabs.find((x) => x.id === id);
-    if (t?.kind === 'terminal') tabs = replace(tabs, { ...t, workspace: next.id });
+    if (isPaneTab(t)) tabs = replace(tabs, { ...t, workspace: next.id });
   }
   const displaced = swap ? tabs.find((t) => t.id === targetPane) : undefined;
 
@@ -261,8 +262,7 @@ export function dropTabs(
     const originLayout = displaced
       ? replaceLeaf(origin.layout, src.id, leaf(targetPane))
       : removeLeaf(origin.layout, src.id);
-    if (displaced?.kind === 'terminal')
-      tabs = replace(tabs, { ...displaced, workspace: origin.id });
+    if (isPaneTab(displaced)) tabs = replace(tabs, { ...displaced, workspace: origin.id });
     if (originLayout) {
       const focused =
         origin.focused === src.id
@@ -277,7 +277,7 @@ export function dropTabs(
     }
   } else {
     // A tab or a whole split: it leaves the tab bar, a swapped pane takes its place there.
-    if (displaced?.kind === 'terminal') {
+    if (isPaneTab(displaced)) {
       tabs = placeTab(replace(tabs, { ...displaced, workspace: undefined }), displaced.id, src.id);
     }
     if (src.kind === 'workspace') tabs = tabs.filter((t) => t.id !== src.id);

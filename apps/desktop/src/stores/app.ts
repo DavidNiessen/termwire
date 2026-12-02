@@ -79,21 +79,37 @@ export interface TerminalTab {
 }
 
 /**
- * A file explorer: one pane, or two side by side once split, each showing a place (this
- * device or a saved host over SFTP) at a folder.
+ * A file explorer showing a place (this device or a saved host over SFTP) at a folder: a tab
+ * of its own, or a pane of a split tab like a terminal.
  */
 export interface ExplorerTab {
   id: string;
   kind: 'explorer';
   title: string;
-  left: PaneSource;
-  /** The second pane of a split; `null` while the tab has one pane. */
-  right: PaneSource | null;
+  place: PaneSource;
+  /** The split tab the explorer is a pane of, if any. */
+  workspace?: string | undefined;
   /** The user renamed the tab: it no longer follows the folder shown. */
   customTitle?: boolean | undefined;
 }
 
-/** A split tab: several terminals arranged in a pane tree. */
+/** What a split tab's panes are: terminals and file explorers. */
+export type PaneTab = TerminalTab | ExplorerTab;
+
+/** Whether `tab` can be a pane of a split (a terminal or a file explorer). */
+export function isPaneTab(tab: Tab | undefined | null): tab is PaneTab {
+  return tab?.kind === 'terminal' || tab?.kind === 'explorer';
+}
+
+/**
+ * Whether `tab` is shown inside another tab rather than in the tab bar: a pane of a split, or
+ * the terminal panel of an editor tab (whose `workspace` is the editor tab's id).
+ */
+export function isHiddenPane(tab: Tab): boolean {
+  return isPaneTab(tab) && Boolean(tab.workspace);
+}
+
+/** A split tab: terminals and file explorers arranged in a pane tree. */
 export interface WorkspaceTab {
   id: string;
   kind: 'workspace';
@@ -217,10 +233,11 @@ interface AppState {
   /** Renames a tab (an empty title gives control back to the remote program). */
   renameTab: (id: string, title: string) => void;
   /**
-   * Splits `id` (a terminal tab, a pane, or a split tab's focused pane) with a new connection
-   * like it on `side`; a plain tab becomes a split tab `wsId`. Returns the new pane's id.
+   * Splits `id` (a terminal or file explorer tab, a pane, or a split tab's focused pane) and
+   * puts `pane` (a new terminal or file explorer) on `side` of it; a plain tab becomes a split
+   * tab `wsId`. Returns the new pane's id.
    */
-  splitPane: (id: string, side: Side, newId: string, wsId: string, cwd?: string) => string | null;
+  splitPane: (id: string, side: Side, pane: PaneTab, wsId: string) => string | null;
   /** Closes one pane of a split; a split left with one pane turns back into a tab. */
   closePane: (wsId: string, paneId: string) => void;
   /** Focuses the next / previous pane of a split (in reading order). */
@@ -302,26 +319,24 @@ export const useApp = create<AppState>()(
         const next = tabs.filter((t) => !gone.has(t.id));
         let active = activeTab;
         if (gone.has(activeTab)) {
-          const visible = next.filter((t) => !(t.kind === 'terminal' && t.workspace));
-          const before = tabs
-            .slice(0, idx)
-            .filter((t) => !(t.kind === 'terminal' && t.workspace) && !gone.has(t.id));
+          const visible = next.filter((t) => !isHiddenPane(t));
+          const before = tabs.slice(0, idx).filter((t) => !isHiddenPane(t) && !gone.has(t.id));
           active = before[before.length - 1]?.id ?? visible[0]?.id ?? VAULT_TAB;
         }
         const remembered =
-          (closing.kind === 'terminal' && !closing.workspace) || closing.kind === 'explorer'
+          isPaneTab(closing) && !closing.workspace
             ? [...get().closedTabs, closing].slice(-MAX_CLOSED)
             : get().closedTabs;
         set({ tabs: next, activeTab: active, closedTabs: remembered });
       },
       closeOthers: (id) => {
         for (const t of get().tabs) {
-          if (t.id !== id && !(t.kind === 'terminal' && t.workspace)) get().closeTab(t.id);
+          if (t.id !== id && !isHiddenPane(t)) get().closeTab(t.id);
         }
         get().activate(id);
       },
       closeToRight: (id) => {
-        const visible = get().tabs.filter((t) => !(t.kind === 'terminal' && t.workspace));
+        const visible = get().tabs.filter((t) => !isHiddenPane(t));
         const i = visible.findIndex((t) => t.id === id);
         if (i < 0) return;
         for (const t of visible.slice(i + 1)) get().closeTab(t.id);
@@ -331,7 +346,10 @@ export const useApp = create<AppState>()(
         const last = closed.pop();
         if (!last) return false;
         const id = crypto.randomUUID();
-        const tab: Tab = last.kind === 'explorer' ? { ...last, id } : cloneTerminal(last, id);
+        const tab: Tab =
+          last.kind === 'explorer'
+            ? { ...last, id, workspace: undefined }
+            : cloneTerminal(last, id);
         set((s) => ({ closedTabs: closed, tabs: [...s.tabs, tab], activeTab: tab.id }));
         return true;
       },
@@ -360,16 +378,11 @@ export const useApp = create<AppState>()(
           }),
         })),
       setRenaming: (renaming) => set({ renaming }),
-      splitPane: (id, side, newId, wsId, cwd) => {
-        const s = get();
-        const target = s.tabs.find((t) => t.id === id);
-        const srcId = target?.kind === 'workspace' ? (target.focused ?? target.panes[0]) : id;
-        const src = s.tabs.find((t) => t.id === srcId);
-        if (src?.kind !== 'terminal') return null;
-        const next = splitTabs(s, id, side, cloneTerminal(src, newId, cwd), wsId);
+      splitPane: (id, side, pane, wsId) => {
+        const next = splitTabs(get(), id, side, pane, wsId);
         if (!next) return null;
         set(next);
-        return newId;
+        return pane.id;
       },
       closePane: (wsId, paneId) => {
         const s = get();
@@ -385,10 +398,9 @@ export const useApp = create<AppState>()(
         }
         if (ws?.kind !== 'workspace' || !ws.panes.includes(paneId)) return;
         const closing = s.tabs.find((t) => t.id === paneId);
-        const closedTabs =
-          closing?.kind === 'terminal'
-            ? [...s.closedTabs, { ...closing, workspace: undefined }].slice(-MAX_CLOSED)
-            : s.closedTabs;
+        const closedTabs = isPaneTab(closing)
+          ? [...s.closedTabs, { ...closing, workspace: undefined }].slice(-MAX_CLOSED)
+          : s.closedTabs;
         const next = closePaneTabs(s, wsId, paneId);
         if (next) {
           set({ ...next, closedTabs });

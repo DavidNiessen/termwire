@@ -960,7 +960,8 @@
     "uploaded": "{{name}} uploaded",
     "permissionsTitle": "Permissions",
     "create": "Create",
-    "openInEditor": "Open in editor"
+    "openInEditor": "Open in editor",
+    "copyToPane": "Copy to pane"
   },
   "shortcuts": {
     "broadcast": "Toggle broadcast",
@@ -1510,7 +1511,11 @@
       "top": "Top",
       "bottom": "Bottom",
       "center": "Swap"
-    }
+    },
+    "splitRightTerminal": "Split right with terminal",
+    "splitDownTerminal": "Split down with terminal",
+    "splitRightExplorer": "Split right with file explorer",
+    "splitDownExplorer": "Split down with file explorer"
   },
   "unlock": {
     "windowsHello": "Windows Hello",
@@ -2215,8 +2220,7 @@
     "onHost": "File explorer on a host",
     "onNamed": "File explorer on {{name}}",
     "split": "Split",
-    "splitHint": "Split: show a second place beside this one to copy files between them",
-    "closePane": "Close pane",
-    "panes": "Panes"
+    "splitHint": "Split: open a file explorer or a terminal beside this one",
+    "closePane": "Close pane"
   }
 }
