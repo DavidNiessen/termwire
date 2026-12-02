@@ -403,7 +403,11 @@ function DocNotices({ doc, tabId, groupId }: { doc: EditorDoc; tabId: string; gr
             onClick={() =>
               void (async () => {
                 if (doc.dirty && !(await saveDoc(doc.id))) return;
-                await closeDoc(tabId, groupId, doc.id);
+                // Closed in every group that shows it, so the waiting program carries on.
+                const w = useEditor.getState().workspaces[tabId];
+                const groups = w?.groups.filter((g) => g.docs.includes(doc.id)) ?? [];
+                for (const g of groups) await closeDoc(tabId, g.id, doc.id);
+                if (groups.length === 0) await closeDoc(tabId, groupId, doc.id);
               })()
             }
           >

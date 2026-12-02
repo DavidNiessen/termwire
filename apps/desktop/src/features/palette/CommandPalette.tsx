@@ -57,7 +57,14 @@ import { editorOfGroup } from '../editor/CodeEditor';
 import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { pickFile, pickFolder } from '../editor/pickers';
-import { activeGroup, setSidebar, splitGroup, toggleSidebar, useEditor } from '../editor/store';
+import {
+  activeGroup,
+  docKey,
+  setSidebar,
+  splitGroup,
+  toggleSidebar,
+  useEditor,
+} from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
 import { toggleTerminalPanel } from '../editor/TerminalPanel';
 import { EntryIcon } from '../files/fileIcons';
@@ -198,8 +205,8 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
             >
               {recent.slice(0, 8).map((r) => (
                 <Command.Item
-                  key={`${r.source.type}:${r.path}`}
-                  value={`recent ${r.path} ${r.source.type}`}
+                  key={docKey(r)}
+                  value={`recent ${r.path} ${docKey(r)}`}
                   keywords={['file', 'open', 'recent']}
                   onSelect={run(() => void openInEditor(r))}
                   className={itemCls}

@@ -7,8 +7,9 @@ const bytes = (s: string) => new TextEncoder().encode(s);
 
 describe('log viewer', () => {
   it('splits complete lines and keeps the rest', () => {
-    const { lines, rest } = splitLines(bytes('a\r\nbé\nunfinished'));
+    const { lines, sizes, rest } = splitLines(bytes('a\r\nbé\nunfinished'));
     expect(lines).toEqual(['a', 'bé']);
+    expect(sizes).toEqual([3, 4]);
     expect(new TextDecoder().decode(rest)).toBe('unfinished');
     expect(splitLines(bytes('x\n')).rest.length).toBe(0);
   });

@@ -173,6 +173,31 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
     updateWorkspace(tab.id, (x) => (x.sidebar ? { ...x, sidebar: null } : x));
   }, [bp, shownDoc, tab.id]);
 
+  // Nothing has the keyboard (a dialog just closed): the editor's keys still work, handed to
+  // the tab's own key handling.
+  useEffect(() => {
+    if (!active) return;
+    const on = (e: globalThis.KeyboardEvent) => {
+      if (e.target !== document.body && e.target !== document.documentElement) return;
+      const { keymap, apple } = useKeymap.getState();
+      if (!actionFor(e, keymap, apple, 'editor')) return;
+      const copy = new KeyboardEvent('keydown', {
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      root.current?.dispatchEvent(copy);
+      if (copy.defaultPrevented) e.preventDefault();
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [active]);
+
   // Files dropped from the system's file manager open here.
   useEffect(() => (active ? listenEditorDrops() : undefined), [active]);
   const dropOver = useEditorDrop((st) => st.over === tab.id);

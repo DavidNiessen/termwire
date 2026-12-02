@@ -124,15 +124,18 @@ export function TableView({ doc }: { doc: EditorDoc }) {
     const span = table?.spans[row];
     if (span) edit(span.start, span.end, '');
   };
+  const handled = useRef(false);
   const onCellKey = (e: KeyboardEvent<HTMLInputElement>) => {
     // Keys typed into a cell are not the cell's own shortcuts (Enter starts editing there).
     e.stopPropagation();
     if (!editing) return;
     if (e.key === 'Escape') {
       e.preventDefault();
+      handled.current = true;
       setEditing(null);
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
+      handled.current = true;
       commitCell(editing.row, editing.col, editing.value);
       const col = editing.col + (e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : 0);
       const row = editing.row + (e.key === 'Enter' ? (e.shiftKey ? -1 : 1) : 0);
@@ -153,7 +156,15 @@ export function TableView({ doc }: { doc: EditorDoc }) {
         value={editing.value}
         onChange={(e) => setEditing({ ...editing, value: e.target.value })}
         onKeyDown={onCellKey}
+        onFocus={() => {
+          handled.current = false;
+        }}
         onBlur={() => {
+          // Enter, Tab and Escape already handled the cell (a removed input may still blur).
+          if (handled.current) {
+            handled.current = false;
+            return;
+          }
           commitCell(row, col, editing.value);
           setEditing(null);
         }}
@@ -236,36 +247,46 @@ export function TableView({ doc }: { doc: EditorDoc }) {
             <span role="columnheader" className={cn(cell, 'text-subtle text-right')}>
               #
             </span>
-            {Array.from({ length: columns }, (_, c) => (
-              <button
-                key={c}
-                type="button"
-                role="columnheader"
-                aria-sort={sort?.col === c ? (sort.asc ? 'ascending' : 'descending') : 'none'}
-                onClick={() =>
-                  setSort((s) =>
-                    s?.col === c ? (s.asc ? { col: c, asc: false } : null) : { col: c, asc: true },
-                  )
-                }
-                onDoubleClick={() => header && startEdit(0, c)}
-                className={cn(
-                  cell,
-                  'hover:bg-text/[0.06] relative flex items-center gap-1 text-left',
-                )}
-              >
-                {header ? cellInput(0, c) : null}
-                <span className="min-w-0 truncate">
-                  {header ? (head[c] ?? '') : `${t('viewer.column')} ${String(c + 1)}`}
+            {Array.from({ length: columns }, (_, c) =>
+              header && editing?.row === 0 && editing.col === c ? (
+                // Editing a header: an input in its cell, not inside the sort button.
+                <span key={c} role="columnheader" className={cn(cell, 'relative')}>
+                  {cellInput(0, c)}
                 </span>
-                {sort?.col === c ? (
-                  sort.asc ? (
-                    <ArrowUp className="size-3 shrink-0" />
-                  ) : (
-                    <ArrowDown className="size-3 shrink-0" />
-                  )
-                ) : null}
-              </button>
-            ))}
+              ) : (
+                <button
+                  key={c}
+                  type="button"
+                  role="columnheader"
+                  aria-sort={sort?.col === c ? (sort.asc ? 'ascending' : 'descending') : 'none'}
+                  onClick={() =>
+                    setSort((s) =>
+                      s?.col === c
+                        ? s.asc
+                          ? { col: c, asc: false }
+                          : null
+                        : { col: c, asc: true },
+                    )
+                  }
+                  onDoubleClick={() => header && startEdit(0, c)}
+                  className={cn(
+                    cell,
+                    'hover:bg-text/[0.06] relative flex items-center gap-1 text-left',
+                  )}
+                >
+                  <span className="min-w-0 truncate">
+                    {header ? (head[c] ?? '') : `${t('viewer.column')} ${String(c + 1)}`}
+                  </span>
+                  {sort?.col === c ? (
+                    sort.asc ? (
+                      <ArrowUp className="size-3 shrink-0" />
+                    ) : (
+                      <ArrowDown className="size-3 shrink-0" />
+                    )
+                  ) : null}
+                </button>
+              ),
+            )}
           </div>
           <div className="relative" style={{ height: body.length * ROW }}>
             {body.slice(first, last).map(({ r, i }, k) => (

@@ -30,12 +30,16 @@ async function openDropped(tabId: string, paths: string[]): Promise<void> {
   const tab = useApp.getState().tabs.find((t) => t.id === tabId);
   // Files of this device join the tab only if it shows this device (or no folder).
   const sameMachine = tab?.kind === 'editor' && (!tab.root || tab.root.source.type === 'local');
+  // The first folder becomes the folder of a tab without one; others open tabs of their own.
+  let needsRoot = tab?.kind === 'editor' && tab.root === null;
   for (const path of paths.slice(0, MAX_FILES)) {
     const entry = await commands.fsStat(local, path).catch(() => null);
     if (!entry) continue;
     if (entry.kind === 'dir') {
-      if (sameMachine && tab.root === null) setRoot(tabId, { source: local, path });
-      else openFolder(local, path);
+      if (needsRoot) {
+        setRoot(tabId, { source: local, path });
+        needsRoot = false;
+      } else openFolder(local, path);
     } else {
       openInEditor({ source: local, path, ...(sameMachine ? { tabId } : {}) });
     }

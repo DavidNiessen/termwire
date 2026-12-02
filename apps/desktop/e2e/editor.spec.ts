@@ -469,6 +469,7 @@ test.describe('editor', () => {
       .getByRole('option', { name: /Restart/ })
       .first()
       .click();
+    await expect(editorLines(page)).toContainText('sudo systemctl restart nginx');
     // The variable's default is selected: typing replaces it.
     await page.keyboard.type('apache2');
     await expect(editorLines(page)).toContainText('sudo systemctl restart apache2');

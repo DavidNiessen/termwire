@@ -5,7 +5,7 @@
  * not synced). Only references are kept, never content; files of terminal sessions are left
  * out (sessions do not survive), and files are read when they are first shown.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { commands } from '@/lib/ipc';
 import { useApp, type FileRef } from '@/stores/app';
@@ -104,6 +104,8 @@ export function useEditorRestore(): void {
   const { settings, loading } = useEditorSettings();
   const enabled = settings.restoreFiles;
   const restored = useRef(false);
+  // Saving starts once what was saved has been read (else it could overwrite the recents).
+  const [read, setRead] = useState(false);
 
   useEffect(() => {
     if (loading || restored.current) return;
@@ -122,11 +124,12 @@ export function useEditorRestore(): void {
         if (!hasTabs && saved && Array.isArray(saved.tabs) && saved.tabs.length > 0)
           restoreFiles(saved);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setRead(true));
   }, [loading, enabled]);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || (enabled && !read)) return;
     if (!enabled) {
       void commands.saveSettings(OPEN_FILES_DOC, null, true).catch(() => undefined);
       return;
@@ -155,5 +158,5 @@ export function useEditorRestore(): void {
       offEditor();
       if (timer) clearTimeout(timer);
     };
-  }, [loading, enabled]);
+  }, [loading, enabled, read]);
 }

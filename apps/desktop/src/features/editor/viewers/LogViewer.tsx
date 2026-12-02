@@ -46,17 +46,26 @@ function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
 const decoder = new TextDecoder('utf-8');
 const decode = (b: Uint8Array) => decoder.decode(b).replace(/\r$/, '');
 
-/** Splits `bytes` at line feeds: the complete lines and the bytes after the last one. */
-export function splitLines(bytes: Uint8Array): { lines: string[]; rest: Uint8Array } {
+/**
+ * Splits `bytes` at line feeds: the complete lines, their sizes in bytes (line feed included)
+ * and the bytes after the last one.
+ */
+export function splitLines(bytes: Uint8Array): {
+  lines: string[];
+  sizes: number[];
+  rest: Uint8Array;
+} {
   const lines: string[] = [];
+  const sizes: number[] = [];
   let start = 0;
   for (let i = 0; i < bytes.length; i++) {
     if (bytes[i] === 0x0a) {
       lines.push(decode(bytes.subarray(start, i)));
+      sizes.push(i + 1 - start);
       start = i + 1;
     }
   }
-  return { lines, rest: bytes.slice(start) };
+  return { lines, sizes, rest: bytes.slice(start) };
 }
 
 /** The severity a log line shows, for its colour. */
@@ -69,8 +78,12 @@ export function levelOf(line: string): 'error' | 'warn' | null {
 
 interface State {
   lines: string[];
+  /** Size in bytes of each line (with its line feed). */
+  sizes: number[];
   /** Byte offset where the loaded part starts (0: the start of the file). */
   start: number;
+  /** `start` is the start of a line (`head` is empty), not the middle of one. */
+  atLine: boolean;
   /** Byte offset up to which the file was read. */
   end: number;
   /** Bytes of the first loaded line when it may be incomplete (start > 0). */
@@ -130,9 +143,9 @@ export function LogViewer({ doc }: { doc: EditorDoc }) {
           head = nl < 0 ? bytes : bytes.slice(0, nl);
           bytes = nl < 0 ? new Uint8Array() : bytes.subarray(nl + 1);
         }
-        const { lines, rest } = splitLines(bytes);
+        const { lines, sizes, rest } = splitLines(bytes);
         setSize(total);
-        set({ lines, start, end: at, head, tail: rest });
+        set({ lines, sizes, start, atLine: start === 0, end: at, head, tail: rest });
       } catch (e) {
         if (!run.cancelled) setError(errorMessage(e));
       }
@@ -158,7 +171,15 @@ export function LogViewer({ doc }: { doc: EditorDoc }) {
           setSize(total);
           if (total < s.end) {
             // Truncated: show it from the start again.
-            set({ lines: [], start: 0, end: 0, head: new Uint8Array(), tail: new Uint8Array() });
+            set({
+              lines: [],
+              sizes: [],
+              start: 0,
+              atLine: true,
+              end: 0,
+              head: new Uint8Array(),
+              tail: new Uint8Array(),
+            });
             return;
           }
           if (total === s.end) return;
@@ -170,17 +191,29 @@ export function LogViewer({ doc }: { doc: EditorDoc }) {
             at += piece.length;
           }
           const cur = stateRef.current ?? s;
-          const { lines, rest } = splitLines(bytes);
-          let all = cur.lines.concat(lines);
-          let start = cur.start;
-          let head: Uint8Array = cur.head;
-          if (all.length > MAX_LINES) {
-            // Drop the oldest lines; earlier parts can be loaded again.
-            all = all.slice(all.length - MAX_LINES);
-            start = -1;
+          const split = splitLines(bytes);
+          let lines = cur.lines.concat(split.lines);
+          let sizes = cur.sizes.concat(split.sizes);
+          let { start, head, atLine } = cur;
+          if (lines.length > MAX_LINES) {
+            // Drop the oldest lines; they can be loaded again from where they start.
+            const drop = lines.length - MAX_LINES;
+            const first = start === 0 || atLine ? start : start + head.length + 1;
+            start = first + sizes.slice(0, drop).reduce((a, b) => a + b, 0);
+            lines = lines.slice(drop);
+            sizes = sizes.slice(drop);
             head = new Uint8Array();
+            atLine = true;
           }
-          set({ lines: all, start, end: s.end + (bytes.length - s.tail.length), head, tail: rest });
+          set({
+            lines,
+            sizes,
+            start,
+            atLine,
+            end: s.end + (bytes.length - s.tail.length),
+            head,
+            tail: split.rest,
+          });
         } catch {
           // The file is gone or the connection dropped: try again on the next tick.
         } finally {
@@ -199,18 +232,28 @@ export function LogViewer({ doc }: { doc: EditorDoc }) {
     busy.current = true;
     try {
       const from = Math.max(0, s.start - CHUNK);
-      let bytes = concat(await read(from, s.start - from), s.head);
+      let bytes: Uint8Array = concat(await read(from, s.start - from), s.head);
       let head: Uint8Array = new Uint8Array();
       if (from > 0) {
         const nl = bytes.indexOf(0x0a);
         head = nl < 0 ? bytes : bytes.slice(0, nl);
         bytes = nl < 0 ? new Uint8Array() : bytes.subarray(nl + 1);
       }
-      // The last of these lines is the first loaded line, now complete.
-      const { lines } = splitLines(concat(bytes, new Uint8Array([0x0a])));
+      // The first loaded line was cut (its rest is `head`): complete it. At a line start the
+      // read part ends with its line feed already.
+      const split = splitLines(s.atLine ? bytes : concat(bytes, new Uint8Array([0x0a])));
+      const lines = split.lines.concat(split.rest.length > 0 ? [decode(split.rest)] : []);
+      const sizes = split.sizes.concat(split.rest.length > 0 ? [split.rest.length] : []);
       const cur = stateRef.current ?? s;
       const before = lines.length;
-      set({ ...cur, lines: lines.concat(cur.lines), start: from, head });
+      set({
+        ...cur,
+        lines: lines.concat(cur.lines),
+        sizes: sizes.concat(cur.sizes),
+        start: from,
+        atLine: from === 0,
+        head,
+      });
       // Keep the view where it was.
       const el = box.current;
       if (el) el.scrollTop += before * ROW;
@@ -251,20 +294,21 @@ export function LogViewer({ doc }: { doc: EditorDoc }) {
   const first = Math.max(0, Math.floor(scroll / ROW) - OVERSCAN);
   const last = Math.min(shown.length, Math.ceil((scroll + height) / ROW) + OVERSCAN);
   const needle = filter.trim().toLowerCase();
+  const finder = needle ? new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') : null;
   const mark = (line: string) => {
     const text = line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)}…` : line;
-    if (!needle) return text;
+    if (!finder) return text;
+    // Matched on the text itself (lower-casing can change lengths).
     const parts: React.ReactNode[] = [];
-    const lower = text.toLowerCase();
     let at = 0;
-    for (let i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, i + needle.length)) {
-      parts.push(text.slice(at, i));
+    for (const m of text.matchAll(finder)) {
+      parts.push(text.slice(at, m.index));
       parts.push(
-        <mark key={i} className="bg-warning-soft text-text rounded-[2px]">
-          {text.slice(i, i + needle.length)}
+        <mark key={m.index} className="bg-warning-soft text-text rounded-[2px]">
+          {m[0]}
         </mark>,
       );
-      at = i + needle.length;
+      at = m.index + m[0].length;
     }
     parts.push(text.slice(at));
     return parts;

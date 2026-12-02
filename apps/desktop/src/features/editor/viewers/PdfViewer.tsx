@@ -160,8 +160,16 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
   const [pageInput, setPageInput] = useState('1');
   const [search, setSearch] = useState('');
   // Pages with hits, for the query they were found for.
-  const [found, setFound] = useState<{ query: string; pages: number[] } | null>(null);
-  const texts = useRef(new Map<number, string>());
+  const [found, setFound] = useState<{
+    pdf: PDFDocumentProxy;
+    query: string;
+    pages: number[];
+  } | null>(null);
+  // Page texts of the document they were read from (a changed file is read again).
+  const texts = useRef<{ pdf: PDFDocumentProxy | null; pages: Map<number, string> }>({
+    pdf: null,
+    pages: new Map(),
+  });
   const box = useRef<HTMLDivElement>(null);
   const query = search.trim().toLowerCase();
 
@@ -172,8 +180,10 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
     const timer = setTimeout(() => {
       void (async () => {
         const pages: number[] = [];
+        if (texts.current.pdf !== pdf) texts.current = { pdf, pages: new Map() };
+        const cache = texts.current.pages;
         for (let i = 1; i <= pdf.numPages; i++) {
-          let text = texts.current.get(i);
+          let text = cache.get(i);
           if (text === undefined) {
             const p = await pdf.getPage(i);
             const content = await p.getTextContent();
@@ -181,12 +191,12 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
               .map((it) => ('str' in it ? it.str : ''))
               .join(' ')
               .toLowerCase();
-            texts.current.set(i, text);
+            cache.set(i, text);
           }
           if (run.cancelled) return;
           if (text.includes(query)) pages.push(i);
         }
-        setFound({ query, pages });
+        setFound({ pdf, query, pages });
       })();
     }, 250);
     return () => {
@@ -194,7 +204,7 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
       clearTimeout(timer);
     };
   }, [pdf, query]);
-  const hits = query !== '' && found?.query === query ? found.pages : null;
+  const hits = query !== '' && found?.query === query && found.pdf === pdf ? found.pages : null;
 
   useEffect(() => {
     if (!url.data) return;

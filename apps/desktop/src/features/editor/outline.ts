@@ -198,14 +198,16 @@ export function useOutline(docId: string | null, ready: boolean): OutlineItem[] 
     // Language services start after the file opens: ask again a few times while empty.
     let retries = 4;
     const update = () => {
-      void outlineFor(model).then((items) => {
-        if (stale) return;
-        setState({ docId, items });
-        if ((items === null || items.length === 0) && retries-- > 0) {
-          if (timer) clearTimeout(timer);
-          timer = setTimeout(update, 1500);
-        }
-      });
+      void outlineFor(model)
+        .catch(() => null)
+        .then((items) => {
+          if (stale) return;
+          setState({ docId, items });
+          if ((items === null || items.length === 0) && retries-- > 0) {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(update, 1500);
+          }
+        });
     };
     update();
     const sub = model.onDidChangeContent(() => {

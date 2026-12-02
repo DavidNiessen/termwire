@@ -39,7 +39,7 @@ interface SnippetController {
 
 /**
  * Inserts snippet `script` at the cursor of `ed`, once the command palette (or menu) that asked
- * for it has closed and given focus back.
+ * for it has closed (with its animation) and given focus back.
  */
 export function insertSnippet(ed: editor.ICodeEditor, script: string): void {
   setTimeout(() => {
@@ -49,5 +49,5 @@ export function insertSnippet(ed: editor.ICodeEditor, script: string): void {
     ed.focus();
     if (controller) controller.insert(toEditorSnippet(script));
     else ed.trigger('termwire', 'type', { text: script });
-  }, 60);
+  }, 250);
 }
