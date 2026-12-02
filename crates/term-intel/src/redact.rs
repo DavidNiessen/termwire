@@ -22,6 +22,9 @@ pub const MASK: &str = "[redacted]";
 /// passed through unscanned).
 const MAX_INPUT: usize = 4 * 1024 * 1024;
 
+/// Extra passes over masked text (see [`redact_counted`]).
+const MAX_PASSES: usize = 8;
+
 /// `text` with the secrets it recognises replaced by [`MASK`], and how many were replaced.
 #[must_use]
 pub fn redact_counted(text: &str) -> (String, usize) {
@@ -31,8 +34,19 @@ pub fn redact_counted(text: &str) -> (String, usize) {
     }
     let text = &text[..end];
     let mut count = 0;
-    let without_keys = private_keys(text, &mut count);
-    let out = tokens(&without_keys, &mut count);
+    let mut out = tokens(&private_keys(text, &mut count), &mut count);
+    // Masking can bring another secret to light (a quote masked away turns what follows into
+    // a URL with a password, …). Mask again until nothing changes, so that masking masked text
+    // changes nothing; each pass only replaces text with masks, so this settles quickly.
+    for _ in 0..MAX_PASSES {
+        let mut more = 0;
+        let next = tokens(&private_keys(&out, &mut more), &mut more);
+        if next == out {
+            break;
+        }
+        out = next;
+        count += more;
+    }
     (out, count)
 }
 
@@ -485,6 +499,17 @@ mod tests {
             let once = redact(s);
             assert_eq!(redact(&once), once, "{s}");
         }
+    }
+
+    #[test]
+    fn masking_settles_when_a_mask_reveals_a_secret() {
+        // Found by fuzzing: the first pass masks a value whose end hid a URL with a password.
+        let input = String::from_utf8_lossy(
+            b"\\x95uuuuuuuuuuuu;I\\xefuu\\x8auuuuuuuuuuuuuu\\xfe0!ted://\\x8c\\x8c\\x87\\x8capikey=s\\xff\\xff\\xd7\\x8c\\x8c\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xb6\\x00uuuuuuuuu://E\\x00\\x00\\x00\\x00\\x00\\x00\\x01_\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x0cte\\x9a\\x00\\x00\\x00\\x00\\x00\\x00s:\\x00\\x00\\x00\\x00\\x00\\x00\\x002\\x95\\x01\\x00e\\x00@:",
+        )
+        .into_owned();
+        let once = redact(&input);
+        assert_eq!(redact(&once), once);
     }
 
     #[test]
