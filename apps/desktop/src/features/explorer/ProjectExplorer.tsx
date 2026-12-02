@@ -3,9 +3,10 @@
  * The project explorer, as Warp's: a panel on the left of terminal and editor tabs (toggled
  * from the tab bar or with Mod+\) that shows the folder the active terminal is in, on this
  * device or on the terminal's host, and follows it as it changes directory; in a tab without a
- * terminal, the folder of its editor. Its top bar switches between the files, search, source
- * control (changes of the repository), problems (of the open files) and outline (of the file
- * the editor shows). Files open beside the terminal, as a split, as in Warp; folders expand.
+ * terminal, the folder of its editor. Its top bar switches between the files (with a search
+ * field above them: file names and find in files), source control (changes of the repository),
+ * problems (of the open files) and outline (of the file the editor shows). Files open beside
+ * the terminal, as a split, as in Warp; folders expand.
  *
  * Right-click adds what a terminal needs: change to a folder, insert a path at the prompt,
  * copy a path relative to the working directory. Entries can be dragged onto a terminal to
@@ -30,7 +31,6 @@ import {
   LocateFixed,
   MoreHorizontal,
   RefreshCw,
-  Search,
   SquareTerminal,
   TextCursorInput,
   X,
@@ -54,7 +54,6 @@ import { holds } from '../editor/openTarget';
 import { OutlinePanel } from '../editor/OutlinePanel';
 import { ProblemsPanel } from '../editor/ProblemsPanel';
 import { quotePath, windowsShell } from '../editor/run';
-import { FolderSearch } from '../editor/SearchPanel';
 import { sourceKey, useEditor } from '../editor/store';
 import { copyText, createFile, createFolder, revealInFileExplorer } from '../files/actions';
 import { collapseAll, FileTree, refreshTree, type EntryDecoration } from '../files/FileTree';
@@ -66,6 +65,7 @@ import { sendInput, terminalRegistry } from '../terminal/registry';
 import { focusPaneElement } from '../workspaces/paneFocus';
 import { explorerOwner } from './context';
 import { entryMenu } from './entryMenu';
+import { ExplorerSearch } from './ExplorerSearch';
 import { relativeTo } from './relative';
 import { useExplorer, type ExplorerView } from './store';
 
@@ -265,6 +265,8 @@ function FilesPane({
   const qc = useQueryClient();
   const showHidden = useExplorer((s) => s.showHidden);
   const reveal = useExplorer((s) => s.reveal);
+  // While the search field has text, its results show instead of the tree (kept as it is).
+  const searching = useExplorer((s) => s.query.trim() !== '');
   const [compareWith, setCompareWith] = useState<FileRef | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const { source } = root;
@@ -303,9 +305,10 @@ function FilesPane({
     [source, repos],
   );
 
-  // Opened from the keyboard: the tree takes it.
+  // Opened from the keyboard: the tree takes it (find in files: the search field).
   useEffect(() => {
-    if (focusNonce > 0) box.current?.querySelector<HTMLElement>('[role="tree"]')?.focus();
+    if (focusNonce > 0 && !useExplorer.getState().focusSearch)
+      box.current?.querySelector<HTMLElement>('[data-tree-dir]')?.focus();
   }, [focusNonce]);
 
   const pin = (path: string) =>
@@ -384,8 +387,14 @@ function FilesPane({
 
   return (
     <div ref={box} className="flex min-h-0 flex-1 flex-col">
+      <ExplorerSearch root={here} near={near} />
       {/* The folder itself, as the open top node of the tree (its actions show on hover). */}
-      <div className="group/root hover:bg-text/[0.04] mx-1 mt-1 flex h-8 shrink-0 items-center gap-0.5 rounded-md pr-0.5 pl-1.5">
+      <div
+        className={cn(
+          'group/root hover:bg-text/[0.04] mx-1 mt-1 flex h-8 shrink-0 items-center gap-0.5 rounded-md pr-0.5 pl-1.5',
+          searching && 'hidden',
+        )}
+      >
         <ChevronDown className="text-subtle size-3.5 shrink-0" aria-hidden />
         <FolderOpen className="text-accent-text ml-1 size-4 shrink-0" aria-hidden />
         <span
@@ -445,7 +454,7 @@ function FilesPane({
         showHidden={showHidden}
         selected={target?.path ?? null}
         reveal={target?.path ?? null}
-        className="flex-1 pl-3.5"
+        className={cn('flex-1 pl-3.5', searching && 'hidden')}
         onOpen={(e, how) => openInEditor({ source, path: e.path, preview: how.preview, ...opts })}
         menuFor={(e) => [
           ...terminalItems(e),
@@ -516,6 +525,12 @@ export function ProjectExplorer({ className }: { className?: string }) {
         back();
         return;
       }
+      // Find in files from inside the panel: the search field.
+      if (actionFor(e, keymap, apple, 'editor') === 'findInFiles') {
+        e.preventDefault();
+        useExplorer.getState().findInFiles();
+        return;
+      }
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if ((e.target as HTMLElement).closest('input, textarea, [role="menu"]')) return;
       e.preventDefault();
@@ -532,15 +547,6 @@ export function ProjectExplorer({ className }: { className?: string }) {
   else if (!term && !editor) body = hint(t('explorer.noTerminal'));
   else if (!source) body = hint(t('explorer.notReachable'));
   else if (!root) body = null;
-  else if (view === 'search')
-    body = (
-      <FolderSearch
-        key={`${sourceKey(root.source)}\n${root.path}`}
-        root={rootRef}
-        near={near}
-        focus={focusNonce > 0}
-      />
-    );
   else if (view === 'git') body = <GitPanel root={rootRef} near={near} />;
   else
     body = <FilesPane term={term} editor={editor} root={root} cwd={cwd} focusNonce={focusNonce} />;
@@ -562,12 +568,6 @@ export function ProjectExplorer({ className }: { className?: string }) {
           label={t('explorer.files')}
           icon={<FolderTree />}
           shortcut="toggleSidebar"
-        />
-        <ViewTab
-          view="search"
-          label={t('explorer.search')}
-          icon={<Search />}
-          shortcut="findInFiles"
         />
         <ViewTab
           view="git"

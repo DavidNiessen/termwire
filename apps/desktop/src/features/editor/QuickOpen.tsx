@@ -29,7 +29,8 @@ import { detectTasks, lastTask, runTask, type Task } from './tasks';
 const itemCls =
   'flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3';
 
-function Highlight({
+/** `text` with the characters at `positions` (less `offset`) marked, as fuzzy matches show. */
+export function Highlight({
   text,
   positions,
   offset = 0,

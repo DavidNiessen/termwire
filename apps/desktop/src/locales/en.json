@@ -1749,10 +1749,7 @@
     "foldAll": "Fold all",
     "unfoldAll": "Unfold all",
     "allCommands": "All editor commands",
-    "search": "Search",
     "searchResults": "Search results",
-    "searchNeedsFolder": "Open a folder to search in its files.",
-    "toggleReplace": "Toggle replace",
     "matchCase": "Match case",
     "wholeWord": "Match whole word",
     "useRegex": "Use regular expression",
@@ -1760,8 +1757,6 @@
     "replaceInFile": "Replace in {{name}}",
     "replaced_one": "Replaced {{count}} match in {{files}}. Review and save them.",
     "replaced_other": "Replaced {{count}} matches in {{files}}. Review and save them.",
-    "showFilters": "Files to include or exclude…",
-    "hideFilters": "Hide filters",
     "include": "Files to include",
     "exclude": "Files to exclude",
     "includePlaceholder": "Files to include (e.g. *.ts, src/)",
@@ -1815,7 +1810,8 @@
     "saveWithSudo": "Save with sudo",
     "sudoUnavailable": "Saving with sudo works on Linux, macOS and servers.",
     "sudoPassword": "Enter your password for sudo in the terminal panel to save.",
-    "revealInExplorer": "Reveal in project explorer"
+    "revealInExplorer": "Reveal in project explorer",
+    "filters": "Files to include or exclude"
   },
   "editorAi": {
     "title": "Local AI",
@@ -2187,7 +2183,6 @@
   "explorer": {
     "label": "Project explorer",
     "files": "Files",
-    "search": "Search",
     "close": "Close the project explorer",
     "toggle": "Project explorer",
     "cdHere": "Change to this folder",
@@ -2201,7 +2196,18 @@
     "git": "Source control",
     "problems": "Problems",
     "outline": "Outline",
-    "followEditor": "Follow the editor's folder"
+    "followEditor": "Follow the editor's folder",
+    "searchField": "Search files",
+    "searchIn": "Search in {{name}}",
+    "clearSearch": "Clear the search",
+    "searchResults": "Search results",
+    "fileNames": "File names",
+    "contents": "Contents",
+    "moreNames_one": "{{count}} more file",
+    "moreNames_other": "{{count}} more files",
+    "fewerNames": "Show fewer",
+    "noResults": "Nothing found.",
+    "noContentMatches": "No file contains it."
   },
   "explorerTab": {
     "label": "File explorer",
