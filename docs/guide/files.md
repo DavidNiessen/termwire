@@ -55,7 +55,7 @@ The search stays while you switch views. On servers the contents are searched th
 
 ## Source control
 
-The branch of the folder's repository, the commits to pull and to push, and its changed files, staged and not staged: compare, stage, discard and commit them. See [The editor → Git](./editor.md#git).
+The branch of the folder's repository, the commits to pull and to push, and its changed files, staged and not staged: compare, stage, discard and commit them. Click the branch to switch to another one, check out a remote branch or create a branch; when your changes are in the way, Termwire offers to stash them first. See [The editor → Git](./editor.md#git) and [Switching branches](./editor.md#switching-branches).
 
 ## Problems
 
