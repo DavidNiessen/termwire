@@ -86,6 +86,10 @@ async function twOpen(page: Page, file: string) {
   await inTerminal(page, `tw open ${file}`);
   const name = file.split('/').pop()?.replace(/:\d+$/, '') ?? file;
   await expect(docTab(page, name)).toHaveAttribute('aria-selected', 'true');
+  // As in Warp, the file takes the keyboard: wait for it before typing elsewhere.
+  await expect
+    .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.monaco-editor'))))
+    .toBe(true);
 }
 
 /** Gives the keyboard to the editor pane on screen (a click on its header). */
@@ -124,6 +128,7 @@ async function quickOpen(page: Page, query: string) {
   const name = query.replace(/:\d+$/, '');
   await expect(page.getByRole('option').first()).toContainText(name.slice(0, 3));
   await expect(page.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[cmdk-input]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('[cmdk-input]')).toHaveCount(0);
 }

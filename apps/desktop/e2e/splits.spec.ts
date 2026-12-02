@@ -87,6 +87,8 @@ test('splits a terminal with a file explorer and moves the keyboard between them
   // Alt+arrows move between the terminal and the file explorer, as between terminals.
   await page.keyboard.press('Alt+ArrowLeft');
   expect((await panes(page)).map((p) => p.focused)).toEqual([true, false]);
+  // The terminal takes the keyboard on the next frame.
+  await expect(page.locator('.xterm-helper-textarea:focus')).toHaveCount(1);
   await page.keyboard.type('whoami\r');
   await expect.poll(() => terminalText(page)).toContain('\nyou\n');
   await page.keyboard.press('Alt+ArrowRight');

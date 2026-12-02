@@ -128,6 +128,17 @@ export function editorOptions(
   };
 }
 
+/**
+ * Whether `ed` may take the keyboard as its file shows: only from nowhere or from its own pane,
+ * never from a dialog or another pane the keyboard moved to while the file was loading.
+ */
+function mayTakeFocus(ed: MonacoEditor.IStandaloneCodeEditor): boolean {
+  const active = document.activeElement;
+  if (!active || active === document.body || active === document.documentElement) return true;
+  const pane = ed.getContainerDomNode().closest('[data-editor-pane]');
+  return Boolean(pane?.contains(active));
+}
+
 function trackCursor(ed: MonacoEditor.IStandaloneCodeEditor, paneId: string): void {
   const pos = ed.getPosition();
   const model = ed.getModel();
@@ -360,7 +371,7 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
     shown.current = docId;
     const state = viewStates.get(`${paneId}\n${docId}`);
     if (state) ed.restoreViewState(state);
-    if (visible) ed.focus();
+    if (visible && mayTakeFocus(ed)) ed.focus();
     trackCursor(ed, paneId);
   }, [ed, ready, docId, paneId, visible]);
 
@@ -370,7 +381,7 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
     const pos = { lineNumber: reveal.line, column: reveal.column };
     ed.setPosition(pos);
     ed.revealPositionInCenter(pos);
-    ed.focus();
+    if (mayTakeFocus(ed)) ed.focus();
     updateDoc(docId, { reveal: null });
   }, [ed, ready, reveal, docId]);
 

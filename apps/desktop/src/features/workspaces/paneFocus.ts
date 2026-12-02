@@ -28,7 +28,9 @@ export function focusPaneElement(id: string): void {
   const editor = document.querySelector<HTMLElement>(`[data-editor-pane="${CSS.escape(id)}"]`);
   if (editor) {
     if (editor.contains(document.activeElement)) return;
-    const text = editor.querySelector<HTMLElement>('.monaco-editor textarea');
+    const text = editor.querySelector<HTMLElement>(
+      '.monaco-editor .native-edit-context, .monaco-editor textarea.inputarea',
+    );
     (text ?? editor).focus({ preventScroll: true });
     return;
   }
