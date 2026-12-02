@@ -69,6 +69,9 @@ pub struct ModelManager {
     dir: PathBuf,
     downloader: Downloader,
     state: Arc<Mutex<State>>,
+    /// One load at a time: a second caller (the first AI request after a start racing another
+    /// one) waits for the model the first is loading instead of failing as busy.
+    loading: tokio::sync::Mutex<()>,
     /// Replaces the catalog URL (unit tests point it at a mock server).
     url_override: Option<String>,
 }
@@ -122,6 +125,7 @@ impl ModelManager {
             dir: app_data_dir.as_ref().join("local-ai").join("models"),
             downloader,
             state: Arc::default(),
+            loading: tokio::sync::Mutex::new(()),
             url_override: None,
         }
     }
@@ -302,10 +306,13 @@ impl ModelManager {
         model: &'static ModelEntry,
         options: EngineOptions,
     ) -> Result<Arc<Engine>> {
-        if let Some((id, engine)) = &lock(&self.state).engine
-            && *id == model.id
-        {
-            return Ok(engine.clone());
+        if let Some(engine) = self.loaded(model) {
+            return Ok(engine);
+        }
+        let _one_at_a_time = self.loading.lock().await;
+        // It may have been loaded while this call waited.
+        if let Some(engine) = self.loaded(model) {
+            return Ok(engine);
         }
         let Some((path, _)) = self.installed(model) else {
             return Err(Error::NotInstalled(model.id.to_owned()));
@@ -323,6 +330,14 @@ impl ModelManager {
                 guard.finish(Some(Transient::Failed(e.to_string())));
                 Err(e)
             }
+        }
+    }
+
+    /// The active engine if it runs `model`.
+    fn loaded(&self, model: &ModelEntry) -> Option<Arc<Engine>> {
+        match &lock(&self.state).engine {
+            Some((id, engine)) if *id == model.id => Some(engine.clone()),
+            _ => None,
         }
     }
 
@@ -488,6 +503,28 @@ mod tests {
             Err(Error::NotInstalled(_))
         ));
         assert!(manager.engine().is_none());
+    }
+
+    #[tokio::test]
+    async fn concurrent_loads_wait_for_each_other() {
+        let data = b"not a gguf either".to_vec();
+        let model = fake_model(&data);
+        let (_server, _dir, manager) = setup(&data).await;
+        manager
+            .install(model, |_| {}, &CancellationToken::new())
+            .await
+            .expect("install");
+        // Two callers at once (the first AI request after a start, and another): neither is
+        // refused as busy; both get the load's own outcome.
+        let (a, b) = tokio::join!(
+            manager.load(model, EngineOptions::default()),
+            manager.load(model, EngineOptions::default()),
+        );
+        for result in [a, b] {
+            let err = result.expect_err("cannot load");
+            assert!(!matches!(err, Error::Busy(_)), "{err:?}");
+        }
+        manager.unload();
     }
 
     #[tokio::test]
