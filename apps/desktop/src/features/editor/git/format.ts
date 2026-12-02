@@ -38,7 +38,8 @@ export function blameLabel(
   uncommitted: string,
 ): string {
   if (b.uncommitted) return uncommitted;
-  const summary = b.summary.length > 72 ? `${b.summary.slice(0, 71)}…` : b.summary;
+  // Short: a note beside the code, not a second line of text.
+  const summary = b.summary.length > 40 ? `${b.summary.slice(0, 39).trimEnd()}…` : b.summary;
   return `${b.author}, ${relativeTime(b.time, now, locale)} • ${summary}`;
 }
 

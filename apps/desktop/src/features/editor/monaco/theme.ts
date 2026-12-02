@@ -206,7 +206,8 @@ export function buildTheme(input: ThemeInput): editor.IStandaloneThemeData {
       'editor.background': background,
       'editor.foreground': foreground,
       'editorGutter.background': background,
-      'minimap.background': background,
+      // Opaque: long lines run on under the minimap, which must cover them.
+      'minimap.background': solid,
       'editorStickyScroll.background': solid,
       'editorStickyScrollHover.background': over(hover, solid),
       'editorStickyScroll.shadow': alpha('#000000', dark ? 0.4 : 0.12),

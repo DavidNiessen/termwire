@@ -255,6 +255,31 @@ test.describe('git', () => {
     await expect(blame).toContainText('Grace Hopper');
   });
 
+  test('keeps the cursor before the blame note', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', SITE);
+    await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    const blame = page.locator('.monaco-editor:visible .tw-git-blame');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+Home');
+    await expect(blame).toHaveCount(1);
+    // A click far right of the line's end, with the note shown: the cursor goes to the end of
+    // the text, not past the note. (The note is drawn again after a short wait: retry until
+    // it holds still.)
+    await expect(async () => {
+      const note = await blame.boundingBox({ timeout: 1000 });
+      if (!note) throw new Error('no blame note');
+      await page.mouse.click(note.x + note.width + 40, note.y + note.height / 2);
+      const cursor = await page
+        .locator('.monaco-editor:visible .cursor')
+        .first()
+        .boundingBox({ timeout: 1000 });
+      if (!cursor) throw new Error('no cursor');
+      expect(cursor.x).toBeLessThan(note.x);
+    }).toPass({ timeout: 15_000 });
+  });
+
   test('compares a version from the file history with the file', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open folder', SITE);

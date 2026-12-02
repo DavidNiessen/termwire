@@ -13,6 +13,7 @@ import { commands, type GitBlameLine } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 
 import { docOfUri } from '../documents';
+import { monacoIfLoaded } from '../monaco/loader';
 import { useEditor } from '../store';
 import { blameLabel, mapLine } from './format';
 import { diffLines } from './lineDiff';
@@ -67,7 +68,12 @@ export function useInlineBlame(
           },
           options: {
             showIfCollapsed: true,
-            after: { content: label, inlineClassName: 'tw-git-blame' },
+            after: {
+              content: label,
+              inlineClassName: 'tw-git-blame',
+              // The cursor stays before the note (never after it, a tab's width further on).
+              cursorStops: monacoIfLoaded()?.editor.InjectedTextCursorStops.Left,
+            },
           },
         },
       ]);
