@@ -12,6 +12,7 @@ Termwire has a full code editor built in, based on [Monaco](https://microsoft.gi
 - **From the terminal**: <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the output of `ls`, a compiler error such as `src/main.rs:12:5`, a stack trace or `git status`. See [Opening files from the terminal](#opening-files-from-the-terminal).
 - **With `tw`**: run `tw open notes.md` in a terminal with shell integration.
 - **From the [Files tab](./files.md) and [SFTP](./sftp.md)**: double-click a file (or choose **Open with system app** to use another program; **Settings → Editor → Open files with** sets the default).
+- **From your file manager**: once Termwire is the [default app](#termwire-as-the-default-app-for-files) for a type, double-click a file in Explorer, Finder or your Linux file manager.
 - **From the command palette** (<kbd>Mod</kbd>+<kbd>K</kbd>): **Open file…**, **Open folder…** and **New file**.
 
 An editor tab is rooted at a folder, shown in its **Explorer**. A file you open from a terminal goes to the editor tab whose folder holds it, or to a new one rooted at the terminal's working directory. Files from different hosts never share a tab.
@@ -107,6 +108,44 @@ A server starts for the project around a file: the closest folder with a marker 
 The status bar shows the server of the current file and what it is doing; click it to **Restart**, **Stop** or **Show log**. **Settings → Editor → Language servers** turns servers on and off, changes their commands, adds servers of your own (any program that speaks LSP over standard input and output) and lists the trusted folders. These settings stay on the device and are never synced, because they name programs on this computer. Termwire only starts commands from this list, never one sent by the UI.
 
 Language servers work on files on this device. Files on servers get the editor's built-in language features.
+
+## Termwire as the default app for files
+
+On Windows, macOS and Linux, Termwire can open files from your file manager: double-click a Markdown file and it opens in the editor with its preview, or a PNG in the image viewer. Turn this on per group of file types in **Settings → Editor → Open files with Termwire**:
+
+| Group           | Files                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| Text and code   | `.txt`, `.log`, and source code such as `.py`, `.rs`, `.js`, `.ts`, `.go`, `.c`, `.java`, `.sql`, `.sh` |
+| Markdown        | `.md`, `.markdown`, `.mdx` and the other Markdown extensions                                            |
+| Data and config | JSON, YAML, TOML, XML, INI, `.conf`, `.properties`, `.env`, CSV and TSV                                 |
+| Images          | PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG                                                               |
+| Video and audio | MP4, M4V, WebM, MOV, OGV, MKV, MP3, M4A, AAC, WAV, OGG, Opus, FLAC                                      |
+| PDF             | PDF documents                                                                                           |
+
+A file opened this way goes to the running Termwire, like `termwire open FILE`, and waits until you unlock the vault. Every change is made for your user only (no administrator rights), and switching a group off removes what was added. Web pages (`.html`), programs (`.exe`, `.bat`, `.cmd`) and desktop entries are never claimed, because another app should run or show them.
+
+### Windows
+
+Windows does not let any app make itself the default for a file type: the choice is stored with a hash only Windows itself writes, so that programs cannot take over file types behind your back. Termwire registers itself as a candidate, and you make the choice:
+
+- Each group gets a ProgID (`Termwire.Text`, `Termwire.Markdown`, `Termwire.Data`, `Termwire.Image`, `Termwire.Media`, `Termwire.Pdf`) that runs `termwire.exe open "<file>"`, and every extension of the group lists it under `Software\Classes\.<ext>\OpenWithProgids`. `Software\Classes\Applications\termwire.exe` (with `SupportedTypes`) names the types Termwire is offered for, and the extensions are added to Termwire's capabilities, so Termwire is listed in **Settings → Apps → Default apps → Termwire**, all under `HKEY_CURRENT_USER`.
+- Termwire then shows up in **Open with**. To make it the default, right-click a file → **Open with** → **Choose another app** → **Termwire** → **Always**, or set the types in Default apps. The setting shows **Default** once Windows opens the group's main type (`.txt`, `.md`, `.json`, `.png`, `.mp4`, `.pdf`) with Termwire, and otherwise offers **Open Default apps**.
+- **“Open with Termwire” for all files** adds the entry to the context menu of every file (`Software\Classes\*\shell\Termwire`). On Windows 11 it is under **Show more options**.
+- Switching a group off deletes its ProgID, so files you had set to open with it go back to the app Windows used before. Uninstalling with the setup `.exe` removes all of it; with the `.msi`, switch the options off first.
+
+### macOS
+
+Termwire's `Info.plist` declares the file types it can open (as an editor for text, code, Markdown and data, as a viewer for images, media and PDF), with the rank `Alternate`: Termwire is always listed under **Open With** in Finder, but never takes a type by itself. Turning a group on makes Termwire the default handler of each type through Launch Services (`LSSetDefaultRoleHandlerForContentType`), the same as **Get Info → Open with → Change All…**. Extensions without a type of their own (such as `.rs` or `.toml`) are looked up when you switch, and types of another kind are skipped (`.ts` is also an MPEG video stream on macOS).
+
+The app each type had before is remembered (in `file-handlers.json` in Termwire's data folder), and switching the group off gives the types back to it, or to TextEdit, Preview or QuickTime Player when none was set. Shell scripts are not part of these groups: **Settings → Terminal → [Default terminal](./default-terminal.md#macos)** decides whether they run in a new tab.
+
+### Linux
+
+The `.deb` and `.rpm` packages ship a second desktop entry, `Termwire-Editor.desktop`, that lists the MIME types of all groups and runs `termwire open %F`. It is hidden from the application menu (`Termwire.desktop` stays the launcher) but appears in **Open With** lists. Without an installed entry (an AppImage, a source build), Termwire writes one to `~/.local/share/applications` when you turn on a group, and removes it when all groups are off.
+
+Turning a group on makes `Termwire-Editor.desktop` the first `[Default Applications]` choice for each of its MIME types in `~/.config/mimeapps.list`, ahead of the apps that were there; switching it off removes Termwire and the previous app is the default again. Some desktops keep their own list (`gnome-mimeapps.list`, `kde-mimeapps.list`) that wins over the shared one; if `xdg-mime` still reports another app, the setting says so, and you choose Termwire in the desktop's settings or with **Open With → Always**.
+
+On phones and tablets the setting is hidden.
 
 ## Settings
 

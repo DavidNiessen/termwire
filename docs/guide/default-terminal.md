@@ -7,6 +7,10 @@ description: Make Termwire the terminal other apps open — the command line, ss
 
 Termwire can stand in for your system terminal: other programs can open a tab with a command, in a folder, or connected to a server from an `ssh://` link. Turn the integrations on in **Settings → Terminal → Default terminal**. Every change is made for your user only (no administrator rights), and switching an option off removes it again.
 
+::: tip Opening files
+To make Termwire the app your file manager opens text, code, Markdown, data files, images, media or PDFs with, see [The editor → Termwire as the default app for files](./editor.md#termwire-as-the-default-app-for-files) (**Settings → Editor → Open files with Termwire**).
+:::
+
 ## Command line
 
 ```text
