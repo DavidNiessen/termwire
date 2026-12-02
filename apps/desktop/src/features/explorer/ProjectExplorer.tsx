@@ -21,6 +21,7 @@ import {
   Copy,
   CornerDownRight,
   FilePlus,
+  Folder,
   FolderOpen,
   FolderPlus,
   FolderTree,
@@ -266,6 +267,9 @@ function FilesPane({
   // While the search field has text, its results show instead of the tree (kept as it is).
   const searching = useExplorer((s) => s.query.trim() !== '');
   const [compareWith, setCompareWith] = useState<FileRef | null>(null);
+  // The folder collapsed to its top row (until another folder is shown).
+  const [collapsedRoot, setCollapsedRoot] = useState<string | null>(null);
+  const collapsed = collapsedRoot === root.path;
   const box = useRef<HTMLDivElement>(null);
   const { source } = root;
   const treeId = `explorer:${sourceKey(source)}:${root.path}`;
@@ -393,15 +397,36 @@ function FilesPane({
           searching && 'hidden',
         )}
       >
-        <ChevronDown className="text-subtle size-3.5 shrink-0" aria-hidden />
-        <FolderOpen className="text-accent-text ml-1 size-4 shrink-0" aria-hidden />
-        <span
-          className="text-text ml-1.5 min-w-0 flex-1 truncate text-[13px] font-semibold"
-          title={root.path}
-          data-explorer-root={root.path}
+        {/* Collapses the folder to its top row (its subfolders stay expanded underneath). */}
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-label={
+            collapsed ? t('explorer.expandRoot', { name }) : t('explorer.collapseRoot', { name })
+          }
+          onClick={() => setCollapsedRoot(collapsed ? null : root.path)}
+          className="flex h-full min-w-0 flex-1 items-center rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
-          {name}
-        </span>
+          <ChevronDown
+            className={cn(
+              'text-subtle size-3.5 shrink-0 transition-transform',
+              collapsed && '-rotate-90',
+            )}
+            aria-hidden
+          />
+          {collapsed ? (
+            <Folder className="text-accent-text ml-1 size-4 shrink-0" aria-hidden />
+          ) : (
+            <FolderOpen className="text-accent-text ml-1 size-4 shrink-0" aria-hidden />
+          )}
+          <span
+            className="text-text ml-1.5 min-w-0 flex-1 truncate text-[13px] font-semibold"
+            title={root.path}
+            data-explorer-root={root.path}
+          >
+            {name}
+          </span>
+        </button>
         {root.pinned ? (
           <IconButton
             label={term ? t('explorer.followTerminal') : t('explorer.followEditor')}
@@ -444,7 +469,7 @@ function FilesPane({
         root={root.path}
         selected={target?.path ?? null}
         reveal={target?.path ?? null}
-        className={cn('flex-1 pl-3.5', searching && 'hidden')}
+        className={cn('flex-1 pl-3.5', (searching || collapsed) && 'hidden')}
         onOpen={(e, how) => openInEditor({ source, path: e.path, preview: how.preview, ...opts })}
         menuFor={(e) => [
           ...terminalItems(e),

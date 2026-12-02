@@ -340,3 +340,29 @@ test('shows a folder of the project explorer in a file explorer tab', async ({ p
   );
   await expect(tabs(page).getByRole('tab', { name: /^This device/ })).toHaveCount(1);
 });
+
+test('collapses the project explorer to its top folder and opens it again', async ({ page }) => {
+  await page.keyboard.press('Control+t');
+  await expect(tabs(page).getByRole('tab', { name: /Local|Bash/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Project explorer' }).click();
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  const tree = explorer.getByRole('tree', { name: 'Files' });
+  // A subfolder expanded first: it is still expanded after the top folder opens again.
+  await tree.getByRole('treeitem', { name: /^Documents/ }).click();
+  await expect(tree.getByRole('treeitem', { name: /^Documents/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  const top = explorer.getByRole('button', { name: /^Collapse (?!all)/ });
+  await expect(top).toHaveAttribute('aria-expanded', 'true');
+  await top.click();
+  await expect(tree).toBeHidden();
+  const expand = explorer.getByRole('button', { name: /^Expand / });
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expand.click();
+  await expect(tree).toBeVisible();
+  await expect(tree.getByRole('treeitem', { name: /^Documents/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+});

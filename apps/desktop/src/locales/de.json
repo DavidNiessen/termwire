@@ -2207,7 +2207,9 @@
     "moreNames_other": "{{count}} weitere Dateien",
     "fewerNames": "Weniger anzeigen",
     "noResults": "Nichts gefunden.",
-    "noContentMatches": "Keine Datei enthält es."
+    "noContentMatches": "Keine Datei enthält es.",
+    "collapseRoot": "{{name}} einklappen",
+    "expandRoot": "{{name}} ausklappen"
   },
   "explorerTab": {
     "label": "Datei-Explorer",

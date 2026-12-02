@@ -2207,7 +2207,9 @@
     "moreNames_other": "{{count}} more files",
     "fewerNames": "Show fewer",
     "noResults": "Nothing found.",
-    "noContentMatches": "No file contains it."
+    "noContentMatches": "No file contains it.",
+    "collapseRoot": "Collapse {{name}}",
+    "expandRoot": "Expand {{name}}"
   },
   "explorerTab": {
     "label": "File explorer",
