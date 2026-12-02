@@ -60,6 +60,7 @@ import { SnippetsView } from '../features/snippets/SnippetsView';
 import { ExplorerSidebar, ProjectExplorer } from '../features/explorer/ProjectExplorer';
 import { useExplorer } from '../features/explorer/store';
 import { TerminalSidePanel } from '../features/terminal/SidePanel';
+import { terminalRegistry } from '../features/terminal/registry';
 import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
 import { AgentApprovals } from '../features/agents/AgentApprovals';
 import { AiOffer } from '../features/ai/AiOffer';
@@ -155,6 +156,23 @@ function useShortcuts(onLock: () => void) {
       // App shortcuts win over the code editor's own keys, except those it needs for editing
       // text (⌘D adds a cursor, Alt+↑/↓ move lines, Vim's control keys…).
       if (editorKeeps(e, apple)) return;
+      // Find on a terminal tab opens the terminal's search wherever the keyboard is (its
+      // blocks, a pane header…), not the webview's own find bar. In the terminal itself and in
+      // text fields, they handle the key.
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      const ownKeys = target?.closest(
+        '.xterm, input, textarea, select, [contenteditable="true"], .monaco-editor',
+      );
+      if (!ownKeys && actionFor(e, keymap, apple, 'terminal') === 'search') {
+        const term = activeTerminal();
+        const handle = term ? terminalRegistry.get(term.id) : undefined;
+        if (handle) {
+          e.preventDefault();
+          e.stopPropagation();
+          handle.action('search');
+          return;
+        }
+      }
       const s = useApp.getState();
       const action = actionFor(e, keymap, apple, 'global');
       let handled = true;

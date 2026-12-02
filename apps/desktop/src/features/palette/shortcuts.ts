@@ -213,7 +213,8 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'terminal',
     scope: 'terminal',
     apple: ['Mod+F', 'Mod+Shift+F'],
-    other: ['Ctrl+Shift+F'],
+    // Ctrl+F as in VS Code's terminal (Ctrl+F is no longer the shell's "forward one character").
+    other: ['Ctrl+F', 'Ctrl+Shift+F'],
   },
   {
     id: 'clear',
@@ -569,12 +570,11 @@ export const SHORTCUTS_DOC = 'shortcuts';
 export type Keymap = Record<ShortcutId, string[]>;
 
 /**
- * The default bindings of `s`. With the terminal's text editor shortcuts on (Windows and
- * Linux), Ctrl+F finds as in a text editor.
+ * The default bindings of `s` (`_editorShortcuts`: the terminal's text editor shortcuts, which
+ * no longer change any default: Ctrl+F finds in the terminal either way).
  */
-export function defaultBindings(s: Shortcut, apple: boolean, editorShortcuts = false): string[] {
+export function defaultBindings(s: Shortcut, apple: boolean, _editorShortcuts = false): string[] {
   if (apple) return s.apple;
-  if (editorShortcuts && s.id === 'search') return [...s.other, 'Ctrl+F'];
   return s.other;
 }
 

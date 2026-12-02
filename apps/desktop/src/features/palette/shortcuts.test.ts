@@ -96,12 +96,12 @@ describe('shortcuts', () => {
     }
   });
 
-  it('finds with Ctrl+F when the text editor shortcuts are on', () => {
+  it('finds with Ctrl+F, with or without the text editor shortcuts', () => {
     const ctrlF = key('f', 'KeyF', { ctrlKey: true });
-    // Off: Ctrl+F goes to the shell (readline's forward-char).
-    expect(actionFor(ctrlF, buildKeymap(false), false, 'terminal')).toBeNull();
+    // As in VS Code's terminal: Ctrl+F finds (not readline's forward-char).
+    expect(actionFor(ctrlF, buildKeymap(false), false, 'terminal')).toBe('search');
     const editor = buildKeymap(false, {}, true);
-    expect(editor.search).toEqual(['Ctrl+Shift+F', 'Ctrl+F']);
+    expect(editor.search).toEqual(['Ctrl+F', 'Ctrl+Shift+F']);
     expect(actionFor(ctrlF, editor, false, 'terminal')).toBe('search');
     // A changed shortcut is kept as set; macOS has ⌘F already.
     expect(buildKeymap(false, { search: ['Ctrl+Shift+F'] }, true).search).toEqual(['Ctrl+Shift+F']);

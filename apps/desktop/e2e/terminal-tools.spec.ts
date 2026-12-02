@@ -1093,6 +1093,12 @@ test('Ctrl+F finds with the text editor shortcuts, and block shortcuts follow th
   await card.locator('.vp-card-line').last().click();
   await expect(card).toHaveAttribute('data-selected', 'true');
   await page.keyboard.press('Control+b');
+  // With the keyboard on a block (not in the terminal), Ctrl+F still opens the terminal's
+  // search, not the webview's own find bar.
+  await page.keyboard.press('Control+f');
+  await expect(find).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(find).toBeHidden();
   await expect(card).toHaveAttribute('data-bookmarked', 'true');
   await page.keyboard.press('Control+b');
   await expect(card).not.toHaveAttribute('data-bookmarked', 'true');
