@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * The editor, its viewers, the Files tab and opening files from the terminal, against the
+ * mock core and its file system (`src/lib/ipc/mockFs.ts`, home `/home/you`).
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+// The packaged app freezes Object.prototype (tauri.conf.json): Monaco and pdf.js must cope.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.freeze(Object.prototype);
+  });
+});
+
+const HOME = '/home/you';
+
+async function unlock(page: Page) {
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('button', { name: /api-prod-eu-1/ }).first()).toBeVisible();
+}
+
+function invoke<T>(page: Page, cmd: string, args: Record<string, unknown>): Promise<T> {
+  return page.evaluate(
+    ([c, a]) =>
+      (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__.invoke(c, a),
+    [cmd, args] as const,
+  ) as Promise<T>;
+}
+
+async function readText(page: Page, path: string): Promise<string> {
+  const f = await invoke<{ text: string }>(page, 'fs_read_text', {
+    source: { type: 'local' },
+    path,
+    maxBytes: null,
+  });
+  return f.text;
+}
+
+/** Runs a command palette entry and answers its path prompt. */
+async function paletteOpen(page: Page, command: 'Open file' | 'Open folder', path: string) {
+  await page.keyboard.press('Control+k');
+  await page.locator('[cmdk-input]').fill(command);
+  await page.keyboard.press('Enter');
+  await page.getByLabel(command === 'Open file' ? 'File path' : 'Folder path').fill(path);
+  await page.keyboard.press('Enter');
+}
+
+const statusBar = (page: Page) => page.locator('footer[aria-label="Status bar"]:visible');
+/** The document tab of `name` in the editor. */
+const docTab = (page: Page, name: string) =>
+  page.locator('[data-doc-tab]:visible', { hasText: name });
+const editorLines = (page: Page) => page.locator('.monaco-editor .view-lines').first();
+
+/** Opens `query` with quick open in the active editor tab. */
+async function quickOpen(page: Page, query: string) {
+  await page.getByRole('tree', { name: 'Explorer' }).click();
+  await page.keyboard.press('Control+p');
+  await page.locator('[cmdk-input]').fill(query);
+  await expect(page.getByRole('option').first()).toBeVisible();
+  await page.keyboard.press('Enter');
+}
+
+test.describe('editor', () => {
+  test.skip(({ isMobile }) => isMobile, 'needs a hardware keyboard');
+
+  test('opens, edits and saves a file', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await expect(statusBar(page)).toContainText('TypeScript');
+
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n// edited in termwire\n');
+    await expect(docTab(page, 'app.ts')).toHaveAttribute('data-dirty', 'true');
+    await page.keyboard.press('Control+s');
+    await expect
+      .poll(() => readText(page, `${HOME}/Projects/site/app.ts`))
+      .toContain('// edited in termwire');
+    await expect(docTab(page, 'app.ts')).not.toHaveAttribute('data-dirty');
+  });
+
+  test('warns when the file changed on disk', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/deploy.sh`);
+    await expect(editorLines(page)).toContainText('#!/usr/bin/env bash');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\necho mine\n');
+    await page.evaluate(
+      (p) =>
+        (
+          window as unknown as {
+            __mockTouch: (s: unknown, path: string, text: string) => void;
+          }
+        ).__mockTouch({ type: 'local' }, p, 'echo theirs\n'),
+      `${HOME}/deploy.sh`,
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByText('This file was changed by another program.')).toBeVisible();
+    await page.getByRole('button', { name: 'Reload' }).click();
+    await expect(editorLines(page)).toContainText('echo theirs');
+  });
+
+  test('quick open goes to a line and find in files lists matches', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
+    await expect(page.getByRole('tree', { name: 'Explorer' })).toContainText('style.css');
+    await quickOpen(page, 'sty:5');
+    await expect(statusBar(page)).toContainText('Ln 5');
+
+    await page.keyboard.press('Control+Shift+f');
+    await page.getByRole('textbox', { name: 'Search', exact: true }).fill('accent');
+    const results = page.getByRole('tree', { name: 'Search results' });
+    await expect(results).toContainText('style.css');
+    await expect(results).toContainText('accent');
+  });
+
+  test('shows markdown, images, tables, PDFs and binary files', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', HOME);
+    await expect(page.getByRole('tree', { name: 'Explorer' })).toBeVisible();
+
+    await quickOpen(page, 'notes.md');
+    await page.getByRole('radio', { name: 'Preview' }).click();
+    const preview = page.locator('article.md-preview');
+    await expect(preview.getByRole('heading', { name: 'Notes' })).toBeVisible();
+    await expect(preview.getByRole('table')).toContainText('api-prod-eu-1');
+
+    await quickOpen(page, 'data.csv');
+    await expect(page.getByRole('grid', { name: 'data.csv' })).toContainText('host');
+
+    await quickOpen(page, 'sunrise.png');
+    await expect(page.getByRole('img', { name: 'sunrise.png' })).toBeVisible();
+
+    await quickOpen(page, 'guide.pdf');
+    await expect(page.locator('[data-page] canvas').first()).toBeVisible({ timeout: 15_000 });
+
+    const a11y = await new AxeBuilder({ page })
+      .include('[data-editor-tab]')
+      // Monaco's own DOM is checked by its authors and uses roles axe misreads.
+      .exclude('.monaco-editor')
+      .analyze();
+    expect(a11y.violations.filter((v) => v.impact === 'critical')).toEqual([]);
+  });
+
+  test('opens file names from terminal output and tw open', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+t');
+    await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
+    await page.keyboard.type('ls\n');
+    const link = page.locator('[data-path="deploy.sh"]').first();
+    await expect(link).toBeVisible();
+    await link.click({ modifiers: ['Control'] });
+    await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
+
+    await page
+      .getByRole('tab', { name: /Local|Bash/ })
+      .first()
+      .click();
+    await page.keyboard.type('cd Documents\n');
+    await page.keyboard.type('tw open notes.md:9\n');
+    await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
+    await expect(statusBar(page)).toContainText('Ln 9');
+  });
+
+  test('lists language servers and adds one', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Language servers' })).toBeVisible();
+    await expect(page.getByText('rust-analyzer').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Add server' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Name', { exact: true }).fill('Zig');
+    await dialog.getByLabel('Languages').fill('zig');
+    await dialog.getByLabel('Command').fill('zls --stdio');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Zig', { exact: true })).toBeVisible();
+    await expect(page.getByText('zls --stdio')).toBeVisible();
+  });
+});
+
+test('browses the Files tab and opens a file in the editor', async ({ page, isMobile }) => {
+  await unlock(page);
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Files' }).first().click();
+  } else {
+    await page.getByRole('tab', { name: 'Files' }).click();
+  }
+  const list = page.getByRole('listbox', { name: 'Files' });
+  await list.getByRole('option', { name: /Documents/ }).dblclick();
+  await expect(list.getByRole('option', { name: /notes\.md/ })).toBeVisible();
+  await list.getByRole('option', { name: /notes\.md/ }).dblclick();
+  await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
+  await expect(
+    page.locator('article.md-preview:visible, .monaco-editor:visible').first(),
+  ).toContainText('Rotate the deploy key');
+});

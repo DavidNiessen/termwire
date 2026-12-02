@@ -194,6 +194,7 @@ function DocTab({ tabId, group, doc, active, focused }: TabProps) {
         aria-selected={active}
         tabIndex={active ? 0 : -1}
         data-doc-tab={doc.id}
+        data-dirty={doc.dirty || undefined}
         data-group-id={group.id}
         title={doc.ref?.path ?? doc.name}
         onPointerDown={onPointerDown}
