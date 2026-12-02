@@ -83,7 +83,7 @@ test('splits a terminal with a file explorer and moves the keyboard between them
   const list = explorers(page).getByRole('listbox', { name: 'Files' });
   await expect(list).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(explorers(page).locator('footer')).toContainText('1 of 9 selected');
+  await expect(explorers(page).locator('footer')).toContainText('1 of 10 selected');
   // Alt+arrows move between the terminal and the file explorer, as between terminals.
   await page.keyboard.press('Alt+ArrowLeft');
   expect((await panes(page)).map((p) => p.focused)).toEqual([true, false]);
@@ -94,7 +94,7 @@ test('splits a terminal with a file explorer and moves the keyboard between them
   await page.keyboard.press('Alt+ArrowRight');
   await expect(list).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(explorers(page).locator('footer')).toContainText('1 of 9 selected');
+  await expect(explorers(page).locator('footer')).toContainText('1 of 10 selected');
   await expect(row(explorers(page), 'Downloads')).toHaveAttribute('aria-selected', 'true');
 
   // The split shortcut splits the focused file explorer with another one; Ctrl+W closes it.

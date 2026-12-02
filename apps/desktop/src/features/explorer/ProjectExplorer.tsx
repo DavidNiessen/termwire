@@ -20,8 +20,6 @@ import {
   CircleAlert,
   Copy,
   CornerDownRight,
-  Eye,
-  EyeOff,
   FilePlus,
   FolderOpen,
   FolderPlus,
@@ -263,7 +261,6 @@ function FilesPane({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const showHidden = useExplorer((s) => s.showHidden);
   const reveal = useExplorer((s) => s.reveal);
   // While the search field has text, its results show instead of the tree (kept as it is).
   const searching = useExplorer((s) => s.query.trim() !== '');
@@ -418,13 +415,6 @@ function FilesPane({
               <ArrowUp />
             </IconButton>
           ) : null}
-          <IconButton
-            label={showHidden ? t('sftp.hideHidden') : t('sftp.showHidden')}
-            pressed={showHidden}
-            onClick={() => useExplorer.getState().setShowHidden(!showHidden)}
-          >
-            {showHidden ? <Eye /> : <EyeOff />}
-          </IconButton>
           <IconButton label={t('sftp.refresh')} onClick={() => refreshTree(qc, source)}>
             <RefreshCw />
           </IconButton>
@@ -451,7 +441,6 @@ function FilesPane({
         label={t('explorer.files')}
         source={source}
         root={root.path}
-        showHidden={showHidden}
         selected={target?.path ?? null}
         reveal={target?.path ?? null}
         className={cn('flex-1 pl-3.5', searching && 'hidden')}

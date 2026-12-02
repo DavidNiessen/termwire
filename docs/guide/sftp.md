@@ -26,9 +26,9 @@ The tab is named after the place and the folder it shows, for example `web-1: ap
 
 Each file explorer has a place picker at its top left (**Choose a location**): switch it to this device or any host. A pane on a host opens in the host's configured SFTP start path, or the home directory.
 
-Navigate with double-click, **Back**/**Forward**, the path bar (double-click it to type a path) and **Refresh**. **Filter** the listing, sort by name, date or size from the column headers, and toggle **hidden files** under **Actions**.
+Navigate with double-click, **Back**/**Forward**, the path bar (double-click it to type a path) and **Refresh**. **Filter** the listing and sort by name, date or size from the column headers. Hidden files (names that start with a dot, and on Windows files with the hidden attribute) are listed, dimmed; turn off **Settings → Editor → Show hidden files** to leave them out of file explorers and the [project explorer](./files.md).
 
-Per host or group you can set the **start path**, whether **hidden files** are shown, and whether **symlinks are followed**.
+Per host or group you can set the **start path** and whether **symlinks are followed**.
 
 ## Splitting
 

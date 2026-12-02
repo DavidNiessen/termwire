@@ -220,6 +220,7 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
         ])}
       </Card>
       <Card title={t('settings.editor.files')}>
+        {toggle('showHidden', t('settings.editor.showHidden'), t('settings.editor.showHiddenHint'))}
         {select(
           'openWith',
           t('settings.editor.openWith'),

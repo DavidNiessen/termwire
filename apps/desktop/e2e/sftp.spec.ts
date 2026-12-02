@@ -159,22 +159,22 @@ test('opens a host from the new-tab dialog and splits it like a terminal', async
 test('selects files with modifier clicks and the keyboard, then deletes them', async ({ page }) => {
   const p = local(page);
   const footer = p.locator('footer');
-  await expect(footer).toHaveText('9 items');
+  await expect(footer).toHaveText('10 items');
   await row(p, 'Documents').click();
   await row(p, 'photo.jpg').click({ modifiers: ['Shift'] });
-  await expect(footer).toContainText('8 of 9 selected');
+  await expect(footer).toContainText('9 of 10 selected');
   await row(p, 'Downloads').click({ modifiers: ['ControlOrMeta'] });
-  await expect(footer).toContainText('7 of 9 selected');
+  await expect(footer).toContainText('8 of 10 selected');
   await expect(row(p, 'Downloads')).toHaveAttribute('aria-selected', 'false');
 
   await page.keyboard.press('Escape');
-  await expect(footer).toHaveText('9 items');
+  await expect(footer).toHaveText('10 items');
   await page.keyboard.press('ControlOrMeta+a');
-  await expect(footer).toContainText('9 of 9 selected');
+  await expect(footer).toContainText('10 of 10 selected');
 
   await row(p, 'deploy.sh').click();
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(footer).toContainText('2 of 9 selected');
+  await expect(footer).toContainText('2 of 10 selected');
   await expect(row(p, 'photo.jpg')).toHaveAttribute('aria-selected', 'true');
 
   await page.keyboard.press('Delete');
@@ -184,7 +184,7 @@ test('selects files with modifier clicks and the keyboard, then deletes them', a
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await expect(row(p, 'deploy.sh')).toHaveCount(0);
   await expect(row(p, 'photo.jpg')).toHaveCount(0);
-  await expect(footer).toHaveText('7 items');
+  await expect(footer).toHaveText('8 items');
 });
 
 test('right-click acts on the whole selection', async ({ page }) => {
@@ -199,7 +199,7 @@ test('right-click acts on the whole selection', async ({ page }) => {
   // Right-clicking an unselected entry selects just that one.
   await row(p, 'photo.jpg').click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeVisible();
-  await expect(p.locator('footer')).toContainText('1 of 9 selected');
+  await expect(p.locator('footer')).toContainText('1 of 10 selected');
 });
 
 test('drags a selection into a folder and back up via the path bar', async ({ page }) => {
@@ -286,6 +286,43 @@ test('uploads files and folders dropped from the file manager', async ({ page })
   await expect(row(remote, 'holiday.png')).toBeVisible();
   await row(remote, 'Invoices').dblclick();
   await expect(row(remote, 'readme.md')).toBeVisible();
+});
+
+test('shows hidden files until the setting is turned off', async ({ page }) => {
+  // On by default: the file explorer and the project explorer list `~/.bashrc`, and no
+  // toggle is left in either.
+  await expect(row(local(page), '\\.bashrc')).toBeVisible();
+  await local(page).getByRole('button', { name: 'Actions' }).click();
+  await expect(page.getByRole('menuitem', { name: /hidden files/i })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('Control+t');
+  await expect(tabs(page).getByRole('tab', { name: /Local|Bash/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Project explorer' }).click();
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  const tree = explorer.getByRole('tree', { name: 'Files' });
+  await expect(tree.getByRole('treeitem', { name: /^\.bashrc/ })).toBeVisible();
+  await expect(tree.getByRole('treeitem', { name: /^Documents/ })).toBeVisible();
+  await expect(explorer.getByRole('button', { name: /hidden files/i })).toHaveCount(0);
+
+  // Settings → Editor → Files.
+  await page.keyboard.press('Control+,');
+  await page.getByRole('button', { name: 'Editor' }).first().click();
+  const setting = page.getByRole('switch', { name: 'Show hidden files' });
+  await expect(setting).toBeChecked();
+  await setting.click();
+  await expect(setting).not.toBeChecked();
+  await page.keyboard.press('Escape');
+
+  // Both leave it out now; other entries stay.
+  await tabs(page)
+    .getByRole('tab', { name: /Local|Bash/ })
+    .click();
+  await expect(tree.getByRole('treeitem', { name: /^Documents/ })).toBeVisible();
+  await expect(tree.getByRole('treeitem', { name: /^\.bashrc/ })).toHaveCount(0);
+  await tabs(page).getByRole('tab', { name: 'This device: you' }).click();
+  await expect(row(local(page), 'Documents')).toBeVisible();
+  await expect(row(local(page), '\\.bashrc')).toHaveCount(0);
 });
 
 test('shows a folder of the project explorer in a file explorer tab', async ({ page }) => {

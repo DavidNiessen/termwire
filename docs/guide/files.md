@@ -27,7 +27,8 @@ The top node is the terminal's folder; its contents are listed below it.
 - The file the editor shows is selected in the tree. **Reveal in project explorer** in an editor pane's menu opens the panel on a file.
 - **Up one folder** shows the parent instead; **Follow the terminal's folder** goes back. The terminal's next `cd` also follows it again. `tw files [DIR]` in a terminal with [shell integration](./terminal.md#shell-integration), and **Open folder…** in the command palette, open the panel at a folder.
 - In a git repository, changed files show their status as in the [editor](./editor.md#git): **M** modified, **A** added, **U** untracked, **D** deleted; folders with changes are coloured.
-- **Show hidden files**, **Refresh**, **Collapse all** and **More actions** (new file or folder, show it in a [file explorer tab](./sftp.md), copy its path, `cd` to it) appear when you point at the top node.
+- **Refresh**, **Collapse all** and **More actions** (new file or folder, show it in a [file explorer tab](./sftp.md), copy its path, `cd` to it) appear when you point at the top node.
+- Hidden files (names that start with a dot, and on Windows files with the hidden attribute) are listed, dimmed. To leave them out here and in [file explorer tabs](./sftp.md), turn off **Settings → Editor → Show hidden files**.
 - Drag an entry onto a folder to move it there.
 
 ## With the terminal

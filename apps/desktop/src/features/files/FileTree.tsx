@@ -23,6 +23,7 @@ import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { commands, errorMessage, type FileEntry, type FsSource } from '@/lib/ipc';
 
+import { useEditorSettings } from '../editor/settings';
 import { sourceKey } from '../editor/store';
 import { EntryIcon } from './fileIcons';
 
@@ -89,7 +90,6 @@ export interface FileTreeProps {
   treeId: string;
   source: FsSource;
   root: string;
-  showHidden?: boolean;
   /** The highlighted entry (the active document). */
   selected?: string | null;
   /** Expands the folders leading to this path once (revealing the active document). */
@@ -117,7 +117,6 @@ export function FileTree({
   treeId,
   source,
   root,
-  showHidden = false,
   selected = null,
   reveal = null,
   onOpen,
@@ -130,6 +129,8 @@ export function FileTree({
 }: FileTreeProps) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  // Hidden files follow Settings → Editor → Files.
+  const showHidden = useEditorSettings().settings.showHidden;
   const expanded = useExpanded((s) => s.byTree[treeId]);
   const open = useMemo(() => new Set(expanded ?? []), [expanded]);
   const [focus, setFocus] = useState<string | null>(null);

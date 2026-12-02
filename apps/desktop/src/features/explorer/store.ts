@@ -32,7 +32,6 @@ interface ExplorerState {
   open: boolean;
   width: number;
   view: ExplorerView;
-  showHidden: boolean;
   pinned: PinnedRoot | null;
   /** A file to show in the tree (its folders expanded, the file selected). */
   reveal: FileRef | null;
@@ -46,7 +45,6 @@ interface ExplorerState {
   toggle: (focus?: boolean) => void;
   setWidth: (width: number) => void;
   setView: (view: ExplorerView) => void;
-  setShowHidden: (on: boolean) => void;
   pin: (root: PinnedRoot | null) => void;
   /** Opens the panel on view `view` (with the keyboard in it when `focus`). */
   show: (view: ExplorerView, focus?: boolean) => void;
@@ -62,7 +60,6 @@ export const useExplorer = create<ExplorerState>()(
       open: false,
       width: 280,
       view: 'files',
-      showHidden: false,
       pinned: null,
       reveal: null,
       focusNonce: 0,
@@ -95,26 +92,25 @@ export const useExplorer = create<ExplorerState>()(
         })),
       setQuery: (query) => set({ query }),
       setReveal: (reveal) => set({ reveal }),
-      setShowHidden: (showHidden) => set({ showHidden }),
       pin: (pinned) => set({ pinned }),
     }),
     {
       name: 'termwire-explorer',
       version: 3,
       // Version 1 knew only the files and search views; up to version 2 search was a view of
-      // its own (now the field above the files).
+      // its own (now the field above the files) and hidden files had a toggle here (now a
+      // setting, Settings → Editor → Files), dropped.
       migrate: (persisted) => {
         const s = persisted as Partial<ExplorerState>;
         const view = s.view && EXPLORER_VIEWS.includes(s.view) ? s.view : 'files';
         return {
           open: s.open ?? false,
           width: s.width ?? 280,
-          showHidden: s.showHidden ?? false,
           view,
         };
       },
       // View preferences only: never the folder (it may be on a host).
-      partialize: (s) => ({ open: s.open, width: s.width, view: s.view, showHidden: s.showHidden }),
+      partialize: (s) => ({ open: s.open, width: s.width, view: s.view }),
     },
   ),
 );

@@ -345,7 +345,7 @@ On phones and tablets the setting is hidden.
 
 ## Settings
 
-**Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap (off by default; its width and size, or drag its left edge to make it wider or narrower), indentation guides, cursor animation, **inline blame** (on by default), tab width and spaces, and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders and files when you unlock; editor panes of splits come back with their split when **Settings → Terminal → Restore tabs** is on.
+**Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap (off by default; its width and size, or drag its left edge to make it wider or narrower), indentation guides, cursor animation, **inline blame** (on by default), tab width and spaces, **Show hidden files** (on by default) for the [project explorer](./files.md) and [file explorers](./sftp.md), and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders and files when you unlock; editor panes of splits come back with their split when **Settings → Terminal → Restore tabs** is on.
 
 ## Keyboard shortcuts
 

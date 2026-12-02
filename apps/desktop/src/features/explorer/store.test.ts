@@ -47,3 +47,14 @@ describe('explorer store', () => {
     expect(saved).not.toHaveProperty('query');
   });
 });
+
+describe('useExplorer persistence', () => {
+  it('drops the hidden files toggle of version 2 (now a setting)', () => {
+    const migrate = useExplorer.persist.getOptions().migrate;
+    const state = migrate?.({ open: true, width: 320, view: 'git', showHidden: false }, 2);
+    expect(state).toEqual({ open: true, width: 320, view: 'git' });
+    expect(
+      useExplorer.persist.getOptions().partialize?.(useExplorer.getState()),
+    ).not.toHaveProperty('showHidden');
+  });
+});
