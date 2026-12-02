@@ -251,28 +251,31 @@ test.describe('git', () => {
     await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
     await expect(editorLines(page)).toContainText('interface Check');
     const blame = page.locator('.monaco-editor:visible .tw-git-blame');
+    // The note's text (Monaco may draw a long note in several pieces).
+    const note = page.locator('.monaco-editor:visible .view-line', {
+      has: page.locator('.tw-git-blame'),
+    });
     await editorLines(page).click();
     await page.keyboard.press('Control+Home');
-    // (The note may be drawn in two parts: its leading gap and its text.)
     await expect(blame.first()).toBeVisible();
-    await expect(blame).toContainText('Grace Hopper');
-    await expect(blame).toContainText('Start the status page');
+    await expect(note).toContainText('Grace Hopper');
+    await expect(note).toContainText('Start the status page');
     // Line 4 is changed and not committed.
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
-    await expect(blame).toContainText('You, not committed yet');
+    await expect(note).toContainText('You, not committed yet');
 
     // An edited line shows nothing; unchanged lines still do.
     await page.keyboard.press('Control+Home');
     await page.keyboard.type('// ');
     await expect(blame).toHaveCount(0);
     await page.keyboard.press('ArrowDown');
-    await expect(blame).toContainText('Grace Hopper');
+    await expect(note).toContainText('Grace Hopper');
 
     // Taking the edit out again brings it back (the document still has unsaved changes).
     await page.keyboard.press('Control+Home');
     for (let i = 0; i < 3; i++) await page.keyboard.press('Delete');
     await expect(editorLines(page)).toContainText('interface Check {');
-    await expect(blame).toContainText('Grace Hopper');
+    await expect(note).toContainText('Grace Hopper');
   });
 
   test('keeps the cursor before the blame note', async ({ page }) => {

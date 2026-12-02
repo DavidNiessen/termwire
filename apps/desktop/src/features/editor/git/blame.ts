@@ -20,7 +20,7 @@ import { diffLines } from './lineDiff';
 import { fileStatus, normPath, repoFor, useGit } from './status';
 
 /** Space between a line's text and its blame note. */
-const NOTE_GAP = '      ';
+const NOTE_GAP = '\u00a0'.repeat(6);
 
 /** Lines read per request. */
 const BLOCK = 200;
