@@ -175,6 +175,7 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
           t('settings.editor.formatOnSave'),
           t('settings.editor.formatOnSaveHint'),
         )}
+        {toggle('emmet', t('settings.editor.emmet'), t('settings.editor.emmetHint'))}
         {toggle('trimTrailingWhitespace', t('settings.editor.trimWhitespace'))}
         {toggle('insertFinalNewline', t('settings.editor.finalNewline'))}
         {toggle(

@@ -94,6 +94,10 @@ The editor has what you would expect from a modern IDE:
 
 The Explorer creates, renames, moves (drag and drop) and deletes files and folders, copies paths, and opens a terminal in a folder.
 
+### Emmet
+
+In HTML (also PHP, Vue, Svelte, XML…) and CSS, SCSS and Less files, Emmet abbreviations show up as completions: type `ul.hosts>li*3` or `div#main>p.lead` (or `m10`, `df` in CSS) and press <kbd>Enter</kbd> or <kbd>Tab</kbd> to expand them. Turn it off with **Settings → Editor → Emmet**.
+
 ### Vim key bindings
 
 Set **Settings → Editor → Key bindings** to **Vim** to edit with Vim's keys: normal, insert, visual (also line and block) and replace modes, motions, operators and text objects, counts, registers, macros, marks, `.` to repeat, and `/` and `?` search. A status line under the editor shows the mode, the keys typed so far and the `:` command line. These commands act on the editor's files:

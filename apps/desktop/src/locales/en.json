@@ -864,7 +864,9 @@
       "largeFileHint": "Larger files open read-only to stay fast.",
       "keymap": "Key bindings",
       "keymapDefault": "Standard",
-      "keymapHint": "Vim: normal, insert and visual modes, motions, registers, macros and : commands (:w, :q, :wq, :e file). App shortcuts such as Ctrl+P still work."
+      "keymapHint": "Vim: normal, insert and visual modes, motions, registers, macros and : commands (:w, :q, :wq, :e file). App shortcuts such as Ctrl+P still work.",
+      "emmet": "Emmet",
+      "emmetHint": "Expand abbreviations such as ul>li*3 or m10 in HTML and CSS files (Tab or Enter)."
     }
   },
   "sftp": {

@@ -22,6 +22,7 @@ import { THEME_NAME } from './monaco/theme';
 import { installImagePaste } from './pasteImage';
 import { runFile, runSelection } from './run';
 import { enableVim } from './vim';
+import { syncEmmet } from './emmet';
 import { currentEditorSettings, useEditorSettings, type EditorSettings } from './settings';
 import { focusGroup, pinEverywhere, updateDoc, useEditor } from './store';
 
@@ -203,6 +204,11 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
   useEffect(() => {
     onEditor?.(ed);
   }, [ed, onEditor]);
+
+  // Emmet abbreviations in HTML and CSS files (a setting for every editor).
+  useEffect(() => {
+    if (monaco) syncEmmet(monaco, settings.emmet);
+  }, [monaco, settings.emmet]);
 
   // Vim key bindings, when they are on.
   const vim = settings.keymap === 'vim';

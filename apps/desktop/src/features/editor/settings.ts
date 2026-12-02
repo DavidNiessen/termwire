@@ -50,6 +50,8 @@ export interface EditorSettings {
   largeFileMb: number;
   /** Key bindings of the editor: Monaco's own, or Vim's (normal, insert and visual modes). */
   keymap: 'default' | 'vim';
+  /** Emmet abbreviations in HTML and CSS files. */
+  emmet: boolean;
 }
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
@@ -83,6 +85,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   restoreFiles: true,
   largeFileMb: 8,
   keymap: 'default',
+  emmet: true,
 };
 
 /** The editor settings in effect (for code outside React; the defaults until they are loaded). */

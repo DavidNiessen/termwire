@@ -641,6 +641,21 @@ test.describe('editor', () => {
     await expect(docTab(page, 'hosts')).not.toHaveAttribute('data-dirty');
   });
 
+  test('expands Emmet abbreviations in HTML', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/index.html`);
+    await expect(editorLines(page)).toContainText('<!doctype html>');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\nul.hosts>li*2');
+    await expect(page.locator('.suggest-widget .monaco-list-row').first()).toContainText(
+      'ul.hosts>li*2',
+    );
+    await page.keyboard.press('Enter');
+    await expect(editorLines(page)).toContainText('<ul class="hosts">');
+    await expect(editorLines(page)).toContainText('<li></li>');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

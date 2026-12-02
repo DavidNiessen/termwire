@@ -864,7 +864,9 @@
       "largeFileHint": "Größere Dateien öffnen schreibgeschützt, damit es schnell bleibt.",
       "keymap": "Tastenbelegung",
       "keymapDefault": "Standard",
-      "keymapHint": "Vim: Normal-, Einfüge- und visueller Modus, Bewegungen, Register, Makros und :-Befehle (:w, :q, :wq, :e Datei). App-Kürzel wie Strg+P funktionieren weiterhin."
+      "keymapHint": "Vim: Normal-, Einfüge- und visueller Modus, Bewegungen, Register, Makros und :-Befehle (:w, :q, :wq, :e Datei). App-Kürzel wie Strg+P funktionieren weiterhin.",
+      "emmet": "Emmet",
+      "emmetHint": "Abkürzungen wie ul>li*3 oder m10 in HTML- und CSS-Dateien erweitern (Tab oder Eingabe)."
     }
   },
   "sftp": {
