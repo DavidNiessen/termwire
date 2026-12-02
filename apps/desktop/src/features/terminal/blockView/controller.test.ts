@@ -126,43 +126,27 @@ describe('block view', () => {
     expect(s.view.firstLiveRow()).toBe(s.t.buffer.active.baseY - 1);
   });
 
-  it('makes no card for Enter on an empty line, as Warp; a line given up is one', async () => {
+  it('makes a card of the prompt for Enter on an empty line or a line given up', async () => {
     const s = setup();
     await s.write(`${A}$ ${B}`);
     await s.write(`\r\n${A}$ ${B}`);
-    await s.write(`   \r\n${A}$ ${B}`);
-    await s.write(`\r\n${A}$ ${B}`);
-    expect(s.cards).toEqual([]);
     await s.write(`sleep 10^C\r\n${A}$ ${B}`);
     expect(
       s.cards.map((c) => [c.command, c.prompt.map((l) => l.runs.map((r) => r.text).join(''))]),
-    ).toEqual([['', ['$ sleep 10^C']]]);
-    // The empty prompts are hidden all the same: only the prompt typed at shows.
-    expect(s.shown()).toBe('$');
-    await s.run('ls', 'a.txt\r\n');
-    expect(s.cards.map((c) => c.command)).toEqual(['', 'ls']);
-    expect(s.shown()).toBe('$');
-  });
-
-  it('makes no card of an empty line the shell still marks as a command', async () => {
-    const s = setup();
-    await s.write(`${A}PS> ${B}`);
-    // PowerShell (and bash's PS0): Enter on an empty line still sends the command marks.
-    await s.write(`\r\n${E('')}${C}${D(0)}${A}PS> ${B}`);
-    await s.write(`\r\n${C}${D(0)}${A}PS> ${B}`);
-    expect(s.cards).toEqual([]);
-    expect(s.shown()).toBe('PS>');
-  });
-
-  it('keeps a card for output after an empty line (a job that finished)', async () => {
-    const s = setup();
-    await s.write(`${A}$ ${B}`);
-    // bash reports a finished job before its next prompt.
-    await s.write(`\r\n[1]+  Done                    sleep 1\r\n${A}$ ${B}`);
-    expect(s.cards.map((c) => [c.kind, c.command, c.outputText])).toEqual([
-      ['command', '', '[1]+  Done                    sleep 1'],
+    ).toEqual([
+      ['', ['$']],
+      ['', ['$ sleep 10^C']],
     ]);
     expect(s.shown()).toBe('$');
+  });
+
+  it('makes a card of an empty line the shell still marks as a command', async () => {
+    const s = setup();
+    await s.write(`${A}PS> ${B}`);
+    // PowerShell: Enter on an empty line still sends the command marks.
+    await s.write(`\r\n${E('')}${C}${D(0)}${A}PS> ${B}`);
+    expect(s.cards.map((c) => [c.command, c.outputText])).toEqual([['', '']]);
+    expect(s.shown()).toBe('PS>');
   });
 
   it('keeps output longer than the screen whole', async () => {

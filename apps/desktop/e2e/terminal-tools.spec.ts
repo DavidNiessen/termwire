@@ -776,12 +776,10 @@ test('the prompt never covers the output of the blocks above it', async ({ page,
   const live = page.locator('.vp-live');
   await expect(live).not.toHaveClass(/vp-live-floating/);
 
-  // Enter on an empty line makes no block (as in Warp): the help stays the last one.
+  // Enter on an empty line makes a block of its own each time; the prompt stays clear of them.
   const count = await cards.count();
   for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
-  await expect.poll(() => text(page)).toMatch(/(deploy@router:~\$ \n){3}deploy@router:~\$\s*$/);
-  await expect(cards).toHaveCount(count);
-  await expect(cards.last()).toContainText('trap [-lp]');
+  await expect(cards).toHaveCount(count + 3);
   await expect.poll(() => promptClear(page)).toBe('');
 
   // Folded and unfolded again ("Click to expand"): it grows above the prompt, which stays
@@ -807,9 +805,22 @@ test('the prompt never covers the output of the blocks above it', async ({ page,
     .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
     .toBeLessThan(2);
 
-  // Scrolled to the end of a block from its menu: its last line right above the prompt.
+  // Scrolled to the end of a block from its menu: its last line whole, right above the prompt
+  // (the blocks after it are under the floating prompt then, as when scrolled back by hand).
   await help.getByTestId('block-card-menu').click();
   await page.getByRole('menuitem', { name: 'Scroll to bottom of block' }).click();
+  await expect(live).toHaveClass(/vp-live-floating/);
+  await expect
+    .poll(async () => {
+      const line = await help.locator('.vp-card-line').last().boundingBox();
+      const prompt = await live.boundingBox();
+      return line && prompt ? line.y + line.height - prompt.y : 99;
+    })
+    .toBeLessThanOrEqual(0.5);
+  // Esc in the terminal goes back down to the prompt.
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.press('Escape');
+  await expect(live).not.toHaveClass(/vp-live-floating/);
   await expect.poll(() => promptClear(page)).toBe('');
 
   // Narrower (the lines wrap) and lower, and back.
