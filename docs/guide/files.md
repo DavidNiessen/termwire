@@ -1,29 +1,33 @@
 ---
 title: Project explorer
-description: A file tree beside the terminal that follows the folder you are in, on this device or over SSH — open files in the editor, search the folder, cd, insert paths and drag them into the terminal.
+description: A panel beside the terminal and the editor that follows the folder you are in, on this device or over SSH — open files beside the terminal, search the folder, see and commit git changes, the problems of open files and the outline of a file, cd and insert paths.
 ---
 
 # Project explorer
 
-The project explorer is a panel on the left of your terminal tabs, like Warp's project explorer. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login).
+The project explorer is a panel on the left of your terminal and editor tabs, like Warp's project explorer. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal — an editor on its own — it shows the editor's folder.
+
+Its top bar switches between its views — **Files**, **Search**, **Source control**, **Problems** and **Outline** — and closes it (**✕**). Source control counts the changed files of the folder's repository, Problems the errors and warnings of the open files.
 
 ## Show and hide it
 
 - The **Project explorer** button at the left end of the tab bar.
 - <kbd>⌘</kbd>+<kbd>\\</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> on Windows and Linux (plain <kbd>Ctrl</kbd>+<kbd>\\</kbd> stays the terminal's quit signal). The key works from the terminal and from inside the panel; change it in **Settings → Keyboard shortcuts**.
+- In an editor: <kbd>Mod</kbd>+<kbd>B</kbd> (files), <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (search), <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> (source control) and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> (problems) open it on that view, or close it when it shows the view already.
 - **Toggle project explorer** in the command palette.
 - The **✕** at the top of the panel.
 
-It stays open (with its width) across tabs and restarts. Drag its right edge to resize it. <kbd>Esc</kbd> in the panel gives the keyboard back to the terminal. On phones it opens as a sheet from the session bar.
+It stays open (with its width and view) across tabs and restarts. Drag its right edge to resize it. <kbd>Esc</kbd> in the panel gives the keyboard back to the terminal (or the editor). On phones it opens as a sheet from the session bar.
 
 ## Files
 
 The top node is the terminal's folder; its contents are listed below it.
 
-- **Click** a file to open it in the [editor](./editor.md) (in a preview tab, replaced by the next file you click; double-click or edit it to keep it). **Click** a folder to expand it. Arrow keys move and expand, <kbd>Enter</kbd> opens.
-- **Up one folder** shows the parent instead; **Follow the terminal's folder** goes back. The terminal's next `cd` also follows it again. `tw files [DIR]` in a terminal with [shell integration](./terminal.md#shell-integration) opens the panel at that folder.
+- **Click** a file to look at it in the [editor](./editor.md): as in Warp, it opens in an editor pane beside the terminal (a split of the tab), or in the split's editor pane if it has one, as a preview replaced by the next file you click. **Double-click** it (or edit it) to keep it open. **Click** a folder to expand it. Arrow keys move and expand, <kbd>Enter</kbd> opens.
+- The file the editor shows is selected in the tree. **Reveal in project explorer** in an editor pane's menu opens the panel on a file.
+- **Up one folder** shows the parent instead; **Follow the terminal's folder** goes back. The terminal's next `cd` also follows it again. `tw files [DIR]` in a terminal with [shell integration](./terminal.md#shell-integration), and **Open folder…** in the command palette, open the panel at a folder.
 - In a git repository, changed files show their status as in the [editor](./editor.md#git): **M** modified, **A** added, **U** untracked, **D** deleted; folders with changes are coloured.
-- **Show hidden files**, **Refresh**, **Collapse all** and **More actions** (new file or folder, open the folder in the editor, show it in a [file explorer tab](./sftp.md), copy its path, `cd` to it) appear when you point at the top node.
+- **Show hidden files**, **Refresh**, **Collapse all** and **More actions** (new file or folder, show it in a [file explorer tab](./sftp.md), copy its path, `cd` to it) appear when you point at the top node.
 - Drag an entry onto a folder to move it there.
 
 ## With the terminal
@@ -33,13 +37,25 @@ Right-click an entry for:
 - **Change to this folder** (folders): runs `cd` to it in the terminal.
 - **Insert path in terminal**: types its path, relative to the terminal's folder, at the prompt.
 - **Copy relative path**, and **Copy path** for the full one.
-- **Open**, **Open as text**, **Open with system app**, **Open folder in editor**, **Select for compare** / **Compare with selected**, **New file**, **New folder**, **Rename**, **Delete**, **Open terminal here**, **Show in file explorer**, and **Download** for files on a host.
+- **Open**, **Open as text**, **Open with system app**, **Show only this folder** (folders), **Select for compare** / **Compare with selected**, **New file**, **New folder**, **Rename**, **Delete**, **Open terminal here**, **Show in file explorer**, and **Download** for files on a host.
 
 **Drag** an entry from the tree onto a terminal to type its path there (quoted when needed), for example into a command or an AI agent's prompt.
 
 ## Search
 
-The second view of the panel searches the files of the folder, with regular expressions, case and whole-word options, include and exclude patterns, and replace — the same as **Find in files** in the [editor](./editor.md#editing) in the editor. On servers it runs there (`ripgrep`, else `grep`).
+Searches the files of the folder, with regular expressions, case and whole-word options, include and exclude patterns, and replace. Results open beside the terminal like any file. On servers it runs there (`ripgrep`, else `grep`).
+
+## Source control
+
+The branch of the folder's repository, the commits to pull and to push, and its changed files, staged and not staged: compare, stage, discard and commit them. See [The editor → Git](./editor.md#git).
+
+## Problems
+
+The errors and warnings of the open files, grouped by file: click one to go there. With the [local AI](./local-ai.md), **Fix with AI** proposes a fix.
+
+## Outline
+
+The classes, functions and variables of the file the editor pane shows (or the headings of a Markdown file), with the one at the cursor highlighted and a filter; click one to go there.
 
 ## What it can't browse
 

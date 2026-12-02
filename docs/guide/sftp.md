@@ -55,7 +55,7 @@ The bar at the bottom of each file explorer shows how many entries are selected 
 
 ## File operations
 
-Double-click a file to open it in Termwire's [editor](./editor.md) (or, with **Settings → Editor → Open files with → The system's app**, in your default application). Right-click (or use **Actions**) for **Open in editor**, **Open with system app**, **Open folder in editor**, **Download**, **Upload to …** / **Download to this device** / **Copy to other pane** (in a split with another file explorer; **Copy to pane** lists them when there are several), **Rename**, **New folder**, **Delete** and **Permissions…** (octal, for example `644`). Right-clicking a selected entry acts on the whole selection; right-clicking any other entry selects just that one first.
+Double-click a file to open it in Termwire's [editor](./editor.md), in an editor pane beside the file explorer (or, with **Settings → Editor → Open files with → The system's app**, in your default application). Right-click (or use **Actions**) for **Open in editor**, **Open with system app**, **Download**, **Upload to …** / **Download to this device** / **Copy to other pane** (in a split with another file explorer; **Copy to pane** lists them when there are several), **Rename**, **New folder**, **Delete** and **Permissions…** (octal, for example `644`). Right-clicking a selected entry acts on the whole selection; right-clicking any other entry selects just that one first.
 
 Deleting asks once for the whole selection and lists what will go. Deleting a folder is recursive but **never follows symbolic links**, so a link to `/` cannot take your system with it.
 

@@ -5,24 +5,56 @@ description: Termwire's built-in editor — code with syntax highlighting and la
 
 # The editor
 
-Termwire has a full code editor built in, based on [Monaco](https://microsoft.github.io/monaco-editor/), the editor of VS Code. It opens files on this device and on any host you can reach over SSH, so you can fix a config file on a server without leaving the terminal or setting up a remote workspace.
+Termwire has a code editor built in, based on [Monaco](https://microsoft.github.io/monaco-editor/), the editor of VS Code. It opens files on this device and on any host you can reach over SSH, so you can fix a config file on a server without leaving the terminal or setting up a remote workspace.
+
+As in [Warp](https://www.warp.dev), the editor is a pane next to your terminal rather than an IDE of its own: a file you open from a terminal opens as a [split](./workspaces.md) on the terminal's right, in the same tab. The folders, search, source control, problems and the outline are views of the [project explorer](./files.md) on the left.
 
 ## Opening files
 
 - **From the terminal**: <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the output of `ls`, a compiler error such as `src/main.rs:12:5`, a stack trace or `git status`. See [Opening files from the terminal](#opening-files-from-the-terminal).
 - **With `tw`**: run `tw open notes.md` in a terminal with shell integration.
-- **From the [project explorer](./files.md)** beside the terminal: click a file. **From a [file explorer tab](./sftp.md)**: double-click a file (or choose **Open with system app** to use another program; **Settings → Editor → Open files with** sets the default).
-- **By drag and drop**: drop files from Explorer, Finder or your file manager onto an editor tab; a dropped folder becomes the tab's folder if it has none.
+- **From the [project explorer](./files.md)**: click a file to look at it (a preview, replaced by the next file you click), double-click it to keep it open. **From a [file explorer](./sftp.md)**: double-click a file (or choose **Open with system app** to use another program; **Settings → Editor → Open files with** sets the default).
+- **By drag and drop**: drop files from Explorer, Finder or your file manager onto an editor pane; a dropped folder becomes the pane's folder if it has none.
 - **From your file manager**: once Termwire is the [default app](#termwire-as-the-default-app-for-files) for a type, double-click a file in Explorer, Finder or your Linux file manager.
-- **From the command palette** (<kbd>Mod</kbd>+<kbd>K</kbd>): **Open file…**, **Open folder…**, **New file**, and your recent files (kept across restarts with **Reopen files after unlocking**).
+- **From the command palette** (<kbd>Mod</kbd>+<kbd>K</kbd>): **Open file…**, **New file**, and your recent files (kept across restarts with **Reopen files after unlocking**). **Open folder…** shows a folder in the project explorer.
 
-An editor tab is rooted at a folder, shown in its **Explorer**. A file you open from a terminal goes to the editor tab whose folder holds it, or to a new one rooted at the terminal's working directory. Files from different hosts never share a tab.
+### Where a file opens
+
+A file opens where you are, the way Warp does it:
+
+1. In the **editor pane you are in**, or the editor pane of the split you are in (the one you used last).
+2. Otherwise **beside the terminal or file explorer you are in**: the pane is split and an editor pane opens on its right, in the same tab. Its folder is the terminal's working directory (or the folder the file explorer shows) when the file is inside it, else the file's folder.
+3. Otherwise (the Home tab, settings, logs, `termwire FILE` from another program, or a split that is full) in an **editor tab of its own**: the one whose folder holds the file, or a new one.
+
+A file that is open already in that pane is shown again (at the line asked for). Files from different hosts can share a pane: each file remembers where it lives.
+
+## Editor panes
+
+An editor pane shows one file at a time. With one file its header shows the file's name in the middle, as other panes do; with several, the header shows their tabs, left-aligned: click to switch, middle-click or **×** to close, double-click a preview (its name in italics) to keep it, and drag to reorder. An unsaved file shows a dot. When the last file of a pane closes, the pane closes; an editor tab on its own closes with its last file.
+
+At the right of the header, the pane's menu (**⋮**) has:
+
+- **Close saved** and **Close all**.
+- **Split right** / **Split down** (the same file in a second editor pane, <kbd>Mod</kbd>+<kbd>\\</kbd>), and **Split right with terminal** / **Split down with terminal**.
+- **Maximize pane** / **Restore panes** and **Move to new tab**, in a split.
+- **Copy path**, **Copy relative path** (to the pane's folder), **Reveal in project explorer** (opens the explorer on the file), and **Show in file explorer**.
+- **Compare with saved file**, **Compare with clipboard**, **Compare with file…**, **File History**, and the other ways to show the file (**Open as text**, **Follow as log**, the fitting viewer).
+
+and then **×**, which closes the pane, asking about unsaved files first. As with every pane, the split, maximize and menu buttons show when you hover the header; drag the header to move the pane elsewhere in the tab or onto the tab bar, and double-click it to maximize the pane.
+
+**Dragging a file's tab** moves the file:
+
+- onto the **tab bar**: it becomes an **editor tab of its own**, where you drop it;
+- onto **another editor pane** (its header or its middle): it moves there;
+- onto the **edge of any pane**: a new editor pane opens on that side with the file.
+
+A slim **status line** at the foot of each editor pane shows the language (click to change it), the line and column, the selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252) and line endings (LF/CRLF); click any of them to change it. It also shows the file's [language server](#language-servers), or — when a server for the language is known but not installed — **Language support is not enabled · Install …** with the program to install.
 
 ## Opening files from the terminal
 
 With shell integration, Termwire knows each terminal's working directory and resolves file names in its output on the machine the terminal runs on: this device for a local shell, or the server over the session's own SFTP channel for an SSH session (no second login). Only names of files that exist become links, so ordinary words are left alone.
 
-Recognised forms include `path/to/file`, `~/file`, `./file`, `file:12`, `file:12:5`, `file(12,5)` (MSBuild, C#), `File "x.py", line 12` (Python) and bare names from the latest `ls` in that directory. A link opens the file at its line and column; a folder opens in an editor tab with that folder in the Explorer. In [command blocks](./terminal.md), names are resolved from the directory the command ran in.
+Recognised forms include `path/to/file`, `~/file`, `./file`, `file:12`, `file:12:5`, `file(12,5)` (MSBuild, C#), `File "x.py", line 12` (Python) and bare names from the latest `ls` in that directory. A link opens the file at its line and column, beside the terminal (see [Where a file opens](#where-a-file-opens)); a folder opens in the project explorer. In [command blocks](./terminal.md), names are resolved from the directory the command ran in.
 
 **Settings → Editor → File names in terminals** chooses **Ctrl/⌘ + click** (the default), a plain **Click**, or **Off**.
 
@@ -34,7 +66,7 @@ Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a 
 | ---------------------------- | ---------------------------------------------------------------------- |
 | `tw FILE…` / `tw open FILE…` | Opens files in the editor; `FILE:LINE` and `FILE:LINE:COL` jump        |
 | `tw --wait FILE…`            | Opens files and returns once you close them (see below)                |
-| `tw folder [DIR]`            | Opens a folder (default: the current one) in an editor tab             |
+| `tw folder [DIR]`            | Shows a folder (default: the current one) in the project explorer      |
 | `tw files [DIR]`             | Shows a folder in the [project explorer](./files.md)                   |
 | `tw diff A B`                | Compares two files side by side                                        |
 | `tw log FILE…`               | Opens files in the [log viewer](#viewers), following them as they grow |
@@ -53,7 +85,7 @@ termwire notes.md
 termwire open src/main.rs:12:5 README.md
 ```
 
-A file named on the command line always opens in the editor and is never run. A folder opens a terminal tab there (`termwire open DIR` opens it in an editor tab instead). If Termwire is not running, it starts; requests made while the vault is locked wait until you unlock it.
+A file named on the command line always opens in the editor, in an editor tab of its own, and is never run. A folder opens a terminal tab there (`termwire open DIR` shows it in the project explorer, or in a file explorer tab). If Termwire is not running, it starts; requests made while the vault is locked wait until you unlock it.
 
 ### Waiting for the file: Termwire as your `$EDITOR`
 
@@ -67,7 +99,7 @@ git config --global core.editor "termwire --wait"
 export EDITOR="termwire --wait" VISUAL="termwire --wait"
 ```
 
-Files a program is waiting for show **A program is waiting for this file to be closed** with a **Done** button, which saves the file and closes it. Closing the tab, or locking the vault, lets the program go as well; <kbd>Ctrl</kbd>+<kbd>C</kbd> in the waiting terminal stops waiting.
+Files a program is waiting for show **A program is waiting for this file to be closed** with a **Done** button, which saves the file and closes it. Closing the file's editor pane, or locking the vault, lets the program go as well; <kbd>Ctrl</kbd>+<kbd>C</kbd> in the waiting terminal stops waiting.
 
 In a terminal with shell integration, `tw --wait FILE…` does the same, also over SSH: run `tw --wait ~/.ssh/config` on a server to edit the file in Termwire and continue when you close it. Since `tw` is a shell function, programs that start an editor themselves (such as `git` on the server) cannot use it; they need a real command on that machine.
 
@@ -77,23 +109,22 @@ How it works: the waiting command creates an empty `termwire-wait-…` file in i
 
 The editor has what you would expect from a modern IDE:
 
-- **Syntax highlighting** for about 100 languages, detected from the file name, its first line (`#!/usr/bin/env python3`) or an Emacs/Vim modeline; pick another in the status bar.
+- **Syntax highlighting** for about 100 languages, detected from the file name, its first line (`#!/usr/bin/env python3`) or an Emacs/Vim modeline; pick another in the status line.
 - Multiple cursors, column selection, find and replace with regular expressions, folding, the minimap, bracket pair colours, sticky scroll and the **command palette of the editor** (<kbd>F1</kbd>).
 - **Completion, hover, go to definition, rename and diagnostics** for TypeScript, JavaScript, JSON, CSS, SCSS, Less and HTML out of the box, and for many more languages with a [language server](#language-servers).
-- **Document tabs** with an unsaved-changes dot, the folder next to the name when two open files share a name, preview tabs (a file opened with one click is replaced by the next until you edit it or double-click), drag to reorder or to another group, and **Split right** (<kbd>Mod</kbd>+<kbd>\\</kbd>) for up to four groups side by side.
-- **Breadcrumbs** with the path and the symbols around the cursor (click one to go to it), and a **status bar** with the line and column, selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252), line endings (LF/CRLF) and language. Click any of them to change it.
-- **Quick open** (<kbd>Mod</kbd>+<kbd>P</kbd>): fuzzy search for files in the folder and recent files; add `:LINE` to jump to a line.
-- **Find in files** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>): search the folder with case, whole word, regular expressions and include/exclude globs, and replace in the results. On this device, `.gitignore` is respected.
+- **File tabs** in the pane's header, with an unsaved-changes dot, the folder next to the name when two open files share a name, and preview tabs (see [Editor panes](#editor-panes)). The same file can show in several panes (**Split right**, <kbd>Mod</kbd>+<kbd>\\</kbd>): an edit in one shows in the others.
+- **Quick open** (<kbd>Mod</kbd>+<kbd>P</kbd>): fuzzy search for files in the pane's folder and recent files; add `:LINE` to jump to a line.
+- **Find in files** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) opens the project explorer's **Search** view: search the folder with case, whole word, regular expressions and include/exclude globs, and replace in the results. On this device, `.gitignore` is respected.
 - **Snippets**: your [snippets](./snippets.md) are in the command palette under **Insert snippet** while a file is open; their `{{variables}}` become tab stops (<kbd>Tab</kbd> moves to the next one, the same variable fills in everywhere).
-- **Outline** (in the sidebar): the classes, functions and variables of the file (from its language server, or the built-in TypeScript and JavaScript support) or the headings of a Markdown file, with the one at the cursor highlighted and a filter; click to go there. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> in the editor jumps to a symbol too.
-- **Problems** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>): the errors and warnings of every open file.
-- **Terminal panel** (<kbd>Ctrl</kbd>+<kbd>&#96;</kbd>, also in the status bar): a terminal under the editors in the tab's folder — a local shell, or a new connection to the host for a folder on a server. Hide it and show it again without losing it, drag its top edge to resize, maximize it, or close its terminal. It belongs to the editor tab and closes with it.
-- **Run in the terminal**: <kbd>F5</kbd> (or **Run File in Terminal** in the editor's right-click menu) saves the file and runs it in the terminal panel with its interpreter: `bash`, `python3`, `node`, `ruby`, `perl`, `php`, `lua`, `Rscript`, `go run`, `pwsh` and more. <kbd>Shift</kbd>+<kbd>F5</kbd> (**Run Selection in Terminal**) types the selected lines, or the cursor's line, into it. Files on a server run on that server.
-- **Run task** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd>, or in the command palette) lists the tasks of the tab's folder and runs the one you pick in the terminal panel: `package.json` scripts (with `npm`, `pnpm`, `yarn` or `bun`, from the lock file), `deno.json` tasks, `composer.json` scripts, `Makefile` targets, `justfile` recipes, and the usual commands of Cargo, Go, Gradle, Maven, CMake and Docker Compose projects. The task run last comes first. Folders on a server get their tasks run on that server.
+- **Outline** (a view of the project explorer): the classes, functions and variables of the file (from its language server, or the built-in TypeScript and JavaScript support) or the headings of a Markdown file, with the one at the cursor highlighted and a filter; click to go there. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> in the editor jumps to a symbol too.
+- **Problems** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>): a view of the project explorer with the errors and warnings of every open file; its icon counts them.
+- **A terminal beside the editor** (<kbd>Ctrl</kbd>+<kbd>&#96;</kbd>): moves to the terminal of the editor's split, or, if it has none, splits the editor pane and opens a terminal below it in the editor's folder — a local shell, or a new connection to the host for a folder on a server. It is a pane like any other: resize, maximize, move or close it.
+- **Run in the terminal**: <kbd>F5</kbd> (or **Run File in Terminal** in the editor's right-click menu) saves the file and runs it in that terminal with its interpreter: `bash`, `python3`, `node`, `ruby`, `perl`, `php`, `lua`, `Rscript`, `go run`, `pwsh` and more. <kbd>Shift</kbd>+<kbd>F5</kbd> (**Run Selection in Terminal**) types the selected lines, or the cursor's line, into it. Files on a server run on that server.
+- **Run task** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd>, or in the command palette) lists the tasks of the pane's folder and runs the one you pick in the terminal beside the editor: `package.json` scripts (with `npm`, `pnpm`, `yarn` or `bun`, from the lock file), `deno.json` tasks, `composer.json` scripts, `Makefile` targets, `justfile` recipes, and the usual commands of Cargo, Go, Gradle, Maven, CMake and Docker Compose projects. The task run last comes first. Folders on a server get their tasks run on that server.
 - **Local AI** (optional, off by default): **Ask AI** (<kbd>Mod</kbd>+<kbd>I</kbd>, or in the right-click menu and the command palette) rewrites the selection or writes code at the cursor from an instruction, **Explain with AI** explains the selection, and **Fix with AI** (a quick fix of an error, and in **Problems**) proposes a fix. The model runs on your device; every proposal is shown as a change to **Accept** (one undo step) or **Discard**, and nothing is applied on its own. See [Local AI → In the editor](./local-ai.md#in-the-editor).
-- **Compare**: **Compare with saved file**, **Compare with clipboard** (the copied text on the left), **Compare with file…**, or **Select for compare** and **Compare with selected** in the Explorer. The comparison counts the changes, jumps between them, shows them side by side or inline, and can ignore changes in whitespace.
+- **Compare**: **Compare with saved file**, **Compare with clipboard** (the copied text on the left), **Compare with file…**, or **Select for compare** and **Compare with selected** in the project explorer. The comparison counts the changes, jumps between them, shows them side by side or inline, and can ignore changes in whitespace.
 
-The Explorer creates, renames, moves (drag and drop) and deletes files and folders, copies paths, and opens a terminal in a folder.
+The [project explorer](./files.md) creates, renames, moves (drag and drop) and deletes files and folders, copies paths, and opens a terminal in a folder.
 
 ### Emmet
 
@@ -103,16 +134,16 @@ In HTML (also PHP, Vue, Svelte, XML…) and CSS, SCSS and Less files, Emmet abbr
 
 Set **Settings → Editor → Key bindings** to **Vim** to edit with Vim's keys: normal, insert, visual (also line and block) and replace modes, motions, operators and text objects, counts, registers, macros, marks, `.` to repeat, and `/` and `?` search. A status line under the editor shows the mode, the keys typed so far and the `:` command line. These commands act on the editor's files:
 
-| Command                 | Does                                                                     |
-| ----------------------- | ------------------------------------------------------------------------ |
-| `:w`                    | Save the file                                                            |
-| `:wa`                   | Save all files of the tab                                                |
-| `:q`                    | Close the file (asks about unsaved changes)                              |
-| `:wq`, `:x`             | Save and close                                                           |
-| `:e <file>`             | Open a file, relative to the tab's folder (or the current file's folder) |
-| `:s`, `:%s/a/b/g`, `:g` | Substitute and global commands, as in Vim                                |
+| Command                 | Does                                                                   |
+| ----------------------- | ---------------------------------------------------------------------- |
+| `:w`                    | Save the file                                                          |
+| `:wa`                   | Save all open files                                                    |
+| `:q`                    | Close the file (asks about unsaved changes)                            |
+| `:wq`, `:x`             | Save and close                                                         |
+| `:e <file>`             | Open a file, relative to the pane's folder (or the current file's one) |
+| `:s`, `:%s/a/b/g`, `:g` | Substitute and global commands, as in Vim                              |
 
-App shortcuts such as <kbd>Mod</kbd>+<kbd>P</kbd> (go to file) and <kbd>Mod</kbd>+<kbd>B</kbd> (sidebar) keep working; change them in **Settings → Keyboard shortcuts** if you want the keys for Vim.
+App shortcuts such as <kbd>Mod</kbd>+<kbd>P</kbd> (go to file) and <kbd>Mod</kbd>+<kbd>B</kbd> (project explorer) keep working; change them in **Settings → Keyboard shortcuts** if you want the keys for Vim.
 
 ### Saving
 
@@ -120,13 +151,13 @@ App shortcuts such as <kbd>Mod</kbd>+<kbd>P</kbd> (go to file) and <kbd>Mod</kbd
 
 If another program changed the file since you opened it, Termwire notices (when the window gets focus and every few seconds while the file is visible): a file without unsaved changes reloads, and one with changes shows a warning where you can **Compare**, **Reload** or **Overwrite**. Saving over a file that changed is never silent.
 
-**Settings → Editor** has **Auto save** (after a pause or when leaving the file), **Format on save**, **Trim trailing whitespace** and **End files with a newline**. Closing a tab or the window, switching vaults or locking the vault by hand with unsaved files asks first. An automatic lock (after inactivity or when the computer sleeps) does not wait: save before you step away.
+**Settings → Editor** has **Auto save** (after a pause or when leaving the file), **Format on save**, **Trim trailing whitespace** and **End files with a newline**. Closing a pane, a tab or the window, switching vaults or locking the vault by hand with unsaved files asks first. An automatic lock (after inactivity or when the computer sleeps) does not wait: save before you step away.
 
 **EditorConfig**: `.editorconfig` files in a file's folder and the folders above it (up to one with `root = true`) set its `indent_style`, `indent_size`, `tab_width`, `trim_trailing_whitespace` and `insert_final_newline`, and `end_of_line` for new, empty files; they win over the settings. They are read on the file's machine, so projects on servers follow theirs too.
 
 Files larger than **Read-only above (MB)** (8 MB by default) open read-only to stay fast, text files over 64 MB open in the [log viewer](#viewers), and binary files in the hex viewer.
 
-**Save with sudo**: when a file may not be written (`/etc/hosts`, a server's config), the error offers **Save with sudo**. The text goes to a private temporary folder, and `sudo tee` in the terminal panel copies it over the file, which keeps its owner and permissions; type your password there. The document counts as saved once the file holds your text, and the temporary folder is removed either way. On Linux, macOS and servers.
+**Save with sudo**: when a file may not be written (`/etc/hosts`, a server's config), the error offers **Save with sudo**. The text goes to a private temporary folder, and `sudo tee` in a terminal beside the editor copies it over the file, which keeps its owner and permissions; type your password there. The document counts as saved once the file holds your text, and the temporary folder is removed either way. On Linux, macOS and servers.
 
 ## Markdown
 
@@ -235,24 +266,23 @@ On desktop, a **language server** installed on your computer adds completion, ho
 
 A server starts for the project around a file: the closest folder with a marker such as `Cargo.toml`, `package.json`, `go.mod` or `pyproject.toml`. Language servers can run code from the project (build scripts, plugins), so the first time one could start in a folder, Termwire asks; after you **Trust and start**, it starts by itself in that folder and its subfolders. A server without open files stops after a minute.
 
-The status bar shows the server of the current file and what it is doing; click it to **Restart**, **Stop** or **Show log**. **Settings → Editor → Language servers** turns servers on and off, changes their commands, adds servers of your own (any program that speaks LSP over standard input and output) and lists the trusted folders. These settings stay on the device and are never synced, because they name programs on this computer. Termwire only starts commands from this list, never one sent by the UI.
+The editor pane's status line shows the server of the current file and what it is doing; click it to **Restart**, **Stop** or **Show log**. **Settings → Editor → Language servers** turns servers on and off, changes their commands, adds servers of your own (any program that speaks LSP over standard input and output) and lists the trusted folders. These settings stay on the device and are never synced, because they name programs on this computer. Termwire only starts commands from this list, never one sent by the UI.
 
 Language servers work on files on this device. Files on servers get the editor's built-in language features.
 
 ## Git
 
-When the folder of an editor tab, or an open file, is in a git repository, the editor shows what changed, as in VS Code, and lets you stage, discard and commit changes. Switching branches, merging, pulling and pushing stay in the terminal.
+When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes. Switching branches, merging, pulling and pushing stay in the terminal.
 
-- **Status bar**: the branch of the current file's repository (or the commit, when `HEAD` is detached), with the commits to pull (↓) and to push (↑) when the branch has an upstream. Click it to show the changes.
-- **Explorer and document tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
+- **Project explorer and file tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
 - **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
-- **Changes** view (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>, or the branch icon in the sidebar): the changed files, as **Staged Changes** and **Changes**. Click a file to compare: a change that is not staged compares the staged version (left) with the file (right, which you can edit); a staged change compares the last commit with the staged version. Untracked files open as they are, and deleted files show their last version, read-only. The refresh button reads the status again.
+- **Source control** view of the project explorer (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> in the editor, or its branch icon, which counts the changed files): the branch (or the commit, when `HEAD` is detached) with the commits to pull (↓) and to push (↑) when it has an upstream, and the changed files, as **Staged Changes** and **Changes**. Click a file to compare, beside the terminal like any file you open: a change that is not staged compares the staged version (left) with the file (right, which you can edit); a staged change compares the last commit with the staged version. Untracked files open as they are, and deleted files show their last version, read-only. The refresh button reads the status again.
 - **Inline blame**: after the end of the line the cursor is on, faded: who last changed it, how long ago and the start of the commit's first line (“Ada Lovelace, 3 days ago • Fix the parser”), as GitLens does. It is a note, not text in the file: the cursor stays before it. Lines you changed and did not commit yet say so. While a file has unsaved changes, lines you edited show nothing and the others keep their blame. Turn it off in **Settings → Editor → Inline blame**.
 - **File history**: **File History** in the command palette or the editor's context menu lists the commits that changed the current file, newest first (following renames), with author and age. Pick one to compare that version (left) with the file as it is now (right, which you can edit).
 
 ### Staging, discarding and committing
 
-Hover a file in the Changes view for its buttons: **Stage Changes** (+) and **Discard Changes** (↶) for changes that are not staged, **Unstage Changes** (−) for staged ones. The group headers have the same buttons for all their files (**Stage All Changes**, **Discard All Changes**, **Unstage All Changes**).
+Hover a file in the source control view for its buttons: **Stage Changes** (+) and **Discard Changes** (↶) for changes that are not staged, **Unstage Changes** (−) for staged ones. The group headers have the same buttons for all their files (**Stage All Changes**, **Discard All Changes**, **Unstage All Changes**).
 
 - **Discarding** asks first and cannot be undone: a changed file gets its staged version back (the last commit's, unless you staged something), a deleted file comes back, and an **untracked** file or folder is **deleted** (files your `.gitignore` ignores are never touched). Open files show the restored text.
 - **Committing**: write the message in the box above the changes and click **Commit** or press <kbd>Mod</kbd>+<kbd>Enter</kbd>. Only what is staged is committed. With **Amend last commit**, the staged changes go into the last commit instead; leave the message empty to keep the last commit's message.
@@ -267,7 +297,7 @@ Every action reads the status again when it is done; errors (such as a missing `
 
 ### How git runs
 
-The status is read when the tab shows, when the window gets focus, after a save, and every few seconds while the tab is visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, blame and history work on servers the same way.
+The status is read when an editor pane or the source control view shows, when the window gets focus, after a save, and every few seconds while they are visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, blame and history work on servers the same way.
 
 Git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only staging, discarding and committing write to it. In repositories that rely on a clean filter, files may therefore show as modified. On this device, Termwire looks for `git` on your `PATH` (and in the usual install locations); on macOS it does not use the `/usr/bin/git` stub until the developer tools are installed.
 
@@ -315,7 +345,7 @@ On phones and tablets the setting is hidden.
 
 ## Settings
 
-**Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap (off by default; its width and size, or drag its left edge to make it wider or narrower), indentation guides, cursor animation, **inline blame** (on by default), tab width and spaces, and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders when you unlock.
+**Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap (off by default; its width and size, or drag its left edge to make it wider or narrower), indentation guides, cursor animation, **inline blame** (on by default), tab width and spaces, and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders and files when you unlock; editor panes of splits come back with their split when **Settings → Terminal → Restore tabs** is on.
 
 ## Keyboard shortcuts
 
