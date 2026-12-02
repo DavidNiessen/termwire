@@ -39,12 +39,15 @@ pub fn valid_marker(marker: &str) -> Option<String> {
     (same_dir && path.is_file()).then(|| marker.to_owned())
 }
 
-/// Whether the command line asks to wait (`--wait` or `-w` before the files).
+/// Whether the command line asks to wait: `termwire --wait …`, `termwire -w …` or
+/// `termwire open --wait …`. Only there: `-w` later on belongs to something else
+/// (`termwire -e grep -w foo`).
 pub fn requested(argv: &[String]) -> bool {
-    argv.iter()
-        .skip(1)
-        .take_while(|a| a.as_str() != "--")
-        .any(|a| a == "--wait" || a == "-w")
+    let flag = |a: Option<&String>| a.is_some_and(|a| a == "--wait" || a == "-w");
+    match argv.get(1).map(String::as_str) {
+        Some("open") => flag(argv.get(2)),
+        _ => flag(argv.get(1)),
+    }
 }
 
 /// The `termwire open …` arguments for a waiting command line: everything except the wait
@@ -85,6 +88,29 @@ fn create_marker() -> std::io::Result<PathBuf> {
     Err(std::io::Error::other("could not create a wait marker"))
 }
 
+/// Markers of `termwire --wait` requests this app received, deleted when it quits (the
+/// waiting programs carry on, as their files close).
+#[derive(Default)]
+pub struct PendingMarkers(parking_lot::Mutex<Vec<String>>);
+
+impl PendingMarkers {
+    pub fn add(&self, marker: &str) {
+        let mut m = self.0.lock();
+        if !m.iter().any(|x| x == marker) {
+            m.push(marker.to_owned());
+        }
+    }
+
+    /// Deletes every marker still there (app exit).
+    pub fn release_all(&self) {
+        for m in self.0.lock().drain(..) {
+            if valid_marker(&m).is_some() {
+                let _ = std::fs::remove_file(&m);
+            }
+        }
+    }
+}
+
 /// Runs a waiting command line; returns the process exit code.
 pub fn run(argv: &[String]) -> i32 {
     let marker = match create_marker() {
@@ -102,8 +128,21 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
     };
+    // Nothing to wait for unless something opens: say so instead of waiting forever.
+    let args = open_args(argv, &marker);
+    let cwd = std::env::current_dir()
+        .map(|d| d.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut full = vec!["termwire".to_owned()];
+    full.extend(args.iter().cloned());
+    let opens = super::args::parse(&full, &cwd).is_ok_and(|r| !r.is_empty());
+    if !opens {
+        eprintln!("termwire: no such file to open");
+        let _ = std::fs::remove_file(&marker);
+        return 1;
+    }
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(open_args(argv, &marker))
+    cmd.args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -166,6 +205,9 @@ mod tests {
         assert!(requested(&argv(&["open", "--wait", "a.txt"])));
         assert!(!requested(&argv(&["a.txt"])));
         assert!(!requested(&argv(&["-e", "--", "--wait"])));
+        // `-w` of a command run in a terminal tab.
+        assert!(!requested(&argv(&["-e", "grep", "-w", "foo", "file.txt"])));
+        assert!(!requested(&argv(&["a.txt", "-w"])));
     }
 
     #[test]

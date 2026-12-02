@@ -57,6 +57,14 @@ mod runtime {
         if requests.is_empty() {
             return;
         }
+        // Programs waiting for these files must not wait forever if the app quits first.
+        if let Some(pending) = app.try_state::<super::wait::PendingMarkers>() {
+            for r in &requests {
+                if let LaunchRequest::Open { wait: Some(m), .. } = r {
+                    pending.add(m);
+                }
+            }
+        }
         if let Some(q) = app.try_state::<LaunchQueue>() {
             q.push(requests);
             let _ = app.emit(LAUNCH_EVENT, ());

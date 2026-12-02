@@ -163,15 +163,16 @@ async function openLocal(req: LocalRequest): Promise<void> {
   });
 }
 
-/** `termwire open <file>`: the file in the editor, a folder in an editor tab. */
-async function openFile(req: OpenRequest): Promise<void> {
+/**
+ * `termwire open <file>`: the file in the editor, a folder in an editor tab. Returns whether a
+ * file opened (a waiting program then waits for it).
+ */
+async function openFile(req: OpenRequest): Promise<boolean> {
   const source = { type: 'local' as const };
   const entry = await commands.fsStat(source, req.path).catch(() => null);
   if (!entry || entry.kind === 'dir') {
     if (entry) openFolder(source, req.path);
-    // `termwire --wait` on a folder (or a file that went away): nothing to wait for.
-    if (req.wait) waitForClose(source, req.wait, []);
-    return;
+    return false;
   }
   openInEditor({
     source,
@@ -180,17 +181,20 @@ async function openFile(req: OpenRequest): Promise<void> {
     ...(req.column !== null ? { column: req.column } : {}),
   });
   if (req.wait) waitForClose(source, req.wait, [req.path]);
+  return true;
 }
 
-/** Opens the tab for one request. */
-export function handleLaunchRequest(req: LaunchRequest): Promise<void> {
+/** Opens the tab for one request; `true` when it opened a file. */
+export async function handleLaunchRequest(req: LaunchRequest): Promise<boolean> {
   switch (req.type) {
     case 'ssh':
-      return openSsh(req);
+      await openSsh(req);
+      return false;
     case 'open':
       return openFile(req);
     case 'local':
-      return openLocal(req);
+      await openLocal(req);
+      return false;
   }
 }
 
@@ -207,11 +211,18 @@ export function useLaunchRequests(): void {
         .then(async (reqs) => {
           // Taken requests are gone from the queue: open them even if this hook unmounted
           // meanwhile (tabs live in the global store).
+          // `termwire --wait` markers whose requests opened no file: nothing to wait for.
+          const markers = new Map<string, boolean>();
           for (const r of reqs) {
-            await handleLaunchRequest(r).catch((e: unknown) => {
+            const opened = await handleLaunchRequest(r).catch((e: unknown) => {
               console.warn('could not open a requested tab', e);
+              return false;
             });
+            if (r.type === 'open' && r.wait)
+              markers.set(r.wait, (markers.get(r.wait) ?? false) || opened);
           }
+          for (const [marker, opened] of markers)
+            if (!opened) waitForClose({ type: 'local' }, marker, []);
         })
         .catch(() => undefined);
     };

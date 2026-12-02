@@ -278,9 +278,10 @@ async function openAndWait(
     waitForClose(source, marker, opened);
     return;
   }
-  // Nothing to wait for: let the shell go.
+  // Nothing to wait for: let the shell go. The marker itself goes (by its own name, never a
+  // link's target).
   const m = await resolveFile(tab, marker, null);
-  if (m?.entry.kind === 'file') void commands.fsRemove(m.source, m.entry.path, false);
+  if (m?.entry.kind === 'file') waitForClose(m.source, marker, []);
 }
 
 /** Handles a `TermwireOpen` report of terminal `tabId` (see [`parseOpenReport`]). */

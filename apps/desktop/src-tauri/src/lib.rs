@@ -251,9 +251,6 @@ fn configure_window(app: &tauri::App) {
     let _ = window.show();
 }
 
-/// Runs the application.
-#[allow(clippy::missing_panics_doc)]
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// `termwire --wait <file>…` (see [`launch::wait`]): `Some(exit code)` when the command line
 /// asked to wait, after waiting; `None` to start the app as usual.
 #[cfg(desktop)]
@@ -264,6 +261,9 @@ pub fn wait_if_requested() -> Option<i32> {
     launch::wait::requested(&argv).then(|| launch::wait::run(&argv))
 }
 
+/// Runs the application.
+#[allow(clippy::missing_panics_doc)]
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = specta_builder();
 
@@ -340,6 +340,7 @@ pub fn run() {
         #[cfg(desktop)]
         {
             app.manage(launch::LaunchQueue::default());
+            app.manage(launch::wait::PendingMarkers::default());
             let argv: Vec<String> = std::env::args_os()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
@@ -364,6 +365,10 @@ pub fn run() {
         if let tauri::RunEvent::Exit = &event {
             app.state::<lsp::LspState>()
                 .stop_all_and_wait(std::time::Duration::from_millis(500));
+            #[cfg(desktop)]
+            if let Some(pending) = app.try_state::<launch::wait::PendingMarkers>() {
+                pending.release_all();
+            }
         }
         let _ = (app, event);
     });
