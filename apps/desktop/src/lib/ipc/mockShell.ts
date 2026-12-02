@@ -4,7 +4,7 @@
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
 import type { SessionEvent } from './index';
-import { mockCreateFile, mockIsDir, mockList } from './mockFs';
+import { mockCopyContent, mockCreateFile, mockIsDir, mockList, mockRemoveTree } from './mockFs';
 import { MockTmux } from './mockTmux';
 
 interface MockChannel {
@@ -181,6 +181,22 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/;/g, '\\x3b');
       const fields = [cmd, absolute(s, '.'), ...paths].map(esc).join(';');
       out(s, OSC(`633;P;TermwireOpen=${s.nonce};${fields}`));
+      break;
+    }
+    case 'tee': {
+      // As "Save with sudo" runs it: `tee -- FILE < TMP > /dev/null; rm -rf -- DIR`.
+      const unq = (v: string | undefined) => (v ?? '').replace(/^'(.*)'$/, '$1');
+      const m = /^tee -- (\S+) < (\S+) > \/dev\/null(?:; rm -rf -- (\S+))?$/.exec(c);
+      if (!m || user !== 'root') {
+        out(s, 'tee: Permission denied\r\n');
+        exit = 1;
+        break;
+      }
+      if (!mockCopyContent(s.files, unq(m[2]), unq(m[1]))) {
+        out(s, `tee: ${unq(m[1])}: No such file or directory\r\n`);
+        exit = 1;
+      }
+      if (m[3]) mockRemoveTree(s.files, unq(m[3]));
       break;
     }
     case 'whoami':

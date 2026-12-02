@@ -121,6 +121,8 @@ If another program changed the file since you opened it, Termwire notices (when 
 
 Files larger than **Read-only above (MB)** (8 MB by default) open read-only to stay fast, text files over 64 MB open in the [log viewer](#viewers), and binary files in the hex viewer.
 
+**Save with sudo**: when a file may not be written (`/etc/hosts`, a server's config), the error offers **Save with sudo**. The text goes to a private temporary folder, and `sudo tee` in the terminal panel copies it over the file, which keeps its owner and permissions; type your password there. The document counts as saved once the file holds your text, and the temporary folder is removed either way. On Linux, macOS and servers.
+
 ## Markdown
 
 Markdown files open with a **live preview**: side by side with the source, the preview alone, or the source alone (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> switches; **Settings → Editor → Markdown opens as** chooses the start). The preview follows GitHub-flavoured Markdown — tables, task lists, strikethrough — highlights code blocks, shows images next to the file, and scrolls with the source. Links open in your browser after asking.

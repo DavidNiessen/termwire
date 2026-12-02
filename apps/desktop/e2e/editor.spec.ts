@@ -620,6 +620,27 @@ test.describe('editor', () => {
     await expect(docTab(page, 'app.ts')).toHaveCount(0);
   });
 
+  test('saves a protected file with sudo', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', '/etc/hosts');
+    await expect(editorLines(page)).toContainText('127.0.0.1 localhost');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('10.0.0.5 db-primary\n');
+    await page.keyboard.press('Control+s');
+    await expect(page.getByText(/permission denied: \/etc\/hosts/)).toBeVisible();
+    await page.getByRole('button', { name: 'Save with sudo' }).click();
+    await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible();
+    const text = () =>
+      page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+    await expect.poll(text, { timeout: 10_000 }).toContain('[sudo] password for');
+    await page.keyboard.type('hunter22\n');
+    await expect
+      .poll(() => readText(page, '/etc/hosts'), { timeout: 10_000 })
+      .toContain('10.0.0.5 db-primary');
+    await expect(docTab(page, 'hosts')).not.toHaveAttribute('data-dirty');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

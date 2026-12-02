@@ -1459,7 +1459,7 @@ export function installMockIpc(): void {
       const args = (payload ?? {}) as Record<string, unknown>;
       // The clipboard, in memory (the system's needs permissions the tests do not have).
       if (cmd === 'plugin:clipboard-manager|write_text') {
-        mockClipboard = String(args.text ?? '');
+        mockClipboard = typeof args.text === 'string' ? args.text : '';
         return null;
       }
       if (cmd === 'plugin:clipboard-manager|read_text') return mockClipboard;

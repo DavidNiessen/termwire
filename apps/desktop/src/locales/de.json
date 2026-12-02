@@ -1833,7 +1833,10 @@
     "compareWithFile": "Mit Datei vergleichen…",
     "clipboardEmpty": "Die Zwischenablage enthält keinen Text.",
     "diffWithClipboard": "{{name}} ↔ Zwischenablage",
-    "clipboard": "Zwischenablage"
+    "clipboard": "Zwischenablage",
+    "saveWithSudo": "Mit sudo speichern",
+    "sudoUnavailable": "Speichern mit sudo geht unter Linux, macOS und auf Servern.",
+    "sudoPassword": "Gib im Terminalbereich dein Passwort für sudo ein, um zu speichern."
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

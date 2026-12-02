@@ -132,6 +132,24 @@ seed(localFs, {
   ...LOCAL_FILES,
   ...Object.fromEntries(Object.entries(LOCAL_BINARY).map(([k, v]) => [k, fromBase64(v)])),
 });
+// A system file the user may read but not write (saving it needs sudo).
+localFs.nodes.set('/etc', { kind: 'dir', size: 0, modified: Date.now(), mode: 0o755 });
+localFs.nodes.set('/tmp', { kind: 'dir', size: 0, modified: Date.now(), mode: 0o1777 });
+{
+  const content = encoder.encode('127.0.0.1 localhost\n::1 localhost\n');
+  localFs.nodes.set('/etc/hosts', {
+    kind: 'file',
+    size: content.length,
+    modified: Date.now() - 86_400_000,
+    mode: 0o644,
+    content,
+  });
+}
+
+/** Whether the mock user may not write `path` (system folders are root's). */
+function readOnlyForUser(path: string): boolean {
+  return /^\/(etc|usr|bin|sbin|var\/lib)(\/|$)/.test(path);
+}
 
 const remotes = new Map<string, MemFs>();
 
@@ -550,6 +568,7 @@ export const editorFsHandlers: Record<string, Handler> = {
     if (r.mode.type === 'unchanged' && (!existing || versionOf(existing) !== r.mode.version))
       throw fail('conflict', `${p} was changed by another program since it was opened`);
     statDir(fs, parent(p) ?? '/');
+    if (readOnlyForUser(p)) throw fail('invalid', `permission denied: ${p}`);
     let text = r.text;
     if (r.staged) {
       text = (stages.get(r.staged) ?? '') + text;
@@ -689,6 +708,36 @@ export function mockCreateFile(source: Source, path: string): void {
     mode: 0o600,
     content: new Uint8Array(),
   });
+}
+
+/** `sudo tee -- to < from`: copies a file's content over another (as root, in the mock shell). */
+export function mockCopyContent(source: Source, from: string, to: string): boolean {
+  const fs = fsOf(source);
+  const src = fs.nodes.get(norm(from));
+  if (src?.kind !== 'file') return false;
+  const dst = fs.nodes.get(norm(to));
+  const content = bytesOf(src, norm(from)).slice();
+  if (dst?.kind === 'file') {
+    dst.content = content;
+    dst.size = content.length;
+    dst.modified = Math.max(Date.now(), dst.modified + 1000);
+  } else if (!dst) {
+    fs.nodes.set(norm(to), {
+      kind: 'file',
+      size: content.length,
+      modified: Date.now(),
+      mode: 0o644,
+      content,
+    });
+  } else return false;
+  return true;
+}
+
+/** `rm -rf`: removes a path and everything under it. */
+export function mockRemoveTree(source: Source, path: string): void {
+  const fs = fsOf(source);
+  const p = norm(path);
+  for (const k of [...fs.nodes.keys()]) if (k === p || k.startsWith(`${p}/`)) fs.nodes.delete(k);
 }
 
 /** Changes a mock file as another program would (for conflict tests). */

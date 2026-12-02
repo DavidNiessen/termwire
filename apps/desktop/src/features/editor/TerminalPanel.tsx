@@ -13,6 +13,7 @@ import i18n from '@/lib/i18n';
 import { useApp, type EditorTab, type FileRef } from '@/stores/app';
 
 import { terminalTabAt } from '../files/actions';
+import { terminalRegistry } from '../terminal/registry';
 import { TerminalSlot } from '../terminal/TerminalLayer';
 import { localTerminalTab, requestClose } from '../terminal/tabActions';
 import { parentPath } from './open';
@@ -64,6 +65,15 @@ export function openTerminalPanel(
     panel: { terminal: term.id, open: true, size: panel?.size ?? PANEL_SIZE },
   });
   return { id: term.id, existing: false };
+}
+
+/** Moves the keyboard to the terminal of editor tab `tabId`'s panel (once it has started). */
+export function focusPanelTerminal(tabId: string, tries = 30): void {
+  const tab = useApp.getState().tabs.find((t) => t.id === tabId);
+  const id = tab?.kind === 'editor' ? tab.panel?.terminal : undefined;
+  const handle = id ? terminalRegistry.get(id) : undefined;
+  if (handle) handle.focus();
+  else if (id && tries > 0) setTimeout(() => focusPanelTerminal(tabId, tries - 1), 100);
 }
 
 /** Shows or hides the terminal panel of editor tab `tabId`, starting its terminal if needed. */

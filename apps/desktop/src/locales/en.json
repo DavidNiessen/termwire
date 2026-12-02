@@ -1833,7 +1833,10 @@
     "compareWithFile": "Compare with file…",
     "clipboardEmpty": "The clipboard holds no text.",
     "diffWithClipboard": "{{name}} ↔ clipboard",
-    "clipboard": "Clipboard"
+    "clipboard": "Clipboard",
+    "saveWithSudo": "Save with sudo",
+    "sudoUnavailable": "Saving with sudo works on Linux, macOS and servers.",
+    "sudoPassword": "Enter your password for sudo in the terminal panel to save."
   },
   "markdown": {
     "mode": "Markdown view",

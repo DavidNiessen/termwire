@@ -649,11 +649,41 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
     if (code === 'conflict' && mode.type === 'unchanged') {
       updateDoc(id, { changedOnDisk: true });
       toast.error(i18n.t('editor.conflict', { name: doc.name }));
+    } else if (isPermissionDenied(e) && ref === doc.ref && !opts.saveAs) {
+      // Not allowed to write it: offer to write it as root, through `sudo` in a terminal.
+      toast.error(i18n.t('editor.saveFailed', { name: doc.name, error: errorMessage(e) }), {
+        action: {
+          label: i18n.t('editor.saveWithSudo'),
+          onClick: () => void import('./sudoSave').then((m) => m.saveWithSudo(id)),
+        },
+      });
     } else {
       toast.error(i18n.t('editor.saveFailed', { name: doc.name, error: errorMessage(e) }));
     }
     return false;
   }
+}
+
+/** Whether a save failed because the file (or its folder) may not be written. */
+export function isPermissionDenied(e: unknown): boolean {
+  return /^permission denied\b|access is denied/i.test(errorMessage(e));
+}
+
+/**
+ * Records that document `id` was saved some other way (with `sudo`): its text as of model
+ * version `altVersion` is now the file, at `version`.
+ */
+export function markSaved(id: string, altVersion: number, version: string, size: number): void {
+  const model = models.get(id);
+  if (!model) return;
+  savedVersion.set(id, altVersion);
+  updateDoc(id, {
+    dirty: model.getAlternativeVersionId() !== altVersion,
+    version,
+    size,
+    changedOnDisk: false,
+    deleted: false,
+  });
 }
 
 /** Saves every unsaved document of workspace `tabId` (or of all workspaces). */
