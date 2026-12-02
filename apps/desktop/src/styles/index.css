@@ -783,6 +783,8 @@
 .vp-card-chips {
   margin-bottom: 4px;
   font-size: 0.86em;
+  /* A whole pixel size: fractional ones render soft. */
+  font-size: round(0.86em, 1px);
 }
 /* Earlier prompts: the chips' values as a line of muted text, as Warp's block headers. */
 .vp-chips-text {
@@ -790,7 +792,9 @@
   flex-wrap: wrap;
   column-gap: 1ch;
   min-width: 0;
-  color: color-mix(in oklab, var(--vp-fg, var(--text)) 55%, transparent);
+  /* Opaque (mixed with the background, not see-through): see-through text is drawn without
+     ClearType, which looks blurred next to the rest. */
+  color: color-mix(in srgb, var(--vp-fg, var(--text)) 55%, var(--vp-bg, var(--bg)));
   white-space: nowrap;
 }
 /* At the prompt, the line being typed stays at the bottom while the blocks scroll under it. */

@@ -2151,6 +2151,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const th = themeColors(themeId, scheme, preset);
     return {
       '--vp-fg': solidColor(th.foreground) ?? undefined,
+      // Opaque, for muted text mixed towards it (see-through text loses ClearType).
+      '--vp-bg': solidColor(th.background) ?? undefined,
       '--vp-fail': solidColor(th.red) ?? '#f2687a',
       '--vp-sep': solidColor(th.foreground) ?? '#888888',
       // The selected block, in the theme's blue as Warp's selection.
@@ -2184,7 +2186,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     liveHeight !== null &&
     liveHeight < (paneHeight ?? 0);
   /** The rows above the live part are cards: the terminal is moved up to hide them. */
-  const liveShift = blockMode && live.cell > 0 ? live.skip * live.cell : 0;
+  // On whole device pixels: a terminal moved by a fraction of one is drawn blurred.
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+  const liveShift = blockMode && live.cell > 0 ? Math.round(live.skip * live.cell * dpr) / dpr : 0;
   /** Everything moves up to make room for a panel under the prompt (see `InlineRoom`). */
   const roomShift: CSSProperties | undefined = inlineRoom
     ? { transform: `translateY(${String(-inlineRoom)}px)` }
