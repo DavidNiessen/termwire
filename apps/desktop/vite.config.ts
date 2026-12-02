@@ -26,8 +26,11 @@ export default defineConfig({
     target: ['es2022', 'safari16', 'chrome110'],
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
-    chunkSizeWarningLimit: 1500,
+    // Monaco's core is one chunk of about 4 MB; it is loaded only when the first editor opens.
+    chunkSizeWarningLimit: 5000,
   },
+  // Monaco's and pdf.js' workers are ES modules.
+  worker: { format: 'es' },
   test: {
     environment: 'jsdom',
     globals: false,

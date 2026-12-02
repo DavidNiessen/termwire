@@ -1,0 +1,80 @@
+diff --git a/esm/vs/base/common/keyCodes.js b/esm/vs/base/common/keyCodes.js
+index 1f51ec8df8c9f2a76e66f5020954eef2427fd343..136ca58ba713d11b98406a977f6a81110bb93288 100644
+--- a/esm/vs/base/common/keyCodes.js
++++ b/esm/vs/base/common/keyCodes.js
+@@ -300,7 +300,7 @@ var KeyCodeUtils;
+     function toString(keyCode) {
+         return uiMap.keyCodeToStr(keyCode);
+     }
+-    KeyCodeUtils.toString = toString;
++    Object.defineProperty(KeyCodeUtils, 'toString', { value: toString, writable: true, configurable: true });
+     function fromString(key) {
+         return uiMap.strToKeyCode(key);
+     }
+diff --git a/esm/vs/base/common/severity.js b/esm/vs/base/common/severity.js
+index 8e5ac801d0c679986d8150f99f5cc971b15d50f6..d3d1a410739889bfe13ab16a3de427a80e33a372 100644
+--- a/esm/vs/base/common/severity.js
++++ b/esm/vs/base/common/severity.js
+@@ -45,7 +45,7 @@ var Severity;
+             default: return _ignore;
+         }
+     }
+-    Severity.toString = toString;
++    Object.defineProperty(Severity, 'toString', { value: toString, writable: true, configurable: true });
+ })(Severity || (Severity = {}));
+ var Severity$1 = Severity;
+ 
+diff --git a/esm/vs/editor/contrib/inlineCompletions/browser/model/InlineSuggestAlternativeAction.js b/esm/vs/editor/contrib/inlineCompletions/browser/model/InlineSuggestAlternativeAction.js
+index 00e5b1e9eb1672e1a93ecc3f6b8a3f291da6579a..6403a85edc722b329834df4d91969c0e754a0297 100644
+--- a/esm/vs/editor/contrib/inlineCompletions/browser/model/InlineSuggestAlternativeAction.js
++++ b/esm/vs/editor/contrib/inlineCompletions/browser/model/InlineSuggestAlternativeAction.js
+@@ -3,7 +3,7 @@ var InlineSuggestAlternativeAction;
+     function toString(action) {
+         return action?.command.id ?? undefined;
+     }
+-    InlineSuggestAlternativeAction.toString = toString;
++    Object.defineProperty(InlineSuggestAlternativeAction, 'toString', { value: toString, writable: true, configurable: true });
+ })(InlineSuggestAlternativeAction || (InlineSuggestAlternativeAction = {}));
+ 
+ export { InlineSuggestAlternativeAction };
+diff --git a/esm/vs/editor/standalone/common/monarch/monarchCompile.js b/esm/vs/editor/standalone/common/monarch/monarchCompile.js
+index f55566808aef72311ba2d1a18c64cfa3c247a2a5..99a316c8fd321722e25e3b1bee139012014ccecd 100644
+--- a/esm/vs/editor/standalone/common/monarch/monarchCompile.js
++++ b/esm/vs/editor/standalone/common/monarch/monarchCompile.js
+@@ -44,7 +44,7 @@ function string(prop, defValue) {
+     return defValue;
+ }
+ function arrayToHash(array) {
+-    const result = {};
++    const result = Object.create(null);
+     for (const e of array) {
+         result[e] = true;
+     }
+@@ -57,12 +57,12 @@ function createKeywordMatcher(arr, caseInsensitive = false) {
+     const hash = arrayToHash(arr);
+     if (caseInsensitive) {
+         return function (word) {
+-            return hash[word.toLowerCase()] !== undefined && hash.hasOwnProperty(word.toLowerCase());
++            return hash[word.toLowerCase()] !== undefined && Object.prototype.hasOwnProperty.call(hash, word.toLowerCase());
+         };
+     }
+     else {
+         return function (word) {
+-            return hash[word] !== undefined && hash.hasOwnProperty(word);
++            return hash[word] !== undefined && Object.prototype.hasOwnProperty.call(hash, word);
+         };
+     }
+ }
+diff --git a/esm/vs/platform/markers/common/markers.js b/esm/vs/platform/markers/common/markers.js
+index 05a548a752e9f5e710fb1862fc03ec93adf3b07e..52c125f9372bdffe1b7fa268806e26a1d12d877c 100644
+--- a/esm/vs/platform/markers/common/markers.js
++++ b/esm/vs/platform/markers/common/markers.js
+@@ -25,7 +25,7 @@ var MarkerSeverity;
+     function toString(a) {
+         return _displayStrings[a] || '';
+     }
+-    MarkerSeverity.toString = toString;
++    Object.defineProperty(MarkerSeverity, 'toString', { value: toString, writable: true, configurable: true });
+     const _displayStringsPlural = Object.create(null);
+     _displayStringsPlural[MarkerSeverity.Error] = localize(1842, "Errors");
+     _displayStringsPlural[MarkerSeverity.Warning] = localize(1843, "Warnings");
