@@ -668,6 +668,105 @@ test('the prompt stays at the bottom while scrolling back through the blocks', a
   await expect(live).toHaveClass(/vp-live-sticky/);
 });
 
+/**
+ * What covers what at the bottom of block rendering: `''` when the prompt row typed at is clear
+ * of every line of the blocks, and the last line of the blocks shows whole right above it.
+ */
+const promptClear = (page: Page) =>
+  page.evaluate(() => {
+    const scr = (
+      window as unknown as { __terminalScreen: () => { rows: string[]; cursor: number } }
+    ).__terminalScreen();
+    const screen = document.querySelector('.terminal-host .xterm-screen')?.getBoundingClientRect();
+    const view = document.querySelector('[data-testid="terminal-scroll"]')?.getBoundingClientRect();
+    if (!screen || !view) return 'no terminal';
+    const cell = screen.height / scr.rows.length;
+    const top = screen.top + scr.cursor * cell;
+    const bottom = top + cell;
+    if (top < view.top - 0.5 || bottom > view.bottom + 0.5) return 'the prompt is out of view';
+    const lines = [...document.querySelectorAll('.vp-card-line')].map((el) => ({
+      text: el.textContent,
+      box: el.getBoundingClientRect(),
+    }));
+    const covered = lines.find(
+      ({ box }) =>
+        box.bottom > view.top &&
+        box.top < view.bottom &&
+        box.bottom > top + 0.5 &&
+        box.top < bottom - 0.5,
+    );
+    if (covered) return `the prompt covers "${covered.text.trim()}"`;
+    const last = lines.at(-1);
+    if (last && (last.box.bottom > top + 0.5 || last.box.top < view.top - 0.5))
+      return `"${last.text.trim()}" is not whole above the prompt`;
+    return '';
+  });
+
+test('the prompt never covers the output of the blocks above it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  test.slow();
+  await openRouter(page);
+  const cards = page.getByTestId('block-card');
+  // bash's `help`: more lines than the screen has, wider than half of it.
+  await page.keyboard.type('help\r');
+  await expect(cards.filter({ hasText: 'trap [-lp]' })).toHaveCount(1);
+  // The same block, folded or not.
+  const key = (await cards.filter({ hasText: 'trap [-lp]' }).getAttribute('data-key')) ?? '';
+  const help = page.locator(`[data-testid="block-card"][data-key="${key}"]`);
+  await expect(help.locator('.vp-card-line').last()).toContainText('eval [arg ...]');
+  await expect.poll(() => promptClear(page)).toBe('');
+  const scroll = page.getByTestId('terminal-scroll');
+  const live = page.locator('.vp-live');
+  await expect(live).not.toHaveClass(/vp-live-floating/);
+
+  // Enter on an empty line makes no block (as in Warp): the help stays the last one.
+  const count = await cards.count();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
+  await expect.poll(() => text(page)).toMatch(/(deploy@router:~\$ \n){3}deploy@router:~\$\s*$/);
+  await expect(cards).toHaveCount(count);
+  await expect(cards.last()).toContainText('trap [-lp]');
+  await expect.poll(() => promptClear(page)).toBe('');
+
+  // Folded and unfolded again ("Click to expand"): it grows above the prompt, which stays
+  // under it instead of over its last lines.
+  const head = help.locator('header');
+  await head.click({ position: { x: 40, y: 8 } });
+  await expect(help.locator('.vp-card-line')).toHaveCount(1);
+  await expect(head).toHaveAttribute('title', 'Click to expand');
+  await head.click({ position: { x: 40, y: 8 } });
+  await expect(help.locator('.vp-card-line').last()).toContainText('eval [arg ...]');
+  await expect.poll(() => promptClear(page)).toBe('');
+  await expect(live).not.toHaveClass(/vp-live-floating/);
+  await page.keyboard.press('Escape');
+
+  // Back from copy mode, the blocks are scrolled down to the prompt again.
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.press('Control+Shift+x');
+  await expect(page.getByTestId('copy-mode')).toBeVisible();
+  await page.keyboard.press('q');
+  await expect(page.getByTestId('copy-mode')).toHaveCount(0);
+  await expect.poll(() => promptClear(page)).toBe('');
+  await expect
+    .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeLessThan(2);
+
+  // Scrolled to the end of a block from its menu: its last line right above the prompt.
+  await help.getByTestId('block-card-menu').click();
+  await page.getByRole('menuitem', { name: 'Scroll to bottom of block' }).click();
+  await expect.poll(() => promptClear(page)).toBe('');
+
+  // Narrower (the lines wrap) and lower, and back.
+  const size = page.viewportSize() ?? { width: 1440, height: 900 };
+  for (const [width, height] of [
+    [700, size.height],
+    [700, 600],
+    [size.width, size.height],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => promptClear(page)).toBe('');
+  }
+});
+
 test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await page.goto('/?platform=linux&prompt=termwire');

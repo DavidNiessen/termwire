@@ -141,6 +141,68 @@ const MOTD = (host: string) =>
     '',
   ].join('\r\n');
 
+/** Most of bash's `help` (two columns, wider than half a screen, taller than one). */
+const BASH_HELP = [
+  'GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)',
+  "These shell commands are defined internally.  Type `help' to see this list.",
+  "Type `help name' to find out more about the function `name'.",
+  "Use `info bash' to find out more about the shell in general.",
+  "Use `man -k' or `info' to find out more about commands not in this list.",
+  '',
+  'A star (*) next to a name means that the command is disabled.',
+  '',
+  // Two columns; bash cuts the first with `>` where it goes on.
+  ...[
+    ['job_spec [&]', 'history [-c] [-d offset] [n] or history -anr>'],
+    ['(( expression ))', 'if COMMANDS; then COMMANDS; [ elif COMMANDS;>'],
+    ['. filename [arguments]', 'jobs [-lnprs] [jobspec ...] or jobs -x comma>'],
+    [':', 'kill [-s sigspec | -n signum | -sigspec] pid>'],
+    ['[ arg... ]', 'let arg [arg ...]'],
+    ['[[ expression ]]', 'local [option] name[=value] ...'],
+    ['alias [-p] [name[=value] ... ]', 'logout [n]'],
+    ['bg [job_spec ...]', 'mapfile [-d delim] [-n count] [-O origin] [->'],
+    ['bind [-lpsvPSVX] [-m keymap] [-f filename] [->', 'popd [-n] [+N | -N]'],
+    ['break [n]', 'printf [-v var] format [arguments]'],
+    ['builtin [shell-builtin [arg ...]]', 'pushd [-n] [+N | -N | dir]'],
+    ['caller [expr]', 'pwd [-LP]'],
+    [
+      'case WORD in [PATTERN [| PATTERN]...) COMMAND>',
+      'read [-ers] [-a array] [-d delim] [-i text] >',
+    ],
+    ['cd [-L|[-P [-e]] [-@]] [dir]', 'readarray [-d delim] [-n count] [-O origin] >'],
+    ['command [-pVv] command [arg ...]', 'readonly [-aAf] [name[=value] ...] or readon>'],
+    ['compgen [-abcdefgjksuv] [-o option] [-A ac>', 'return [n]'],
+    [
+      'complete [-abcdefgjksuv] [-pr] [-DEI] [-o o>',
+      'select NAME [in WORDS ... ;] do COMMANDS; do>',
+    ],
+    ['compopt [-o|+o option] [-DEI] [name ...]', 'set [-abefhkmnptuvxBCEHPT] [-o option-name] >'],
+    ['continue [n]', 'shift [n]'],
+    ['coproc [NAME] command [redirections]', 'shopt [-pqsu] [-o] [optname ...]'],
+    ['declare [-aAfFgiIlnrtux] [name[=value] ...] >', 'source filename [arguments]'],
+    ['dirs [-clpv] [+N] [-N]', 'suspend [-f]'],
+    ['disown [-h] [-ar] [jobspec ... | pid ...]', 'test [expr]'],
+    ['echo [-neE] [arg ...]', 'time [-p] pipeline'],
+    ['enable [-a] [-dnps] [-f filename] [name ...]', 'times'],
+    ['exec [-cl] [-a name] [command [argument ...]>', 'true'],
+    ['exit [n]', 'type [-afptP] name [name ...]'],
+    ['export [-fn] [name[=value] ...] or export -p', 'typeset [-aAfFgiIlnrtux] name[=value] ...'],
+    ['false', 'ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]'],
+    ['fc [-e ename] [-lnr] [first] [last] or fc ->', 'umask [-p] [-S] [mode]'],
+    ['fg [job_spec]', 'unalias [-a] name [name ...]'],
+    ['for NAME [in WORDS ... ] ; do COMMANDS; don>', 'unset [-f] [-v] [-n] [name ...]'],
+    ['for (( exp1; exp2; exp3 )); do COMMANDS; do>', 'until COMMANDS; do COMMANDS-2; done'],
+    [
+      'function name { COMMANDS ; } or name () { C>',
+      'variables - Names and meanings of some shell>',
+    ],
+    ['getopts optstring name [arg ...]', 'wait [-fn] [-p var] [id ...]'],
+    ['hash [-lr] [-p pathname] [-dt] [name ...]', 'while COMMANDS; do COMMANDS-2; done'],
+    ['help [-dms] [pattern ...]', '{ COMMANDS ; }'],
+    ['eval [arg ...]', 'trap [-lp] [[arg] signal_spec ...]'],
+  ].map(([a = '', b = '']) => ` ${(a.length > 43 ? `${a.slice(0, 42)}>` : a).padEnd(44)}${b}`),
+];
+
 /** Runs a command line; returns whether the session is still open and the exit status. */
 function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit: number } {
   const bg = /^(.*?)\s*&$/.exec(cmd.trim());
@@ -166,10 +228,7 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
     case '':
       break;
     case 'help':
-      out(
-        s,
-        'Demo shell. Try: ls, uname -a, uptime, date, whoami, df -h, systemctl status nginx, clear, exit\r\n',
-      );
+      out(s, `${BASH_HELP.join('\r\n')}\r\n`);
       break;
     case 'ls': {
       const dir = absolute(s, args.find((a) => !a.startsWith('-')) ?? '.');

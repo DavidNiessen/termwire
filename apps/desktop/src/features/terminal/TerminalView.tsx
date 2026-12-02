@@ -436,7 +436,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [chipRows, setChipRows] = useState<
     ReadonlyMap<number, { host: HTMLElement; ctx: PromptContext; live: boolean }>
   >(new Map());
-  /** Block rendering is scrolled back from the bottom (the prompt floats over the blocks). */
+  /**
+   * Block rendering is scrolled back from the bottom (the prompt floats over the blocks). Set
+   * from where the view is whenever it may have changed (see `noteScroll`), not only when it
+   * scrolls: content growing above the prompt moves it away without a scroll event.
+   */
   const [scrolledUp, setScrolledUp] = useState(false);
   /** Height of the terminal area (the terminal keeps it while only part of it shows). */
   const [paneHeight, setPaneHeight] = useState<number | null>(null);
@@ -444,14 +448,21 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const scrollRef = useRef<HTMLDivElement>(null);
   const liveRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);
+  /** The view was at the bottom when last looked at (it stays there when the blocks grow). */
+  const atBottomRef = useRef(true);
   /** When the user last scrolled block rendering (wheel, touch), and a pointer is down. */
   const userScrollRef = useRef(0);
   const pointerDownRef = useRef(false);
-  /** Scrolls block rendering to the bottom, when it follows the bottom. */
-  const followBottomRef = useRef<() => void>(() => undefined);
+  /**
+   * Scrolls block rendering to the bottom, when it follows the bottom (with `keep`, also when
+   * it was at the bottom before what changed).
+   */
+  const followBottomRef = useRef<(keep?: boolean) => void>(() => undefined);
   /** Back down to the prompt, even when scrolled away from it (a command is run). */
   const jumpToPromptRef = useRef<() => void>(() => undefined);
   const markStuckRef = useRef<() => void>(() => undefined);
+  /** Notes whether block rendering is at the bottom or scrolled back (`scrolledUp`). */
+  const noteScrollRef = useRef<(el: HTMLElement) => void>(() => undefined);
   /** Search matches in the cards, and the selected one (`index` counts cards first). */
   const [cardMatches, setCardMatches] = useState<CardMatch[]>([]);
   /**
@@ -1910,6 +1921,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     ]);
   };
 
+  /** Pixels of block rendering the prompt covers while it sticks to the edge of the view. */
+  const promptCover = () => {
+    const live = liveRef.current;
+    return live?.classList.contains('vp-live-sticky') ? live.offsetHeight : 0;
+  };
+
   /** Selects a card (`null`: none, back to the prompt) and shows it. */
   const selectCard = (key: number | null) => {
     selectedCardRef.current = key;
@@ -1927,11 +1944,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       `[data-testid="block-card"][data-key="${String(key)}"]`,
     );
     if (!sc || !el) return;
-    // Into view: a block taller than the view shows from its start.
+    // Into view, not under the prompt: a block taller than the view shows from its start.
+    const view = sc.clientHeight - promptCover();
     const top = el.offsetTop;
     const bottom = top + el.offsetHeight;
-    if (el.offsetHeight > sc.clientHeight || top < sc.scrollTop) sc.scrollTop = top;
-    else if (bottom > sc.scrollTop + sc.clientHeight) sc.scrollTop = bottom - sc.clientHeight;
+    if (el.offsetHeight > view || top < sc.scrollTop) sc.scrollTop = top;
+    else if (bottom > sc.scrollTop + view) sc.scrollTop = bottom - view;
   };
 
   /** Selects the previous / next card; past the last one, back to the prompt. */
@@ -2266,18 +2284,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   useLayoutEffect(() => {
     layoutRef.current = layout;
   }, [layout]);
-  // Leaving copy mode: back down to the prompt.
-  useEffect(() => {
-    if (!copyMode && viewModeRef.current === 'blocks') termRef.current?.scrollToBottom();
+  // Leaving copy mode: back down to the prompt (the blocks come back scrolled to their top).
+  useLayoutEffect(() => {
+    if (copyMode || viewModeRef.current !== 'blocks') return;
+    termRef.current?.scrollToBottom();
+    stuckRef.current = true;
   }, [copyMode]);
 
   // Block rendering follows the bottom (the prompt) unless scrolled away from it.
   useEffect(() => {
-    followBottomRef.current = () => {
+    noteScrollRef.current = (el) => {
+      const away = el.scrollHeight - el.scrollTop - el.clientHeight > 2;
+      atBottomRef.current = !away;
+      setScrolledUp(away);
+    };
+    followBottomRef.current = (keep = false) => {
       const el = scrollRef.current;
-      if (el && stuckRef.current && layoutRef.current === 'blocks') {
-        el.scrollTop = el.scrollHeight;
-      }
+      if (!el || layoutRef.current !== 'blocks') return;
+      if (stuckRef.current || (keep && atBottomRef.current)) el.scrollTop = el.scrollHeight;
+      // Also when it did not scroll: the prompt sticks to the bottom over the blocks while
+      // they reach below it, and has a background of its own then (`vp-live-floating`).
+      noteScrollRef.current(el);
     };
     jumpToPromptRef.current = () => {
       stuckRef.current = true;
@@ -2289,10 +2316,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       followBottomRef.current();
     };
   }, []);
+  // What was at the bottom stays there when the blocks change size (a block unfolded or
+  // expanded above the prompt), or come back after copy mode.
   useLayoutEffect(() => {
-    followBottomRef.current();
+    followBottomRef.current(true);
     markStuckRef.current();
-  }, [cards, liveHeight, paneHeight, viewMode, folded]);
+  }, [cards, liveHeight, paneHeight, viewMode, folded, blockMode]);
   // A pointer pressed in block rendering is released anywhere (also outside of it).
   useEffect(() => {
     const up = () => {
@@ -2306,18 +2335,21 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
   }, []);
   // The cards also grow after they are rendered (bodies laid out when they come into view,
-  // images loading): the bottom is followed then too.
+  // images loading, a block unfolded): the bottom is followed then too. The list is a new
+  // element each time it shows again (after copy mode).
   const hasCards = cards.length > 0;
   useEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
+    const list = listRef.current;
+    const live = liveRef.current;
+    if (!list || !blockMode) return;
     const ro = new ResizeObserver(() => {
-      followBottomRef.current();
+      followBottomRef.current(true);
       markStuckRef.current();
     });
-    ro.observe(el);
+    ro.observe(list);
+    if (live) ro.observe(live);
     return () => ro.disconnect();
-  }, [hasCards, viewMode]);
+  }, [hasCards, viewMode, blockMode]);
   // Leaving block rendering (a full-screen program, or the setting): the terminal fills it.
   useLayoutEffect(() => {
     if (viewMode !== 'blocks') stuckRef.current = true;
@@ -3142,7 +3174,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const sc = scrollRef.current;
           if (el && sc) {
             stuckRef.current = false;
-            sc.scrollTop = Math.max(0, el.offsetTop + el.offsetHeight - sc.clientHeight);
+            // Its last line right above the prompt, not under it.
+            const view = sc.clientHeight - promptCover();
+            sc.scrollTop = Math.max(0, el.offsetTop + el.offsetHeight - view);
           }
           return;
         }
@@ -3508,7 +3542,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             onScroll={(e) => {
               const el = e.currentTarget;
               markStuck();
-              setScrolledUp(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+              noteScrollRef.current(el);
               // Only the user scrolling (wheel, touch, the scrollbar, selecting text) leaves
               // the bottom: content growing or shrinking keeps following the prompt.
               // Typing since then takes back to the prompt (a smooth scroll still running does
