@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The custom title bar: OS-appropriate window controls, the file explorer toggle, pinned Vault and SFTP tabs, session tabs
- * (drag to reorder, middle-click to close), new-tab and command-palette buttons. The whole bar
- * is a window drag region; double-clicking it toggles maximize (handled by Tauri).
+ * The custom title bar: OS-appropriate window controls, the project explorer toggle, the
+ * pinned Vault tab, session tabs (terminals, splits, file explorers, editors; drag to reorder,
+ * middle-click to close), new-tab and command-palette buttons. The whole bar is a window drag
+ * region; double-clicking it toggles maximize (handled by Tauri).
  */
 import {
   Bell,
@@ -32,7 +33,7 @@ import { Kbd, Tooltip } from '@/components/ui/controls';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { formatShortcut, usePlatform } from '@/lib/platform';
-import { SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
+import { VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
 
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
 import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
@@ -45,6 +46,7 @@ import {
   splitPane,
 } from '../features/terminal/tabActions';
 import { useEditor } from '../features/editor/store';
+import { closeSplit, splitTab } from '../features/sftp/store';
 import { useExplorer } from '../features/explorer/store';
 import { endedDrag, startDrag, usePaneDrag } from '../features/workspaces/paneDrag';
 
@@ -109,7 +111,7 @@ function TabIcon({ tab }: { tab: Tab }) {
       return <History className={cls} />;
     case 'editor':
       return <Code2 className={cls} />;
-    case 'sftp':
+    case 'explorer':
       return <FolderOpen className={cls} />;
   }
 }
@@ -180,6 +182,21 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
             shortcut: hint('splitDown'),
             onSelect: () => splitPane(tab.id, 'bottom'),
           },
+        ]
+      : []),
+    ...(tab.kind === 'explorer'
+      ? [
+          tab.right
+            ? {
+                label: t('explorerTab.closePane'),
+                icon: <X className="size-4" />,
+                onSelect: () => closeSplit(tab.id),
+              }
+            : {
+                label: t('explorerTab.split'),
+                icon: <Columns2 className="size-4" />,
+                onSelect: () => splitTab(tab.id),
+              },
         ]
       : []),
     ...(tab.kind === 'terminal'
@@ -390,12 +407,6 @@ export function TitleBar() {
             icon={<Vault className="size-4" />}
             active={activeTab === VAULT_TAB}
           />
-          <PinnedTab
-            id={SFTP_TAB}
-            label={t('tabs.sftp')}
-            icon={<FolderOpen className="size-4" />}
-            active={activeTab === SFTP_TAB}
-          />
           {tabs.length > 0 && (
             <div className="bg-border-strong mx-1.5 h-4 w-px shrink-0" aria-hidden />
           )}
@@ -405,7 +416,7 @@ export function TitleBar() {
             className="flex min-w-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto"
           >
             {tabs.map((tab) =>
-              tab.kind === 'sftp' || (tab.kind === 'terminal' && tab.workspace) ? null : (
+              tab.kind === 'terminal' && tab.workspace ? null : (
                 <SessionTab
                   key={tab.id}
                   tab={tab}

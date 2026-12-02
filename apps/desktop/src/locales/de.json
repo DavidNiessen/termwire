@@ -302,7 +302,7 @@
     "notes": "Notizen",
     "omnibox": "Host suchen oder ssh user@hostname eingeben …",
     "openGroup": "Gruppe öffnen",
-    "openSftp": "In SFTP öffnen",
+    "openExplorer": "Im Datei-Explorer öffnen",
     "parentGroup": "Übergeordnete Gruppe",
     "password": "Passwort",
     "passwordHint": "Wird verschlüsselt in deinem Tresor gespeichert",
@@ -574,7 +574,7 @@
     "moveUp": "{{name}} nach oben",
     "moveDown": "{{name}} nach unten",
     "newTerminal": "Neues Terminal: {{name}}",
-    "choose": "Neuer Tab mit einem Terminalprofil",
+    "choose": "Neuer Tab mit einem Terminalprofil oder Datei-Explorer",
     "connect": "Mit einem Host verbinden …",
     "local": "Lokales Terminal",
     "kinds": {
@@ -865,7 +865,7 @@
       "markdownMode": "Markdown öffnet als",
       "files": "Dateien",
       "openWith": "Dateien öffnen mit",
-      "openWithHint": "Wenn du eine Datei in SFTP öffnest.",
+      "openWithHint": "Wenn du eine Datei in einem Datei-Explorer-Tab öffnest.",
       "openWithTermwire": "Termwires Editor",
       "openWithSystem": "Der System-App",
       "terminalLinks": "Dateinamen in Terminals",
@@ -893,10 +893,7 @@
     "andMore_one": "und {{count}} weiteres",
     "andMore_other": "und {{count}} weitere",
     "back": "Zurück",
-    "changeSource": "Diesen Ort schließen",
     "chooseHost": "Ort wählen",
-    "chooseHostHint": "Durchsuche Dateien auf diesem Gerät oder einem deiner Hosts. Ziehe Dateien zwischen den Bereichen oder aus deinem Dateimanager hierher, um sie zu kopieren.",
-    "chooseHostHintTouch": "Durchsuche Dateien auf diesem Gerät oder einem deiner Hosts und kopiere Dateien zwischen ihnen.",
     "clearSelection": "Auswahl aufheben",
     "confirmDelete_one": "Dieses Element löschen? Das kann nicht rückgängig gemacht werden.",
     "confirmDelete_other": "{{count}} Elemente löschen? Das kann nicht rückgängig gemacht werden.",
@@ -945,7 +942,6 @@
     "refresh": "Aktualisieren",
     "remote": "Entfernt",
     "rename": "Umbenennen",
-    "select": "Auswählen …",
     "selectAll": "Alle auswählen",
     "selectedCount_one": "{{count}} von {{total}} ausgewählt",
     "selectedCount_other": "{{count}} von {{total}} ausgewählt",
@@ -1030,7 +1026,8 @@
     "runSelection": "Auswahl im Terminal ausführen",
     "runTask": "Task ausführen",
     "askAi": "KI fragen",
-    "fileExplorer": "Projekt-Explorer ein-/ausblenden"
+    "fileExplorer": "Projekt-Explorer ein-/ausblenden",
+    "newExplorer": "Neuer Datei-Explorer-Tab"
   },
   "snippets": {
     "all": "Alle",
@@ -1201,7 +1198,6 @@
     "new": "Neuer Tab",
     "recent": "Letzte Verbindungen",
     "searchPlaceholder": "Hosts suchen oder ssh user@host eingeben",
-    "sftp": "SFTP",
     "vault": "Tresor",
     "rename": "Tab umbenennen",
     "duplicate": "Duplizieren",
@@ -1223,7 +1219,7 @@
       "terminal": "Terminal",
       "workspace": "Geteilt",
       "log": "Sitzungsprotokoll",
-      "sftp": "SFTP",
+      "explorer": "Datei-Explorer",
       "editor": "Editor"
     }
   },
@@ -1673,8 +1669,8 @@
     "openTerminalHere": "Terminal hier öffnen",
     "openWithSystem": "Mit System-App öffnen",
     "openFolderInEditor": "Ordner im Editor öffnen",
-    "revealInSftp": "In SFTP zeigen",
-    "noSftp": "Diese Sitzung hat keinen Dateikanal. Öffne den Host aus dem Tresor, um seine Dateien zu durchsuchen.",
+    "revealInExplorer": "Im Datei-Explorer zeigen",
+    "noExplorer": "Diese Sitzung hat keinen Dateikanal. Öffne den Host aus dem Tresor, um seine Dateien zu durchsuchen.",
     "collapseAll": "Alle einklappen",
     "empty": "Dieser Ordner ist leer.",
     "up": "Einen Ordner nach oben"
@@ -2212,5 +2208,15 @@
     "up": "Einen Ordner nach oben",
     "noTerminal": "Öffne ein Terminal, um seine Dateien zu durchsuchen.",
     "notReachable": "Die Dateien dieser Verbindung lassen sich nicht durchsuchen (nur lokale Shells und SSH haben welche)."
+  },
+  "explorerTab": {
+    "label": "Datei-Explorer",
+    "onDevice": "Datei-Explorer auf diesem Gerät",
+    "onHost": "Datei-Explorer auf einem Host",
+    "onNamed": "Datei-Explorer auf {{name}}",
+    "split": "Teilen",
+    "splitHint": "Teilen: einen zweiten Ort daneben zeigen, um Dateien zwischen beiden zu kopieren",
+    "closePane": "Bereich schließen",
+    "panes": "Bereiche"
   }
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * File operations of the editor's explorer and the file explorer: new file or folder, rename,
- * delete, copy path, download, open in a terminal or in SFTP, open with the system's app.
+ * delete, copy path, download, open in a terminal or in a file explorer tab, open with the
+ * system's app.
  */
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { toast } from 'sonner';
@@ -10,16 +11,16 @@ import { askConfirm, askText } from '@/components/ask';
 import { commands, errorMessage, newId, type FileEntry, type FsSource } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import { queryClient } from '@/lib/queries';
-import { SFTP_TAB, useApp, type FileRef, type TerminalTab } from '@/stores/app';
+import { useApp, type FileRef, type TerminalTab } from '@/stores/app';
 
 import { sourceKey } from '../editor/store';
 import { baseName, joinPath, parentDir } from '../sftp/paths';
-import { useSftpStore } from '../sftp/store';
+import { revealInExplorer } from '../sftp/store';
 import { localTerminalTab } from '../terminal/tabActions';
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
-/** Re-reads every listing of `source` (trees and SFTP). */
+/** Re-reads every listing of `source` (trees and file explorer tabs). */
 export function refreshFiles(source?: FsSource): Promise<void> {
   void queryClient.invalidateQueries({ queryKey: ['sftp'] });
   return queryClient.invalidateQueries({
@@ -220,21 +221,23 @@ export function openTerminalAt(source: FsSource, dir: string): void {
   if (fromSession) useApp.getState().activate(fromSession.id);
 }
 
-/** Shows folder `dir` of a saved host (or this device) in the SFTP tab. */
-export function revealInSftp(source: FsSource, dir: string): void {
-  const store = useSftpStore.getState();
-  if (source.type === 'local') store.setPane('left', { kind: 'local', path: dir });
-  else if (source.type === 'remote')
-    store.setPane('right', { kind: 'remote', hostId: source.hostId, path: dir });
-  else {
-    const tab = terminalOfSession(source.sessionId);
-    if (tab?.kind !== 'terminal' || !tab.hostId) {
-      toast.info(t('files.noSftp'));
-      return;
-    }
-    store.setPane('right', { kind: 'remote', hostId: tab.hostId, path: dir });
+/**
+ * Shows folder `dir` of a saved host (or this device) in a file explorer tab: one that shows
+ * that place already, or a new one.
+ */
+export function revealInFileExplorer(source: FsSource, dir: string): void {
+  if (source.type === 'local') {
+    revealInExplorer({ kind: 'local', path: dir });
+    return;
   }
-  useApp.getState().activate(SFTP_TAB);
+  const tab = source.type === 'session' ? terminalOfSession(source.sessionId) : undefined;
+  const hostId =
+    source.type === 'remote' ? source.hostId : tab?.kind === 'terminal' ? tab.hostId : null;
+  if (!hostId) {
+    toast.info(t('files.noExplorer'));
+    return;
+  }
+  revealInExplorer({ kind: 'remote', hostId, path: dir });
 }
 
 /** Opens a file with the system's default application (remote files: a local copy). */

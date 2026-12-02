@@ -22,7 +22,7 @@ import { terminalRegistry } from './registry';
 
 /** Tabs shown in the tab bar, in order (workspace panes are inside their workspace). */
 export function visibleTabs(tabs: Tab[] = useApp.getState().tabs): Tab[] {
-  return tabs.filter((t) => t.kind !== 'sftp' && !(t.kind === 'terminal' && t.workspace));
+  return tabs.filter((t) => !(t.kind === 'terminal' && t.workspace));
 }
 
 /** The terminal the user is looking at: the active tab, or the focused workspace pane. */

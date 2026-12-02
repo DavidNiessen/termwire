@@ -302,7 +302,7 @@
     "notes": "Notes",
     "omnibox": "Find a host or type ssh user@hostname…",
     "openGroup": "Open group",
-    "openSftp": "Open in SFTP",
+    "openExplorer": "Open in file explorer",
     "parentGroup": "Parent group",
     "password": "Password",
     "passwordHint": "Stored encrypted in your vault",
@@ -574,7 +574,7 @@
     "moveUp": "Move {{name}} up",
     "moveDown": "Move {{name}} down",
     "newTerminal": "New terminal: {{name}}",
-    "choose": "New tab with a terminal profile",
+    "choose": "New tab with a terminal profile or file explorer",
     "connect": "Connect to a host…",
     "local": "Local terminal",
     "kinds": {
@@ -865,7 +865,7 @@
       "markdownMode": "Markdown opens as",
       "files": "Files",
       "openWith": "Open files with",
-      "openWithHint": "When you open a file in SFTP.",
+      "openWithHint": "When you open a file in a file explorer tab.",
       "openWithTermwire": "Termwire's editor",
       "openWithSystem": "The system's app",
       "terminalLinks": "File names in terminals",
@@ -893,10 +893,7 @@
     "andMore_one": "and {{count}} more",
     "andMore_other": "and {{count}} more",
     "back": "Back",
-    "changeSource": "Close this location",
     "chooseHost": "Choose a location",
-    "chooseHostHint": "Browse files on this device or any of your hosts. Drag files between the panes, or in from your file manager, to copy them.",
-    "chooseHostHintTouch": "Browse files on this device or any of your hosts, and copy files between them.",
     "clearSelection": "Clear selection",
     "confirmDelete_one": "Delete this item? This cannot be undone.",
     "confirmDelete_other": "Delete {{count}} items? This cannot be undone.",
@@ -945,7 +942,6 @@
     "refresh": "Refresh",
     "remote": "Remote",
     "rename": "Rename",
-    "select": "Select…",
     "selectAll": "Select all",
     "selectedCount_one": "{{count}} of {{total}} selected",
     "selectedCount_other": "{{count}} of {{total}} selected",
@@ -1030,7 +1026,8 @@
     "runSelection": "Run selection in terminal",
     "runTask": "Run task",
     "askAi": "Ask AI",
-    "fileExplorer": "Toggle project explorer"
+    "fileExplorer": "Toggle project explorer",
+    "newExplorer": "New file explorer tab"
   },
   "snippets": {
     "all": "All",
@@ -1201,7 +1198,6 @@
     "new": "New tab",
     "recent": "Recent connections",
     "searchPlaceholder": "Search hosts or type ssh user@host",
-    "sftp": "SFTP",
     "vault": "Vault",
     "rename": "Rename tab",
     "duplicate": "Duplicate",
@@ -1223,7 +1219,7 @@
       "terminal": "Terminal",
       "workspace": "Split",
       "log": "Session log",
-      "sftp": "SFTP",
+      "explorer": "File explorer",
       "editor": "Editor"
     }
   },
@@ -1673,8 +1669,8 @@
     "openTerminalHere": "Open terminal here",
     "openWithSystem": "Open with system app",
     "openFolderInEditor": "Open folder in editor",
-    "revealInSftp": "Show in SFTP",
-    "noSftp": "This session has no file channel. Open the host from the vault to browse its files.",
+    "revealInExplorer": "Show in file explorer",
+    "noExplorer": "This session has no file channel. Open the host from the vault to browse its files.",
     "collapseAll": "Collapse all",
     "empty": "This folder is empty.",
     "up": "Up one folder"
@@ -2212,5 +2208,15 @@
     "up": "Up one folder",
     "noTerminal": "Open a terminal to browse its files.",
     "notReachable": "The files of this connection can't be browsed (only local shells and SSH have them)."
+  },
+  "explorerTab": {
+    "label": "File explorer",
+    "onDevice": "File explorer on this device",
+    "onHost": "File explorer on a host",
+    "onNamed": "File explorer on {{name}}",
+    "split": "Split",
+    "splitHint": "Split: show a second place beside this one to copy files between them",
+    "closePane": "Close pane",
+    "panes": "Panes"
   }
 }

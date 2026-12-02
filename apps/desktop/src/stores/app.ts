@@ -19,6 +19,7 @@ import {
   type PaneNode,
   type Side,
 } from '@/features/workspaces/paneTree';
+import type { PaneSource } from '@/features/sftp/store';
 import type { FsSource } from '@/lib/ipc';
 import { DEFAULT_PRESET, isPreset, type PresetId } from '@/lib/presets';
 
@@ -77,10 +78,19 @@ export interface TerminalTab {
   activity?: 'running' | 'done' | 'failed' | 'bell' | undefined;
 }
 
-export interface SftpTab {
+/**
+ * A file explorer: one pane, or two side by side once split, each showing a place (this
+ * device or a saved host over SFTP) at a folder.
+ */
+export interface ExplorerTab {
   id: string;
-  kind: 'sftp';
+  kind: 'explorer';
   title: string;
+  left: PaneSource;
+  /** The second pane of a split; `null` while the tab has one pane. */
+  right: PaneSource | null;
+  /** The user renamed the tab: it no longer follows the folder shown. */
+  customTitle?: boolean | undefined;
 }
 
 /** A split tab: several terminals arranged in a pane tree. */
@@ -126,20 +136,22 @@ export interface EditorTab {
   panel?: { terminal: string; open: boolean; size: number } | undefined;
 }
 
-export type Tab = TerminalTab | SftpTab | WorkspaceTab | LogTab | EditorTab;
+export type Tab = TerminalTab | ExplorerTab | WorkspaceTab | LogTab | EditorTab;
 
 export const VAULT_TAB = 'vault';
-export const SFTP_TAB = 'sftp';
 
 /** The pinned tabs left of the session tabs, in order. */
-export const PINNED_TABS = [VAULT_TAB, SFTP_TAB] as const;
+export const PINNED_TABS = [VAULT_TAB] as const;
 
-/** Whether `id` is one of the pinned tabs (Vault, SFTP). */
+/** Whether `id` is one of the pinned tabs (the Vault). */
 export function isPinnedTab(id: string): boolean {
   return (PINNED_TABS as readonly string[]).includes(id);
 }
 
-/** Closed terminal tabs remembered for "Reopen closed tab". */
+/** A closed tab that "Reopen closed tab" can bring back. */
+export type ClosedTab = TerminalTab | ExplorerTab;
+
+/** Closed terminal and file explorer tabs remembered for "Reopen closed tab". */
 const MAX_CLOSED = 20;
 
 /**
@@ -178,8 +190,8 @@ interface AppState {
   /** The Vault tab's left navigation is collapsed to its icon rail (desktop). */
   navCollapsed: boolean;
   newTabOpen: boolean;
-  /** Recently closed terminal tabs, newest last. */
-  closedTabs: TerminalTab[];
+  /** Recently closed terminal and file explorer tabs, newest last. */
+  closedTabs: ClosedTab[];
   /** Tab whose title is being edited in the tab bar. */
   renaming: string | null;
 
@@ -198,7 +210,7 @@ interface AppState {
   closeOthers: (id: string) => void;
   /** Closes the session tabs to the right of `id`. */
   closeToRight: (id: string) => void;
-  /** Reopens the most recently closed terminal tab. Returns `false` if there is none. */
+  /** Reopens the most recently closed tab. Returns `false` if there is none. */
   reopenClosed: () => boolean;
   /** Opens a new connection like terminal tab `id`, right next to it. */
   duplicateTab: (id: string, newId: string, cwd?: string) => void;
@@ -297,7 +309,7 @@ export const useApp = create<AppState>()(
           active = before[before.length - 1]?.id ?? visible[0]?.id ?? VAULT_TAB;
         }
         const remembered =
-          closing.kind === 'terminal' && !closing.workspace
+          (closing.kind === 'terminal' && !closing.workspace) || closing.kind === 'explorer'
             ? [...get().closedTabs, closing].slice(-MAX_CLOSED)
             : get().closedTabs;
         set({ tabs: next, activeTab: active, closedTabs: remembered });
@@ -318,7 +330,8 @@ export const useApp = create<AppState>()(
         const closed = [...get().closedTabs];
         const last = closed.pop();
         if (!last) return false;
-        const tab = cloneTerminal(last, crypto.randomUUID());
+        const id = crypto.randomUUID();
+        const tab: Tab = last.kind === 'explorer' ? { ...last, id } : cloneTerminal(last, id);
         set((s) => ({ closedTabs: closed, tabs: [...s.tabs, tab], activeTab: tab.id }));
         return true;
       },
@@ -338,7 +351,9 @@ export const useApp = create<AppState>()(
           tabs: s.tabs.map((t) => {
             if (t.id !== id) return t;
             const trimmed = title.trim();
-            if (t.kind !== 'terminal') return trimmed ? { ...t, title: trimmed } : t;
+            if (t.kind !== 'terminal' && t.kind !== 'explorer') {
+              return trimmed ? { ...t, title: trimmed } : t;
+            }
             return trimmed
               ? { ...t, title: trimmed, customTitle: true }
               : { ...t, customTitle: false };

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** New-tab launcher: search hosts, reopen recent ones, start workspaces. */
-import { LayoutGrid, Search, SquareTerminal } from 'lucide-react';
+/**
+ * New-tab launcher: search hosts, reopen recent ones, start workspaces, open file explorers on
+ * this device or a host.
+ */
+import { FolderOpen, HardDrive, LayoutGrid, Search, SquareTerminal } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -15,6 +18,7 @@ import { useHosts, useWorkspaces } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
 import { parseQuickConnect } from '../hosts/quickConnect';
+import { LOCAL, openExplorer } from '../sftp/store';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { useProfiles, visibleProfiles } from '../terminal/profiles';
 import { protocolFor, useSessions } from '../terminal/sessions';
@@ -160,6 +164,26 @@ export function NewTabDialog() {
           </div>
         </div>
       ) : null}
+      {!query ? (
+        <div className="mb-4">
+          <h3 className="text-subtle mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
+            {t('explorerTab.label')}
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              className="bg-surface-2 hover:bg-surface-3 flex h-9 items-center gap-2 rounded-lg px-3 text-[13px]"
+              onClick={() => {
+                openExplorer(LOCAL);
+                close();
+              }}
+            >
+              <HardDrive className="text-muted size-4" />
+              {t('explorerTab.onDevice')}
+            </button>
+          </div>
+        </div>
+      ) : null}
       {workspaces.length > 0 && !query ? (
         <div className="mb-4">
           <h3 className="text-subtle mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
@@ -221,6 +245,18 @@ export function NewTabDialog() {
               <span className="min-w-0 flex-1 truncate text-[13px]">{h.label}</span>
               <span className="text-subtle truncate text-xs">{h.address}</span>
             </button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('explorerTab.onNamed', { name: h.label })}
+              title={t('explorerTab.onNamed', { name: h.label })}
+              onClick={() => {
+                openExplorer({ kind: 'remote', hostId: h.id, path: null });
+                close();
+              }}
+            >
+              <FolderOpen className="size-4" />
+            </Button>
           </div>
         ))}
       </div>

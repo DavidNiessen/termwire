@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ArrowDown, ArrowUp, Play, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, FolderOpen, Play, Plus, Trash2, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -704,6 +704,18 @@ export function HostInspector({ host }: { host: Host }) {
           >
             <Play className="size-4" />
             {t('hosts.connect')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="icon"
+            aria-label={t('hosts.openExplorer')}
+            title={t('hosts.openExplorer')}
+            onClick={() => {
+              if (dirty) flush();
+              sessions.openExplorer(draft);
+            }}
+          >
+            <FolderOpen className="size-4" />
           </Button>
         </>
       }

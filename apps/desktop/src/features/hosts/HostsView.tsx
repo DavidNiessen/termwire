@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Copy,
   FolderInput,
+  FolderOpen,
   FolderPlus,
   LayoutGrid,
   List,
@@ -140,7 +141,11 @@ export function HostsView({ onImport }: { onImport: () => void }) {
 
   const hostMenu = (h: Host): MenuItemDef[] => [
     { label: t('hosts.connect'), icon: <Play />, onSelect: () => sessions.connectHost(h) },
-    { label: t('hosts.openSftp'), icon: <FolderInput />, onSelect: () => sessions.openSftp(h) },
+    {
+      label: t('hosts.openExplorer'),
+      icon: <FolderOpen />,
+      onSelect: () => sessions.openExplorer(h),
+    },
     { separator: true },
     {
       label: t('common.edit'),

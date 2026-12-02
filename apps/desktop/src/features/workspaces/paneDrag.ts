@@ -90,6 +90,9 @@ function tabBarTarget(x: number, y: number): (DropTarget & { kind: 'tabbar' }) |
 
 function paneTarget(x: number, y: number, source: DragSource): DropTarget | null {
   const { tabs, activeTab } = useApp.getState();
+  // Only terminals and splits go into a split (not file explorers, editors or logs).
+  const moving = source.kind === 'tab' ? tabs.find((t) => t.id === source.id)?.kind : 'terminal';
+  if (moving !== 'terminal' && moving !== 'workspace') return null;
   for (const el of document.querySelectorAll<HTMLElement>('[data-drop-pane]')) {
     const tabId = el.dataset.dropTab ?? '';
     const paneId = el.dataset.dropPane ?? '';

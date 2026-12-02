@@ -46,7 +46,7 @@ import { quotePath, windowsShell } from '../editor/run';
 import { FolderSearch } from '../editor/SearchPanel';
 import { entryMenu } from '../editor/Sidebar';
 import { sourceKey } from '../editor/store';
-import { copyText, createFile, createFolder, revealInSftp } from '../files/actions';
+import { copyText, createFile, createFolder, revealInFileExplorer } from '../files/actions';
 import { collapseAll, FileTree, refreshTree, type EntryDecoration } from '../files/FileTree';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 import { parentDir } from '../sftp/paths';
@@ -273,8 +273,8 @@ function FilesPane({
       onSelect: () => void openFolder(source, root.path),
     },
     {
-      label: t('files.revealInSftp'),
-      onSelect: () => revealInSftp(source, root.path),
+      label: t('files.revealInExplorer'),
+      onSelect: () => revealInFileExplorer(source, root.path),
     },
     {
       label: t('files.copyPath'),
