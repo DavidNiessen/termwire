@@ -60,6 +60,8 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $e = [char]27
     $a = [char]7
     $out = ''
+    # First what the prompt's chips show: the long list of commands below cannot hold it up.
+    if ($env:TERMWIRE_PROMPT -eq '1') { $out += __VpCtx }
     $last = Get-History -Count 1
     if ($Global:__VpFirst) {
       $Global:__VpFirst = $false
@@ -75,7 +77,6 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     if ($last) { $Global:__VpHist = $last.Id }
     $global:LASTEXITCODE = $code
-    if ($env:TERMWIRE_PROMPT -eq '1') { $out += __VpCtx }
     $out += "$e]633;A$a$e]633;P;Shell=powershell$a"
     $loc = $executionContext.SessionState.Path.CurrentLocation
     if ($loc.Provider.Name -eq 'FileSystem') {
