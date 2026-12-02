@@ -205,6 +205,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             launch_cmd::default_terminal_status,
             launch_cmd::default_terminal_set,
             launch_cmd::default_terminal_open_settings,
+            launch_cmd::file_associations_status,
+            launch_cmd::file_associations_set,
         ])
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()

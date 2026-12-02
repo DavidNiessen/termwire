@@ -85,6 +85,8 @@ windows = { version = "0.62", features = [
   # Screen lock state (screen_lock.rs).
   "Win32_System_RemoteDesktop",
   "Win32_System_Threading",
+  # SHChangeNotify after file associations change (launch/integration/windows.rs).
+  "Win32_UI_Shell",
 ] }
 
 # Screen lock state (screen_lock.rs): logind's LockedHint on Linux, CGSession on macOS.

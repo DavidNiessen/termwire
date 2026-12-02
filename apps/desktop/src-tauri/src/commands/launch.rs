@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tabs requested from outside the app, and the "Default terminal" settings.
+//! Tabs requested from outside the app, and the "Default terminal" and "Open files with
+//! Termwire" settings.
 
 use crate::error::{CmdError, CmdResult};
-use crate::launch::types::{DefaultTerminalStatus, LaunchRequest, OsIntegration};
+use crate::launch::types::{
+    DefaultTerminalStatus, FileAssociation, FileAssociationsStatus, LaunchRequest, OsIntegration,
+};
 use crate::state::AppState;
 use tauri::State;
 
@@ -76,7 +79,54 @@ pub async fn default_terminal_set(
     }
 }
 
-/// Opens the OS page where the user picks Termwire as the default (Windows: Default apps).
+/// Which file types open in Termwire's editor (empty on mobile).
+#[tauri::command]
+#[specta::specta]
+pub async fn file_associations_status() -> CmdResult<FileAssociationsStatus> {
+    #[cfg(desktop)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::launch::integration::file_status)
+            .await
+            .map_err(|e| CmdError::internal(e.to_string()))
+    }
+    #[cfg(mobile)]
+    {
+        Ok(FileAssociationsStatus {
+            associations: Vec::new(),
+            has_os_settings: false,
+        })
+    }
+}
+
+/// Switches a file association on or off and returns the new state.
+#[tauri::command]
+#[specta::specta]
+pub async fn file_associations_set(
+    association: FileAssociation,
+    enabled: bool,
+) -> CmdResult<FileAssociationsStatus> {
+    #[cfg(desktop)]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::launch::integration::set_files(association, enabled)
+                .map_err(CmdError::internal)?;
+            Ok(crate::launch::integration::file_status())
+        })
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))?
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (association, enabled);
+        Err(CmdError::new(
+            crate::error::ErrorCode::Unsupported,
+            "not available on this platform",
+        ))
+    }
+}
+
+/// Opens the OS page where the user picks Termwire as the default (Windows: Default apps), for
+/// the terminal and for file types alike.
 #[tauri::command]
 #[specta::specta]
 pub fn default_terminal_open_settings(app: tauri::AppHandle) -> CmdResult<()> {

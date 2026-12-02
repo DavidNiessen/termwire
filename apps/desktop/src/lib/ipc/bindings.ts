@@ -464,8 +464,15 @@ export const commands = {
 	defaultTerminalStatus: (options?: InvokeOptions) => __TAURI_INVOKE<DefaultTerminalStatus_Serialize>("default_terminal_status", undefined, options),
 	/**  Switches an OS integration on or off and returns the new state. */
 	defaultTerminalSet: (integration: OsIntegration, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DefaultTerminalStatus_Serialize>("default_terminal_set", { integration, enabled }, options),
-	/**  Opens the OS page where the user picks Termwire as the default (Windows: Default apps). */
+	/**
+	 *  Opens the OS page where the user picks Termwire as the default (Windows: Default apps), for
+	 *  the terminal and for file types alike.
+	 */
 	defaultTerminalOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("default_terminal_open_settings", undefined, options),
+	/**  Which file types open in Termwire's editor (empty on mobile). */
+	fileAssociationsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<FileAssociationsStatus_Serialize>("file_associations_status", undefined, options),
+	/**  Switches a file association on or off and returns the new state. */
+	fileAssociationsSet: (association: FileAssociation, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<FileAssociationsStatus_Serialize>("file_associations_set", { association, enabled }, options),
 };
 
 /* Types */
@@ -831,6 +838,72 @@ export type EnvVar = {
 
 /**  Machine-readable error category for the UI. */
 export type ErrorCode = "locked" | "noVault" | "authentication" | "notFound" | "invalid" | "conflict" | "hostKeyMismatch" | "hostKeyUnknown" | "authFailed" | "network" | "timeout" | "unsupported" | "cancelled" | "internal";
+
+/**
+ *  A group of file types Termwire can open (Settings → Editor → Open files with Termwire), or
+ *  the Windows context menu entry for every file.
+ */
+export type FileAssociation = 
+/**  Plain text, logs and source code. */
+"text" | 
+/**  Markdown. */
+"markdown" | 
+/**  JSON, YAML, TOML, XML, INI, CSV and other data and config files. */
+"data" | 
+/**  PNG, JPEG, GIF, WebP, SVG and other images. */
+"images" | 
+/**  Video and audio. */
+"media" | 
+/**  PDF documents. */
+"pdf" | 
+/**  Windows: "Open with Termwire" in the Explorer context menu of every file. */
+"openWithMenu";
+
+/**  State of one file association. */
+export type FileAssociationState = FileAssociationState_Serialize | FileAssociationState_Deserialize;
+
+/**  State of one file association. */
+export type FileAssociationState_Deserialize = {
+	id: FileAssociation,
+	/**  Termwire's registration is in place. */
+	enabled: boolean,
+	/**
+	 *  Whether the OS actually opens these files with Termwire, when that can be told apart
+	 *  from `enabled` (another app is still the choice in the OS settings).
+	 */
+	isDefault?: boolean | null,
+};
+
+/**  State of one file association. */
+export type FileAssociationState_Serialize = {
+	id: FileAssociation,
+	/**  Termwire's registration is in place. */
+	enabled: boolean,
+	/**
+	 *  Whether the OS actually opens these files with Termwire, when that can be told apart
+	 *  from `enabled` (another app is still the choice in the OS settings).
+	 */
+	isDefault: boolean | null,
+};
+
+/**  What the "Open files with Termwire" settings show. */
+export type FileAssociationsStatus = FileAssociationsStatus_Serialize | FileAssociationsStatus_Deserialize;
+
+/**  What the "Open files with Termwire" settings show. */
+export type FileAssociationsStatus_Deserialize = {
+	/**  Associations this OS supports, in display order. Empty on mobile. */
+	associations: FileAssociationState_Deserialize[],
+	/**  The OS has a settings page where the user finishes the choice (Windows: Default apps). */
+	hasOsSettings: boolean,
+};
+
+/**  What the "Open files with Termwire" settings show. */
+export type FileAssociationsStatus_Serialize = {
+	/**  Associations this OS supports, in display order. Empty on mobile. */
+	associations: FileAssociationState_Serialize[],
+	/**  The OS has a settings page where the user finishes the choice (Windows: Default apps). */
+	hasOsSettings: boolean,
+};
 
 export type FileEntry = FileEntry_Serialize | FileEntry_Deserialize;
 
