@@ -955,6 +955,40 @@ test.describe('editor', () => {
     await expect(page.getByRole('textbox', { name: 'Minimap width' })).not.toHaveValue('120');
   });
 
+  test('the sidebar keys work with the keyboard in the project explorer', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await twOpen(page, 'app.ts');
+    const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+    await page.keyboard.press('Control+b');
+    await expect(explorer).toBeVisible();
+    // The keyboard in the panel's tree: its keys still switch views and close it.
+    const inPanel = () =>
+      page.evaluate(() => Boolean(document.activeElement?.closest('[data-explorer]')));
+    await explorer.getByRole('tree', { name: 'Files' }).getByRole('treeitem').first().focus();
+    await expect.poll(inPanel).toBe(true);
+    await page.keyboard.press('Control+Shift+g');
+    await expect(explorer.getByRole('tab', { name: 'Source control' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await page.keyboard.press('Control+Shift+e');
+    await expect(explorer.getByRole('tab', { name: 'Files' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await explorer.getByRole('tree', { name: 'Files' }).getByRole('treeitem').first().focus();
+    await expect.poll(inPanel).toBe(true);
+    await page.keyboard.press('Control+b');
+    await expect(explorer).toBeHidden();
+    // The keyboard goes back to the split (the terminal the panel follows).
+    await expect
+      .poll(() =>
+        page.evaluate(() => Boolean(document.activeElement?.closest('.xterm, .monaco-editor'))),
+      )
+      .toBe(true);
+  });
+
   test('a maximized editor pane does not show over Home or Settings', async ({ page }) => {
     await unlock(page);
     await terminal(page, 'Projects/site');

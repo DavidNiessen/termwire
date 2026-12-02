@@ -534,16 +534,53 @@ export function ProjectExplorer({ className }: { className?: string }) {
     const back = () => focusPaneElement(backTo);
     const onKey = (e: KeyboardEvent) => {
       const { keymap, apple } = useKeymap.getState();
-      if (actionFor(e, keymap, apple, 'terminal') === 'fileExplorer') {
-        e.preventDefault();
-        useExplorer.getState().setOpen(false);
+      const explorer = useExplorer.getState();
+      // The panel's keys from the terminal (its shortcut) and from the editor (the sidebar's
+      // views) work in it too: they toggle it or switch its view.
+      // (A key can mean something else in the other scope: Ctrl+B bookmarks a terminal block.)
+      const panelKeys = new Set<string>([
+        'fileExplorer',
+        'toggleSidebar',
+        'explorer',
+        'sourceControl',
+        'problems',
+        'findInFiles',
+      ]);
+      const action = [
+        actionFor(e, keymap, apple, 'terminal'),
+        actionFor(e, keymap, apple, 'editor'),
+      ].find((a) => a !== null && panelKeys.has(a));
+      const close = () => {
+        explorer.setOpen(false);
         back();
-        return;
+      };
+      const toView = (view: 'files' | 'git' | 'problems') =>
+        explorer.view === view ? close() : explorer.show(view, true);
+      let handled = true;
+      switch (action) {
+        case 'fileExplorer':
+        case 'toggleSidebar':
+          close();
+          break;
+        case 'explorer':
+          toView('files');
+          break;
+        case 'sourceControl':
+          toView('git');
+          break;
+        case 'problems':
+          toView('problems');
+          break;
+        // Find in files from inside the panel: the search field.
+        case 'findInFiles':
+          explorer.findInFiles();
+          break;
+        default:
+          handled = false;
       }
-      // Find in files from inside the panel: the search field.
-      if (actionFor(e, keymap, apple, 'editor') === 'findInFiles') {
+      if (handled) {
         e.preventDefault();
-        useExplorer.getState().findInFiles();
+        e.stopPropagation();
         return;
       }
       if (e.key !== 'Escape' || e.defaultPrevented) return;
