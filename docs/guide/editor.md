@@ -12,6 +12,7 @@ Termwire has a full code editor built in, based on [Monaco](https://microsoft.gi
 - **From the terminal**: <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the output of `ls`, a compiler error such as `src/main.rs:12:5`, a stack trace or `git status`. See [Opening files from the terminal](#opening-files-from-the-terminal).
 - **With `tw`**: run `tw open notes.md` in a terminal with shell integration.
 - **From the [Files tab](./files.md) and [SFTP](./sftp.md)**: double-click a file (or choose **Open with system app** to use another program; **Settings → Editor → Open files with** sets the default).
+- **By drag and drop**: drop files from Explorer, Finder or your file manager onto an editor tab; a dropped folder becomes the tab's folder if it has none.
 - **From the command palette** (<kbd>Mod</kbd>+<kbd>K</kbd>): **Open file…**, **Open folder…** and **New file**.
 
 An editor tab is rooted at a folder, shown in its **Explorer**. A file you open from a terminal goes to the editor tab whose folder holds it, or to a new one rooted at the terminal's working directory. Files from different hosts never share a tab.
@@ -77,7 +78,7 @@ The editor has what you would expect from a modern IDE:
 - **Syntax highlighting** for about 100 languages, detected from the file name, its first line (`#!/usr/bin/env python3`) or an Emacs/Vim modeline; pick another in the status bar.
 - Multiple cursors, column selection, find and replace with regular expressions, folding, the minimap, bracket pair colours, sticky scroll and the **command palette of the editor** (<kbd>F1</kbd>).
 - **Completion, hover, go to definition, rename and diagnostics** for TypeScript, JavaScript, JSON, CSS, SCSS, Less and HTML out of the box, and for many more languages with a [language server](#language-servers).
-- **Document tabs** with an unsaved-changes dot, preview tabs (a file opened with one click is replaced by the next until you edit it or double-click), drag to reorder or to another group, and **Split right** (<kbd>Mod</kbd>+<kbd>\\</kbd>) for up to four groups side by side.
+- **Document tabs** with an unsaved-changes dot, the folder next to the name when two open files share a name, preview tabs (a file opened with one click is replaced by the next until you edit it or double-click), drag to reorder or to another group, and **Split right** (<kbd>Mod</kbd>+<kbd>\\</kbd>) for up to four groups side by side.
 - **Breadcrumbs** with the path, and a **status bar** with the line and column, selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252), line endings (LF/CRLF) and language. Click any of them to change it.
 - **Quick open** (<kbd>Mod</kbd>+<kbd>P</kbd>): fuzzy search for files in the folder and recent files; add `:LINE` to jump to a line.
 - **Find in files** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>): search the folder with case, whole word, regular expressions and include/exclude globs, and replace in the results. On this device, `.gitignore` is respected.
