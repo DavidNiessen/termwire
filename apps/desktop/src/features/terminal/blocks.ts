@@ -68,9 +68,10 @@ export interface BlockTracker {
   isPromptRow: (row: number) => boolean;
   /**
    * The prompt being typed at was drawn again from absolute row `line` (below output of a
-   * background process): its block starts there now.
+   * background process, or where ConPTY painted it after a resize): its block starts there
+   * now, and its input on row `input`, if given.
    */
-  movePrompt: (line: number) => void;
+  movePrompt: (line: number, input?: number) => void;
   dispose: () => void;
 }
 
@@ -534,12 +535,18 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     },
     at,
     isPromptRow,
-    movePrompt: (line) => {
+    movePrompt: (line, input) => {
       const b = current;
-      if (!b || b.output || b.prompt.isDisposed || b.prompt.line === line) return;
+      if (!b || b.output || b.prompt.isDisposed) return;
       const buf = term.buffer.active;
+      const cursor = buf.baseY + buf.cursorY;
+      if (input !== undefined && inputMark && inputMark.marker.line !== input) {
+        inputMark.marker.dispose();
+        inputMark = { marker: term.registerMarker(input - cursor), col: inputMark.col };
+      }
+      if (b.prompt.line === line) return;
       const hadDivider = b.divider !== null;
-      anchor(b, term.registerMarker(line - (buf.baseY + buf.cursorY)));
+      anchor(b, term.registerMarker(line - cursor));
       if (hadDivider) placeDivider(b);
     },
     dispose: () => {

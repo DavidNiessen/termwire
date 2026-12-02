@@ -503,6 +503,13 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
   return null;
 }
 
+let conptyPaints = 0;
+
+/** How often ConPTY painted a screen again (`window.__mockConptyPaints()` in tests). */
+export function mockConptyPaints(): number {
+  return conptyPaints;
+}
+
 /**
  * The terminal was resized. Through ConPTY (Windows), the screen is painted again from its
  * buffer; bash (readline) draws the line typed on again, as on SIGWINCH.
@@ -516,7 +523,9 @@ export function mockSessionResize(args: Record<string, unknown>): null {
     s.screen.resize(args.cols as number, args.rows as number);
     // A moment later, as ConPTY's renderer paints on a timer.
     setTimeout(() => {
-      if (alive() && s.screen) send(s, s.screen.paint());
+      if (!alive() || !s.screen) return;
+      send(s, s.screen.paint());
+      conptyPaints++;
     }, 30);
     return null;
   }

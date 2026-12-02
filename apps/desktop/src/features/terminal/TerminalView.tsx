@@ -1043,6 +1043,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         void commands.sessionWrite(id, REDRAW_KEY).catch(() => undefined);
         return true;
       },
+      // A local terminal on Windows (see `conPty`).
+      repaints: () => term.options.windowsPty?.backend === 'conpty',
+      // The chips go with the prompt, `CHIP_ROWS` above the line typed on (as in `onInput`).
+      onPromptMoved: (b, input) => {
+        if (!promptReported) return;
+        const row = input - CHIP_ROWS;
+        if (row < 0 || chipDecos.get(b.id)?.marker.line === row) return;
+        const buf = term.buffer.active;
+        snapshotContext(b, promptCtx);
+        drawChips(b, term.registerMarker(row - (buf.baseY + buf.cursorY)));
+      },
     });
     blockViewRef.current = blockView;
     term.onResize(measureLive);

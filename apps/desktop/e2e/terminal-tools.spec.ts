@@ -795,3 +795,107 @@ test('puts the chips above the line typed on, also when ConPTY marks the prompt 
   expect(gap).not.toBeNull();
   expect(gap ?? 0).toBeGreaterThan(8);
 });
+
+/**
+ * The live prompt's chips on the terminal's screen (where they are drawn): what the row under
+ * them shows, how many rows down the line typed on is, and the rows of the terminal that show
+ * (its live part).
+ */
+async function chipsOnScreen(page: Page) {
+  return page.evaluate(() => {
+    const screen = (
+      window as unknown as {
+        __terminalScreen: () => { rows: string[]; cursor: number } | null;
+      }
+    ).__terminalScreen();
+    const el = document.querySelector('.terminal-host .xterm-screen');
+    const chips = [...document.querySelectorAll('.terminal-host [data-testid="prompt-chips"]')]
+      .pop()
+      ?.closest('.vp-chip-row');
+    const live = el?.closest('.vp-live');
+    if (!screen || !el || !chips || !live) return null;
+    const box = el.getBoundingClientRect();
+    const cell = box.height / screen.rows.length;
+    const top = chips.getBoundingClientRect().top;
+    const row = Math.round((top - box.top) / cell);
+    const part = live.getBoundingClientRect();
+    const shown = screen.rows.filter((_, i) => {
+      const y = box.top + i * cell;
+      return y >= part.top - 1 && y + cell <= part.bottom + 1;
+    });
+    return { under: screen.rows[row] ?? '', below: screen.cursor - row, shown };
+  });
+}
+
+for (const platform of ['windows', 'linux'] as const) {
+  test(`keeps the chips on the prompt after a resize (${platform})`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'local terminals are a desktop feature');
+    // Three commands, three resizes and the editor.
+    test.slow();
+    // A short window first: the output scrolls out of the screen.
+    const size = page.viewportSize() ?? { width: 1440, height: 900 };
+    await page.setViewportSize({ width: size.width, height: 560 });
+    // On Windows, a local shell runs through ConPTY: it paints the screen again on a resize.
+    await page.goto(`/?platform=${platform}&prompt=termwire`);
+    await page.getByLabel('Master password').fill('password');
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await page.keyboard.press('Control+t');
+    const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+    await expect(chips).toBeVisible({ timeout: 10_000 });
+    // A command the shell does not know (PowerShell's error runs over several lines).
+    const error = /CommandNotFound|command not found/;
+    const cards = page.getByTestId('block-card').filter({ hasText: error });
+    for (let i = 1; i <= 3; i++) {
+      await page.keyboard.type('claude/peaceful-hypatia-8v18ic\r');
+      await expect(cards).toHaveCount(i);
+    }
+    const textarea = page.locator('.terminal-host .xterm-helper-textarea');
+    /** Nothing under the chips, the line typed on two rows down, no output of the cards. */
+    const settled = async () => {
+      const s = await chipsOnScreen(page);
+      return s
+        ? {
+            under: s.under.trim(),
+            below: s.below,
+            old: s.shown.some((r) => error.test(r)),
+          }
+        : null;
+    };
+    const prompt = { under: '', below: 2, old: false };
+    /** Waits for ConPTY to paint the screen again after a resize (Windows). */
+    const paints = () =>
+      page.evaluate(() =>
+        (window as unknown as { __mockConptyPaints: () => number }).__mockConptyPaints(),
+      );
+    const painted = async (before: number) => {
+      if (platform === 'windows') await expect.poll(paints).toBeGreaterThan(before);
+    };
+    await expect.poll(settled, { timeout: 15_000 }).toEqual(prompt);
+    // A taller window: rows are added under the prompt.
+    let before = await paints();
+    await page.setViewportSize(size);
+    await painted(before);
+    await expect.poll(settled, { timeout: 15_000 }).toEqual(prompt);
+    // Opening a file splits the terminal's pane: it gets narrower. ConPTY paints the screen
+    // again where its own buffer has the rows, which is lower than the terminal had them.
+    await textarea.focus();
+    before = await paints();
+    await page.keyboard.type('tw open Documents/notes.md\r');
+    await expect(page.locator('[data-editor-pane]:visible')).toHaveCount(1);
+    await painted(before);
+    await expect.poll(settled, { timeout: 15_000 }).toEqual(prompt);
+    // The next command's card has its own prompt, not rows painted elsewhere.
+    await textarea.focus();
+    await page.keyboard.type('echo narrow\r');
+    const narrow = page.getByTestId('block-card').filter({ hasText: 'echo narrow' });
+    await expect(narrow).toHaveCount(1);
+    await expect(narrow).not.toContainText(error);
+    await expect.poll(settled, { timeout: 15_000 }).toEqual(prompt);
+    // Wider again: ConPTY's rows move up.
+    before = await paints();
+    await page.getByRole('button', { name: 'Close pane notes.md' }).click();
+    await expect(page.locator('[data-editor-pane]:visible')).toHaveCount(0);
+    await painted(before);
+    await expect.poll(settled, { timeout: 15_000 }).toEqual(prompt);
+  });
+}

@@ -46,6 +46,7 @@ import { emptyConfig } from './index';
 import {
   MOCK_COMMAND_NAMES,
   MOCK_HISTORY,
+  mockConptyPaints,
   mockSessionClose,
   mockSessionOpen,
   mockSessionResize,
@@ -1486,6 +1487,8 @@ export function installMockIpc(): void {
   (window as unknown as { __mockPairingPeer: typeof mockPairingPeer }).__mockPairingPeer =
     mockPairingPeer;
   (window as unknown as { __mockLaunch: typeof mockLaunch }).__mockLaunch = mockLaunch;
+  (window as unknown as { __mockConptyPaints: typeof mockConptyPaints }).__mockConptyPaints =
+    mockConptyPaints;
   mockIPC(
     (cmd, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;
