@@ -73,6 +73,7 @@ import { insertSnippet } from '../editor/snippets';
 import { compareWithFile, openDiffWithClipboard } from '../editor/diff';
 import { toggleTerminalPanel } from '../editor/TerminalPanel';
 import { useExplorer } from '../explorer/store';
+import { LOCAL, openExplorer } from '../sftp/store';
 import { useAiShown } from '../editor/ai/availability';
 import { askAi, explainAi } from '../editor/ai/session';
 import { EntryIcon } from '../files/fileIcons';
@@ -260,7 +261,13 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   onSelect={run(() => activate(tab.id))}
                   className={itemCls}
                 >
-                  {tab.kind === 'editor' ? <Code2 /> : <SquareTerminal />}
+                  {tab.kind === 'editor' ? (
+                    <Code2 />
+                  ) : tab.kind === 'explorer' ? (
+                    <FolderOpen />
+                  ) : (
+                    <SquareTerminal />
+                  )}
                   {tab.title}
                 </Command.Item>
               ))}
@@ -557,13 +564,20 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 )
               : null}
             {action(
+              t('shortcuts.newExplorer'),
+              <FolderOpen />,
+              () => openExplorer(LOCAL),
+              ['files', 'local', 'sftp'],
+              'newExplorer',
+            )}
+            {action(
               t('shortcuts.connect'),
               <Plug />,
               () => setNewTabOpen(true),
               ['ssh', 'host'],
               'connect',
             )}
-            {current && current.kind !== 'sftp'
+            {current
               ? action(
                   t('shortcuts.renameTab'),
                   <Pencil />,
@@ -663,6 +677,27 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               () => setTheme(theme === 'light' ? 'dark' : 'light'),
             )}
             {action(t('lock.lockNow'), <Lock />, onLock)}
+          </Command.Group>
+          {/* After the actions: equal matches go to "Open file", "Open folder"… first. */}
+          <Command.Group
+            heading={t('explorerTab.label')}
+            className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
+          >
+            {hosts.map((h) => (
+              <Command.Item
+                key={`files ${h.id}`}
+                value={`${t('explorerTab.onNamed', { name: h.label })} ${h.address} ${h.id}`}
+                keywords={['files', 'sftp']}
+                onSelect={run(() => openExplorer({ kind: 'remote', hostId: h.id, path: null }))}
+                className={itemCls}
+              >
+                <FolderOpen />
+                <span className="text-text flex-1 truncate">
+                  {t('explorerTab.onNamed', { name: h.label })}
+                </span>
+                <span className="text-subtle truncate text-xs">{h.address}</span>
+              </Command.Item>
+            ))}
           </Command.Group>
         </Command.List>
       </Command>

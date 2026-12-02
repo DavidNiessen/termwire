@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Dual-pane SFTP file manager (local ↔ remote and remote ↔ remote). */
+/**
+ * File explorer tabs: browse this device or a saved host (over SFTP) in one pane, or split the
+ * tab into two panes side by side to copy files between places (local ↔ remote and remote ↔
+ * remote) by dragging or with the copy buttons.
+ */
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
   ChevronRight,
   Code2,
+  Columns2,
   Copy,
   Download,
   Eye,
@@ -39,15 +45,14 @@ import { toast } from 'sonner';
 import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
-import { EmptyState } from '@/components/ui/misc';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { commands, errorMessage, type FileEntry } from '@/lib/ipc';
 import { useBreakpoint, usePlatform } from '@/lib/platform';
 import { useHosts } from '@/lib/queries';
+import { useApp, type ExplorerTab } from '@/stores/app';
 
 import { openFolder, openInEditor } from '../editor/open';
 import { useEditorSettings } from '../editor/settings';
@@ -68,7 +73,7 @@ import {
   useDnd,
   validateDrop,
   type DropOp,
-  type Side,
+  type PaneRef,
 } from './dnd';
 import { listenOsDrops } from './osDrop';
 import { baseName, joinPath, parentDir, samePath } from './paths';
@@ -85,7 +90,17 @@ import {
   type Selection,
 } from './selection';
 import { SftpDialogs } from './SftpDialogs';
-import { useSftpStore, type PaneSource } from './store';
+import {
+  closeSplit,
+  explorerTitle,
+  paneOf,
+  placeKey,
+  placeName,
+  setPane,
+  splitTab,
+  type PaneSource,
+  type Side,
+} from './store';
 import {
   IncomingRow,
   TransferIcon,
@@ -110,8 +125,15 @@ export function formatSize(n: number | null): string {
   return `${v.toFixed(v < 10 ? 1 : 0)} ${u[i] ?? 'TB'}`;
 }
 
-function sourceKey(s: PaneSource): string {
-  return s.kind === 'local' ? 'local' : s.hostId;
+/** The listing of the folder pane `side` of tab `tabId` shows (shared by the pane and its tab). */
+function useListing(tabId: string, side: Side, source: PaneSource | null) {
+  return useQuery({
+    queryKey: ['sftp', tabId, side, source ? placeKey(source) : 'none', source?.path ?? null],
+    queryFn: () =>
+      source ? commands.fsList(toFsSource(source), source.path) : Promise.resolve(null),
+    enabled: Boolean(source),
+    retry: false,
+  });
 }
 
 /** Splits a POSIX or Windows path into breadcrumb segments with their full paths. */
@@ -130,15 +152,15 @@ export function breadcrumbs(path: string): { name: string; path: string }[] {
 }
 
 /** The highlighted drop target, as a stable string-backed object. */
-function useActiveDrop(): { side: Side; path: string; op: DropOp } | null {
+function useActiveDrop(): { tabId: string; side: Side; path: string; op: DropOp } | null {
   const key = useDnd((s) => {
     const a = activeDrop(s);
-    return a ? `${a.side}\n${a.op}\n${a.path}` : null;
+    return a ? `${a.tabId}\n${a.side}\n${a.op}\n${a.path}` : null;
   });
   return useMemo(() => {
     if (!key) return null;
-    const [side, op, ...rest] = key.split('\n');
-    return { side: side as Side, op: op as DropOp, path: rest.join('\n') };
+    const [tabId = '', side, op, ...rest] = key.split('\n');
+    return { tabId, side: side as Side, op: op as DropOp, path: rest.join('\n') };
   }, [key]);
 }
 
@@ -171,14 +193,22 @@ function entryIcon(e: FileEntry) {
   );
 }
 
-function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
+interface PaneProps {
+  tabId: string;
+  side: Side;
+  source: PaneSource;
+  /** The other pane of a split tab (`null`: the tab has one pane). */
+  other: PaneSource | null;
+  /** The folder the other pane shows. */
+  otherDir: string | null;
+  /** Hidden (phones show one pane of a split at a time). */
+  hidden?: boolean;
+}
+
+function Pane({ tabId, side, source, other, otherDir, hidden = false }: PaneProps) {
   const { t } = useTranslation();
   const hosts = useHosts().data ?? EMPTY;
-  const platform = usePlatform();
-  const source = useSftpStore((s) => (side === 'left' ? s.left : s.right));
-  const otherShown = useSftpStore((s) => s.shown[side === 'left' ? 'right' : 'left']);
-  const setPane = useSftpStore((s) => s.setPane);
-  const setShown = useSftpStore((s) => s.setShown);
+  const pane: PaneRef = useMemo(() => ({ tabId, side }), [tabId, side]);
   const { settings: editor } = useEditorSettings();
   const [history, setHistory] = useState<string[]>([]);
   const [forward, setForward] = useState<string[]>([]);
@@ -197,14 +227,8 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
   const longPressed = useRef(false);
   const active = useActiveDrop();
 
-  const listing = useQuery({
-    queryKey: ['sftp', side, source ? sourceKey(source) : 'none', source?.path ?? null],
-    queryFn: () =>
-      source ? commands.fsList(toFsSource(source), source.path) : Promise.resolve(null),
-    enabled: Boolean(source),
-    retry: false,
-  });
-  const path = listing.data?.path ?? source?.path ?? '';
+  const listing = useListing(tabId, side, source);
+  const path = listing.data?.path ?? source.path ?? '';
   const entries = useMemo(() => {
     const list = (listing.data?.entries ?? [])
       .filter((e) => showHidden || !e.hidden)
@@ -226,10 +250,10 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
   // Copies from or to this pane show their progress on the entry's icon.
   const transfers = useTransfers();
   const transferOf = (e: FileEntry) =>
-    source && transfers.length > 0 ? transferAt(transfers, source, e.path) : undefined;
+    transfers.length > 0 ? transferAt(transfers, source, e.path) : undefined;
   const incoming = useMemo(
     () =>
-      source && path
+      path
         ? incomingTo(
             transfers,
             source,
@@ -243,41 +267,6 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
   // Entries that vanished (refresh, filter, hidden files) are not part of the selection.
   const sel = useMemo(() => pruneSelection(rawSel, order), [rawSel, order]);
   const selecting = selectMode && sel.selected.size > 0;
-  const shownPath = listing.data?.path ?? null;
-  useEffect(() => setShown(side, shownPath), [side, shownPath, setShown]);
-
-  if (!source) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
-        <EmptyState
-          icon={<HardDrive />}
-          title={t('sftp.chooseHost')}
-          description={t(platform.mobile ? 'sftp.chooseHostHintTouch' : 'sftp.chooseHostHint')}
-        />
-        <Select
-          aria-label={t('sftp.chooseHost')}
-          className="w-64"
-          value=""
-          onChange={(e) =>
-            setPane(
-              side,
-              e.target.value === 'local'
-                ? { kind: 'local', path: null }
-                : { kind: 'remote', hostId: e.target.value, path: null },
-            )
-          }
-        >
-          <option value="">{t('sftp.select')}</option>
-          <option value="local">{t('sftp.local')}</option>
-          {hosts.map((h) => (
-            <option key={h.id} value={h.id}>
-              {h.label}
-            </option>
-          ))}
-        </Select>
-      </div>
-    );
-  }
 
   const clearSelected = () => {
     setSel(clearSelection);
@@ -291,14 +280,13 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
     setHistory((h) => [...h, path]);
     setForward([]);
     clearAll();
-    setPane(side, { ...source, path: p });
+    setPane(tabId, side, { ...source, path: p });
   };
   const refresh = () => refreshListings();
   const selectedEntries = entries.filter((e) => sel.selected.has(e.path));
   const targetsFor = (e: FileEntry) => (sel.selected.has(e.path) ? selectedEntries : [e]);
   const host = source.kind === 'remote' ? hosts.find((h) => h.id === source.hostId) : null;
   const otherHost = other?.kind === 'remote' ? hosts.find((h) => h.id === other.hostId) : null;
-  const otherDir = otherShown ?? other?.path ?? null;
 
   const transferLabel =
     source.kind === 'local' && other?.kind === 'remote'
@@ -378,12 +366,15 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
             },
           ]
         : []),
-      {
-        label: count > 1 ? `${transferLabel} (${String(count)})` : transferLabel,
-        icon: <Copy />,
-        disabled: !other,
-        onSelect: () => transfer(targets),
-      },
+      ...(other
+        ? [
+            {
+              label: count > 1 ? `${transferLabel} (${String(count)})` : transferLabel,
+              icon: <Copy />,
+              onSelect: () => transfer(targets),
+            },
+          ]
+        : []),
       ...(source.kind === 'remote'
         ? [
             {
@@ -432,11 +423,11 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
       name: x.name,
       kind: x.kind,
     }));
-    const from = { side, fsKey: fsKey(source), paths: items.map((x) => x.path) };
+    const from = { pane, fsKey: fsKey(source), paths: items.map((x) => x.path) };
     const update = (x: number, y: number) => {
       const target = dropTargetAt(x, y);
-      const pane = target ? useSftpStore.getState()[target.side] : null;
-      const op = target && pane ? validateDrop(from, target.side, fsKey(pane), target.path) : null;
+      const to = target ? paneOf(target.tabId, target.side) : null;
+      const op = target && to ? validateDrop(from, target, fsKey(to), target.path) : null;
       useDnd.setState((s) => (s.drag ? { drag: { ...s.drag, x, y, target, op } } : s));
     };
     const cleanup = () => {
@@ -451,7 +442,7 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
         if (!sel.selected.has(e.path)) setSel((s) => ensureSelected(s, e.path));
         window.getSelection()?.removeAllRanges();
         useDnd.setState({
-          drag: { source, side, items, x: m.clientX, y: m.clientY, target: null, op: null },
+          drag: { source, pane, items, x: m.clientX, y: m.clientY, target: null, op: null },
         });
       }
       update(m.clientX, m.clientY);
@@ -613,7 +604,8 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
     }
   };
 
-  const isDrop = (p: string) => active?.side === side && samePath(active.path, p);
+  const isDrop = (p: string) =>
+    active?.tabId === tabId && active.side === side && samePath(active.path, p);
   const sortBtn = (key: typeof sort.key, label: string, cls: string) => (
     <button
       type="button"
@@ -624,40 +616,65 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
       {sort.key === key ? (sort.asc ? ' ↑' : ' ↓') : ''}
     </button>
   );
-  // Closing goes back to this device on the left and to the host picker on the right; the
-  // left pane showing this device has nothing to close.
-  const closable = side === 'right' || source.kind === 'remote';
-  const close = () => setPane(side, side === 'left' ? { kind: 'local', path: null } : null);
+  const choose = (place: PaneSource) => setPane(tabId, side, place);
   const tabStop = sel.focus !== null && order.includes(sel.focus) ? sel.focus : order[0];
 
   return (
     <section
       aria-label={host?.label ?? t('sftp.local')}
       className={cn(
-        'flex h-full min-h-0 flex-col transition-shadow',
+        'flex h-full min-h-0 min-w-0 flex-col transition-shadow',
         isDrop(path) && 'shadow-[inset_0_0_0_2px_var(--accent)]',
+        hidden && 'hidden',
       )}
       data-drop-side={side}
       data-drop-path={path || undefined}
       onDragStart={(e) => e.preventDefault()}
     >
       <header className="flex items-center gap-2 px-3 pt-3">
-        {host ? (
-          <OsIcon os={host.os} size="sm" />
-        ) : (
-          <div className="bg-accent-soft text-accent-text flex size-7 items-center justify-center rounded-lg">
-            <HardDrive className="size-3.5" />
-          </div>
-        )}
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
-          {host?.label ?? t('sftp.local')}
-        </span>
+        <DropdownMenu
+          align="start"
+          trigger={
+            <button
+              type="button"
+              aria-label={t('sftp.chooseHost')}
+              title={t('sftp.chooseHost')}
+              className="hover:bg-text/[0.06] data-[state=open]:bg-text/[0.08] -ml-1 flex min-w-0 items-center gap-2 rounded-lg py-0.5 pr-1.5 pl-1 text-left"
+            >
+              {host ? (
+                <OsIcon os={host.os} size="sm" />
+              ) : (
+                <span className="bg-accent-soft text-accent-text flex size-7 shrink-0 items-center justify-center rounded-lg">
+                  <HardDrive className="size-3.5" />
+                </span>
+              )}
+              <span className="min-w-0 truncate text-[13px] font-semibold">
+                {host?.label ?? t('sftp.local')}
+              </span>
+              <ChevronDown className="text-subtle size-3.5 shrink-0" />
+            </button>
+          }
+          items={[
+            {
+              label: t('sftp.local'),
+              icon: <HardDrive />,
+              onSelect: () => choose({ kind: 'local', path: null }),
+            },
+            ...(hosts.length > 0 ? [{ separator: true as const }] : []),
+            ...hosts.map((h) => ({
+              label: h.label,
+              icon: <OsIcon os={h.os} size="sm" />,
+              onSelect: () => choose({ kind: 'remote', hostId: h.id, path: null }),
+            })),
+          ]}
+        />
+        <div className="min-w-0 flex-1" />
         <div className="relative">
           <Search className="text-subtle absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
           <Input
             aria-label={t('sftp.filter')}
             placeholder={t('sftp.filter')}
-            className="h-8 w-32 pl-7 text-[13px]"
+            className="h-8 w-24 pl-7 text-[13px] sm:w-32"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
@@ -696,17 +713,27 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
             { label: t('sftp.refresh'), icon: <RefreshCw />, onSelect: () => void refresh() },
           ]}
         />
-        {closable ? (
+        {other ? (
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={t('sftp.changeSource')}
-            title={t('sftp.changeSource')}
-            onClick={close}
+            aria-label={t('explorerTab.closePane')}
+            title={t('explorerTab.closePane')}
+            onClick={() => closeSplit(tabId, side)}
           >
             <X className="size-4" />
           </Button>
-        ) : null}
+        ) : (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('explorerTab.split')}
+            title={t('explorerTab.splitHint')}
+            onClick={() => splitTab(tabId)}
+          >
+            <Columns2 className="size-4" />
+          </Button>
+        )}
       </header>
       <div className="flex items-center gap-1 px-3 py-2">
         <Button
@@ -720,7 +747,7 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
             setForward((f) => [path, ...f]);
             setHistory((h) => h.slice(0, -1));
             setSel(EMPTY_SELECTION);
-            setPane(side, { ...source, path: prev });
+            setPane(tabId, side, { ...source, path: prev });
           }}
         >
           <ArrowLeft className="size-4" />
@@ -736,7 +763,7 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
             setForward((f) => f.slice(1));
             setHistory((h) => [...h, path]);
             setSel(EMPTY_SELECTION);
-            setPane(side, { ...source, path: next });
+            setPane(tabId, side, { ...source, path: next });
           }}
         >
           <ArrowRight className="size-4" />
@@ -874,16 +901,17 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
             <span className="text-text min-w-0 flex-1 truncate font-medium">
               {t('sftp.selectedCount', { count: selectedEntries.length, total: entries.length })}
             </span>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={transferLabel}
-              title={transferLabel}
-              disabled={!other}
-              onClick={() => transfer(selectedEntries)}
-            >
-              <Copy className="size-3.5" />
-            </Button>
+            {other ? (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={transferLabel}
+                title={transferLabel}
+                onClick={() => transfer(selectedEntries)}
+              >
+                <Copy className="size-3.5" />
+              </Button>
+            ) : null}
             <Button
               size="icon-sm"
               variant="ghost"
@@ -958,47 +986,94 @@ function DragPreview() {
   );
 }
 
-export function SftpView() {
-  const bp = useBreakpoint();
+/**
+ * Pieces shared by all file explorer tabs, mounted once by the shell: the transfer watcher,
+ * the drag preview, the confirmation dialogs and drops from the system's file manager.
+ */
+export function ExplorerGlobals() {
   const platform = usePlatform();
-  const left = useSftpStore((s) => s.left);
-  const right = useSftpStore((s) => s.right);
-  const [mobilePane, setMobilePane] = useState<Side>('right');
-  const { t } = useTranslation();
   // Files dragged in from Explorer, Finder or a file manager (desktop only).
   useEffect(() => (platform.mobile ? undefined : listenOsDrops()), [platform.mobile]);
-  if (bp === 'phone') {
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="flex gap-1 px-3 pt-3">
-          {(['left', 'right'] as const).map((s) => (
-            <Button
-              key={s}
-              size="sm"
-              variant={mobilePane === s ? 'primary' : 'ghost'}
-              onClick={() => setMobilePane(s)}
-            >
-              {s === 'left' ? t('sftp.local') : t('sftp.remote')}
-            </Button>
-          ))}
-        </div>
-        <div className="min-h-0 flex-1">
-          <Pane key={mobilePane} side={mobilePane} other={mobilePane === 'left' ? right : left} />
-        </div>
-        <TransferWatcher />
-        <SftpDialogs />
-      </div>
-    );
-  }
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="divide-border grid min-h-0 flex-1 grid-cols-2 divide-x">
-        <Pane side="left" other={right} />
-        <Pane side="right" other={left} />
-      </div>
+    <>
       <TransferWatcher />
       <DragPreview />
       <SftpDialogs />
+    </>
+  );
+}
+
+/** A file explorer tab: one pane, or two side by side once split. */
+export function ExplorerView({ tab }: { tab: ExplorerTab }) {
+  const { t } = useTranslation();
+  const bp = useBreakpoint();
+  const hosts = useHosts();
+  const phone = bp === 'phone';
+  const [phonePane, setPhonePane] = useState<Side>('left');
+  const left = useListing(tab.id, 'left', tab.left);
+  const right = useListing(tab.id, 'right', tab.right);
+  const leftDir = left.data?.path ?? tab.left.path;
+  const rightDir = tab.right ? (right.data?.path ?? tab.right.path) : null;
+
+  // The title follows the place and folder of the (left) pane until the tab is renamed.
+  const known = tab.left.kind === 'local' || hosts.data !== undefined;
+  const title = known ? explorerTitle(placeName(tab.left, hosts.data), leftDir) : null;
+  useEffect(() => {
+    if (title && !tab.customTitle && title !== tab.title) {
+      useApp.getState().updateTab(tab.id, { title });
+    }
+  }, [title, tab.id, tab.title, tab.customTitle]);
+
+  const shown: Side = tab.right ? phonePane : 'left';
+  return (
+    <div data-explorer-tab={tab.id} className="flex h-full min-h-0 flex-col">
+      {phone && tab.right ? (
+        <div role="tablist" aria-label={t('explorerTab.panes')} className="flex gap-1 px-3 pt-3">
+          {(['left', 'right'] as const).map((s) => {
+            const source = s === 'left' ? tab.left : tab.right;
+            return source ? (
+              <Button
+                key={s}
+                role="tab"
+                aria-selected={shown === s}
+                size="sm"
+                variant={shown === s ? 'primary' : 'ghost'}
+                className="max-w-[50%] min-w-0"
+                onClick={() => setPhonePane(s)}
+              >
+                <span className="truncate">{placeName(source, hosts.data)}</span>
+              </Button>
+            ) : null;
+          })}
+        </div>
+      ) : null}
+      <div
+        className={cn(
+          'grid min-h-0 flex-1',
+          tab.right && !phone ? 'divide-border grid-cols-2 divide-x' : 'grid-cols-1',
+        )}
+      >
+        <Pane
+          key={`left:${placeKey(tab.left)}`}
+          tabId={tab.id}
+          side="left"
+          source={tab.left}
+          other={tab.right}
+          otherDir={rightDir}
+          hidden={phone && shown !== 'left'}
+        />
+        {tab.right ? (
+          <Pane
+            key={`right:${placeKey(tab.right)}`}
+            tabId={tab.id}
+            side="right"
+            source={tab.right}
+            other={tab.left}
+            otherDir={leftDir}
+            hidden={phone && shown !== 'right'}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

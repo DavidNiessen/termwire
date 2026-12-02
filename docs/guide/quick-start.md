@@ -70,7 +70,7 @@ Prefer hardware? Create a **FIDO2 security key** or a **device key** instead —
 
 - Press <kbd>Mod</kbd>+<kbd>K</kbd> for the command palette (<kbd>Mod</kbd> is <kbd>⌘</kbd> on Apple devices and <kbd>Ctrl</kbd> elsewhere). All shortcuts are listed in [Keyboard shortcuts](/guide/keyboard-shortcuts).
 - Organize hosts in [groups](/concepts/groups-and-inheritance) so they share settings such as the username or a jump host.
-- Open the **SFTP** tab to [transfer files](/guide/sftp).
+- Open a **file explorer** tab (the **▾** next to **+**) to [transfer files](/guide/sftp).
 - Set up [sync](/guide/sync) to use the same vault on your laptop and phone.
 
 The vault locks itself after 15 minutes of inactivity (configurable in **Settings → Security**). Lock it manually with <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>.

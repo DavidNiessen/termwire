@@ -19,6 +19,7 @@ Terminal shortcuts take the key away from the shell. If you need a key in the sh
 | ------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | New terminal tab         | <kbd>Ctrl</kbd>+<kbd>T</kbd>                                                     | <kbd>⌘</kbd>+<kbd>T</kbd>                                                        |
 | Connect to a host…       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>                                    | <kbd>⌘</kbd>+<kbd>O</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>N</kbd>                |
+| New file explorer tab    | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>                                    | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>H</kbd>                                           |
 | Close tab                | <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>      | <kbd>⌘</kbd>+<kbd>W</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>W</kbd>                |
 | Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                                    | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
 | Rename tab               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>, or double-click it                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>R</kbd>, or double-click it                       |
@@ -28,7 +29,7 @@ Terminal shortcuts take the key away from the shell. If you need a key in the sh
 | Go to tab 1–8 / last     | <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>8</kbd> / <kbd>9</kbd> (also <kbd>Alt</kbd>)   | <kbd>⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd> / <kbd>9</kbd>                            |
 | New tab with profile 1–9 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd>                       | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>1</kbd>…<kbd>9</kbd>                              |
 
-The pinned Vault and SFTP tabs count as tabs 1 and 2. **New terminal tab** opens a local shell (in the directory of the current local tab) where the device has one, and the connection picker on phones and tablets. The shell is the default [terminal profile](/guide/terminal#terminal-profiles), or the one you used last if you choose so under **Settings → Terminal → Terminal profiles**. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the profiles in the order of that list (hidden ones left out); like <kbd>Mod</kbd>+<kbd>1</kbd>…<kbd>9</kbd> they cannot be changed. On macOS, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>3</kbd>…<kbd>5</kbd> are taken by the system's screenshot shortcuts unless you turn those off.
+The pinned Vault tab counts as tab 1. **New terminal tab** opens a local shell (in the directory of the current local tab) where the device has one, and the connection picker on phones and tablets. The shell is the default [terminal profile](/guide/terminal#terminal-profiles), or the one you used last if you choose so under **Settings → Terminal → Terminal profiles**. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the profiles in the order of that list (hidden ones left out); like <kbd>Mod</kbd>+<kbd>1</kbd>…<kbd>9</kbd> they cannot be changed. On macOS, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>3</kbd>…<kbd>5</kbd> are taken by the system's screenshot shortcuts unless you turn those off.
 
 ## App
 
@@ -120,9 +121,9 @@ Inside a file, the editor's own keys apply as in VS Code: <kbd>F1</kbd> for its 
 
 <kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal. In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in the editor, and <kbd>Esc</kbd> returns to the terminal.
 
-## SFTP
+## File explorer
 
-With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
+<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> opens a [file explorer tab](./sftp.md) on this device (see the table above). With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
 
 | Key                                                           | Action                                          |
 | ------------------------------------------------------------- | ----------------------------------------------- |
@@ -137,7 +138,7 @@ With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
 | <kbd>F2</kbd>                                                 | Rename the focused entry                        |
 | <kbd>Delete</kbd>                                             | Delete the selection (asks first)               |
 
-With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+click selects a range, and dragging moves or copies the selection (see [SFTP](./sftp.md#drag-and-drop)).
+With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+click selects a range, and dragging moves or copies the selection (see [File explorer & SFTP](./sftp.md#drag-and-drop)).
 
 ## Split panes & workspaces
 

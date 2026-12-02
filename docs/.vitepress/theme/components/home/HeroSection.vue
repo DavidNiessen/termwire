@@ -449,7 +449,7 @@ const LEDE =
               <img
                 class="screen s3"
                 :src="withBase('/screens/sftp-base.webp')"
-                alt="The SFTP browser with this device and a server side by side"
+                alt="A file explorer tab with this device and a server side by side"
                 width="2000"
                 height="1250"
                 loading="lazy"

@@ -36,6 +36,7 @@ export interface Shortcut {
 
 export type ShortcutId =
   | 'newTab'
+  | 'newExplorer'
   | 'connect'
   | 'closeTab'
   | 'reopenTab'
@@ -106,6 +107,14 @@ const both = (...keys: string[]) => ({ apple: keys, other: keys });
 export const SHORTCUTS: Shortcut[] = [
   // Tabs
   { id: 'newTab', label: 'shortcuts.newTab', group: 'tabs', scope: 'global', ...both('Mod+T') },
+  // A file explorer tab on this device (as ⌘⇧H opens the home folder in Finder).
+  {
+    id: 'newExplorer',
+    label: 'shortcuts.newExplorer',
+    group: 'tabs',
+    scope: 'global',
+    ...both('Mod+Shift+H'),
+  },
   // Ctrl+O is "operate and get next" in bash and "save" in nano, so only ⌘O on Apple.
   {
     id: 'connect',

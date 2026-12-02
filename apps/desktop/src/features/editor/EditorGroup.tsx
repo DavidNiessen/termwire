@@ -35,7 +35,7 @@ import { primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts
 import { copyText, openTerminalAt, openWithSystem } from '../files/actions';
 import { EntryIcon } from '../files/fileIcons';
 import { TONE_TEXT } from '../files/FileTree';
-import { breadcrumbs } from '../sftp/SftpView';
+import { breadcrumbs } from '../sftp/ExplorerView';
 import { parentDir } from '../sftp/paths';
 import { closeDoc, closeDocs, modelOf, reloadDoc, saveDoc, switchViewer } from './documents';
 import { EmptyGroup } from './EmptyGroup';

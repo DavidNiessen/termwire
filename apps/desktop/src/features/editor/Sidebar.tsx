@@ -42,7 +42,7 @@ import {
   openTerminalAt,
   openWithSystem,
   renameEntry,
-  revealInSftp,
+  revealInFileExplorer,
 } from '../files/actions';
 import {
   collapseAll as collapseTree,
@@ -259,8 +259,8 @@ export function entryMenu(
       onSelect: () => openTerminalAt(source, dir),
     },
     {
-      label: t('files.revealInSftp'),
-      onSelect: () => revealInSftp(source, dir),
+      label: t('files.revealInExplorer'),
+      onSelect: () => revealInFileExplorer(source, dir),
     },
     ...(source.type !== 'local'
       ? [

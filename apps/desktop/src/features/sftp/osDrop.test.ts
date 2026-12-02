@@ -1,31 +1,50 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useApp } from '@/stores/app';
+
 import { useDnd } from './dnd';
 import { handleOsDragEvent } from './osDrop';
-import { useSftpStore } from './store';
 
 // vi.mock calls are hoisted above the imports.
 const { copyInto } = vi.hoisted(() => ({
   copyInto: vi.fn((..._args: unknown[]) => Promise.resolve(true)),
 }));
-vi.mock('./actions', () => ({ LOCAL: { kind: 'local', path: null }, copyInto }));
+vi.mock('./actions', () => ({ copyInto }));
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: vi.fn() }));
 
 const remote = { kind: 'remote', hostId: 'h1', path: '/home/deploy' } as const;
 const pos = (x: number, y: number) => ({ x, y }) as never;
+const R = { tabId: 't1', side: 'right' } as const;
+
+function explorer(right: typeof remote | null) {
+  useApp.setState({
+    tabs: [
+      {
+        id: 't1',
+        kind: 'explorer',
+        title: 'Files',
+        left: { kind: 'local', path: 'C:\\Users\\me' },
+        right,
+      },
+    ],
+    activeTab: 't1',
+  });
+}
 
 describe('drops from the operating system', () => {
   beforeEach(() => {
     copyInto.mockClear();
     useDnd.setState({ drag: null, os: null });
-    useSftpStore.setState({ left: { kind: 'local', path: 'C:\\Users\\me' }, right: remote });
+    explorer(remote);
     document.body.innerHTML = `
-      <section id="left" data-drop-side="left" data-drop-path="C:\\Users\\me"></section>
-      <section id="right" data-drop-side="right" data-drop-path="/home/deploy">
-        <div id="app" data-drop-path="/home/deploy/app"><span id="app-name">app</span></div>
-        <div id="file"><span id="file-name">a.txt</span></div>
-      </section>`;
+      <div data-explorer-tab="t1">
+        <section id="left" data-drop-side="left" data-drop-path="C:\\Users\\me"></section>
+        <section id="right" data-drop-side="right" data-drop-path="/home/deploy">
+          <div id="app" data-drop-path="/home/deploy/app"><span id="app-name">app</span></div>
+          <div id="file"><span id="file-name">a.txt</span></div>
+        </section>
+      </div>`;
   });
 
   /** Maps CSS-pixel points to elements (jsdom has no layout). */
@@ -40,7 +59,7 @@ describe('drops from the operating system', () => {
     expect(handleOsDragEvent({ type: 'enter', paths, position: pos(200, 80) }, 2)).toBeNull();
     expect(useDnd.getState().os).toEqual({
       paths,
-      target: { side: 'right', path: '/home/deploy/app' },
+      target: { ...R, path: '/home/deploy/app' },
       op: 'copy',
     });
     await handleOsDragEvent({ type: 'drop', paths, position: pos(200, 80) }, 2);
@@ -71,7 +90,7 @@ describe('drops from the operating system', () => {
     void handleOsDragEvent({ type: 'over', position: pos(50, 50) }, 1);
     expect(useDnd.getState().os).toMatchObject({
       paths: ['C:\\tmp\\a.txt'],
-      target: { side: 'right', path: '/home/deploy/app' },
+      target: { ...R, path: '/home/deploy/app' },
     });
     void handleOsDragEvent({ type: 'leave' }, 1);
     expect(useDnd.getState().os).toBeNull();
@@ -84,7 +103,7 @@ describe('drops from the operating system', () => {
     expect(
       handleOsDragEvent({ type: 'drop', paths: ['C:\\Users\\me'], position: pos(5, 5) }, 1),
     ).toBeNull();
-    useSftpStore.setState({ right: null });
+    explorer(null);
     at({ '9,9': 'app' });
     expect(handleOsDragEvent({ type: 'drop', paths: ['/a'], position: pos(9, 9) }, 1)).toBeNull();
     expect(copyInto).not.toHaveBeenCalled();

@@ -68,4 +68,56 @@ describe('restoring tabs', () => {
     expect(p2).toMatchObject({ protocol: 'local', cwd: '/srv', workspace: ws?.id });
     expect(active).toBe(ws?.id);
   });
+
+  it('restores file explorer tabs with the places and folders of their panes', () => {
+    const tabs: Tab[] = [
+      {
+        id: 'x',
+        kind: 'explorer',
+        title: 'web-1: app',
+        left: { kind: 'remote', hostId: 'h1', path: '/srv/app' },
+        right: { kind: 'local', path: null },
+      },
+      {
+        id: 'y',
+        kind: 'explorer',
+        title: 'Downloads',
+        customTitle: true,
+        left: { kind: 'local', path: '/home/you/Downloads' },
+        right: null,
+      },
+    ];
+    const snap = snapshot(tabs, 'y');
+    expect(snap.active).toBe(1);
+    const { tabs: restored, active } = restoreTabs(snap);
+    expect(restored).toHaveLength(2);
+    const [x, y] = restored;
+    expect(x).toMatchObject({
+      kind: 'explorer',
+      title: 'web-1: app',
+      left: { kind: 'remote', hostId: 'h1', path: '/srv/app' },
+      right: { kind: 'local', path: null },
+    });
+    expect(x?.id).not.toBe('x');
+    expect(y).toMatchObject({ title: 'Downloads', customTitle: true, right: null });
+    expect(active).toBe(y?.id);
+  });
+
+  it('skips saved explorer tabs it does not understand', () => {
+    const { tabs } = restoreTabs({
+      tabs: [
+        { kind: 'explorer', title: 'x', left: { kind: 'ftp' } as never, right: null },
+        {
+          kind: 'explorer',
+          title: 'y',
+          left: { kind: 'local', path: 3 } as never,
+          right: { kind: 'remote' } as never,
+        },
+      ],
+      active: null,
+    });
+    expect(tabs).toEqual([
+      expect.objectContaining({ title: 'y', left: { kind: 'local', path: null }, right: null }),
+    ]);
+  });
 });

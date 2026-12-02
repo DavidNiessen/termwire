@@ -8,16 +8,17 @@
  * `dragover`/`drop` events to the page. Files dropped from the OS arrive as Tauri webview
  * drag-drop events instead, with a position in physical pixels that is mapped to the element
  * under it. Both kinds of drop resolve their target the same way: the innermost element with a
- * `data-drop-path` (a folder row, a breadcrumb or the pane itself) inside a `data-drop-side`.
+ * `data-drop-path` (a folder row, a breadcrumb or the pane itself) inside a `data-drop-side`
+ * pane of a `data-explorer-tab` (only the visible tab's panes are under the pointer).
  */
 import { create } from 'zustand';
 
 import type { FileEntry } from '@/lib/ipc';
 
 import { isSameOrInside, isWindowsPath, parentDir, samePath } from './paths';
-import type { PaneSource } from './store';
+import type { PaneSource, Side } from './store';
 
-export type Side = 'left' | 'right';
+export type { Side } from './store';
 
 export interface DragItem {
   path: string;
@@ -25,9 +26,14 @@ export interface DragItem {
   kind: FileEntry['kind'];
 }
 
-/** Where a drop lands: a directory in one of the panes. */
-export interface DropTarget {
+/** A pane of a file explorer tab. */
+export interface PaneRef {
+  tabId: string;
   side: Side;
+}
+
+/** Where a drop lands: a directory in one of the panes. */
+export interface DropTarget extends PaneRef {
   path: string;
 }
 
@@ -36,7 +42,7 @@ export type DropOp = 'move' | 'copy';
 
 export interface DropSource {
   /** Pane the items come from; `'os'` for files dropped from the operating system. */
-  side: Side | 'os';
+  pane: PaneRef | 'os';
   /** Identifies the file system (`'local'` or a host id). */
   fsKey: string;
   paths: readonly string[];
@@ -47,13 +53,13 @@ export function fsKey(source: PaneSource): string {
 }
 
 /**
- * What dropping `from` onto directory `dir` of file system `toFsKey` in pane `toSide` does,
- * or `null` when the drop is not allowed: a folder onto itself or into one of its subfolders,
- * or items onto the folder they are already in.
+ * What dropping `from` onto directory `dir` of file system `toFsKey` in pane `to` does, or
+ * `null` when the drop is not allowed: a folder onto itself or into one of its subfolders, or
+ * items onto the folder they are already in. Within a pane it moves; anything else copies.
  */
 export function validateDrop(
   from: DropSource,
-  toSide: Side,
+  to: PaneRef,
   toFsKey: string,
   dir: string,
 ): DropOp | null {
@@ -64,18 +70,20 @@ export function validateDrop(
     const parents = from.paths.map(parentDir);
     if (parents.every((p) => p !== null && samePath(p, dir))) return null;
   }
-  return from.side === toSide && sameFs ? 'move' : 'copy';
+  const samePane = from.pane !== 'os' && from.pane.tabId === to.tabId && from.pane.side === to.side;
+  return samePane && sameFs ? 'move' : 'copy';
 }
 
 /** The drop target an element belongs to (innermost `data-drop-path`). */
 export function dropTargetFromElement(el: Element | null): DropTarget | null {
   const target = el?.closest<HTMLElement>('[data-drop-path]');
   const pane = el?.closest<HTMLElement>('[data-drop-side]');
+  const tabId = pane?.closest<HTMLElement>('[data-explorer-tab]')?.dataset.explorerTab;
   const side = pane?.dataset.dropSide;
   const path = target?.dataset.dropPath;
-  if (!target || !pane || !pane.contains(target) || !path) return null;
+  if (!target || !pane || !pane.contains(target) || !path || !tabId) return null;
   if (side !== 'left' && side !== 'right') return null;
-  return { side, path };
+  return { tabId, side, path };
 }
 
 /** The drop target under a viewport point (CSS pixels). */
@@ -115,7 +123,7 @@ interface DndState {
   /** An in-app drag in progress. */
   drag: {
     source: PaneSource;
-    side: Side;
+    pane: PaneRef;
     items: DragItem[];
     x: number;
     y: number;

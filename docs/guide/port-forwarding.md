@@ -32,7 +32,7 @@ Then point your database client at `127.0.0.1:5432`.
 - Enable **Start automatically when the vault unlocks** for tunnels you always want.
 - Locking the vault stops all tunnels.
 
-Tunnels and SFTP panes share a pool of SSH connections, so several tunnels or file panes for the same host reuse one login.
+Tunnels and file explorer panes share a pool of SSH connections, so several tunnels or file panes for the same host reuse one login.
 
 ## Binding to other interfaces
 

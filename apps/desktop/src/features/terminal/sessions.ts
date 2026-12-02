@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Session orchestration: opening tabs for hosts, quick connections, local shells and SFTP.
+ * Session orchestration: opening tabs for hosts, quick connections, local shells and file
+ * explorers.
  * The actual connection is established by the TerminalView when it mounts (it owns the xterm
  * instance and the output channel).
  */
@@ -8,17 +9,18 @@ import { useMemo } from 'react';
 
 import type { Host } from '@/lib/ipc';
 import { newId } from '@/lib/ipc';
-import { SFTP_TAB, useApp, type TerminalTab } from '@/stores/app';
+import { useApp, type TerminalTab } from '@/stores/app';
 
 import type { QuickConnect } from '../hosts/quickConnect';
-import { useSftpStore } from '../sftp/store';
+import { openExplorer } from '../sftp/store';
 import { openLocalTerminal } from './tabActions';
 
 export interface SessionActions {
   connectHost: (h: Host) => void;
   connectQuick: (q: QuickConnect) => void;
   openLocal: () => void;
-  openSftp: (h: Host) => void;
+  /** Opens a file explorer tab on the host (over SFTP). */
+  openExplorer: (h: Host) => void;
   openSerialPicker: () => void;
 }
 
@@ -30,7 +32,6 @@ export function protocolFor(h: Host): TerminalTab['protocol'] {
 
 export function useSessions(): SessionActions {
   const openTab = useApp((s) => s.openTab);
-  const activate = useApp((s) => s.activate);
   return useMemo(
     () => ({
       connectHost: (h) => {
@@ -59,14 +60,13 @@ export function useSessions(): SessionActions {
         });
       },
       openLocal: () => openLocalTerminal(),
-      openSftp: (h) => {
-        useSftpStore.getState().setPane('right', { kind: 'remote', hostId: h.id, path: null });
-        activate(SFTP_TAB);
+      openExplorer: (h) => {
+        openExplorer({ kind: 'remote', hostId: h.id, path: null });
       },
       openSerialPicker: () => {
         window.dispatchEvent(new CustomEvent('termwire:serial-picker'));
       },
     }),
-    [openTab, activate],
+    [openTab],
   );
 }

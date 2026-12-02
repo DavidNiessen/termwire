@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Restoring tabs on start (opt-in, Settings → Terminal): the open terminal tabs and split
- * workspaces are saved in the device-only vault settings document `openTabs` (encrypted like
- * the rest of the vault, not synced) and reopened, as new connections, after the next unlock. Only references are
- * saved — host ids, titles and working directories — never credentials or output.
+ * Restoring tabs on start (opt-in, Settings → Terminal): the open terminal tabs, split
+ * workspaces and file explorer tabs are saved in the device-only vault settings document `openTabs` (encrypted like
+ * the rest of the vault, not synced) and reopened, as new connections, after the next unlock.
+ * Only references are saved — host ids, titles, working directories and the folders a file
+ * explorer shows — never credentials or output.
  */
 import { useEffect, useRef } from 'react';
 
 import { commands, newId } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
-import { useApp, type Tab, type TerminalTab } from '@/stores/app';
+import { useApp, type ExplorerTab, type Tab, type TerminalTab } from '@/stores/app';
 
+import type { PaneSource } from '../sftp/store';
 import { newWorkspace } from '../workspaces/paneOps';
 import { deserializeLayout, serializeLayout, type SavedLayout } from '../workspaces/paneTree';
 import { terminalRegistry } from './registry';
@@ -25,7 +27,14 @@ type SavedTerminal = Pick<
 
 export type SavedTab =
   | { kind: 'terminal'; tab: SavedTerminal }
-  | { kind: 'workspace'; title: string; panes: SavedTerminal[]; layout?: SavedLayout | null };
+  | { kind: 'workspace'; title: string; panes: SavedTerminal[]; layout?: SavedLayout | null }
+  | {
+      kind: 'explorer';
+      title: string;
+      customTitle?: boolean | undefined;
+      left: PaneSource;
+      right: PaneSource | null;
+    };
 
 export interface SavedTabs {
   tabs: SavedTab[];
@@ -46,7 +55,19 @@ function saveTerminal(t: TerminalTab): SavedTerminal {
   };
 }
 
-/** What to save for the tabs in `tabs` (log viewers are left out). */
+/** A saved pane place, if it is one (the document may come from another version). */
+function place(p: unknown): PaneSource | null {
+  if (typeof p !== 'object' || p === null) return null;
+  const v = p as Record<string, unknown>;
+  const path = typeof v.path === 'string' ? v.path : null;
+  if (v.kind === 'local') return { kind: 'local', path };
+  if (v.kind === 'remote' && typeof v.hostId === 'string') {
+    return { kind: 'remote', hostId: v.hostId, path };
+  }
+  return null;
+}
+
+/** What to save for the tabs in `tabs` (log viewers and editors are left out). */
 export function snapshot(tabs: Tab[], activeTab: string): SavedTabs {
   const out: SavedTab[] = [];
   let active: number | null = null;
@@ -54,6 +75,15 @@ export function snapshot(tabs: Tab[], activeTab: string): SavedTabs {
     if (t.kind === 'terminal' && !t.workspace) {
       if (t.id === activeTab) active = out.length;
       out.push({ kind: 'terminal', tab: saveTerminal(t) });
+    } else if (t.kind === 'explorer') {
+      if (t.id === activeTab) active = out.length;
+      out.push({
+        kind: 'explorer',
+        title: t.title,
+        customTitle: t.customTitle,
+        left: t.left,
+        right: t.right,
+      });
     } else if (t.kind === 'workspace') {
       const terminals = t.panes
         .map((id) => tabs.find((x) => x.id === id))
@@ -96,6 +126,19 @@ export function restoreTabs(saved: SavedTabs): { tabs: Tab[]; active: string | n
       const t = terminal(s.tab);
       tabs.push(t);
       id = t.id;
+    } else if (s.kind === 'explorer') {
+      const left = place(s.left);
+      if (!left) return;
+      const tab: ExplorerTab = {
+        id: newId(),
+        kind: 'explorer',
+        title: typeof s.title === 'string' ? s.title : '',
+        left,
+        right: place(s.right),
+        customTitle: s.customTitle === true ? true : undefined,
+      };
+      tabs.push(tab);
+      id = tab.id;
     } else {
       id = newId();
       const panes = s.panes.map((p) => terminal(p, id));
