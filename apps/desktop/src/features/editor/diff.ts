@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Comparisons in the editor: a document against the file as it is on disk (after a conflict),
- * or two files against each other (`tw diff`, "Compare" in the explorer). A comparison is a
+ * against the clipboard or another file, or two files against each other (`tw diff`,
+ * "Compare" in the explorer). A comparison is a
  * document of its own (viewer `diff`); the modified side stays editable.
  */
+import { readText } from '@tauri-apps/plugin-clipboard-manager';
 import { toast } from 'sonner';
 
-import { commands, errorMessage } from '@/lib/ipc';
+import { commands, errorMessage, isTauri } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import { useApp, type FileRef } from '@/stores/app';
 
 import { collect, ensureDoc } from './documents';
 import { fileName } from './fileTypes';
-import { activeEditorTab, openEditorTab } from './open';
+import { activeEditorTab, openEditorTab, parentPath } from './open';
+import { pickFile } from './pickers';
 import {
   addDoc,
   docKey,
@@ -83,6 +86,42 @@ export async function openDiffWithDisk(docId: string): Promise<void> {
   } catch (e) {
     toast.error(errorMessage(e));
   }
+}
+
+/** Compares document `docId` (left: the clipboard's text, right: the document). */
+export async function openDiffWithClipboard(docId: string, tabId?: string): Promise<void> {
+  const doc = useEditor.getState().docs[docId];
+  if (!doc) return;
+  let text: string;
+  try {
+    text = isTauri() ? await readText() : await navigator.clipboard.readText();
+  } catch {
+    text = '';
+  }
+  if (!text) {
+    toast.info(i18n.t('editor.clipboardEmpty'));
+    return;
+  }
+  const id = `diff:clipboard\n${docId}`;
+  addDiff(
+    id,
+    i18n.t('editor.diffWithClipboard', { name: doc.name }),
+    { kind: 'text', text, label: i18n.t('editor.clipboard'), language: doc.language },
+    docId,
+  );
+  const target = tabId ?? targetTab();
+  ensureWorkspace(target, null);
+  showDoc(target, id, false);
+  useApp.getState().activate(target);
+}
+
+/** Asks for another file and compares it (left) with document `docId` (right). */
+export async function compareWithFile(docId: string, tabId?: string): Promise<void> {
+  const doc = useEditor.getState().docs[docId];
+  if (!doc?.ref) return;
+  const path = await pickFile(doc.ref.source, parentPath(doc.ref.path));
+  if (!path) return;
+  openDiff({ source: doc.ref.source, path }, doc.ref, tabId);
 }
 
 /** Compares two files (left: `a`, right: `b`). */

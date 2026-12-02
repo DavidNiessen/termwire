@@ -1828,7 +1828,12 @@
     "tasksFailed": "Die Tasks des Ordners konnten nicht gelesen werden.",
     "taskPlaceholder": "Einen Task dieses Ordners ausführen…",
     "lastTask": "Zuletzt ausgeführt",
-    "vimStatus": "Vim-Status"
+    "vimStatus": "Vim-Status",
+    "compareWithClipboard": "Mit Zwischenablage vergleichen",
+    "compareWithFile": "Mit Datei vergleichen…",
+    "clipboardEmpty": "Die Zwischenablage enthält keinen Text.",
+    "diffWithClipboard": "{{name}} ↔ Zwischenablage",
+    "clipboard": "Zwischenablage"
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

@@ -66,6 +66,7 @@ import {
   useEditor,
 } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
+import { compareWithFile, openDiffWithClipboard } from '../editor/diff';
 import { toggleTerminalPanel } from '../editor/TerminalPanel';
 import { EntryIcon } from '../files/fileIcons';
 import { ProfileIcon } from '../terminal/ProfileMenu';
@@ -394,6 +395,22 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                     () => splitGroup(editorTab.id),
                     ['split', 'side by side'],
                     'splitEditor',
+                  )
+                : null}
+              {textDoc
+                ? action(
+                    t('editor.compareWithClipboard'),
+                    <Columns2 />,
+                    () => void openDiffWithClipboard(textDoc.id, editorTab.id),
+                    ['diff', 'paste'],
+                  )
+                : null}
+              {textDoc?.ref
+                ? action(
+                    t('editor.compareWithFile'),
+                    <Columns2 />,
+                    () => void compareWithFile(textDoc.id, editorTab.id),
+                    ['diff'],
                   )
                 : null}
               {monacoAction('editor.action.formatDocument', t('editor.format'), <Wand2 />, [

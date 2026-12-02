@@ -1443,6 +1443,8 @@ export function registerMockHandler(cmd: string, handler: Handler): void {
   handlers[cmd] = handler;
 }
 
+let mockClipboard = '';
+
 export function installMockIpc(): void {
   (window as unknown as { __termwireMockIpc: boolean }).__termwireMockIpc = true;
   mockWindows('main');
@@ -1455,6 +1457,12 @@ export function installMockIpc(): void {
   mockIPC(
     (cmd, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;
+      // The clipboard, in memory (the system's needs permissions the tests do not have).
+      if (cmd === 'plugin:clipboard-manager|write_text') {
+        mockClipboard = String(args.text ?? '');
+        return null;
+      }
+      if (cmd === 'plugin:clipboard-manager|read_text') return mockClipboard;
       if (cmd.startsWith('plugin:')) return null;
       const h = handlers[cmd];
       if (!h) throw { code: 'unsupported', message: `mock: ${cmd} is not implemented` };

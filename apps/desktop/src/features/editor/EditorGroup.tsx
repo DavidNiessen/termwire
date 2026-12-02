@@ -36,10 +36,10 @@ import { EntryIcon } from '../files/fileIcons';
 import { TONE_TEXT } from '../files/FileTree';
 import { breadcrumbs } from '../sftp/SftpView';
 import { parentDir } from '../sftp/paths';
-import { closeDoc, closeDocs, reloadDoc, saveDoc, switchViewer } from './documents';
+import { closeDoc, closeDocs, modelOf, reloadDoc, saveDoc, switchViewer } from './documents';
 import { EmptyGroup } from './EmptyGroup';
 import { hasSource, viewerFor } from './fileTypes';
-import { openDiffWithDisk } from './diff';
+import { compareWithFile, openDiffWithClipboard, openDiffWithDisk } from './diff';
 import { GitLetter } from './git/GitLetter';
 import { useFileDecoration } from './git/status';
 import {
@@ -519,6 +519,22 @@ export function EditorGroupView({
                 disabled: !active.dirty,
                 onSelect: () => void openDiffWithDisk(active.id),
               },
+            ]
+          : []),
+        ...(modelOf(active.id)
+          ? [
+              {
+                label: t('editor.compareWithClipboard'),
+                onSelect: () => void openDiffWithClipboard(active.id, tabId),
+              },
+              ...(active.ref
+                ? [
+                    {
+                      label: t('editor.compareWithFile'),
+                      onSelect: () => void compareWithFile(active.id, tabId),
+                    },
+                  ]
+                : []),
             ]
           : []),
         ...(active.ref &&

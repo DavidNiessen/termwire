@@ -1828,7 +1828,12 @@
     "tasksFailed": "Couldn't read the folder's tasks.",
     "taskPlaceholder": "Run a task of this folder…",
     "lastTask": "Last run",
-    "vimStatus": "Vim status"
+    "vimStatus": "Vim status",
+    "compareWithClipboard": "Compare with clipboard",
+    "compareWithFile": "Compare with file…",
+    "clipboardEmpty": "The clipboard holds no text.",
+    "diffWithClipboard": "{{name}} ↔ clipboard",
+    "clipboard": "Clipboard"
   },
   "markdown": {
     "mode": "Markdown view",

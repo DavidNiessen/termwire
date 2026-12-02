@@ -94,14 +94,14 @@ test.describe('editor', () => {
     await editorLines(page).click();
     await page.keyboard.type('draft ');
     // Inside the editor Mod+Shift+L selects all occurrences; from the tab strip it locks.
-    await docTab(page, 'style.css').click();
+    await docTab(page, 'style.css').first().click();
     await page.keyboard.press('Control+Shift+l');
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
     await expect(dialog).toContainText('Save changes to style.css?');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(docTab(page, 'style.css')).toHaveAttribute('data-dirty', 'true');
 
-    await docTab(page, 'style.css').click();
+    await docTab(page, 'style.css').first().click();
     await page.keyboard.press('Control+Shift+l');
     await dialog.getByRole('button', { name: "Don't save" }).click();
     await expect(page.getByLabel('Master password')).toBeVisible();
@@ -492,6 +492,14 @@ test.describe('editor', () => {
     await page.getByRole('button', { name: 'Show inline' }).click();
     await expect(page.getByRole('button', { name: 'Show side by side' })).toBeVisible();
     await page.getByRole('button', { name: 'Next change' }).click();
+
+    // Against the clipboard: the copied text on the left.
+    await invoke(page, 'plugin:clipboard-manager|write_text', { text: ':root {\n}\n' });
+    await docTab(page, 'style.css').first().click();
+    await page.getByRole('button', { name: 'More actions' }).last().click();
+    await page.getByRole('menuitem', { name: 'Compare with clipboard' }).click();
+    await expect(docTab(page, 'style.css ↔ clipboard')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText('Clipboard', { exact: true })).toBeVisible();
   });
 
   test('lists recent files in the command palette', async ({ page }) => {
