@@ -2,7 +2,8 @@
 /**
  * Splits that mix terminals and file explorers: splitting one with the other (pane menus, the
  * title bar's split menu, the shortcuts), dragging a file explorer tab into a terminal's split,
- * the keyboard moving between them, copying between the file explorers of a split, restoring a
+ * the keyboard moving between them, copying between the file explorers of a split, dragging a
+ * divider or the explorer's edge (terminals fit once, on release), restoring a
  * mixed split after unlocking, and the phone's pane switcher. Against the mock core
  * (`src/lib/ipc/mockFs.ts`: home `/home/you`, hosts at `/home/deploy`).
  */
@@ -191,6 +192,110 @@ test('copies to one of several file explorers of a split', async ({ page, isMobi
   await second.locator('footer').getByRole('button', { name: 'Copy to pane' }).click();
   await page.getByRole('menuitem', { name: 'This device: you' }).first().click();
   await expect(row(first, 'docker-compose.yml')).toBeVisible();
+});
+
+test('resizes terminals once, when a divider or the explorer edge is let go', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'dividers are dragged with a mouse');
+  await page.goto('/?platform=linux');
+  await unlock(page);
+  await page.keyboard.press('Control+t');
+  await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+  await page.keyboard.press('Control+Shift+d');
+  await expect(terminals(page)).toHaveCount(2);
+  await page.waitForTimeout(1000);
+  // Counts the PTY resizes and the writes of the persisted stores (the app store's layout,
+  // the explorer's width) from here on.
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown, o?: unknown) => unknown };
+      __counts: { resizes: { id: string; cols: number }[]; writes: Record<string, number> };
+    };
+    const counts: typeof w.__counts = { resizes: [], writes: {} };
+    w.__counts = counts;
+    const invoke = w.__TAURI_INTERNALS__.invoke.bind(w.__TAURI_INTERNALS__);
+    w.__TAURI_INTERNALS__.invoke = (cmd, args, o) => {
+      if (cmd === 'session_resize') counts.resizes.push(args as { id: string; cols: number });
+      return invoke(cmd, args, o);
+    };
+    const setItem = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem')?.value as (
+      this: Storage,
+      key: string,
+      value: string,
+    ) => void;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      counts.writes[key] = (counts.writes[key] ?? 0) + 1;
+      setItem.call(this, key, value);
+    };
+  });
+  const counts = () =>
+    page.evaluate(() => {
+      const c = (
+        window as unknown as {
+          __counts: { resizes: { id: string; cols: number }[]; writes: Record<string, number> };
+        }
+      ).__counts;
+      return {
+        resizes: c.resizes.length,
+        sessions: new Set(c.resizes.map((r) => r.id)).size,
+        ui: c.writes['termwire:ui'] ?? 0,
+        explorer: c.writes['termwire-explorer'] ?? 0,
+      };
+    });
+
+  // While the divider is dragged the panes follow, but nothing is stored and the terminals
+  // keep their size; on release the layout is stored once and each terminal fits once.
+  const divider = page.getByRole('separator', { name: 'Resize panes' });
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+  const box = await divider.boundingBox();
+  if (!box) throw new Error('divider not visible');
+  const left = terminals(page).first();
+  const before = (await left.boundingBox())?.width ?? 0;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  // Half of the left terminal's width, in 30 steps.
+  for (let i = 1; i <= 30; i++) {
+    await page.mouse.move(box.x + box.width / 2 - (i * before) / 60, box.y + box.height / 2);
+  }
+  await expect(divider).not.toHaveAttribute('aria-valuenow', '50');
+  expect((await left.boundingBox())?.width ?? 0).toBeLessThan(before * 0.6);
+  // (Not one store write per move: at most a stray one from a terminal's tab.)
+  const dragging = await counts();
+  expect(dragging.resizes).toBe(0);
+  expect(dragging.ui).toBeLessThanOrEqual(1);
+  await page.mouse.up();
+  await expect.poll(async () => (await counts()).sessions).toBe(2);
+  const split = await counts();
+  expect(split.ui).toBeLessThanOrEqual(dragging.ui + 1);
+  expect(split.resizes).toBeLessThanOrEqual(4);
+  const value = await divider.getAttribute('aria-valuenow');
+  expect(Number(value)).toBeLessThan(35);
+
+  // The same for the project explorer's edge.
+  await page.getByRole('button', { name: 'Project explorer' }).click();
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  await expect(explorer).toBeVisible();
+  await expect.poll(async () => (await counts()).resizes).toBeGreaterThan(split.resizes);
+  await page.waitForTimeout(300);
+  const opened = await counts();
+  const edge = await explorer.boundingBox();
+  if (!edge) throw new Error('explorer not visible');
+  await page.mouse.move(edge.x + edge.width, edge.y + edge.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 30; i++) {
+    await page.mouse.move(edge.x + edge.width + i * 3, edge.y + edge.height / 2);
+  }
+  await expect.poll(async () => (await explorer.boundingBox())?.width).toBe(edge.width + 90);
+  expect(await counts()).toMatchObject({ resizes: opened.resizes, explorer: opened.explorer });
+  await page.mouse.up();
+  await expect.poll(async () => (await counts()).resizes).toBeGreaterThan(opened.resizes);
+  const done = await counts();
+  expect(done.explorer - opened.explorer).toBe(1);
+  expect(done.resizes - opened.resizes).toBeLessThanOrEqual(4);
+  // The divider kept its place.
+  await expect(divider).toHaveAttribute('aria-valuenow', value ?? '');
 });
 
 test('reopens a mixed split after locking and unlocking', async ({ page, isMobile }) => {

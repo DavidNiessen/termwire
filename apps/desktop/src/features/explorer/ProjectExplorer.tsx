@@ -41,6 +41,7 @@ import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import i18n from '@/lib/i18n';
 import { commands, type FileEntry, type FsSource } from '@/lib/ipc';
+import { beginLayoutDrag } from '@/lib/layoutDrag';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { useApp, type EditorTab, type FileRef, type TerminalTab } from '@/stores/app';
 
@@ -65,7 +66,7 @@ import { explorerOwner } from './context';
 import { entryMenu } from './entryMenu';
 import { ExplorerSearch } from './ExplorerSearch';
 import { relativeTo } from './relative';
-import { useExplorer, type ExplorerView } from './store';
+import { clampExplorerWidth, useExplorer, type ExplorerView } from './store';
 
 /**
  * What the explorer follows: the terminal of the active tab (the focused pane of a split, or
@@ -592,21 +593,44 @@ export function ProjectExplorer({ className }: { className?: string }) {
 /** The explorer as a resizable column on the left of a terminal or editor tab. */
 export function ExplorerSidebar() {
   const width = useExplorer((s) => s.width);
+  const ref = useRef<HTMLDivElement>(null);
   const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
+    const column = ref.current;
+    if (ev.button !== 0 || !column) return;
     ev.preventDefault();
+    ev.currentTarget.setPointerCapture(ev.pointerId);
     const startX = ev.clientX;
     const startWidth = useExplorer.getState().width;
-    const move = (m: PointerEvent) =>
-      useExplorer.getState().setWidth(startWidth + m.clientX - startX);
+    let next = startWidth;
+    // While dragging only the column's own width changes (on the DOM): the stored width
+    // re-renders the explorer and is written to disk, so it is set once, on release.
+    const move = (m: PointerEvent) => {
+      next = clampExplorerWidth(startWidth + m.clientX - startX);
+      column.style.width = `${String(next)}px`;
+    };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      document.body.style.removeProperty('cursor');
+      document.body.style.removeProperty('user-select');
+      if (next !== startWidth) useExplorer.getState().setWidth(next);
+      endDrag();
     };
+    // Terminals beside it fit their new size once, when the drag ends.
+    const endDrag = beginLayoutDrag();
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
   return (
-    <div className="relative flex shrink-0 border-r border-[var(--border)]" style={{ width }}>
+    <div
+      ref={ref}
+      className="relative flex shrink-0 border-r border-[var(--border)]"
+      style={{ width }}
+    >
       <ProjectExplorer className="min-w-0 flex-1" />
       {/* A pointer-only splitter (the width is also kept between sessions). */}
       <div

@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { Tooltip } from '@/components/ui/controls';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
+import { beginLayoutDrag } from '@/lib/layoutDrag';
 import { useBreakpoint } from '@/lib/platform';
 import {
   isPaneTab,
@@ -292,6 +293,11 @@ function Pane({
   );
 }
 
+/** Where divider `index` of a split is, in percent of the split (its `aria-valuenow`). */
+function dividerValue(sizes: readonly number[], index: number): number {
+  return Math.round(sizes.slice(0, index + 1).reduce((a, b) => a + b, 0) * 100);
+}
+
 function Divider({
   ws,
   path,
@@ -329,25 +335,47 @@ function Divider({
     const start = row ? e.clientX : e.clientY;
     const startSizes = [...sizes];
     const { total, min } = measure();
+    // While dragging, only the split's own boxes change (their flex-grow, on the DOM): a new
+    // layout in the store re-renders the whole window, so it is stored once, on release.
+    const boxes = [...(el.parentElement?.children ?? [])].filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && c.dataset.splitChild !== undefined,
+    );
+    let next: number[] | null = null;
+    const show = (s: readonly number[]) => {
+      boxes.forEach((b, i) => {
+        b.style.flexGrow = String(s[i] ?? 1);
+      });
+      el.setAttribute('aria-valuenow', String(dividerValue(s, index)));
+    };
+    // Terminals fit their new size once, when the drag ends.
+    const endDrag = beginLayoutDrag();
     document.body.style.cursor = row ? 'col-resize' : 'row-resize';
     document.body.style.userSelect = 'none';
     el.dataset.active = 'true';
     const move = (ev: globalThis.PointerEvent) => {
-      if (total <= 0) return;
+      if (total <= 0 || boxes.length !== startSizes.length) return;
       const delta = ((row ? ev.clientX : ev.clientY) - start) / total;
-      apply(moveDivider(startSizes, index, delta, min));
+      next = moveDivider(startSizes, index, delta, min);
+      show(next);
     };
+    // On the window: the drag also ends if the split closes under the pointer.
     const up = () => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
       delete el.dataset.active;
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
+      // (Nothing to store if the split is gone.)
+      if (el.isConnected) {
+        if (next?.some((s, i) => s !== startSizes[i])) apply(next);
+        else show(startSizes);
+      }
+      endDrag();
     };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const back = row ? 'ArrowLeft' : 'ArrowUp';
@@ -361,7 +389,7 @@ function Divider({
     const n = sizes.length;
     apply(sizes.map(() => 1 / n));
   };
-  const value = Math.round(sizes.slice(0, index + 1).reduce((a, b) => a + b, 0) * 100);
+  const value = dividerValue(sizes, index);
   // A focusable separator with a value is the WAI-ARIA "window splitter" pattern, which the
   // jsx-a11y rules do not know as interactive.
   /* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
@@ -439,6 +467,7 @@ function PaneTree({
             />
           ) : null}
           <div
+            data-split-child
             className="flex min-h-0 min-w-0"
             style={{ flexGrow: node.sizes[i] ?? 1, flexShrink: 1, flexBasis: 0 }}
           >

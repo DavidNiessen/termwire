@@ -5,11 +5,17 @@
  * lays the terminal over its slot. Moving a terminal between a tab and a split therefore never
  * unmounts it — its xterm instance, scrollback and session stay alive.
  */
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useApp, type TerminalTab } from '@/stores/app';
 
 import { TerminalView } from './TerminalView';
+
+/**
+ * A terminal renders again only when its own tab or visibility changes: not each time the
+ * layer moves or resizes it (every frame while a divider is dragged) or another tab changes.
+ */
+const Terminal = memo(TerminalView);
 
 interface Slot {
   el: HTMLElement;
@@ -142,7 +148,7 @@ export function TerminalLayer() {
               pointerEvents: visible ? 'auto' : 'none',
             }}
           >
-            <TerminalView tab={tab} active={visible} />
+            <Terminal tab={tab} active={visible} />
           </div>
         );
       })}

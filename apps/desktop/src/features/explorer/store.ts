@@ -18,6 +18,11 @@ export const EXPLORER_VIEWS: ExplorerView[] = ['files', 'git', 'problems', 'outl
 export const EXPLORER_MIN_WIDTH = 200;
 export const EXPLORER_MAX_WIDTH = 600;
 
+/** `width` as a width the explorer may have (whole pixels within the limits). */
+export function clampExplorerWidth(width: number): number {
+  return Math.round(Math.max(EXPLORER_MIN_WIDTH, Math.min(EXPLORER_MAX_WIDTH, width)));
+}
+
 /** A folder shown instead of the terminal's working directory, until it changes directory. */
 export interface PinnedRoot {
   /** The terminal (or, with no terminal, the editor pane) it was chosen for. */
@@ -72,10 +77,7 @@ export const useExplorer = create<ExplorerState>()(
             : { open, focusNonce: s.focusNonce },
         ),
       toggle: (focus = false) => get().setOpen(!get().open, focus),
-      setWidth: (width) =>
-        set({
-          width: Math.round(Math.max(EXPLORER_MIN_WIDTH, Math.min(EXPLORER_MAX_WIDTH, width))),
-        }),
+      setWidth: (width) => set({ width: clampExplorerWidth(width) }),
       setView: (view) => set({ view }),
       show: (view, focus = false) =>
         set((s) =>
