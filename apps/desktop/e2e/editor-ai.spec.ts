@@ -122,10 +122,19 @@ test.describe('local AI in the editor', () => {
   });
 
   test('Ask AI is in the context menu', async ({ page }) => {
+    // Opening the editor, selecting and the context menu add up on a busy machine.
+    test.slow();
     await unlock(page);
     await enableAi(page);
     await selectNameLine(page);
-    await editorLines(page).click({ button: 'right' });
+    // On the selected text, as a user would: elsewhere the click moves the cursor (and drops
+    // the selection), and low in the editor the menu may not fit.
+    await editorLines(page)
+      .locator('.view-line', { hasText: 'name: string;' })
+      .click({ button: 'right', position: { x: 40, y: 8 } });
+    await expect(page.locator('footer[aria-label="Status bar"]:visible')).toContainText(
+      /Ln 2, Col \d+ \(\d+ selected\)/,
+    );
     await page.getByRole('menuitem', { name: 'Ask AI…' }).click();
     await expect(instruction(page)).toBeFocused();
     await page.keyboard.press('Escape');
