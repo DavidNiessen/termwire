@@ -226,12 +226,27 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await expect(tabs.getByRole('tab')).toHaveCount(2); // the Vault and the split
   const [left, topRight, bottomRight] = await panes();
   expect(bottomRight.focused).toBe(true);
+  const focusedPane = async () => (await panes()).find((p) => p.focused)?.id;
+  // The new pane's terminal has the keyboard (it takes it a moment after the split).
+  // (Terminals are drawn in a layer above the panes: compare positions.)
+  const keyboardIn = (id: string) =>
+    page.evaluate((paneId) => {
+      const pane = document.querySelector(`[data-drop-pane="${paneId}"]`)?.getBoundingClientRect();
+      const input = document.activeElement;
+      if (!pane || !input?.classList.contains('xterm-helper-textarea')) return false;
+      const term = input.closest('.xterm')?.getBoundingClientRect();
+      if (!term) return false;
+      const x = term.left + term.width / 2;
+      const y = term.top + term.height / 2;
+      return x >= pane.left && x <= pane.right && y >= pane.top && y <= pane.bottom;
+    }, id);
+  await expect.poll(() => keyboardIn(bottomRight.id)).toBe(true);
 
   // Alt+arrows move the focus by position.
   await page.keyboard.press('Alt+ArrowUp');
-  expect((await panes()).find((p) => p.focused)?.id).toBe(topRight.id);
+  await expect.poll(focusedPane).toBe(topRight.id);
   await page.keyboard.press('Alt+ArrowLeft');
-  expect((await panes()).find((p) => p.focused)?.id).toBe(left.id);
+  await expect.poll(focusedPane).toBe(left.id);
 
   // Dividers resize with the keyboard, the mouse and back to equal with a double-click.
   const vertical = dividers.first();
