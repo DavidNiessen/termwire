@@ -179,6 +179,13 @@ pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError>
 /// So a launch without arguments opens a local tab in its working directory, unless that is
 /// Termwire's own folder (Start menu and taskbar shortcuts start there) or inside the Windows
 /// folder (autostart and services start in `System32`).
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "only Windows launches without arguments; tested everywhere"
+    )
+)]
 pub fn bare_launch(
     argv: &[String],
     cwd: &str,

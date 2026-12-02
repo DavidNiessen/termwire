@@ -33,7 +33,7 @@ mod sync_git;
 mod unlock;
 
 use commands::{
-    agent as agent_cmd, ai, complete, data, entities, files, forwarding, keys,
+    agent as agent_cmd, ai, complete, data, editor, entities, files, forwarding, keys,
     launch as launch_cmd, logs, platform, runbooks, sessions as session_cmd, sync as sync_cmd,
     update, vault as vault_cmd,
 };
@@ -159,6 +159,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             files::transfer_list,
             files::transfer_cancel,
             files::transfer_clear_finished,
+            editor::fs_stat,
+            editor::fs_resolve,
+            editor::fs_read_text,
+            editor::fs_stage_text,
+            editor::fs_write_text,
+            editor::fs_read_range,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,
@@ -294,6 +300,7 @@ pub fn run() {
         app.manage(net::ConnectionPool::default());
         app.manage(forwarding::ForwardManager::default());
         app.manage(files::FilesState::new());
+        app.manage(editor::EditorState::default());
         app.manage(complete::CompletionState::default());
         app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());

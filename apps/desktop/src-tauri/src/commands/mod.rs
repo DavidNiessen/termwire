@@ -4,6 +4,7 @@ pub mod ai;
 pub mod complete;
 pub mod data;
 pub mod discover;
+pub mod editor;
 pub mod entities;
 pub mod files;
 pub mod forwarding;
