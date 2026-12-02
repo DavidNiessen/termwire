@@ -1840,7 +1840,11 @@
     "editCell": "Zelle bearbeiten",
     "addRow": "Zeile hinzufügen",
     "insertRow": "Zeile darunter einfügen",
-    "deleteRow": "Zeile löschen"
+    "deleteRow": "Zeile löschen",
+    "searchPdf": "Im Dokument suchen",
+    "noHits": "Nicht gefunden",
+    "hitPages_one": "Auf {{count}} Seite",
+    "hitPages_other": "Auf {{count}} Seiten"
   },
   "lsp": {
     "title": "Language-Server",

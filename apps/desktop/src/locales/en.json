@@ -1840,7 +1840,11 @@
     "editCell": "Edit cell",
     "addRow": "Add row",
     "insertRow": "Insert row below",
-    "deleteRow": "Delete row"
+    "deleteRow": "Delete row",
+    "searchPdf": "Search in document",
+    "noHits": "Not found",
+    "hitPages_one": "On {{count}} page",
+    "hitPages_other": "On {{count}} pages"
   },
   "lsp": {
     "title": "Language servers",

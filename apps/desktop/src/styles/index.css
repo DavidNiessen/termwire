@@ -1181,6 +1181,11 @@
   cursor: text;
   transform-origin: 0% 0%;
 }
+/* Search hits in PDF pages. */
+.pdf-text-layer span.pdf-hit {
+  background: rgb(250 204 21 / 0.45);
+  border-radius: 2px;
+}
 .pdf-text-layer > :not(.markedContent),
 .pdf-text-layer .markedContent span:not(.markedContent) {
   z-index: 1;

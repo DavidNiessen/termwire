@@ -4,7 +4,7 @@
  * rendered as they scroll into view, selectable text, zoom (fit width or a percentage) and a
  * page counter. The file streams over `twfile:` with range requests, so large PDFs open fast.
  */
-import { ChevronDown, ChevronUp, Maximize, Minus, Plus } from 'lucide-react';
+import { ChevronDown, ChevronUp, Maximize, Minus, Plus, Search } from 'lucide-react';
 import type * as PdfJsModule from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { useEffect, useRef, useState } from 'react';
@@ -35,6 +35,15 @@ function loadPdfJs(): Promise<PdfJs> {
 
 const GAP = 16;
 
+/** Marks the text layer spans of a page that contain `query` (lower case). */
+function markHits(layer: Element | null, query: string): void {
+  if (!layer) return;
+  for (const span of layer.querySelectorAll('span')) {
+    const hit = query !== '' && span.textContent.toLowerCase().includes(query);
+    span.classList.toggle('pdf-hit', hit);
+  }
+}
+
 function Page({
   pdf,
   pdfjs,
@@ -42,6 +51,7 @@ function Page({
   scale,
   width,
   height,
+  query,
 }: {
   pdf: PDFDocumentProxy;
   pdfjs: PdfJs;
@@ -49,7 +59,10 @@ function Page({
   scale: number;
   width: number;
   height: number;
+  /** Search text (lower case) to highlight. */
+  query: string;
 }) {
+  const queryRef = useRef(query);
   const box = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
 
@@ -100,6 +113,7 @@ function Page({
       });
       text = textLayer;
       await textLayer.render();
+      markHits(layer, queryRef.current);
     })().catch(() => undefined);
     return () => {
       run.cancelled = true;
@@ -108,6 +122,11 @@ function Page({
       page?.cleanup();
     };
   }, [shown, pdf, pdfjs, index, scale]);
+
+  useEffect(() => {
+    queryRef.current = query;
+    markHits(box.current?.querySelector('.pdf-text-layer') ?? null, query);
+  }, [query]);
 
   return (
     <div
@@ -139,7 +158,43 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
   const [width, setWidth] = useState(800);
   const [page, setPage] = useState(1);
   const [pageInput, setPageInput] = useState('1');
+  const [search, setSearch] = useState('');
+  // Pages with hits, for the query they were found for.
+  const [found, setFound] = useState<{ query: string; pages: number[] } | null>(null);
+  const texts = useRef(new Map<number, string>());
   const box = useRef<HTMLDivElement>(null);
+  const query = search.trim().toLowerCase();
+
+  // Pages that contain the search text (page texts are read once and kept).
+  useEffect(() => {
+    if (!pdf || query === '') return;
+    const run = { cancelled: false };
+    const timer = setTimeout(() => {
+      void (async () => {
+        const pages: number[] = [];
+        for (let i = 1; i <= pdf.numPages; i++) {
+          let text = texts.current.get(i);
+          if (text === undefined) {
+            const p = await pdf.getPage(i);
+            const content = await p.getTextContent();
+            text = content.items
+              .map((it) => ('str' in it ? it.str : ''))
+              .join(' ')
+              .toLowerCase();
+            texts.current.set(i, text);
+          }
+          if (run.cancelled) return;
+          if (text.includes(query)) pages.push(i);
+        }
+        setFound({ query, pages });
+      })();
+    }, 250);
+    return () => {
+      run.cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [pdf, query]);
+  const hits = query !== '' && found?.query === query ? found.pages : null;
 
   useEffect(() => {
     if (!url.data) return;
@@ -201,6 +256,23 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
     const p = Math.max(1, Math.min(sizes.length, n));
     box.current?.scrollTo({ top: (tops[p - 1] ?? 0) - GAP });
   };
+  // New results: show the first page with a hit, unless this page has one.
+  const hitsKey = hits?.join(',');
+  useEffect(() => {
+    const first = hits?.[0];
+    if (first && !hits.includes(page)) goTo(first);
+    // Only when the results change, not while scrolling.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hitsKey]);
+
+  /** The next (or previous) page with a hit after the current one. */
+  const nextHit = (back: boolean) => {
+    if (!hits || hits.length === 0) return;
+    const target = back
+      ? ([...hits].reverse().find((p) => p < page) ?? hits.at(-1))
+      : (hits.find((p) => p > page) ?? hits[0]);
+    if (target) goTo(target);
+  };
 
   if (error) return <ViewerError doc={doc} message={error} />;
   return (
@@ -247,6 +319,28 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
         <ToolButton label={t('viewer.fitWidth')} pressed={fit} onClick={() => setFit(true)}>
           <Maximize />
         </ToolButton>
+        <span className="bg-border mx-1 h-4 w-px shrink-0" aria-hidden />
+        <div className="relative w-48 shrink-0">
+          <Search className="text-subtle absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
+          <Input
+            aria-label={t('viewer.searchPdf')}
+            placeholder={t('viewer.searchPdf')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                nextHit(e.shiftKey);
+              }
+            }}
+            className="h-7 pl-7 text-[12.5px]"
+          />
+        </div>
+        {hits ? (
+          <BarText>
+            {hits.length === 0 ? t('viewer.noHits') : t('viewer.hitPages', { count: hits.length })}
+          </BarText>
+        ) : null}
         <Gap />
         <BarText>{formatBytes(doc.size)}</BarText>
       </ViewerBar>
@@ -281,6 +375,7 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
                 scale={scale}
                 width={s.w * scale}
                 height={s.h * scale}
+                query={query}
               />
             ))}
           </div>

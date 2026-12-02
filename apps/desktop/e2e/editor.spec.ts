@@ -162,6 +162,9 @@ test.describe('editor', () => {
 
     await quickOpen(page, 'guide.pdf');
     await expect(page.locator('[data-page] canvas').first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('textbox', { name: 'Search in document' }).fill('selectable');
+    await expect(page.getByText('On 1 page')).toBeVisible();
+    await expect(page.locator('.pdf-hit').first()).toBeAttached();
 
     const a11y = await new AxeBuilder({ page })
       .include('[data-editor-tab]')
