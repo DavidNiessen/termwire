@@ -1,29 +1,50 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * File explorer tabs: opened like terminal tabs (the new-tab menu and dialog, the palette, a
+ * shortcut), one pane or two once split, browsing this device and saved hosts over SFTP.
+ * Against the mock core's file systems (`src/lib/ipc/mockFs.ts`: home `/home/you`, hosts at
+ * `/home/deploy`).
+ */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-// The SFTP view's dual panes, pointer drags and OS drops are desktop features.
+// Two panes side by side, pointer drags and OS drops are desktop features.
 test.beforeEach(async ({ page }, info) => {
-  test.skip(info.project.name !== 'desktop', 'dual-pane desktop layout only');
+  test.skip(info.project.name !== 'desktop', 'side-by-side desktop layout only');
   await page.addInitScript(() => {
     Object.freeze(Object.prototype);
   });
   await page.goto('/?platform=linux');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-  await page.getByRole('tab', { name: 'SFTP' }).click();
+  await newExplorer(page, 'File explorer on this device');
 });
 
-const local = (page: Page) => page.getByRole('region', { name: 'This device' });
-const row = (pane: Locator, name: string) =>
-  pane
-    .getByRole('listbox', { name: 'Files' })
-    .getByRole('option', { name: new RegExp(`^${name}`) });
+const tabs = (page: Page) => page.getByRole('tablist', { name: 'Tabs' });
+/** The file explorer tab on screen (the others stay mounted, hidden). */
+const view = (page: Page) => page.locator('[data-explorer-tab]').filter({ visible: true });
+const local = (page: Page) => view(page).getByRole('region', { name: 'This device' });
+const pane = (page: Page, side: 'left' | 'right') =>
+  view(page).locator(`section[data-drop-side="${side}"]`);
+const row = (p: Locator, name: string) =>
+  p.getByRole('listbox', { name: 'Files' }).getByRole('option', { name: new RegExp(`^${name}`) });
 
-async function openRemote(page: Page): Promise<Locator> {
-  await page.getByLabel('Choose a location').selectOption({ index: 2 });
-  const pane = page.locator('section[data-drop-side="right"]');
-  await expect(row(pane, 'logs')).toBeVisible();
-  return pane;
+/** Opens a file explorer tab from the ▾ next to the title bar's +. */
+async function newExplorer(page: Page, item: string, host?: string) {
+  await page
+    .getByRole('button', { name: 'New tab with a terminal profile or file explorer' })
+    .click();
+  await page.getByRole('menuitem', { name: item }).click();
+  if (host) await page.getByRole('menuitem', { name: host }).click();
+}
+
+/** Splits the tab and shows host `name` in the new right pane. */
+async function openRemote(page: Page, name = 'api-prod-eu-1'): Promise<Locator> {
+  await view(page).getByRole('button', { name: 'Split', exact: true }).click();
+  const right = pane(page, 'right');
+  await right.getByRole('button', { name: 'Choose a location' }).click();
+  await page.getByRole('menuitem', { name }).click();
+  await expect(row(right, 'logs')).toBeVisible();
+  return right;
 }
 
 /** Drags with real pointer events (the app does not use HTML5 drag and drop). */
@@ -39,90 +60,168 @@ async function drag(page: Page, from: Locator, to: Locator, check?: () => Promis
   await page.mouse.up();
 }
 
+test('opens file explorer tabs like terminal tabs, each with its own place', async ({ page }) => {
+  // No pinned SFTP tab any more: only the vault is pinned.
+  await expect(tabs(page).getByRole('tab', { name: 'SFTP' })).toHaveCount(0);
+  const home = tabs(page).getByRole('tab', { name: 'This device: you' });
+  await expect(home).toHaveAttribute('aria-selected', 'true');
+  await expect(row(local(page), 'Documents')).toBeVisible();
+
+  // A host, from the submenu of the new-tab menu.
+  await newExplorer(page, 'File explorer on a host', 'api-prod-eu-1');
+  const prod = tabs(page).getByRole('tab', { name: /^api-prod-eu-1/ });
+  await expect(prod).toHaveAttribute('aria-selected', 'true');
+  await expect(view(page).getByRole('region', { name: 'api-prod-eu-1' })).toBeVisible();
+  await row(pane(page, 'left'), 'logs').dblclick();
+  await expect(prod).toHaveText(/api-prod-eu-1: logs/);
+  await expect(row(pane(page, 'left'), 'access.log')).toBeVisible();
+
+  // Switching tabs keeps each tab's folder and selection.
+  await home.click();
+  await row(local(page), 'report.pdf').click();
+  await prod.click();
+  await expect(row(pane(page, 'left'), 'access.log')).toBeVisible();
+  await home.click();
+  await expect(row(local(page), 'report.pdf')).toHaveAttribute('aria-selected', 'true');
+
+  // Rename, close with the middle button and reopen: the name and folder come back.
+  await prod.dblclick();
+  await page.getByRole('textbox', { name: 'Rename tab' }).fill('Logs');
+  await page.keyboard.press('Enter');
+  const logs = tabs(page).getByRole('tab', { name: /^Logs/ });
+  await expect(logs).toBeVisible();
+  await logs.click({ button: 'middle' });
+  await expect(logs).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+t');
+  await expect(logs).toHaveAttribute('aria-selected', 'true');
+  await expect(row(pane(page, 'left'), 'access.log')).toBeVisible();
+
+  // Ctrl+Shift+H opens another one on this device; the palette has entries too.
+  await page.keyboard.press('Control+Shift+h');
+  await expect(tabs(page).getByRole('tab', { name: 'This device: you' })).toHaveCount(2);
+  await page.keyboard.press('Control+k');
+  await page.locator('[cmdk-input]').fill('File explorer on web-staging');
+  await page.keyboard.press('Enter');
+  await expect(tabs(page).getByRole('tab', { name: /^web-staging/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test('opens a host from the new-tab dialog and splits on demand', async ({ page }) => {
+  await page.getByRole('button', { name: 'New tab', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New tab' });
+  await dialog.getByPlaceholder(/Search hosts/).fill('web-staging');
+  await dialog.getByRole('button', { name: 'File explorer on web-staging' }).click();
+  await expect(tabs(page).getByRole('tab', { name: /^web-staging/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(pane(page, 'right')).toHaveCount(0);
+
+  // Beside a host the second pane opens on this device.
+  await view(page).getByRole('button', { name: 'Split', exact: true }).click();
+  await expect(view(page).getByRole('region', { name: 'web-staging' })).toBeVisible();
+  await expect(row(local(page), 'Documents')).toBeVisible();
+  // Closing the left pane leaves this device filling the tab.
+  await pane(page, 'left').getByRole('button', { name: 'Close pane' }).click();
+  await expect(pane(page, 'right')).toHaveCount(0);
+  await expect(view(page).getByRole('region', { name: 'web-staging' })).toHaveCount(0);
+  await expect(row(local(page), 'Documents')).toBeVisible();
+
+  // Beside this device: this device's home folder again, then another place from the picker.
+  await view(page).getByRole('button', { name: 'Split', exact: true }).click();
+  await expect(view(page).getByRole('region', { name: 'This device' })).toHaveCount(2);
+  await pane(page, 'right').getByRole('button', { name: 'Close pane' }).click();
+  await expect(view(page).getByRole('region', { name: 'This device' })).toHaveCount(1);
+});
+
 test('selects files with modifier clicks and the keyboard, then deletes them', async ({ page }) => {
-  const pane = local(page);
-  const footer = pane.locator('footer');
+  const p = local(page);
+  const footer = p.locator('footer');
   await expect(footer).toHaveText('9 items');
-  await row(pane, 'Documents').click();
-  await row(pane, 'photo.jpg').click({ modifiers: ['Shift'] });
+  await row(p, 'Documents').click();
+  await row(p, 'photo.jpg').click({ modifiers: ['Shift'] });
   await expect(footer).toContainText('8 of 9 selected');
-  await row(pane, 'Downloads').click({ modifiers: ['ControlOrMeta'] });
+  await row(p, 'Downloads').click({ modifiers: ['ControlOrMeta'] });
   await expect(footer).toContainText('7 of 9 selected');
-  await expect(row(pane, 'Downloads')).toHaveAttribute('aria-selected', 'false');
+  await expect(row(p, 'Downloads')).toHaveAttribute('aria-selected', 'false');
 
   await page.keyboard.press('Escape');
   await expect(footer).toHaveText('9 items');
   await page.keyboard.press('ControlOrMeta+a');
   await expect(footer).toContainText('9 of 9 selected');
 
-  await row(pane, 'deploy.sh').click();
+  await row(p, 'deploy.sh').click();
   await page.keyboard.press('Shift+ArrowDown');
   await expect(footer).toContainText('2 of 9 selected');
-  await expect(row(pane, 'photo.jpg')).toHaveAttribute('aria-selected', 'true');
+  await expect(row(p, 'photo.jpg')).toHaveAttribute('aria-selected', 'true');
 
   await page.keyboard.press('Delete');
   const dialog = page.getByRole('dialog', { name: 'Delete 2 items' });
   await expect(dialog).toContainText('deploy.sh');
   await expect(dialog).toContainText('photo.jpg');
   await dialog.getByRole('button', { name: 'Delete' }).click();
-  await expect(row(pane, 'deploy.sh')).toHaveCount(0);
-  await expect(row(pane, 'photo.jpg')).toHaveCount(0);
+  await expect(row(p, 'deploy.sh')).toHaveCount(0);
+  await expect(row(p, 'photo.jpg')).toHaveCount(0);
   await expect(footer).toHaveText('7 items');
 });
 
 test('right-click acts on the whole selection', async ({ page }) => {
-  const pane = local(page);
-  await row(pane, 'deploy.sh').click();
-  await row(pane, 'report.pdf').click({ modifiers: ['ControlOrMeta'] });
-  await row(pane, 'report.pdf').click({ button: 'right' });
+  const p = local(page);
+  await row(p, 'deploy.sh').click();
+  await row(p, 'report.pdf').click({ modifiers: ['ControlOrMeta'] });
+  await row(p, 'report.pdf').click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Delete 2 items' })).toBeVisible();
+  // One pane: nothing to copy to.
+  await expect(page.getByRole('menuitem', { name: /Copy to other pane/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // Right-clicking an unselected entry selects just that one.
-  await row(pane, 'photo.jpg').click({ button: 'right' });
+  await row(p, 'photo.jpg').click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeVisible();
-  await expect(pane.locator('footer')).toContainText('1 of 9 selected');
+  await expect(p.locator('footer')).toContainText('1 of 9 selected');
 });
 
 test('drags a selection into a folder and back up via the path bar', async ({ page }) => {
-  const pane = local(page);
-  await row(pane, 'deploy.sh').click();
-  await row(pane, 'report.pdf').click({ modifiers: ['ControlOrMeta'] });
-  await drag(page, row(pane, 'report.pdf'), row(pane, 'Documents'), async () => {
+  const p = local(page);
+  await row(p, 'deploy.sh').click();
+  await row(p, 'report.pdf').click({ modifiers: ['ControlOrMeta'] });
+  await drag(page, row(p, 'report.pdf'), row(p, 'Documents'), async () => {
     await expect(page.getByRole('status').filter({ hasText: '2 items' })).toContainText(
       'Move to Documents',
     );
-    await expect(row(pane, 'Documents')).toHaveClass(/ring-2/);
+    await expect(row(p, 'Documents')).toHaveClass(/ring-2/);
   });
-  await expect(row(pane, 'report.pdf')).toHaveCount(0);
-  await expect(row(pane, 'deploy.sh')).toHaveCount(0);
+  await expect(row(p, 'report.pdf')).toHaveCount(0);
+  await expect(row(p, 'deploy.sh')).toHaveCount(0);
 
-  await row(pane, 'Documents').dblclick();
-  await expect(row(pane, 'report.pdf')).toBeVisible();
-  await drag(page, row(pane, 'report.pdf'), pane.getByRole('button', { name: 'you', exact: true }));
-  await expect(row(pane, 'report.pdf')).toHaveCount(0);
-  await expect(row(pane, 'deploy.sh')).toBeVisible();
+  await row(p, 'Documents').dblclick();
+  await expect(row(p, 'report.pdf')).toBeVisible();
+  await drag(page, row(p, 'report.pdf'), p.getByRole('button', { name: 'you', exact: true }));
+  await expect(row(p, 'report.pdf')).toHaveCount(0);
+  await expect(row(p, 'deploy.sh')).toBeVisible();
 });
 
 test('refuses to drop a folder into itself', async ({ page }) => {
-  const pane = local(page);
-  await drag(page, row(pane, 'Projects'), row(pane, 'Projects'), async () => {
+  const p = local(page);
+  await drag(page, row(p, 'Projects'), row(p, 'Projects'), async () => {
     await expect(page.getByRole('status').filter({ hasText: 'Projects' })).toContainText(
       "Can't drop here",
     );
   });
-  await expect(row(pane, 'Projects')).toBeVisible();
+  await expect(row(p, 'Projects')).toBeVisible();
   // Escape cancels a drag in progress.
-  await drag(page, row(pane, 'deploy.sh'), row(pane, 'Documents'), async () => {
+  await drag(page, row(p, 'deploy.sh'), row(p, 'Documents'), async () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('status').filter({ hasText: 'deploy.sh' })).toHaveCount(0);
   });
-  await expect(row(pane, 'deploy.sh')).toBeVisible();
+  await expect(row(p, 'deploy.sh')).toBeVisible();
 });
 
 test('copies between panes by dragging and asks about name conflicts', async ({ page }) => {
   const remote = await openRemote(page);
-  const pane = local(page);
-  await drag(page, row(pane, 'report.pdf'), row(remote, 'app'), async () => {
+  const p = local(page);
+  await drag(page, row(p, 'report.pdf'), row(remote, 'app'), async () => {
     await expect(page.getByRole('status').filter({ hasText: 'report.pdf' })).toContainText(
       'Copy to app',
     );
@@ -131,11 +230,25 @@ test('copies between panes by dragging and asks about name conflicts', async ({ 
   await expect(row(remote, 'report.pdf')).toBeVisible();
 
   // Dropping onto the pane copies into the folder it shows; the name is taken now.
-  await drag(page, row(pane, 'report.pdf'), remote.locator('footer'));
+  await drag(page, row(p, 'report.pdf'), remote.locator('footer'));
   const dialog = page.getByRole('dialog', { name: '1 item already exists' });
   await expect(dialog).toContainText('report.pdf');
   await dialog.getByRole('button', { name: 'Keep both' }).click();
   await expect(row(remote, 'report \\(1\\).pdf')).toBeVisible();
+});
+
+test('copies the selection to the other pane with the copy button', async ({ page }) => {
+  const remote = await openRemote(page);
+  const p = local(page);
+  await row(p, 'report.pdf').click();
+  await row(p, 'photo.jpg').click({ modifiers: ['ControlOrMeta'] });
+  await p.locator('footer').getByRole('button', { name: 'Upload to api-prod-eu-1' }).click();
+  await expect(row(remote, 'photo.jpg')).toBeVisible();
+  await expect(row(remote, 'report.pdf')).toBeVisible();
+  // Back the other way: a download into the folder this device's pane shows.
+  await row(remote, 'docker-compose.yml').click();
+  await remote.locator('footer').getByRole('button', { name: 'Download to this device' }).click();
+  await expect(row(p, 'docker-compose.yml')).toBeVisible();
 });
 
 test('uploads files and folders dropped from the file manager', async ({ page }) => {
@@ -153,4 +266,20 @@ test('uploads files and folders dropped from the file manager', async ({ page })
   await expect(row(remote, 'holiday.png')).toBeVisible();
   await row(remote, 'Invoices').dblclick();
   await expect(row(remote, 'readme.md')).toBeVisible();
+});
+
+test('shows a folder of the project explorer in a file explorer tab', async ({ page }) => {
+  await page.keyboard.press('Control+t');
+  await expect(tabs(page).getByRole('tab', { name: /Local|Bash/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Project explorer' }).click();
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  await expect(explorer.getByRole('tree', { name: 'Files' })).toContainText('Documents');
+  await explorer.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Show in file explorer' }).click();
+  // The open file explorer tab on this device is reused.
+  await expect(tabs(page).getByRole('tab', { name: 'This device: you' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(tabs(page).getByRole('tab', { name: /^This device/ })).toHaveCount(1);
 });

@@ -327,7 +327,7 @@ test.describe('editor', () => {
     const panel = page.getByRole('region', { name: 'Terminal' });
     await expect(panel).toBeVisible();
     // The panel's terminal is not a tab of its own.
-    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(3);
+    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(2);
     const text = () =>
       page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
     await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to localhost');
@@ -363,7 +363,7 @@ test.describe('editor', () => {
     await expect(docTab(page, 'deploy.sh')).toBeVisible();
     await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
     // Both joined the tab they were dropped on.
-    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(3);
+    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(2);
   });
 
   test('reopens the file closed last with Mod+Shift+T', async ({ page }) => {
@@ -376,7 +376,7 @@ test.describe('editor', () => {
     await page.keyboard.press('Control+Shift+t');
     await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
     // No terminal tab was reopened instead.
-    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(3);
+    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(2);
   });
 
   test('exports markdown as an HTML page', async ({ page }) => {

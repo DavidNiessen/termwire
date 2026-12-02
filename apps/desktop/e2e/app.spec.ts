@@ -223,7 +223,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await page.keyboard.press('Control+Alt+Shift+d');
   await expect(closeButtons).toHaveCount(3);
   await expect(dividers).toHaveCount(2);
-  await expect(tabs.getByRole('tab')).toHaveCount(3); // Vault, SFTP and the split
+  await expect(tabs.getByRole('tab')).toHaveCount(2); // the Vault and the split
   const [left, topRight, bottomRight] = await panes();
   expect(bottomRight.focused).toBe(true);
 
@@ -261,12 +261,12 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
     .first()
     .click();
   await page.getByRole('menuitem', { name: 'Move to new tab' }).click();
-  await expect(tabs.getByRole('tab')).toHaveCount(4);
+  await expect(tabs.getByRole('tab')).toHaveCount(3);
   await expect(closeButtons).toHaveCount(0);
   // …and back into the split by dragging its tab onto a pane's right edge.
-  await tabs.getByRole('tab').nth(3).click();
+  await tabs.getByRole('tab').nth(1).click();
   await expect(closeButtons).toHaveCount(2);
-  const tab = await tabs.getByRole('tab').nth(4).boundingBox();
+  const tab = await tabs.getByRole('tab').nth(2).boundingBox();
   const target = await page.locator('[data-drop-pane][data-focused]').boundingBox();
   if (!tab || !target) throw new Error('tab or pane not visible');
   await page.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2);
@@ -274,7 +274,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await page.mouse.move(target.x + target.width - 10, target.y + target.height / 2, { steps: 8 });
   await expect(page.getByText('Right', { exact: true })).toBeVisible();
   await page.mouse.up();
-  await expect(tabs.getByRole('tab')).toHaveCount(3);
+  await expect(tabs.getByRole('tab')).toHaveCount(2);
   await expect(closeButtons).toHaveCount(3);
 
   // Ctrl+W closes the focused pane; the last one turns back into a plain tab.
@@ -298,7 +298,7 @@ test('saves a split as a workspace and reopens it', async ({ page, isMobile }) =
 
   await page.keyboard.press('Control+Shift+n');
   await page.getByRole('button', { name: /2 connections/ }).click();
-  await expect(tabs.getByRole('tab')).toHaveCount(4);
+  await expect(tabs.getByRole('tab')).toHaveCount(3);
   // The same layout, with new connections.
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
   await expect(divider).toHaveAttribute('aria-valuenow', '45');
@@ -733,7 +733,7 @@ test('selects part of the command with Shift and replaces or cuts it', async ({
   expect(all).not.toContain('yyyuptime');
 });
 
-test('reaches the vault menu, palette, SFTP and session tools from a phone', async ({
+test('reaches the vault menu, palette, file explorer and session tools from a phone', async ({
   page,
   isMobile,
 }) => {
@@ -755,9 +755,30 @@ test('reaches the vault menu, palette, SFTP and session tools from a phone', asy
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // SFTP is its own destination.
-  await nav.getByRole('button', { name: /SFTP/ }).click();
-  await expect(nav.getByRole('button', { name: /SFTP/ })).toHaveAttribute('aria-current', 'page');
+  // File explorers are session tabs, opened from the new-tab flow of Connections.
+  await expect(nav.getByRole('button')).toHaveCount(3);
+  await nav.getByRole('button', { name: /Connections/ }).click();
+  await page.getByRole('button', { name: 'New tab', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'New tab' })
+    .getByRole('button', { name: 'File explorer on this device' })
+    .click();
+  const files = page.getByRole('region', { name: 'This device' });
+  await expect(files.getByRole('option', { name: /^Documents/ })).toBeVisible();
+  // Split: one pane at a time, switched from the bar above them.
+  await files.getByRole('button', { name: 'Split', exact: true }).click();
+  const panes = page.getByRole('tablist', { name: 'Panes' });
+  await expect(panes.getByRole('tab')).toHaveCount(2);
+  await panes.getByRole('tab').nth(1).click();
+  await page
+    .getByRole('region', { name: 'This device' })
+    .filter({ visible: true })
+    .getByRole('button', { name: 'Close pane' })
+    .click();
+  await expect(panes).toHaveCount(0);
+  // The session bar's back button (the pane has one of its own for the folder history).
+  await page.getByRole('button', { name: 'Back' }).first().click();
+  await expect(page.getByRole('button', { name: /^This device: you/ })).toBeVisible();
   await nav.getByRole('button', { name: /Vault/ }).click();
 
   // A session: tab actions and the side panel (as a sheet).
