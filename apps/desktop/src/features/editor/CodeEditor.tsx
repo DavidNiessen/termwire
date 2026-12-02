@@ -28,7 +28,13 @@ import { installImagePaste } from './pasteImage';
 import { runFile, runSelection } from './run';
 import { enableVim } from './vim';
 import { syncEmmet } from './emmet';
-import { currentEditorSettings, useEditorSettings, type EditorSettings } from './settings';
+import {
+  currentEditorSettings,
+  MINIMAP_MAX_COLUMNS,
+  MINIMAP_MIN_COLUMNS,
+  useEditorSettings,
+  type EditorSettings,
+} from './settings';
 import { focusGroup, pinEverywhere, updateDoc, useEditor } from './store';
 
 /** Editors by group id (commands such as "format document" act on the focused one). */
@@ -73,7 +79,12 @@ export function editorOptions(
     fontLigatures: s.ligatures,
     wordWrap: compact ? 'on' : s.wordWrap === 'bounded' ? 'bounded' : s.wordWrap,
     wordWrapColumn: 120,
-    minimap: { enabled: s.minimap && !compact, renderCharacters: false, scale: 1 },
+    minimap: {
+      enabled: s.minimap && !compact,
+      renderCharacters: false,
+      scale: s.minimapScale,
+      maxColumn: s.minimapWidth,
+    },
     lineNumbers: compact && s.lineNumbers === 'relative' ? 'on' : s.lineNumbers,
     renderWhitespace: s.renderWhitespace,
     bracketPairColorization: { enabled: s.bracketPairColorization },
@@ -182,6 +193,79 @@ function addRunActions(
       openFileHistory(tabId);
     },
   });
+}
+
+/**
+ * A handle on the minimap's left edge: drag it to make the minimap wider or narrower (saved as
+ * the minimap width setting, in columns).
+ */
+function MinimapResizer({ ed }: { ed: MonacoEditor.IStandaloneCodeEditor }) {
+  const { t } = useTranslation();
+  const { update } = useEditorSettings();
+  const [box, setBox] = useState(() => minimapBox(ed));
+  useEffect(() => {
+    const sub = ed.onDidLayoutChange(() => setBox(minimapBox(ed)));
+    return () => sub.dispose();
+  }, [ed]);
+  if (!box) return null;
+  const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const startX = ev.clientX;
+    const start = minimapBox(ed);
+    if (!start) return;
+    // Pixels per column at scale 1.
+    const perColumn = start.width / Math.max(1, start.columns) / start.scale;
+    let columns = start.columns;
+    let scale = start.scale;
+    const move = (m: PointerEvent) => {
+      const width = start.width + (startX - m.clientX);
+      // Monaco keeps the minimap narrow next to the text at a small scale: when more columns
+      // do not reach the width, a larger scale does.
+      for (const s of [1, 2, 3]) {
+        scale = s;
+        columns = Math.round(
+          Math.max(MINIMAP_MIN_COLUMNS, Math.min(MINIMAP_MAX_COLUMNS, width / (perColumn * s))),
+        );
+        ed.updateOptions({ minimap: { maxColumn: columns, scale } });
+        if (ed.getLayoutInfo().minimap.minimapWidth >= width - 4) break;
+      }
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      update({ minimapWidth: columns, minimapScale: scale });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    // A pointer-only handle (the width is also a setting in Settings → Editor).
+    <div
+      title={t('settings.editor.minimapWidth')}
+      onPointerDown={onPointerDown}
+      className="hover:bg-accent/40 absolute top-0 z-[5] w-[5px] cursor-col-resize transition-colors"
+      style={{ left: box.left - 2, height: box.height }}
+    />
+  );
+}
+
+/** Where the minimap of `ed` is (and how many columns it shows), or `null` without one. */
+function minimapBox(
+  ed: MonacoEditor.IStandaloneCodeEditor,
+): { left: number; width: number; height: number; columns: number; scale: number } | null {
+  const info = ed.getLayoutInfo();
+  if (info.minimap.minimapWidth <= 0) return null;
+  const raw = ed.getRawOptions().minimap;
+  const columns = raw?.maxColumn ?? currentEditorSettings().minimapWidth;
+  const scale = raw?.scale ?? currentEditorSettings().minimapScale;
+  return {
+    left: info.minimap.minimapLeft,
+    width: info.minimap.minimapWidth,
+    height: info.height,
+    columns,
+    scale,
+  };
 }
 
 export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor }: Props) {
@@ -327,6 +411,7 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
         className={cn('absolute inset-x-0 top-0', vim ? 'bottom-6' : 'bottom-0')}
         data-editor-group={groupId}
       />
+      {ed && settings.minimap && !compact ? <MinimapResizer ed={ed} /> : null}
       {vim ? (
         <div
           ref={vimBar}

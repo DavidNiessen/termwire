@@ -656,6 +656,32 @@ test.describe('editor', () => {
     await expect(editorLines(page)).toContainText('<li></li>');
   });
 
+  test('resizes the minimap by dragging its edge', async ({ page }) => {
+    await unlock(page);
+    // Off by default: turn it on.
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    await page.getByRole('switch', { name: 'Minimap' }).click();
+    await page.keyboard.press('Escape');
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    const minimap = page.locator('.monaco-editor:visible .minimap').first();
+    const before = await minimap.boundingBox();
+    if (!before) throw new Error('no minimap');
+    // The handle sits on the minimap's left edge.
+    await page.mouse.move(before.x, before.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(before.x - 60, before.y + 40, { steps: 5 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await minimap.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(before.width + 30);
+    // Saved as the setting.
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    await expect(page.getByRole('textbox', { name: 'Minimap width' })).not.toHaveValue('120');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

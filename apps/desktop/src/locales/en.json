@@ -880,7 +880,10 @@
       "keymapDefault": "Standard",
       "keymapHint": "Vim: normal, insert and visual modes, motions, registers, macros and : commands (:w, :q, :wq, :e file). App shortcuts such as Ctrl+P still work.",
       "emmet": "Emmet",
-      "emmetHint": "Expand abbreviations such as ul>li*3 or m10 in HTML and CSS files (Tab or Enter)."
+      "emmetHint": "Expand abbreviations such as ul>li*3 or m10 in HTML and CSS files (Tab or Enter).",
+      "minimapWidth": "Minimap width",
+      "minimapWidthHint": "In columns of text. You can also drag the minimap’s left edge.",
+      "minimapScale": "Minimap size"
     }
   },
   "sftp": {

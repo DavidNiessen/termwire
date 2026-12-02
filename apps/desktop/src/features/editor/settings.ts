@@ -4,6 +4,10 @@ import { queryClient, useSettings } from '@/lib/queries';
 
 export const EDITOR_SETTINGS_DOC = 'editor';
 
+/** Bounds of the minimap's width, in columns. */
+export const MINIMAP_MIN_COLUMNS = 20;
+export const MINIMAP_MAX_COLUMNS = 240;
+
 export type AutoSave = 'off' | 'afterDelay' | 'onFocusChange';
 export type MarkdownMode = 'split' | 'preview' | 'editor';
 export type TerminalLinks = 'modifier' | 'click' | 'off';
@@ -21,6 +25,10 @@ export interface EditorSettings {
   detectIndentation: boolean;
   wordWrap: 'off' | 'on' | 'bounded';
   minimap: boolean;
+  /** The minimap's width, in columns of text it shows (drag its edge to change it). */
+  minimapWidth: number;
+  /** The minimap's scale (1–3): larger is wider and taller. */
+  minimapScale: number;
   lineNumbers: 'on' | 'relative' | 'off';
   renderWhitespace: 'none' | 'boundary' | 'selection' | 'trailing' | 'all';
   bracketPairColorization: boolean;
@@ -65,7 +73,9 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   insertSpaces: true,
   detectIndentation: true,
   wordWrap: 'off',
-  minimap: true,
+  minimap: false,
+  minimapWidth: 120,
+  minimapScale: 1,
   lineNumbers: 'on',
   renderWhitespace: 'selection',
   bracketPairColorization: true,

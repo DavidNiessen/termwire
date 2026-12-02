@@ -247,7 +247,7 @@ When the folder of an editor tab, or an open file, is in a git repository, the e
 - **Explorer and document tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
 - **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
 - **Changes** view (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>, or the branch icon in the sidebar): the changed files, as **Staged Changes** and **Changes**. Click a file to compare: a change that is not staged compares the staged version (left) with the file (right, which you can edit); a staged change compares the last commit with the staged version. Untracked files open as they are, and deleted files show their last version, read-only. The refresh button reads the status again.
-- **Inline blame**: after the end of the line the cursor is on, faded: who last changed it, how long ago and the commit's first line (“Ada Lovelace, 3 days ago • Fix the parser”), as GitLens does. Lines you changed and did not commit yet say so. While a file has unsaved changes, lines you edited show nothing and the others keep their blame. Turn it off in **Settings → Editor → Inline blame**.
+- **Inline blame**: after the end of the line the cursor is on, faded: who last changed it, how long ago and the start of the commit's first line (“Ada Lovelace, 3 days ago • Fix the parser”), as GitLens does. It is a note, not text in the file: the cursor stays before it. Lines you changed and did not commit yet say so. While a file has unsaved changes, lines you edited show nothing and the others keep their blame. Turn it off in **Settings → Editor → Inline blame**.
 - **File history**: **File History** in the command palette or the editor's context menu lists the commits that changed the current file, newest first (following renames), with author and age. Pick one to compare that version (left) with the file as it is now (right, which you can edit).
 
 ### Staging, discarding and committing
@@ -315,7 +315,7 @@ On phones and tablets the setting is hidden.
 
 ## Settings
 
-**Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap, indentation guides, cursor animation, **inline blame** (on by default), tab width and spaces, and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders when you unlock.
+**Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap (off by default; its width and size, or drag its left edge to make it wider or narrower), indentation guides, cursor animation, **inline blame** (on by default), tab width and spaces, and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders when you unlock.
 
 ## Keyboard shortcuts
 

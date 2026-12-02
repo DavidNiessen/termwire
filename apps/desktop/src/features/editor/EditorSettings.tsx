@@ -8,7 +8,12 @@ import { NumberInput } from '@/components/ui/input';
 import { Card, Row } from '@/components/ui/misc';
 
 import { TERMINAL_FONTS } from '../terminal/themes';
-import { useEditorSettings, type EditorSettings as Settings } from './settings';
+import {
+  MINIMAP_MAX_COLUMNS,
+  MINIMAP_MIN_COLUMNS,
+  useEditorSettings,
+  type EditorSettings as Settings,
+} from './settings';
 
 export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
   const { t } = useTranslation();
@@ -32,7 +37,11 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
       <Select
         aria-label={label}
         value={String(settings[key])}
-        onChange={(e) => update({ [key]: e.target.value })}
+        onChange={(e) =>
+          update({
+            [key]: typeof settings[key] === 'number' ? Number(e.target.value) : e.target.value,
+          })
+        }
         className="w-48"
       >
         {options.map((o) => (
@@ -44,7 +53,7 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
     </Row>
   );
   const number = (
-    key: 'fontSize' | 'lineHeight' | 'tabSize' | 'autoSaveDelay' | 'largeFileMb',
+    key: 'fontSize' | 'lineHeight' | 'tabSize' | 'autoSaveDelay' | 'largeFileMb' | 'minimapWidth',
     label: string,
     min: number,
     max: number,
@@ -117,6 +126,22 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
           { value: 'all', label: t('settings.editor.all') },
         ])}
         {toggle('minimap', t('settings.editor.minimap'))}
+        {settings.minimap
+          ? number(
+              'minimapWidth',
+              t('settings.editor.minimapWidth'),
+              MINIMAP_MIN_COLUMNS,
+              MINIMAP_MAX_COLUMNS,
+              t('settings.editor.minimapWidthHint'),
+            )
+          : null}
+        {settings.minimap
+          ? select('minimapScale', t('settings.editor.minimapScale'), [
+              { value: '1', label: '1×' },
+              { value: '2', label: '2×' },
+              { value: '3', label: '3×' },
+            ])
+          : null}
         {toggle('bracketPairColorization', t('settings.editor.bracketColors'))}
         {toggle('guides', t('settings.editor.guides'))}
         {toggle(

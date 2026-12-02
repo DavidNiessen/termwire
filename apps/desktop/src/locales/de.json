@@ -880,7 +880,10 @@
       "keymapDefault": "Standard",
       "keymapHint": "Vim: Normal-, Einfüge- und visueller Modus, Bewegungen, Register, Makros und :-Befehle (:w, :q, :wq, :e Datei). App-Kürzel wie Strg+P funktionieren weiterhin.",
       "emmet": "Emmet",
-      "emmetHint": "Abkürzungen wie ul>li*3 oder m10 in HTML- und CSS-Dateien erweitern (Tab oder Eingabe)."
+      "emmetHint": "Abkürzungen wie ul>li*3 oder m10 in HTML- und CSS-Dateien erweitern (Tab oder Eingabe).",
+      "minimapWidth": "Breite der Minimap",
+      "minimapWidthHint": "In Textspalten. Du kannst auch den linken Rand der Minimap ziehen.",
+      "minimapScale": "Größe der Minimap"
     }
   },
   "sftp": {
@@ -1199,7 +1202,7 @@
     "new": "Neuer Tab",
     "recent": "Letzte Verbindungen",
     "searchPlaceholder": "Hosts suchen oder ssh user@host eingeben",
-    "vault": "Tresor",
+    "vault": "Vault",
     "rename": "Tab umbenennen",
     "duplicate": "Duplizieren",
     "closeTab": "Schließen",
