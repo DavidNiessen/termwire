@@ -1393,7 +1393,8 @@
       "maximize": "Bereich maximieren",
       "closePane": "Bereich schließen",
       "inBlock": "Im Block",
-      "searchAll": "Alle Blöcke durchsuchen"
+      "searchAll": "Alle Blöcke durchsuchen",
+      "openInEditor": "Ausgabe im Editor öffnen"
     },
     "integrationPrompt": {
       "title": "Shell-Integration für {{host}} aktivieren?",

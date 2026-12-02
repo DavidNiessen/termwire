@@ -178,6 +178,7 @@ import { actionFor, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
 import { handleOpenReport, openFromTerminal, registerFileLinks } from './fileLinks';
 import { currentEditorSettings } from '../editor/settings';
+import { newFile } from '../editor/open';
 
 /** Where path suggestions can be listed for this tab. */
 function pathSource(tab: TerminalTab): PathSource {
@@ -3023,6 +3024,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         runActionRef.current('paste');
       },
       saveSnippet: () => setSnippetDraft(m.block.command),
+      openInEditor: (text) => newFile('log', text),
       fix: () => {
         back();
         setInlineAi({ id: ++inlineAiId.current, request: { mode: 'fix' }, selection: '' });

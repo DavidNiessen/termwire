@@ -1393,7 +1393,8 @@
       "maximize": "Maximize pane",
       "closePane": "Close pane",
       "inBlock": "In block",
-      "searchAll": "Search all blocks"
+      "searchAll": "Search all blocks",
+      "openInEditor": "Open output in editor"
     },
     "integrationPrompt": {
       "title": "Enable shell integration for {{host}}?",
