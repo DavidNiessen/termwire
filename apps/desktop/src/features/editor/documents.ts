@@ -37,7 +37,6 @@ import {
   rememberRecent,
   updateDoc,
   useEditor,
-  without,
   withoutDoc,
   type EditorDoc,
 } from './store';
@@ -909,14 +908,6 @@ export function takeClosedFile(): FileRef | null {
 /** Forgets the closed files (vault lock). */
 export function forgetClosedFiles(): void {
   closedFiles = [];
-}
-
-/** Unsaved documents that only editor pane `paneId` shows (asked about when it closes). */
-export function unsavedOnlyIn(paneId: string): string[] {
-  const state = useEditor.getState();
-  const rest = without(state.panes, paneId);
-  const after = openDocIds({ ...state, panes: rest });
-  return [...openDocIds(state)].filter((id) => state.docs[id]?.dirty && !after.has(id));
 }
 
 /** Forgets all models (vault lock). */

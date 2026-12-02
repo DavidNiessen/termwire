@@ -69,8 +69,6 @@ import { entryMenu } from './entryMenu';
 import { relativeTo } from './relative';
 import { useExplorer, type ExplorerView } from './store';
 
-export { relativeTo };
-
 /**
  * What the explorer follows: the terminal of the active tab (the focused pane of a split, or
  * the split's terminal pane focused last) and the editor pane files open in.

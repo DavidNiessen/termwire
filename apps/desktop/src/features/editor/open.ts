@@ -250,12 +250,3 @@ export function setRoot(id: string, root: FileRef): void {
   useApp.getState().updateTab(id, { root });
   updatePane(id, (p) => ({ ...p, root }));
 }
-
-/** The editor pane you are in, or that the active split opens files in. */
-export function activeEditorPane(): EditorTab | null {
-  const { tabs, activeTab } = useApp.getState();
-  return editorOfTab(
-    tabs.find((t) => t.id === activeTab),
-    tabs,
-  );
-}
