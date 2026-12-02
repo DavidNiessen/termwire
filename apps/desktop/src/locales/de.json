@@ -847,7 +847,8 @@
     "uploadTo": "Auf {{name}} hochladen",
     "uploaded": "{{name}} hochgeladen",
     "permissionsTitle": "Berechtigungen",
-    "create": "Erstellen"
+    "create": "Erstellen",
+    "openInEditor": "Im Editor öffnen"
   },
   "shortcuts": {
     "broadcast": "Broadcast ein/aus",

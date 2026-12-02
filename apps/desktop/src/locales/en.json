@@ -847,7 +847,8 @@
     "uploadTo": "Upload to {{name}}",
     "uploaded": "{{name}} uploaded",
     "permissionsTitle": "Permissions",
-    "create": "Create"
+    "create": "Create",
+    "openInEditor": "Open in editor"
   },
   "shortcuts": {
     "broadcast": "Toggle broadcast",

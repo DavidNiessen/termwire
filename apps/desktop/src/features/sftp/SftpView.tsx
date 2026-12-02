@@ -5,10 +5,12 @@ import {
   ArrowLeft,
   ArrowRight,
   ChevronRight,
+  Code2,
   Copy,
   Download,
   Eye,
   EyeOff,
+  ExternalLink,
   File,
   Files,
   FileSymlink,
@@ -46,6 +48,9 @@ import { EMPTY } from '@/lib/empty';
 import { commands, errorMessage, type FileEntry } from '@/lib/ipc';
 import { useBreakpoint, usePlatform } from '@/lib/platform';
 import { useHosts } from '@/lib/queries';
+
+import { openFolder, openInEditor } from '../editor/open';
+import { useEditorSettings } from '../editor/settings';
 
 import {
   copyInto,
@@ -174,6 +179,7 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
   const otherShown = useSftpStore((s) => s.shown[side === 'left' ? 'right' : 'left']);
   const setPane = useSftpStore((s) => s.setPane);
   const setShown = useSftpStore((s) => s.setShown);
+  const { settings: editor } = useEditorSettings();
   const [history, setHistory] = useState<string[]>([]);
   const [forward, setForward] = useState<string[]>([]);
   const [filter, setFilter] = useState('');
@@ -323,12 +329,17 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
     await refresh();
   };
 
-  const openEntry = (e: FileEntry) =>
-    e.kind === 'dir'
-      ? navigate(e.path)
-      : void commands
-          .fsEdit(toFsSource(source), e.path)
-          .catch((err: unknown) => toast.error(errorMessage(err)));
+  const openWithSystem = (e: FileEntry) =>
+    void commands
+      .fsEdit(toFsSource(source), e.path)
+      .catch((err: unknown) => toast.error(errorMessage(err)));
+  const openInTermwire = (e: FileEntry) =>
+    openInEditor({ source: toFsSource(source), path: e.path });
+  const openEntry = (e: FileEntry) => {
+    if (e.kind === 'dir') navigate(e.path);
+    else if (editor.openWith === 'system') openWithSystem(e);
+    else openInTermwire(e);
+  };
 
   const rename = async (e: FileEntry) => {
     const n = await askText({
@@ -349,7 +360,23 @@ function Pane({ side, other }: { side: Side; other: PaneSource | null }) {
         ? [{ label: t('sftp.open'), onSelect: () => navigate(one.path) }]
         : []),
       ...(one && one.kind !== 'dir'
-        ? [{ label: t('sftp.edit'), icon: <Pencil />, onSelect: () => openEntry(one) }]
+        ? [
+            { label: t('sftp.openInEditor'), icon: <Code2 />, onSelect: () => openInTermwire(one) },
+            {
+              label: t('files.openWithSystem'),
+              icon: <ExternalLink />,
+              onSelect: () => openWithSystem(one),
+            },
+          ]
+        : []),
+      ...(one?.kind === 'dir'
+        ? [
+            {
+              label: t('files.openFolderInEditor'),
+              icon: <Code2 />,
+              onSelect: () => void openFolder(toFsSource(source), one.path),
+            },
+          ]
         : []),
       {
         label: count > 1 ? `${transferLabel} (${String(count)})` : transferLabel,
