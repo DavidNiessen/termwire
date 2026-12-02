@@ -502,7 +502,10 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.prompted = false;
       out(s, '\r\n');
       const line = s.line;
-      if (line.trim() && s.marks)
+      // PowerShell's integration marks every Enter as a command, an empty line too (bash's
+      // only marks lines with a command).
+      const marked = s.marks && (line.trim() !== '' || Boolean(s.screen));
+      if (marked)
         out(s, `${OSC(`633;E;${line.replace(/;/g, '\\x3b')};${s.nonce}`)}${OSC('133;C')}`);
       if (/^tmux\s+-CC\b/.test(line.trim())) {
         // Control mode: the rest of the input goes to the mock tmux.
@@ -517,7 +520,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.line = '';
       // `sudo` waits for its password, `tail -f` runs: the command is still running.
       if (s.sudo !== null || s.follow) continue;
-      if (line.trim() && s.marks) out(s, OSC(`133;D;${String(exit)}`));
+      if (marked) out(s, OSC(`133;D;${String(exit)}`));
       if (!alive) {
         sessions.delete(args.id as string);
         s.channel.onmessage({ type: 'closed', reason: null, error: false });
