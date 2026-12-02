@@ -842,12 +842,24 @@ pub enum PaneLayout {
     },
 }
 
+/// What a pane of a workspace template shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum WorkspacePaneKind {
+    /// A terminal: a session to `host`, or a local shell in `cwd`.
+    #[default]
+    Terminal,
+    /// A file explorer on `host` (`None`: this device) at folder `cwd` (`None`: home).
+    Explorer,
+}
+
 /// One pane in a workspace template.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspacePane {
-    /// The host to connect to; `None` opens a local terminal.
+    /// The host to connect to (or to browse); `None` opens a local terminal (or this device).
     #[serde(default)]
     pub host: Option<HostId>,
     #[serde(default)]
@@ -856,6 +868,9 @@ pub struct WorkspacePane {
     pub cwd: Option<String>,
     #[serde(default)]
     pub command: Option<String>,
+    /// A terminal or a file explorer (templates saved before file explorer panes: terminals).
+    #[serde(default)]
+    pub kind: WorkspacePaneKind,
 }
 
 /// A saved set of sessions with their layout.
@@ -1034,7 +1049,7 @@ mod tests {
             "label": "ops",
             "mode": "split",
             "columnSizes": [],
-            "panes": [{ "host": null }, { "title": "b" }],
+            "panes": [{ "host": null }, { "title": "b" }, { "cwd": "/srv", "kind": "explorer" }],
             "layout": {
                 "type": "split",
                 "direction": "row",
@@ -1044,6 +1059,9 @@ mod tests {
         }"#;
         let ws: WorkspaceTemplate = serde_json::from_str(json)?;
         assert_eq!(ws.panes[0].host, None);
+        // Templates saved before file explorer panes hold terminals.
+        assert_eq!(ws.panes[1].kind, WorkspacePaneKind::Terminal);
+        assert_eq!(ws.panes[2].kind, WorkspacePaneKind::Explorer);
         let Some(PaneLayout::Split {
             direction,
             children,

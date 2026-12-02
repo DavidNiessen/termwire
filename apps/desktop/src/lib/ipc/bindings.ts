@@ -3570,22 +3570,33 @@ export type WorkspaceId = string;
 /**  One pane in a workspace template. */
 export type WorkspacePane = WorkspacePane_Serialize | WorkspacePane_Deserialize;
 
+/**  What a pane of a workspace template shows. */
+export type WorkspacePaneKind = 
+/**  A terminal: a session to `host`, or a local shell in `cwd`. */
+"terminal" | 
+/**  A file explorer on `host` (`None`: this device) at folder `cwd` (`None`: home). */
+"explorer";
+
 /**  One pane in a workspace template. */
 export type WorkspacePane_Deserialize = {
-	/**  The host to connect to; `None` opens a local terminal. */
+	/**  The host to connect to (or to browse); `None` opens a local terminal (or this device). */
 	host?: HostId | null,
 	title?: string | null,
 	cwd?: string | null,
 	command?: string | null,
+	/**  A terminal or a file explorer (templates saved before file explorer panes: terminals). */
+	kind?: WorkspacePaneKind,
 };
 
 /**  One pane in a workspace template. */
 export type WorkspacePane_Serialize = {
-	/**  The host to connect to; `None` opens a local terminal. */
+	/**  The host to connect to (or to browse); `None` opens a local terminal (or this device). */
 	host: HostId | null,
 	title: string | null,
 	cwd: string | null,
 	command: string | null,
+	/**  A terminal or a file explorer (templates saved before file explorer panes: terminals). */
+	kind: WorkspacePaneKind,
 };
 
 /**  A saved set of sessions with their layout. */
