@@ -33,6 +33,7 @@ import { Segmented, Tooltip } from '@/components/ui/controls';
 import { DropdownMenu } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { useBreakpoint } from '@/lib/platform';
+import type { FileRef } from '@/stores/app';
 
 import { confirmAndOpen } from '../../terminal/links';
 import { CodeEditor } from '../CodeEditor';
@@ -44,6 +45,19 @@ import { useEditorSettings, type MarkdownMode } from '../settings';
 import { useEditor, type EditorDoc } from '../store';
 import { resolvePath } from './paths';
 import { isExternal, isRelative, renderMarkdown, taskLines, toggleTask } from './markdown';
+
+/** Loads the preview's relative images (`data-src`) from the folder of `ref`. */
+export function loadImages(el: HTMLElement, ref: FileRef, cancelled: () => boolean): void {
+  const dir = ref.path.replace(/[\\/][^\\/]*$/, '');
+  for (const img of el.querySelectorAll<HTMLImageElement>('img[data-src]')) {
+    const path = resolvePath(dir, decodeURI(img.dataset.src ?? ''));
+    void mediaUrl(ref.source, path)
+      .then((url) => {
+        if (!cancelled()) img.src = url;
+      })
+      .catch(() => undefined);
+  }
+}
 
 /** The mode of each Markdown document (until it is closed). */
 const useModes = create<{ byDoc: Record<string, MarkdownMode> }>()(() => ({ byDoc: {} }));
@@ -280,15 +294,7 @@ function Preview({
     const el = body.current;
     if (!el) return;
     let cancelled = false;
-    const dir = doc.ref ? doc.ref.path.replace(/[\\/][^\\/]*$/, '') : null;
-    for (const img of el.querySelectorAll<HTMLImageElement>('img[data-src]')) {
-      const src = img.dataset.src ?? '';
-      if (!doc.ref || !dir) continue;
-      const path = resolvePath(dir, decodeURI(src));
-      void mediaUrl(doc.ref.source, path).then((url) => {
-        if (!cancelled) img.src = url;
-      });
-    }
+    if (doc.ref) loadImages(el, doc.ref, () => cancelled);
     void loadMonaco().then((monaco) => {
       for (const code of el.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
         const lang = /language-([\w+-]+)/.exec(code.className)?.[1] ?? '';

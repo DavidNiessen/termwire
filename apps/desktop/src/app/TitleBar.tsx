@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The custom title bar: OS-appropriate window controls, pinned Vault and SFTP tabs, session tabs
+ * The custom title bar: OS-appropriate window controls, pinned Vault, SFTP and Files tabs, session tabs
  * (drag to reorder, middle-click to close), new-tab and command-palette buttons. The whole bar
  * is a window drag region; double-clicking it toggles maximize (handled by Tauri).
  */
@@ -12,6 +12,7 @@ import {
   Columns2,
   Copy,
   FolderOpen,
+  FolderTree,
   History,
   Loader2,
   LayoutGrid,
@@ -31,7 +32,7 @@ import { Kbd, Tooltip } from '@/components/ui/controls';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { formatShortcut, usePlatform } from '@/lib/platform';
-import { SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
+import { FILES_TAB, SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
 
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
 import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
@@ -357,6 +358,12 @@ export function TitleBar() {
             label={t('tabs.sftp')}
             icon={<FolderOpen className="size-4" />}
             active={activeTab === SFTP_TAB}
+          />
+          <PinnedTab
+            id={FILES_TAB}
+            label={t('tabs.files')}
+            icon={<FolderTree className="size-4" />}
+            active={activeTab === FILES_TAB}
           />
           {tabs.length > 0 && (
             <div className="bg-border-strong mx-1.5 h-4 w-px shrink-0" aria-hidden />

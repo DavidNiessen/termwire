@@ -13,6 +13,7 @@ import {
   FilePlus,
   FileSearch,
   FolderOpen,
+  FolderTree,
   ListTree,
   PanelLeft,
   Replace,
@@ -49,7 +50,7 @@ import { Dialog } from '@/components/ui/overlay';
 import { useHosts, useSnippets } from '@/lib/queries';
 import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
-import { VAULT_TAB, useApp } from '@/stores/app';
+import { FILES_TAB, VAULT_TAB, useApp } from '@/stores/app';
 
 import { editorOfGroup } from '../editor/CodeEditor';
 import { saveAll, saveDoc } from '../editor/documents';
@@ -487,6 +488,11 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               },
               ['editor', 'ide', 'project', 'workspace'],
             )}
+            {action(t('tabs.files'), <FolderTree />, () => activate(FILES_TAB), [
+              'explorer',
+              'browse',
+              'folders',
+            ])}
             {action(t('nav.keychain'), <KeyRound />, () => setSection('keychain'))}
             {action(t('nav.snippets'), <Code2 />, () => setSection('snippets'))}
             {action(t('nav.runbooks'), <ListChecks />, () => setSection('runbooks'))}

@@ -5,6 +5,7 @@
  */
 import { useApp } from '@/stores/app';
 
+import { useFilesStore } from '../files/store';
 import { clearMediaUrls } from './media';
 import { collect, confirmDiscard, disposeAll, unsavedOnlyIn } from './documents';
 import { dropWorkspace, resetEditor, useEditor } from './store';
@@ -39,4 +40,6 @@ export function resetEditorState(): void {
   disposeAll();
   resetEditor();
   clearMediaUrls();
+  // The Files tab forgets where it was (hosts and sessions belong to the locked vault).
+  useFilesStore.setState({ source: { type: 'local' }, path: null, back: [], forward: [] });
 }

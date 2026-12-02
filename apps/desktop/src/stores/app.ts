@@ -128,7 +128,7 @@ export const SFTP_TAB = 'sftp';
 export const FILES_TAB = 'files';
 
 /** The pinned tabs left of the session tabs, in order. */
-export const PINNED_TABS = [VAULT_TAB, SFTP_TAB] as const;
+export const PINNED_TABS = [VAULT_TAB, SFTP_TAB, FILES_TAB] as const;
 
 /** Whether `id` is one of the pinned tabs (Vault, Files, SFTP). */
 export function isPinnedTab(id: string): boolean {

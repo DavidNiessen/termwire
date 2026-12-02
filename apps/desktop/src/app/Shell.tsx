@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Code2,
   FolderOpen,
+  FolderTree,
   LayoutGrid,
   Lock,
   MoreVertical,
@@ -30,7 +31,7 @@ import { EMPTY } from '@/lib/empty';
 import type { VaultStatus } from '@/lib/ipc';
 import { isApple, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useGroups, useHosts, useSettings } from '@/lib/queries';
-import { SFTP_TAB, VAULT_TAB, useApp, type Tab } from '@/stores/app';
+import { FILES_TAB, SFTP_TAB, VAULT_TAB, isPinnedTab, useApp, type Tab } from '@/stores/app';
 
 import { ForwardingView } from '../features/forwarding/ForwardingView';
 import { GroupInspector } from '../features/hosts/GroupInspector';
@@ -51,6 +52,7 @@ import {
   type ShortcutOverrides,
 } from '../features/palette/shortcuts';
 import { SettingsView } from '../features/settings/SettingsView';
+import { FilesView } from '../features/files/FilesView';
 import { SftpView } from '../features/sftp/SftpView';
 import { RunbooksView } from '../features/runbooks/RunbooksView';
 import { SnippetsView } from '../features/snippets/SnippetsView';
@@ -438,6 +440,12 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
           ) : null}
         </div>
         <div
+          className={cn('absolute inset-0', activeTab !== FILES_TAB && 'invisible')}
+          aria-hidden={activeTab !== FILES_TAB}
+        >
+          <FilesView />
+        </div>
+        <div
           className={cn('absolute inset-0', activeTab !== SFTP_TAB && 'invisible')}
           aria-hidden={activeTab !== SFTP_TAB}
         >
@@ -465,7 +473,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
   );
 }
 
-type PhoneTab = 'vault' | 'connections' | 'sftp' | 'settings';
+type PhoneTab = 'vault' | 'connections' | 'files' | 'sftp' | 'settings';
 
 /**
  * The terminal side panel (snippets, history, themes, AI) where there is no room for it beside
@@ -624,18 +632,18 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
     () => tabs.filter((x) => !(x.kind === 'terminal' && x.workspace)),
     [tabs],
   );
-  const inSession =
-    activeTab !== VAULT_TAB &&
-    activeTab !== SFTP_TAB &&
-    sessionTabs.some((x) => x.id === activeTab);
+  const inSession = !isPinnedTab(activeTab) && sessionTabs.some((x) => x.id === activeTab);
   const inSftp = activeTab === SFTP_TAB;
+  const inFiles = activeTab === FILES_TAB;
 
   // Opening Settings or SFTP from elsewhere (palette, shortcuts) switches to that tab.
   const phoneTab: PhoneTab = inSftp
     ? 'sftp'
-    : section === 'settings'
-      ? 'settings'
-      : selectedPhoneTab;
+    : inFiles
+      ? 'files'
+      : section === 'settings'
+        ? 'settings'
+        : selectedPhoneTab;
 
   const go = (id: PhoneTab) => {
     setPhoneTab(id);
@@ -643,7 +651,11 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
       activate(SFTP_TAB);
       return;
     }
-    if (inSftp) activate(VAULT_TAB);
+    if (id === 'files') {
+      activate(FILES_TAB);
+      return;
+    }
+    if (inSftp || inFiles) activate(VAULT_TAB);
     if (id !== 'settings' && section === 'settings') setSection('hosts');
     if (id === 'settings') setSection('settings');
   };
@@ -680,7 +692,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
         </header>
       )}
       <main className="relative min-h-0 flex-1">
-        {!inSession && !inSftp ? (
+        {!inSession && !inSftp && !inFiles ? (
           <div className="absolute inset-0 flex flex-col">
             {phoneTab === 'vault' ? (
               <>
@@ -788,17 +800,23 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
             <SftpView />
           </div>
         ) : null}
+        {inFiles ? (
+          <div className="absolute inset-0 flex flex-col">
+            <FilesView />
+          </div>
+        ) : null}
       </main>
       {!inSession ? (
         <nav
           aria-label={t('nav.main')}
           className="relative z-10 shrink-0 px-3 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.625rem)]"
         >
-          <div className="bg-surface-1 glass border-border grid grid-cols-4 gap-1 rounded-[26px] border p-1.5 shadow-[var(--shadow)]">
+          <div className="bg-surface-1 glass border-border grid grid-cols-5 gap-1 rounded-[26px] border p-1.5 shadow-[var(--shadow)]">
             {(
               [
                 ['vault', <Server key="v" />, t('tabs.vault')],
                 ['connections', <SquareTerminal key="c" />, t('nav.connections')],
+                ['files', <FolderTree key="fi" />, t('tabs.files')],
                 ['sftp', <FolderOpen key="f" />, t('tabs.sftp')],
                 ['settings', <Settings key="s" />, t('nav.settings')],
               ] as const
