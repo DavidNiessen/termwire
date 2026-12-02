@@ -16,7 +16,7 @@ import {
   Variable,
   Wrench,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Input } from '@/components/ui/input';
@@ -24,8 +24,7 @@ import { cn } from '@/lib/cn';
 import type { EditorTab } from '@/stores/app';
 
 import { editorOfGroup, useCursor } from './CodeEditor';
-import { modelOf } from './documents';
-import { outlineFor, type OutlineItem, type OutlineKind } from './outline';
+import { useOutline, type OutlineItem, type OutlineKind } from './outline';
 import { activeGroup, useEditor } from './store';
 
 const ICONS: Record<OutlineKind, ReactNode> = {
@@ -62,39 +61,13 @@ export function OutlinePanel({ tab }: { tab: EditorTab }) {
   const group = w ? activeGroup(w) : null;
   const docId = group?.active ?? null;
   const doc = useEditor((s) => (docId ? s.docs[docId] : undefined));
-  const [outline, setOutline] = useState<{ docId: string; items: OutlineItem[] | null } | null>(
-    null,
-  );
   const [filter, setFilter] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const cursor = useCursor((s) => (s.info?.groupId === group?.id ? s.info : null));
   const ready = doc?.state === 'ready';
 
-  // The outline follows the document's edits (and its language server's answers).
-  useEffect(() => {
-    if (!docId || !ready) return;
-    const model = modelOf(docId);
-    if (!model) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let stale = false;
-    const update = () => {
-      void outlineFor(model).then((items) => {
-        if (!stale) setOutline({ docId, items });
-      });
-    };
-    update();
-    const sub = model.onDidChangeContent(() => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(update, 600);
-    });
-    return () => {
-      stale = true;
-      sub.dispose();
-      if (timer) clearTimeout(timer);
-    };
-  }, [docId, ready]);
-
-  const items = outline?.docId === docId ? outline.items : null;
+  const outline = useOutline(docId, ready);
+  const items = outline ?? null;
   const q = filter.trim().toLowerCase();
   const shown = useMemo(() => filterTree(items ?? [], q), [items, q]);
   const current = cursor && items ? itemAt(items, cursor.line) : null;
@@ -166,7 +139,7 @@ export function OutlinePanel({ tab }: { tab: EditorTab }) {
   let body: ReactNode;
   if (!doc) body = t('editor.outlineNoFile');
   else if (doc.viewer !== 'text' && doc.viewer !== 'markdown') body = t('editor.outlineNone');
-  else if (outline?.docId !== docId) body = null;
+  else if (outline === undefined) body = null;
   else if (items === null || items.length === 0) body = t('editor.outlineNone');
   else if (shown.length === 0) body = t('editor.outlineNoMatch');
   else body = undefined;

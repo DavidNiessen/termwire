@@ -53,6 +53,8 @@ import {
   type EditorDoc,
   type EditorGroup as Group,
 } from './store';
+import { pathAt, useOutline, type OutlineItem } from './outline';
+import { editorOfGroup, useCursor } from './CodeEditor';
 import { DocViewer } from './viewers/DocViewer';
 import { useWaiting } from './waiters';
 
@@ -400,9 +402,21 @@ function DocNotices({ doc, tabId, groupId }: { doc: EditorDoc; tabId: string; gr
   return null;
 }
 
-function Breadcrumbs({ doc }: { doc: EditorDoc }) {
+function Breadcrumbs({ doc, groupId }: { doc: EditorDoc; groupId: string }) {
   const source = useSourceLabel(doc.ref);
   const crumbs = doc.ref ? breadcrumbs(doc.ref.path) : [];
+  // The symbols around the cursor (from the outline), after the file name.
+  const isText = doc.viewer === 'text' || doc.viewer === 'markdown';
+  const outline = useOutline(isText ? doc.id : null, doc.state === 'ready');
+  const line = useCursor((s) => (s.info?.groupId === groupId ? s.info.line : null));
+  const symbols = outline && line !== null ? pathAt(outline, line) : [];
+  const goTo = (it: OutlineItem) => {
+    const ed = editorOfGroup(groupId);
+    if (!ed) return;
+    ed.setPosition({ lineNumber: it.line, column: it.column });
+    ed.revealLineInCenterIfOutsideViewport(it.line);
+    ed.focus();
+  };
   return (
     <nav
       aria-label={doc.ref?.path ?? doc.name}
@@ -420,6 +434,18 @@ function Breadcrumbs({ doc }: { doc: EditorDoc }) {
           ) : (
             <span>{c.name}</span>
           )}
+        </span>
+      ))}
+      {symbols.map((it, i) => (
+        <span key={`${String(i)}:${it.name}`} className="flex items-center gap-0.5">
+          <ChevronRight className="size-3 shrink-0 opacity-70" />
+          <button
+            type="button"
+            onClick={() => goTo(it)}
+            className="hover:text-text max-w-48 truncate transition-colors"
+          >
+            {it.name}
+          </button>
         </span>
       ))}
     </nav>
@@ -585,7 +611,7 @@ export function EditorGroupView({
       </div>
       {active ? (
         <>
-          {active.ref ? <Breadcrumbs doc={active} /> : null}
+          {active.ref ? <Breadcrumbs doc={active} groupId={group.id} /> : null}
           <DocNotices doc={active} tabId={tabId} groupId={group.id} />
           <div className="relative min-h-0 flex-1">
             <DocViewer tabId={tabId} groupId={group.id} doc={active} visible={visible} />

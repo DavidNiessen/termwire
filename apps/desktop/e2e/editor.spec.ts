@@ -450,6 +450,10 @@ test.describe('editor', () => {
     await expect(tree).not.toContainText('loadChecks');
     await tree.getByRole('button', { name: 'summary' }).click();
     await expect(statusBar(page)).toContainText('Ln 13');
+    // The breadcrumbs show the symbol at the cursor.
+    await expect(
+      page.getByRole('navigation', { name: `${HOME}/Projects/site/app.ts` }),
+    ).toContainText('summary');
   });
 
   test('inserts a snippet with its variables as tab stops', async ({ page }) => {

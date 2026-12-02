@@ -4,7 +4,9 @@
  * built-in TypeScript/JavaScript service, or its headings for Markdown.
  */
 import type { editor } from 'monaco-editor';
+import { useEffect, useState } from 'react';
 
+import { modelOf } from './documents';
 import { lspDocumentSymbols } from './lsp/manager';
 import type * as L from './lsp/types';
 import { monacoIfLoaded } from './monaco/loader';
@@ -171,4 +173,50 @@ export async function outlineFor(model: editor.ITextModel): Promise<OutlineItem[
   if (lsp) return lsp.map(fromLsp).sort((a, b) => a.line - b.line);
   if (model.getLanguageId() === 'markdown') return markdownOutline(model.getValue());
   return typescriptOutline(model);
+}
+
+/** The innermost items containing `line`, outermost first (the breadcrumb path). */
+export function pathAt(items: OutlineItem[], line: number): OutlineItem[] {
+  for (const it of items) {
+    if (line >= it.line && line <= it.endLine) return [it, ...pathAt(it.children, line)];
+  }
+  return [];
+}
+
+/**
+ * The outline of document `docId` once it is loaded (`null`: none), following its edits.
+ * `undefined` while it is being read.
+ */
+export function useOutline(docId: string | null, ready: boolean): OutlineItem[] | null | undefined {
+  const [state, setState] = useState<{ docId: string; items: OutlineItem[] | null } | null>(null);
+  useEffect(() => {
+    if (!docId || !ready) return;
+    const model = modelOf(docId);
+    if (!model) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let stale = false;
+    // Language services start after the file opens: ask again a few times while empty.
+    let retries = 4;
+    const update = () => {
+      void outlineFor(model).then((items) => {
+        if (stale) return;
+        setState({ docId, items });
+        if ((items === null || items.length === 0) && retries-- > 0) {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(update, 1500);
+        }
+      });
+    };
+    update();
+    const sub = model.onDidChangeContent(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(update, 600);
+    });
+    return () => {
+      stale = true;
+      sub.dispose();
+      if (timer) clearTimeout(timer);
+    };
+  }, [docId, ready]);
+  return state?.docId === docId ? state.items : undefined;
 }
