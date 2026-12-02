@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Optional local AI command generation. The model runs on this device; the only network
-//! access is the one-time, hash-verified model download when the user enables the feature.
+//! Optional local AI command generation, and code edits and explanations for the editor. The
+//! model runs on this device; the only network access is the one-time, hash-verified model
+//! download when the user enables the feature.
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use local_ai::{CancellationToken, CommandContext, EngineOptions, ModelManager, ModelStatus};
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -39,6 +40,31 @@ pub struct AiSuggestion {
     pub command: String,
     pub explanation: String,
     pub risk: String,
+}
+
+/// What the editor asks the model to write: the instruction and the code around the cursor.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiCodeRequest {
+    pub instruction: String,
+    /// Monaco language id of the document.
+    pub language_id: String,
+    /// The document's file name (no directory).
+    pub file_name: String,
+    /// The selected code the answer replaces; empty to insert at the cursor.
+    pub selection: String,
+    /// Code before the selection (the UI sends a bounded part; it is capped again here).
+    pub before: String,
+    /// Code after the selection.
+    pub after: String,
+}
+
+/// Code proposed for the editor. It is shown for review and never applied by the core.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiCodeEdit {
+    pub code: String,
+    pub explanation: String,
 }
 
 /// Local AI state shared by the commands.
@@ -248,12 +274,13 @@ impl Drop for RequestGuard<'_> {
     }
 }
 
-async fn suggest(
-    ai: &AiManager,
-    prompt: String,
-    context: CommandContext,
-    request_id: Option<String>,
-) -> CmdResult<AiSuggestion> {
+/// Runs one generation with the loaded (or then loaded) engine. With `request_id`,
+/// [`ai_cancel_request`] can stop it; it then fails as cancelled.
+async fn generation<T, F, Fut>(ai: &AiManager, request_id: Option<String>, run: F) -> CmdResult<T>
+where
+    F: FnOnce(Arc<local_ai::Engine>, CancellationToken) -> Fut,
+    Fut: std::future::Future<Output = local_ai::Result<T>>,
+{
     let token = CancellationToken::new();
     if let Some(id) = &request_id {
         ai.requests.lock().insert(id.clone(), token.clone());
@@ -263,14 +290,24 @@ async fn suggest(
     if token.is_cancelled() {
         return Err(CmdError::new(ErrorCode::Cancelled, "cancelled"));
     }
+    run(engine, token).await.map_err(|e| match e {
+        local_ai::Error::Cancelled => CmdError::new(ErrorCode::Cancelled, "cancelled"),
+        local_ai::Error::InvalidRequest(m) => CmdError::new(ErrorCode::Invalid, m),
+        e => CmdError::internal(e.to_string()),
+    })
+}
+
+async fn suggest(
+    ai: &AiManager,
+    prompt: String,
+    context: CommandContext,
+    request_id: Option<String>,
+) -> CmdResult<AiSuggestion> {
     let request = local_ai::GenerateRequest { prompt, context };
-    let s = engine
-        .generate(&request, &token)
-        .await
-        .map_err(|e| match e {
-            local_ai::Error::Cancelled => CmdError::new(ErrorCode::Cancelled, "cancelled"),
-            e => CmdError::internal(e.to_string()),
-        })?;
+    let s = generation(ai, request_id, |engine, token| async move {
+        engine.generate(&request, &token).await
+    })
+    .await?;
     Ok(AiSuggestion {
         risk: risk(&s.command),
         command: s.command,
@@ -366,4 +403,58 @@ pub async fn ai_generate_snippet(
         .await
         .map_err(|e| CmdError::internal(e.to_string()))?;
     Ok(s.script)
+}
+
+/// Proposes code for the editor: a replacement for the selection, or code to insert at the
+/// cursor, with a one-line explanation. Nothing is applied: the editor shows the proposal for
+/// the user to accept or discard. The code around the selection is context only, so secrets
+/// Termwire recognises in it are masked; the selection itself is what gets rewritten and is
+/// given as it is. With `request_id`, [`ai_cancel_request`] can stop it.
+#[tauri::command]
+#[specta::specta]
+pub async fn ai_edit_code(
+    ai: State<'_, AiManager>,
+    request: AiCodeRequest,
+    request_id: Option<String>,
+) -> CmdResult<AiCodeEdit> {
+    let request = local_ai::CodeEditRequest {
+        instruction: request.instruction,
+        language: request.language_id,
+        file_name: request.file_name,
+        selection: request.selection,
+        before: term_intel::redact::redact(&request.before),
+        after: term_intel::redact::redact(&request.after),
+    };
+    let edit = generation(&ai, request_id, |engine, token| async move {
+        engine.edit_code(&request, &token).await
+    })
+    .await?;
+    Ok(AiCodeEdit {
+        code: edit.code,
+        explanation: edit.explanation,
+    })
+}
+
+/// Explains a piece of code in a few plain sentences. Secrets Termwire recognises in the code
+/// are masked first (an explanation does not need them). With `request_id`,
+/// [`ai_cancel_request`] can stop it.
+#[tauri::command]
+#[specta::specta]
+pub async fn ai_explain_code(
+    ai: State<'_, AiManager>,
+    language_id: String,
+    file_name: String,
+    code: String,
+    request_id: Option<String>,
+) -> CmdResult<String> {
+    let request = local_ai::ExplainRequest {
+        language: language_id,
+        file_name,
+        code: term_intel::redact::redact(&code),
+    };
+    let explanation = generation(&ai, request_id, |engine, token| async move {
+        engine.explain_code(&request, &token).await
+    })
+    .await?;
+    Ok(explanation.text)
 }

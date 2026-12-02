@@ -425,6 +425,20 @@ export const commands = {
 	aiCancelRequest: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ai_cancel_request", { requestId }, options),
 	/**  Generates a snippet script from a description. */
 	aiGenerateSnippet: (description: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("ai_generate_snippet", { description }, options),
+	/**
+	 *  Proposes code for the editor: a replacement for the selection, or code to insert at the
+	 *  cursor, with a one-line explanation. Nothing is applied: the editor shows the proposal for
+	 *  the user to accept or discard. The code around the selection is context only, so secrets
+	 *  Termwire recognises in it are masked; the selection itself is what gets rewritten and is
+	 *  given as it is. With `request_id`, [`ai_cancel_request`] can stop it.
+	 */
+	aiEditCode: (request: AiCodeRequest, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiCodeEdit>("ai_edit_code", { request, requestId }, options),
+	/**
+	 *  Explains a piece of code in a few plain sentences. Secrets Termwire recognises in the code
+	 *  are masked first (an explanation does not need them). With `request_id`,
+	 *  [`ai_cancel_request`] can stop it.
+	 */
+	aiExplainCode: (languageId: string, fileName: string, code: string, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("ai_explain_code", { languageId, fileName, code, requestId }, options),
 	/**  Checks GitHub Releases for a newer, signed version. */
 	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateInfo_Serialize | null>("update_check", undefined, options),
 	/**  Downloads, verifies (minisign) and installs the update, then restarts. */
@@ -594,6 +608,27 @@ export type AgentStatus_Serialize = {
 	/**  Command that starts the MCP server (`<exe> mcp`). */
 	command: string,
 	configs: AgentClientConfig_Serialize[],
+};
+
+/**  Code proposed for the editor. It is shown for review and never applied by the core. */
+export type AiCodeEdit = {
+	code: string,
+	explanation: string,
+};
+
+/**  What the editor asks the model to write: the instruction and the code around the cursor. */
+export type AiCodeRequest = {
+	instruction: string,
+	/**  Monaco language id of the document. */
+	languageId: string,
+	/**  The document's file name (no directory). */
+	fileName: string,
+	/**  The selected code the answer replaces; empty to insert at the cursor. */
+	selection: string,
+	/**  Code before the selection (the UI sends a bounded part; it is capped again here). */
+	before: string,
+	/**  Code after the selection. */
+	after: string,
 };
 
 export type AiState = "notInstalled" | "downloading" | "installed" | "loading" | "ready" | "error";

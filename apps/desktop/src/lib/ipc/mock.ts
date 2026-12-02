@@ -1215,9 +1215,35 @@ const handlers: Record<string, Handler> = {
     aiRequests.get(a.requestId as string)?.();
     return null;
   },
+  // Canned code for the editor: a fix drops stray commas (the e2e file's JSON error), any
+  // other instruction upper-cases the selection, and nothing selected inserts a comment.
+  ai_edit_code: (a) => {
+    const r = a.request as { instruction: string; selection: string };
+    const fix = /^fix/i.test(r.instruction);
+    return mockGeneration(a.requestId, {
+      code: fix
+        ? r.selection.replace(/,(\s*[}\]])/g, '$1').replace(/,{2,}/g, ',')
+        : r.selection
+          ? r.selection.toUpperCase()
+          : `// ${r.instruction}`,
+      explanation: fix
+        ? 'Removes the stray comma.'
+        : r.selection
+          ? 'Upper-cases the selected code.'
+          : 'Adds a comment.',
+    });
+  },
+  ai_explain_code: (a) =>
+    mockGeneration(
+      a.requestId,
+      `This ${String(a.languageId)} code has ${String(String(a.code).split('\n').length)} line(s). It is a mock explanation.`,
+    ),
   ai_install: () => null,
+  // The model counts as downloaded once the AI is switched on.
   ai_status: () => ({
-    state: 'notInstalled',
+    state: (db.settings.get('ai') as { enabled?: boolean } | undefined)?.enabled
+      ? 'installed'
+      : 'notInstalled',
     modelName: 'Qwen2.5-Coder-1.5B-Instruct (Q4_K_M)',
     license: 'Apache-2.0',
     downloaded: 0,
