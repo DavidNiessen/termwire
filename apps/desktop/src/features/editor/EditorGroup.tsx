@@ -83,12 +83,40 @@ interface TabProps {
   doc: EditorDoc;
   active: boolean;
   focused: boolean;
+  /** The folder to show next to the name when another open file has the same name. */
+  folder?: string | undefined;
+}
+
+/**
+ * For each document whose name another one shares, the shortest trailing part of its folder
+ * that tells them apart (`src` vs `tests`, `a/lib` vs `b/lib`).
+ */
+export function distinctFolders(docs: EditorDoc[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  const byName = new Map<string, EditorDoc[]>();
+  for (const d of docs) byName.set(d.name, [...(byName.get(d.name) ?? []), d]);
+  for (const same of byName.values()) {
+    if (same.length < 2) continue;
+    const parts = same.map((d) => (d.ref?.path ?? '').split(/[\\/]/).filter(Boolean).slice(0, -1));
+    const depth = Math.max(...parts.map((p) => p.length));
+    for (let n = 1; n <= Math.max(1, depth); n++) {
+      const labels = parts.map((p) => p.slice(-n).join('/'));
+      if (new Set(labels).size === labels.length || n >= depth) {
+        same.forEach((d, i) => {
+          const label = labels[i];
+          if (label) out[d.id] = label;
+        });
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 /** Drag state shared by the tab strips of all groups. */
 let dragging: { docId: string; fromGroup: string } | null = null;
 
-function DocTab({ tabId, group, doc, active, focused }: TabProps) {
+function DocTab({ tabId, group, doc, active, focused, folder }: TabProps) {
   const { t } = useTranslation();
   const hint = useHint();
   const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
@@ -224,7 +252,12 @@ function DocTab({ tabId, group, doc, active, focused }: TabProps) {
         )}
       >
         <EntryIcon name={doc.name} kind="file" className="size-3.5" />
-        <span className={cn('min-w-0 truncate', preview && 'italic')}>{doc.name}</span>
+        <span className={cn('min-w-0 truncate', preview && 'italic')}>
+          {doc.name}
+          {folder ? (
+            <span className="text-subtle ml-1.5 text-[11px] font-medium not-italic">{folder}</span>
+          ) : null}
+        </span>
         <button
           type="button"
           aria-label={t('editor.closeNamed', { name: doc.name })}
@@ -405,6 +438,7 @@ export function EditorGroupView({
   const hint = useHint();
   const docs = useEditor((s) => s.docs);
   const active = group.active ? docs[group.active] : undefined;
+  const folders = distinctFolders(group.docs.flatMap((id) => (docs[id] ? [docs[id]] : [])));
   const strip = useRef<HTMLDivElement>(null);
   const more: MenuItemDef[] = active
     ? [
@@ -496,6 +530,7 @@ export function EditorGroupView({
                 doc={d}
                 active={group.active === id}
                 focused={focused}
+                folder={folders[id]}
               />
             ) : null;
           })}
