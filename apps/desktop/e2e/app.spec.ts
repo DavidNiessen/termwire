@@ -21,6 +21,21 @@ async function unlock(page: Page) {
   await expect(page.getByRole('button', { name: /api-prod-eu-1/ }).first()).toBeVisible();
 }
 
+/** Turns the context bar on (it is off by default). */
+async function contextBarOn(page: Page) {
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__.invoke('save_settings', {
+      name: 'terminal',
+      value: { contextBar: true },
+      sync: false,
+    }),
+  );
+}
+
 test('rejects a wrong master password', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Master password').fill('nope');
@@ -85,6 +100,7 @@ test('shows commands as blocks, searches history and suggests inline', async ({
 }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);
+  await contextBarOn(page);
   await page
     .getByRole('button', { name: /router/ })
     .first()
@@ -804,6 +820,7 @@ test('number settings keep what is typed until it is done', async ({ page, isMob
 test('the inline AI answer stays inside the terminal at the bottom', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);
+  await contextBarOn(page);
   await page.evaluate(() =>
     (
       window as unknown as {
