@@ -24,7 +24,10 @@ export function syncEmmet(monaco: MonacoApi, on: boolean): void {
   if (active || pending) return;
   pending = import('emmet-monaco-es')
     .then(({ emmetCSS, emmetHTML }) => {
-      active = [emmetHTML(monaco, HTML), emmetCSS(monaco, CSS)];
+      // The `standard` tokenizer uses Monaco's public token API (the default `monarch` one
+      // reaches into internals that Monaco 0.58 changed).
+      const options = { tokenizer: 'standard' as const };
+      active = [emmetHTML(monaco, HTML, options), emmetCSS(monaco, CSS, options)];
       // Turned off while it loaded.
       if (!wanted) syncEmmet(monaco, false);
     })
