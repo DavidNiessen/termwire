@@ -93,13 +93,19 @@
         "depends": [],
         "desktopTemplate": "linux/termwire.desktop",
         "postInstallScript": "linux/postinst.sh",
-        "preRemoveScript": "linux/prerm.sh"
+        "preRemoveScript": "linux/prerm.sh",
+        "files": {
+          "/usr/share/applications/Termwire-Editor.desktop": "linux/termwire-editor.desktop"
+        }
       },
       "rpm": {
         "release": "1",
         "desktopTemplate": "linux/termwire.desktop",
         "postInstallScript": "linux/postinst.sh",
-        "preRemoveScript": "linux/prerm.sh"
+        "preRemoveScript": "linux/prerm.sh",
+        "files": {
+          "/usr/share/applications/Termwire-Editor.desktop": "linux/termwire-editor.desktop"
+        }
       },
       "appimage": {
         "bundleMediaFramework": false

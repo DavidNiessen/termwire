@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Termwire Editor
+GenericName=Text Editor
+Comment=Edit and view files in Termwire
+Exec=termwire open %F
+Icon=termwire
+Terminal=false
+NoDisplay=true
+Categories=Utility;TextEditor;Development;
+MimeType=text/plain;text/x-log;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-csharp;text/x-java;text/x-kotlin;text/x-scala;text/x-swift;text/x-objcsrc;text/x-go;text/rust;text/x-python;text/x-python3;application/x-ruby;application/x-perl;application/x-php;text/x-lua;text/x-r;text/x-dart;text/x-elixir;text/x-clojure;text/javascript;application/javascript;text/jsx;application/x-typescript;text/x-typescript;text/css;text/x-scss;text/x-sass;text/x-less;application/sql;text/x-sql;application/graphql;text/x-protobuf;text/x-diff;text/x-patch;application/x-shellscript;text/x-shellscript;application/x-powershell;text/x-tcl;text/x-rst;text/x-dockerfile;text/x-makefile;text/x-cmake;text/markdown;text/x-markdown;application/json;application/x-ndjson;application/yaml;application/x-yaml;text/x-yaml;application/toml;application/xml;text/xml;application/x-wine-extension-ini;text/x-java-properties;text/csv;text/tab-separated-values;image/png;image/jpeg;image/gif;image/webp;image/avif;image/bmp;image/vnd.microsoft.icon;image/svg+xml;image/apng;video/mp4;video/x-m4v;video/webm;video/quicktime;video/ogg;video/x-matroska;audio/mpeg;audio/mp4;audio/x-m4a;audio/aac;audio/wav;audio/x-wav;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/flac;audio/x-flac;application/pdf;
+StartupWMClass=termwire

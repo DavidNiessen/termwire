@@ -9,7 +9,10 @@
 // Only tests use the generators on other platforms.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
-use crate::launch::types::{OsIntegration, OsIntegrationState};
+use super::file_types;
+use crate::launch::types::{
+    FileAssociation, FileAssociationState, OsIntegration, OsIntegrationState,
+};
 
 /// Desktop entry id of the packages (Tauri names it after the product name).
 pub const DESKTOP_ID: &str = "Termwire.desktop";
@@ -186,14 +189,58 @@ pub fn mime_with(list: &str, mime: &str, id: &str) -> String {
     put_default_line(&rest, mime, &handlers)
 }
 
+/// Desktop entry id of the editor (opens files; shipped next to `Termwire.desktop`).
+pub const EDITOR_DESKTOP_ID: &str = "Termwire-Editor.desktop";
+
+/// A desktop entry that opens files in Termwire's editor: `exec open <files>`. Hidden from
+/// menus (`Termwire.desktop` is the launcher); it still shows in "Open with" lists.
+pub fn editor_desktop_entry(exec: &str, icon: &str) -> String {
+    let mimes: String = file_types::all_mime_types()
+        .flat_map(|m| [m, ";"])
+        .collect();
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=Termwire Editor\n\
+         GenericName=Text Editor\n\
+         Comment=Edit and view files in Termwire\n\
+         Exec={} open %F\n\
+         Icon={icon}\n\
+         Terminal=false\n\
+         NoDisplay=true\n\
+         Categories=Utility;TextEditor;Development;\n\
+         MimeType={mimes}\n\
+         StartupWMClass=termwire\n\
+         {GENERATED_KEY}=true\n",
+        exec_arg(exec),
+    )
+}
+
+/// `list` with `id` as the default for every type in `mimes`.
+pub fn mimes_with(list: &str, mimes: &[&str], id: &str) -> String {
+    mimes
+        .iter()
+        .fold(list.to_owned(), |l, m| mime_with(&l, m, id))
+}
+
+/// `list` with `id` removed as the default for every type in `mimes`, giving each its
+/// previous handler back.
+pub fn mimes_without(list: &str, mimes: &[&str], id: &str) -> String {
+    mimes
+        .iter()
+        .fold(list.to_owned(), |l, m| mime_without(&l, m, id))
+}
+
 #[cfg(target_os = "linux")]
-pub use os::{set, status};
+pub use os::{file_status, set, set_files, status};
 
 #[cfg(target_os = "linux")]
 mod os {
     use super::{
-        DESKTOP_ID, GENERATED_KEY, OsIntegration, OsIntegrationState, SSH_MIME, desktop_entry,
-        first_terminal, mime_default, mime_with, mime_without, terminals_with, terminals_without,
+        DESKTOP_ID, EDITOR_DESKTOP_ID, FileAssociation, FileAssociationState, GENERATED_KEY,
+        OsIntegration, OsIntegrationState, SSH_MIME, desktop_entry, editor_desktop_entry,
+        file_types, first_terminal, mime_default, mime_with, mime_without, mimes_with,
+        mimes_without, terminals_with, terminals_without,
     };
     use std::path::{Path, PathBuf};
     use std::process::Command;
@@ -212,18 +259,18 @@ mod os {
             .or_else(|| dirs::home_dir().map(|h| h.join(".local/share")))
     }
 
-    fn user_entry() -> Option<PathBuf> {
-        data_home().map(|d| d.join("applications").join(DESKTOP_ID))
+    fn user_entry(id: &str) -> Option<PathBuf> {
+        data_home().map(|d| d.join("applications").join(id))
     }
 
-    /// An installed (package) desktop entry for Termwire.
-    fn system_entry() -> Option<PathBuf> {
+    /// An installed (package) desktop entry `id`.
+    fn system_entry(id: &str) -> Option<PathBuf> {
         let dirs = std::env::var("XDG_DATA_DIRS")
             .ok()
             .filter(|d| !d.is_empty())
             .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
         dirs.split(':')
-            .map(|d| Path::new(d).join("applications").join(DESKTOP_ID))
+            .map(|d| Path::new(d).join("applications").join(id))
             .find(|p| p.is_file())
     }
 
@@ -232,13 +279,13 @@ mod os {
         std::fs::read_to_string(path).is_ok_and(|s| s.lines().any(|l| l.trim() == marker))
     }
 
-    /// Makes sure a desktop entry for Termwire exists, writing one for this executable (or
-    /// AppImage) when no package installed one.
-    fn ensure_entry() -> Result<(), String> {
-        if system_entry().is_some() {
+    /// Makes sure the desktop entry `id` exists, writing `entry(exec, icon)` for this
+    /// executable (or AppImage) when no package installed one.
+    fn ensure_entry_for(id: &str, entry: fn(&str, &str) -> String) -> Result<(), String> {
+        if system_entry(id).is_some() {
             return Ok(());
         }
-        let path = user_entry().ok_or("no home directory")?;
+        let path = user_entry(id).ok_or("no home directory")?;
         if path.is_file() && !generated(&path) {
             return Ok(());
         }
@@ -253,22 +300,34 @@ mod os {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&path, desktop_entry(&exec, "termwire")).map_err(|e| e.to_string())?;
+        std::fs::write(&path, entry(&exec, "termwire")).map_err(|e| e.to_string())?;
         if let Some(dir) = path.parent() {
             let _ = Command::new("update-desktop-database").arg(dir).status();
         }
         Ok(())
     }
 
-    /// Removes the entry written by [`ensure_entry`] once nothing uses it.
-    fn drop_entry_if_unused() {
-        if status().iter().any(|i| i.enabled) {
-            return;
-        }
-        if let Some(path) = user_entry()
+    /// Makes sure a desktop entry for Termwire (the terminal) exists.
+    fn ensure_entry() -> Result<(), String> {
+        ensure_entry_for(DESKTOP_ID, desktop_entry)
+    }
+
+    /// Removes the entry `id` if [`ensure_entry_for`] wrote it.
+    fn drop_entry(id: &str) {
+        if let Some(path) = user_entry(id)
             && generated(&path)
         {
             let _ = std::fs::remove_file(&path);
+            if let Some(dir) = path.parent() {
+                let _ = Command::new("update-desktop-database").arg(dir).status();
+            }
+        }
+    }
+
+    /// Removes the entry written by [`ensure_entry`] once nothing uses it.
+    fn drop_entry_if_unused() {
+        if !status().iter().any(|i| i.enabled) {
+            drop_entry(DESKTOP_ID);
         }
     }
 
@@ -307,16 +366,20 @@ mod os {
         std::fs::write(path, body).map_err(|e| format!("could not write {}: {e}", path.display()))
     }
 
-    fn ssh_default() -> Option<String> {
+    /// The default handler of `mime` as `xdg-mime` reports it (empty for none), if `xdg-mime`
+    /// is installed and ran.
+    fn xdg_default(mime: &str) -> Option<String> {
         let out = Command::new("xdg-mime")
-            .args(["query", "default", SSH_MIME])
+            .args(["query", "default", mime])
             .output()
             .ok()
-            .filter(|o| o.status.success());
-        match out {
-            Some(o) => {
-                Some(String::from_utf8_lossy(&o.stdout).trim().to_owned()).filter(|s| !s.is_empty())
-            }
+            .filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    }
+
+    fn ssh_default() -> Option<String> {
+        match xdg_default(SSH_MIME) {
+            Some(handler) => Some(handler).filter(|h| !h.is_empty()),
             None => mimeapps().and_then(|p| mime_default(&read(&p), SSH_MIME)),
         }
     }
@@ -377,6 +440,55 @@ mod os {
             }
             _ => Err("not available on Linux".into()),
         }
+    }
+
+    /// Groups whose types open in Termwire's editor: it is the `[Default Applications]`
+    /// choice for the group's main type in `~/.config/mimeapps.list`. Where `xdg-mime` says
+    /// otherwise (a desktop-specific list wins), Termwire is not the default.
+    pub fn file_status() -> Vec<FileAssociationState> {
+        let list = mimeapps().map(|p| read(&p)).unwrap_or_default();
+        file_types::GROUPS
+            .iter()
+            .map(|g| {
+                let main = g.mime_types[0];
+                let enabled = mime_default(&list, main).as_deref() == Some(EDITOR_DESKTOP_ID);
+                let is_default = if enabled {
+                    xdg_default(main).map(|d| d == EDITOR_DESKTOP_ID)
+                } else {
+                    None
+                };
+                FileAssociationState {
+                    id: g.id,
+                    enabled,
+                    is_default,
+                }
+            })
+            .collect()
+    }
+
+    /// Makes `Termwire-Editor.desktop` the default for a group's types, or gives them back to
+    /// the handlers they had before.
+    pub fn set_files(id: FileAssociation, enabled: bool) -> Result<(), String> {
+        let group = file_types::group(id).ok_or("not available on Linux")?;
+        let path = mimeapps().ok_or("no home directory")?;
+        if enabled {
+            ensure_entry_for(EDITOR_DESKTOP_ID, editor_desktop_entry)?;
+            write(
+                &path,
+                &mimes_with(&read(&path), group.mime_types, EDITOR_DESKTOP_ID),
+            )?;
+        } else {
+            if path.is_file() {
+                write(
+                    &path,
+                    &mimes_without(&read(&path), group.mime_types, EDITOR_DESKTOP_ID),
+                )?;
+            }
+            if !file_status().iter().any(|g| g.enabled) {
+                drop_entry(EDITOR_DESKTOP_ID);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -478,6 +590,67 @@ mod tests {
         assert_eq!(
             mime_without(shared, SSH_MIME, DESKTOP_ID),
             "[Default Applications]\nx-scheme-handler/ssh=other.desktop;\n"
+        );
+    }
+
+    #[test]
+    fn editor_entry_opens_files_with_open() {
+        let e = editor_desktop_entry("/home/me/Apps/Term Wire.AppImage", "termwire");
+        assert!(e.starts_with("[Desktop Entry]\n"));
+        for line in [
+            "Exec=\"/home/me/Apps/Term Wire.AppImage\" open %F",
+            "NoDisplay=true",
+            "X-Termwire-Generated=true",
+        ] {
+            assert!(e.lines().any(|l| l == line), "missing {line}:\n{e}");
+        }
+        let mimes = e
+            .lines()
+            .find_map(|l| l.strip_prefix("MimeType="))
+            .expect("MimeType");
+        assert!(mimes.starts_with("text/plain;") && mimes.ends_with("application/pdf;"));
+        assert!(!mimes.contains("x-scheme-handler") && !mimes.contains("text/html"));
+    }
+
+    #[test]
+    fn packaged_editor_entry_matches_the_generated_one() {
+        let packaged = include_str!("../../../linux/termwire-editor.desktop");
+        let generated = editor_desktop_entry("termwire", "termwire");
+        let without_marker: String = generated
+            .lines()
+            .filter(|l| !l.starts_with(GENERATED_KEY))
+            .flat_map(|l| [l, "\n"])
+            .collect();
+        assert_eq!(packaged, without_marker);
+    }
+
+    #[test]
+    fn mimeapps_defaults_for_a_file_group() {
+        let text = file_types::group(FileAssociation::Text).expect("text group");
+        let list = "[Default Applications]\ntext/plain=org.gnome.TextEditor.desktop;\n\
+                    image/png=org.gnome.Loupe.desktop;\n";
+        let with = mimes_with(list, text.mime_types, EDITOR_DESKTOP_ID);
+        for m in text.mime_types {
+            assert_eq!(
+                mime_default(&with, m).as_deref(),
+                Some(EDITOR_DESKTOP_ID),
+                "{m}"
+            );
+        }
+        assert!(
+            with.contains("text/plain=Termwire-Editor.desktop;org.gnome.TextEditor.desktop;\n")
+        );
+        assert!(with.contains("image/png=org.gnome.Loupe.desktop;\n"));
+        // Switching off gives every type its previous handler back, or none.
+        let without = mimes_without(&with, text.mime_types, EDITOR_DESKTOP_ID);
+        assert_eq!(without, list);
+        assert_eq!(
+            mimes_without(
+                &mimes_with("", text.mime_types, EDITOR_DESKTOP_ID),
+                text.mime_types,
+                EDITOR_DESKTOP_ID
+            ),
+            "[Default Applications]\n"
         );
     }
 }
