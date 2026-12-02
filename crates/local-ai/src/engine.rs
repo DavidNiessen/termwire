@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
+use crate::code::{CodeEdit, CodeEditRequest, CodeExplanation, ExplainRequest};
 use crate::error::{Error, Result};
 use crate::prompt::{GenerateRequest, Snippet, SnippetRequest, Suggestion};
 
@@ -37,10 +38,16 @@ pub struct EngineOptions {
     pub max_tokens: u32,
     /// Maximum generated tokens for a snippet.
     pub snippet_max_tokens: u32,
+    /// Maximum generated tokens for code proposed in the editor.
+    pub code_max_tokens: u32,
+    /// Maximum generated tokens for an explanation of code.
+    pub explain_max_tokens: u32,
     /// Sampling temperature. Low values make the output nearly deterministic.
     pub temperature: f32,
     /// Wall-clock limit per request, including time spent waiting in the queue.
     pub timeout: Duration,
+    /// Wall-clock limit for editing or explaining code (longer prompts and answers).
+    pub code_timeout: Duration,
     /// Sampling seed.
     pub seed: u32,
 }
@@ -50,11 +57,16 @@ impl Default for EngineOptions {
         Self {
             threads: None,
             gpu_layers: None,
-            ctx_size: 2048,
+            // Room for the editor's prompts: up to 4000 characters of selected code plus
+            // context, and an answer of up to `code_max_tokens`.
+            ctx_size: 4096,
             max_tokens: 256,
             snippet_max_tokens: 768,
+            code_max_tokens: 1280,
+            explain_max_tokens: 384,
             temperature: 0.2,
             timeout: Duration::from_secs(60),
+            code_timeout: Duration::from_secs(180),
             seed: 0x5eed,
         }
     }
@@ -105,8 +117,9 @@ pub use stub::Engine;
 )))]
 mod stub {
     use super::{
-        CancellationToken, EngineOptions, Error, GenerateRequest, Path, PathBuf, Result, Snippet,
-        SnippetRequest, Suggestion,
+        CancellationToken, CodeEdit, CodeEditRequest, CodeExplanation, EngineOptions, Error,
+        ExplainRequest, GenerateRequest, Path, PathBuf, Result, Snippet, SnippetRequest,
+        Suggestion,
     };
 
     /// A loaded model (unavailable in this build: the `llama` feature is disabled).
@@ -150,6 +163,24 @@ mod stub {
         ) -> Result<Snippet> {
             match self.never {}
         }
+
+        /// Proposes code for the editor.
+        pub async fn edit_code(
+            &self,
+            _request: &CodeEditRequest,
+            _cancel: &CancellationToken,
+        ) -> Result<CodeEdit> {
+            match self.never {}
+        }
+
+        /// Explains code.
+        pub async fn explain_code(
+            &self,
+            _request: &ExplainRequest,
+            _cancel: &CancellationToken,
+        ) -> Result<CodeExplanation> {
+            match self.never {}
+        }
     }
 }
 
@@ -175,9 +206,11 @@ mod llama {
     use tokio::sync::oneshot;
 
     use super::{
-        CancellationToken, EngineOptions, Error, GenerateRequest, Path, PathBuf, Result, Snippet,
-        SnippetRequest, Suggestion,
+        CancellationToken, CodeEdit, CodeEditRequest, CodeExplanation, EngineOptions, Error,
+        ExplainRequest, GenerateRequest, Path, PathBuf, Result, Snippet, SnippetRequest,
+        Suggestion,
     };
+    use crate::code;
     use crate::prompt::{self, ChatMessage, Mode, STOP_SEQUENCES};
 
     /// llama.cpp may be initialized only once per process; the backend lives forever.
@@ -281,6 +314,29 @@ mod llama {
             prompt::parse_snippet_output(&raw)
         }
 
+        /// Proposes code for the editor: a replacement for the selection, or new code to insert
+        /// at the cursor. Never applies anything.
+        pub async fn edit_code(
+            &self,
+            request: &CodeEditRequest,
+            cancel: &CancellationToken,
+        ) -> Result<CodeEdit> {
+            let messages = code::edit_messages(request)?;
+            let raw = self.submit(Mode::Code, messages, cancel).await?;
+            code::parse_code_output(&raw)
+        }
+
+        /// Explains a piece of code in a few plain sentences.
+        pub async fn explain_code(
+            &self,
+            request: &ExplainRequest,
+            cancel: &CancellationToken,
+        ) -> Result<CodeExplanation> {
+            let messages = code::explain_messages(request)?;
+            let raw = self.submit(Mode::Explain, messages, cancel).await?;
+            code::parse_explain_output(&raw)
+        }
+
         async fn submit(
             &self,
             mode: Mode,
@@ -288,11 +344,15 @@ mod llama {
             cancel: &CancellationToken,
         ) -> Result<String> {
             let (reply, rx) = oneshot::channel();
+            let timeout = match mode {
+                Mode::Code | Mode::Explain => self.options.code_timeout,
+                Mode::Command | Mode::Snippet => self.options.timeout,
+            };
             let job = Job {
                 mode,
                 messages,
                 cancel: cancel.clone(),
-                deadline: Instant::now() + self.options.timeout,
+                deadline: Instant::now() + timeout,
                 reply,
             };
             self.jobs
@@ -494,6 +554,8 @@ mod llama {
         let max_new = match job.mode {
             Mode::Command => options.max_tokens,
             Mode::Snippet => options.snippet_max_tokens,
+            Mode::Code => options.code_max_tokens,
+            Mode::Explain => options.explain_max_tokens,
         } as usize;
         let n_ctx = ctx.n_ctx();
         if tokens.is_empty() || tokens.len() + max_new > n_ctx as usize {

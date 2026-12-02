@@ -12,7 +12,8 @@
 //! 3. **load** it on-device with llama.cpp ([`engine`], cargo feature `llama`), and
 //! 4. turn requests such as "list files sorted by size" plus the session context (remote OS,
 //!    shell, cwd, recent commands, selection) into **one** validated command with a short
-//!    explanation, or into a multi-line snippet.
+//!    explanation, or into a multi-line snippet; and, in the code editor, rewrite or write code
+//!    and explain code ([`code`]).
 //!
 //! [`ModelManager`] ties the pieces together and exposes the status shown in the UI.
 //!
@@ -52,6 +53,7 @@
 #![forbid(unsafe_code)]
 
 pub mod catalog;
+pub mod code;
 pub mod download;
 pub mod engine;
 mod error;
@@ -59,6 +61,7 @@ pub mod manager;
 pub mod prompt;
 
 pub use catalog::{MODELS, ModelEntry, Tier, default_model};
+pub use code::{CodeEdit, CodeEditRequest, CodeExplanation, ExplainRequest};
 pub use download::{DownloadSpec, Downloader, Progress, UrlPolicy};
 pub use engine::{Engine, EngineOptions, is_available};
 pub use error::{Error, Result};
