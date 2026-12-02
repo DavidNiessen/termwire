@@ -153,6 +153,105 @@ test.describe('editor', () => {
     await expect(docTab(page, 'app.ts')).not.toHaveAttribute('data-dirty');
   });
 
+  test('app shortcuts work in the editor, its editing keys stay', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    const inEditor = () =>
+      page.evaluate(() => Boolean(document.activeElement?.closest('.monaco-editor')));
+    await editorLines(page).click();
+
+    // Mod+K opens the command palette (not one of Monaco's Mod+K chords); Esc gives the
+    // keyboard back to the editor.
+    await page.keyboard.press('Control+k');
+    await expect(page.locator('[cmdk-input]')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[cmdk-input]')).toHaveCount(0);
+    await expect.poll(inEditor).toBe(true);
+
+    // Editing keys: Ctrl+/ toggles the line comment, Alt+↓/↑ move the line, Ctrl+S saves.
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('Control+/');
+    await expect(editorLines(page)).toContainText('// interface Check {');
+    await page.keyboard.press('Control+/');
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.keyboard.press('Control+s');
+    const file = () => readText(page, `${HOME}/Projects/site/app.ts`);
+    await expect.poll(file).toMatch(/^ {2}name: string;\ninterface Check \{\n/);
+    await page.keyboard.press('Alt+ArrowUp');
+    await page.keyboard.press('Control+s');
+    await expect.poll(file).toMatch(/^interface Check \{\n {2}name/);
+    await expect(docTab(page, 'app.ts')).not.toHaveAttribute('data-dirty');
+    // Monaco's command list does not show the Mod+K chords, which can no longer start.
+    await page.keyboard.press('F1');
+    await page.keyboard.type('Fold All');
+    const row = page.locator('.quick-input-list .monaco-list-row', { hasText: /^Fold All$/ });
+    await expect(row.first()).toBeVisible();
+    await expect(row.first().locator('.monaco-keybinding-key')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect.poll(inEditor).toBe(true);
+
+    // Splits: Ctrl+Shift+D splits the editor, Alt+←/→ move between the panes, Ctrl+Shift+Enter
+    // maximizes the one with the keyboard.
+    await page.keyboard.press('Control+Shift+d');
+    await expect(editorPanes(page)).toHaveCount(2);
+    const focusedPane = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('[data-editor-pane]')].findIndex((p) =>
+          p.contains(document.activeElement),
+        ),
+      );
+    await expect.poll(focusedPane).toBe(1);
+    await expect.poll(inEditor).toBe(true);
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect.poll(focusedPane).toBe(0);
+    await expect.poll(inEditor).toBe(true);
+    await page.keyboard.press('Control+Shift+Enter');
+    await expect(editorPanes(page)).toHaveCount(1);
+    await page.keyboard.press('Control+Shift+Enter');
+    await expect(editorPanes(page)).toHaveCount(2);
+
+    // Tabs: Ctrl+T opens a terminal tab, Ctrl+Shift+Tab goes back, Ctrl+, opens the settings.
+    const tabs = await tabBar(page).getByRole('tab').count();
+    await editorLines(page).click();
+    await page.keyboard.press('Control+t');
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(tabs + 1);
+    await expect(terminals(page)).toHaveCount(1);
+    await page.keyboard.press('Control+Shift+Tab');
+    await expect(editorPanes(page)).toHaveCount(2);
+    await editorLines(page).click();
+    await page.keyboard.press('Control+,');
+    await expect(page.getByRole('button', { name: 'Editor' }).first()).toBeVisible();
+    await expect(editorPanes(page)).toHaveCount(0);
+  });
+
+  test('app shortcuts work in the viewers and the project explorer', async ({ page }) => {
+    await unlock(page);
+    const palette = page.locator('[cmdk-input]');
+    await paletteOpen(page, 'Open file', `${HOME}/Documents/notes.md`);
+    await page.getByRole('radio', { name: 'Preview' }).click();
+    await page.locator('article.md-preview').getByRole('heading', { name: 'Notes' }).click();
+    await page.keyboard.press('Control+k');
+    await expect(palette).toBeFocused();
+    await page.keyboard.press('Escape');
+
+    await paletteOpen(page, 'Open file', `${HOME}/Downloads/firmware.bin`);
+    const hex = page.getByRole('textbox', { name: 'Hex view of firmware.bin' });
+    await hex.locator('[data-o="0"][data-pane="hex"]').click();
+    await page.keyboard.press('Control+k');
+    await expect(palette).toBeFocused();
+    await page.keyboard.press('Escape');
+
+    // In the project explorer's tree too.
+    await focusEditor(page);
+    await page.keyboard.press('Control+b');
+    const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+    await explorer.getByRole('treeitem').first().click();
+    await page.keyboard.press('Control+k');
+    await expect(palette).toBeFocused();
+    await page.keyboard.press('Escape');
+  });
+
   test('asks about unsaved files before locking', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/Projects/site/style.css`);
@@ -702,6 +801,28 @@ test.describe('editor', () => {
     await expect
       .poll(() => readText(page, `${HOME}/Projects/site/app.ts`))
       .toMatch(/^\/\/ vim was here\n/);
+    // App shortcuts work in Vim too (Ctrl+K), and Vim keeps its control keys (Ctrl+R redoes).
+    await page.keyboard.press('Control+k');
+    await expect(page.locator('[cmdk-input]')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect
+      .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.monaco-editor'))))
+      .toBe(true);
+    await page.keyboard.type('ggdd');
+    await expect(editorLines(page)).not.toContainText('vim was here');
+    await page.keyboard.type('u');
+    await expect(editorLines(page)).toContainText('vim was here');
+    await page.keyboard.press('Control+r');
+    await expect(editorLines(page)).not.toContainText('vim was here');
+    await page.keyboard.type('u');
+    await expect(editorLines(page)).toContainText('vim was here');
+    // Ctrl+O jumps back in Vim (elsewhere it opens a file).
+    await page.keyboard.type('gg');
+    await page.keyboard.type('G');
+    await expect(statusBar(page)).not.toContainText('Ln 1,');
+    await page.keyboard.press('Control+o');
+    await expect(statusBar(page)).toContainText('Ln 1,');
+    await expect(page.getByLabel('File path')).toHaveCount(0);
     await page.keyboard.type(':q');
     await page.keyboard.press('Enter');
     await expect(docTab(page, 'app.ts')).toHaveCount(0);
