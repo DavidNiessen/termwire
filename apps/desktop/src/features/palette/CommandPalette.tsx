@@ -90,7 +90,21 @@ import { primaryBinding, useKeymap, type ShortcutId } from './shortcuts';
 const itemCls =
   'flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3 [&>svg]:size-4 [&>svg]:text-muted';
 
-export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImport: () => void }) {
+interface PaletteProps {
+  onLock: () => void;
+  onImport: () => void;
+}
+
+/**
+ * The command palette. Its commands are only built while it is open: not each time the app's
+ * store changes (a tab's title, a split's layout once a divider is let go…).
+ */
+export function CommandPalette(props: PaletteProps) {
+  const open = useApp((s) => s.paletteOpen);
+  return open ? <Palette {...props} /> : null;
+}
+
+function Palette({ onLock, onImport }: PaletteProps) {
   const { t } = useTranslation();
   const platform = usePlatform();
   const {
