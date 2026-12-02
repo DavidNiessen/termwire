@@ -46,6 +46,8 @@ export interface TerminalSettings {
   blockRendering: boolean;
   /** Exit status and duration at the right of each block (block rendering). */
   blockStatus: boolean;
+  /** Where the prompt sits in block rendering (see [`InputPosition`]). */
+  inputPosition: InputPosition;
   /** Tell when a command that ran at least this many seconds finishes in the background. */
   notifyAfterSeconds: number;
   /** `# what you want` at the prompt asks the local AI (when it is on). */
@@ -80,6 +82,14 @@ export interface TerminalSettings {
   /** The context chips of Termwire's prompt, in order. */
   promptChips: ChipId[];
 }
+
+/**
+ * Where the prompt sits in block rendering, as Warp's "Input position": `classic` starts at the
+ * top and follows the output down, as a plain terminal does; `bottom` keeps it at the bottom of
+ * the pane with the blocks above it (newest right above it); `top` keeps it at the top with the
+ * blocks under it, newest first. Full-screen programs take the whole pane in every one.
+ */
+export type InputPosition = 'classic' | 'bottom' | 'top';
 
 /** A user-defined output highlighting rule. */
 export interface HighlightRule {
@@ -122,6 +132,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   commandBlocks: true,
   blockRendering: true,
   blockStatus: false,
+  inputPosition: 'classic',
   notifyAfterSeconds: 10,
   aiHashPrompt: true,
   contextBar: false,

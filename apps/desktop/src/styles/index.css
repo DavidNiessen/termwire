@@ -856,6 +856,32 @@
   overflow: hidden;
   flex: none;
 }
+/*
+ * Input position (Settings → Terminal): pinned to the bottom, the room above the blocks while
+ * they do not fill the pane; pinned to the top, the live part comes first (the blocks under it,
+ * newest first), sticks to the top and is set off from the blocks below it.
+ */
+.vp-spacer {
+  flex: 1 0 0;
+}
+.vp-input-top > .vp-live {
+  order: -1;
+}
+.vp-input-top > .vp-live-sep {
+  border-top: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 18%, transparent);
+}
+.vp-input-top > .vp-live.vp-live-sticky {
+  top: 0;
+  bottom: auto;
+}
+.vp-input-top > .vp-live.vp-live-floating {
+  box-shadow: 0 12px 24px -16px rgb(0 0 0 / 0.35);
+}
+/* The header of the block scrolled through sticks under the input. */
+.vp-input-top .vp-card-head {
+  top: var(--vp-cover, 0px);
+}
 
 /* A command that does not exist: a dashed red underline, as in Warp (inputHighlight.ts). */
 .terminal-host .tw-input-error {

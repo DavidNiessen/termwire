@@ -767,6 +767,185 @@ test('the prompt never covers the output of the blocks above it', async ({ page,
   }
 });
 
+/** Where the live part (the prompt) and the cards are, relative to the scroll area. */
+const placement = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('[data-testid="terminal-scroll"]')?.getBoundingClientRect();
+    const live = document.querySelector('.vp-live')?.getBoundingClientRect();
+    const cards = [...document.querySelectorAll('[data-testid="block-card"]')].map((el) => ({
+      text: el.textContent,
+      top: el.getBoundingClientRect().top,
+      bottom: el.getBoundingClientRect().bottom,
+    }));
+    if (!view || !live) return null;
+    return {
+      liveTop: live.top - view.top,
+      liveBottom: view.bottom - live.bottom,
+      cards: cards.map((c) => ({ ...c, top: c.top - view.top, bottom: c.bottom - view.top })),
+      liveStart: live.top - view.top,
+      liveEnd: live.bottom - view.top,
+    };
+  });
+
+test('input position: pinned to the bottom keeps the prompt at the bottom of the pane', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page, { inputPosition: 'bottom' });
+  const scroll = page.getByTestId('terminal-scroll');
+  await expect(scroll).toHaveAttribute('data-input', 'bottom');
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('echo one\r');
+  await page.keyboard.type('echo two\r');
+  await expect(cards.filter({ hasText: 'echo two' })).toHaveCount(1);
+  // Little in it: the prompt at the bottom all the same, the blocks right above it, newest last.
+  await expect.poll(async () => (await placement(page))?.liveBottom).toBeLessThan(2);
+  const p = await placement(page);
+  expect(p?.cards[0]?.top).toBeGreaterThan(100);
+  expect(p?.cards.at(-1)?.text).toContain('echo two');
+  expect(Math.abs((p?.cards.at(-1)?.bottom ?? 0) - (p?.liveStart ?? 99))).toBeLessThan(2);
+  await page.screenshot({ path: 'test-results/input-bottom.png' });
+  // More than fits: still at the bottom, clear of the output above it.
+  await page.keyboard.type('help\r');
+  await expect(cards.filter({ hasText: 'trap [-lp]' })).toHaveCount(1);
+  await expect.poll(() => promptClear(page)).toBe('');
+  await expect.poll(async () => (await placement(page))?.liveBottom).toBeLessThan(2);
+  // A full-screen program takes all of it.
+  await page.keyboard.type("printf '\\e[?1049h'\r");
+  await expect(scroll).toHaveAttribute('data-view', 'fullscreen');
+  await expect(scroll).toHaveAttribute('data-input', 'classic');
+  await page.keyboard.type("printf '\\e[?1049l'\r");
+  await expect(scroll).toHaveAttribute('data-view', 'blocks');
+  await expect.poll(async () => (await placement(page))?.liveBottom).toBeLessThan(2);
+});
+
+test('input position: pinned to the top lists the blocks under the prompt, newest first', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  test.slow();
+  await openRouter(page);
+  // Chosen in Settings → Terminal.
+  await page.getByRole('tab', { name: /Home/ }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('input position');
+  const position = page.getByRole('radiogroup', { name: 'Input position' });
+  await expect(position.getByRole('radio', { name: 'Classic' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await position.getByRole('radio', { name: 'Pinned to top' }).click();
+  await page
+    .getByRole('tablist', { name: 'Tabs' })
+    .getByRole('tab', { name: /router/ })
+    .click();
+  const scroll = page.getByTestId('terminal-scroll');
+  await expect(scroll).toHaveAttribute('data-input', 'top');
+  await page.locator('.xterm-helper-textarea').first().focus();
+
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('echo one\r');
+  await page.keyboard.type('echo two\r');
+  await expect(cards.filter({ hasText: 'echo two' })).toHaveCount(1);
+  // The prompt at the top, the blocks under it: newest first, the login message last.
+  await expect.poll(async () => (await placement(page))?.liveTop).toBeLessThan(2);
+  await expect(cards.first()).toContainText('echo two');
+  await expect(cards.nth(1)).toContainText('echo one');
+  await expect(cards.last()).toContainText('Welcome to router');
+  const p = await placement(page);
+  expect(Math.abs((p?.cards[0]?.top ?? 0) - (p?.liveEnd ?? 99))).toBeLessThan(2);
+  await page.screenshot({ path: 'test-results/input-top.png' });
+
+  // A running command's output grows down from the prompt, above the blocks.
+  await page.keyboard.type('tail -f /var/log/syslog\r');
+  await expect.poll(async () => (await placement(page))?.liveEnd).toBeGreaterThan(200);
+  const running = await placement(page);
+  expect(running?.liveTop).toBeLessThan(2);
+  expect(running?.cards[0]?.top).toBeGreaterThanOrEqual((running?.liveEnd ?? 0) - 1);
+  await page.keyboard.press('Control+c');
+  await expect(cards.first()).toContainText('tail -f');
+  await expect.poll(async () => (await placement(page))?.liveTop).toBeLessThan(2);
+
+  // Output longer than the pane: the newest block starts right under the prompt.
+  await page.keyboard.type('help\r');
+  await expect(cards.first()).toContainText('trap [-lp]');
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeLessThan(2);
+  const help = cards.first();
+  await expect(help.locator('header')).toContainText('help');
+
+  // Scrolling down goes back in time; the prompt stays on top, over the blocks.
+  const live = page.locator('.vp-live');
+  await scroll.hover();
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
+  await expect(live).toHaveClass(/vp-live-floating/);
+  await expect.poll(async () => (await placement(page))?.liveTop).toBeLessThan(2);
+  // The header of the block scrolled through sticks under the prompt.
+  await expect
+    .poll(async () => {
+      const head = await help.locator('header').boundingBox();
+      const box = await live.boundingBox();
+      return head && box ? Math.abs(head.y - (box.y + box.height)) : 99;
+    })
+    .toBeLessThan(2);
+  // Escape goes back up to the prompt.
+  await page.keyboard.press('Escape');
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeLessThan(2);
+  await expect(live).not.toHaveClass(/vp-live-floating/);
+  // So does running a command.
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
+  await page.keyboard.type('echo three\r');
+  await expect(cards.first()).toContainText('echo three');
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeLessThan(2);
+
+  // Selecting blocks goes down from the prompt: the newest first, then older ones.
+  const selected = page.locator('[data-testid="block-card"][data-selected]');
+  await page.keyboard.press('Control+Shift+ArrowDown');
+  await expect(selected).toContainText('echo three');
+  await page.keyboard.press('ArrowDown');
+  await expect(selected).toContainText('trap [-lp]');
+  await page.keyboard.press('ArrowUp');
+  await expect(selected).toContainText('echo three');
+  await page.keyboard.press('ArrowUp');
+  await expect(selected).toHaveCount(0);
+
+  // Find reaches the blocks under the prompt.
+  await page.keyboard.press('Control+Shift+f');
+  await page.getByRole('textbox', { name: 'Search output' }).fill('Welcome');
+  await expect(page.getByText('1/1', { exact: true })).toBeVisible();
+  await expect(page.locator('.vp-card-current')).toBeInViewport();
+  await page.keyboard.press('Escape');
+
+  // A full-screen program takes all of the pane, then the blocks come back under the prompt.
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.type("printf '\\e[?1049h'\r");
+  await expect(scroll).toHaveAttribute('data-view', 'fullscreen');
+  await expect(cards).toHaveCount(0);
+  await page.keyboard.type("printf '\\e[?1049l'\r");
+  await expect(scroll).toHaveAttribute('data-view', 'blocks');
+  await expect(cards.first()).toContainText("printf '\\e[?1049h'");
+  await expect.poll(async () => (await placement(page))?.liveTop).toBeLessThan(2);
+});
+
+test('input position: classic follows the output down from the top', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const scroll = page.getByTestId('terminal-scroll');
+  await expect(scroll).toHaveAttribute('data-input', 'classic');
+  await page.keyboard.type('echo one\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo one' })).toHaveCount(1);
+  // The blocks from the top, the prompt right under them with room left below.
+  const p = await placement(page);
+  expect(p?.cards[0]?.top).toBeLessThan(2);
+  expect(p?.cards.at(-1)?.text).toContain('echo one');
+  expect(Math.abs((p?.cards.at(-1)?.bottom ?? 0) - (p?.liveStart ?? 99))).toBeLessThan(2);
+  expect(p?.liveBottom).toBeGreaterThan(200);
+  await page.screenshot({ path: 'test-results/input-classic.png' });
+});
+
 test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await page.goto('/?platform=linux&prompt=termwire');
