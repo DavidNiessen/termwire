@@ -159,22 +159,22 @@ test('opens a host from the new-tab dialog and splits it like a terminal', async
 test('selects files with modifier clicks and the keyboard, then deletes them', async ({ page }) => {
   const p = local(page);
   const footer = p.locator('footer');
-  await expect(footer).toHaveText('9 items');
+  await expect(footer).toHaveText('10 items');
   await row(p, 'Documents').click();
   await row(p, 'photo.jpg').click({ modifiers: ['Shift'] });
-  await expect(footer).toContainText('8 of 9 selected');
+  await expect(footer).toContainText('9 of 10 selected');
   await row(p, 'Downloads').click({ modifiers: ['ControlOrMeta'] });
-  await expect(footer).toContainText('7 of 9 selected');
+  await expect(footer).toContainText('8 of 10 selected');
   await expect(row(p, 'Downloads')).toHaveAttribute('aria-selected', 'false');
 
   await page.keyboard.press('Escape');
-  await expect(footer).toHaveText('9 items');
+  await expect(footer).toHaveText('10 items');
   await page.keyboard.press('ControlOrMeta+a');
-  await expect(footer).toContainText('9 of 9 selected');
+  await expect(footer).toContainText('10 of 10 selected');
 
   await row(p, 'deploy.sh').click();
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(footer).toContainText('2 of 9 selected');
+  await expect(footer).toContainText('2 of 10 selected');
   await expect(row(p, 'photo.jpg')).toHaveAttribute('aria-selected', 'true');
 
   await page.keyboard.press('Delete');
@@ -184,7 +184,7 @@ test('selects files with modifier clicks and the keyboard, then deletes them', a
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await expect(row(p, 'deploy.sh')).toHaveCount(0);
   await expect(row(p, 'photo.jpg')).toHaveCount(0);
-  await expect(footer).toHaveText('7 items');
+  await expect(footer).toHaveText('8 items');
 });
 
 test('right-click acts on the whole selection', async ({ page }) => {
@@ -199,7 +199,7 @@ test('right-click acts on the whole selection', async ({ page }) => {
   // Right-clicking an unselected entry selects just that one.
   await row(p, 'photo.jpg').click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeVisible();
-  await expect(p.locator('footer')).toContainText('1 of 9 selected');
+  await expect(p.locator('footer')).toContainText('1 of 10 selected');
 });
 
 test('drags a selection into a folder and back up via the path bar', async ({ page }) => {
