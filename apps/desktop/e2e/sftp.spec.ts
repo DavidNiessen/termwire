@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * File explorer tabs: opened like terminal tabs (the new-tab menu and dialog, the palette, a
- * shortcut), one pane or two once split, browsing this device and saved hosts over SFTP.
+ * shortcut) and split like them into panes, browsing this device and saved hosts over SFTP.
  * Against the mock core's file systems (`src/lib/ipc/mockFs.ts`: home `/home/you`, hosts at
  * `/home/deploy`).
  */
@@ -20,11 +20,10 @@ test.beforeEach(async ({ page }, info) => {
 });
 
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Tabs' });
-/** The file explorer tab on screen (the others stay mounted, hidden). */
-const view = (page: Page) => page.locator('[data-explorer-tab]').filter({ visible: true });
-const local = (page: Page) => view(page).getByRole('region', { name: 'This device' });
-const pane = (page: Page, side: 'left' | 'right') =>
-  view(page).locator(`section[data-drop-side="${side}"]`);
+/** The file explorers on screen, in reading order (other tabs stay mounted, hidden). */
+const panes = (page: Page) => page.locator('section[data-explorer-pane]').filter({ visible: true });
+const pane = (page: Page, n: number) => panes(page).nth(n);
+const local = (page: Page) => panes(page).and(page.getByRole('region', { name: 'This device' }));
 const row = (p: Locator, name: string) =>
   p.getByRole('listbox', { name: 'Files' }).getByRole('option', { name: new RegExp(`^${name}`) });
 
@@ -37,10 +36,17 @@ async function newExplorer(page: Page, item: string, host?: string) {
   if (host) await page.getByRole('menuitem', { name: host }).click();
 }
 
-/** Splits the tab and shows host `name` in the new right pane. */
+/** Splits the file explorer from its own Split menu. */
+async function split(page: Page, item = 'Split right') {
+  await panes(page).first().getByRole('button', { name: 'Split', exact: true }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+/** Splits the tab and shows host `name` in the new pane on the right. */
 async function openRemote(page: Page, name = 'api-prod-eu-1'): Promise<Locator> {
-  await view(page).getByRole('button', { name: 'Split', exact: true }).click();
-  const right = pane(page, 'right');
+  await split(page);
+  const right = page.locator('section[data-explorer-pane]').filter({ visible: true }).nth(1);
+  await expect(right).toBeVisible();
   await right.getByRole('button', { name: 'Choose a location' }).click();
   await page.getByRole('menuitem', { name }).click();
   await expect(row(right, 'logs')).toBeVisible();
@@ -71,16 +77,16 @@ test('opens file explorer tabs like terminal tabs, each with its own place', asy
   await newExplorer(page, 'File explorer on a host', 'api-prod-eu-1');
   const prod = tabs(page).getByRole('tab', { name: /^api-prod-eu-1/ });
   await expect(prod).toHaveAttribute('aria-selected', 'true');
-  await expect(view(page).getByRole('region', { name: 'api-prod-eu-1' })).toBeVisible();
-  await row(pane(page, 'left'), 'logs').dblclick();
+  await expect(page.getByRole('region', { name: 'api-prod-eu-1' })).toBeVisible();
+  await row(pane(page, 0), 'logs').dblclick();
   await expect(prod).toHaveText(/api-prod-eu-1: logs/);
-  await expect(row(pane(page, 'left'), 'access.log')).toBeVisible();
+  await expect(row(pane(page, 0), 'access.log')).toBeVisible();
 
   // Switching tabs keeps each tab's folder and selection.
   await home.click();
   await row(local(page), 'report.pdf').click();
   await prod.click();
-  await expect(row(pane(page, 'left'), 'access.log')).toBeVisible();
+  await expect(row(pane(page, 0), 'access.log')).toBeVisible();
   await home.click();
   await expect(row(local(page), 'report.pdf')).toHaveAttribute('aria-selected', 'true');
 
@@ -94,7 +100,7 @@ test('opens file explorer tabs like terminal tabs, each with its own place', asy
   await expect(logs).toHaveCount(0);
   await page.keyboard.press('Control+Shift+t');
   await expect(logs).toHaveAttribute('aria-selected', 'true');
-  await expect(row(pane(page, 'left'), 'access.log')).toBeVisible();
+  await expect(row(pane(page, 0), 'access.log')).toBeVisible();
 
   // Ctrl+Shift+H opens another one on this device; the palette has entries too.
   await page.keyboard.press('Control+Shift+h');
@@ -108,7 +114,7 @@ test('opens file explorer tabs like terminal tabs, each with its own place', asy
   );
 });
 
-test('opens a host from the new-tab dialog and splits on demand', async ({ page }) => {
+test('opens a host from the new-tab dialog and splits it like a terminal', async ({ page }) => {
   await page.getByRole('button', { name: 'New tab', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New tab' });
   await dialog.getByPlaceholder(/Search hosts/).fill('web-staging');
@@ -117,23 +123,37 @@ test('opens a host from the new-tab dialog and splits on demand', async ({ page 
     'aria-selected',
     'true',
   );
-  await expect(pane(page, 'right')).toHaveCount(0);
+  await expect(panes(page)).toHaveCount(1);
+  const closeButtons = page.getByRole('button', { name: /^Close pane/ });
+  await expect(closeButtons).toHaveCount(0);
 
-  // Beside a host the second pane opens on this device.
-  await view(page).getByRole('button', { name: 'Split', exact: true }).click();
-  await expect(view(page).getByRole('region', { name: 'web-staging' })).toBeVisible();
-  await expect(row(local(page), 'Documents')).toBeVisible();
-  // Closing the left pane leaves this device filling the tab.
-  await pane(page, 'left').getByRole('button', { name: 'Close pane' }).click();
-  await expect(pane(page, 'right')).toHaveCount(0);
-  await expect(view(page).getByRole('region', { name: 'web-staging' })).toHaveCount(0);
+  // Split right: a split tab of two file explorers, the new one on this device beside a host.
+  await split(page);
+  await expect(panes(page)).toHaveCount(2);
+  await expect(pane(page, 0)).toHaveAttribute('aria-label', 'web-staging');
+  await expect(row(pane(page, 1), 'Documents')).toBeVisible();
+  // The panes are in the tab, not in the tab bar; each has a header with its actions.
+  await expect(tabs(page).getByRole('tab')).toHaveCount(3); // the Vault, this one and the first
+  await expect(closeButtons).toHaveCount(2);
+  // Closing the web-staging pane leaves this device as a file explorer tab of its own.
+  await page.getByRole('button', { name: /^Close pane web-staging/ }).click();
+  await expect(closeButtons).toHaveCount(0);
+  await expect(panes(page)).toHaveCount(1);
+  await expect(tabs(page).getByRole('tab', { selected: true })).toHaveText('This device: you');
+  await expect(tabs(page).getByRole('tab')).toHaveCount(3);
   await expect(row(local(page), 'Documents')).toBeVisible();
 
-  // Beside this device: this device's home folder again, then another place from the picker.
-  await view(page).getByRole('button', { name: 'Split', exact: true }).click();
-  await expect(view(page).getByRole('region', { name: 'This device' })).toHaveCount(2);
-  await pane(page, 'right').getByRole('button', { name: 'Close pane' }).click();
-  await expect(view(page).getByRole('region', { name: 'This device' })).toHaveCount(1);
+  // Split down from the keyboard shortcut: this device's home folder again. Ctrl+W closes the
+  // focused pane, as in terminal splits.
+  await page.keyboard.press('Control+Alt+Shift+d');
+  await expect(local(page)).toHaveCount(2);
+  await expect(page.getByRole('separator', { name: 'Resize panes' })).toHaveAttribute(
+    'aria-orientation',
+    'horizontal',
+  );
+  await page.keyboard.press('Control+w');
+  await expect(local(page)).toHaveCount(1);
+  await expect(closeButtons).toHaveCount(0);
 });
 
 test('selects files with modifier clicks and the keyboard, then deletes them', async ({ page }) => {
@@ -173,8 +193,8 @@ test('right-click acts on the whole selection', async ({ page }) => {
   await row(p, 'report.pdf').click({ modifiers: ['ControlOrMeta'] });
   await row(p, 'report.pdf').click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Delete 2 items' })).toBeVisible();
-  // One pane: nothing to copy to.
-  await expect(page.getByRole('menuitem', { name: /Copy to other pane/ })).toHaveCount(0);
+  // No other file explorer in the tab: nothing to copy to.
+  await expect(page.getByRole('menuitem', { name: /Copy to/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // Right-clicking an unselected entry selects just that one.
   await row(p, 'photo.jpg').click({ button: 'right' });

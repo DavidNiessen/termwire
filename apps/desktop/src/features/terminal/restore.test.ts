@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Tab, TerminalTab } from '@/stores/app';
 
+import { useShownDirs } from '../sftp/store';
 import { leaf } from '../workspaces/paneTree';
 import { restoreTabs, snapshot } from './restore';
 
@@ -69,55 +70,144 @@ describe('restoring tabs', () => {
     expect(active).toBe(ws?.id);
   });
 
-  it('restores file explorer tabs with the places and folders of their panes', () => {
+  it('restores file explorer tabs and splits that mix terminals and file explorers', () => {
+    useShownDirs.setState({ dirs: { y: { place: 'local', path: '/home/you' } } });
     const tabs: Tab[] = [
       {
         id: 'x',
         kind: 'explorer',
         title: 'web-1: app',
-        left: { kind: 'remote', hostId: 'h1', path: '/srv/app' },
-        right: { kind: 'local', path: null },
+        place: { kind: 'remote', hostId: 'h1', path: '/srv/app' },
       },
+      {
+        id: 'w',
+        kind: 'workspace',
+        title: 'Mixed',
+        layout: {
+          type: 'split',
+          direction: 'row',
+          children: [leaf('t'), leaf('y')],
+          sizes: [0.6, 0.4],
+        },
+        panes: ['t', 'y'],
+        zoomed: null,
+        broadcast: false,
+        focused: 'y',
+        templateId: null,
+      },
+      term('t', { workspace: 'w', protocol: 'local', hostId: null, cwd: '/srv' }),
       {
         id: 'y',
         kind: 'explorer',
-        title: 'Downloads',
+        title: 'Home',
         customTitle: true,
-        left: { kind: 'local', path: '/home/you/Downloads' },
-        right: null,
+        // The home folder: saved as the folder it showed.
+        place: { kind: 'local', path: null },
+        workspace: 'w',
       },
     ];
-    const snap = snapshot(tabs, 'y');
+    const snap = snapshot(tabs, 'w');
     expect(snap.active).toBe(1);
+    expect(snap.tabs.map((t) => t.kind)).toEqual(['explorer', 'workspace']);
     const { tabs: restored, active } = restoreTabs(snap);
-    expect(restored).toHaveLength(2);
-    const [x, y] = restored;
+    expect(restored).toHaveLength(4);
+    const [x, ws, t, y] = restored;
     expect(x).toMatchObject({
       kind: 'explorer',
       title: 'web-1: app',
-      left: { kind: 'remote', hostId: 'h1', path: '/srv/app' },
-      right: { kind: 'local', path: null },
+      place: { kind: 'remote', hostId: 'h1', path: '/srv/app' },
     });
     expect(x?.id).not.toBe('x');
-    expect(y).toMatchObject({ title: 'Downloads', customTitle: true, right: null });
-    expect(active).toBe(y?.id);
+    expect(ws?.kind === 'workspace' && ws.panes).toEqual([t?.id, y?.id]);
+    expect(ws?.kind === 'workspace' && ws.layout).toEqual({
+      type: 'split',
+      direction: 'row',
+      children: [leaf(t?.id ?? ''), leaf(y?.id ?? '')],
+      sizes: [0.6, 0.4],
+    });
+    expect(t).toMatchObject({ kind: 'terminal', cwd: '/srv', workspace: ws?.id });
+    expect(y).toMatchObject({
+      kind: 'explorer',
+      title: 'Home',
+      customTitle: true,
+      place: { kind: 'local', path: '/home/you' },
+      workspace: ws?.id,
+    });
+    expect(active).toBe(ws?.id);
   });
 
-  it('skips saved explorer tabs it does not understand', () => {
-    const { tabs } = restoreTabs({
+  it('restores two-pane file explorer tabs of older versions as splits', () => {
+    const { tabs, active } = restoreTabs({
       tabs: [
-        { kind: 'explorer', title: 'x', left: { kind: 'ftp' } as never, right: null },
         {
           kind: 'explorer',
-          title: 'y',
-          left: { kind: 'local', path: 3 } as never,
+          title: 'web-1: app',
+          left: { kind: 'remote', hostId: 'h1', path: '/srv/app' },
+          right: { kind: 'local', path: null },
+        },
+        {
+          kind: 'explorer',
+          title: 'Downloads',
+          customTitle: true,
+          left: { kind: 'local', path: '/home/you/Downloads' },
+          right: null,
+        },
+      ] as never,
+      active: 1,
+    });
+    expect(tabs).toHaveLength(4);
+    const [ws, left, right, single] = tabs;
+    expect(ws).toMatchObject({ kind: 'workspace', title: 'web-1: app' });
+    expect(ws?.kind === 'workspace' && ws.layout).toEqual({
+      type: 'split',
+      direction: 'row',
+      children: [leaf(left?.id ?? ''), leaf(right?.id ?? '')],
+      sizes: [0.5, 0.5],
+    });
+    expect(left).toMatchObject({
+      kind: 'explorer',
+      place: { kind: 'remote', hostId: 'h1', path: '/srv/app' },
+      workspace: ws?.id,
+    });
+    expect(right).toMatchObject({ place: { kind: 'local', path: null }, workspace: ws?.id });
+    expect(single).toMatchObject({
+      title: 'Downloads',
+      customTitle: true,
+      place: { kind: 'local', path: '/home/you/Downloads' },
+      workspace: undefined,
+    });
+    expect(active).toBe(single?.id);
+  });
+
+  it('skips saved file explorers it does not understand', () => {
+    const { tabs } = restoreTabs({
+      tabs: [
+        { kind: 'explorer', title: 'x', place: { kind: 'ftp' } as never },
+        { kind: 'explorer', title: 'y', place: { kind: 'local', path: 3 } as never },
+        // An old two-pane tab whose second pane is unreadable: a single file explorer.
+        {
+          kind: 'explorer',
+          title: 'z',
+          left: { kind: 'local', path: '/tmp' },
           right: { kind: 'remote' } as never,
+        } as never,
+        // A split whose file explorer is unreadable: the terminal on its own.
+        {
+          kind: 'workspace',
+          title: 'w',
+          panes: [
+            { title: 'sh', hostId: null, protocol: 'local' },
+            { kind: 'explorer', title: 'bad', place: { kind: 'ftp' } as never },
+          ],
+          layout: null,
         },
       ],
       active: null,
     });
     expect(tabs).toEqual([
-      expect.objectContaining({ title: 'y', left: { kind: 'local', path: null }, right: null }),
+      expect.objectContaining({ title: 'y', place: { kind: 'local', path: null } }),
+      expect.objectContaining({ title: 'z', place: { kind: 'local', path: '/tmp' } }),
+      expect.objectContaining({ kind: 'terminal', title: 'sh', workspace: undefined }),
     ]);
   });
 });

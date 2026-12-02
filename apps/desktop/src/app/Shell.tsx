@@ -31,7 +31,7 @@ import { EMPTY } from '@/lib/empty';
 import type { VaultStatus } from '@/lib/ipc';
 import { isApple, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useGroups, useHosts, useSettings } from '@/lib/queries';
-import { VAULT_TAB, isPinnedTab, useApp, type Tab } from '@/stores/app';
+import { VAULT_TAB, isHiddenPane, isPinnedTab, useApp, type Tab } from '@/stores/app';
 
 import { ForwardingView } from '../features/forwarding/ForwardingView';
 import { GroupInspector } from '../features/hosts/GroupInspector';
@@ -52,7 +52,7 @@ import {
   type ShortcutOverrides,
 } from '../features/palette/shortcuts';
 import { SettingsView } from '../features/settings/SettingsView';
-import { ExplorerGlobals, ExplorerView } from '../features/sftp/ExplorerView';
+import { ExplorerGlobals, ExplorerPane } from '../features/sftp/ExplorerView';
 import { LOCAL, openExplorer } from '../features/sftp/store';
 import { RunbooksView } from '../features/runbooks/RunbooksView';
 import { SnippetsView } from '../features/snippets/SnippetsView';
@@ -82,6 +82,7 @@ import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/te
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
 import { useTerminalFocusReturn } from '../features/terminal/focusReturn';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
+import { terminalOfTab } from '../features/workspaces/paneFocus';
 import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { EditorView } from '../features/editor/EditorView';
@@ -224,7 +225,7 @@ function useShortcuts(onLock: () => void) {
         case 'splitDown': {
           const id = currentTabId();
           const kind = s.tabs.find((x) => x.id === id)?.kind;
-          if (id && (kind === 'terminal' || kind === 'workspace')) {
+          if (id && (kind === 'terminal' || kind === 'explorer' || kind === 'workspace')) {
             splitPane(id, action === 'splitRight' ? 'right' : 'bottom');
           } else handled = false;
           break;
@@ -375,11 +376,12 @@ function Inspector() {
 function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
   const sidePanelOpen = useApp((s) => s.sidePanelOpen);
   const explorerOpen = useExplorer((s) => s.open);
+  const all = useApp((s) => s.tabs);
   const bp = useBreakpoint();
   return (
     <>
       {tabs.map((tab) => {
-        if (tab.kind === 'terminal' && tab.workspace) return null;
+        if (isHiddenPane(tab)) return null;
         const active = tab.id === activeTab;
         return (
           <div
@@ -402,7 +404,12 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
               ) : null}
               {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
               {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
-              {tab.kind === 'explorer' ? <ExplorerView tab={tab} /> : null}
+              {tab.kind === 'explorer' ? (
+                // A tab or pane dragged onto a plain file explorer tab splits it.
+                <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
+                  <ExplorerPane pane={tab} />
+                </div>
+              ) : null}
               {tab.kind === 'editor' ? <EditorView tab={tab} active={active} /> : null}
             </div>
             {active &&
@@ -418,9 +425,7 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
                 )}
               >
                 <TerminalSidePanel
-                  tabId={
-                    tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id
-                  }
+                  tabId={terminalOfTab(tab, all)?.id ?? tab.id}
                   hostId={tab.kind === 'terminal' ? tab.hostId : null}
                 />
               </div>
@@ -499,6 +504,7 @@ function SidePanelSheet() {
   const { t } = useTranslation();
   const bp = useBreakpoint();
   const tab = useApp((s) => s.tabs.find((x) => x.id === s.activeTab));
+  const terminal = useApp((s) => terminalOfTab(tab, s.tabs));
   const open = useApp((s) => s.sidePanelOpen);
   const setOpen = useApp((s) => s.setSidePanelOpen);
   // Phones only: wider screens show the panel beside or over the terminal (SessionArea).
@@ -513,7 +519,7 @@ function SidePanelSheet() {
     >
       <TerminalSidePanel
         variant="sheet"
-        tabId={tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id}
+        tabId={terminal?.id ?? tab.id}
         hostId={tab.kind === 'terminal' ? tab.hostId : null}
       />
     </Sheet>
@@ -684,10 +690,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
   const hosts = useHosts().data ?? EMPTY;
   const [importOpen, setImportOpen] = useState(false);
   const [selectedPhoneTab, setPhoneTab] = useState<PhoneTab>('vault');
-  const sessionTabs = useMemo(
-    () => tabs.filter((x) => !(x.kind === 'terminal' && x.workspace)),
-    [tabs],
-  );
+  const sessionTabs = useMemo(() => tabs.filter((x) => !isHiddenPane(x)), [tabs]);
   const inSession = !isPinnedTab(activeTab) && sessionTabs.some((x) => x.id === activeTab);
 
   // Opening Settings from elsewhere (palette, shortcuts) switches to that tab.

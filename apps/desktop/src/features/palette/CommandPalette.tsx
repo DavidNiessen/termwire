@@ -51,7 +51,7 @@ import { Dialog } from '@/components/ui/overlay';
 import { useHosts, useSnippets } from '@/lib/queries';
 import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
-import { VAULT_TAB, useApp } from '@/stores/app';
+import { VAULT_TAB, isHiddenPane, useApp } from '@/stores/app';
 
 import { editorOfGroup } from '../editor/CodeEditor';
 import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../editor/dataCommands';
@@ -121,10 +121,15 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
   };
   const activeTerminal = tabs.find((x) => x.id === activeTab && x.kind === 'terminal');
   // Panes of splits and editor terminal panels are reached through their tab.
-  const listed = tabs.filter((x) => !(x.kind === 'terminal' && x.workspace));
+  const listed = tabs.filter((x) => !isHiddenPane(x));
   const recent = useEditor((st) => st.recent);
   const keymap = useKeymap((st) => st.keymap);
   const current = tabs.find((x) => x.id === activeTab);
+  const splittable =
+    current?.kind === 'terminal' || current?.kind === 'explorer' || current?.kind === 'workspace';
+  // What a split adds besides a pane like the one split: the other kind.
+  const focusedId = current?.kind === 'workspace' ? current.focused : current?.id;
+  const other = tabs.find((x) => x.id === focusedId)?.kind === 'explorer' ? 'terminal' : 'explorer';
 
   const action = (
     label: string,
@@ -586,7 +591,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   'renameTab',
                 )
               : null}
-            {current?.kind === 'terminal' || current?.kind === 'workspace'
+            {splittable
               ? action(
                   t('shortcuts.splitRight'),
                   <Columns2 />,
@@ -595,13 +600,29 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   'splitRight',
                 )
               : null}
-            {current?.kind === 'terminal' || current?.kind === 'workspace'
+            {splittable
               ? action(
                   t('shortcuts.splitDown'),
                   <Rows2 />,
                   () => splitPane(current.id, 'bottom'),
                   ['split', 'pane', 'horizontal'],
                   'splitDown',
+                )
+              : null}
+            {splittable
+              ? action(
+                  t(other === 'terminal' ? 'panes.splitRightTerminal' : 'panes.splitRightExplorer'),
+                  other === 'terminal' ? <SquareTerminal /> : <FolderOpen />,
+                  () => splitPane(current.id, 'right', other),
+                  ['split', 'pane', 'files', 'sftp', 'shell'],
+                )
+              : null}
+            {splittable
+              ? action(
+                  t(other === 'terminal' ? 'panes.splitDownTerminal' : 'panes.splitDownExplorer'),
+                  other === 'terminal' ? <SquareTerminal /> : <FolderOpen />,
+                  () => splitPane(current.id, 'bottom', other),
+                  ['split', 'pane', 'files', 'sftp', 'shell'],
                 )
               : null}
             {current?.kind === 'workspace' && current.panes.length > 1

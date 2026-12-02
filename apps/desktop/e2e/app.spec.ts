@@ -767,6 +767,7 @@ test('reaches the vault menu, palette, file explorer and session tools from a ph
   await expect(files.getByRole('option', { name: /^Documents/ })).toBeVisible();
   // Split: one pane at a time, switched from the bar above them.
   await files.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Split right', exact: true }).click();
   const panes = page.getByRole('tablist', { name: 'Panes' });
   await expect(panes.getByRole('tab')).toHaveCount(2);
   await panes.getByRole('tab').nth(1).click();

@@ -11,8 +11,8 @@ import {
   type DropSource,
 } from './dnd';
 
-const L = { tabId: 't1', side: 'left' } as const;
-const R = { tabId: 't1', side: 'right' } as const;
+const L = { paneId: 'p1' } as const;
+const R = { paneId: 'p2' } as const;
 const left = (paths: string[], fsKey = 'local'): DropSource => ({ pane: L, fsKey, paths });
 
 describe('drop validation', () => {
@@ -22,8 +22,8 @@ describe('drop validation', () => {
     expect(validateDrop(from, R, 'host:1', '/srv')).toBe('copy');
     // Both panes on the same file system: still a copy (streamed through the queue).
     expect(validateDrop(from, R, 'local', '/home/you/Projects')).toBe('copy');
-    // The same side of another file explorer tab is another pane.
-    expect(validateDrop(from, { tabId: 't2', side: 'left' }, 'local', '/tmp')).toBe('copy');
+    // Another file explorer tab is another pane too.
+    expect(validateDrop(from, { paneId: 't2' }, 'local', '/tmp')).toBe('copy');
   });
 
   it('refuses a folder onto itself or into its descendants', () => {
@@ -71,21 +71,21 @@ describe('drop validation', () => {
 describe('drop targets', () => {
   it('resolves the innermost folder inside a pane', () => {
     document.body.innerHTML = `
-      <div data-explorer-tab="t1">
-        <section data-drop-side="right" data-drop-path="/home/deploy">
+      <div data-drop-pane="p2">
+        <section data-explorer-pane="p2" data-drop-path="/home/deploy">
           <nav><button id="crumb" data-drop-path="/home">home</button></nav>
           <div id="row" data-drop-path="/home/deploy/app"><span id="name">app</span></div>
           <div id="file"><span id="fname">a.txt</span></div>
         </section>
       </div>
-      <section data-drop-side="left" data-drop-path="/tmp"><span id="stray">x</span></section>
+      <section data-explorer-pane="p3"><span id="stray">x</span></section>
       <div id="outside" data-drop-path="/x"></div>`;
     const el = (id: string) => document.getElementById(id);
     expect(dropTargetFromElement(el('name'))).toEqual({ ...R, path: '/home/deploy/app' });
     expect(dropTargetFromElement(el('fname'))).toEqual({ ...R, path: '/home/deploy' });
     expect(dropTargetFromElement(el('crumb'))).toEqual({ ...R, path: '/home' });
     expect(dropTargetFromElement(el('outside'))).toBeNull();
-    // A pane outside a file explorer tab is no target.
+    // A file explorer without a folder (still loading) is no target.
     expect(dropTargetFromElement(el('stray'))).toBeNull();
     expect(dropTargetFromElement(null)).toBeNull();
   });

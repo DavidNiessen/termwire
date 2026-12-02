@@ -95,7 +95,7 @@ export function dropInto(
   target: DropTarget,
   op: DropOp,
 ): Promise<boolean> {
-  const to = paneOf(target.tabId, target.side);
+  const to = paneOf(target.paneId);
   if (!to) return Promise.resolve(false);
   return op === 'move'
     ? moveInto(from, paths, target.path)

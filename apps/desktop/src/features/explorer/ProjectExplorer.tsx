@@ -53,16 +53,20 @@ import { parentDir } from '../sftp/paths';
 import { terminalCwd, useTerminalCwd } from '../terminal/cwdStore';
 import { sourcesOf } from '../terminal/fileLinks';
 import { sendInput, terminalRegistry } from '../terminal/registry';
+import { terminalOfTab } from '../workspaces/paneFocus';
 import { useExplorer, type ExplorerView } from './store';
 
-/** The terminal the explorer follows: the active terminal tab, or the focused pane of a split. */
+/**
+ * The terminal the explorer follows: the active terminal tab, or the focused pane of a split
+ * (while a file explorer pane is focused, the split's terminal pane focused last).
+ */
 export function useExplorerTerminal(): TerminalTab | null {
-  return useApp((s) => {
-    const tab = s.tabs.find((t) => t.id === s.activeTab);
-    const id = tab?.kind === 'workspace' ? (tab.focused ?? tab.panes[0]) : tab?.id;
-    const term = s.tabs.find((t) => t.id === id);
-    return term?.kind === 'terminal' ? term : null;
-  });
+  return useApp((s) =>
+    terminalOfTab(
+      s.tabs.find((t) => t.id === s.activeTab),
+      s.tabs,
+    ),
+  );
 }
 
 /** How the folder shown was chosen, and where it is. */

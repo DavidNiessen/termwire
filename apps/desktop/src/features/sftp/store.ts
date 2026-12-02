@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * File explorer tabs: what their panes show. A tab has one pane, or two side by side once it
- * is split; each pane shows a place (this device, or a saved host over SFTP) at a folder. The
- * places live in the tab itself (`ExplorerTab` in the app store), so every tab keeps its own
- * and they come back with the tab (reopen closed tab, restore after unlock).
+ * File explorers: what they show. A file explorer is a tab of its own or a pane of a split tab
+ * (next to terminals and other file explorers, see `features/workspaces`); each shows a place
+ * (this device, or a saved host over SFTP) at a folder. The place lives in the explorer's tab
+ * entry (`ExplorerTab` in the app store), so every explorer keeps its own and it comes back
+ * with the tab (reopen closed tab, restore after unlock).
  */
+import { create } from 'zustand';
+
 import { newId, type Host } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import { queryClient } from '@/lib/queries';
-import { useApp, type ExplorerTab } from '@/stores/app';
+import { useApp, type ExplorerTab, type Tab } from '@/stores/app';
 
 /** A place and the folder shown there (`null`: the home folder). */
 export type PaneSource =
   { kind: 'local'; path: string | null } | { kind: 'remote'; hostId: string; path: string | null };
-
-export type Side = 'left' | 'right';
 
 /** This device, at the home folder. */
 export const LOCAL: PaneSource = { kind: 'local', path: null };
@@ -30,11 +31,11 @@ export function samePlace(a: PaneSource, b: PaneSource): boolean {
 }
 
 /**
- * Where the second pane of a split opens: this device beside a host (to copy files between
- * them), otherwise the home folder of the same place.
+ * Where a file explorer split off another one opens: this device beside a host (to copy files
+ * between them), otherwise the home folder of the same place.
  */
-export function splitPlace(left: PaneSource): PaneSource {
-  return left.kind === 'remote' ? LOCAL : { ...left, path: null };
+export function splitPlace(place: PaneSource): PaneSource {
+  return place.kind === 'remote' ? LOCAL : { ...place, path: null };
 }
 
 /** What a place is called: "This device" or the host's label. */
@@ -46,81 +47,120 @@ export function placeName(
   return hosts?.find((h) => h.id === place.hostId)?.label ?? i18n.t('sftp.remote');
 }
 
-/** The tab's title: the place, and the folder shown there once it is known. */
+/** The explorer's title: the place, and the folder shown there once it is known. */
 export function explorerTitle(place: string, dir: string | null): string {
   if (!dir) return place;
   const folder = dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
   return `${place}: ${folder}`;
 }
 
-/** A new file explorer tab (not opened yet) showing `left`. */
-export function explorerTab(
-  left: PaneSource,
-  title: string,
-  right: PaneSource | null = null,
-): ExplorerTab {
-  return { id: newId(), kind: 'explorer', title, left, right };
+/** A new file explorer (not opened yet) showing `place`. */
+export function explorerTab(place: PaneSource, title: string = placeName(place)): ExplorerTab {
+  return { id: newId(), kind: 'explorer', title, place };
 }
 
-function explorer(tabId: string): ExplorerTab | null {
-  const tab = useApp.getState().tabs.find((t) => t.id === tabId);
+function explorer(id: string, tabs: Tab[] = useApp.getState().tabs): ExplorerTab | null {
+  const tab = tabs.find((t) => t.id === id);
   return tab?.kind === 'explorer' ? tab : null;
 }
 
-/** What pane `side` of tab `tabId` shows, if the tab has that pane. */
-export function paneOf(tabId: string, side: Side): PaneSource | null {
-  const tab = explorer(tabId);
-  return tab ? tab[side] : null;
+/** What file explorer `id` (a tab or a pane) shows, if there is one. */
+export function paneOf(id: string): PaneSource | null {
+  return explorer(id)?.place ?? null;
 }
 
-/** Shows `source` in pane `side` of tab `tabId`. */
-export function setPane(tabId: string, side: Side, source: PaneSource): void {
-  if (explorer(tabId)) useApp.getState().updateTab(tabId, { [side]: source });
-}
-
-/** Splits tab `tabId` into two panes (see {@link splitPlace}). */
-export function splitTab(tabId: string): void {
-  const tab = explorer(tabId);
-  if (tab && !tab.right) useApp.getState().updateTab(tabId, { right: splitPlace(tab.left) });
-}
-
-/** Closes pane `side` of a split tab; the other pane fills the tab again. */
-export function closeSplit(tabId: string, side: Side = 'right'): void {
-  const tab = explorer(tabId);
-  if (!tab?.right) return;
-  useApp
-    .getState()
-    .updateTab(tabId, side === 'left' ? { left: tab.right, right: null } : { right: null });
+/** Shows `place` in file explorer `id`. */
+export function setPlace(id: string, place: PaneSource): void {
+  if (explorer(id)) useApp.getState().updateTab(id, { place });
 }
 
 /** Opens a new file explorer tab showing `place`; returns its id. */
 export function openExplorer(place: PaneSource): string {
-  const tab = explorerTab(place, placeName(place));
+  const tab = explorerTab(place);
   useApp.getState().openTab(tab);
   return tab.id;
 }
 
+/** A folder a file explorer has listed, on place `place` (see {@link placeKey}). */
+export interface ShownDir {
+  place: string;
+  path: string;
+}
+
 /**
- * Shows folder `place.path` in a file explorer tab: the active one or another tab that has a
- * pane on that place already (that pane moves to the folder), otherwise a new tab.
+ * The folders file explorers show, by explorer id, once their listing has loaded (`place.path`
+ * is `null` for the home folder until then). Copying to another pane uses them as its target.
+ */
+export const useShownDirs = create<{ dirs: Record<string, ShownDir> }>()(() => ({ dirs: {} }));
+
+/** Records that file explorer `id` shows folder `path` of `place`. */
+export function setShownDir(id: string, place: PaneSource, path: string): void {
+  const key = placeKey(place);
+  useShownDirs.setState((s) => {
+    const cur = s.dirs[id];
+    return cur?.place === key && cur.path === path
+      ? s
+      : { dirs: { ...s.dirs, [id]: { place: key, path } } };
+  });
+}
+
+/**
+ * The folder an explorer showing `place` shows: the one it was asked to show, or for the home
+ * folder the one it listed (`shown`, if on that place).
+ */
+export function dirOn(place: PaneSource, shown: ShownDir | undefined): string | null {
+  return place.path ?? (shown?.place === placeKey(place) ? shown.path : null);
+}
+
+/** The folder file explorer `id` shows (`null`: unknown, or no such explorer). */
+export function shownDir(id: string): string | null {
+  const place = paneOf(id);
+  return place ? dirOn(place, useShownDirs.getState().dirs[id]) : null;
+}
+
+/** The other file explorer panes of the split that explorer `id` is a pane of. */
+export function siblingExplorers(id: string, tabs: Tab[] = useApp.getState().tabs): ExplorerTab[] {
+  const self = explorer(id, tabs);
+  const ws = self?.workspace ? tabs.find((t) => t.id === self.workspace) : undefined;
+  if (ws?.kind !== 'workspace') return [];
+  return ws.panes.flatMap((p) => {
+    const other = p === id ? null : explorer(p, tabs);
+    return other ? [other] : [];
+  });
+}
+
+/** Activates file explorer `id`: its tab, or its split with the pane focused. */
+export function showExplorer(id: string): void {
+  const s = useApp.getState();
+  const tab = explorer(id);
+  const ws = tab?.workspace ? s.tabs.find((t) => t.id === tab.workspace) : undefined;
+  if (ws?.kind === 'workspace') {
+    s.activate(ws.id);
+    s.focusPane(ws.id, id);
+  } else if (tab) {
+    s.activate(id);
+  }
+}
+
+/**
+ * Shows folder `place.path` in a file explorer: the one in view (the active tab, or the split's
+ * focused pane, then its other panes) or another one on that place already (it moves to the
+ * folder), otherwise a new tab.
  */
 export function revealInExplorer(place: PaneSource): string {
   const { tabs, activeTab } = useApp.getState();
-  const candidates = tabs.filter((t): t is ExplorerTab => t.kind === 'explorer');
-  const sorted = [
-    ...candidates.filter((t) => t.id === activeTab),
-    ...candidates.filter((t) => t.id !== activeTab),
-  ];
-  for (const tab of sorted) {
-    const side: Side | null = samePlace(tab.left, place)
-      ? 'left'
-      : tab.right && samePlace(tab.right, place)
-        ? 'right'
-        : null;
-    if (!side) continue;
-    setPane(tab.id, side, place);
-    useApp.getState().activate(tab.id);
-    return tab.id;
-  }
-  return openExplorer(place);
+  const active = tabs.find((t) => t.id === activeTab);
+  const inView = (t: ExplorerTab) =>
+    t.id === activeTab || (active?.kind === 'workspace' && t.workspace === active.id);
+  const focused = (t: ExplorerTab) =>
+    t.id === activeTab || (active?.kind === 'workspace' && active.focused === t.id);
+  const candidates = tabs.filter(
+    (t): t is ExplorerTab => t.kind === 'explorer' && samePlace(t.place, place),
+  );
+  const rank = (t: ExplorerTab) => (focused(t) ? 0 : inView(t) ? 1 : 2);
+  const best = [...candidates].sort((a, b) => rank(a) - rank(b))[0];
+  if (!best) return openExplorer(place);
+  setPlace(best.id, place);
+  showExplorer(best.id);
+  return best.id;
 }

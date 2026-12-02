@@ -33,7 +33,7 @@ import { Kbd, Tooltip } from '@/components/ui/controls';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { formatShortcut, usePlatform } from '@/lib/platform';
-import { VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
+import { VAULT_TAB, isHiddenPane, useApp, type Tab, type TerminalTab } from '@/stores/app';
 
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
 import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
@@ -46,7 +46,6 @@ import {
   splitPane,
 } from '../features/terminal/tabActions';
 import { useEditor } from '../features/editor/store';
-import { closeSplit, splitTab } from '../features/sftp/store';
 import { useExplorer } from '../features/explorer/store';
 import { endedDrag, startDrag, usePaneDrag } from '../features/workspaces/paneDrag';
 
@@ -168,7 +167,7 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
       shortcut: hint('renameTab'),
       onSelect: onRename,
     },
-    ...(tab.kind === 'terminal' || tab.kind === 'workspace'
+    ...(tab.kind === 'terminal' || tab.kind === 'explorer' || tab.kind === 'workspace'
       ? [
           {
             label: t('shortcuts.splitRight'),
@@ -182,21 +181,6 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
             shortcut: hint('splitDown'),
             onSelect: () => splitPane(tab.id, 'bottom'),
           },
-        ]
-      : []),
-    ...(tab.kind === 'explorer'
-      ? [
-          tab.right
-            ? {
-                label: t('explorerTab.closePane'),
-                icon: <X className="size-4" />,
-                onSelect: () => closeSplit(tab.id),
-              }
-            : {
-                label: t('explorerTab.split'),
-                icon: <Columns2 className="size-4" />,
-                onSelect: () => splitTab(tab.id),
-              },
         ]
       : []),
     ...(tab.kind === 'terminal'
@@ -380,6 +364,15 @@ export function TitleBar() {
     .filter(Boolean)
     .join(' ');
   const activeKind = tabs.find((x) => x.id === activeTab)?.kind;
+  const splittable =
+    activeKind === 'terminal' || activeKind === 'explorer' || activeKind === 'workspace';
+  // The split dropdown also offers the other kind of pane than the one split.
+  const focusedKind = useApp((s) => {
+    const tab = s.tabs.find((x) => x.id === s.activeTab);
+    const id = tab?.kind === 'workspace' ? (tab.focused ?? tab.panes[0]) : tab?.id;
+    return s.tabs.find((x) => x.id === id)?.kind;
+  });
+  const other = focusedKind === 'explorer' ? 'terminal' : 'explorer';
 
   return (
     <header
@@ -416,7 +409,7 @@ export function TitleBar() {
             className="flex min-w-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto"
           >
             {tabs.map((tab) =>
-              tab.kind === 'terminal' && tab.workspace ? null : (
+              isHiddenPane(tab) ? null : (
                 <SessionTab
                   key={tab.id}
                   tab={tab}
@@ -452,7 +445,7 @@ export function TitleBar() {
           <span className="hidden flex-1 text-left lg:inline">{t('palette.short')}</span>
           {fmt('palette') ? <Kbd>{fmt('palette')}</Kbd> : null}
         </button>
-        {activeKind === 'terminal' || activeKind === 'workspace' ? (
+        {splittable ? (
           <DropdownMenu
             items={[
               {
@@ -466,6 +459,21 @@ export function TitleBar() {
                 icon: <Rows2 />,
                 shortcut: fmt('splitDown') ?? undefined,
                 onSelect: () => splitPane(activeTab, 'bottom'),
+              },
+              { separator: true },
+              {
+                label: t(
+                  other === 'terminal' ? 'panes.splitRightTerminal' : 'panes.splitRightExplorer',
+                ),
+                icon: other === 'terminal' ? <SquareTerminal /> : <FolderOpen />,
+                onSelect: () => splitPane(activeTab, 'right', other),
+              },
+              {
+                label: t(
+                  other === 'terminal' ? 'panes.splitDownTerminal' : 'panes.splitDownExplorer',
+                ),
+                icon: other === 'terminal' ? <SquareTerminal /> : <FolderOpen />,
+                onSelect: () => splitPane(activeTab, 'bottom', other),
               },
             ]}
             trigger={
