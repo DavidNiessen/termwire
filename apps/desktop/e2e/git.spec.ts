@@ -2,9 +2,9 @@
 /**
  * Git in the editor against the mock core: `~/Projects/site` is a repository on `main` with a
  * changed `app.ts` (not staged), a staged `style.css` and an untracked `TODO.md`
- * (`src/lib/ipc/mockFs.ts`).
+ * (`src/lib/ipc/mockFs.ts`), and two commits by Grace Hopper and Ada Lovelace.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 // The packaged app freezes Object.prototype (tauri.conf.json): Monaco must cope.
 test.beforeEach(async ({ page }) => {
@@ -40,6 +40,27 @@ const changes = (page: Page) => page.getByRole('tree', { name: 'Changes' });
 const row = (page: Page, name: string) =>
   explorer(page).locator(`[data-tree-path="${SITE}/${name}"]`);
 const editorLines = (page: Page) => page.locator('.monaco-editor .view-lines').first();
+
+/** Runs command palette entry `label` (Mod+Shift+P: in the code editor, Mod+K starts chords). */
+async function runPalette(page: Page, label: string) {
+  await page.keyboard.press('Control+Shift+p');
+  await page.locator('[cmdk-input]').fill(label);
+  await page.keyboard.press('Enter');
+}
+
+/** Clicks button `action` of file `path` in a group of the Changes view (shown on hover). */
+async function rowAction(group: Locator, path: string, action: string) {
+  const r = group.locator(`[data-git-file="${path}"]`);
+  await r.hover();
+  await r.locator(`[data-git-action="${action}"]`).click();
+}
+
+/** Clicks button `action` of a group's header (shown on hover). */
+async function groupAction(group: Locator, action: string) {
+  const button = group.locator(`[data-git-action="${action}"]`);
+  await group.locator('> div').first().hover();
+  await button.click();
+}
 
 test.describe('git', () => {
   test.skip(({ isMobile }) => isMobile, 'needs a hardware keyboard');
@@ -118,6 +139,142 @@ test.describe('git', () => {
     await page.keyboard.press('Control+s');
     await expect(row(page, 'index.html').locator('[data-git-letter="M"]')).toBeVisible();
     await expect(docTab(page, 'index.html').locator('[data-git-letter="M"]')).toBeVisible();
+  });
+
+  test('stages, unstages and discards files', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', SITE);
+    await explorer(page).click();
+    await page.keyboard.press('Control+Shift+g');
+    const view = changes(page);
+    const staged = view.getByRole('treeitem', { name: 'Staged Changes' });
+    const unstaged = view.getByRole('treeitem', { name: 'Changes', exact: true });
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toBeVisible();
+
+    // One file: stage it, then unstage it again.
+    await rowAction(unstaged, 'app.ts', 'stage');
+    await expect(staged.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toHaveCount(0);
+    await rowAction(staged, 'app.ts', 'unstage');
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await expect(staged.locator('[data-git-file]')).toHaveCount(1);
+
+    // A whole group.
+    await groupAction(unstaged, 'stage-all');
+    await expect(staged.locator('[data-git-file]')).toHaveCount(3);
+    await expect(unstaged).toHaveCount(0);
+    await groupAction(staged, 'unstage-all');
+    await expect(staged).toHaveCount(0);
+    await expect(unstaged.locator('[data-git-file]')).toHaveCount(3);
+
+    // Discarding asks first; cancelling keeps the change.
+    await rowAction(unstaged, 'app.ts', 'discard');
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(dialog).toContainText('Discard the changes of app.ts?');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await rowAction(unstaged, 'app.ts', 'discard');
+    await dialog.getByRole('button', { name: 'Discard Changes' }).click();
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toHaveCount(0);
+    await expect(row(page, 'app.ts').locator('[data-git-letter]')).toHaveCount(0);
+
+    // An untracked file is deleted.
+    await rowAction(unstaged, 'TODO.md', 'discard');
+    await expect(dialog).toContainText('untracked file or folder is deleted');
+    await dialog.getByRole('button', { name: 'Delete' }).click();
+    await expect(view.locator('[data-git-file="TODO.md"]')).toHaveCount(0);
+  });
+
+  test('commits what is staged and amends the last commit', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', SITE);
+    await explorer(page).click();
+    await page.keyboard.press('Control+Shift+g');
+    const view = changes(page);
+    const staged = view.getByRole('treeitem', { name: 'Staged Changes' });
+    const unstaged = view.getByRole('treeitem', { name: 'Changes', exact: true });
+    await expect(staged.locator('[data-git-file="style.css"]')).toBeVisible();
+    const message = page.getByRole('textbox', { name: 'Commit message' });
+    const commit = page.getByRole('button', { name: 'Commit', exact: true });
+    await expect(commit).toBeDisabled();
+
+    await message.fill('Style the title');
+    await expect(commit).toBeEnabled();
+    await message.press('Control+Enter');
+    await expect(
+      page.locator('[data-sonner-toast]').getByText(/^Committed [0-9a-f]{7}$/),
+    ).toBeVisible();
+    await expect(staged).toHaveCount(0);
+    await expect(message).toHaveValue('');
+    await expect(statusBar(page)).toContainText('↑2');
+
+    // Amend: an empty message keeps the last one.
+    await rowAction(unstaged, 'app.ts', 'stage');
+    await expect(staged.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await page.getByLabel('Amend last commit').check();
+    await page.getByRole('button', { name: 'Amend', exact: true }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText(/Amended the last commit/),
+    ).toBeVisible();
+    await expect(staged).toHaveCount(0);
+
+    // The new commit is in the file's history, under its kept message.
+    await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await runPalette(page, 'File History');
+    const history = page.getByRole('dialog');
+    await expect(history.locator('[data-git-commit]').first()).toContainText('Style the title');
+  });
+
+  test('shows who last changed the current line', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', SITE);
+    await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    const blame = page.locator('.monaco-editor:visible .tw-git-blame');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+Home');
+    await expect(blame).toHaveCount(1);
+    await expect(blame).toContainText('Grace Hopper');
+    await expect(blame).toContainText('Start the status page');
+    // Line 4 is changed and not committed.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+    await expect(blame).toContainText('You, not committed yet');
+
+    // An edited line shows nothing; unchanged lines still do.
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type('// ');
+    await expect(blame).toHaveCount(0);
+    await page.keyboard.press('ArrowDown');
+    await expect(blame).toContainText('Grace Hopper');
+
+    // Taking the edit out again brings it back (the document still has unsaved changes).
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Delete');
+    await expect(editorLines(page)).toContainText('interface Check {');
+    await expect(blame).toContainText('Grace Hopper');
+  });
+
+  test('compares a version from the file history with the file', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', SITE);
+    await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await runPalette(page, 'File History');
+    const history = page.getByRole('dialog');
+    const items = history.locator('[data-git-commit]');
+    await expect(items).toHaveCount(2);
+    await expect(items.first()).toContainText('Show the uptime of every check');
+    await expect(items.first()).toContainText('Ada Lovelace');
+    await expect(items.nth(1)).toContainText('Start the status page');
+
+    await items.nth(1).click();
+    const tab = page.locator('[data-doc-tab]:visible', { hasText: '↔ Working Tree' });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toContainText(/app\.ts \([0-9a-f]{7} ↔ Working Tree\)/);
+    const diff = page.locator('.monaco-diff-editor:visible');
+    await expect(diff.locator('.editor.original')).toContainText('latency: number');
+    await expect(diff.locator('.editor.modified')).toContainText('export function summary');
   });
 
   test('says when a folder is not in a repository', async ({ page }) => {
