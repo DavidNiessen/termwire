@@ -10,7 +10,7 @@ import { commands, errorMessage } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import { useApp, type FileRef } from '@/stores/app';
 
-import { ensureDoc } from './documents';
+import { collect, ensureDoc } from './documents';
 import { fileName } from './fileTypes';
 import { activeEditorTab, openEditorTab } from './open';
 import {
@@ -95,4 +95,24 @@ export function openDiff(a: FileRef, b: FileRef, tabId?: string): void {
   ensureWorkspace(target, null);
   showDoc(target, id, false);
   useApp.getState().activate(target);
+}
+
+/**
+ * Shows comparison `id` (named `name`) of `original` with document `modified` (git changes).
+ * A document the comparison showed before on its right side is let go.
+ */
+export function showDiff(
+  id: string,
+  name: string,
+  original: DiffSide,
+  modified: string,
+  tabId?: string,
+): void {
+  const before = useEditor.getState().docs[id]?.diff?.modified;
+  addDiff(id, name, original, modified);
+  const target = tabId ?? targetTab();
+  ensureWorkspace(target, null);
+  showDoc(target, id, false);
+  useApp.getState().activate(target);
+  if (before && before !== modified) collect([before]);
 }

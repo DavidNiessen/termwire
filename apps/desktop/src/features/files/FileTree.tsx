@@ -56,6 +56,27 @@ export function sortEntries(entries: FileEntry[]): FileEntry[] {
   });
 }
 
+/** A mark next to an entry (git status in the editor's explorer). */
+export interface EntryDecoration {
+  /** A letter (`M`, `U`…) for files; `null` shows a dot (a folder with changes inside). */
+  letter: string | null;
+  tone: 'success' | 'warning' | 'danger' | 'info';
+  title?: string;
+}
+
+export const TONE_TEXT: Record<EntryDecoration['tone'], string> = {
+  success: 'text-success',
+  warning: 'text-warning',
+  danger: 'text-danger',
+  info: 'text-info',
+};
+export const TONE_BG: Record<EntryDecoration['tone'], string> = {
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  info: 'bg-info',
+};
+
 interface Row {
   entry: FileEntry;
   depth: number;
@@ -78,6 +99,8 @@ export interface FileTreeProps {
   onSelect?: (entry: FileEntry) => void;
   className?: string;
   label: string;
+  /** A mark for an entry (its name takes the mark's colour). */
+  decorate?: (entry: FileEntry) => EntryDecoration | null;
 }
 
 function isUnder(dir: string, path: string): boolean {
@@ -97,6 +120,7 @@ export function FileTree({
   onSelect,
   className,
   label,
+  decorate,
 }: FileTreeProps) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -365,6 +389,7 @@ export function FileTree({
           const e = r.entry;
           const isSel = e.path === selected;
           const isFocus = e.path === tabStop;
+          const mark = decorate?.(e) ?? null;
           const row = (
             <div
               role="treeitem"
@@ -409,7 +434,29 @@ export function FileTree({
                 ) : null}
               </span>
               <EntryIcon name={e.name} kind={e.kind} open={r.open} />
-              <span className="min-w-0 flex-1 truncate">{e.name}</span>
+              <span className={cn('min-w-0 flex-1 truncate', mark && TONE_TEXT[mark.tone])}>
+                {e.name}
+              </span>
+              {mark ? (
+                mark.letter ? (
+                  <span
+                    title={mark.title}
+                    data-git-letter={mark.letter}
+                    className={cn(
+                      'w-3 shrink-0 text-center font-mono text-[11px] font-bold',
+                      TONE_TEXT[mark.tone],
+                    )}
+                  >
+                    {mark.letter}
+                  </span>
+                ) : (
+                  <span
+                    aria-hidden
+                    data-git-dot=""
+                    className={cn('mx-[3px] size-1.5 shrink-0 rounded-full', TONE_BG[mark.tone])}
+                  />
+                )
+              ) : null}
             </div>
           );
           return menuFor ? (

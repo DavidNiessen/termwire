@@ -32,12 +32,15 @@ import type { FileRef } from '@/stores/app';
 import { primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts';
 import { copyText, openTerminalAt, openWithSystem } from '../files/actions';
 import { EntryIcon } from '../files/fileIcons';
+import { TONE_TEXT } from '../files/FileTree';
 import { breadcrumbs } from '../sftp/SftpView';
 import { parentDir } from '../sftp/paths';
 import { closeDoc, closeDocs, reloadDoc, saveDoc, switchViewer } from './documents';
 import { EmptyGroup } from './EmptyGroup';
 import { hasSource, viewerFor } from './fileTypes';
 import { openDiffWithDisk } from './diff';
+import { GitLetter } from './git/GitLetter';
+import { useFileDecoration } from './git/status';
 import {
   focusGroup,
   MAX_GROUPS,
@@ -90,6 +93,7 @@ function DocTab({ tabId, group, doc, active, focused }: TabProps) {
   const { t } = useTranslation();
   const hint = useHint();
   const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
+  const git = useFileDecoration(doc.ref);
   const preview = group.preview === doc.id;
   const close = () => void closeDoc(tabId, group.id, doc.id);
   const others = group.docs.filter((d) => d !== doc.id);
@@ -222,7 +226,10 @@ function DocTab({ tabId, group, doc, active, focused }: TabProps) {
         )}
       >
         <EntryIcon name={doc.name} kind="file" className="size-3.5" />
-        <span className={cn('min-w-0 truncate', preview && 'italic')}>{doc.name}</span>
+        <span className={cn('min-w-0 truncate', preview && 'italic', git && TONE_TEXT[git.tone])}>
+          {doc.name}
+        </span>
+        {git ? <GitLetter change={git.change} className="shrink-0" /> : null}
         <button
           type="button"
           aria-label={t('editor.closeNamed', { name: doc.name })}

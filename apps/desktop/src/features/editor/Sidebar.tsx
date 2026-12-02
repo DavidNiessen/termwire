@@ -24,7 +24,7 @@ import {
   SquareTerminal,
   Trash2,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
@@ -46,12 +46,18 @@ import {
   renameEntry,
   revealInSftp,
 } from '../files/actions';
-import { collapseAll as collapseTree, FileTree, refreshTree } from '../files/FileTree';
+import {
+  collapseAll as collapseTree,
+  FileTree,
+  refreshTree,
+  type EntryDecoration,
+} from '../files/FileTree';
 import { useFilesStore } from '../files/store';
 import { primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts';
 import { parentDir } from '../sftp/paths';
 import { openDiff } from './diff';
 import { hasSource, viewerFor } from './fileTypes';
+import { decorationFor, repoFor, useGit } from './git/status';
 import { openFolder, openInEditor, setRoot } from './open';
 import { pickFolder } from './pickers';
 import { SIDEBAR_PANELS } from './sidebarPanels';
@@ -116,7 +122,11 @@ function RailButton({
 export function ActivityRail({ tabId, w }: { tabId: string; w: EditorWorkspace }) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
-  const badges = useSidebarBadges();
+  const root = useApp((s) => {
+    const tab = s.tabs.find((x) => x.id === tabId);
+    return tab?.kind === 'editor' ? tab.root : null;
+  });
+  const badges = useSidebarBadges(root);
   const set = (view: SidebarView) =>
     updateWorkspace(tabId, (x) => ({ ...x, sidebar: x.sidebar === view ? null : view }));
   return (
@@ -150,10 +160,16 @@ export function ActivityRail({ tabId, w }: { tabId: string; w: EditorWorkspace }
   );
 }
 
-/** Counts shown on the rail (problems). */
-function useSidebarBadges(): Partial<Record<SidebarView, number>> {
+/** Counts shown on the rail (problems, changed files of the folder's repository). */
+function useSidebarBadges(root: FileRef | null): Partial<Record<SidebarView, number>> {
   const problems = useEditor((s) => s.problemCount);
-  return problems > 0 ? { problems } : {};
+  const changes = useGit((s) =>
+    root ? (repoFor(root.source, root.path, s.repos)?.status.files.length ?? 0) : 0,
+  );
+  return {
+    ...(problems > 0 ? { problems } : {}),
+    ...(changes > 0 ? { git: changes } : {}),
+  };
 }
 
 /** The context menu of an entry in a tree (also used by the Files tab). */
@@ -288,6 +304,15 @@ function ExplorerPanel({ tab, w }: { tab: EditorTab; w: EditorWorkspace }) {
   const activeRef = group.active ? docs[group.active]?.ref : null;
   const root = tab.root;
   const treeId = `editor:${tab.id}`;
+  const repos = useGit((s) => s.repos);
+  const decorate = useCallback(
+    (e: FileEntry): EntryDecoration | null => {
+      if (!root) return null;
+      const d = decorationFor(repoFor(root.source, e.path, repos), e.path, e.kind === 'dir');
+      return d ? { letter: d.letter, tone: d.tone, title: i18n.t(`git.change.${d.change}`) } : null;
+    },
+    [root, repos],
+  );
   if (!root) {
     return (
       <div className="flex flex-col items-start gap-3 p-4">
@@ -395,6 +420,7 @@ function ExplorerPanel({ tab, w }: { tab: EditorTab; w: EditorWorkspace }) {
           openInEditor({ source: root.source, path: e.path, tabId: tab.id, preview: how.preview })
         }
         menuFor={(e) => entryMenu(root.source, e, { tabId: tab.id, compareWith, setCompareWith })}
+        decorate={decorate}
       />
     </div>
   );

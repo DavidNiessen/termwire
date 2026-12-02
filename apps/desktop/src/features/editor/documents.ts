@@ -140,7 +140,10 @@ async function fillModel(id: string, text: string, language: string): Promise<vo
     model.pushEditOperations([], [{ range: model.getFullModelRange(), text }], () => null);
     monaco.editor.setModelLanguage(model, lang);
   } else {
-    const uri = uriFor(monaco, doc.ref, doc.name);
+    // Snapshots (a file's committed version) get a URI of their own: several can share a name.
+    const uri = id.startsWith('snapshot:')
+      ? monaco.Uri.from({ scheme: 'twsnapshot', path: `/${id.slice(9)}/${doc.name}` })
+      : uriFor(monaco, doc.ref, doc.name);
     monaco.editor.getModel(uri)?.dispose();
     model = monaco.editor.createModel(text, lang, uri);
     models.set(id, model);
@@ -255,6 +258,20 @@ export function newUntitled(language = 'plaintext', text = ''): string {
     updateDoc(id, { state: 'ready', dirty: text.length > 0 });
     if (text.length > 0) savedVersion.set(id, -1);
   });
+  return id;
+}
+
+let snapshotCount = 0;
+
+/**
+ * A read-only document with fixed text that belongs to no file (a file as committed or
+ * staged in git), named `name`, in `language`.
+ */
+export function newSnapshot(name: string, text: string, language: string): string {
+  snapshotCount += 1;
+  const id = `snapshot:${String(snapshotCount)}`;
+  addDoc({ ...freshDoc(id, null, name, 'text'), language, readOnly: true });
+  void fillModel(id, text, language).then(() => updateDoc(id, { state: 'ready', readOnly: true }));
   return id;
 }
 
