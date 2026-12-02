@@ -343,6 +343,26 @@ test.describe('editor', () => {
     expect(text.trimEnd().split('\n').at(-1)).toMatch(/^,+$/);
   });
 
+  test('follows .editorconfig', async ({ page }) => {
+    await unlock(page);
+    await invoke(page, 'fs_write_text', {
+      request: {
+        source: { type: 'local' },
+        path: `${HOME}/Projects/.editorconfig`,
+        text: 'root = true\n\n[*.css]\nindent_style = tab\ntab_width = 8\n',
+        encoding: 'utf8',
+        mode: { type: 'overwrite' },
+        staged: null,
+      },
+    });
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/style.css`);
+    await expect(editorLines(page)).toContainText(':root');
+    await expect(statusBar(page)).toContainText('Tab size: 8');
+    // Other files keep the detected indentation.
+    await quickOpen(page, 'app.ts');
+    await expect(statusBar(page)).toContainText('Spaces: 2');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

@@ -96,6 +96,8 @@ If another program changed the file since you opened it, Termwire notices (when 
 
 **Settings → Editor** has **Auto save** (after a pause or when leaving the file), **Format on save**, **Trim trailing whitespace** and **End files with a newline**. Closing a tab or the window, switching vaults or locking the vault by hand with unsaved files asks first. An automatic lock (after inactivity or when the computer sleeps) does not wait: save before you step away.
 
+**EditorConfig**: `.editorconfig` files in a file's folder and the folders above it (up to one with `root = true`) set its `indent_style`, `indent_size`, `tab_width`, `trim_trailing_whitespace` and `insert_final_newline`, and `end_of_line` for new, empty files; they win over the settings. They are read on the file's machine, so projects on servers follow theirs too.
+
 Files larger than **Read-only above (MB)** (8 MB by default) open read-only to stay fast, and binary files open in the [hex viewer](#viewers).
 
 ## Markdown

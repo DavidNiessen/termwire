@@ -12,6 +12,7 @@ import { commands, errorMessage, hasNativeDialogs, type FsSource, type SaveMode 
 import i18n from '@/lib/i18n';
 import type { FileRef } from '@/stores/app';
 
+import { clearEditorConfigCache, editorConfigFor, type EditorConfig } from './editorconfig';
 import { detectLanguage, fileName, languageFor, viewerFor, type ViewerKind } from './fileTypes';
 import { loadMonaco, monacoIfLoaded, type MonacoApi } from './monaco/loader';
 import { registerExtraLanguages } from './monaco/languages';
@@ -185,6 +186,38 @@ async function loadText(id: string, ref: FileRef): Promise<void> {
     readOnly: (file.size ?? 0) > settings.largeFileMb * 1024 * 1024,
     state: 'ready',
   });
+  void applyEditorConfig(id, ref);
+}
+
+/** EditorConfig settings of open documents (see `editorconfig.ts`). */
+const docConfigs = new Map<string, EditorConfig>();
+
+/** Applies the `.editorconfig` files around document `id`'s file to its model. */
+async function applyEditorConfig(id: string, ref: FileRef): Promise<void> {
+  const config = await editorConfigFor(ref.source, ref.path);
+  const model = models.get(id);
+  if (!model || model.isDisposed()) return;
+  docConfigs.set(id, config);
+  const options: MonacoEditor.ITextModelUpdateOptions = {};
+  if (config.indentStyle) options.insertSpaces = config.indentStyle === 'space';
+  const size = config.indentSize ?? config.tabWidth;
+  if (size) {
+    options.indentSize = size;
+    options.tabSize = config.tabWidth ?? size;
+  }
+  if (Object.keys(options).length > 0) model.updateOptions(options);
+  // Line endings only decide for empty files: an existing file keeps its own.
+  const monaco = monacoIfLoaded();
+  if (config.endOfLine && monaco && model.getValueLength() === 0) {
+    model.setEOL(
+      config.endOfLine === 'crlf'
+        ? monaco.editor.EndOfLineSequence.CRLF
+        : monaco.editor.EndOfLineSequence.LF,
+    );
+    updateDoc(id, { eol: config.endOfLine === 'crlf' ? 'CRLF' : 'LF' });
+  } else {
+    updateDoc(id, {});
+  }
 }
 
 async function loadMeta(id: string, ref: FileRef): Promise<void> {
@@ -304,8 +337,15 @@ export function saveAllQuietly(): void {
 }
 
 /** Applies the on-save clean-ups of the settings (formatting, whitespace, final newline). */
-async function beforeSave(model: MonacoEditor.ITextModel): Promise<void> {
-  const s = currentEditorSettings();
+async function beforeSave(model: MonacoEditor.ITextModel, id: string): Promise<void> {
+  const settings = currentEditorSettings();
+  // `.editorconfig` wins over the settings.
+  const config = docConfigs.get(id);
+  const s = {
+    ...settings,
+    trimTrailingWhitespace: config?.trimTrailingWhitespace ?? settings.trimTrailingWhitespace,
+    insertFinalNewline: config?.insertFinalNewline ?? settings.insertFinalNewline,
+  };
   const monaco = monacoIfLoaded();
   if (!monaco) return;
   if (s.formatOnSave) {
@@ -509,7 +549,7 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
   }
   updateDoc(id, { saving: true });
   try {
-    await beforeSave(model);
+    await beforeSave(model, id);
     const { staged, rest } = await stage(model.getValue());
     const saved = await commands.fsWriteText({
       source: ref.source,
@@ -521,6 +561,7 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
     });
     savedVersion.set(id, model.getAlternativeVersionId());
     for (const listener of savedListeners) listener(model);
+    if (fileName(ref.path) === '.editorconfig') clearEditorConfigCache();
     const patch = {
       saving: false,
       dirty: false,
@@ -628,6 +669,7 @@ export function sameStamp(a: string, b: string): boolean {
 // --- Closing ----------------------------------------------------------------------------------
 
 function disposeModel(id: string): void {
+  docConfigs.delete(id);
   listeners.get(id)?.dispose();
   listeners.delete(id);
   savedVersion.delete(id);
