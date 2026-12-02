@@ -8,7 +8,7 @@ import { AppContextMenu } from '@/components/AppContextMenu';
 import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
-import { resetEditorState } from '@/features/editor/lifecycle';
+import { confirmUnsavedAll, guardWindowClose, resetEditorState } from '@/features/editor/lifecycle';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
 import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
@@ -118,25 +118,35 @@ function Root() {
     [qc],
   );
   // Locked by hand: auto-unlock stays off until another unlock method is used.
+  // Locking by hand asks about unsaved files first; automatic locks do not wait.
   const lock = useCallback(() => {
-    void commands.vaultLock('manual').then(onStatus);
+    void confirmUnsavedAll().then((go) => {
+      if (go) void commands.vaultLock('manual').then(onStatus);
+    });
   }, [onStatus]);
+  useEffect(() => guardWindowClose(), []);
   // Locked automatically (inactivity, background): auto-unlock reopens with one click.
   const autoLock = useCallback(() => {
     void commands.vaultLock('auto').then(onStatus);
   }, [onStatus]);
   const switchVault = useCallback(
     (name: string) => {
-      commands.vaultSelect(name).then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
+      void confirmUnsavedAll().then((go) => {
+        if (!go) return;
+        commands.vaultSelect(name).then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
+      });
     },
     [onStatus],
   );
   /** Locks the open vault, then shows the create, restore or pairing screen. */
   const startFlow = useCallback(
     (start: LockScreenStart) => {
-      void commands.vaultLock('auto').then((s) => {
-        setLockStart(start);
-        onStatus(s);
+      void confirmUnsavedAll().then((go) => {
+        if (!go) return;
+        void commands.vaultLock('auto').then((s) => {
+          setLockStart(start);
+          onStatus(s);
+        });
       });
     },
     [onStatus],

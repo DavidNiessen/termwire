@@ -87,6 +87,26 @@ test.describe('editor', () => {
     await expect(docTab(page, 'app.ts')).not.toHaveAttribute('data-dirty');
   });
 
+  test('asks about unsaved files before locking', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/style.css`);
+    await expect(editorLines(page)).toContainText(':root');
+    await editorLines(page).click();
+    await page.keyboard.type('draft ');
+    // Inside the editor Mod+Shift+L selects all occurrences; from the tab strip it locks.
+    await docTab(page, 'style.css').click();
+    await page.keyboard.press('Control+Shift+l');
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(dialog).toContainText('Save changes to style.css?');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(docTab(page, 'style.css')).toHaveAttribute('data-dirty', 'true');
+
+    await docTab(page, 'style.css').click();
+    await page.keyboard.press('Control+Shift+l');
+    await dialog.getByRole('button', { name: "Don't save" }).click();
+    await expect(page.getByLabel('Master password')).toBeVisible();
+  });
+
   test('warns when the file changed on disk', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/deploy.sh`);

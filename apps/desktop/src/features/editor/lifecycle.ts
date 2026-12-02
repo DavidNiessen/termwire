@@ -3,6 +3,9 @@
  * Editor tabs and their workspaces: closing a tab asks about unsaved files that only it shows
  * and frees its documents; locking the vault forgets everything.
  */
+import { getCurrentWindow } from '@tauri-apps/api/window';
+
+import { hasNativeDialogs } from '@/lib/ipc';
 import { useApp } from '@/stores/app';
 
 import { useFilesStore } from '../files/store';
@@ -15,6 +18,32 @@ import { dropWorkspace, resetEditor, useEditor } from './store';
 export async function confirmCloseEditors(ids: string[]): Promise<boolean> {
   const dirty = [...new Set(ids.flatMap((id) => unsavedOnlyIn(id)))];
   return dirty.length === 0 || confirmDiscard(dirty);
+}
+
+/** Asks about every unsaved file (locking by hand, closing the window). `true` to go on. */
+export async function confirmUnsavedAll(): Promise<boolean> {
+  const dirty = Object.values(useEditor.getState().docs)
+    .filter((d) => d.dirty)
+    .map((d) => d.id);
+  return dirty.length === 0 || confirmDiscard(dirty);
+}
+
+/** Closing the window asks about unsaved files first (desktop app only). */
+export function guardWindowClose(): () => void {
+  if (!hasNativeDialogs()) return () => undefined;
+  let asking = false;
+  const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+    if (!Object.values(useEditor.getState().docs).some((d) => d.dirty)) return;
+    event.preventDefault();
+    if (asking) return;
+    asking = true;
+    try {
+      if (await confirmUnsavedAll()) await getCurrentWindow().destroy();
+    } finally {
+      asking = false;
+    }
+  });
+  return () => void unlisten.then((f) => f());
 }
 
 let watching = false;
