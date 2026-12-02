@@ -60,11 +60,19 @@ const instruction = (page: Page) => page.getByLabel('Instruction for the local A
 /** Opens app.ts and selects its second line (`  name: string;`). */
 async function selectNameLine(page: Page) {
   await openFile(page, `${HOME}/Projects/site/app.ts`);
-  await expect(editorLines(page)).toContainText('interface Check');
-  await editorLines(page).click();
-  await page.keyboard.press('Control+Home');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Shift+End');
+  await expect(editorLines(page)).toContainText('interface Check', { timeout: 15_000 });
+  // Until the editor has settled (it places the cursor once the file is shown), keys typed
+  // right away can be undone: select until the status bar shows the selection.
+  await expect(async () => {
+    await editorLines(page).click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+End');
+    await expect(page.locator('footer[aria-label="Status bar"]:visible')).toContainText(
+      /Ln 2, Col \d+ \(\d+ selected\)/,
+      { timeout: 1000 },
+    );
+  }).toPass({ timeout: 20_000 });
 }
 
 test.describe('local AI in the editor', () => {
@@ -150,7 +158,7 @@ test.describe('local AI in the editor', () => {
       },
     });
     await openFile(page, path);
-    await expect(editorLines(page)).toContainText('"tags"');
+    await expect(editorLines(page)).toContainText('"tags"', { timeout: 15_000 });
 
     // The Problems panel lists the error; "Fix with AI" asks for a fix of its line.
     await editorLines(page).click();
