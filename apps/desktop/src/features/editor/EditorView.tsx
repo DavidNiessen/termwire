@@ -126,10 +126,11 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
 
   // Files changed on disk: checked when the tab shows, when the window gets focus, and while
   // it is visible.
-  const visibleKey = visibleDocs.join('\n');
+  // Document ids hold a newline (source and path): key the effect with JSON.
+  const visibleKey = JSON.stringify(visibleDocs);
   useEffect(() => {
-    if (!active || visibleKey === '') return;
-    const ids = visibleKey.split('\n');
+    const ids = JSON.parse(visibleKey) as string[];
+    if (!active || ids.length === 0) return;
     void checkOnDisk(ids);
     const onFocus = () => void checkOnDisk(ids);
     window.addEventListener('focus', onFocus);
