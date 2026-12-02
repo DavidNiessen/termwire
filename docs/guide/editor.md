@@ -1,6 +1,6 @@
 ---
 title: The editor
-description: Termwire's built-in editor — code with syntax highlighting and language servers, Markdown with live preview, images, video, audio, PDF, tables and hex, for files on this device and on your servers.
+description: Termwire's built-in editor — code with syntax highlighting and language servers, Markdown with live preview, JSON and YAML as a tree, Jupyter notebooks, images, video, audio, PDF, tables and hex, for files on this device and on your servers.
 ---
 
 # The editor
@@ -113,6 +113,40 @@ The toolbar formats the selection: headings, bold, italic, strikethrough, inline
 
 **Export as HTML** saves the document as a standalone web page (next to the file by default, on its machine), styled for light and dark mode, with relative images left pointing where they were.
 
+## JSON and YAML
+
+JSON, JSON Lines (`.jsonl`, `.ndjson`) and YAML files open in the editor with a **Source · Split · Tree** switch above them (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> cycles through it, as for Markdown). The **tree** shows the document's structure:
+
+- Objects and lists fold open and closed, with the number of keys or items next to them; values are coloured by type (strings, numbers, booleans, `null`). Small files open two levels deep, large ones at the top level; **Expand all** and **Collapse all** are next to the filter.
+- **Filter keys and values** shows only the paths to the nodes whose key or value contains the text, with the matches marked and counted.
+- Each node's menu (right-click, or the ⋯ at the end of its row) has **Copy path** as JSONPath (`$.hosts[1].name`, `$['key with spaces']`), **Copy jq path** (`.hosts[1].name`, `.["key with spaces"]`), **Copy value** (a string as it is, anything else as JSON) and **Reveal in editor**. The path of the selected node is shown below the tree.
+- Clicking a node in the split view selects it in the text; <kbd>Enter</kbd> (or **Reveal in editor**) jumps there from the tree alone. The arrow keys move through the tree and fold and unfold nodes.
+- The tree follows the text as you type. While the text does not parse, a banner gives the error with its line and column (**Go to error** puts the cursor there) and the tree keeps the last version that did.
+- JSON is read leniently: comments and trailing commas are fine (JSONC), `.json5` files may also use single quotes, unquoted keys, hexadecimal numbers and `Infinity`. JSON Lines files show as a list of their records. A YAML file with several documents (`---`) shows them as a list; aliases show as `*name`. Large integers keep all their digits.
+- Only the rows on screen are drawn, so files of several megabytes stay smooth.
+
+The command palette (and the wand in the toolbar) rewrites a data file, each as one step you can undo:
+
+| Command         | What it does                                                                                                                                                                      |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Format JSON** | Indents the JSON with the file's indentation. JSON with comments is formatted by the editor's own JSON formatter, which keeps them (this is also what **Format document** does)   |
+| **Minify JSON** | Writes the JSON on one line (JSON Lines: each record on its line) without spaces or comments                                                                                      |
+| **Sort keys**   | Sorts the keys of every object alphabetically. JSON is written anew (without comments); YAML keeps its comments, the file's header comment on top and each entry's with the entry |
+
+**Show data tree** in the palette opens the split view. TOML files have no tree.
+
+## Jupyter notebooks
+
+Notebooks (`.ipynb`) open read-only in the **notebook viewer**: Markdown cells rendered like the [Markdown preview](#markdown) (with their attached images), code cells highlighted in the notebook's language with their execution counts (`In [3]:`), and their outputs:
+
+- streams and plain text (standard error tinted), with terminal colours shown and other escape codes removed;
+- images (PNG, JPEG, GIF, WebP, SVG — SVG as an image, so scripts in it never run);
+- HTML outputs, such as pandas tables, sanitised: scripts, styles, frames, forms and event handlers are removed, and images load only when they are embedded in the notebook;
+- Markdown and JSON outputs;
+- errors with their tracebacks in colour.
+
+Cells are drawn in batches as you scroll, so large notebooks open quickly, and very long outputs are cut with a button to show all. The **JSON** switch shows the notebook's JSON in the editor (with the [data tree](#json-and-yaml)); edits there show up in the notebook view. **Open as text** in the ⋯ menu opens the file as plain JSON. Notebooks cannot be run.
+
 ## Viewers
 
 Files that are not text open in a viewer; **Open as text** or **Show as hex** is always one click away.
@@ -123,6 +157,7 @@ Files that are not text open in a viewer; **Open as text** or **Show as hex** is
 | Video: MP4, WebM, MOV, M4V, OGV, MKV              | The system's player (with full screen), speed and loop                                                                                                                                                                                                                                                |
 | Audio: MP3, M4A, AAC, WAV, OGG, Opus, FLAC        | Player with speed and loop                                                                                                                                                                                                                                                                            |
 | PDF                                               | Pages with zoom, page navigation, selectable text and search (highlighted hits, <kbd>Enter</kbd> for the next page with a hit)                                                                                                                                                                        |
+| Jupyter notebooks (`.ipynb`)                      | Cells and outputs, read-only (see [Jupyter notebooks](#jupyter-notebooks))                                                                                                                                                                                                                            |
 | Tables: CSV, TSV                                  | Table with a header row, sorting by column and a row filter; double-click a cell to edit it (<kbd>Enter</kbd> and <kbd>Tab</kbd> move on), add rows, or insert and delete them from a row number's menu                                                                                               |
 | Logs and other large text files                   | Opens at the end, loads earlier parts while you scroll up, **follows** the file as it grows (like `tail -f`, also on servers), filters lines and colours errors and warnings. Files too large for the editor open here read-only; **Follow as log** (in a file's ⋯ menu) opens any text file this way |
 | Anything else that is not text                    | Hex view with offset navigation                                                                                                                                                                                                                                                                       |
