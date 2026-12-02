@@ -674,7 +674,7 @@ function Pane({ tabId, side, source, other, otherDir, hidden = false }: PaneProp
           <Input
             aria-label={t('sftp.filter')}
             placeholder={t('sftp.filter')}
-            className="h-8 w-32 pl-7 text-[13px]"
+            className="h-8 w-24 pl-7 text-[13px] sm:w-32"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
