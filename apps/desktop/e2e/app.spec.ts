@@ -192,13 +192,14 @@ test('opens, closes and reopens terminal tabs from the keyboard', async ({ page,
   await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to localhost');
   await page.keyboard.type('whoami\r');
   // The output of whoami on a line of its own (the prompt line may wrap on narrow screens).
-  await expect.poll(text).toContain('\ndeploy\n');
+  // This device's mock user is `you` (home /home/you).
+  await expect.poll(text).toContain('\nyou\n');
   await page.keyboard.press('Control+Shift+d');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
   await page.keyboard.press('Control+w');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(0);
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
-  await expect.poll(text).toContain('\ndeploy\n');
+  await expect.poll(text).toContain('\nyou\n');
 });
 
 test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) => {
@@ -222,7 +223,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await page.keyboard.press('Control+Alt+Shift+d');
   await expect(closeButtons).toHaveCount(3);
   await expect(dividers).toHaveCount(2);
-  await expect(tabs.getByRole('tab')).toHaveCount(3); // Vault, SFTP and the split
+  await expect(tabs.getByRole('tab')).toHaveCount(4); // Vault, SFTP, Files and the split
   const [left, topRight, bottomRight] = await panes();
   expect(bottomRight.focused).toBe(true);
 
@@ -260,12 +261,12 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
     .first()
     .click();
   await page.getByRole('menuitem', { name: 'Move to new tab' }).click();
-  await expect(tabs.getByRole('tab')).toHaveCount(4);
+  await expect(tabs.getByRole('tab')).toHaveCount(5);
   await expect(closeButtons).toHaveCount(0);
   // …and back into the split by dragging its tab onto a pane's right edge.
-  await tabs.getByRole('tab').nth(2).click();
+  await tabs.getByRole('tab').nth(3).click();
   await expect(closeButtons).toHaveCount(2);
-  const tab = await tabs.getByRole('tab').nth(3).boundingBox();
+  const tab = await tabs.getByRole('tab').nth(4).boundingBox();
   const target = await page.locator('[data-drop-pane][data-focused]').boundingBox();
   if (!tab || !target) throw new Error('tab or pane not visible');
   await page.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2);
@@ -273,7 +274,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await page.mouse.move(target.x + target.width - 10, target.y + target.height / 2, { steps: 8 });
   await expect(page.getByText('Right', { exact: true })).toBeVisible();
   await page.mouse.up();
-  await expect(tabs.getByRole('tab')).toHaveCount(3);
+  await expect(tabs.getByRole('tab')).toHaveCount(4);
   await expect(closeButtons).toHaveCount(3);
 
   // Ctrl+W closes the focused pane; the last one turns back into a plain tab.
@@ -297,7 +298,7 @@ test('saves a split as a workspace and reopens it', async ({ page, isMobile }) =
 
   await page.keyboard.press('Control+Shift+n');
   await page.getByRole('button', { name: /2 connections/ }).click();
-  await expect(tabs.getByRole('tab')).toHaveCount(4);
+  await expect(tabs.getByRole('tab')).toHaveCount(5);
   // The same layout, with new connections.
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
   await expect(divider).toHaveAttribute('aria-valuenow', '45');
@@ -801,7 +802,8 @@ test('number settings keep what is typed until it is done', async ({ page, isMob
   await unlock(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('font');
-  const size = page.getByLabel('Font size', { exact: true });
+  // The terminal's (the editor has a font size of its own further down).
+  const size = page.getByLabel('Font size', { exact: true }).first();
   // Typed key by key: `1` on the way to `16` must not jump to the smallest size.
   await size.click();
   await size.press('Control+a');

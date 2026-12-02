@@ -156,6 +156,15 @@ export PATH="$HOME/bin:$PATH"
 2026-12-01T10:02:13Z WARN  retrying connection (1/3)
 2026-12-01T10:02:14Z INFO  connected to db-primary
 `,
+  'deploy.sh': `#!/usr/bin/env bash
+set -euo pipefail
+cd ~/app
+docker compose pull
+docker compose up -d
+`,
+  'run.sh': `#!/bin/sh
+exec node app/server.js
+`,
 };
 
 /** A two-page PDF. */

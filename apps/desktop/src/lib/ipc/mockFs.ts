@@ -146,6 +146,8 @@ function remoteFs(): MemFs {
     releases: null,
     backups: null,
     '.profile': 807,
+    'deploy.sh': 640,
+    'run.sh': 212,
     'docker-compose.yml': 2_150,
     'README.md': 4_096,
   });

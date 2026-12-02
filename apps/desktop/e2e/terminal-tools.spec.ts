@@ -738,7 +738,11 @@ test('Ctrl+F finds with the text editor shortcuts, and block shortcuts follow th
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Remove Ctrl+F' })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Remove Mod+B' }).click();
+  // Mod+B also toggles the editor's sidebar (in editor tabs): remove the block shortcut's.
+  await page
+    .locator('[data-setting]', { hasText: 'Bookmark the selected block' })
+    .getByRole('button', { name: 'Remove Mod+B' })
+    .click();
   await page
     .getByRole('button', { name: 'Add a shortcut for Bookmark the selected block' })
     .click();
