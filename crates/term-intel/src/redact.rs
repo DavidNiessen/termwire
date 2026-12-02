@@ -303,7 +303,11 @@ fn tokens(text: &str, count: &mut usize) -> String {
                 && let Some(colon) = s[from..from + auth_len].iter().position(|&b| b == b':')
                 && !placeholder(&s[from + colon + 1..from + auth_len])
             {
-                out.extend_from_slice(&s[i..=from + colon]);
+                // The user part can hold a token too (`https://ghp_…:x-oauth-basic@`). It has
+                // no `/`, so no URL inside it: this goes one level deep.
+                out.extend_from_slice(&s[i..from]);
+                out.extend_from_slice(tokens(&text[from..from + colon], count).as_bytes());
+                out.push(b':');
                 out.extend_from_slice(MASK.as_bytes());
                 *count += 1;
                 i = from + auth_len;
@@ -454,6 +458,22 @@ mod tests {
     fn a_masked_url_password_is_not_masked_again() {
         let once = redact("://password:hunter22@host");
         assert_eq!(once, "://password:[redacted]@host");
+        assert_eq!(redact(&once), once);
+    }
+
+    #[test]
+    fn masks_a_token_in_the_user_part_of_a_url() {
+        let once =
+            redact("https://ghp_0123456789abcdefghijklmnopqrstuvwxyzAB:x-oauth-basic@github.com");
+        assert_eq!(once, "https://ghp_[redacted]:[redacted]@github.com");
+        assert_eq!(redact(&once), once);
+        // Found by fuzzing: a Slack token before a masked password.
+        let input = String::from_utf8_lossy(
+            b"g://hu2!xoxb-Axb-AAAA-gA\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xffAA)))))th_\xff\xcdtoken:\xc0N\xd2\x06\xff@--gh\x00 s`\x00",
+        )
+        .into_owned();
+        let once = redact(&input);
+        assert!(once.contains("xoxb-[redacted]"), "{once}");
         assert_eq!(redact(&once), once);
     }
 
