@@ -283,13 +283,18 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     // Where the output starts: the shell's mark, else the row after the prompt's line.
     let split = b.output && !b.output.isDisposed ? b.output.line : null;
     if (split === null) {
-      // Enter on an empty line, or a line given up with Ctrl+C, is a card of its prompt alone
-      // (as a classic terminal keeps the line).
+      // A line given up with Ctrl+C is a card of its prompt alone (as a classic terminal
+      // keeps the line).
       if (trimEnd(snap(from, end)).length === 0) return null;
       split = from + 1;
       while (split < end && term.buffer.active.getLine(split)?.isWrapped) split++;
     }
     const output = trimEnd(snap(split, end));
+    // Enter on an empty line makes no block, as in Warp: its prompt just goes. Output that
+    // came meanwhile (a background job) still makes one.
+    if (output.length === 0 && !b.command.trim() && b.typed !== null && !b.typed.trim()) {
+      return null;
+    }
     return {
       key: nextKey++,
       blockId: b.id,

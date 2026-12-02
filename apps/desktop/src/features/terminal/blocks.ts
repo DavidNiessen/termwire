@@ -23,6 +23,12 @@ export interface Block {
   /** Where the command finished (OSC 133;D). */
   end: IMarker | null;
   command: string;
+  /**
+   * What was typed at its prompt, once it was left: read when the command ran (C), or at the
+   * next prompt for a line that did not run (Enter on an empty line, Ctrl+C). `null` while it
+   * is the prompt typed at, or when the shell did not mark where input starts (B).
+   */
+  typed: string | null;
   exit: number | null;
   startedAt: number | null;
   finishedAt: number | null;
@@ -299,6 +305,10 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
           decorate(current);
           if (current.command) ev.onFinished?.(current);
         }
+        // A line left without running: what was on it (nothing, for Enter on an empty line).
+        if (current && !current.output && inputMark && !inputMark.marker.isDisposed) {
+          current.typed = readTyped();
+        }
         const prompt = term.registerMarker(0);
         dropFrom(prompt.line, null);
         // Pressing Enter on an empty line (or Ctrl+C before running anything) makes no block in
@@ -311,6 +321,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
           output: null,
           end: null,
           command: '',
+          typed: null,
           exit: null,
           startedAt: null,
           finishedAt: null,
@@ -349,7 +360,8 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         if (!current) break;
         current.output = term.registerMarker(0);
         current.startedAt = Date.now();
-        current.command = pendingCommand ?? readTyped();
+        current.typed = inputMark && !inputMark.marker.isDisposed ? readTyped() : null;
+        current.command = pendingCommand ?? current.typed ?? '';
         current.cwd = cwd;
         inputMark?.marker.dispose();
         inputMark = null;
