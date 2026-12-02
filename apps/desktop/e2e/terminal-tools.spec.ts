@@ -640,17 +640,24 @@ test('the prompt stays at the bottom while scrolling back through the blocks', a
     return a && b ? Math.abs(a.y + a.height - (b.y + b.height)) : 99;
   };
   await expect.poll(gap).toBeLessThan(2);
-  // Typing and running a command keep the view where it is.
+  // Typing keeps the view where it is…
   const fromBottom = () =>
     scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
-  await page.keyboard.type('echo still here\r');
-  await expect(page.getByTestId('block-card').filter({ hasText: 'echo still here' })).toHaveCount(
-    1,
-  );
+  await page.keyboard.type('echo still here');
   expect(await fromBottom()).toBeGreaterThan(300);
   await expect.poll(gap).toBeLessThan(2);
   await expect(live).toHaveClass(/vp-live-floating/);
-  // Escape goes back down to the prompt.
+  // …and Enter runs the command and goes back down to the prompt, as in Warp.
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo still here' })).toHaveCount(
+    1,
+  );
+  await expect.poll(fromBottom).toBeLessThan(2);
+  await expect(live).not.toHaveClass(/vp-live-floating/);
+  // Escape goes back down to the prompt too.
+  await scroll.hover();
+  await page.mouse.wheel(0, -800);
+  await expect.poll(fromBottom).toBeGreaterThan(300);
   await page.keyboard.press('Escape');
   await expect.poll(fromBottom).toBeLessThan(2);
   await expect(live).not.toHaveClass(/vp-live-floating/);
