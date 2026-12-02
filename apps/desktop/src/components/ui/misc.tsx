@@ -12,6 +12,12 @@ import { cn } from '@/lib/cn';
 const SettingsQuery = createContext('');
 export const SettingsQueryProvider = SettingsQuery.Provider;
 
+/** `true` when the settings search is empty or one of `parts` contains it. */
+export function useSettingsMatch(...parts: ReactNode[]): boolean {
+  const query = useContext(SettingsQuery);
+  return query === '' || textMatches(query, ...parts);
+}
+
 function textMatches(query: string, ...parts: ReactNode[]): boolean {
   return parts.some((p) => typeof p === 'string' && p.toLowerCase().includes(query));
 }

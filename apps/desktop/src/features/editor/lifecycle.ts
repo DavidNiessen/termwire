@@ -6,6 +6,7 @@
 import { useApp } from '@/stores/app';
 
 import { useFilesStore } from '../files/store';
+import { resetLsp } from './lsp/manager';
 import { clearMediaUrls } from './media';
 import { collect, confirmDiscard, disposeAll, unsavedOnlyIn } from './documents';
 import { dropWorkspace, resetEditor, useEditor } from './store';
@@ -37,6 +38,7 @@ export function watchEditorTabs(): () => void {
 
 /** Forgets every document and workspace (vault lock). */
 export function resetEditorState(): void {
+  resetLsp();
   disposeAll();
   resetEditor();
   clearMediaUrls();

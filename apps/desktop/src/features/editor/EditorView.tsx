@@ -18,6 +18,7 @@ import { loadMonaco } from './monaco/loader';
 import { applyTheme, editorBackdrop, type ThemeInput } from './monaco/theme';
 import { newFile, openInEditor } from './open';
 import { pickFile } from './pickers';
+import { startLsp } from './lsp/manager';
 import { watchProblems } from './problems';
 import { useEditorSettings } from './settings';
 import { ActivityRail, SidebarPanel } from './Sidebar';
@@ -62,6 +63,7 @@ export function useEditorTheme(): string {
     const raf = requestAnimationFrame(() => {
       void loadMonaco().then((m) => {
         watchProblems(m);
+        startLsp(m);
         if (!cancelled) applyTheme(m, input);
       });
     });

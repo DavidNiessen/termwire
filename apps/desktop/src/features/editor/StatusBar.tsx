@@ -14,6 +14,7 @@ import { editorOfGroup, useCursor } from './CodeEditor';
 import { modelOf } from './documents';
 import { useSourceLabel } from './EditorGroup';
 import { languageName } from './languageNames';
+import { LspStatus } from './lsp/LspStatus';
 import { monacoIfLoaded } from './monaco/loader';
 import {
   activeGroup,
@@ -217,6 +218,9 @@ export function StatusBar({ tabId, w }: { tabId: string; w: EditorWorkspace }) {
           >
             {textDoc.eol}
           </Menu>
+          {textDoc.ref?.source.type === 'local' ? (
+            <LspStatus uri={modelOf(textDoc.id)?.uri.toString() ?? ''} />
+          ) : null}
           <Item
             label={t('editor.language')}
             onClick={() => useEditor.setState({ quickOpen: { tabId, mode: 'languages' } })}

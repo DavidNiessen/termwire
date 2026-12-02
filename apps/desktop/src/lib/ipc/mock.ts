@@ -32,6 +32,8 @@ import type {
   CreateVaultRequest,
   MethodsInfo,
   UnlockRequest,
+  LspServerPref,
+  LspServerInfo,
 } from './index';
 import type {
   DefaultTerminalStatus_Serialize as DefaultTerminalStatus,
@@ -1255,6 +1257,56 @@ const handlers: Record<string, Handler> = {
   },
   default_terminal_open_settings: () => null,
   get_settings: (a) => db.settings.get(a.name as string) ?? null,
+  // Language servers: the built-in list with the user's entries; none is installed.
+  lsp_servers: () => {
+    const prefs = (db.settings.get('editor-lsp') ?? {}) as { servers?: LspServerPref[] };
+    const known = [
+      ['rust-analyzer', 'rust-analyzer', ['rust'], 'rust-analyzer', []],
+      [
+        'typescript',
+        'TypeScript',
+        ['typescript', 'javascript'],
+        'typescript-language-server',
+        ['--stdio'],
+      ],
+      ['pyright', 'Pyright', ['python'], 'pyright-langserver', ['--stdio']],
+      ['gopls', 'gopls', ['go'], 'gopls', []],
+    ] as const;
+    const list: LspServerInfo[] = known.map(([id, name, languages, command, args]) => ({
+      id,
+      name,
+      languages: [...languages],
+      command,
+      args: [...args],
+      enabled: true,
+      path: null,
+      builtin: true,
+    }));
+    for (const p of prefs.servers ?? []) {
+      const id = p.id ?? '';
+      let s = list.find((x) => x.id === id);
+      if (!s && id && p.command) {
+        s = {
+          id,
+          name: id,
+          languages: [],
+          command: '',
+          args: [],
+          enabled: true,
+          path: null,
+          builtin: false,
+        };
+        list.push(s);
+      }
+      if (!s) continue;
+      s.name = p.name ?? s.name;
+      s.languages = p.languages ?? s.languages;
+      s.command = p.command ?? s.command;
+      s.args = p.args ?? s.args;
+      s.enabled = p.enabled ?? s.enabled;
+    }
+    return list;
+  },
   save_settings: (a) => {
     db.settings.set(a.name as string, a.value);
     emit('settings');

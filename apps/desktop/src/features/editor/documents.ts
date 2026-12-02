@@ -44,6 +44,14 @@ const loads = new Map<string, Promise<void>>();
 let untitledCount = 0;
 
 /** The Monaco model of a text document, if it is loaded. */
+const savedListeners = new Set<(model: MonacoEditor.ITextModel) => void>();
+
+/** Calls `listener` after a document was saved (language servers that want to know). */
+export function onDocSaved(listener: (model: MonacoEditor.ITextModel) => void): IDisposable {
+  savedListeners.add(listener);
+  return { dispose: () => savedListeners.delete(listener) };
+}
+
 export function modelOf(docId: string): MonacoEditor.ITextModel | null {
   return models.get(docId) ?? null;
 }
@@ -418,6 +426,7 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
       staged,
     });
     savedVersion.set(id, model.getAlternativeVersionId());
+    for (const listener of savedListeners) listener(model);
     const patch = {
       saving: false,
       dirty: false,

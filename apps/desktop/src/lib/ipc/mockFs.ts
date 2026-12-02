@@ -550,6 +550,11 @@ export const editorFsHandlers: Record<string, Handler> = {
     return null;
   },
   fs_search_cancel: () => null,
+  lsp_start: () => {
+    throw fail('unsupported', 'language servers need the desktop app');
+  },
+  lsp_send: () => null,
+  lsp_stop: () => null,
   fs_read_range: (a) => {
     const p = norm(a.path as string);
     const bytes = bytesOf(fileNode(fsOf(a.source as Source), p), p);
