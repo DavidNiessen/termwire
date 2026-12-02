@@ -23,7 +23,9 @@ import {
   KeyRound,
   ListChecks,
   Lock,
+  Equal,
   Maximize2,
+  Radio,
   Moon,
   Pencil,
   Plug,
@@ -67,7 +69,9 @@ import { compareWithFile, openDiffWithClipboard } from '../editor/diff';
 import { toggleEditorTerminal } from '../editor/terminal';
 import { useExplorer } from '../explorer/store';
 import { LOCAL, openExplorer } from '../sftp/store';
+import { canBroadcast, setBroadcast } from '../workspaces/broadcast';
 import { focusedPane } from '../workspaces/paneFocus';
+import { equalize } from '../workspaces/paneTree';
 import { useAiShown } from '../editor/ai/availability';
 import { askAi, explainAi } from '../editor/ai/session';
 import { EntryIcon } from '../files/fileIcons';
@@ -617,6 +621,23 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   other === 'terminal' ? <SquareTerminal /> : <FolderOpen />,
                   () => splitPane(current.id, 'bottom', other),
                   ['split', 'pane', 'files', 'sftp', 'shell'],
+                )
+              : null}
+            {current?.kind === 'workspace' && current.panes.length > 1
+              ? action(
+                  t('panes.equalize'),
+                  <Equal />,
+                  () => useApp.getState().setLayout(current.id, equalize(current.layout)),
+                  ['split', 'pane', 'equal', 'sizes', 'layout'],
+                )
+              : null}
+            {current?.kind === 'workspace' && canBroadcast(current, tabs)
+              ? action(
+                  current.broadcast ? t('broadcast.stop') : t('broadcast.start'),
+                  <Radio />,
+                  () => setBroadcast(current.id),
+                  ['broadcast', 'all', 'panes', 'type', 'sync', 'input'],
+                  'broadcast',
                 )
               : null}
             {current?.kind === 'workspace' && current.panes.length > 1

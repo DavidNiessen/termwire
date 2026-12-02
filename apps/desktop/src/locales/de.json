@@ -1477,29 +1477,17 @@
     "restore": "Wiederherstellen"
   },
   "workspaces": {
-    "broadcast": "Broadcast",
-    "broadcastHint": "Tastatureingaben an jedes Terminal dieses Arbeitsbereichs senden",
-    "connections_one": "{{count}} Verbindung",
-    "connections_other": "{{count}} Verbindungen",
     "create_one": "Arbeitsbereich erstellen ({{count}})",
     "create_other": "Arbeitsbereich erstellen ({{count}})",
     "defaultName_one": "Arbeitsbereich",
     "defaultName_other": "Arbeitsbereich · {{count}} Hosts",
-    "saveTemplate": "Speichern",
-    "saved": "Arbeitsbereich gespeichert",
-    "select": "{{host}} auswählen",
-    "templates": "Arbeitsbereiche",
-    "saveHint": "Diese Bereiche und ihre Anordnung speichern, um sie im Neuer-Tab-Dialog wieder zu öffnen",
-    "nothingToSave": "Nichts zu speichern: Nur gespeicherte Hosts und lokale Terminals können Teil eines Workspaces sein.",
-    "nothingToOpen": "Keiner der Hosts dieses Workspaces existiert noch."
+    "select": "{{host}} auswählen"
   },
   "panes": {
     "label": "Bereiche",
     "split": "Teilen",
     "maximize": "Bereich maximieren",
     "restore": "Bereiche wiederherstellen",
-    "maximized_one": "Maximiert · {{count}} Bereich",
-    "maximized_other": "Maximiert · alle {{count}} Bereiche zeigen",
     "equalize": "Gleich groß",
     "toNewTab": "In neuen Tab verschieben",
     "close": "Bereich schließen",
@@ -2223,5 +2211,13 @@
     "split": "Teilen",
     "splitHint": "Teilen: einen Datei-Explorer oder ein Terminal daneben öffnen",
     "closePane": "Bereich schließen"
+  },
+  "broadcast": {
+    "start": "Eingabe an alle Terminals senden",
+    "stop": "Senden an alle beenden",
+    "toggle": "Eingabe an alle senden",
+    "badge": "An alle",
+    "stopHint_one": "Eingaben gehen an {{count}} Terminal – zum Beenden klicken",
+    "stopHint_other": "Eingaben gehen an {{count}} Terminals – zum Beenden klicken"
   }
 }

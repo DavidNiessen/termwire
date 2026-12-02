@@ -24,6 +24,7 @@ import {
   Search,
   SquareTerminal,
   X,
+  Radio,
 } from 'lucide-react';
 import { type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -47,6 +48,7 @@ import {
 import { useEditor } from '../features/editor/store';
 import { EntryIcon } from '../features/files/fileIcons';
 import { useExplorer } from '../features/explorer/store';
+import { canBroadcast, setBroadcast } from '../features/workspaces/broadcast';
 import { endedDrag, startDrag, usePaneDrag } from '../features/workspaces/paneDrag';
 
 import { LinuxControls, WindowsControls, useWindowControls } from './WindowControls';
@@ -105,7 +107,12 @@ function TabIcon({ tab }: { tab: Tab }) {
       );
     }
     case 'workspace':
-      return <LayoutGrid className={cls} />;
+      // A broadcasting split says so in its tab.
+      return tab.broadcast ? (
+        <Radio className={cn(cls, 'text-danger')} data-broadcasting />
+      ) : (
+        <LayoutGrid className={cls} />
+      );
     case 'log':
       return <History className={cls} />;
     case 'editor':
@@ -180,6 +187,17 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
             icon: <Rows2 className="size-4" />,
             shortcut: hint('splitDown'),
             onSelect: () => splitPane(tab.id, 'bottom'),
+          },
+        ]
+      : []),
+    ...(tab.kind === 'workspace' && canBroadcast(tab, s().tabs)
+      ? [
+          {
+            label: tab.broadcast ? t('broadcast.stop') : t('broadcast.start'),
+            icon: <Radio className="size-4" />,
+            shortcut: hint('broadcast'),
+            danger: tab.broadcast,
+            onSelect: () => setBroadcast(tab.id),
           },
         ]
       : []),
@@ -348,6 +366,41 @@ function ExplorerToggle() {
   );
 }
 
+/**
+ * Broadcast for the split in the active tab (shown when it has two terminals or more): what is
+ * typed into one of its terminals goes to all of them. Red while on.
+ */
+function BroadcastButton() {
+  const { t } = useTranslation();
+  const platform = usePlatform();
+  const keymap = useKeymap((s) => s.keymap);
+  const split = useApp((s) => {
+    const tab = s.tabs.find((x) => x.id === s.activeTab);
+    return tab?.kind === 'workspace' && canBroadcast(tab, s.tabs) ? tab : null;
+  });
+  if (!split) return null;
+  const k = primaryBinding(keymap, 'broadcast');
+  const label = split.broadcast ? t('broadcast.stop') : t('broadcast.start');
+  return (
+    <Tooltip content={k ? `${label} (${formatShortcut(platform, k)})` : label}>
+      <button
+        type="button"
+        aria-label={t('broadcast.toggle')}
+        aria-pressed={split.broadcast}
+        onClick={() => setBroadcast(split.id)}
+        className={cn(
+          'flex size-8 items-center justify-center rounded-full transition-colors',
+          split.broadcast
+            ? 'bg-danger/15 text-danger hover:bg-danger/25'
+            : 'text-muted hover:bg-text/[0.08] hover:text-text',
+        )}
+      >
+        <Radio className="size-4" />
+      </button>
+    </Tooltip>
+  );
+}
+
 export function TitleBar() {
   const { t } = useTranslation();
   const platform = usePlatform();
@@ -488,6 +541,7 @@ export function TitleBar() {
             }
           />
         ) : null}
+        <BroadcastButton />
         {activeKind === 'terminal' || activeKind === 'workspace' ? (
           <Tooltip
             content={[

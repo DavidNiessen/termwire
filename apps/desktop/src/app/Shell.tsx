@@ -81,6 +81,7 @@ import { useTabRestore } from '../features/terminal/restore';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/terminal/settings';
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
 import { useTerminalFocusReturn } from '../features/terminal/focusReturn';
+import { setBroadcast } from '../features/workspaces/broadcast';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
 import { focusedPane, terminalOfTab } from '../features/workspaces/paneFocus';
 import type { Direction } from '../features/workspaces/paneTree';
@@ -318,8 +319,8 @@ function useShortcuts(onLock: () => void) {
           s.setSection('settings');
           break;
         case 'broadcast': {
-          const ws = s.tabs.find((x) => x.id === s.activeTab);
-          if (ws?.kind === 'workspace') s.updateTab(ws.id, { broadcast: !ws.broadcast });
+          const ws = activeSplit();
+          if (ws) setBroadcast(ws.id);
           break;
         }
         default: {

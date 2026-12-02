@@ -1477,29 +1477,17 @@
     "restore": "Restore"
   },
   "workspaces": {
-    "broadcast": "Broadcast",
-    "broadcastHint": "Send keystrokes to every terminal in this workspace",
-    "connections_one": "{{count}} connection",
-    "connections_other": "{{count}} connections",
     "create_one": "Create workspace ({{count}})",
     "create_other": "Create workspace ({{count}})",
     "defaultName_one": "Workspace",
     "defaultName_other": "Workspace · {{count}} hosts",
-    "saveTemplate": "Save",
-    "saved": "Workspace saved",
-    "select": "Select {{host}}",
-    "templates": "Workspaces",
-    "saveHint": "Save these panes and their layout to reopen them from the new-tab dialog",
-    "nothingToSave": "Nothing to save: only saved hosts and local terminals can be part of a workspace.",
-    "nothingToOpen": "None of the hosts of this workspace exist any more."
+    "select": "Select {{host}}"
   },
   "panes": {
     "label": "Panes",
     "split": "Split",
     "maximize": "Maximize pane",
     "restore": "Restore panes",
-    "maximized_one": "Maximized · {{count}} pane",
-    "maximized_other": "Maximized · show all {{count}} panes",
     "equalize": "Equal sizes",
     "toNewTab": "Move to new tab",
     "close": "Close pane",
@@ -2223,5 +2211,13 @@
     "split": "Split",
     "splitHint": "Split: open a file explorer or a terminal beside this one",
     "closePane": "Close pane"
+  },
+  "broadcast": {
+    "start": "Broadcast input to all terminals",
+    "stop": "Stop broadcasting",
+    "toggle": "Broadcast input",
+    "badge": "Broadcast",
+    "stopHint_one": "Typing goes to {{count}} terminal — click to stop",
+    "stopHint_other": "Typing goes to {{count}} terminals — click to stop"
   }
 }

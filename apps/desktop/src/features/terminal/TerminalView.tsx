@@ -163,6 +163,7 @@ import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } fro
 import type { Vitals } from './vitals';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
+import { broadcastTargets } from '../workspaces/broadcast';
 import {
   cellWidth,
   clipboardKey,
@@ -694,13 +695,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         void writeText(term.getSelection());
       }
     });
-    const broadcastPanes = () => {
-      const ws = useApp
-        .getState()
-        .tabs.find((x) => x.kind === 'workspace' && x.panes.includes(tab.id));
-      return ws?.kind === 'workspace' && ws.broadcast ? ws.panes : null;
-    };
-    // Sends input to the session, or to every pane of the workspace when broadcasting.
+    const broadcastPanes = () => broadcastTargets(tab.id);
+    // Sends input to the session, or to every terminal of the split when broadcasting.
     const send = (data: string) => {
       const panes = broadcastPanes();
       if (panes) {

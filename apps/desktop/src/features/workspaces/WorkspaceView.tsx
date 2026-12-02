@@ -11,23 +11,18 @@ import {
   Equal,
   FileCode,
   FolderOpen,
-  Minimize2,
   Radio,
   Rows2,
-  Save,
   SquareTerminal,
   X,
 } from 'lucide-react';
 import { Fragment, useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 
-import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/controls';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { useBreakpoint } from '@/lib/platform';
-import { useSaveWorkspace } from '@/lib/queries';
 import {
   isPaneTab,
   useApp,
@@ -40,15 +35,13 @@ import {
 import { EditorPane } from '../editor/EditorPane';
 import type { ShortcutId } from '../palette/shortcuts';
 import { ExplorerPane } from '../sftp/ExplorerView';
-import { shownDir } from '../sftp/store';
-import { terminalRegistry } from '../terminal/registry';
 import { MIN_PANE, requestClose, splitPane } from '../terminal/tabActions';
 import { TerminalSlot } from '../terminal/TerminalLayer';
+import { canBroadcast, setBroadcast, terminalPanes } from './broadcast';
 import { PaneActions, refocus, splitItems, useHint, useShortcutLabel } from './PaneActions';
 import { startDrag } from './paneDrag';
 import { focusPaneElement } from './paneFocus';
 import { equalize, moveDivider, setSizes, type PaneNode } from './paneTree';
-import { templateFor } from './templates';
 
 const dot: Record<TerminalTab['status'], string> = {
   connecting: 'bg-warning',
@@ -115,6 +108,18 @@ function paneMenu(
       icon: <Equal />,
       onSelect: then(() => s().setLayout(ws.id, equalize(ws.layout))),
     },
+    ...(pane.kind === 'terminal' && canBroadcast(ws, s().tabs)
+      ? [
+          { separator: true as const },
+          {
+            label: ws.broadcast ? t('broadcast.stop') : t('broadcast.start'),
+            icon: <Radio />,
+            shortcut: shortcut('broadcast'),
+            danger: ws.broadcast,
+            onSelect: then(() => setBroadcast(ws.id)),
+          },
+        ]
+      : []),
     { separator: true },
     {
       label: t('panes.close'),
@@ -148,7 +153,9 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
         }}
         title={t('panes.dragHint')}
       >
-        <span />
+        <span className="flex min-w-0">
+          {ws.broadcast && pane.kind === 'terminal' ? <BroadcastBadge ws={ws} /> : null}
+        </span>
         <span className="flex min-w-0 items-center justify-center gap-1.5">
           <Icon className="size-3.5 shrink-0" />
           <span className="text-text min-w-0 truncate font-medium">{pane.title}</span>
@@ -172,6 +179,29 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
         </span>
       </div>
     </ContextMenu>
+  );
+}
+
+/** Says a terminal pane is broadcasting; a click stops it. */
+function BroadcastBadge({ ws }: { ws: WorkspaceTab }) {
+  const { t } = useTranslation();
+  const hint = useHint();
+  const count = useApp((s) => terminalPanes(ws, s.tabs).length);
+  return (
+    <Tooltip content={hint(t('broadcast.stopHint', { count }), 'broadcast')}>
+      <button
+        type="button"
+        data-broadcast-badge
+        onClick={() => {
+          setBroadcast(ws.id, false);
+          refocus(ws.id);
+        }}
+        className="bg-danger/15 text-danger hover:bg-danger/25 flex h-5 min-w-0 items-center gap-1 rounded-full px-2 text-[11px] font-bold transition-colors"
+      >
+        <Radio className="size-3 shrink-0" />
+        <span className="truncate">{t('broadcast.badge')}</span>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -234,7 +264,7 @@ function Pane({
           className="pointer-events-none absolute inset-0 z-[2] bg-[var(--bg)] opacity-40"
         />
       ) : null}
-      {ws.broadcast ? (
+      {ws.broadcast && pane.kind === 'terminal' ? (
         <div
           aria-hidden
           className={cn(
@@ -457,21 +487,14 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
 }
 
 export function WorkspaceView({ ws, active }: { ws: WorkspaceTab; active: boolean }) {
-  const { t } = useTranslation();
-  const hint = useHint();
   const bp = useBreakpoint();
   const tabs = useApp((s) => s.tabs);
-  const updateTab = useApp((s) => s.updateTab);
-  const toggleZoom = useApp((s) => s.toggleZoom);
-  const saveWs = useSaveWorkspace();
   const phone = bp === 'phone';
   const panes = new Map<string, PaneTab>();
   for (const id of ws.panes) {
     const p = tabs.find((x) => x.id === id);
     if (isPaneTab(p)) panes.set(id, p);
   }
-  // Broadcast types into the terminals; a split of file explorers has none.
-  const terminals = [...panes.values()].some((p) => p.kind === 'terminal');
   // Phones show the focused pane on its own.
   const view: WorkspaceTab = phone ? { ...ws, zoomed: ws.focused ?? ws.panes[0] ?? null } : ws;
 
@@ -486,99 +509,14 @@ export function WorkspaceView({ ws, active }: { ws: WorkspaceTab; active: boolea
     });
   }, [active, ws.focused, ws.zoomed, ws.panes.length]);
 
-  const saveTemplate = () => {
-    const template = templateFor(
-      ws,
-      tabs,
-      (p) => terminalRegistry.get(p.id)?.cwd() ?? p.cwd,
-      (p) => shownDir(p.id),
-    );
-    if (template.panes.length === 0) {
-      toast.error(t('workspaces.nothingToSave'));
-      return;
-    }
-    saveWs.mutate(template, {
-      onSuccess: (saved) => {
-        updateTab(ws.id, { templateId: saved.id });
-        toast.success(t('workspaces.saved'));
-      },
-    });
-  };
-
-  const zoomedPane = ws.zoomed ? panes.get(ws.zoomed) : undefined;
+  // Broadcast needs two terminals: it ends when fewer are left.
+  const broadcastable = canBroadcast(ws, tabs);
+  useEffect(() => {
+    if (ws.broadcast && !broadcastable) setBroadcast(ws.id, false);
+  }, [ws.broadcast, broadcastable, ws.id]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-border flex h-10 shrink-0 items-center gap-1 border-b px-2">
-        <span className="text-muted min-w-0 truncate px-2 text-[13px] font-medium">{ws.title}</span>
-        {zoomedPane && !phone ? (
-          <button
-            type="button"
-            onClick={() => toggleZoom(ws.id)}
-            className="bg-accent-soft text-accent-text flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-bold"
-          >
-            <Minimize2 className="size-3.5" />
-            {t('panes.maximized', { count: ws.panes.length })}
-          </button>
-        ) : null}
-        <div className="flex-1" />
-        {terminals ? (
-          <Tooltip content={hint(t('workspaces.broadcastHint'), 'broadcast')}>
-            <Button
-              size="sm"
-              variant={ws.broadcast ? 'danger' : 'ghost'}
-              aria-pressed={ws.broadcast}
-              onClick={() => updateTab(ws.id, { broadcast: !ws.broadcast })}
-            >
-              <Radio className="size-4" />
-              <span className="hidden md:inline">{t('workspaces.broadcast')}</span>
-            </Button>
-          </Tooltip>
-        ) : null}
-        {!phone ? (
-          <>
-            <Tooltip content={hint(t('shortcuts.splitRight'), 'splitRight')}>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={t('shortcuts.splitRight')}
-                onClick={() => splitPane(ws.id, 'right')}
-              >
-                <Columns2 className="size-4" />
-              </Button>
-            </Tooltip>
-            <Tooltip content={hint(t('shortcuts.splitDown'), 'splitDown')}>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={t('shortcuts.splitDown')}
-                onClick={() => splitPane(ws.id, 'bottom')}
-              >
-                <Rows2 className="size-4" />
-              </Button>
-            </Tooltip>
-            <Tooltip content={t('panes.equalize')}>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={t('panes.equalize')}
-                onClick={() => {
-                  useApp.getState().setLayout(ws.id, equalize(ws.layout));
-                  refocus(ws.id);
-                }}
-              >
-                <Equal className="size-4" />
-              </Button>
-            </Tooltip>
-          </>
-        ) : null}
-        <Tooltip content={t('workspaces.saveHint')}>
-          <Button size="sm" variant="ghost" onClick={saveTemplate}>
-            <Save className="size-4" />
-            <span className="hidden md:inline">{t('workspaces.saveTemplate')}</span>
-          </Button>
-        </Tooltip>
-      </div>
       {phone ? <PaneSwitcher ws={ws} panes={[...panes.values()]} /> : null}
       <div className={cn('relative min-h-0 flex-1', view.zoomed && 'invisible')}>
         <PaneTree
