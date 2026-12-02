@@ -452,6 +452,24 @@ test.describe('editor', () => {
     await expect(statusBar(page)).toContainText('Ln 13');
   });
 
+  test('inserts a snippet with its variables as tab stops', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/deploy.sh`);
+    await expect(editorLines(page)).toContainText('#!/usr/bin/env bash');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Command palette' }).click();
+    await page.locator('[cmdk-input]').fill('systemctl restart');
+    await page
+      .getByRole('option', { name: /Restart/ })
+      .first()
+      .click();
+    // The variable's default is selected: typing replaces it.
+    await page.keyboard.type('apache2');
+    await expect(editorLines(page)).toContainText('sudo systemctl restart apache2');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

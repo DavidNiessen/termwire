@@ -58,6 +58,7 @@ import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { activeGroup, setSidebar, splitGroup, toggleSidebar, useEditor } from '../editor/store';
+import { insertSnippet } from '../editor/snippets';
 import { toggleTerminalPanel } from '../editor/TerminalPanel';
 import { EntryIcon } from '../files/fileIcons';
 import { ProfileIcon } from '../terminal/ProfileMenu';
@@ -136,6 +137,11 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
   const workspace = useEditor((s) => (editorTab ? s.workspaces[editorTab.id] : undefined));
   const group = workspace ? activeGroup(workspace) : null;
   const doc = useEditor((s) => (group?.active ? s.docs[group.active] : undefined));
+  // The code editor of the active document (snippets go in at its cursor).
+  const textEditor =
+    group && (doc?.viewer === 'text' || doc?.viewer === 'markdown') && !doc.readOnly
+      ? editorOfGroup(group.id)
+      : null;
   const textDoc = doc && (doc.viewer === 'text' || doc.viewer === 'markdown') ? doc : null;
   /** Runs a Monaco action in the focused editor once the palette has closed. */
   const monacoAction = (id: string, label: string, icon: ReactNode, keywords: string[] = []) =>
@@ -240,6 +246,25 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               </Command.Item>
             ))}
           </Command.Group>
+          {editorTab && textEditor && snippets.length > 0 ? (
+            <Command.Group
+              heading={t('palette.insertSnippet')}
+              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
+            >
+              {snippets.map((s) => (
+                <Command.Item
+                  key={s.id}
+                  value={`snippet ${s.label} ${s.script} ${s.id}`}
+                  keywords={['insert', 'snippet']}
+                  onSelect={run(() => insertSnippet(textEditor, s.script))}
+                  className={itemCls}
+                >
+                  <Code2 />
+                  <span className="text-text">{s.label}</span>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          ) : null}
           {activeTerminal && snippets.length > 0 ? (
             <Command.Group
               heading={t('palette.snippets')}

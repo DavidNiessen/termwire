@@ -489,7 +489,8 @@
     "title": "Befehlspalette",
     "short": "Suchen …",
     "terminal": "Terminal",
-    "editor": "Editor"
+    "editor": "Editor",
+    "insertSnippet": "Snippet einfügen"
   },
   "profiles": {
     "title": "Terminalprofile",

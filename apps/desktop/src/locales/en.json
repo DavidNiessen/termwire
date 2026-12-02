@@ -489,7 +489,8 @@
     "title": "Command palette",
     "short": "Search…",
     "terminal": "Terminal",
-    "editor": "Editor"
+    "editor": "Editor",
+    "insertSnippet": "Insert snippet"
   },
   "profiles": {
     "title": "Terminal profiles",
