@@ -22,4 +22,16 @@ describe('layout drags', () => {
     beginLayoutDrag()();
     expect(ended).toHaveBeenCalledTimes(1);
   });
+
+  it('marks the root element while a drag lasts, with its direction', () => {
+    const root = document.documentElement;
+    expect(root.dataset.layoutDrag).toBeUndefined();
+    const endA = beginLayoutDrag('y');
+    expect(root.dataset.layoutDrag).toBe('y');
+    const endB = beginLayoutDrag('x');
+    endA();
+    expect(root.dataset.layoutDrag).toBe('x');
+    endB();
+    expect(root.dataset.layoutDrag).toBeUndefined();
+  });
 });
