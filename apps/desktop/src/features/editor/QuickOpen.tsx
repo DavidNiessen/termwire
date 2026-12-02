@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * "Go to file" (fuzzy search over the files of the tab's folder, recent and open files first,
- * `name:line` jumps to a line), the language picker and the task picker, in the command
- * palette's style.
+ * `name:line` jumps to a line), the language picker, the task picker and a file's history, in
+ * the command palette's style.
  */
 import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
@@ -19,6 +19,7 @@ import { modelOf } from './documents';
 import { focusEditor } from './EditorView';
 import { fileName } from './fileTypes';
 import { fuzzyFilter, parseLineSuffix } from './fuzzy';
+import { HistoryMode } from './git/FileHistory';
 import { languageName } from './languageNames';
 import { monacoIfLoaded } from './monaco/loader';
 import { openInEditor, parentPath } from './open';
@@ -298,7 +299,9 @@ export function QuickOpen() {
           ? t('editor.changeLanguage')
           : open.mode === 'tasks'
             ? t('editor.runTask')
-            : t('editor.quickOpen')
+            : open.mode === 'history'
+              ? t('git.fileHistory')
+              : t('editor.quickOpen')
       }
       className="sm:top-[18%] sm:translate-y-0"
     >
@@ -306,6 +309,8 @@ export function QuickOpen() {
         <LanguagesMode tabId={open.tabId} close={close} />
       ) : open.mode === 'tasks' ? (
         <TasksMode tabId={open.tabId} close={close} />
+      ) : open.mode === 'history' ? (
+        <HistoryMode tabId={open.tabId} close={close} />
       ) : (
         <FilesMode tabId={open.tabId} close={close} />
       )}

@@ -194,16 +194,35 @@ Language servers work on files on this device. Files on servers get the editor's
 
 ## Git
 
-When the folder of an editor tab, or an open file, is in a git repository, the editor shows what changed, as in VS Code. It only reads: committing, staging and switching branches stay in the terminal.
+When the folder of an editor tab, or an open file, is in a git repository, the editor shows what changed, as in VS Code, and lets you stage, discard and commit changes. Switching branches, merging, pulling and pushing stay in the terminal.
 
 - **Status bar**: the branch of the current file's repository (or the commit, when `HEAD` is detached), with the commits to pull (↓) and to push (↑) when the branch has an upstream. Click it to show the changes.
 - **Explorer and document tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
 - **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
 - **Changes** view (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>, or the branch icon in the sidebar): the changed files, as **Staged Changes** and **Changes**. Click a file to compare: a change that is not staged compares the staged version (left) with the file (right, which you can edit); a staged change compares the last commit with the staged version. Untracked files open as they are, and deleted files show their last version, read-only. The refresh button reads the status again.
+- **Inline blame**: after the end of the line the cursor is on, faded: who last changed it, how long ago and the commit's first line (“Ada Lovelace, 3 days ago • Fix the parser”), as GitLens does. Lines you changed and did not commit yet say so. While a file has unsaved changes, lines you edited show nothing and the others keep their blame. Turn it off in **Settings → Editor → Inline blame**.
+- **File history**: **File History** in the command palette or the editor's context menu lists the commits that changed the current file, newest first (following renames), with author and age. Pick one to compare that version (left) with the file as it is now (right, which you can edit).
 
-The status is read when the tab shows, when the window gets focus, after a save, and every few seconds while the tab is visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there.
+### Staging, discarding and committing
 
-Git runs read-only and without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, no network access (not even the on-demand downloads of a partial clone), no prompts and no pager, and it never takes the repository's lock. In repositories that rely on a clean filter, files may therefore show as modified. On this device, Termwire looks for `git` on your `PATH` (and in the usual install locations); on macOS it does not use the `/usr/bin/git` stub until the developer tools are installed.
+Hover a file in the Changes view for its buttons: **Stage Changes** (+) and **Discard Changes** (↶) for changes that are not staged, **Unstage Changes** (−) for staged ones. The group headers have the same buttons for all their files (**Stage All Changes**, **Discard All Changes**, **Unstage All Changes**).
+
+- **Discarding** asks first and cannot be undone: a changed file gets its staged version back (the last commit's, unless you staged something), a deleted file comes back, and an **untracked** file or folder is **deleted** (files your `.gitignore` ignores are never touched). Open files show the restored text.
+- **Committing**: write the message in the box above the changes and click **Commit** or press <kbd>Mod</kbd>+<kbd>Enter</kbd>. Only what is staged is committed. With **Amend last commit**, the staged changes go into the last commit instead; leave the message empty to keep the last commit's message.
+
+Every action reads the status again when it is done; errors (such as a missing `user.name`) show as a notification.
+
+**Hooks do not run**: no `pre-commit`, `commit-msg`, `post-commit` or any other hook, so checks your hooks would do (linters, commit message rules) are skipped. A repository that sets up hooks in its configuration (`hook.*`, newer git) is refused instead. Commit in a terminal when you want your hooks.
+
+**Signed commits**: when you sign commits (`commit.gpgSign`, with GPG, SSH or X.509 keys), commits made here are signed too, but only with the signing programs from your own (`~/.gitconfig`) or the system's git configuration, never ones the repository sets. Termwire cannot ask for a passphrase: the key has to be unlocked in its agent (`gpg-agent`, `ssh-agent`, or a pinentry window that the agent opens itself). If signing fails, nothing is committed and the notification says why.
+
+**Filters**: staging or discarding a file that uses a git filter (such as Git LFS) is refused, because Termwire does not run filters and git would store or write the wrong content; use a terminal for those files.
+
+### How git runs
+
+The status is read when the tab shows, when the window gets focus, after a save, and every few seconds while the tab is visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, blame and history work on servers the same way.
+
+Git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only staging, discarding and committing write to it. In repositories that rely on a clean filter, files may therefore show as modified. On this device, Termwire looks for `git` on your `PATH` (and in the usual install locations); on macOS it does not use the `/usr/bin/git` stub until the developer tools are installed.
 
 ## Termwire as the default app for files
 
@@ -245,7 +264,7 @@ On phones and tablets the setting is hidden.
 
 ## Settings
 
-**Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap, indentation guides, cursor animation, tab width and spaces, and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders when you unlock.
+**Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap, indentation guides, cursor animation, **inline blame** (on by default), tab width and spaces, and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders when you unlock.
 
 ## Keyboard shortcuts
 

@@ -17,6 +17,8 @@ import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/se
 import i18n from '@/lib/i18n';
 
 import { docOfUri, modelOf, saveDoc } from './documents';
+import { openFileHistory } from './git/actions';
+import { useInlineBlame } from './git/blame';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
 import { installImagePaste } from './pasteImage';
@@ -125,8 +127,15 @@ interface Props {
   onEditor?: (ed: MonacoEditor.IStandaloneCodeEditor | null) => void;
 }
 
-/** "Run file" and "Run selection" in the editor's context menu (the keys are app shortcuts). */
-function addRunActions(ed: MonacoEditor.IStandaloneCodeEditor, tabId: string): void {
+/**
+ * "Run file", "Run selection" and "File history" in the editor's context menu (the keys are
+ * app shortcuts).
+ */
+function addRunActions(
+  ed: MonacoEditor.IStandaloneCodeEditor,
+  tabId: string,
+  groupId: string,
+): void {
   const docOf = () => {
     const model = ed.getModel();
     const id = model ? docOfUri(model.uri) : null;
@@ -149,6 +158,17 @@ function addRunActions(ed: MonacoEditor.IStandaloneCodeEditor, tabId: string): v
     contextMenuGroupId: 'termwire',
     contextMenuOrder: 2,
     run: () => runSelection(tabId, ed),
+  });
+  ed.addAction({
+    id: 'termwire.fileHistory',
+    label: i18n.t('git.fileHistory'),
+    contextMenuGroupId: 'termwire',
+    contextMenuOrder: 3,
+    run: () => {
+      if (!docOf()?.ref) return;
+      focusGroup(tabId, groupId);
+      openFileHistory(tabId);
+    },
   });
 }
 
@@ -183,7 +203,7 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
         theme: THEME_NAME,
       });
       editors.set(groupId, instance);
-      addRunActions(instance, tabId);
+      addRunActions(instance, tabId, groupId);
       installImagePaste(instance);
       setMonaco(m);
       setEd(instance);
@@ -204,6 +224,8 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
   useEffect(() => {
     onEditor?.(ed);
   }, [ed, onEditor]);
+
+  useInlineBlame(ed, settings.inlineBlame && ready);
 
   // Emmet abbreviations in HTML and CSS files (a setting for every editor).
   useEffect(() => {

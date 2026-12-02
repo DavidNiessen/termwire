@@ -2,22 +2,50 @@
 /**
  * The Changes view (source control) of the editor's sidebar: the changed files of the
  * repository the tab's folder is in, staged and not staged. A click compares a file with its
- * staged version (or the staged version with the last commit).
+ * staged version (or the staged version with the last commit). Files and whole groups can be
+ * staged, unstaged and discarded; the message box above commits what is staged (or amends the
+ * last commit), also with Ctrl/⌘+Enter.
  */
-import { ChevronRight, FileText, GitBranch, RefreshCw } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  FileText,
+  GitBranch,
+  Minus,
+  Plus,
+  RefreshCw,
+  Undo2,
+} from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { create } from 'zustand';
 
+import { Button } from '@/components/ui/button';
 import { Spinner, Tooltip } from '@/components/ui/controls';
 import { cn } from '@/lib/cn';
 import type { GitFile } from '@/lib/ipc';
+import { formatShortcut, usePlatform } from '@/lib/platform';
 import type { EditorTab } from '@/stores/app';
 
 import { EntryIcon } from '../../files/fileIcons';
 import { activeGroup, useEditor } from '../store';
 import { openChange, openChangedFile } from './actions';
 import { GitLetter } from './GitLetter';
+import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
 import { refreshGit, repoFor, repoOfFolder, useGit, type Repo } from './status';
+
+/** Commit messages being written, by repository (they survive switching views). */
+const useDrafts = create<{ drafts: Record<string, { message: string; amend: boolean }> }>()(() => ({
+  drafts: {},
+}));
+
+function setDraft(key: string, draft: { message: string; amend: boolean } | null): void {
+  useDrafts.setState((s) => ({
+    drafts: draft
+      ? { ...s.drafts, [key]: draft }
+      : Object.fromEntries(Object.entries(s.drafts).filter(([k]) => k !== key)),
+  }));
+}
 
 /** The folder whose repository the view shows: the tab's folder, else the active file's. */
 function useTarget(tab: EditorTab) {
@@ -32,6 +60,98 @@ function useTarget(tab: EditorTab) {
   return { source: ref.source, dir };
 }
 
+/** A small icon button of a row or group header (shown on hover and keyboard focus). */
+function RowAction({
+  label,
+  icon,
+  onClick,
+  disabled,
+  action,
+}: {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  /** `data-git-action`, for tests. */
+  action: string;
+}) {
+  return (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        data-git-action={action}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        className="text-subtle hover:text-text hover:bg-text/[0.08] hidden size-6 shrink-0 items-center justify-center rounded-md group-focus-within:flex group-hover:flex disabled:opacity-40 pointer-coarse:flex [&>svg]:size-3.5"
+      >
+        {icon}
+      </button>
+    </Tooltip>
+  );
+}
+
+/** The commit message, the Amend switch and the Commit button. */
+function CommitBox({ repo, stagedCount }: { repo: Repo; stagedCount: number }) {
+  const { t } = useTranslation();
+  const platform = usePlatform();
+  const draft = useDrafts((s) => s.drafts[repo.key]);
+  const busy = useGitBusy((s) => Boolean(s.busy[repo.key]));
+  const message = draft?.message ?? '';
+  const amend = draft?.amend ?? false;
+  const canCommit = !busy && (amend || (stagedCount > 0 && message.trim() !== ''));
+  const keys = formatShortcut(platform, 'Mod+Enter');
+  const commit = async () => {
+    if (!canCommit) return;
+    if (await commitStaged(repo, message, amend)) setDraft(repo.key, null);
+  };
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5 px-2 pb-2">
+      <textarea
+        aria-label={t('git.message')}
+        value={message}
+        rows={3}
+        placeholder={
+          amend ? t('git.amendPlaceholder', { keys }) : t('git.messagePlaceholder', { keys })
+        }
+        onChange={(e) => setDraft(repo.key, { message: e.target.value, amend })}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            void commit();
+          }
+        }}
+        className="border-border-input bg-surface-3 text-text placeholder:text-subtle focus:border-accent max-h-40 min-h-16 w-full resize-y rounded-lg border px-2 py-1.5 text-[13px] leading-snug outline-none"
+      />
+      <div className="flex items-center gap-2">
+        <label className="text-muted flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-[12px] select-none">
+          <input
+            type="checkbox"
+            checked={amend}
+            onChange={(e) => setDraft(repo.key, { message, amend: e.target.checked })}
+            className="accent-accent size-3.5"
+          />
+          <span className="truncate">{t('git.amend')}</span>
+        </label>
+        <Button
+          size="sm"
+          variant="accent"
+          disabled={!canCommit}
+          loading={busy}
+          onClick={() => void commit()}
+          title={keys}
+        >
+          {busy ? null : <Check className="size-3.5" />}
+          {amend ? t('git.amendCommit') : t('git.commit')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ChangeRow({
   tab,
   repo,
@@ -44,6 +164,7 @@ function ChangeRow({
   staged: boolean;
 }) {
   const { t } = useTranslation();
+  const busy = useGitBusy((s) => Boolean(s.busy[repo.key]));
   const change = staged ? file.staged : file.unstaged;
   if (!change) return null;
   const path = file.path.replace(/\/$/, '');
@@ -75,39 +196,78 @@ function ChangeRow({
         {dir ? <span className="text-subtle min-w-0 truncate text-[11.5px]">{dir}</span> : null}
       </button>
       {!folder && change !== 'deleted' ? (
-        <Tooltip content={t('editor.open')}>
-          <button
-            type="button"
-            aria-label={t('editor.open')}
-            onClick={() => openChangedFile(tab.id, repo, file)}
-            className="text-subtle hover:text-text hidden size-6 shrink-0 items-center justify-center rounded-md group-hover:flex"
-          >
-            <FileText className="size-3.5" />
-          </button>
-        </Tooltip>
+        <RowAction
+          label={t('editor.open')}
+          action="open"
+          icon={<FileText />}
+          onClick={() => openChangedFile(tab.id, repo, file)}
+        />
       ) : null}
+      {staged ? (
+        <RowAction
+          label={t('git.unstage')}
+          action="unstage"
+          icon={<Minus />}
+          disabled={busy}
+          onClick={() => void unstageFiles(repo, [file])}
+        />
+      ) : (
+        <>
+          <RowAction
+            label={change === 'untracked' ? t('git.delete') : t('git.discard')}
+            action="discard"
+            icon={<Undo2 />}
+            disabled={busy || change === 'conflicted'}
+            onClick={() => void discardFiles(repo, [file])}
+          />
+          <RowAction
+            label={t('git.stage')}
+            action="stage"
+            icon={<Plus />}
+            disabled={busy}
+            onClick={() => void stageFiles(repo, [file])}
+          />
+        </>
+      )}
       <GitLetter change={change} className="w-4 shrink-0 text-center" />
     </div>
   );
 }
 
-function Group({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+function Group({
+  label,
+  count,
+  actions,
+  children,
+}: {
+  label: string;
+  count: number;
+  /** Buttons for the whole group (stage all…). */
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(true);
   return (
     <div role="treeitem" aria-expanded={open} aria-selected={false} aria-label={label}>
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="hover:bg-text/[0.06] flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-left text-[13px]"
-      >
-        <ChevronRight
-          className={cn('text-subtle size-3.5 shrink-0 transition-transform', open && 'rotate-90')}
-        />
-        <span className="text-text min-w-0 flex-1 truncate font-semibold">{label}</span>
-        <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+      <div className="group hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch px-1 text-left text-[13px]"
+        >
+          <ChevronRight
+            className={cn(
+              'text-subtle size-3.5 shrink-0 transition-transform',
+              open && 'rotate-90',
+            )}
+          />
+          <span className="text-text min-w-0 flex-1 truncate font-semibold">{label}</span>
+        </button>
+        {actions}
+        <span className="bg-text/[0.08] text-muted ml-1 rounded-full px-1.5 text-[11px] font-bold tabular-nums">
           {count}
         </span>
-      </button>
+      </div>
       {open ? <div role="group">{children}</div> : null}
     </div>
   );
@@ -122,6 +282,7 @@ export function GitPanel({ tab }: { tab: EditorTab }) {
     const r = repoOfFolder(target.source, target.dir, s);
     return r !== undefined ? r : (repoFor(target.source, target.dir, s.repos) ?? undefined);
   });
+  const repoBusy = useGitBusy((s) => (found ? Boolean(s.busy[found.key]) : false));
   const sourceType = target?.source.type;
   const dir = target?.dir;
   const hostId = target?.source.type === 'remote' ? target.source.hostId : null;
@@ -200,6 +361,7 @@ export function GitPanel({ tab }: { tab: EditorTab }) {
               ) : null}
             </div>
           ) : null}
+          <CommitBox repo={found} stagedCount={staged.length} />
           {staged.length === 0 && unstaged.length === 0 ? (
             <p className="text-subtle px-3 py-2 text-[12.5px]">{t('git.noChanges')}</p>
           ) : null}
@@ -209,14 +371,52 @@ export function GitPanel({ tab }: { tab: EditorTab }) {
             className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
           >
             {staged.length > 0 ? (
-              <Group label={t('git.staged')} count={staged.length}>
+              <Group
+                label={t('git.staged')}
+                count={staged.length}
+                actions={
+                  <RowAction
+                    label={t('git.unstageAll')}
+                    action="unstage-all"
+                    icon={<Minus />}
+                    disabled={repoBusy}
+                    onClick={() => void unstageFiles(found, staged)}
+                  />
+                }
+              >
                 {staged.map((f) => (
                   <ChangeRow key={f.path} tab={tab} repo={found} file={f} staged />
                 ))}
               </Group>
             ) : null}
             {unstaged.length > 0 ? (
-              <Group label={t('git.unstaged')} count={unstaged.length}>
+              <Group
+                label={t('git.unstaged')}
+                count={unstaged.length}
+                actions={
+                  <>
+                    <RowAction
+                      label={t('git.discardAll')}
+                      action="discard-all"
+                      icon={<Undo2 />}
+                      disabled={repoBusy}
+                      onClick={() =>
+                        void discardFiles(
+                          found,
+                          unstaged.filter((f) => f.unstaged !== 'conflicted'),
+                        )
+                      }
+                    />
+                    <RowAction
+                      label={t('git.stageAll')}
+                      action="stage-all"
+                      icon={<Plus />}
+                      disabled={repoBusy}
+                      onClick={() => void stageFiles(found, unstaged)}
+                    />
+                  </>
+                }
+              >
                 {unstaged.map((f) => (
                   <ChangeRow key={f.path} tab={tab} repo={found} file={f} staged={false} />
                 ))}

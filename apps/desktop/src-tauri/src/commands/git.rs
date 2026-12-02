@@ -1,18 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Git for the editor, read-only: the branch and changed files of the repository a folder is
-//! in ([`git_status`]) and a file's committed or staged text for comparisons ([`git_original`]).
+//! Git for the editor: the branch and changed files of the repository a folder is in
+//! ([`git_status`]), a file's committed, staged or older text for comparisons
+//! ([`git_original`], [`git_original_at`]), who changed which line ([`git_blame`]) and a file's
+//! history ([`git_log_file`]); and the few writes the Changes view offers: staging
+//! ([`git_stage`], [`git_unstage`]), discarding ([`git_discard`]) and committing ([`git_commit`]).
 //!
 //! Git runs as the `git` program: on this device as a child process, on hosts (and terminal
 //! sessions) over an exec channel of the existing SSH connection. A repository is someone
 //! else's code, so git is run so that nothing in it can execute: no fsmonitor, hooks, pager,
 //! clean/smudge filters, textconv or diff drivers, no network (lazy fetches of partial clones),
-//! no prompts, no optional locks (the index is never written), and an environment without the
-//! variables that would point git elsewhere. User strings are never passed as options: paths
-//! go after `-C` or inside a `<rev>:<path>` argument.
+//! no prompts, no optional locks (the index is only written by the commands that stage, unstage,
+//! discard and commit), and an environment without the variables that would point git
+//! elsewhere. User strings are never passed as options: paths go after `-C`, after `--` (as
+//! literal pathspecs: `*` or `:(…)` in a name mean nothing) or inside a `<rev>:<path>`
+//! argument; a commit message goes to `git commit -F -` on stdin. Every call has a time limit
+//! and reads a limited amount of output.
+//!
+//! The writes keep these rules, and add some:
+//! - Hooks never run: `core.hooksPath=/dev/null` and `--no-verify`; a repository that sets up
+//!   hooks in its configuration (`hook.*`, newer git) is refused rather than trusted.
+//! - Filters stay off. Staging or discarding a file whose attributes name a configured filter
+//!   driver (Git LFS and the like) is refused: with the driver turned off git would store or
+//!   write the wrong content.
+//! - Untracked files are deleted only by [`git_discard`] (`git clean` of exactly those paths,
+//!   never ignored files), which the UI asks to confirm.
+//! - No automatic maintenance (`gc.auto=0`, `maintenance.auto=false`) and no editor
+//!   (`core.editor=false`) after a commit.
+//! - Commit signing: the user's choice to sign (`commit.gpgSign`, `gpg.format`, the key) still
+//!   applies, but the programs git runs for it (`gpg.program`, `gpg.ssh.program`,
+//!   `gpg.x509.program`, `gpg.ssh.defaultKeyCommand`) are taken only from the user's own (global)
+//!   and the system's configuration, never from the repository's. Git cannot ask for a
+//!   passphrase here (no terminal); when signing needs one that no agent provides, the commit
+//!   fails with an error that says so, and nothing is committed unsigned.
 
 use crate::commands::files::FsSource;
 use crate::commands::remote_sh::{self, sh_quote};
-use crate::error::{CmdError, CmdResult};
+use crate::error::{CmdError, CmdResult, ErrorCode};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
@@ -30,8 +53,23 @@ const MAX_ORIGINAL: usize = 4 * 1024 * 1024;
 const MAX_SMALL_OUTPUT: usize = 256 * 1024;
 /// Most bytes of stderr kept (diagnostics only).
 const MAX_STDERR: usize = 16 * 1024;
+/// Most bytes of `git blame` and `git log` output read.
+const MAX_HISTORY_OUTPUT: usize = 4 * 1024 * 1024;
+/// Most lines one [`git_blame`] call covers.
+const MAX_BLAME_LINES: u32 = 5_000;
+/// Most commits [`git_log_file`] lists.
+const MAX_LOG: u32 = 500;
+/// Most paths one write command takes.
+const MAX_PATHS: usize = 10_000;
+/// Most bytes of paths on one git command line (Windows allows 32K characters in all): more
+/// paths are handled in several calls.
+const PATHS_PER_CALL: usize = 16 * 1024;
+/// Longest commit message.
+const MAX_MESSAGE: usize = 64 * 1024;
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(15);
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(20);
+/// For writes (staging large files, a commit waiting for a signing agent).
+const SLOW_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// What happened to a file, in the index (staged) or in the working tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -88,6 +126,39 @@ pub enum GitRev {
     Head,
     /// The index (what is staged; the same as `HEAD` for files without staged changes).
     Index,
+}
+
+/// One line of [`git_blame`]: the commit that last changed it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBlameLine {
+    /// The line's number in the file (1-based).
+    pub line: u32,
+    /// The full commit hash (all zeros for a line that is not committed yet).
+    pub commit: String,
+    pub author: String,
+    /// When the author made the change (seconds since 1970).
+    pub time: u32,
+    /// The first line of the commit message.
+    pub summary: String,
+    /// The line is not committed yet.
+    pub uncommitted: bool,
+}
+
+/// A commit of a file's history ([`git_log_file`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitLogEntry {
+    /// The full commit hash.
+    pub commit: String,
+    pub author: String,
+    pub email: String,
+    /// When the author made the change (seconds since 1970).
+    pub time: u32,
+    pub subject: String,
+    /// Where the file was in this commit, relative to the repository root (it may have been
+    /// renamed since).
+    pub path: String,
 }
 
 // --- Parsing ------------------------------------------------------------------------------------
@@ -282,12 +353,265 @@ fn split_path(path: &str) -> Option<(&str, &str)> {
     Some((if dir.is_empty() { &path[..=i] } else { dir }, name))
 }
 
+/// The commit hash git uses for lines that are not committed yet.
+const NOT_COMMITTED: &str = "0000000000000000000000000000000000000000";
+
+fn is_hex(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Parses `git blame --porcelain` output: a header line (`<hash> <orig> <final> [<count>]`)
+/// per line, the commit's details after the first line of each commit, then the line's text
+/// after a tab.
+pub(crate) fn parse_blame(out: &[u8]) -> Vec<GitBlameLine> {
+    #[derive(Default)]
+    struct Info {
+        author: String,
+        time: u32,
+        summary: String,
+    }
+    let mut infos: std::collections::HashMap<String, Info> = std::collections::HashMap::new();
+    let mut lines = Vec::new();
+    // The commit and final line number of the header being read.
+    let mut current: Option<(String, u32)> = None;
+    for raw in out.split(|&b| b == b'\n') {
+        if raw.first() == Some(&b'\t') {
+            if let Some((commit, line)) = current.take() {
+                let info = infos.get(&commit);
+                lines.push(GitBlameLine {
+                    line,
+                    uncommitted: commit == NOT_COMMITTED,
+                    author: info.map(|i| i.author.clone()).unwrap_or_default(),
+                    time: info.map_or(0, |i| i.time),
+                    summary: info.map(|i| i.summary.clone()).unwrap_or_default(),
+                    commit,
+                });
+            }
+            continue;
+        }
+        let l = text(raw);
+        let Some((commit, _)) = &current else {
+            let mut parts = l.split(' ');
+            if let (Some(hash), Some(_orig), Some(fin)) = (parts.next(), parts.next(), parts.next())
+                && hash.len() >= 40
+                && is_hex(hash)
+                && let Ok(n) = fin.parse::<u32>()
+            {
+                infos.entry(hash.to_owned()).or_default();
+                current = Some((hash.to_owned(), n));
+            }
+            continue;
+        };
+        let (key, value) = l.split_once(' ').unwrap_or((l.as_str(), ""));
+        let Some(info) = infos.get_mut(commit) else {
+            continue;
+        };
+        match key {
+            "author" => value.clone_into(&mut info.author),
+            "author-time" => info.time = value.parse().unwrap_or(0),
+            "summary" => value.clone_into(&mut info.summary),
+            _ => {}
+        }
+    }
+    lines
+}
+
+/// The `--format` of [`log_file`]: a record separator, then the fields separated by `\x1f`.
+const LOG_FORMAT: &str = "--format=%x1e%H%x1f%an%x1f%ae%x1f%at%x1f%s";
+
+/// Parses `git log -z --name-only` output in [`LOG_FORMAT`]: each record is the fields, then
+/// the file's name in that commit. A record cut off by the size limit (`cut`) is dropped.
+pub(crate) fn parse_log(out: &[u8], cut: bool, fallback_path: &str) -> Vec<GitLogEntry> {
+    let mut records: Vec<&[u8]> = out.split(|&b| b == 0x1e).skip(1).collect();
+    if cut {
+        records.pop();
+    }
+    let mut entries = Vec::new();
+    for rec in records {
+        let end = rec
+            .iter()
+            .position(|&b| b == b'\n' || b == 0)
+            .unwrap_or(rec.len());
+        let header = text(&rec[..end]);
+        let mut f = header.splitn(5, '\x1f');
+        let (Some(commit), Some(author), Some(email), Some(time), Some(subject)) =
+            (f.next(), f.next(), f.next(), f.next(), f.next())
+        else {
+            continue;
+        };
+        if !is_hex(commit) {
+            continue;
+        }
+        let path = rec[end..]
+            .split(|&b| b == b'\n' || b == 0)
+            .find(|p| !p.is_empty())
+            .map_or_else(|| fallback_path.to_owned(), text);
+        entries.push(GitLogEntry {
+            commit: commit.to_owned(),
+            author: author.to_owned(),
+            email: email.to_owned(),
+            time: time.parse().unwrap_or(0),
+            subject: subject.to_owned(),
+            path,
+        });
+    }
+    entries
+}
+
+/// Parses `git check-attr -z filter` output (`<path>\0filter\0<value>\0`…): the paths with a
+/// filter driver, and the driver's name.
+pub(crate) fn filtered_paths(out: &[u8]) -> Vec<(String, String)> {
+    let parts: Vec<&[u8]> = out.split(|&b| b == 0).collect();
+    parts
+        .chunks_exact(3)
+        .filter_map(|c| {
+            let value = text(c[2]);
+            (value != "unspecified" && value != "unset" && value != "set")
+                .then(|| (text(c[0]), value))
+        })
+        .collect()
+}
+
+/// `git config -z` output (`<key>\n<value>\0`…) as pairs; keys are lower case.
+pub(crate) fn config_pairs(out: &[u8]) -> Vec<(String, String)> {
+    out.split(|&b| b == 0)
+        .filter(|r| !r.is_empty())
+        .map(|r| {
+            let r = text(r);
+            match r.split_once('\n') {
+                Some((k, v)) => (k.to_ascii_lowercase(), v.to_owned()),
+                None => (r.to_ascii_lowercase(), String::new()),
+            }
+        })
+        .collect()
+}
+
+/// `-c` options that pin the programs git runs to sign a commit to the values `user` (the
+/// system's, then the user's own configuration) gives them, or git's defaults.
+pub(crate) fn signing_overrides(user: &[(String, String)]) -> Vec<String> {
+    let get = |key: &str| {
+        user.iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    };
+    let program = get("gpg.program").unwrap_or_else(|| "gpg".to_owned());
+    let openpgp = get("gpg.openpgp.program").unwrap_or_else(|| program.clone());
+    let pinned = [
+        ("gpg.program", program),
+        ("gpg.openpgp.program", openpgp),
+        (
+            "gpg.ssh.program",
+            get("gpg.ssh.program").unwrap_or_else(|| "ssh-keygen".to_owned()),
+        ),
+        (
+            "gpg.x509.program",
+            get("gpg.x509.program").unwrap_or_else(|| "gpgsm".to_owned()),
+        ),
+        // Empty: none (git then asks for `user.signingKey`).
+        (
+            "gpg.ssh.defaultKeyCommand",
+            get("gpg.ssh.defaultkeycommand").unwrap_or_default(),
+        ),
+    ];
+    pinned
+        .into_iter()
+        .flat_map(|(k, v)| ["-c".to_owned(), format!("{k}={v}")])
+        .collect()
+}
+
+/// Checks a path relative to the repository root (`/` separators) and returns it without a
+/// trailing `/` (untracked folders). It must stay inside the repository.
+pub(crate) fn check_rel(path: &str) -> CmdResult<String> {
+    let p = path.strip_suffix('/').unwrap_or(path);
+    let bad = p.is_empty()
+        || p.len() > 4096
+        || p.contains('\0')
+        || p.starts_with(['/', '\\'])
+        || (p.as_bytes().get(1) == Some(&b':') && p.as_bytes()[0].is_ascii_alphabetic())
+        || p.split(['/', '\\'])
+            .any(|c| c.is_empty() || c == "." || c == ".." || c.eq_ignore_ascii_case(".git"));
+    if bad {
+        return Err(CmdError::invalid("invalid path"));
+    }
+    Ok(p.to_owned())
+}
+
+/// Checked, distinct paths for a write command.
+fn rel_paths(paths: &[String]) -> CmdResult<Vec<String>> {
+    if paths.is_empty() || paths.len() > MAX_PATHS {
+        return Err(CmdError::invalid("invalid paths"));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(paths.len());
+    for p in paths {
+        let p = check_rel(p)?;
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    Ok(out)
+}
+
+/// `paths` in groups that fit on one command line.
+pub(crate) fn batches(paths: &[String]) -> Vec<&[String]> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut size = 0;
+    for (i, p) in paths.iter().enumerate() {
+        if i > start && size + p.len() + 1 > PATHS_PER_CALL {
+            out.push(&paths[start..i]);
+            start = i;
+            size = 0;
+        }
+        size += p.len() + 1;
+    }
+    if start < paths.len() {
+        out.push(&paths[start..]);
+    }
+    out
+}
+
+/// A user-presentable error of a failed git call: its stderr (else stdout), shortened.
+fn git_error(what: &str, out: &GitOutput) -> CmdError {
+    if out.code.is_none() && !out.cut {
+        return CmdError::internal(format!("git {what} was stopped"));
+    }
+    if out.code == Some(127) && out.stderr.is_empty() {
+        return CmdError::new(ErrorCode::Unsupported, "git is not installed there");
+    }
+    let raw = if out.stderr.iter().all(u8::is_ascii_whitespace) {
+        text(&out.stdout)
+    } else {
+        text(&out.stderr)
+    };
+    let msg: Vec<&str> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("hint:"))
+        .take(8)
+        .collect();
+    let mut msg = msg.join("\n");
+    if msg.len() > 2000 {
+        let mut end = 2000;
+        while !msg.is_char_boundary(end) {
+            end -= 1;
+        }
+        msg.truncate(end);
+    }
+    if msg.is_empty() {
+        CmdError::internal(format!("git {what} failed"))
+    } else {
+        CmdError::internal(format!("git {what}: {msg}"))
+    }
+}
+
 // --- Running git --------------------------------------------------------------------------------
 
 /// Options before the subcommand of every git call (see the module documentation).
 const HARDENING: &[&str] = &[
     "--no-pager",
     "--no-optional-locks",
+    "--literal-pathspecs",
     "-c",
     "core.fsmonitor=false",
     "-c",
@@ -335,6 +659,13 @@ const KEPT_ENV: &[&str] = &[
     "APPDATA",
     "LOCALAPPDATA",
     "PROGRAMDATA",
+    // For signing commits: the agents of gpg and ssh, and a passphrase window.
+    "GNUPGHOME",
+    "SSH_AUTH_SOCK",
+    "XDG_RUNTIME_DIR",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "DBUS_SESSION_BUS_ADDRESS",
 ];
 
 /// Git variables cleared on hosts before running git (their login environment may set them).
@@ -374,6 +705,10 @@ const UNSET_ENV: &[&str] = &[
     "GIT_TRACE_SETUP",
     "GIT_REDIRECT_STDOUT",
     "GIT_REDIRECT_STDERR",
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
 ];
 
 /// The output of one git call.
@@ -401,19 +736,30 @@ pub(crate) enum Runner {
     Ssh(ssh_engine::Connection),
 }
 
-/// The script run on a host for `git <args>` (read by `sh -s`, whatever the login shell is).
-fn remote_script(args: &[String]) -> String {
+/// The script run on a host for `git <args>` (read by `sh -s`, whatever the login shell is),
+/// with `input` on git's stdin.
+fn remote_script(args: &[String], input: Option<&str>) -> String {
     use std::fmt::Write as _;
     let mut s = format!("unset {}\n", UNSET_ENV.join(" "));
     for (k, v) in GIT_ENV {
         let _ = writeln!(s, "{k}={}; export {k}", sh_quote(v));
     }
-    s.push_str("command -v git >/dev/null 2>&1 || exit 127\nexec git");
+    s.push_str("command -v git >/dev/null 2>&1 || exit 127\n");
+    match input {
+        // `printf` is built into the shell: the text is one quoted word, never a command line.
+        Some(i) => {
+            let _ = write!(s, "printf '%s' {} | git", sh_quote(i));
+        }
+        None => s.push_str("exec git"),
+    }
     for a in args {
         s.push(' ');
         s.push_str(&sh_quote(a));
     }
-    s.push_str(" </dev/null\n");
+    if input.is_none() {
+        s.push_str(" </dev/null");
+    }
+    s.push('\n');
     s
 }
 
@@ -448,7 +794,19 @@ async fn read_capped(
 impl Runner {
     /// Runs `git <HARDENING> <extra> <args>`, keeping at most `max` bytes of stdout.
     async fn git(&self, extra: &[String], args: &[&str], max: usize) -> CmdResult<GitOutput> {
-        if args.iter().any(|a| a.contains('\0')) {
+        self.run(extra, args, max, None, false).await
+    }
+
+    /// [`Runner::git`] with `input` on stdin, and a longer time limit when `slow`.
+    async fn run(
+        &self,
+        extra: &[String],
+        args: &[&str],
+        max: usize,
+        input: Option<&str>,
+        slow: bool,
+    ) -> CmdResult<GitOutput> {
+        if args.iter().chain(input.iter()).any(|a| a.contains('\0')) {
             return Err(CmdError::invalid("invalid path"));
         }
         let all: Vec<String> = HARDENING
@@ -458,12 +816,15 @@ impl Runner {
             .chain(args.iter().map(|s| (*s).to_owned()))
             .collect();
         match self {
-            Runner::Local(git) => run_local(git, &all, max).await,
+            Runner::Local(git) => {
+                let timeout = if slow { SLOW_TIMEOUT } else { LOCAL_TIMEOUT };
+                run_local(git, &all, max, input, timeout).await
+            }
             Runner::Ssh(conn) => {
                 let opts = ssh_engine::ExecOptions {
                     max_output: max + MAX_STDERR,
-                    stdin: Some(remote_script(&all).into_bytes()),
-                    timeout: Some(REMOTE_TIMEOUT),
+                    stdin: Some(remote_script(&all, input).into_bytes()),
+                    timeout: Some(if slow { SLOW_TIMEOUT } else { REMOTE_TIMEOUT }),
                     env: Vec::new(),
                 };
                 match conn.exec_with("sh -s", opts).await {
@@ -485,12 +846,23 @@ impl Runner {
     }
 }
 
-async fn run_local(git: &Path, args: &[String], max: usize) -> CmdResult<GitOutput> {
+async fn run_local(
+    git: &Path,
+    args: &[String],
+    max: usize,
+    input: Option<&str>,
+    timeout: Duration,
+) -> CmdResult<GitOutput> {
     use std::process::Stdio;
+    use tokio::io::AsyncWriteExt as _;
     let mut cmd = tokio::process::Command::new(git);
     cmd.args(args)
         .env_clear()
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -511,8 +883,17 @@ async fn run_local(git: &Path, args: &[String], max: usize) -> CmdResult<GitOutp
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(CmdError::internal("git has no output streams"));
     };
+    let stdin = child.stdin.take();
     let run = async {
-        let ((out, cut), (err, _)) = tokio::join!(
+        let write = async move {
+            if let (Some(mut w), Some(data)) = (stdin, input) {
+                // Git stops reading on errors: those show in its exit code and stderr.
+                let _ = w.write_all(data.as_bytes()).await;
+                let _ = w.shutdown().await;
+            }
+        };
+        let ((), (out, cut), (err, _)) = tokio::join!(
+            write,
             read_capped(stdout, max, true),
             read_capped(stderr, MAX_STDERR, false)
         );
@@ -531,7 +912,7 @@ async fn run_local(git: &Path, args: &[String], max: usize) -> CmdResult<GitOutp
             cut,
         }
     };
-    tokio::time::timeout(LOCAL_TIMEOUT, run)
+    tokio::time::timeout(timeout, run)
         .await
         .map_err(|_| CmdError::internal("git took too long"))
 }
@@ -664,8 +1045,13 @@ pub(crate) async fn original(r: &Runner, path: &str, rev: GitRev) -> CmdResult<O
         GitRev::Head => format!("HEAD:./{name}"),
         GitRev::Index => format!(":./{name}"),
     };
+    blob_text(r, dir, &spec).await
+}
+
+/// The text of blob `spec` (`<rev>:<path>`, read in folder `dir`); `None` when it is not there.
+async fn blob_text(r: &Runner, dir: &str, spec: &str) -> CmdResult<Option<String>> {
     let out = r
-        .git(&[], &["-C", dir, "cat-file", "blob", &spec], MAX_ORIGINAL)
+        .git(&[], &["-C", dir, "cat-file", "blob", spec], MAX_ORIGINAL)
         .await?;
     if out.cut {
         return Err(CmdError::invalid("the file is too large to compare"));
@@ -679,11 +1065,400 @@ pub(crate) async fn original(r: &Runner, path: &str, rev: GitRev) -> CmdResult<O
     }
 }
 
+/// The text of file `path` (relative to repository root `root`) in commit `commit`; `None`
+/// when the commit has no such file.
+pub(crate) async fn original_at(
+    r: &Runner,
+    root: &str,
+    commit: &str,
+    path: &str,
+) -> CmdResult<Option<String>> {
+    let rel = check_rel(path)?;
+    if !(4..=64).contains(&commit.len()) || !is_hex(commit) {
+        return Err(CmdError::invalid("invalid commit"));
+    }
+    // Without `./` the path is relative to the commit's root folder.
+    blob_text(r, root, &format!("{commit}:{rel}")).await
+}
+
+/// The `-c` options that turn off the filter drivers of the repository at `root`.
+async fn filters_off(r: &Runner, root: &str) -> CmdResult<Vec<String>> {
+    let out = r
+        .git(
+            &[],
+            &["-C", root, "config", "-z", "--get-regexp", r"^filter\."],
+            MAX_SMALL_OUTPUT,
+        )
+        .await?;
+    filter_overrides(&filter_names(&out.stdout))
+}
+
+/// The number in git's "file … has only N lines" error.
+fn only_lines(err: &str) -> Option<u32> {
+    let i = err.find("has only ")?;
+    err[i + "has only ".len()..].split(' ').next()?.parse().ok()
+}
+
+/// Who last changed lines `start..=end` of file `path` (relative to repository root `root`),
+/// as the file is on disk; `None` when git does not track the file (or there is no commit).
+pub(crate) async fn blame(
+    r: &Runner,
+    root: &str,
+    path: &str,
+    start: u32,
+    end: u32,
+) -> CmdResult<Option<Vec<GitBlameLine>>> {
+    let rel = check_rel(path)?;
+    if start == 0 || end < start || end - start >= MAX_BLAME_LINES {
+        return Err(CmdError::invalid("invalid line range"));
+    }
+    // Blame reads the file on disk through the clean filters: keep them off.
+    let extra = filters_off(r, root).await?;
+    let mut end = end;
+    // A second try when the file is shorter than asked.
+    for _ in 0..2 {
+        let range = format!("{start},{end}");
+        let out = r
+            .git(
+                &extra,
+                &[
+                    "-C",
+                    root,
+                    "blame",
+                    "--porcelain",
+                    "--no-textconv",
+                    "-L",
+                    &range,
+                    "--",
+                    &rel,
+                ],
+                MAX_HISTORY_OUTPUT,
+            )
+            .await?;
+        if out.ok() || out.cut {
+            return Ok(Some(parse_blame(&out.stdout)));
+        }
+        let err = text(&out.stderr);
+        if let Some(n) = only_lines(&err) {
+            if n >= start && n < end {
+                end = n;
+                continue;
+            }
+            return Ok(Some(Vec::new()));
+        }
+        if err.contains("no such path") || err.contains("no such ref") {
+            return Ok(None);
+        }
+        return Err(git_error("blame", &out));
+    }
+    Ok(Some(Vec::new()))
+}
+
+/// The last `limit` commits that changed file `path` (relative to repository root `root`),
+/// newest first, following renames.
+pub(crate) async fn log_file(
+    r: &Runner,
+    root: &str,
+    path: &str,
+    limit: u32,
+) -> CmdResult<Vec<GitLogEntry>> {
+    let rel = check_rel(path)?;
+    let count = format!("--max-count={}", limit.clamp(1, MAX_LOG));
+    let out = r
+        .git(
+            &[],
+            &[
+                "-C",
+                root,
+                "log",
+                "--follow",
+                &count,
+                "--no-decorate",
+                "--no-color",
+                // Checking signatures would run the repository's gpg program.
+                "--no-show-signature",
+                "--no-textconv",
+                "--no-ext-diff",
+                LOG_FORMAT,
+                "--name-only",
+                "-z",
+                "--",
+                &rel,
+            ],
+            MAX_HISTORY_OUTPUT,
+        )
+        .await?;
+    if !out.ok() && !out.cut {
+        let err = text(&out.stderr);
+        if err.contains("does not have any commits") || err.contains("bad default revision") {
+            return Ok(Vec::new());
+        }
+        return Err(git_error("log", &out));
+    }
+    Ok(parse_log(&out.stdout, out.cut, &rel))
+}
+
+// --- Writing ------------------------------------------------------------------------------------
+
+/// What the configuration of the repository at `root` means for commands that read or write
+/// its working tree: the filter drivers it sets up and the `-c` options that turn them off.
+struct RepoConfig {
+    filters: Vec<String>,
+    overrides: Vec<String>,
+}
+
+/// Reads [`RepoConfig`]; refuses a repository that sets up hooks in its configuration.
+async fn repo_config(r: &Runner, root: &str) -> CmdResult<RepoConfig> {
+    let out = r
+        .git(
+            &[],
+            &[
+                "-C",
+                root,
+                "config",
+                "-z",
+                "--get-regexp",
+                r"^(filter|hook)\.",
+            ],
+            MAX_SMALL_OUTPUT,
+        )
+        .await?;
+    if config_pairs(&out.stdout)
+        .iter()
+        .any(|(k, _)| k.starts_with("hook."))
+    {
+        return Err(CmdError::new(
+            ErrorCode::Unsupported,
+            "the repository sets up git hooks in its configuration (hook.*), which Termwire \
+             does not run: use a terminal",
+        ));
+    }
+    let filters = filter_names(&out.stdout);
+    let overrides = filter_overrides(&filters)?;
+    Ok(RepoConfig { filters, overrides })
+}
+
+/// The NUL-separated paths git printed.
+fn nul_paths(out: &[u8]) -> impl Iterator<Item = String> + '_ {
+    out.split(|&b| b == 0).filter(|p| !p.is_empty()).map(text)
+}
+
+/// Refuses when one of `paths`, or an untracked file inside one of them, has a filter
+/// attribute naming one of the configured drivers `filters`: with the driver turned off, git
+/// would store (or write) the wrong content.
+async fn refuse_filtered(
+    r: &Runner,
+    root: &str,
+    filters: &[String],
+    paths: &[String],
+) -> CmdResult<()> {
+    if filters.is_empty() || paths.is_empty() {
+        return Ok(());
+    }
+    let mut all: Vec<String> = paths.to_vec();
+    for batch in batches(paths) {
+        let mut args = vec![
+            "-C",
+            root,
+            "ls-files",
+            "-z",
+            "--others",
+            "--exclude-standard",
+            "--",
+        ];
+        args.extend(batch.iter().map(String::as_str));
+        let out = r.git(&[], &args, MAX_STATUS_OUTPUT).await?;
+        if !out.ok() {
+            return Err(git_error("ls-files", &out));
+        }
+        all.extend(nul_paths(&out.stdout));
+    }
+    all.sort();
+    all.dedup();
+    for batch in batches(&all) {
+        let mut args = vec!["-C", root, "check-attr", "-z", "filter", "--"];
+        args.extend(batch.iter().map(String::as_str));
+        let out = r.git(&[], &args, MAX_STATUS_OUTPUT).await?;
+        if !out.ok() {
+            return Err(git_error("check-attr", &out));
+        }
+        if let Some((path, name)) = filtered_paths(&out.stdout)
+            .into_iter()
+            .find(|(_, n)| filters.contains(n))
+        {
+            return Err(CmdError::new(
+                ErrorCode::Unsupported,
+                format!(
+                    "{path} uses the git filter “{name}” (such as Git LFS), which Termwire does \
+                     not run: use a terminal"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Runs `git -C <root> <cmd> -- <paths>`, in as many calls as the paths need.
+async fn for_paths(
+    r: &Runner,
+    root: &str,
+    extra: &[String],
+    cmd: &[&str],
+    paths: &[String],
+) -> CmdResult<()> {
+    for batch in batches(paths) {
+        let mut args = vec!["-C", root];
+        args.extend_from_slice(cmd);
+        args.push("--");
+        args.extend(batch.iter().map(String::as_str));
+        let out = r.run(extra, &args, MAX_SMALL_OUTPUT, None, true).await?;
+        if !out.ok() {
+            return Err(git_error(cmd.first().copied().unwrap_or_default(), &out));
+        }
+    }
+    Ok(())
+}
+
+/// Stages `paths` (relative to repository root `root`): changes, new files and deletions.
+pub(crate) async fn stage(r: &Runner, root: &str, paths: &[String]) -> CmdResult<()> {
+    let paths = rel_paths(paths)?;
+    let cfg = repo_config(r, root).await?;
+    refuse_filtered(r, root, &cfg.filters, &paths).await?;
+    for_paths(r, root, &cfg.overrides, &["add", "-A"], &paths).await
+}
+
+/// Unstages `paths`: the index gets their committed version again (or loses them, before the
+/// first commit); the files are not touched.
+pub(crate) async fn unstage(r: &Runner, root: &str, paths: &[String]) -> CmdResult<()> {
+    let paths = rel_paths(paths)?;
+    let cfg = repo_config(r, root).await?;
+    for_paths(r, root, &cfg.overrides, &["reset", "-q"], &paths).await
+}
+
+/// Discards the changes of `paths` in the working tree: tracked files get their staged
+/// version back, untracked files and folders are deleted (never ignored files).
+pub(crate) async fn discard(r: &Runner, root: &str, paths: &[String]) -> CmdResult<()> {
+    let paths = rel_paths(paths)?;
+    let cfg = repo_config(r, root).await?;
+    let mut index = std::collections::HashSet::new();
+    for batch in batches(&paths) {
+        let mut args = vec!["-C", root, "ls-files", "-z", "--"];
+        args.extend(batch.iter().map(String::as_str));
+        let out = r.git(&[], &args, MAX_STATUS_OUTPUT).await?;
+        if !out.ok() || out.cut {
+            return Err(git_error("ls-files", &out));
+        }
+        index.extend(nul_paths(&out.stdout));
+    }
+    let (tracked, untracked): (Vec<String>, Vec<String>) = paths.into_iter().partition(|p| {
+        let dir = format!("{p}/");
+        index.contains(p) || index.iter().any(|e| e.starts_with(&dir))
+    });
+    // Checking files out writes them through the smudge filters.
+    refuse_filtered(r, root, &cfg.filters, &tracked).await?;
+    if !tracked.is_empty() {
+        for_paths(r, root, &cfg.overrides, &["checkout", "-q"], &tracked).await?;
+    }
+    if !untracked.is_empty() {
+        for_paths(
+            r,
+            root,
+            &cfg.overrides,
+            &["clean", "-f", "-d", "-q"],
+            &untracked,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// The error of a failed commit: signing that needs a passphrase gets an explanation.
+fn commit_error(out: &GitOutput) -> CmdError {
+    let err = text(&out.stderr);
+    if err.contains("failed to sign")
+        || err.contains("gpg failed")
+        || err.contains("signing failed")
+    {
+        return CmdError::new(
+            ErrorCode::Authentication,
+            "the commit could not be signed. Termwire cannot ask for the key's passphrase: \
+             unlock the key in its agent (gpg-agent, ssh-agent) or commit in a terminal",
+        );
+    }
+    git_error("commit", out)
+}
+
+/// Commits what is staged with `message` (or amends the last commit; an empty message then
+/// keeps its message). Returns the new commit's abbreviated hash.
+pub(crate) async fn commit(
+    r: &Runner,
+    root: &str,
+    message: &str,
+    amend: bool,
+) -> CmdResult<String> {
+    if message.len() > MAX_MESSAGE || message.contains('\0') {
+        return Err(CmdError::invalid("invalid commit message"));
+    }
+    let keep = message.trim().is_empty();
+    if keep && !amend {
+        return Err(CmdError::invalid("the commit message is empty"));
+    }
+    let cfg = repo_config(r, root).await?;
+    // Signing programs from the system's and the user's own configuration only.
+    let mut user = Vec::new();
+    for scope in ["--system", "--global"] {
+        let out = r
+            .git(
+                &[],
+                &["-C", root, "config", scope, "-z", "--get-regexp", r"^gpg\."],
+                MAX_SMALL_OUTPUT,
+            )
+            .await?;
+        user.extend(config_pairs(&out.stdout));
+    }
+    let mut extra = cfg.overrides;
+    extra.extend(signing_overrides(&user));
+    for o in ["gc.auto=0", "maintenance.auto=false", "core.editor=false"] {
+        extra.push("-c".to_owned());
+        extra.push(o.to_owned());
+    }
+    let mut args = vec!["-C", root, "commit", "-q", "--no-verify"];
+    if amend {
+        args.push("--amend");
+    }
+    let input = if keep {
+        args.push("--no-edit");
+        None
+    } else {
+        args.extend(["-F", "-"]);
+        Some(message)
+    };
+    let out = r.run(&extra, &args, MAX_SMALL_OUTPUT, input, true).await?;
+    if !out.ok() {
+        return Err(commit_error(&out));
+    }
+    let head = r
+        .git(
+            &[],
+            &["-C", root, "rev-parse", "--short", "HEAD"],
+            MAX_SMALL_OUTPUT,
+        )
+        .await?;
+    Ok(text(&head.stdout).trim().to_owned())
+}
+
 fn check_path(path: &str) -> CmdResult<()> {
     if path.is_empty() || path.len() > 4096 || path.contains('\0') {
         return Err(CmdError::invalid("invalid path"));
     }
     Ok(())
+}
+
+/// Where git runs for a write; an error when it cannot.
+async fn need_runner(app: &AppHandle, source: &FsSource) -> CmdResult<Runner> {
+    runner(app, source)
+        .await?
+        .ok_or_else(|| CmdError::new(ErrorCode::Unsupported, "git is not available here"))
 }
 
 /// The branch and changed files of the repository folder `path` is in; `None` when it is not
@@ -717,6 +1492,117 @@ pub async fn git_original(
         return Ok(None);
     };
     original(&r, &path, rev).await
+}
+
+/// The text of file `path` (relative to repository root `root`) in commit `commit` (a hash),
+/// to compare with; `None` when the commit has no such file. At most 4 MiB.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_original_at(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+    commit: String,
+    path: String,
+) -> CmdResult<Option<String>> {
+    check_path(&root)?;
+    let Some(r) = runner(&app, &source).await? else {
+        return Ok(None);
+    };
+    original_at(&r, &root, &commit, &path).await
+}
+
+/// Who last changed lines `start_line..=end_line` (1-based, at most 5000) of file `path`
+/// (relative to repository root `root`) as it is on disk; `None` when git does not track it.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_blame(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+    path: String,
+    start_line: u32,
+    end_line: u32,
+) -> CmdResult<Option<Vec<GitBlameLine>>> {
+    check_path(&root)?;
+    let Some(r) = runner(&app, &source).await? else {
+        return Ok(None);
+    };
+    blame(&r, &root, &path, start_line, end_line).await
+}
+
+/// The last `limit` (at most 500) commits that changed file `path` (relative to repository
+/// root `root`), newest first, following renames.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_log_file(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+    path: String,
+    limit: u32,
+) -> CmdResult<Vec<GitLogEntry>> {
+    check_path(&root)?;
+    let Some(r) = runner(&app, &source).await? else {
+        return Ok(Vec::new());
+    };
+    log_file(&r, &root, &path, limit).await
+}
+
+/// Stages `paths` (relative to repository root `root`; deletions too).
+#[tauri::command]
+#[specta::specta]
+pub async fn git_stage(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+    paths: Vec<String>,
+) -> CmdResult<()> {
+    check_path(&root)?;
+    stage(&need_runner(&app, &source).await?, &root, &paths).await
+}
+
+/// Unstages `paths` (relative to repository root `root`); the files are not touched.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_unstage(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+    paths: Vec<String>,
+) -> CmdResult<()> {
+    check_path(&root)?;
+    unstage(&need_runner(&app, &source).await?, &root, &paths).await
+}
+
+/// Discards the working tree changes of `paths` (relative to repository root `root`): tracked
+/// files get their staged version back, untracked files and folders are deleted.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_discard(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+    paths: Vec<String>,
+) -> CmdResult<()> {
+    check_path(&root)?;
+    discard(&need_runner(&app, &source).await?, &root, &paths).await
+}
+
+/// Commits what is staged in the repository at `root` with `message`, or amends the last
+/// commit (`amend`; an empty message keeps its message). No hooks run. Returns the new
+/// commit's abbreviated hash.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_commit(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+    message: String,
+    amend: bool,
+) -> CmdResult<String> {
+    check_path(&root)?;
+    commit(&need_runner(&app, &source).await?, &root, &message, amend).await
 }
 
 #[cfg(test)]
@@ -834,10 +1720,211 @@ u UU N... 100644 100644 100644 100644 a b c conflict.rs\0\
 
     #[test]
     fn quotes_remote_arguments() {
-        let s = remote_script(&["-C".into(), "/tmp/it's here".into(), "status".into()]);
+        let s = remote_script(
+            &["-C".into(), "/tmp/it's here".into(), "status".into()],
+            None,
+        );
         assert!(s.contains(r"exec git '-C' '/tmp/it'\''s here' 'status' </dev/null"));
         assert!(s.starts_with("unset GIT_DIR "));
         assert!(s.contains("GIT_TERMINAL_PROMPT='0'; export GIT_TERMINAL_PROMPT"));
+    }
+
+    #[test]
+    fn remote_input_reaches_git_unchanged() {
+        let message = "fix: it's $(echo pwned) `x` %s %%\n\nbody \\n line\n";
+        let s = remote_script(&["commit".into(), "-F".into(), "-".into()], Some(message));
+        assert!(s.contains("| git 'commit' '-F' '-'\n"));
+        assert!(!s.contains("exec git"));
+        if cfg!(windows) || !Path::new("/bin/sh").exists() {
+            return;
+        }
+        // A stand-in `git` that prints its stdin.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fake = tmp.path().join("git");
+        std::fs::write(&fake, "#!/bin/sh\ncat\n").expect("write");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
+        let mut child = std::process::Command::new("/bin/sh")
+            .arg("-s")
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", tmp.path().to_str().expect("utf-8")),
+            )
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("sh runs");
+        {
+            use std::io::Write as _;
+            let mut stdin = child.stdin.take().expect("stdin");
+            stdin.write_all(s.as_bytes()).expect("write script");
+        }
+        let out = child.wait_with_output().expect("output");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), message);
+    }
+
+    #[test]
+    fn parses_blame_porcelain() {
+        let a = "a".repeat(40);
+        let out = format!(
+            "{a} 1 1 2\nauthor Ada Lovelace\nauthor-mail <ada@example.com>\nauthor-time 1700000000\n\
+author-tz +0000\ncommitter Ada\nsummary Add the engine\nfilename src/x.rs\n\tfn main() {{\n\
+{a} 2 2\n\t\tlet author = 1;\n\
+{NOT_COMMITTED} 3 3 1\nauthor Not Committed Yet\nauthor-time 1800000000\nsummary Version of x.rs from x.rs\n\
+filename src/x.rs\n\tsummary text\n"
+        );
+        let lines = parse_blame(out.as_bytes());
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].line, 1);
+        assert_eq!(lines[0].author, "Ada Lovelace");
+        assert_eq!(lines[0].summary, "Add the engine");
+        assert_eq!(lines[0].time, 1_700_000_000);
+        assert!(!lines[0].uncommitted);
+        // The second line of a commit has no details of its own; a line that looks like a
+        // header key stays text.
+        assert_eq!(lines[1].line, 2);
+        assert_eq!(lines[1].author, "Ada Lovelace");
+        assert_eq!(lines[1].commit, a);
+        assert!(lines[2].uncommitted);
+        assert_eq!(lines[2].line, 3);
+        // Garbage does not panic.
+        assert!(parse_blame(b"\t\nzz 1 2\n\x00\xff").is_empty());
+    }
+
+    #[test]
+    fn parses_log_records() {
+        let h1 = "1".repeat(40);
+        let h2 = "2".repeat(40);
+        let out = format!(
+            "\x1e{h1}\x1fAda\x1fada@example.com\x1f1700000000\x1fRename: x \x1f y\n\nsrc/new.rs\0\
+\x1e{h2}\x1fBob\x1fbob@example.com\x1f1600000000\x1fFirst\n\nsrc/old.rs\0\x1e{h2}\x1fcut"
+        );
+        let entries = parse_log(out.as_bytes(), true, "src/new.rs");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].commit, h1);
+        assert_eq!(entries[0].subject, "Rename: x \x1f y");
+        assert_eq!(entries[0].path, "src/new.rs");
+        assert_eq!(entries[1].author, "Bob");
+        assert_eq!(entries[1].path, "src/old.rs");
+        assert_eq!(entries[1].time, 1_600_000_000);
+        // Without names, the asked path; not cut: the last record stays.
+        let out = format!("\x1e{h1}\x1fA\x1fa@b\x1f1\x1fS\0");
+        let entries = parse_log(out.as_bytes(), false, "f.txt");
+        assert_eq!(entries[0].path, "f.txt");
+        assert!(parse_log(b"\x1enot-hex\x1fa\x1fb\x1f1\x1fs\0", false, "f").is_empty());
+    }
+
+    #[test]
+    fn finds_filtered_paths_and_config() {
+        let out = b"a.bin\0filter\0lfs\0b.txt\0filter\0unspecified\0c\0filter\0set\0";
+        assert_eq!(
+            filtered_paths(out),
+            vec![("a.bin".to_owned(), "lfs".to_owned())]
+        );
+        let pairs = config_pairs(b"gpg.SSH.program\n/usr/bin/x\0hook.lint.command\nrm -rf\0bare\0");
+        assert_eq!(pairs[0], ("gpg.ssh.program".into(), "/usr/bin/x".into()));
+        assert_eq!(pairs[1].0, "hook.lint.command");
+        assert_eq!(pairs[2], ("bare".into(), String::new()));
+    }
+
+    #[test]
+    fn signing_programs_come_from_the_user() {
+        let args = signing_overrides(&[]);
+        assert!(args.contains(&"gpg.program=gpg".to_owned()));
+        assert!(args.contains(&"gpg.ssh.program=ssh-keygen".to_owned()));
+        assert!(args.contains(&"gpg.x509.program=gpgsm".to_owned()));
+        assert!(args.contains(&"gpg.ssh.defaultKeyCommand=".to_owned()));
+        assert_eq!(args.iter().filter(|a| *a == "-c").count(), 5);
+        // The user's (global) value wins over the system's.
+        let user = vec![
+            ("gpg.program".to_owned(), "/system/gpg".to_owned()),
+            ("gpg.program".to_owned(), "/home/me/gpg2".to_owned()),
+            ("gpg.ssh.program".to_owned(), "/opt/sign".to_owned()),
+        ];
+        let args = signing_overrides(&user);
+        assert!(args.contains(&"gpg.program=/home/me/gpg2".to_owned()));
+        assert!(args.contains(&"gpg.openpgp.program=/home/me/gpg2".to_owned()));
+        assert!(args.contains(&"gpg.ssh.program=/opt/sign".to_owned()));
+    }
+
+    #[test]
+    fn checks_repository_paths() {
+        assert_eq!(check_rel("src/a.ts").expect("ok"), "src/a.ts");
+        assert_eq!(check_rel("notes/").expect("ok"), "notes");
+        assert_eq!(check_rel("-rf").expect("ok"), "-rf");
+        assert_eq!(check_rel("ab:c").expect("ok"), "ab:c");
+        for bad in [
+            "",
+            "/etc/passwd",
+            "\\x",
+            "C:x",
+            "../x",
+            "a/../../x",
+            "a//b",
+            "./a",
+            ".git/config",
+            "a/.GIT/x",
+            "a\0b",
+            "/",
+        ] {
+            assert!(check_rel(bad).is_err(), "{bad:?}");
+        }
+        assert!(rel_paths(&[]).is_err());
+        assert_eq!(
+            rel_paths(&["a".into(), "a/".into(), "b".into()]).expect("ok"),
+            vec!["a".to_owned(), "b".to_owned()]
+        );
+    }
+
+    #[test]
+    fn splits_paths_into_command_lines() {
+        let paths: Vec<String> = (0..3000)
+            .map(|i| format!("folder/file-{i:05}.txt"))
+            .collect();
+        let b = batches(&paths);
+        assert!(b.len() > 1);
+        assert_eq!(b.iter().map(|x| x.len()).sum::<usize>(), paths.len());
+        for x in &b {
+            assert!(x.iter().map(|p| p.len() + 1).sum::<usize>() <= PATHS_PER_CALL);
+        }
+        // A path longer than a batch still goes alone.
+        let long = vec!["x".repeat(PATHS_PER_CALL + 5), "y".into()];
+        assert_eq!(batches(&long).len(), 2);
+        assert!(batches(&[]).is_empty());
+    }
+
+    #[test]
+    fn explains_errors() {
+        let out = GitOutput {
+            code: Some(1),
+            stderr: b"error: gpg failed to sign the data\nfatal: failed to write commit object\n"
+                .to_vec(),
+            ..GitOutput::default()
+        };
+        let e = commit_error(&out);
+        assert_eq!(e.code, ErrorCode::Authentication);
+        assert!(e.message.contains("passphrase"));
+        let out = GitOutput {
+            code: Some(1),
+            stdout: b"On branch main\nnothing to commit, working tree clean\n".to_vec(),
+            stderr: b"\n".to_vec(),
+            ..GitOutput::default()
+        };
+        assert!(commit_error(&out).message.contains("nothing to commit"));
+        let out = GitOutput {
+            code: Some(128),
+            stderr: b"hint: try this\nfatal: pathspec 'x' did not match any files\n".to_vec(),
+            ..GitOutput::default()
+        };
+        assert_eq!(
+            git_error("add", &out).message,
+            "git add: fatal: pathspec 'x' did not match any files"
+        );
+        assert_eq!(only_lines("fatal: file x has only 12 lines\n"), Some(12));
+        assert_eq!(only_lines("fatal: other"), None);
     }
 
     /// Runs `git` with `args` in `dir` for setting up a test repository.
@@ -936,5 +2023,229 @@ u UU N... 100644 100644 100644 100644 a b c conflict.rs\0\
         std::fs::create_dir_all(&outside).expect("mkdir");
         let none = status(&r, outside.to_str().expect("utf-8")).await;
         assert!(none.expect("no error").is_none());
+    }
+
+    /// The status entry of `path` in the repository at `root`.
+    async fn entry(r: &Runner, root: &str, path: &str) -> Option<GitFile> {
+        status(r, root)
+            .await
+            .expect("status")
+            .expect("a repository")
+            .files
+            .into_iter()
+            .find(|f| f.path == path)
+    }
+
+    /// Writes an executable script that leaves `marker` behind when it runs.
+    fn evil_script(path: &Path, marker: &Path) {
+        std::fs::write(path, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).expect("write");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
+    }
+
+    #[tokio::test]
+    async fn writes_a_real_repository() {
+        let Some(git) = find_git() else {
+            eprintln!("git is not installed: skipped");
+            return;
+        };
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = tmp.path().join("repo");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let root = dir.to_str().expect("utf-8");
+        let r = Runner::Local(git.clone());
+        use GitChange::*;
+        setup(&git, &dir, &["init", "-q"]);
+        // Commits below must not depend on the machine's identity or signing setup.
+        setup(&git, &dir, &["config", "user.name", "Ada"]);
+        setup(&git, &dir, &["config", "user.email", "ada@example.com"]);
+        setup(&git, &dir, &["config", "commit.gpgsign", "false"]);
+
+        // Hooks, and programs the repository picks, never run.
+        let marker = tmp.path().join("ran");
+        let evil = tmp.path().join("evil.sh");
+        evil_script(&evil, &marker);
+        let hooks = tmp.path().join("hooks");
+        std::fs::create_dir_all(&hooks).expect("mkdir");
+        for name in [
+            "pre-commit",
+            "prepare-commit-msg",
+            "commit-msg",
+            "post-commit",
+        ] {
+            evil_script(&dir.join(".git/hooks").join(name), &marker);
+            evil_script(&hooks.join(name), &marker);
+        }
+        setup(
+            &git,
+            &dir,
+            &["config", "core.hooksPath", hooks.to_str().expect("utf-8")],
+        );
+
+        // Before the first commit: stage, unstage, no history.
+        let text_a = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\n";
+        std::fs::write(dir.join("a.txt"), text_a).expect("write");
+        stage(&r, root, &["a.txt".into()]).await.expect("stage");
+        assert_eq!(
+            entry(&r, root, "a.txt").await.and_then(|f| f.staged),
+            Some(Added)
+        );
+        unstage(&r, root, &["a.txt".into()]).await.expect("unstage");
+        let a = entry(&r, root, "a.txt").await.expect("listed");
+        assert_eq!((a.staged, a.unstaged), (None, Some(Untracked)));
+        assert!(
+            log_file(&r, root, "a.txt", 10)
+                .await
+                .expect("log")
+                .is_empty()
+        );
+        assert_eq!(blame(&r, root, "a.txt", 1, 2).await.expect("blame"), None);
+
+        // The first commit (the message goes in on stdin, as it is).
+        stage(&r, root, &["a.txt".into()]).await.expect("stage");
+        let message = "first: it's $(echo no)\n\n-n --amend body\n";
+        let hash = commit(&r, root, message, false).await.expect("commit");
+        assert!(hash.len() >= 4 && is_hex(&hash), "{hash}");
+        let log = log_file(&r, root, "a.txt", 10).await.expect("log");
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].subject, "first: it's $(echo no)");
+        assert_eq!(log[0].author, "Ada");
+        assert!(log[0].commit.starts_with(&hash));
+
+        // Signing programs set by the repository are not used.
+        setup(&git, &dir, &["config", "commit.gpgsign", "true"]);
+        setup(&git, &dir, &["config", "gpg.format", "ssh"]);
+        for key in [
+            "gpg.program",
+            "gpg.ssh.program",
+            "gpg.ssh.defaultKeyCommand",
+        ] {
+            setup(&git, &dir, &["config", key, evil.to_str().expect("utf-8")]);
+        }
+        std::fs::write(dir.join("signed.txt"), "x\n").expect("write");
+        stage(&r, root, &["signed.txt".into()])
+            .await
+            .expect("stage");
+        // Signed with the user's own setup, or failing without it: either way not by the repo.
+        let _ = commit(&r, root, "signed", false).await;
+        setup(&git, &dir, &["config", "commit.gpgsign", "false"]);
+        assert!(!marker.exists(), "repository code ran");
+
+        // Blame: committed lines and a line that is not.
+        std::fs::write(dir.join("a.txt"), format!("{text_a}new\n")).expect("write");
+        let lines = blame(&r, root, "a.txt", 1, 9)
+            .await
+            .expect("blame")
+            .expect("tracked");
+        assert_eq!(lines.len(), 9);
+        assert_eq!(lines[0].author, "Ada");
+        assert_eq!(lines[0].summary, "first: it's $(echo no)");
+        assert!(!lines[0].uncommitted);
+        assert!(lines[8].uncommitted);
+        // Past the end of the file: as far as it goes.
+        let lines = blame(&r, root, "a.txt", 8, 50)
+            .await
+            .expect("blame")
+            .expect("tracked");
+        assert_eq!(lines.iter().map(|l| l.line).collect::<Vec<_>>(), vec![8, 9]);
+        assert!(blame(&r, root, "a.txt", 0, 1).await.is_err());
+
+        // Stage, unstage and discard a change.
+        stage(&r, root, &["a.txt".into()]).await.expect("stage");
+        assert_eq!(
+            entry(&r, root, "a.txt").await.and_then(|f| f.staged),
+            Some(Modified)
+        );
+        unstage(&r, root, &["a.txt".into()]).await.expect("unstage");
+        let a = entry(&r, root, "a.txt").await.expect("listed");
+        assert_eq!((a.staged, a.unstaged), (None, Some(Modified)));
+        discard(&r, root, &["a.txt".into()]).await.expect("discard");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt")).expect("read"),
+            text_a
+        );
+        assert!(entry(&r, root, "a.txt").await.is_none());
+
+        // Discarding untracked files deletes exactly those (paths are literal, not patterns),
+        // and never ignored files.
+        std::fs::write(dir.join("c[ab].txt"), "x").expect("write");
+        std::fs::write(dir.join("ca.txt"), "x").expect("write");
+        std::fs::write(dir.join(".gitignore"), "*.log\n").expect("write");
+        std::fs::create_dir_all(dir.join("notes")).expect("mkdir");
+        std::fs::write(dir.join("notes/x.md"), "x").expect("write");
+        std::fs::write(dir.join("notes/keep.log"), "x").expect("write");
+        discard(&r, root, &["c[ab].txt".into(), "notes/".into()])
+            .await
+            .expect("discard");
+        assert!(!dir.join("c[ab].txt").exists());
+        assert!(dir.join("ca.txt").exists());
+        assert!(!dir.join("notes/x.md").exists());
+        assert!(dir.join("notes/keep.log").exists());
+        // A deleted file comes back.
+        std::fs::remove_file(dir.join("a.txt")).expect("rm");
+        discard(&r, root, &["a.txt".into()]).await.expect("discard");
+        assert!(dir.join("a.txt").exists());
+
+        // History follows a rename, and the old text can be read.
+        setup(&git, &dir, &["mv", "a.txt", "b.txt"]);
+        std::fs::write(dir.join("b.txt"), text_a.replace("l8", "L8")).expect("write");
+        stage(&r, root, &["b.txt".into()]).await.expect("stage");
+        let b = entry(&r, root, "b.txt").await.expect("listed");
+        assert_eq!(
+            (b.staged, b.orig_path.as_deref()),
+            (Some(Renamed), Some("a.txt"))
+        );
+        commit(&r, root, "rename", false).await.expect("commit");
+        let log = log_file(&r, root, "b.txt", 10).await.expect("log");
+        assert_eq!(log.len(), 2, "{log:?}");
+        assert_eq!(log[0].path, "b.txt");
+        assert_eq!(log[1].path, "a.txt");
+        let old = original_at(&r, root, &log[1].commit, &log[1].path).await;
+        assert_eq!(old.expect("read").as_deref(), Some(text_a));
+        assert!(original_at(&r, root, "HEAD", "b.txt").await.is_err());
+        assert!(original_at(&r, root, &log[1].commit, "../x").await.is_err());
+
+        // Amending with no message keeps the message; committing needs one, and something staged.
+        std::fs::write(dir.join("b.txt"), text_a.replace("l8", "L8!")).expect("write");
+        stage(&r, root, &["b.txt".into()]).await.expect("stage");
+        commit(&r, root, "  \n", true).await.expect("amend");
+        let log = log_file(&r, root, "b.txt", 10).await.expect("log");
+        assert_eq!((log.len(), log[0].subject.as_str()), (2, "rename"));
+        assert!(commit(&r, root, "", false).await.is_err());
+        let none = commit(&r, root, "nothing", false)
+            .await
+            .expect_err("nothing staged");
+        assert!(none.message.contains("nothing"), "{}", none.message);
+
+        // A file the repository filters is not staged (git would store it unfiltered).
+        setup(
+            &git,
+            &dir,
+            &["config", "filter.evil.clean", evil.to_str().expect("utf-8")],
+        );
+        std::fs::write(dir.join(".gitattributes"), "*.dat filter=evil\n").expect("write");
+        std::fs::create_dir_all(dir.join("data")).expect("mkdir");
+        std::fs::write(dir.join("data/f.dat"), "x").expect("write");
+        let e = stage(&r, root, &["data/".into()])
+            .await
+            .expect_err("filtered");
+        assert_eq!(e.code, ErrorCode::Unsupported);
+        stage(&r, root, &[".gitattributes".into()])
+            .await
+            .expect("not filtered");
+        // Hooks set up in the configuration: nothing is written at all.
+        setup(
+            &git,
+            &dir,
+            &["config", "hook.evil.command", evil.to_str().expect("utf-8")],
+        );
+        let e = stage(&r, root, &["ca.txt".into()])
+            .await
+            .expect_err("hooks");
+        assert_eq!(e.code, ErrorCode::Unsupported);
+        assert!(!marker.exists(), "repository code ran");
     }
 }

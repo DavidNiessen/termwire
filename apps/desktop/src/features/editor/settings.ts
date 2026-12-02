@@ -52,6 +52,8 @@ export interface EditorSettings {
   keymap: 'default' | 'vim';
   /** Emmet abbreviations in HTML and CSS files. */
   emmet: boolean;
+  /** Who last changed the cursor's line, faded after its end (files in a repository). */
+  inlineBlame: boolean;
 }
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
@@ -86,6 +88,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   largeFileMb: 8,
   keymap: 'default',
   emmet: true,
+  inlineBlame: true,
 };
 
 /** The editor settings in effect (for code outside React; the defaults until they are loaded). */

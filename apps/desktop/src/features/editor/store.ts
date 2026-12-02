@@ -14,8 +14,8 @@ import type { ViewerKind } from './fileTypes';
 
 export type SidebarView = 'explorer' | 'search' | 'git' | 'outline' | 'problems';
 
-/** What the quick-open dialog lists: files or languages. */
-export type QuickOpenMode = 'files' | 'languages' | 'tasks';
+/** What the quick-open dialog lists: files, languages, tasks, or the active file's commits. */
+export type QuickOpenMode = 'files' | 'languages' | 'tasks' | 'history';
 
 /** One side of a comparison: another document, or fixed text (the file as it is on disk). */
 export type DiffSide =
