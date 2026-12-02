@@ -268,7 +268,9 @@ test('resizes terminals once, when a divider or the explorer edge is let go', as
   await page.mouse.up();
   await expect.poll(async () => (await counts()).sessions).toBe(2);
   const split = await counts();
-  expect(split.ui).toBeLessThanOrEqual(dragging.ui + 1);
+  // The layout once, plus what the terminals' redraw after their resize brings (their shells
+  // print the prompt again: unread output, activity) — never one per move.
+  expect(split.ui).toBeLessThanOrEqual(dragging.ui + 4);
   expect(split.resizes).toBeLessThanOrEqual(4);
   const value = await divider.getAttribute('aria-valuenow');
   expect(Number(value)).toBeLessThan(35);
