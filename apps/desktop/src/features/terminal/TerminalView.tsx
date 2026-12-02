@@ -598,6 +598,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       lineHeight: 1.15,
       cursorBlink: settingsRef.current.cursorBlink,
       cursorStyle: settingsRef.current.cursorStyle,
+      // No hollow box where the cursor is while another pane or field has the keyboard.
+      cursorInactiveStyle: 'none',
       scrollback: settingsRef.current.scrollback,
       drawBoldTextInBrightColors: settingsRef.current.brightBold,
       macOptionIsMeta: settingsRef.current.optionAsMeta,
