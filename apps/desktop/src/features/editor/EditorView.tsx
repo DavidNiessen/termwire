@@ -18,6 +18,7 @@ import { loadMonaco } from './monaco/loader';
 import { applyTheme, editorBackdrop, type ThemeInput } from './monaco/theme';
 import { newFile, openInEditor } from './open';
 import { pickFile } from './pickers';
+import { watchProblems } from './problems';
 import { useEditorSettings } from './settings';
 import { ActivityRail, SidebarPanel } from './Sidebar';
 import { StatusBar } from './StatusBar';
@@ -60,6 +61,7 @@ export function useEditorTheme(): string {
     // read the design tokens on the next frame.
     const raf = requestAnimationFrame(() => {
       void loadMonaco().then((m) => {
+        watchProblems(m);
         if (!cancelled) applyTheme(m, input);
       });
     });
@@ -188,7 +190,7 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
       case 'toggleSidebar':
         updateWorkspace(tab.id, (x) => ({
           ...x,
-          sidebar: x.sidebar ? null : x.root ? 'explorer' : 'search',
+          sidebar: x.sidebar ? null : 'explorer',
         }));
         break;
       case 'explorer':

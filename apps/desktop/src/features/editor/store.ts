@@ -12,10 +12,10 @@ import type { FileRef } from '@/stores/app';
 
 import type { ViewerKind } from './fileTypes';
 
-export type SidebarView = 'explorer' | 'search' | 'outline' | 'problems';
+export type SidebarView = 'explorer' | 'search' | 'problems';
 
-/** What the quick-open dialog lists: files, symbols of the document, or languages. */
-export type QuickOpenMode = 'files' | 'symbols' | 'languages';
+/** What the quick-open dialog lists: files or languages. */
+export type QuickOpenMode = 'files' | 'languages';
 
 /** One side of a comparison: another document, or fixed text (the file as it is on disk). */
 export type DiffSide =
@@ -370,7 +370,7 @@ export function focusGroup(tabId: string, groupId: string): void {
 /** Shows `view` in the sidebar, or hides the sidebar if `view` is already showing. */
 export function toggleSidebar(tabId: string, view?: SidebarView): void {
   updateWorkspace(tabId, (w) => {
-    const next = view ?? (w.sidebar ? null : w.root ? 'explorer' : 'search');
+    const next = view ?? (w.sidebar ? null : 'explorer');
     return { ...w, sidebar: w.sidebar === next ? null : next };
   });
 }

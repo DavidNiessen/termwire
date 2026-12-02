@@ -81,6 +81,7 @@ import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
 import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { EditorView } from '../features/editor/EditorView';
+import { QuickOpen } from '../features/editor/QuickOpen';
 import { closeDoc } from '../features/editor/documents';
 import { watchEditorTabs } from '../features/editor/lifecycle';
 import { activeGroup, useEditor } from '../features/editor/store';
@@ -453,6 +454,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
       ) : null}
       <SidePanelSheet />
       <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
+      <QuickOpen />
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />
@@ -835,6 +837,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
       ) : null}
       <SidePanelSheet />
       <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
+      <QuickOpen />
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />
