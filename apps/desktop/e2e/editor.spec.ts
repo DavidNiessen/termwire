@@ -320,6 +320,29 @@ test.describe('editor', () => {
     expect(html).toContain('Rotate the deploy key');
   });
 
+  test('edits a CSV table and saves it', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/data.csv`);
+    const grid = page.getByRole('grid', { name: 'data.csv' });
+    await expect(grid).toContainText('host');
+    const cell = grid.getByRole('gridcell').first();
+    const before = await cell.innerText();
+    await cell.dblclick();
+    const input = page.getByRole('textbox', { name: 'Edit cell' });
+    await input.fill('edge, one');
+    await input.press('Enter');
+    await expect(grid.getByRole('gridcell', { name: 'edge, one' })).toBeVisible();
+    await page.getByRole('button', { name: 'Add row' }).click();
+    await expect(docTab(page, 'data.csv')).toHaveAttribute('data-dirty', 'true');
+    await page.keyboard.press('Control+s');
+    await expect(docTab(page, 'data.csv')).not.toHaveAttribute('data-dirty');
+    const text = await readText(page, `${HOME}/Projects/site/data.csv`);
+    // Only the edited field changed (quoted, as it holds a comma); a row was added.
+    expect(text).toContain('"edge, one"');
+    expect(text).not.toContain(`${before},`);
+    expect(text.trimEnd().split('\n').at(-1)).toMatch(/^,+$/);
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

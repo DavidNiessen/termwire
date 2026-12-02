@@ -1835,7 +1835,11 @@
     "hexTruncated": "Die ersten 16 MB werden gezeigt",
     "previousPage": "Vorherige Seite",
     "nextPage": "Nächste Seite",
-    "page": "Seite"
+    "page": "Seite",
+    "editCell": "Zelle bearbeiten",
+    "addRow": "Zeile hinzufügen",
+    "insertRow": "Zeile darunter einfügen",
+    "deleteRow": "Zeile löschen"
   },
   "lsp": {
     "title": "Language-Server",

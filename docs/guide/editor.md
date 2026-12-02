@@ -110,14 +110,14 @@ The toolbar formats the selection: headings, bold, italic, strikethrough, inline
 
 Files that are not text open in a viewer; **Open as text** or **Show as hex** is always one click away.
 
-| Files                                             | Viewer                                                                         |
-| ------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Images: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG | Zoom, fit to window or width, actual size, rotate, background for transparency |
-| Video: MP4, WebM, MOV, M4V, OGV, MKV              | The system's player (with full screen), speed and loop                         |
-| Audio: MP3, M4A, AAC, WAV, OGG, Opus, FLAC        | Player with speed and loop                                                     |
-| PDF                                               | Pages with zoom, page navigation and selectable text                           |
-| Tables: CSV, TSV                                  | Table with a header row, sorting by column and a row filter                    |
-| Anything else that is not text                    | Hex view with offset navigation                                                |
+| Files                                             | Viewer                                                                                                                                                                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Images: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG | Zoom, fit to window or width, actual size, rotate, background for transparency                                                                                                                          |
+| Video: MP4, WebM, MOV, M4V, OGV, MKV              | The system's player (with full screen), speed and loop                                                                                                                                                  |
+| Audio: MP3, M4A, AAC, WAV, OGG, Opus, FLAC        | Player with speed and loop                                                                                                                                                                              |
+| PDF                                               | Pages with zoom, page navigation and selectable text                                                                                                                                                    |
+| Tables: CSV, TSV                                  | Table with a header row, sorting by column and a row filter; double-click a cell to edit it (<kbd>Enter</kbd> and <kbd>Tab</kbd> move on), add rows, or insert and delete them from a row number's menu |
+| Anything else that is not text                    | Hex view with offset navigation                                                                                                                                                                         |
 
 Media from servers streams over the session's SFTP channel, with seeking. Which video and audio formats play depends on the system's web view: on Linux, the GStreamer plugins (for example `gst-libav`) add formats. SVG files are shown as images, so scripts in them never run.
 

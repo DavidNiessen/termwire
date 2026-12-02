@@ -1835,7 +1835,11 @@
     "hexTruncated": "Showing the first 16 MB",
     "previousPage": "Previous page",
     "nextPage": "Next page",
-    "page": "Page"
+    "page": "Page",
+    "editCell": "Edit cell",
+    "addRow": "Add row",
+    "insertRow": "Insert row below",
+    "deleteRow": "Delete row"
   },
   "lsp": {
     "title": "Language servers",
