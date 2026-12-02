@@ -27,16 +27,20 @@ export function Card({
   className,
   title,
   actions,
+  id,
 }: {
   children: ReactNode;
   className?: string;
   title?: ReactNode;
   actions?: ReactNode;
+  /** Lets other places point at the card (see `openSettings`). */
+  id?: string;
 }) {
   const query = useContext(SettingsQuery);
   const titleMatch = query !== '' && textMatches(query, title);
   return (
     <section
+      id={id}
       data-settings-card
       data-title-match={titleMatch || undefined}
       className={cn(

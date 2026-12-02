@@ -46,6 +46,10 @@ interface ExplorerState {
   focusSearch: boolean;
   /** The search field of the files view (results replace the tree while it has text). */
   query: string;
+  /** Whether the replace field shows under the search field (for this run only). */
+  replaceOpen: boolean;
+  /** What the replace field holds. */
+  replacement: string;
   setOpen: (open: boolean, focus?: boolean) => void;
   toggle: (focus?: boolean) => void;
   setWidth: (width: number) => void;
@@ -55,6 +59,8 @@ interface ExplorerState {
   show: (view: ExplorerView, focus?: boolean) => void;
   setReveal: (ref: FileRef | null) => void;
   setQuery: (query: string) => void;
+  setReplaceOpen: (open: boolean) => void;
+  setReplacement: (replacement: string) => void;
   /** Opens the panel on the files view with the keyboard in its search field. */
   findInFiles: () => void;
 }
@@ -70,6 +76,8 @@ export const useExplorer = create<ExplorerState>()(
       focusNonce: 0,
       focusSearch: false,
       query: '',
+      replaceOpen: false,
+      replacement: '',
       setOpen: (open, focus = false) =>
         set((s) =>
           open && focus
@@ -93,6 +101,8 @@ export const useExplorer = create<ExplorerState>()(
           focusSearch: true,
         })),
       setQuery: (query) => set({ query }),
+      setReplaceOpen: (replaceOpen) => set({ replaceOpen }),
+      setReplacement: (replacement) => set({ replacement }),
       setReveal: (reveal) => set({ reveal }),
       pin: (pinned) => set({ pinned }),
     }),

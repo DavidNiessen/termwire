@@ -3,15 +3,17 @@
  * The search field of the project explorer's files view, above the folder: what is typed is
  * looked for in the folder — file names first (fuzzy, as "Go to file"), then the contents of
  * the files (find in files, with case, whole-word, regular expression, include and exclude
- * options, and replace). While it has text the results take the tree's place (the files view
- * hides the tree, so clearing the field, with ✕ or Esc, brings it back as it was).
+ * options). The chevron at its left expands a replace field under it (as in VS Code): replace
+ * all, or one file's matches, edits the files' documents, unsaved for review. While the search
+ * field has text the results take the tree's place (the files view hides the tree, so clearing
+ * the field, with ✕ or Esc, brings it back as it was).
  */
 import { useQuery } from '@tanstack/react-query';
 import {
   CaseSensitive,
+  ChevronRight,
   ListFilter,
   Regex,
-  Replace,
   ReplaceAll,
   Search,
   WholeWord,
@@ -20,8 +22,10 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { askConfirm } from '@/components/ask';
 import { Kbd, Spinner, Tooltip } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/cn';
 import { commands } from '@/lib/ipc';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import type { FileRef } from '@/stores/app';
@@ -89,11 +93,13 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
   const focusNonce = useExplorer((s) => s.focusNonce);
   const key = useKeymap((s) => primaryBinding(s.keymap, 'findInFiles'));
   const [opts, setOpts] = useState<SearchOptions>(DEFAULT_SEARCH_OPTIONS);
-  const [showReplace, setShowReplace] = useState(false);
+  // Kept in the store, so they stay while other views show.
+  const showReplace = useExplorer((s) => s.replaceOpen);
+  const replacement = useExplorer((s) => s.replacement);
   const [showFilters, setShowFilters] = useState(false);
-  const [replacement, setReplacement] = useState('');
   const [allNames, setAllNames] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const replaceField = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const setQuery = (q: string) => {
     useExplorer.getState().setQuery(q);
@@ -131,6 +137,31 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
 
   const toggle = (k: 'regex' | 'caseSensitive' | 'wholeWord') =>
     setOpts((o) => ({ ...o, [k]: !o[k] }));
+
+  const setShowReplace = (open: boolean) => {
+    useExplorer.getState().setReplaceOpen(open);
+    if (open) setTimeout(() => replaceField.current?.focus(), 0);
+  };
+
+  /** Replaces the matches of `paths` (asks first when that is every file found). */
+  const replace = async (paths: string[], ask: boolean) => {
+    if (paths.length === 0) return;
+    if (ask) {
+      const count = byFile.reduce((n, [, list]) => n + list.length, 0);
+      const ok = await askConfirm({
+        title: t('explorer.replaceAllTitle'),
+        description: t('explorer.replaceAllBody', {
+          count,
+          files: t('editor.fileCount', { count: paths.length }),
+          replacement,
+        }),
+        confirm: t('editor.replaceAll'),
+      });
+      if (!ok) return;
+    }
+    await replaceInFiles(root, paths, query, replacement, opts, near);
+    content.drop(paths);
+  };
 
   const onFieldKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
@@ -173,43 +204,102 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
 
   return (
     <>
-      <div className="relative mx-2 mt-2 shrink-0">
-        <Search
-          aria-hidden
-          className="text-subtle pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
-        />
-        <Input
-          ref={input}
-          data-explorer-search
-          aria-label={t('explorer.searchField')}
-          placeholder={t('explorer.searchIn', { name })}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={onFieldKey}
-          className="peer h-8 rounded-[10px] pr-8 pl-8 text-[12.5px]"
-        />
-        {query ? (
-          <Tooltip content={t('explorer.clearSearch')}>
-            <button
-              type="button"
-              aria-label={t('explorer.clearSearch')}
-              onClick={() => {
-                setQuery('');
-                input.current?.focus();
-              }}
-              className="text-subtle hover:bg-text/[0.08] hover:text-text absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md transition-colors"
-            >
-              <X className="size-3.5" />
-            </button>
-          </Tooltip>
-        ) : key ? (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 peer-focus:hidden pointer-coarse:hidden"
+      <div className="mx-2 mt-2 flex shrink-0 items-stretch gap-0.5">
+        <Tooltip content={t('explorer.toggleReplace')}>
+          <button
+            type="button"
+            aria-label={t('explorer.toggleReplace')}
+            aria-expanded={showReplace}
+            onClick={() => setShowReplace(!showReplace)}
+            className="text-subtle hover:bg-text/[0.08] hover:text-text -ml-1 flex w-5 shrink-0 items-center justify-center rounded-md transition-colors"
           >
-            <Kbd>{formatShortcut(platform, key)}</Kbd>
-          </span>
-        ) : null}
+            <ChevronRight
+              className={cn('size-3.5 transition-transform', showReplace && 'rotate-90')}
+            />
+          </button>
+        </Tooltip>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="relative">
+            <Search
+              aria-hidden
+              className="text-subtle pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
+            />
+            <Input
+              ref={input}
+              data-explorer-search
+              aria-label={t('explorer.searchField')}
+              placeholder={t('explorer.searchIn', { name })}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={onFieldKey}
+              className="peer h-8 rounded-[10px] pr-8 pl-8 text-[12.5px]"
+            />
+            {query ? (
+              <Tooltip content={t('explorer.clearSearch')}>
+                <button
+                  type="button"
+                  aria-label={t('explorer.clearSearch')}
+                  onClick={() => {
+                    setQuery('');
+                    input.current?.focus();
+                  }}
+                  className="text-subtle hover:bg-text/[0.08] hover:text-text absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md transition-colors"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </Tooltip>
+            ) : key ? (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 peer-focus:hidden pointer-coarse:hidden"
+              >
+                <Kbd>{formatShortcut(platform, key)}</Kbd>
+              </span>
+            ) : null}
+          </div>
+          {showReplace ? (
+            <div className="relative">
+              <Input
+                ref={replaceField}
+                aria-label={t('editor.replace')}
+                placeholder={t('editor.replace')}
+                value={replacement}
+                onChange={(e) => useExplorer.getState().setReplacement(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setShowReplace(false);
+                    input.current?.focus();
+                  } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.altKey) {
+                    // As in VS Code: Ctrl+Alt+Enter replaces all.
+                    e.preventDefault();
+                    void replace(
+                      byFile.map(([p]) => p),
+                      true,
+                    );
+                  }
+                }}
+                className="h-8 rounded-[10px] pr-8 text-[12.5px]"
+              />
+              <Tooltip content={t('editor.replaceAll')}>
+                <button
+                  type="button"
+                  aria-label={t('editor.replaceAll')}
+                  disabled={!active || byFile.length === 0}
+                  onClick={() =>
+                    void replace(
+                      byFile.map(([p]) => p),
+                      true,
+                    )
+                  }
+                  className="text-subtle hover:bg-text/[0.08] hover:text-text absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40"
+                >
+                  <ReplaceAll className="size-3.5" />
+                </button>
+              </Tooltip>
+            </div>
+          ) : null}
+        </div>
       </div>
       {active ? (
         <>
@@ -237,13 +327,6 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
             </SearchToggle>
             <span aria-hidden className="mx-1 h-4 w-px bg-[var(--border)]" />
             <SearchToggle
-              label={t('editor.replace')}
-              on={showReplace}
-              onClick={() => setShowReplace(!showReplace)}
-            >
-              <Replace />
-            </SearchToggle>
-            <SearchToggle
               label={t('editor.filters')}
               on={showFilters || opts.include !== '' || opts.exclude !== ''}
               onClick={() => setShowFilters(!showFilters)}
@@ -253,33 +336,6 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
             <span className="flex-1" />
             {status?.running || found.isFetching ? <Spinner className="size-3.5" /> : null}
           </div>
-          {showReplace ? (
-            <div className="flex shrink-0 items-center gap-1 px-2 pb-1.5">
-              <Input
-                aria-label={t('editor.replace')}
-                placeholder={t('editor.replace')}
-                value={replacement}
-                onChange={(e) => setReplacement(e.target.value)}
-                className="h-8 min-w-0 flex-1 rounded-[10px] text-[12.5px]"
-              />
-              <Tooltip content={t('editor.replaceAll')}>
-                <button
-                  type="button"
-                  aria-label={t('editor.replaceAll')}
-                  disabled={byFile.length === 0}
-                  onClick={() => {
-                    const paths = byFile.map(([p]) => p);
-                    void replaceInFiles(root, paths, query, replacement, opts, near).then(() =>
-                      content.drop(paths),
-                    );
-                  }}
-                  className="text-muted hover:bg-text/[0.08] hover:text-text flex size-8 shrink-0 items-center justify-center rounded-md disabled:opacity-40"
-                >
-                  <ReplaceAll className="size-4" />
-                </button>
-              </Tooltip>
-            </div>
-          ) : null}
           {showFilters ? (
             <div className="flex shrink-0 flex-col gap-1.5 px-2 pb-1.5">
               <Input
@@ -378,14 +434,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
               root={root}
               byFile={byFile}
               near={near}
-              onReplaceFile={
-                showReplace
-                  ? (path) =>
-                      void replaceInFiles(root, [path], query, replacement, opts, near).then(() =>
-                        content.drop([path]),
-                      )
-                  : undefined
-              }
+              onReplaceFile={showReplace ? (path) => void replace([path], false) : undefined}
               onDismiss={(path) => content.drop([path])}
             />
             {status && !status.running && !status.error && byFile.length === 0 ? (

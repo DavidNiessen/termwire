@@ -547,6 +547,51 @@ test.describe('editor', () => {
     await expect(terminals(page)).toHaveCount(1);
   });
 
+  test('installs a missing language server from the status line', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    // No server for TypeScript is installed (in the mock core): the status line offers one.
+    const hint = statusBar(page).getByRole('button', {
+      name: /Install typescript-language-server/,
+    });
+    await expect(hint).toContainText('Language support is not enabled');
+    await hint.click();
+    const dialog = page.getByRole('dialog', { name: 'Install TypeScript' });
+    const command = 'npm install -g typescript typescript-language-server';
+    await expect(dialog.locator('[data-lsp-install-command]')).toHaveText(command);
+    // Copy.
+    await dialog.getByRole('button', { name: 'Copy command' }).click();
+    await expect
+      .poll(() => invoke<string>(page, 'plugin:clipboard-manager|read_text', {}))
+      .toBe(command);
+    // Check again: still not there.
+    await dialog.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByText('typescript-language-server is still not found')).toBeVisible();
+
+    // Run in terminal: a terminal opens below the editor with the command typed, not run.
+    await expect(terminals(page)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Run in terminal' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(terminals(page)).toHaveCount(1);
+    const [editor, term] = await Promise.all([
+      editorPanes(page).boundingBox(),
+      terminals(page).boundingBox(),
+    ]);
+    expect(term?.y ?? 0).toBeGreaterThan(editor?.y ?? 0);
+    await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain(`$ ${command}`);
+    const lines = (await terminalText(page)).trimEnd().split('\n');
+    expect(lines[lines.length - 1]).toContain(command);
+    // The terminal has the keyboard.
+    await expect(page.locator('.xterm-helper-textarea:focus')).toHaveCount(1);
+
+    // Language server settings: Settings → Editor, at the Language servers card.
+    await hint.click();
+    await dialog.getByRole('button', { name: 'Language server settings' }).click();
+    await expect(page.locator('#settings-language-servers')).toBeInViewport();
+    await expect(page.locator('#settings-language-servers')).toContainText('TypeScript');
+  });
+
   test('opens files dropped from the system file manager', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
@@ -1175,6 +1220,59 @@ test.describe('file explorer beside the terminal', () => {
     await explorer.getByRole('tab', { name: 'Files' }).click();
     await expect(field).toHaveValue('summary');
     await expect(explorer.getByRole('tree', { name: 'Search results' })).toContainText('app.ts');
+  });
+
+  test('replaces in files from the explorer search', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await page.getByRole('button', { name: 'Project explorer' }).click();
+    const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+    await expect(explorer.locator('[data-explorer-root]')).toHaveAttribute(
+      'data-explorer-root',
+      `${HOME}/Projects/site`,
+    );
+    // The chevron left of the field expands the replace field (also before anything is typed).
+    const chevron = explorer.getByRole('button', { name: 'Toggle replace' });
+    await expect(chevron).toHaveAttribute('aria-expanded', 'false');
+    const replaceField = explorer.getByRole('textbox', { name: 'Replace' });
+    await expect(replaceField).toHaveCount(0);
+    await chevron.click();
+    await expect(chevron).toHaveAttribute('aria-expanded', 'true');
+    await expect(replaceField).toBeFocused();
+
+    await explorer.getByRole('textbox', { name: 'Search files' }).fill('accent');
+    const results = explorer.getByRole('tree', { name: 'Search results' });
+    await expect(results).toContainText('style.css');
+    await replaceField.fill('brand');
+    // It stays expanded while another view shows.
+    await explorer.getByRole('tab', { name: 'Problems' }).click();
+    await explorer.getByRole('tab', { name: 'Files' }).click();
+    await expect(replaceField).toHaveValue('brand');
+
+    // Replace all asks first, then changes the files' documents (unsaved, for review).
+    await explorer.getByRole('button', { name: 'Replace all' }).click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(dialog).toContainText('Replace all matches?');
+    await expect(dialog).toContainText('“brand”');
+    await dialog.getByRole('button', { name: 'Replace all' }).click();
+    await expect(results.getByRole('treeitem')).toHaveCount(0);
+    await expect(docTab(page, 'style.css')).toBeVisible();
+    expect(await readText(page, `${HOME}/Projects/site/style.css`)).toContain('--accent');
+    // Saved, the file on disk has the replacement.
+    await docTab(page, 'style.css').click();
+    await expect(editorLines(page)).toContainText('--brand');
+    await focusEditor(page);
+    await page.keyboard.press('Control+s');
+    await expect
+      .poll(() => readText(page, `${HOME}/Projects/site/style.css`))
+      .toContain('--brand: #7c6cf2');
+    const saved = await readText(page, `${HOME}/Projects/site/style.css`);
+    expect(saved).toContain('var(--brand)');
+    expect(saved).not.toContain('accent');
+
+    // The chevron folds it away again.
+    await chevron.click();
+    await expect(replaceField).toHaveCount(0);
   });
 
   test('shows git status and tw files', async ({ page }) => {

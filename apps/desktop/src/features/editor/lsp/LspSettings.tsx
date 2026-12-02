@@ -16,6 +16,7 @@ import { Card, useSettingsMatch } from '@/components/ui/misc';
 import { Dialog } from '@/components/ui/overlay';
 import { commands, errorMessage, type LspServerInfo, type LspServerPref } from '@/lib/ipc';
 
+import { LSP_SETTINGS_CARD } from './install';
 import { LSP_DOC, loadPrefs, savePrefs, type LspPrefs } from './manager';
 
 /** Splits a command line into words (double quotes group words). */
@@ -183,6 +184,7 @@ export function LspSettingsCard() {
   return (
     <>
       <Card
+        id={LSP_SETTINGS_CARD}
         title={t('lsp.title')}
         actions={
           <Button

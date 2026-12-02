@@ -49,9 +49,18 @@ The search field above the folder (**Search in** _folder_) searches the folder a
 - <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> in an editor or in the panel puts the keyboard in the field (the shortcut shows in the empty field).
 - <kbd>↓</kbd> moves from the field into the results, <kbd>↑</kbd> and <kbd>↓</kbd> move through them, <kbd>Enter</kbd> opens.
 - <kbd>Esc</kbd> or **✕** clears the field and shows the tree again, with its folders expanded as they were. <kbd>Esc</kbd> in the empty field gives the keyboard back to the terminal (or the editor).
-- While it has text, the buttons under the field switch **Match case**, **Match whole word** and **Use regular expression**, **Replace** (a replace field, **Replace all**, and replace in one file when you point at it: the files change in the editor, unsaved, so you can review and undo) and **Files to include or exclude** (patterns such as `*.ts, src/` or `dist/`).
+- While it has text, the buttons under the field switch **Match case**, **Match whole word** and **Use regular expression**, and **Files to include or exclude** (patterns such as `*.ts, src/` or `dist/`).
 
-The search stays while you switch views. On servers the contents are searched there (`ripgrep`, else `grep`).
+### Replace
+
+As in VS Code, the chevron (**›**) at the left of the search field expands a **Replace** field under it; the chevron turns down while it shows, and folds it away again (or <kbd>Esc</kbd> in the replace field). Type the replacement, then:
+
+- **Replace all** (the button at the end of the replace field, or <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd> in it) asks first, with the number of matches and files, then replaces every match listed.
+- Point at a file in the results for its **Replace in** _file_ button, which replaces that file's matches only.
+
+The files change in the editor, unsaved, so you can review the change (the files open as tabs beside the terminal) and undo it before saving. Replaced files leave the results. With **Use regular expression** on, the replacement can use the groups of the match (`$1`). Read-only files are left as they are.
+
+The search, and whether the replace field shows, stay while you switch views. On servers the contents are searched there (`ripgrep`, else `grep`).
 
 ## Source control
 

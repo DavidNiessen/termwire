@@ -435,7 +435,12 @@ interface Defaults {
 
 /** Starts watching models (once Monaco is loaded). */
 export function startLsp(monaco: MonacoApi): void {
-  if (monacoRef || isMockIpc()) return;
+  if (monacoRef) return;
+  // The mock core runs no servers: only their list (for the install hint).
+  if (isMockIpc()) {
+    if (useLsp.getState().servers === null) void refreshServers();
+    return;
+  }
   monacoRef = monaco;
   initKinds(monaco);
   // Definitions in files that are not open: open them in the editor.

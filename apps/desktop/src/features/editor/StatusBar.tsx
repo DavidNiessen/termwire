@@ -156,7 +156,11 @@ export function StatusLine({ paneId, doc }: { paneId: string; doc: EditorDoc }) 
         </Item>
       ) : null}
       {textDoc?.ref?.source.type === 'local' ? (
-        <LspStatus uri={modelOf(textDoc.id)?.uri.toString() ?? ''} language={textDoc.language} />
+        <LspStatus
+          uri={modelOf(textDoc.id)?.uri.toString() ?? ''}
+          language={textDoc.language}
+          paneId={paneId}
+        />
       ) : null}
       <div className="min-w-0 flex-1" />
       {textDoc && cursor ? (
