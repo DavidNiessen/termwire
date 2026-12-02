@@ -647,7 +647,8 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
     <section
       aria-label={host?.label ?? t('sftp.local')}
       className={cn(
-        'flex h-full min-h-0 min-w-0 flex-col transition-shadow',
+        // Sized by the pane, not the window: a split can make it narrow.
+        '@container flex h-full min-h-0 min-w-0 flex-col transition-shadow',
         isDrop(path) && 'shadow-[inset_0_0_0_2px_var(--accent)]',
       )}
       data-explorer-pane={paneId}
@@ -697,15 +698,16 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
           <Input
             aria-label={t('sftp.filter')}
             placeholder={t('sftp.filter')}
-            className="h-8 w-24 pl-7 text-[13px] sm:w-32"
+            className="h-8 w-24 pl-7 text-[13px] @lg:w-32"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
         <DropdownMenu
           trigger={
-            <Button size="sm" variant="ghost">
-              {t('sftp.actions')}
+            <Button size="sm" variant="ghost" aria-label={t('sftp.actions')}>
+              <MoreHorizontal className="size-4 @md:hidden" />
+              <span className="hidden @md:inline">{t('sftp.actions')}</span>
             </Button>
           }
           items={[
@@ -860,14 +862,14 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
           </nav>
         )}
       </div>
-      <div className="text-subtle grid grid-cols-[1fr_110px_70px] gap-2 border-y border-[var(--border)] px-4 py-1.5 text-[11px] font-medium tracking-wide uppercase sm:grid-cols-[1fr_150px_80px]">
+      <div className="text-subtle grid grid-cols-[1fr_110px_70px] gap-2 border-y border-[var(--border)] px-4 py-1.5 text-[11px] font-medium tracking-wide uppercase @lg:grid-cols-[1fr_150px_80px]">
         {sortBtn('name', t('sftp.name'), '')}
         {sortBtn('modified', t('sftp.modified'), '')}
         {sortBtn('size', t('sftp.size'), 'text-right')}
       </div>
       <div
         ref={listRef}
-        className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1 select-none"
+        className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1 outline-none select-none"
         role="listbox"
         tabIndex={-1}
         aria-multiselectable
@@ -906,7 +908,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
                 }}
                 onFocus={() => setSel((s) => (s.focus === e.path ? s : { ...s, focus: e.path }))}
                 className={cn(
-                  'grid cursor-default grid-cols-[1fr_110px_70px] items-center gap-2 rounded-lg px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:grid-cols-[1fr_150px_80px]',
+                  'grid cursor-default grid-cols-[1fr_110px_70px] items-center gap-2 rounded-lg px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] @lg:grid-cols-[1fr_150px_80px]',
                   isSel ? 'bg-accent-soft' : 'hover:bg-surface-2',
                   e.hidden && 'opacity-60',
                   isDrop(e.path) && 'ring-accent bg-accent-soft ring-2',
