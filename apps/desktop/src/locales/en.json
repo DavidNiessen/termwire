@@ -528,7 +528,6 @@
     "snippets": "Run snippet in current tab",
     "tabs": "Open tabs",
     "title": "Command palette",
-    "short": "Search…",
     "terminal": "Terminal",
     "editor": "Editor",
     "insertSnippet": "Insert snippet"

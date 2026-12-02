@@ -14,7 +14,6 @@ import {
   PanelLeftOpen,
   Plus,
   Server,
-  Settings,
   Smartphone,
   Trash2,
   Vault,
@@ -277,7 +276,6 @@ export function VaultNav({
           compact && 'items-center',
         )}
       >
-        {item('settings', <Settings />, t('nav.settings'))}
         {narrow ? null : collapseToggle}
         {compact ? (
           <Tooltip content={t('lock.lockNow')} side="right">

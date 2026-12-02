@@ -21,15 +21,16 @@ import {
   Pencil,
   Plus,
   Rows2,
-  Search,
+  Command,
   SquareTerminal,
   X,
   Radio,
+  Settings,
 } from 'lucide-react';
 import { type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Kbd, Tooltip } from '@/components/ui/controls';
+import { Tooltip } from '@/components/ui/controls';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { formatShortcut, usePlatform } from '@/lib/platform';
@@ -408,6 +409,7 @@ export function TitleBar() {
   const { tabs, activeTab, setNewTabOpen, setPaletteOpen, sidePanelOpen, setSidePanelOpen } =
     useApp();
   const mac = platform.kind === 'macos';
+  const settingsOpen = useApp((s) => s.activeTab === VAULT_TAB && s.section === 'settings');
   const keymap = useKeymap((s) => s.keymap);
   const fmt = (id: ShortcutId) => {
     const k = primaryBinding(keymap, id);
@@ -488,16 +490,20 @@ export function TitleBar() {
       </div>
 
       <div className="no-drag flex items-center gap-1 pr-1.5">
-        <button
-          type="button"
-          aria-label={t('palette.open')}
-          onClick={() => setPaletteOpen(true)}
-          className="text-muted hover:text-text bg-text/[0.07] hover:bg-text/[0.1] flex h-8 items-center gap-2 rounded-full pr-1.5 pl-3 text-[13px] font-semibold whitespace-nowrap transition-colors lg:w-72"
+        <Tooltip
+          content={[t('palette.open'), fmt('palette') ? `(${fmt('palette') ?? ''})` : '']
+            .filter(Boolean)
+            .join(' ')}
         >
-          <Search className="size-4 shrink-0" />
-          <span className="hidden flex-1 text-left lg:inline">{t('palette.short')}</span>
-          {fmt('palette') ? <Kbd>{fmt('palette')}</Kbd> : null}
-        </button>
+          <button
+            type="button"
+            aria-label={t('palette.open')}
+            onClick={() => setPaletteOpen(true)}
+            className="text-muted hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors"
+          >
+            <Command className="size-4" />
+          </button>
+        </Tooltip>
         {splittable ? (
           <DropdownMenu
             items={[
@@ -565,6 +571,24 @@ export function TitleBar() {
             </button>
           </Tooltip>
         ) : null}
+        <Tooltip
+          content={[t('nav.settings'), fmt('settings') ? `(${fmt('settings') ?? ''})` : '']
+            .filter(Boolean)
+            .join(' ')}
+        >
+          <button
+            type="button"
+            aria-label={t('nav.settings')}
+            aria-pressed={settingsOpen}
+            onClick={() => useApp.getState().setSection('settings')}
+            className={cn(
+              'hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors',
+              settingsOpen ? 'text-accent-text bg-accent-soft' : 'text-muted',
+            )}
+          >
+            <Settings className="size-4" />
+          </button>
+        </Tooltip>
       </div>
 
       {controls.kind === 'windows' ? <WindowsControls /> : null}
