@@ -84,7 +84,8 @@ import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { EditorView } from '../features/editor/EditorView';
 import { QuickOpen } from '../features/editor/QuickOpen';
-import { closeDoc } from '../features/editor/documents';
+import { closeDoc, takeClosedFile } from '../features/editor/documents';
+import { openInEditor } from '../features/editor/open';
 import { watchEditorTabs } from '../features/editor/lifecycle';
 import { useEditorRestore } from '../features/editor/restore';
 import { activeGroup, useEditor } from '../features/editor/store';
@@ -254,9 +255,15 @@ function useShortcuts(onLock: () => void) {
           else handled = false;
           break;
         }
-        case 'reopenTab':
-          s.reopenClosed();
+        case 'reopenTab': {
+          // In an editor tab, the file closed last there comes back first.
+          const id = currentTabId();
+          const ref =
+            s.tabs.find((x) => x.id === id)?.kind === 'editor' && id ? takeClosedFile(id) : null;
+          if (ref && id) openInEditor({ ...ref, tabId: id });
+          else s.reopenClosed();
           break;
+        }
         case 'duplicateTab': {
           const term = activeTerminal();
           if (term) duplicate(term.id);

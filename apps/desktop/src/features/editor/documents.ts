@@ -711,6 +711,7 @@ function orphansAfter(tabId: string, groupId: string, ids: string[]): string[] {
 /** Closes document `docId` in group `groupId` of workspace `tabId`, asking about unsaved changes. */
 export async function closeDoc(tabId: string, groupId: string, docId: string): Promise<boolean> {
   if (!(await confirmDiscard(orphansAfter(tabId, groupId, [docId])))) return false;
+  rememberClosed(tabId, [docId]);
   removeFromGroup(tabId, groupId, docId);
   collect([docId]);
   return true;
@@ -719,8 +720,39 @@ export async function closeDoc(tabId: string, groupId: string, docId: string): P
 /** Closes several documents of a group (close others, to the right, saved…). */
 export async function closeDocs(tabId: string, groupId: string, ids: string[]): Promise<void> {
   if (!(await confirmDiscard(orphansAfter(tabId, groupId, ids)))) return;
+  rememberClosed(tabId, ids);
   for (const id of ids) removeFromGroup(tabId, groupId, id);
   collect(ids);
+}
+
+/** Files closed in each editor tab, most recent last (Mod+Shift+T reopens them). */
+const closedFiles = new Map<string, FileRef[]>();
+const MAX_CLOSED_FILES = 20;
+
+function rememberClosed(tabId: string, ids: string[]): void {
+  const docs = useEditor.getState().docs;
+  const refs = ids.flatMap((id) => {
+    const ref = docs[id]?.ref;
+    return ref ? [ref] : [];
+  });
+  if (refs.length === 0) return;
+  const list = (closedFiles.get(tabId) ?? []).filter(
+    (r) => !refs.some((x) => docKey(x) === docKey(r)),
+  );
+  closedFiles.set(tabId, [...list, ...refs].slice(-MAX_CLOSED_FILES));
+}
+
+/** The file closed last in editor tab `tabId`, taken off the list; `null` if there is none. */
+export function takeClosedFile(tabId: string): FileRef | null {
+  const list = closedFiles.get(tabId);
+  const ref = list?.pop() ?? null;
+  if (list?.length === 0) closedFiles.delete(tabId);
+  return ref;
+}
+
+/** Forgets the closed files (vault lock). */
+export function forgetClosedFiles(): void {
+  closedFiles.clear();
 }
 
 /** Unsaved documents that only workspace `tabId` shows (asked about when the tab closes). */

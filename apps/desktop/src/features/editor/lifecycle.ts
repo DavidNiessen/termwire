@@ -11,7 +11,7 @@ import { useApp } from '@/stores/app';
 import { useFilesStore } from '../files/store';
 import { resetLsp } from './lsp/manager';
 import { clearMediaUrls } from './media';
-import { collect, confirmDiscard, disposeAll, unsavedOnlyIn } from './documents';
+import { collect, confirmDiscard, disposeAll, forgetClosedFiles, unsavedOnlyIn } from './documents';
 import { dropWorkspace, resetEditor, useEditor } from './store';
 import { releaseAll } from './waiters';
 
@@ -70,6 +70,7 @@ export function watchEditorTabs(): () => void {
 export function resetEditorState(): void {
   // Programs waiting for files (`termwire --wait`) carry on: the files close now.
   releaseAll();
+  forgetClosedFiles();
   resetLsp();
   disposeAll();
   resetEditor();

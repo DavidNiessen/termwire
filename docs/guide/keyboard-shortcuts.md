@@ -93,7 +93,7 @@ On macOS the command at the prompt always selects like a text field: <kbd>⇧</k
 
 ## Editor
 
-In an [editor](./editor.md) tab (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file there, not the tab):
+In an [editor](./editor.md) tab (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file there, not the tab, and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens the file closed last):
 
 | Action                    | Windows / Linux                                                                                                            | macOS                                                                                                       |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |

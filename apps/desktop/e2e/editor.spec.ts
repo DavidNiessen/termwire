@@ -293,6 +293,19 @@ test.describe('editor', () => {
     await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(4);
   });
 
+  test('reopens the file closed last with Mod+Shift+T', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
+    await quickOpen(page, 'style.css');
+    await expect(docTab(page, 'style.css')).toBeVisible();
+    await page.getByRole('button', { name: 'Close style.css' }).click();
+    await expect(docTab(page, 'style.css')).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+t');
+    await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
+    // No terminal tab was reopened instead.
+    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(4);
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');
