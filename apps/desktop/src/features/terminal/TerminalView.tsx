@@ -1543,13 +1543,38 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
       cardsText: () => cardsRef.current.map(cardText).join('\n'),
     });
+    // Fitting reflows the whole buffer and resizes the renderer and the PTY: while the size
+    // keeps changing (a divider, the explorer's edge or the window dragged) the terminal
+    // follows at most every FIT_INTERVAL ms, and fits once more when it settles (in between,
+    // it is clipped or shows its background at the edge).
+    const FIT_INTERVAL = 100;
+    let fitFrame = 0;
+    let fitTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastFit = 0;
+    const fitNow = () => {
+      fitFrame = 0;
+      if (el.offsetParent === null) return;
+      lastFit = performance.now();
+      fit.fit();
+    };
     const ro = new ResizeObserver(() => {
-      if (el.offsetParent !== null) fit.fit();
+      if (fitFrame || fitTimer !== undefined) return;
+      const wait = lastFit + FIT_INTERVAL - performance.now();
+      if (wait <= 0) {
+        fitNow();
+        return;
+      }
+      fitTimer = setTimeout(() => {
+        fitTimer = undefined;
+        fitFrame = requestAnimationFrame(fitNow);
+      }, wait);
     });
     ro.observe(el);
     requestAnimationFrame(() => fit.fit());
     return () => {
       ro.disconnect();
+      cancelAnimationFrame(fitFrame);
+      clearTimeout(fitTimer);
       el.removeEventListener('paste', onPaste, true);
       cancelAnimationFrame(stickyFrame);
       cancelAnimationFrame(liveFrame);
