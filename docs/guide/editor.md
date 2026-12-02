@@ -82,6 +82,7 @@ The editor has what you would expect from a modern IDE:
 - **Quick open** (<kbd>Mod</kbd>+<kbd>P</kbd>): fuzzy search for files in the folder and recent files; add `:LINE` to jump to a line.
 - **Find in files** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>): search the folder with case, whole word, regular expressions and include/exclude globs, and replace in the results. On this device, `.gitignore` is respected.
 - **Problems** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>): the errors and warnings of every open file.
+- **Terminal panel** (<kbd>Ctrl</kbd>+<kbd>&#96;</kbd>, also in the status bar): a terminal under the editors in the tab's folder — a local shell, or a new connection to the host for a folder on a server. Hide it and show it again without losing it, drag its top edge to resize, maximize it, or close its terminal. It belongs to the editor tab and closes with it.
 - **Compare**: **Compare with saved file**, or **Select for compare** and **Compare with selected** in the Explorer.
 
 The Explorer creates, renames, moves (drag and drop) and deletes files and folders, copies paths, and opens a terminal in a folder.
