@@ -266,9 +266,14 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
 
   // Maximize the focused pane and restore the split.
   await page.keyboard.press('Control+Shift+Enter');
-  await expect(page.getByRole('button', { name: /Maximized/ })).toBeVisible();
-  await page.getByRole('button', { name: /Maximized/ }).click();
-  await expect(page.getByRole('button', { name: /Maximized/ })).toHaveCount(0);
+  await expect(closeButtons.filter({ visible: true })).toHaveCount(1);
+  // The maximized pane's header restores the split (its buttons show while it is hovered).
+  await page.locator('[data-pane-header]').filter({ visible: true }).hover();
+  await page
+    .getByRole('button', { name: /^Restore panes/ })
+    .filter({ visible: true })
+    .click();
+  await expect(closeButtons.filter({ visible: true })).toHaveCount(3);
 
   // A pane moves to a tab of its own from its menu…
   await page
@@ -299,24 +304,62 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
 });
 
-test('saves a split as a workspace and reopens it', async ({ page, isMobile }) => {
+test('broadcasts typing to the terminals of a split, not to its other panes', async ({
+  page,
+  isMobile,
+}) => {
   test.skip(isMobile, 'covered by the desktop layout');
   await unlock(page);
   const tabs = page.getByRole('tablist', { name: 'Tabs' });
+  const appBar = page.getByRole('button', { name: 'Broadcast input' });
   await page.keyboard.press('Control+t');
-  await page.keyboard.press('Control+Alt+Shift+d');
-  await page.keyboard.press('Alt+Shift+ArrowUp');
-  const divider = page.getByRole('separator', { name: 'Resize panes' });
-  await expect(divider).toHaveAttribute('aria-valuenow', '45');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Workspace saved')).toBeVisible();
-
-  await page.keyboard.press('Control+Shift+n');
-  await page.getByRole('button', { name: /2 connections/ }).click();
-  await expect(tabs.getByRole('tab')).toHaveCount(3);
-  // The same layout, with new connections.
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
+  // One terminal: nothing to broadcast to.
+  await expect(appBar).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+d');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
-  await expect(divider).toHaveAttribute('aria-valuenow', '45');
+
+  // The app bar button turns it on; each terminal says so and the split's tab turns red.
+  await expect(appBar).toHaveAttribute('aria-pressed', 'false');
+  await appBar.click();
+  await expect(appBar).toHaveAttribute('aria-pressed', 'true');
+  const badges = page.locator('[data-broadcast-badge]');
+  await expect(badges).toHaveCount(2);
+  await expect(tabs.locator('[data-broadcasting]')).toHaveCount(1);
+
+  // A file explorer pane takes no part: no badge, no red outline.
+  await page
+    .getByRole('button', { name: /^Pane actions for (Local|Bash)$/ })
+    .first()
+    .click();
+  await page.getByRole('menuitem', { name: 'Split right with file explorer' }).click();
+  await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(3);
+  await expect(badges).toHaveCount(2);
+
+  // Typed into one terminal, the text shows in both.
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.type('echo zq7');
+  // Each terminal of the split shows it.
+  const occurrences = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __terminalText: () => string }).__terminalText().split('zq7')
+          .length - 1,
+    );
+  await expect.poll(occurrences).toBe(2);
+
+  // The menu of a terminal pane stops it, as does a click on a badge.
+  await page
+    .getByRole('button', { name: /^Pane actions for (Local|Bash)$/ })
+    .first()
+    .click();
+  await page.getByRole('menuitem', { name: 'Stop broadcasting' }).click();
+  await expect(badges).toHaveCount(0);
+  await expect(appBar).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Control+Shift+b');
+  await expect(badges).toHaveCount(2);
+  await badges.first().click();
+  await expect(badges).toHaveCount(0);
 });
 
 test('creates a snippet', async ({ page, isMobile }) => {

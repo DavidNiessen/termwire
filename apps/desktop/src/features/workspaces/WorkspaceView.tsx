@@ -144,7 +144,13 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
     <ContextMenu items={items}>
       <div
         data-pane-header={pane.id}
-        className="group/header text-muted grid h-8 shrink-0 cursor-grab grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] items-center gap-2 border-b border-[var(--border)] pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing"
+        className={cn(
+          'group/header text-muted @container grid h-8 shrink-0 cursor-grab items-center gap-2 border-b border-[var(--border)] pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing',
+          // The broadcast badge keeps its room (as an icon alone in a narrow pane).
+          ws.broadcast && pane.kind === 'terminal'
+            ? 'grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)]'
+            : 'grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(max-content,1fr)]',
+        )}
         onPointerDown={(e) =>
           startDrag(e, { kind: 'pane', id: pane.id, wsId: ws.id, title: pane.title })
         }
@@ -191,6 +197,7 @@ function BroadcastBadge({ ws }: { ws: WorkspaceTab }) {
     <Tooltip content={hint(t('broadcast.stopHint', { count }), 'broadcast')}>
       <button
         type="button"
+        aria-label={t('broadcast.stop')}
         data-broadcast-badge
         onClick={() => {
           setBroadcast(ws.id, false);
@@ -199,7 +206,7 @@ function BroadcastBadge({ ws }: { ws: WorkspaceTab }) {
         className="bg-danger/15 text-danger hover:bg-danger/25 flex h-5 min-w-0 items-center gap-1 rounded-full px-2 text-[11px] font-bold transition-colors"
       >
         <Radio className="size-3 shrink-0" />
-        <span className="truncate">{t('broadcast.badge')}</span>
+        <span className="hidden truncate @[20rem]:inline">{t('broadcast.badge')}</span>
       </button>
     </Tooltip>
   );
