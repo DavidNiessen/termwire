@@ -8,8 +8,6 @@
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor';
 import type * as VimApi from 'monaco-vim';
 
-import { useApp } from '@/stores/app';
-
 import { closeDoc, docOfUri, saveAll, saveDoc } from './documents';
 import { openInEditor, parentPath } from './open';
 import { useEditor } from './store';
@@ -25,23 +23,21 @@ interface ExParams {
   args?: string[];
 }
 
-/** The document, editor tab and group an editor shows. */
+/** The document an editor shows, and its editor pane. */
 function where(ed: MonacoEditor.ICodeEditor) {
   const model = ed.getModel();
   const docId = model ? docOfUri(model.uri) : null;
   if (!docId) return null;
-  const node = ed.getContainerDomNode().closest<HTMLElement>('[data-editor-tab]');
-  const tabId = node?.dataset.editorTab ?? null;
-  const w = tabId ? useEditor.getState().workspaces[tabId] : undefined;
-  const group = w?.groups.find((g) => g.active === docId);
-  return { docId, tabId, groupId: group?.id ?? null };
+  const node = ed.getContainerDomNode().closest<HTMLElement>('[data-editor-pane]');
+  const tabId = node?.dataset.editorPane ?? null;
+  return { docId, tabId };
 }
 
 async function quit(ed: MonacoEditor.ICodeEditor, save: boolean): Promise<void> {
   const at = where(ed);
-  if (!at?.tabId || !at.groupId) return;
+  if (!at?.tabId) return;
   if (save && !(await saveDoc(at.docId))) return;
-  await closeDoc(at.tabId, at.groupId, at.docId);
+  await closeDoc(at.tabId, at.docId);
 }
 
 function defineCommands(vim: VimModule): void {
@@ -54,7 +50,7 @@ function defineCommands(vim: VimModule): void {
   });
   Vim.defineEx('wall', 'wa', (cm) => {
     const at = where(cm.editor);
-    if (at?.tabId) void saveAll(at.tabId);
+    if (at) void saveAll();
   });
   Vim.defineEx('quit', 'q', (cm) => void quit(cm.editor, false));
   Vim.defineEx('wq', 'wq', (cm) => void quit(cm.editor, true));
@@ -64,8 +60,8 @@ function defineCommands(vim: VimModule): void {
     const name = p.args?.join(' ').trim();
     const doc = at ? useEditor.getState().docs[at.docId] : undefined;
     if (!at?.tabId || !name || !doc?.ref) return;
-    const tab = useApp.getState().tabs.find((t) => t.id === at.tabId);
-    const base = tab?.kind === 'editor' && tab.root ? tab.root.path : parentPath(doc.ref.path);
+    const root = useEditor.getState().panes[at.tabId]?.root;
+    const base = root ? root.path : parentPath(doc.ref.path);
     const absolute = /^([/\\~]|[A-Za-z]:)/.test(name);
     const sep = base.includes('\\') && !base.includes('/') ? '\\' : '/';
     const path = absolute ? name : `${base.replace(/[\\/]+$/, '')}${sep}${name}`;

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The file explorer beside the terminal, as Warp's project explorer: a panel on the left of
- * terminal tabs (toggled from the tab bar or with Mod+\) that shows the folder the active
- * terminal is in, on this device or on the terminal's host, and follows it as it changes
- * directory. Files open in the editor; folders expand. Its other view searches the folder.
+ * The project explorer, as Warp's: a panel on the left of terminal and editor tabs (toggled
+ * from the tab bar or with Mod+\) that shows the folder the active terminal is in, on this
+ * device or on the terminal's host, and follows it as it changes directory; in a tab without a
+ * terminal, the folder of its editor. Its top bar switches between the files, search, source
+ * control (changes of the repository), problems (of the open files) and outline (of the file
+ * the editor shows). Files open beside the terminal, as a split, as in Warp; folders expand.
  *
  * Right-click adds what a terminal needs: change to a folder, insert a path at the prompt,
  * copy a path relative to the working directory. Entries can be dragged onto a terminal to
@@ -14,6 +16,7 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronsDownUp,
+  CircleAlert,
   Copy,
   CornerDownRight,
   Eye,
@@ -22,6 +25,8 @@ import {
   FolderOpen,
   FolderPlus,
   FolderTree,
+  GitBranch,
+  ListTree,
   LocateFixed,
   MoreHorizontal,
   RefreshCw,
@@ -30,7 +35,7 @@ import {
   TextCursorInput,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
@@ -38,35 +43,42 @@ import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import i18n from '@/lib/i18n';
 import { commands, type FileEntry, type FsSource } from '@/lib/ipc';
-import { useApp, type TerminalTab } from '@/stores/app';
+import { formatShortcut, usePlatform } from '@/lib/platform';
+import { useApp, type EditorTab, type FileRef, type TerminalTab } from '@/stores/app';
 
+import { GitPanel } from '../editor/git/GitPanel';
 import { decorationFor, refreshGit, repoFor, useGit } from '../editor/git/status';
-import { openFolder, openInEditor } from '../editor/open';
+import { useGitWatch } from '../editor/git/watch';
+import { openInEditor } from '../editor/open';
+import { holds } from '../editor/openTarget';
+import { OutlinePanel } from '../editor/OutlinePanel';
+import { ProblemsPanel } from '../editor/ProblemsPanel';
 import { quotePath, windowsShell } from '../editor/run';
 import { FolderSearch } from '../editor/SearchPanel';
-import { entryMenu } from '../editor/Sidebar';
-import { sourceKey } from '../editor/store';
+import { sourceKey, useEditor } from '../editor/store';
 import { copyText, createFile, createFolder, revealInFileExplorer } from '../files/actions';
 import { collapseAll, FileTree, refreshTree, type EntryDecoration } from '../files/FileTree';
-import { actionFor, useKeymap } from '../palette/shortcuts';
+import { actionFor, primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts';
 import { parentDir } from '../sftp/paths';
 import { terminalCwd, useTerminalCwd } from '../terminal/cwdStore';
 import { sourcesOf } from '../terminal/fileLinks';
 import { sendInput, terminalRegistry } from '../terminal/registry';
-import { terminalOfTab } from '../workspaces/paneFocus';
+import { focusPaneElement } from '../workspaces/paneFocus';
+import { explorerOwner } from './context';
+import { entryMenu } from './entryMenu';
+import { relativeTo } from './relative';
 import { useExplorer, type ExplorerView } from './store';
 
+export { relativeTo };
+
 /**
- * The terminal the explorer follows: the active terminal tab, or the focused pane of a split
- * (while a file explorer pane is focused, the split's terminal pane focused last).
+ * What the explorer follows: the terminal of the active tab (the focused pane of a split, or
+ * the split's terminal pane focused last) and the editor pane files open in.
  */
-export function useExplorerTerminal(): TerminalTab | null {
-  return useApp((s) =>
-    terminalOfTab(
-      s.tabs.find((t) => t.id === s.activeTab),
-      s.tabs,
-    ),
-  );
+export function useExplorerOwner(): { term: TerminalTab | null; editor: EditorTab | null } {
+  const term = useApp((s) => explorerOwner(s.tabs, s.activeTab).term);
+  const editor = useApp((s) => explorerOwner(s.tabs, s.activeTab).editor);
+  return { term, editor };
 }
 
 /** How the folder shown was chosen, and where it is. */
@@ -85,27 +97,59 @@ function useCwd(term: TerminalTab | null): string | null {
     : null;
 }
 
-function useRoot(term: TerminalTab | null): {
+/** The folder of editor pane `id` (its root, else the folder of its file). */
+function useEditorFolder(id: string | null): FileRef | null {
+  const root = useEditor((s) => (id ? s.panes[id]?.root : null));
+  const ref = useEditor((s) => {
+    const p = id ? s.panes[id] : undefined;
+    return p?.active ? s.docs[p.active]?.ref : null;
+  });
+  if (root) return root;
+  return ref ? { source: ref.source, path: parentDir(ref.path) ?? ref.path } : null;
+}
+
+function useRoot(
+  term: TerminalTab | null,
+  editor: EditorTab | null,
+): {
   root: Root | null;
   cwd: string | null;
   source: FsSource | null;
 } {
-  const source = term ? (sourcesOf(term)[0] ?? null) : null;
+  const termSource = term ? (sourcesOf(term)[0] ?? null) : null;
   const cwd = useCwd(term);
   const pinned = useExplorer((s) => s.pinned);
+  const folder = useEditorFolder(term ? null : (editor?.id ?? null));
   // Without a reported directory: the home folder of the machine.
   const home = useQuery({
-    queryKey: ['explorerHome', source ? sourceKey(source) : 'none'],
-    queryFn: async () => (source ? (await commands.fsList(source, null)).path : null),
-    enabled: Boolean(source) && !cwd,
+    queryKey: ['explorerHome', termSource ? sourceKey(termSource) : 'none'],
+    queryFn: async () => (termSource ? (await commands.fsList(termSource, null)).path : null),
+    enabled: Boolean(termSource) && !cwd,
     staleTime: Infinity,
     retry: false,
   });
-  if (!term || !source) return { root: null, cwd, source };
-  if (pinned?.terminal === term.id && pinned.cwd === cwd)
-    return { root: { source: pinned.source, path: pinned.path, pinned: true }, cwd, source };
+  const owner = term ?? editor;
+  if (owner && pinned?.terminal === owner.id && pinned.cwd === cwd)
+    return {
+      root: { source: pinned.source, path: pinned.path, pinned: true },
+      cwd,
+      source: pinned.source,
+    };
+  if (!term) {
+    // No terminal: the editor's folder.
+    return {
+      root: folder ? { source: folder.source, path: folder.path, pinned: false } : null,
+      cwd: null,
+      source: folder?.source ?? null,
+    };
+  }
+  if (!termSource) return { root: null, cwd, source: null };
   const path = cwd ?? home.data ?? null;
-  return { root: path ? { source, path, pinned: false } : null, cwd, source };
+  return {
+    root: path ? { source: termSource, path, pinned: false } : null,
+    cwd,
+    source: termSource,
+  };
 }
 
 /** The terminal under viewport point `x`, `y` (terminals are drawn over their slots). */
@@ -116,15 +160,6 @@ function terminalAt(x: number, y: number): string | null {
       return slot.dataset.terminalSlot ?? null;
   }
   return null;
-}
-
-/** `path` relative to `dir` when it is inside it, else as it is. */
-export function relativeTo(dir: string | null, path: string): string {
-  if (!dir) return path;
-  const sep = path.includes('\\') && !path.includes('/') ? '\\' : '/';
-  const base = dir.replace(/[\\/]+$/, '');
-  if (path === base) return '.';
-  return path.startsWith(`${base}${sep}`) ? path.slice(base.length + 1) : path;
 }
 
 /** Types `text` at terminal `id`'s prompt and gives it the keyboard. */
@@ -164,24 +199,52 @@ function IconButton({
   );
 }
 
-function ViewTab({ view, label, icon }: { view: ExplorerView; label: string; icon: ReactNode }) {
+function ViewTab({
+  view,
+  label,
+  icon,
+  badge,
+  shortcut,
+}: {
+  view: ExplorerView;
+  label: string;
+  icon: ReactNode;
+  badge?: number | undefined;
+  shortcut?: ShortcutId;
+}) {
   const current = useExplorer((s) => s.view);
+  const platform = usePlatform();
+  const key = useKeymap((s) => (shortcut ? primaryBinding(s.keymap, shortcut) : undefined));
+  const tip = key ? `${label} (${formatShortcut(platform, key)})` : label;
+  const count = badge && badge > 0 ? (badge > 99 ? '99+' : String(badge)) : null;
   return (
-    <Tooltip content={label}>
+    <Tooltip content={tip}>
       <button
         type="button"
         role="tab"
-        aria-label={label}
+        aria-label={count ? `${label}, ${count}` : label}
         aria-selected={current === view}
+        data-view={view}
         onClick={() => useExplorer.getState().setView(view)}
         className={cn(
-          'flex size-8 items-center justify-center rounded-[9px] transition-colors [&>svg]:size-[17px]',
+          'relative flex size-8 items-center justify-center rounded-[9px] transition-colors [&>svg]:size-[17px]',
           current === view
             ? 'bg-text/[0.09] text-accent-text'
             : 'text-muted hover:bg-text/[0.05] hover:text-text',
         )}
       >
         {icon}
+        {count ? (
+          <span
+            aria-hidden
+            className={cn(
+              'absolute top-0 right-0 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] leading-none font-bold tabular-nums',
+              view === 'problems' ? 'bg-danger text-white' : 'bg-accent text-accent-fg',
+            )}
+          >
+            {count}
+          </span>
+        ) : null}
       </button>
     </Tooltip>
   );
@@ -189,11 +252,13 @@ function ViewTab({ view, label, icon }: { view: ExplorerView; label: string; ico
 
 function FilesPane({
   term,
+  editor,
   root,
   cwd,
   focusNonce,
 }: {
-  term: TerminalTab;
+  term: TerminalTab | null;
+  editor: EditorTab | null;
   root: Root;
   cwd: string | null;
   focusNonce: number;
@@ -201,11 +266,25 @@ function FilesPane({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const showHidden = useExplorer((s) => s.showHidden);
+  const reveal = useExplorer((s) => s.reveal);
+  const [compareWith, setCompareWith] = useState<FileRef | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const { source } = root;
   const treeId = `explorer:${sourceKey(source)}:${root.path}`;
   const windows = windowsShell(source);
   const quote = (p: string) => quotePath(p, windows);
+  const owner = term ?? editor;
+  const near = term?.id ?? editor?.id;
+  const opts = near ? { near } : {};
+
+  // The file the editor shows is selected; a file to reveal wins.
+  const shown = useEditor((s) => {
+    const p = editor ? s.panes[editor.id] : undefined;
+    return p?.active ? (s.docs[p.active]?.ref ?? null) : null;
+  });
+  const here = { source, path: root.path };
+  const target =
+    reveal && holds(here, reveal) ? reveal : shown && holds(here, shown) ? shown : null;
 
   // Git status of the folder's repository (letters and colours as in the editor).
   const repos = useGit((s) => s.repos);
@@ -231,28 +310,41 @@ function FilesPane({
     if (focusNonce > 0) box.current?.querySelector<HTMLElement>('[role="tree"]')?.focus();
   }, [focusNonce]);
 
-  const terminalItems = (e: FileEntry): MenuItemDef[] => [
-    ...(e.kind === 'dir'
+  const pin = (path: string) =>
+    owner ? useExplorer.getState().pin({ terminal: owner.id, cwd, source, path }) : undefined;
+
+  const terminalItems = (e: FileEntry): MenuItemDef[] =>
+    term
       ? [
+          ...(e.kind === 'dir'
+            ? [
+                {
+                  label: t('explorer.cdHere'),
+                  icon: <CornerDownRight />,
+                  onSelect: () => typeInTerminal(term.id, `cd ${quote(e.path)}\r`),
+                },
+              ]
+            : []),
           {
-            label: t('explorer.cdHere'),
-            icon: <CornerDownRight />,
-            onSelect: () => typeInTerminal(term.id, `cd ${quote(e.path)}\r`),
+            label: t('explorer.insertPath'),
+            icon: <TextCursorInput />,
+            onSelect: () => typeInTerminal(term.id, `${quote(relativeTo(cwd, e.path))} `),
           },
+          {
+            label: t('explorer.copyRelativePath'),
+            icon: <Copy />,
+            onSelect: () => void copyText(relativeTo(cwd ?? root.path, e.path)),
+          },
+          { separator: true },
         ]
-      : []),
-    {
-      label: t('explorer.insertPath'),
-      icon: <TextCursorInput />,
-      onSelect: () => typeInTerminal(term.id, `${quote(relativeTo(cwd, e.path))} `),
-    },
-    {
-      label: t('explorer.copyRelativePath'),
-      icon: <Copy />,
-      onSelect: () => void copyText(relativeTo(cwd, e.path)),
-    },
-    { separator: true },
-  ];
+      : [
+          {
+            label: t('explorer.copyRelativePath'),
+            icon: <Copy />,
+            onSelect: () => void copyText(relativeTo(root.path, e.path)),
+          },
+          { separator: true },
+        ];
 
   const up = parentDir(root.path);
   const name = root.path.split(/[\\/]/).filter(Boolean).pop() ?? root.path;
@@ -262,7 +354,7 @@ function FilesPane({
       icon: <FilePlus />,
       onSelect: () =>
         void createFile(source, root.path).then((p) => {
-          if (p) openInEditor({ source, path: p });
+          if (p) openInEditor({ source, path: p, ...opts });
         }),
     },
     {
@@ -272,12 +364,8 @@ function FilesPane({
     },
     { separator: true },
     {
-      label: t('files.openFolderInEditor'),
-      icon: <FolderOpen />,
-      onSelect: () => void openFolder(source, root.path),
-    },
-    {
       label: t('files.revealInExplorer'),
+      icon: <FolderOpen />,
       onSelect: () => revealInFileExplorer(source, root.path),
     },
     {
@@ -285,11 +373,15 @@ function FilesPane({
       icon: <Copy />,
       onSelect: () => void copyText(root.path),
     },
-    {
-      label: t('explorer.cdHere'),
-      icon: <SquareTerminal />,
-      onSelect: () => typeInTerminal(term.id, `cd ${quote(root.path)}\r`),
-    },
+    ...(term
+      ? [
+          {
+            label: t('explorer.cdHere'),
+            icon: <SquareTerminal />,
+            onSelect: () => typeInTerminal(term.id, `cd ${quote(root.path)}\r`),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -307,20 +399,15 @@ function FilesPane({
         </span>
         {root.pinned ? (
           <IconButton
-            label={t('explorer.followTerminal')}
+            label={term ? t('explorer.followTerminal') : t('explorer.followEditor')}
             onClick={() => useExplorer.getState().pin(null)}
           >
             <LocateFixed />
           </IconButton>
         ) : null}
         <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/root:opacity-100 group-hover/root:opacity-100">
-          {up ? (
-            <IconButton
-              label={t('explorer.up')}
-              onClick={() =>
-                useExplorer.getState().pin({ terminal: term.id, cwd, source, path: up })
-              }
-            >
+          {up && owner ? (
+            <IconButton label={t('explorer.up')} onClick={() => pin(up)}>
               <ArrowUp />
             </IconButton>
           ) : null}
@@ -358,9 +445,19 @@ function FilesPane({
         source={source}
         root={root.path}
         showHidden={showHidden}
+        selected={target?.path ?? null}
+        reveal={target?.path ?? null}
         className="flex-1 pl-3.5"
-        onOpen={(e, how) => openInEditor({ source, path: e.path, preview: how.preview })}
-        menuFor={(e) => [...terminalItems(e), ...entryMenu(source, e)]}
+        onOpen={(e, how) => openInEditor({ source, path: e.path, preview: how.preview, ...opts })}
+        menuFor={(e) => [
+          ...terminalItems(e),
+          ...entryMenu(source, e, {
+            near,
+            showFolder: owner ? pin : undefined,
+            compareWith,
+            setCompareWith,
+          }),
+        ]}
         decorate={decorate}
         onDropOutside={(paths, x, y) => {
           const id = terminalAt(x, y);
@@ -373,53 +470,82 @@ function FilesPane({
   );
 }
 
-/** The explorer's panel: its views, for the active terminal. */
+/** Errors and warnings of the open files, and changed files of the shown folder's repository. */
+function useBadges(root: Root | null): { problems: number; changes: number } {
+  const problems = useEditor((s) => s.problemCount);
+  const changes = useGit((s) =>
+    root ? (repoFor(root.source, root.path, s.repos)?.status.files.length ?? 0) : 0,
+  );
+  return { problems, changes };
+}
+
+/** The explorer's panel: its views, for the active terminal (or editor). */
 export function ProjectExplorer({ className }: { className?: string }) {
   const { t } = useTranslation();
-  const term = useExplorerTerminal();
+  const { term, editor } = useExplorerOwner();
   const view = useExplorer((s) => s.view);
+  const open = useExplorer((s) => s.open);
   const focusNonce = useExplorer((s) => s.focusNonce);
-  const { root, cwd, source } = useRoot(term);
+  const { root, cwd, source } = useRoot(term, editor);
+  const badges = useBadges(root);
   const panel = useRef<HTMLElement>(null);
-  const termId = term?.id ?? null;
+  const backTo = term?.id ?? editor?.id ?? null;
+  const near = backTo ?? undefined;
+  const rootRef: FileRef | null = root ? { source: root.source, path: root.path } : null;
 
-  // Keys inside the panel: its shortcut closes it, Esc gives the keyboard back to the terminal.
+  // Git status of the folder while the source control view shows.
+  useGitWatch(rootRef, [], open && view === 'git');
+
+  // A file to reveal is shown once; the tree keeps it expanded.
+  const reveal = useExplorer((s) => s.reveal);
+  useEffect(() => {
+    if (!reveal) return;
+    const timer = setTimeout(() => useExplorer.getState().setReveal(null), 1500);
+    return () => clearTimeout(timer);
+  }, [reveal]);
+
+  // Keys inside the panel: its shortcut closes it, Esc gives the keyboard back to the terminal
+  // (or editor).
   useEffect(() => {
     const el = panel.current;
-    if (!el || !termId) return;
-    const toTerminal = () => terminalRegistry.get(termId)?.focus();
+    if (!el || !backTo) return;
+    const back = () => focusPaneElement(backTo);
     const onKey = (e: KeyboardEvent) => {
       const { keymap, apple } = useKeymap.getState();
       if (actionFor(e, keymap, apple, 'terminal') === 'fileExplorer') {
         e.preventDefault();
         useExplorer.getState().setOpen(false);
-        toTerminal();
+        back();
         return;
       }
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if ((e.target as HTMLElement).closest('input, textarea, [role="menu"]')) return;
       e.preventDefault();
-      toTerminal();
+      back();
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, [termId]);
+  }, [backTo]);
 
+  const hint = (text: string) => <p className="text-subtle px-3 py-2 text-[12.5px]">{text}</p>;
   let body: ReactNode;
-  if (!term)
-    body = <p className="text-subtle px-3 py-2 text-[12.5px]">{t('explorer.noTerminal')}</p>;
-  else if (!source)
-    body = <p className="text-subtle px-3 py-2 text-[12.5px]">{t('explorer.notReachable')}</p>;
+  if (view === 'problems') body = <ProblemsPanel near={near} />;
+  else if (view === 'outline') body = <OutlinePanel paneId={editor?.id ?? null} />;
+  else if (!term && !editor) body = hint(t('explorer.noTerminal'));
+  else if (!source) body = hint(t('explorer.notReachable'));
   else if (!root) body = null;
   else if (view === 'search')
     body = (
       <FolderSearch
         key={`${sourceKey(root.source)}\n${root.path}`}
-        root={{ source: root.source, path: root.path }}
+        root={rootRef}
+        near={near}
         focus={focusNonce > 0}
       />
     );
-  else body = <FilesPane term={term} root={root} cwd={cwd} focusNonce={focusNonce} />;
+  else if (view === 'git') body = <GitPanel root={rootRef} near={near} />;
+  else
+    body = <FilesPane term={term} editor={editor} root={root} cwd={cwd} focusNonce={focusNonce} />;
 
   return (
     <aside
@@ -431,16 +557,41 @@ export function ProjectExplorer({ className }: { className?: string }) {
       <div
         role="tablist"
         aria-label={t('explorer.label')}
-        className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border)] px-2"
+        className="flex h-11 shrink-0 items-center gap-0.5 border-b border-[var(--border)] px-2"
       >
-        <ViewTab view="files" label={t('explorer.files')} icon={<FolderTree />} />
-        <ViewTab view="search" label={t('explorer.search')} icon={<Search />} />
+        <ViewTab
+          view="files"
+          label={t('explorer.files')}
+          icon={<FolderTree />}
+          shortcut="toggleSidebar"
+        />
+        <ViewTab
+          view="search"
+          label={t('explorer.search')}
+          icon={<Search />}
+          shortcut="findInFiles"
+        />
+        <ViewTab
+          view="git"
+          label={t('explorer.git')}
+          icon={<GitBranch />}
+          badge={badges.changes}
+          shortcut="sourceControl"
+        />
+        <ViewTab
+          view="problems"
+          label={t('explorer.problems')}
+          icon={<CircleAlert />}
+          badge={badges.problems}
+          shortcut="problems"
+        />
+        <ViewTab view="outline" label={t('explorer.outline')} icon={<ListTree />} />
         <span className="flex-1" />
         <IconButton
           label={t('explorer.close')}
           onClick={() => {
             useExplorer.getState().setOpen(false);
-            if (term) terminalRegistry.get(term.id)?.focus();
+            if (backTo) focusPaneElement(backTo);
           }}
         >
           <X />
@@ -451,7 +602,7 @@ export function ProjectExplorer({ className }: { className?: string }) {
   );
 }
 
-/** The explorer as a resizable column on the left of a terminal tab. */
+/** The explorer as a resizable column on the left of a terminal or editor tab. */
 export function ExplorerSidebar() {
   const width = useExplorer((s) => s.width);
   const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {

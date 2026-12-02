@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { commands, errorMessage } from '@/lib/ipc';
 
-import { activeGroup, sourceKey, useEditor } from '../store';
+import { sourceKey, useEditor } from '../store';
 import { openRevision } from './actions';
 import { relativeTime, shortHash } from './format';
 import { normPath, repoFor, useGit } from './status';
@@ -23,8 +23,7 @@ const itemCls =
 
 export function HistoryMode({ tabId, close }: { tabId: string; close: () => void }) {
   const { t, i18n } = useTranslation();
-  const w = useEditor((s) => s.workspaces[tabId]);
-  const docId = w ? activeGroup(w).active : null;
+  const docId = useEditor((s) => s.panes[tabId]?.active ?? null);
   const ref = useEditor((s) => (docId ? (s.docs[docId]?.ref ?? null) : null));
   const repo = useGit((s) => (ref ? repoFor(ref.source, ref.path, s.repos) : null));
   const root = repo ? normPath(repo.status.root) : '';

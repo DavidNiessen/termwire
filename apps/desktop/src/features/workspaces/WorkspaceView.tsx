@@ -1,49 +1,50 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * A split tab: terminals and file explorers in a pane tree with draggable dividers. Each pane
- * has a header (drag it to move the pane, buttons and a menu to split, maximize, move to a new
- * tab or close), the focused pane is outlined, and broadcast sends keystrokes to all terminal
- * panes. Phones show one pane at a time with a switcher.
+ * A split tab: terminals, file explorers and editors in a pane tree, edge to edge with hairline
+ * dividers, as in Warp. Each pane has a header (drag it to move the pane; buttons and a menu to
+ * split, maximize, move to a new tab or close), the focused pane has a small accent triangle in
+ * its corner, and broadcast sends keystrokes to all terminal panes. Phones show one pane at a
+ * time with a switcher.
  */
 import {
   Columns2,
   Equal,
+  FileCode,
   FolderOpen,
-  Maximize2,
   Minimize2,
-  MoreHorizontal,
   Radio,
   Rows2,
   Save,
-  SquareArrowOutUpRight,
   SquareTerminal,
   X,
 } from 'lucide-react';
-import {
-  Fragment,
-  useEffect,
-  useRef,
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-} from 'react';
+import { Fragment, useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/controls';
-import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
+import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
-import { formatShortcut, useBreakpoint, usePlatform } from '@/lib/platform';
+import { useBreakpoint } from '@/lib/platform';
 import { useSaveWorkspace } from '@/lib/queries';
-import { isPaneTab, useApp, type PaneTab, type TerminalTab, type WorkspaceTab } from '@/stores/app';
+import {
+  isPaneTab,
+  useApp,
+  type ExplorerTab,
+  type PaneTab,
+  type TerminalTab,
+  type WorkspaceTab,
+} from '@/stores/app';
 
-import { primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts';
+import { EditorPane } from '../editor/EditorPane';
+import type { ShortcutId } from '../palette/shortcuts';
 import { ExplorerPane } from '../sftp/ExplorerView';
 import { shownDir } from '../sftp/store';
 import { terminalRegistry } from '../terminal/registry';
-import { MIN_PANE, moveToNewTab, requestClose, splitPane } from '../terminal/tabActions';
+import { MIN_PANE, requestClose, splitPane } from '../terminal/tabActions';
 import { TerminalSlot } from '../terminal/TerminalLayer';
+import { PaneActions, refocus, splitItems, useHint, useShortcutLabel } from './PaneActions';
 import { startDrag } from './paneDrag';
 import { focusPaneElement } from './paneFocus';
 import { equalize, moveDivider, setSizes, type PaneNode } from './paneTree';
@@ -56,37 +57,14 @@ const dot: Record<TerminalTab['status'], string> = {
   error: 'bg-danger',
 };
 
-/** "Split right (Ctrl+Shift+D)" style labels. */
-function useHint() {
-  const platform = usePlatform();
-  const keymap = useKeymap((s) => s.keymap);
-  return (label: string, id: ShortcutId) => {
-    const k = primaryBinding(keymap, id);
-    return k ? `${label} (${formatShortcut(platform, k)})` : label;
-  };
-}
-
-/**
- * Gives the keyboard back to the focused pane of split `wsId` after a button or menu took it
- * (once a menu has closed and returned focus to its trigger).
- */
-function refocus(wsId: string): void {
-  setTimeout(() => {
-    const ws = useApp.getState().tabs.find((x) => x.id === wsId);
-    const id = ws?.kind === 'workspace' ? ws.focused : null;
-    if (id) focusPaneElement(id);
-  }, 50);
-}
-
-/** The actions on a pane, for its menu and its context menu. */
+/** The actions on a terminal or file explorer pane, for its menu and its context menu. */
 function paneMenu(
   t: (k: string) => string,
   ws: WorkspaceTab,
-  pane: PaneTab,
+  pane: TerminalTab | ExplorerTab,
   shortcut: (id: ShortcutId) => string | undefined,
 ): MenuItemDef[] {
   const s = useApp.getState;
-  const zoomed = ws.zoomed === pane.id;
   const then = (fn: () => void) => () => {
     fn();
     refocus(ws.id);
@@ -131,21 +109,11 @@ function paneMenu(
           },
         ]),
     { separator: true },
-    {
-      label: zoomed ? t('panes.restore') : t('panes.maximize'),
-      icon: zoomed ? <Minimize2 /> : <Maximize2 />,
-      shortcut: shortcut('zoomPane'),
-      onSelect: then(() => s().toggleZoom(ws.id, pane.id)),
-    },
+    ...splitItems(t, ws, pane.id, shortcut),
     {
       label: t('panes.equalize'),
       icon: <Equal />,
       onSelect: then(() => s().setLayout(ws.id, equalize(ws.layout))),
-    },
-    {
-      label: t('panes.toNewTab'),
-      icon: <SquareArrowOutUpRight />,
-      onSelect: () => moveToNewTab(ws.id, pane.id),
     },
     { separator: true },
     {
@@ -157,40 +125,21 @@ function paneMenu(
   ];
 }
 
-function PaneHeader({ ws, pane, focused }: { ws: WorkspaceTab; pane: PaneTab; focused: boolean }) {
+/**
+ * A pane header as in Warp: the pane's kind and title in the middle, its actions at the right;
+ * the header moves the pane when dragged and maximizes it when double-clicked.
+ */
+function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | ExplorerTab }) {
   const { t } = useTranslation();
-  const hint = useHint();
-  const platform = usePlatform();
-  const keymap = useKeymap((s) => s.keymap);
-  const shortcut = (id: ShortcutId) => {
-    const k = primaryBinding(keymap, id);
-    return k ? formatShortcut(platform, k) : undefined;
-  };
+  const shortcut = useShortcutLabel();
   const toggleZoom = useApp((s) => s.toggleZoom);
-  const zoomed = ws.zoomed === pane.id;
   const items = paneMenu(t, ws, pane, shortcut);
-  const icon = (label: string, id: ShortcutId | null, onClick: () => void, child: ReactNode) => (
-    <Tooltip content={id ? hint(label, id) : label}>
-      <button
-        type="button"
-        aria-label={label}
-        onClick={() => {
-          onClick();
-          refocus(ws.id);
-        }}
-        className="text-subtle hover:text-text hover:bg-text/[0.1] flex size-5 shrink-0 items-center justify-center rounded [&>svg]:size-3.5"
-      >
-        {child}
-      </button>
-    </Tooltip>
-  );
+  const Icon = pane.kind === 'terminal' ? SquareTerminal : FolderOpen;
   return (
     <ContextMenu items={items}>
       <div
-        className={cn(
-          '@container flex h-7 shrink-0 cursor-grab items-center gap-1 pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing',
-          focused ? 'bg-surface-2 text-text' : 'bg-surface-1 text-muted',
-        )}
+        data-pane-header={pane.id}
+        className="group/header text-muted grid h-8 shrink-0 cursor-grab grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] items-center gap-2 border-b border-[var(--border)] pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing"
         onPointerDown={(e) =>
           startDrag(e, { kind: 'pane', id: pane.id, wsId: ws.id, title: pane.title })
         }
@@ -199,61 +148,28 @@ function PaneHeader({ ws, pane, focused }: { ws: WorkspaceTab; pane: PaneTab; fo
         }}
         title={t('panes.dragHint')}
       >
-        {pane.kind === 'terminal' ? (
-          <SquareTerminal className={cn('size-3.5 shrink-0', focused && 'text-accent-text')} />
-        ) : (
-          <FolderOpen className={cn('size-3.5 shrink-0', focused && 'text-accent-text')} />
-        )}
-        <span className={cn('min-w-0 flex-1 truncate font-medium', focused && 'font-bold')}>
-          {pane.title}
+        <span />
+        <span className="flex min-w-0 items-center justify-center gap-1.5">
+          <Icon className="size-3.5 shrink-0" />
+          <span className="text-text min-w-0 truncate font-medium">{pane.title}</span>
+          {pane.kind === 'terminal' && (pane.unread || pane.status !== 'connected') ? (
+            <span
+              className={cn(
+                'size-1.5 shrink-0 rounded-full',
+                pane.unread ? 'bg-info' : dot[pane.status],
+              )}
+              aria-label={pane.unread ? t('panes.unread') : t(`status.${pane.status}`)}
+            />
+          ) : null}
         </span>
-        {pane.kind === 'terminal' ? (
-          <span
-            className={cn(
-              'mr-1 size-1.5 shrink-0 rounded-full',
-              pane.unread ? 'bg-info' : dot[pane.status],
-            )}
-            aria-label={t(`status.${pane.status}`)}
+        <span className="flex justify-end">
+          <PaneActions
+            ws={ws}
+            pane={pane}
+            items={items}
+            closeLabel={t('tabs.closePane', { title: pane.title })}
           />
-        ) : null}
-        <div className="hidden items-center gap-0.5 @[15rem]:flex">
-          {icon(
-            t('shortcuts.splitRight'),
-            'splitRight',
-            () => splitPane(pane.id, 'right'),
-            <Columns2 />,
-          )}
-          {icon(
-            t('shortcuts.splitDown'),
-            'splitDown',
-            () => splitPane(pane.id, 'bottom'),
-            <Rows2 />,
-          )}
-        </div>
-        {icon(
-          zoomed ? t('panes.restore') : t('panes.maximize'),
-          'zoomPane',
-          () => toggleZoom(ws.id, pane.id),
-          zoomed ? <Minimize2 /> : <Maximize2 />,
-        )}
-        <DropdownMenu
-          items={items}
-          trigger={
-            <button
-              type="button"
-              aria-label={t('panes.menu', { title: pane.title })}
-              className="text-subtle hover:text-text hover:bg-text/[0.1] flex size-5 shrink-0 items-center justify-center rounded"
-            >
-              <MoreHorizontal className="size-3.5" />
-            </button>
-          }
-        />
-        {icon(
-          t('tabs.closePane', { title: pane.title }),
-          null,
-          () => requestClose(ws.id, pane.id),
-          <X />,
-        )}
+        </span>
       </div>
     </ContextMenu>
   );
@@ -271,6 +187,7 @@ function Pane({
   header: boolean;
 }) {
   const focusPane = useApp((s) => s.focusPane);
+  const dim = useApp((s) => s.dimInactivePanes);
   const focused = ws.focused === pane.id;
   const zoomed = ws.zoomed === pane.id;
   const shown = !ws.zoomed || zoomed;
@@ -286,30 +203,52 @@ function Pane({
       )}
       onPointerDown={(e) => {
         // A click on the header focuses the pane; its buttons and menu keep their own focus
-        // (a file explorer's own buttons focus its pane, see focusPaneElement).
+        // (a file explorer's and an editor's own buttons focus their pane, see
+        // focusPaneElement).
         const hit = e.target as HTMLElement;
-        if (hit.closest('button') && !hit.closest('[data-explorer-pane]')) return;
+        if (hit.closest('button') && !hit.closest('[data-explorer-pane], [data-editor-pane]')) {
+          return;
+        }
         focusPane(ws.id, pane.id);
         if (e.button === 0) requestAnimationFrame(() => focusPaneElement(pane.id));
       }}
     >
-      {header ? <PaneHeader ws={ws} pane={pane} focused={focused} /> : null}
-      {pane.kind === 'terminal' ? (
-        <TerminalSlot id={pane.id} visible={active && shown} className="min-h-0 flex-1" />
+      {pane.kind === 'editor' ? (
+        <EditorPane tab={pane} ws={ws} active={active && shown} />
       ) : (
-        <div className="flex min-h-0 flex-1">
-          <ExplorerPane pane={pane} header={header} />
-        </div>
+        <>
+          {header ? <PaneHeader ws={ws} pane={pane} /> : null}
+          {pane.kind === 'terminal' ? (
+            <TerminalSlot id={pane.id} visible={active && shown} className="min-h-0 flex-1" />
+          ) : (
+            <div className="flex min-h-0 flex-1">
+              <ExplorerPane pane={pane} header={header} />
+            </div>
+          )}
+        </>
       )}
-      {/* Drawn above the terminal layer: which pane gets the keyboard, and broadcast. */}
-      {ws.broadcast || (focused && many) ? (
+      {/* Drawn above the terminal layer: unfocused panes dimmed (a setting), broadcast. */}
+      {dim && many && !focused ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-[2] bg-[var(--bg)] opacity-40"
+        />
+      ) : null}
+      {ws.broadcast ? (
         <div
           aria-hidden
           className={cn(
-            'pointer-events-none absolute inset-0 z-[2] rounded-[3px] ring-inset',
-            ws.broadcast ? 'ring-danger' : 'ring-accent',
+            'ring-danger pointer-events-none absolute inset-0 z-[2] ring-inset',
             focused ? 'ring-2' : 'ring-1',
           )}
+        />
+      ) : null}
+      {/* Which pane has the keyboard: a small triangle in its corner, as in Warp. */}
+      {focused && many ? (
+        <div
+          aria-hidden
+          data-focus-mark
+          className="border-t-accent pointer-events-none absolute top-0 left-0 z-[3] size-0 border-t-[9px] border-r-[9px] border-r-transparent"
         />
       ) : null}
     </div>
@@ -410,14 +349,14 @@ function Divider({
         row ? 'w-px cursor-col-resize' : 'h-px cursor-row-resize',
       )}
     >
-      {/* A wider grab area than the 1px line, and a highlight while hovered or dragged. */}
+      {/* A wider grab area than the hairline; the line turns accent while hovered or dragged. */}
       <div className={cn('absolute', row ? '-inset-x-1 inset-y-0' : 'inset-x-0 -inset-y-1')} />
       <div
         className={cn(
-          'bg-accent pointer-events-none absolute opacity-0 transition-opacity delay-75 group-hover:opacity-100 group-focus-visible:opacity-100 group-data-[active]:opacity-100',
+          'bg-accent pointer-events-none absolute opacity-0 transition-opacity duration-100 group-hover:opacity-100 group-hover:delay-150 group-focus-visible:opacity-100 group-data-[active]:opacity-100 group-data-[active]:delay-0',
           row
-            ? 'inset-y-0 left-1/2 w-[3px] -translate-x-1/2'
-            : 'inset-x-0 top-1/2 h-[3px] -translate-y-1/2',
+            ? 'inset-y-0 left-1/2 w-0.5 -translate-x-1/2'
+            : 'inset-x-0 top-1/2 h-0.5 -translate-y-1/2',
         )}
       />
     </div>
@@ -505,6 +444,8 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
         >
           {p.kind === 'terminal' ? (
             <span className={cn('size-1.5 rounded-full', p.unread ? 'bg-info' : dot[p.status])} />
+          ) : p.kind === 'editor' ? (
+            <FileCode className="size-3.5" />
           ) : (
             <FolderOpen className="size-3.5" />
           )}

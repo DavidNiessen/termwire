@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The Changes view (source control) of the editor's sidebar: the changed files of the
- * repository the tab's folder is in, staged and not staged. A click compares a file with its
+ * The source control view of the project explorer: the branch and the changed files of the
+ * repository the explorer's folder is in, staged and not staged. A click compares a file with its
  * staged version (or the staged version with the last commit). Files and whole groups can be
  * staged, unstaged and discarded; the message box above commits what is staged (or amends the
  * last commit), also with Ctrl/⌘+Enter.
@@ -25,10 +25,9 @@ import { Spinner, Tooltip } from '@/components/ui/controls';
 import { cn } from '@/lib/cn';
 import type { GitFile } from '@/lib/ipc';
 import { formatShortcut, usePlatform } from '@/lib/platform';
-import type { EditorTab } from '@/stores/app';
+import type { FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../../files/fileIcons';
-import { activeGroup, useEditor } from '../store';
 import { openChange, openChangedFile } from './actions';
 import { GitLetter } from './GitLetter';
 import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
@@ -45,19 +44,6 @@ function setDraft(key: string, draft: { message: string; amend: boolean } | null
       ? { ...s.drafts, [key]: draft }
       : Object.fromEntries(Object.entries(s.drafts).filter(([k]) => k !== key)),
   }));
-}
-
-/** The folder whose repository the view shows: the tab's folder, else the active file's. */
-function useTarget(tab: EditorTab) {
-  const ref = useEditor((s) => {
-    const w = s.workspaces[tab.id];
-    const id = w ? activeGroup(w).active : null;
-    return id ? s.docs[id]?.ref : null;
-  });
-  if (tab.root) return { source: tab.root.source, dir: tab.root.path };
-  if (!ref) return null;
-  const dir = ref.path.replace(/[\\/][^\\/]*$/, '') || '/';
-  return { source: ref.source, dir };
 }
 
 /** A small icon button of a row or group header (shown on hover and keyboard focus). */
@@ -153,12 +139,12 @@ function CommitBox({ repo, stagedCount }: { repo: Repo; stagedCount: number }) {
 }
 
 function ChangeRow({
-  tab,
+  near,
   repo,
   file,
   staged,
 }: {
-  tab: EditorTab;
+  near: string | undefined;
   repo: Repo;
   file: GitFile;
   staged: boolean;
@@ -180,7 +166,7 @@ function ChangeRow({
     >
       <button
         type="button"
-        onClick={() => void openChange(tab.id, repo, file, staged)}
+        onClick={() => void openChange(near, repo, file, staged)}
         title={file.origPath ? t('git.renamedFrom', { path: file.origPath }) : file.path}
         className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-6 text-left text-[13px]"
       >
@@ -200,7 +186,7 @@ function ChangeRow({
           label={t('editor.open')}
           action="open"
           icon={<FileText />}
-          onClick={() => openChangedFile(tab.id, repo, file)}
+          onClick={() => openChangedFile(near, repo, file)}
         />
       ) : null}
       {staged ? (
@@ -273,9 +259,13 @@ function Group({
   );
 }
 
-export function GitPanel({ tab }: { tab: EditorTab }) {
+/**
+ * The changes of the repository folder `root` is in. Files open beside (or in) pane `near`, as
+ * files from the explorer do.
+ */
+export function GitPanel({ root, near }: { root: FileRef | null; near?: string | undefined }) {
   const { t } = useTranslation();
-  const target = useTarget(tab);
+  const target = root ? { source: root.source, dir: root.path } : null;
   const [busy, setBusy] = useState(false);
   const found = useGit((s) => {
     if (!target) return null;
@@ -385,7 +375,7 @@ export function GitPanel({ tab }: { tab: EditorTab }) {
                 }
               >
                 {staged.map((f) => (
-                  <ChangeRow key={f.path} tab={tab} repo={found} file={f} staged />
+                  <ChangeRow key={f.path} near={near} repo={found} file={f} staged />
                 ))}
               </Group>
             ) : null}
@@ -418,7 +408,7 @@ export function GitPanel({ tab }: { tab: EditorTab }) {
                 }
               >
                 {unstaged.map((f) => (
-                  <ChangeRow key={f.path} tab={tab} repo={found} file={f} staged={false} />
+                  <ChangeRow key={f.path} near={near} repo={found} file={f} staged={false} />
                 ))}
               </Group>
             ) : null}

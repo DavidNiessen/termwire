@@ -14,14 +14,14 @@ import type { FileRef } from '@/stores/app';
 import { ensureDoc, newSnapshot } from '../documents';
 import { showDiff } from '../diff';
 import { fileName, languageFor } from '../fileTypes';
-import { openInEditor } from '../open';
-import { docKey, showDoc, useEditor } from '../store';
+import { openDoc, openInEditor } from '../open';
+import { docKey, useEditor } from '../store';
 import { shortHash } from './format';
 import { joinRepoPath, type Repo } from './status';
 
-/** Opens the change of `f` (its staged part with `staged`) in editor tab `tabId`. */
+/** Opens the change of `f` (its staged part with `staged`) beside (or in) pane `near`. */
 export async function openChange(
-  tabId: string,
+  near: string | undefined,
   repo: Repo,
   f: GitFile,
   staged: boolean,
@@ -33,13 +33,13 @@ export async function openChange(
   const t = (k: string) => i18n.t(k, { name });
   try {
     if (!staged && change === 'untracked') {
-      if (!f.path.endsWith('/')) openInEditor({ ...ref, tabId });
+      if (!f.path.endsWith('/')) openInEditor({ ...ref, ...(near ? { near } : {}) });
       return;
     }
     if (!staged && change === 'deleted') {
       const text = await commands.gitOriginal(ref.source, path, 'index');
       const id = newSnapshot(t('git.deletedName'), text ?? '', languageFor(name));
-      showDoc(tabId, id, false);
+      openDoc(id, null, near ? { near } : {});
       return;
     }
     const language = languageFor(name);
@@ -56,7 +56,7 @@ export async function openChange(
         t('git.stagedDiffName'),
         { kind: 'text', text: head ?? '', label: t('git.headName'), language },
         right,
-        tabId,
+        near,
       );
       return;
     }
@@ -66,7 +66,7 @@ export async function openChange(
       t('git.diffName'),
       { kind: 'text', text: index ?? '', label: t('git.indexName'), language },
       ensureDoc(ref, 'text'),
-      tabId,
+      near,
     );
   } catch (e) {
     toast.error(errorMessage(e));
@@ -74,13 +74,14 @@ export async function openChange(
 }
 
 /** Opens the file of a change (not for deleted files). */
-export function openChangedFile(tabId: string, repo: Repo, f: GitFile): void {
-  openInEditor({ source: repo.source, path: joinRepoPath(repo.status.root, f.path), tabId });
+export function openChangedFile(near: string | undefined, repo: Repo, f: GitFile): void {
+  const path = joinRepoPath(repo.status.root, f.path);
+  openInEditor({ source: repo.source, path, ...(near ? { near } : {}) });
 }
 
 /** Compares file `ref` as it is now (right, editable) with its version in commit `entry`. */
 export async function openRevision(
-  tabId: string,
+  near: string,
   repo: Repo,
   ref: FileRef,
   entry: GitLogEntry,
@@ -105,7 +106,7 @@ export async function openRevision(
         language,
       },
       ensureDoc(ref, 'text'),
-      tabId,
+      near,
     );
   } catch (e) {
     toast.error(errorMessage(e));

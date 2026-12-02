@@ -53,7 +53,7 @@ import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { VAULT_TAB, isHiddenPane, useApp } from '@/stores/app';
 
-import { editorOfGroup } from '../editor/CodeEditor';
+import { editorOfPane } from '../editor/CodeEditor';
 import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../editor/dataCommands';
 import { dataFlavour } from '../editor/fileTypes';
 import { setDataMode } from '../editor/viewers/DataView';
@@ -61,19 +61,13 @@ import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { openFileHistory } from '../editor/git/actions';
 import { pickFile, pickFolder } from '../editor/pickers';
-import {
-  activeGroup,
-  docKey,
-  setSidebar,
-  splitGroup,
-  toggleSidebar,
-  useEditor,
-} from '../editor/store';
+import { docKey, useEditor } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
 import { compareWithFile, openDiffWithClipboard } from '../editor/diff';
-import { toggleTerminalPanel } from '../editor/TerminalPanel';
+import { toggleEditorTerminal } from '../editor/terminal';
 import { useExplorer } from '../explorer/store';
 import { LOCAL, openExplorer } from '../sftp/store';
+import { focusedPane } from '../workspaces/paneFocus';
 import { useAiShown } from '../editor/ai/availability';
 import { askAi, explainAi } from '../editor/ai/session';
 import { EntryIcon } from '../files/fileIcons';
@@ -126,10 +120,14 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
   const keymap = useKeymap((st) => st.keymap);
   const current = tabs.find((x) => x.id === activeTab);
   const splittable =
-    current?.kind === 'terminal' || current?.kind === 'explorer' || current?.kind === 'workspace';
+    current?.kind === 'terminal' ||
+    current?.kind === 'explorer' ||
+    current?.kind === 'editor' ||
+    current?.kind === 'workspace';
   // What a split adds besides a pane like the one split: the other kind.
   const focusedId = current?.kind === 'workspace' ? current.focused : current?.id;
-  const other = tabs.find((x) => x.id === focusedId)?.kind === 'explorer' ? 'terminal' : 'explorer';
+  const focusedKind = tabs.find((x) => x.id === focusedId)?.kind;
+  const other = focusedKind === 'terminal' ? 'explorer' : 'terminal';
 
   const action = (
     label: string,
@@ -154,14 +152,16 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
     );
   };
   const term = activeTerminalTab();
-  const editorTab = current?.kind === 'editor' ? current : null;
-  const workspace = useEditor((s) => (editorTab ? s.workspaces[editorTab.id] : undefined));
-  const group = workspace ? activeGroup(workspace) : null;
+  // The editor pane you are in (the focused pane of a split, or an editor tab).
+  const focused = useApp((s) => focusedPane(s.tabs, s.activeTab));
+  const editorTab = focused?.kind === 'editor' ? focused : null;
+  const group = useEditor((s) => (editorTab ? s.panes[editorTab.id] : undefined)) ?? null;
+  const groupId = editorTab?.id ?? '';
   const doc = useEditor((s) => (group?.active ? s.docs[group.active] : undefined));
   // The code editor of the active document (snippets go in at its cursor).
   const textEditor =
     group && (doc?.viewer === 'text' || doc?.viewer === 'markdown') && !doc.readOnly
-      ? editorOfGroup(group.id)
+      ? editorOfPane(groupId)
       : null;
   const textDoc = doc && (doc.viewer === 'text' || doc.viewer === 'markdown') ? doc : null;
   // JSON and YAML documents: the data tree and the commands that rewrite them.
@@ -169,18 +169,14 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
   const flavour = dataDoc ? dataFlavour(dataDoc.name, dataDoc.language) : null;
   const aiShown = useAiShown();
   /** Runs an AI entry in the focused editor once the palette has closed. */
-  const aiAction = (
-    label: string,
-    fn: (groupId: string) => Promise<void>,
-    shortcut?: ShortcutId,
-  ) =>
+  const aiAction = (label: string, fn: (paneId: string) => Promise<void>, shortcut?: ShortcutId) =>
     group && textDoc && aiShown
       ? action(
           label,
           <Sparkles />,
           () => {
-            editorOfGroup(group.id)?.focus();
-            setTimeout(() => void fn(group.id), 0);
+            editorOfPane(groupId)?.focus();
+            setTimeout(() => void fn(groupId), 0);
           },
           ['ai', 'local ai', 'model', 'generate', 'llm'],
           shortcut,
@@ -193,7 +189,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
           label,
           icon,
           () => {
-            const ed = editorOfGroup(group.id);
+            const ed = editorOfPane(groupId);
             ed?.focus();
             setTimeout(() => void ed?.getAction(id)?.run(), 0);
           },
@@ -380,7 +376,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 ? action(
                     t('shortcuts.save'),
                     <Save />,
-                    () => void saveDoc(doc.id, { where: editorTab.root }),
+                    () => void saveDoc(doc.id, { where: group.root ?? editorTab.root }),
                     ['write'],
                     'save',
                   )
@@ -389,29 +385,27 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 ? action(
                     t('shortcuts.saveAs'),
                     <Save />,
-                    () => void saveDoc(textDoc.id, { saveAs: true, where: editorTab.root }),
+                    () =>
+                      void saveDoc(textDoc.id, {
+                        saveAs: true,
+                        where: group.root ?? editorTab.root,
+                      }),
                     [],
                     'saveAs',
                   )
                 : null}
-              {action(
-                t('shortcuts.saveAll'),
-                <Save />,
-                () => void saveAll(editorTab.id),
-                [],
-                'saveAll',
-              )}
+              {action(t('shortcuts.saveAll'), <Save />, () => void saveAll(), [], 'saveAll')}
               {action(
                 t('shortcuts.toggleSidebar'),
                 <PanelLeft />,
-                () => toggleSidebar(editorTab.id),
-                ['explorer', 'tree'],
+                () => useExplorer.getState().toggle(true),
+                ['explorer', 'tree', 'sidebar', 'files'],
                 'toggleSidebar',
               )}
               {action(
                 t('shortcuts.toggleTerminal'),
                 <SquareTerminal />,
-                () => toggleTerminalPanel(editorTab.id),
+                () => toggleEditorTerminal(editorTab.id),
                 ['terminal', 'shell', 'console', 'panel'],
                 'toggleTerminal',
               )}
@@ -425,7 +419,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               {action(
                 t('git.shortcut'),
                 <GitBranch />,
-                () => setSidebar(editorTab.id, 'git'),
+                () => useExplorer.getState().show('git', true),
                 ['git', 'source control', 'scm', 'diff', 'changes'],
                 'sourceControl',
               )}
@@ -443,7 +437,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 ? action(
                     t('shortcuts.splitEditor'),
                     <Columns2 />,
-                    () => splitGroup(editorTab.id),
+                    () => splitPane(editorTab.id, 'right'),
                     ['split', 'side by side'],
                     'splitEditor',
                   )
@@ -523,7 +517,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                     action(
                       t(DATA_COMMAND_LABELS[c]),
                       <Wand2 />,
-                      () => void runDataCommand(dataDoc.id, flavour, c, editorOfGroup(group.id)),
+                      () => void runDataCommand(dataDoc.id, flavour, c, editorOfPane(groupId)),
                       ['json', 'yaml', 'pretty', 'compact', 'sort'],
                     ),
                   )
@@ -678,7 +672,9 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               },
               ['editor', 'ide', 'project', 'workspace'],
             )}
-            {current?.kind === 'terminal' || current?.kind === 'workspace'
+            {current?.kind === 'terminal' ||
+            current?.kind === 'workspace' ||
+            current?.kind === 'editor'
               ? action(
                   t('shortcuts.fileExplorer'),
                   <FolderTree />,

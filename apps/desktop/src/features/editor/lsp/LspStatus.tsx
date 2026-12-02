@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** The status bar's language server item: its state, and starting, restarting or its log. */
+/**
+ * The status line's language server item: its state, and starting, restarting or its log; or,
+ * when the language has a known server that is not installed, a hint to install it (as Warp).
+ */
 import { Braces, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,11 +12,30 @@ import { cn } from '@/lib/cn';
 
 import { restartServer, serverLog, stopServer, trustAndStart, useLsp } from './manager';
 
-export function LspStatus({ uri }: { uri: string }) {
+export function LspStatus({ uri, language }: { uri: string; language: string }) {
   const { t } = useTranslation();
   const key = useLsp((s) => s.byUri[uri]);
   const st = useLsp((s) => (key ? s.states[key] : undefined));
+  const missing = useLsp((s) =>
+    key
+      ? undefined
+      : s.servers?.find((x) => x.enabled && x.path === null && x.languages.includes(language)),
+  );
   const [log, setLog] = useState<string[] | null>(null);
+  if (missing) {
+    return (
+      <span
+        className="flex h-5 min-w-0 shrink items-center gap-1.5 truncate px-1.5"
+        title={t('lsp.installHint', { command: missing.command })}
+        data-lsp-missing={missing.command}
+      >
+        <span className="truncate">{t('lsp.notEnabled')}</span>
+        <span className="text-accent-text shrink-0 font-semibold">
+          {t('lsp.install', { command: missing.command })}
+        </span>
+      </span>
+    );
+  }
   if (!key || !st) return null;
   const items: MenuItemDef[] =
     st.status === 'untrusted'
@@ -50,7 +72,7 @@ export function LspStatus({ uri }: { uri: string }) {
             type="button"
             aria-label={t('lsp.status', { server: st.name, status: t(`lsp.states.${st.status}`) })}
             title={[st.root, st.message].filter(Boolean).join('\n')}
-            className="hover:bg-text/[0.08] hover:text-text flex h-6 max-w-72 shrink-0 items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap transition-colors"
+            className="hover:bg-text/[0.08] hover:text-text flex h-5 max-w-72 shrink-0 items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap transition-colors"
           >
             {st.progress ? (
               <Loader2 className="size-3.5 animate-spin" />

@@ -10,7 +10,7 @@ import { commands, type FsSource } from '@/lib/ipc';
 import type { FileRef } from '@/stores/app';
 
 import { joinPath } from '../sftp/paths';
-import { quotePath, toPanel, windowsShell } from './run';
+import { quotePath, toTerminal, windowsShell } from './run';
 
 export interface Task {
   /** What it runs, e.g. `pnpm run build`. */
@@ -217,8 +217,8 @@ export function lastTask(tabId: string, dir: string): Task | null {
   return l?.dir === dir ? l.task : null;
 }
 
-/** Runs `task` of folder `dir` in the terminal panel of editor tab `tabId`. */
+/** Runs `task` of folder `dir` in the terminal beside editor pane `tabId`. */
 export function runTask(tabId: string, dir: FileRef, task: Task): void {
   lastTasks.set(tabId, { dir: dir.path, task });
-  toPanel(tabId, taskCommandLine(task, dir.path, windowsShell(dir.source)));
+  toTerminal(tabId, taskCommandLine(task, dir.path, windowsShell(dir.source)));
 }

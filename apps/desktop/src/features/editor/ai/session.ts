@@ -21,10 +21,10 @@ import { create } from 'zustand';
 import { commands, errorMessage, isCmdError } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 
-import { editorOfGroup } from '../CodeEditor';
+import { editorOfPane } from '../CodeEditor';
 import { docOfUri, modelOf } from '../documents';
 import { monacoIfLoaded } from '../monaco/loader';
-import { activeGroup, useEditor } from '../store';
+import { useEditor } from '../store';
 import { ensureAiReady } from './availability';
 import {
   CONTEXT_AFTER_CHARS,
@@ -88,17 +88,17 @@ function newRequestId(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function setSession(groupId: string, session: AiSession | null): void {
+function setSession(paneId: string, session: AiSession | null): void {
   useEditorAi.setState((s) => ({
     sessions: session
-      ? { ...s.sessions, [groupId]: session }
-      : Object.fromEntries(Object.entries(s.sessions).filter(([g]) => g !== groupId)),
+      ? { ...s.sessions, [paneId]: session }
+      : Object.fromEntries(Object.entries(s.sessions).filter(([g]) => g !== paneId)),
   }));
 }
 
-function patchSession(groupId: string, id: number, patch: Partial<AiSession>): void {
-  const cur = useEditorAi.getState().sessions[groupId];
-  if (cur?.id === id) setSession(groupId, { ...cur, ...patch });
+function patchSession(paneId: string, id: number, patch: Partial<AiSession>): void {
+  const cur = useEditorAi.getState().sessions[paneId];
+  if (cur?.id === id) setSession(paneId, { ...cur, ...patch });
 }
 
 /** The session's current target range (it moves with edits around it). */
@@ -114,17 +114,17 @@ function cancelRunning(l: Live): void {
 }
 
 /** Ends the group's AI session: cancels its request and removes its marks. */
-export function endAiSession(groupId: string, focus = false): void {
-  const l = live.get(groupId);
+export function endAiSession(paneId: string, focus = false): void {
+  const l = live.get(paneId);
   if (l) {
-    live.delete(groupId);
+    live.delete(paneId);
     cancelRunning(l);
     l.range.clear();
     l.marks.clear();
     for (const s of l.subs) s.dispose();
     if (focus) l.ed.focus();
   }
-  if (useEditorAi.getState().sessions[groupId]) setSession(groupId, null);
+  if (useEditorAi.getState().sessions[paneId]) setSession(paneId, null);
 }
 
 /** The document shown in `ed`, if it is a text document that can be edited. */
@@ -143,14 +143,14 @@ function targetMark(range: IRange): MonacoEditor.IModelDeltaDecoration[] {
 }
 
 function begin(
-  groupId: string,
+  paneId: string,
   ed: MonacoEditor.IStandaloneCodeEditor,
   model: MonacoEditor.ITextModel,
   range: IRange,
   mode: AiSession['mode'],
   instruction: string,
 ): Live {
-  endAiSession(groupId);
+  endAiSession(paneId);
   const id = ++nextSession;
   const l: Live = {
     id,
@@ -171,11 +171,11 @@ function begin(
     subs: [],
   };
   l.subs.push(
-    ed.onDidChangeModel(() => endAiSession(groupId)),
-    ed.onDidDispose(() => endAiSession(groupId)),
+    ed.onDidChangeModel(() => endAiSession(paneId)),
+    ed.onDidDispose(() => endAiSession(paneId)),
   );
-  live.set(groupId, l);
-  setSession(groupId, {
+  live.set(paneId, l);
+  setSession(paneId, {
     id,
     mode,
     instruction,
@@ -200,8 +200,8 @@ function tooLarge(text: string): boolean {
 }
 
 /** Opens the Ask AI prompt at the selection of the group's editor. */
-export async function askAi(groupId: string): Promise<void> {
-  const ed = editorOfGroup(groupId);
+export async function askAi(paneId: string): Promise<void> {
+  const ed = editorOfPane(paneId);
   const target = ed ? editableDoc(ed) : null;
   const sel = ed?.getSelection();
   if (!ed || !target || !sel) return;
@@ -213,13 +213,13 @@ export async function askAi(groupId: string): Promise<void> {
   if (!(await ensureAiReady())) return;
   // The editor may show another document by now.
   if (ed.getModel() !== target.model) return;
-  begin(groupId, ed, target.model, sel, 'edit', '');
+  begin(paneId, ed, target.model, sel, 'edit', '');
 }
 
 /** Sends the instruction of the group's Ask AI prompt to the model. */
-export function submitAi(groupId: string, instruction: string): void {
-  const l = live.get(groupId);
-  const session = useEditorAi.getState().sessions[groupId];
+export function submitAi(paneId: string, instruction: string): void {
+  const l = live.get(paneId);
+  const session = useEditorAi.getState().sessions[paneId];
   const range = l ? targetRange(l) : null;
   if (!l || !session || !range || !instruction.trim()) return;
   cancelRunning(l);
@@ -253,7 +253,7 @@ export function submitAi(groupId: string, instruction: string): void {
   l.requestId = requestId;
   l.original = selection;
   l.marks.set(targetMark(range));
-  patchSession(groupId, l.id, {
+  patchSession(paneId, l.id, {
     instruction,
     phase: { kind: 'busy' },
     afterLine: range.startLineNumber - 1,
@@ -272,7 +272,7 @@ export function submitAi(groupId: string, instruction: string): void {
     )
     .then(
       (edit) => {
-        if (l.requestId !== requestId || live.get(groupId) !== l) return;
+        if (l.requestId !== requestId || live.get(paneId) !== l) return;
         l.requestId = null;
         const now = targetRange(l);
         if (!now) return;
@@ -293,7 +293,7 @@ export function submitAi(groupId: string, instruction: string): void {
             },
           })),
         );
-        patchSession(groupId, l.id, {
+        patchSession(paneId, l.id, {
           phase: {
             kind: 'review',
             code,
@@ -304,48 +304,48 @@ export function submitAi(groupId: string, instruction: string): void {
         });
       },
       (e: unknown) => {
-        if (l.requestId !== requestId || live.get(groupId) !== l) return;
+        if (l.requestId !== requestId || live.get(paneId) !== l) return;
         l.requestId = null;
         // Cancelled by the user: the prompt is back already.
         if (isCmdError(e) && e.code === 'cancelled') return;
-        patchSession(groupId, l.id, { phase: { kind: 'prompt', error: errorMessage(e) } });
+        patchSession(paneId, l.id, { phase: { kind: 'prompt', error: errorMessage(e) } });
       },
     );
 }
 
 /** Esc while the model works: stops it and goes back to the prompt (or closes). */
-export function cancelAi(groupId: string): void {
-  const l = live.get(groupId);
-  const session = useEditorAi.getState().sessions[groupId];
+export function cancelAi(paneId: string): void {
+  const l = live.get(paneId);
+  const session = useEditorAi.getState().sessions[paneId];
   if (!l || !session) return;
   if (session.mode === 'explain') {
-    endAiSession(groupId, true);
+    endAiSession(paneId, true);
     return;
   }
   cancelRunning(l);
   const range = targetRange(l);
   if (range) l.marks.set(targetMark(range));
-  patchSession(groupId, l.id, {
+  patchSession(paneId, l.id, {
     phase: { kind: 'prompt', error: null },
     afterLine: range ? range.startLineNumber - 1 : session.afterLine,
   });
 }
 
 /** Applies the proposal of the group's session as one undoable edit. */
-export function acceptAi(groupId: string): void {
-  const l = live.get(groupId);
-  const session = useEditorAi.getState().sessions[groupId];
+export function acceptAi(paneId: string): void {
+  const l = live.get(paneId);
+  const session = useEditorAi.getState().sessions[paneId];
   const range = l ? targetRange(l) : null;
   if (!l || session?.phase.kind !== 'review' || !range) return;
   const { ed, model } = l;
   if (ed.getModel() !== model) {
-    endAiSession(groupId);
+    endAiSession(paneId);
     return;
   }
   if (model.getValueInRange(range) !== l.original) {
     // Edited while the model worked: the proposal no longer fits.
     toast.error(i18n.t('editorAi.changedMeanwhile'));
-    endAiSession(groupId, true);
+    endAiSession(paneId, true);
     return;
   }
   const code = session.phase.code;
@@ -353,7 +353,7 @@ export function acceptAi(groupId: string): void {
   ed.pushUndoStop();
   ed.executeEdits('termwire-ai', [{ range, text: code, forceMoveMarkers: true }]);
   ed.pushUndoStop();
-  endAiSession(groupId);
+  endAiSession(paneId);
   const from = model.getPositionAt(start);
   const to = model.getPositionAt(start + code.length);
   ed.setSelection({
@@ -372,8 +372,8 @@ export function acceptAi(groupId: string): void {
 }
 
 /** Explains the selection (or the cursor's line) of the group's editor. */
-export async function explainAi(groupId: string): Promise<void> {
-  const ed = editorOfGroup(groupId);
+export async function explainAi(paneId: string): Promise<void> {
+  const ed = editorOfPane(paneId);
   const model = ed?.getModel();
   let sel = ed?.getSelection();
   if (!ed || !model || !sel) return;
@@ -391,20 +391,20 @@ export async function explainAi(groupId: string): Promise<void> {
   if (ed.getModel() !== model) return;
   const docId = docOfUri(model.uri);
   const doc = docId ? useEditor.getState().docs[docId] : undefined;
-  const l = begin(groupId, ed, model, sel, 'explain', '');
+  const l = begin(paneId, ed, model, sel, 'explain', '');
   const requestId = newRequestId();
   l.requestId = requestId;
   commands.aiExplainCode(model.getLanguageId(), doc?.name ?? '', code, requestId).then(
     (text) => {
-      if (l.requestId !== requestId || live.get(groupId) !== l) return;
+      if (l.requestId !== requestId || live.get(paneId) !== l) return;
       l.requestId = null;
-      patchSession(groupId, l.id, { phase: { kind: 'explain', text, error: null } });
+      patchSession(paneId, l.id, { phase: { kind: 'explain', text, error: null } });
     },
     (e: unknown) => {
-      if (l.requestId !== requestId || live.get(groupId) !== l) return;
+      if (l.requestId !== requestId || live.get(paneId) !== l) return;
       l.requestId = null;
       if (isCmdError(e) && e.code === 'cancelled') return;
-      patchSession(groupId, l.id, {
+      patchSession(paneId, l.id, {
         phase: { kind: 'explain', text: '', error: errorMessage(e) },
       });
     },
@@ -417,8 +417,8 @@ export interface FixRequest extends FixTarget {
 }
 
 /** Asks the model to fix a diagnostic in the group's editor (the lines it covers). */
-export async function fixWithAi(groupId: string, problem: FixRequest): Promise<void> {
-  const ed = editorOfGroup(groupId);
+export async function fixWithAi(paneId: string, problem: FixRequest): Promise<void> {
+  const ed = editorOfPane(paneId);
   const target = ed ? editableDoc(ed) : null;
   if (!ed || !target) return;
   if (target.doc.readOnly) {
@@ -439,32 +439,30 @@ export async function fixWithAi(groupId: string, problem: FixRequest): Promise<v
   ed.setSelection(range);
   ed.revealRangeInCenterIfOutsideViewport(range);
   const instruction = fixInstruction(problem);
-  begin(groupId, ed, model, range, 'fix', instruction);
-  submitAi(groupId, instruction);
+  begin(paneId, ed, model, range, 'fix', instruction);
+  submitAi(paneId, instruction);
 }
 
-/** Waits until a group of editor tab `tabId` shows document `docId` in its editor. */
-async function editorShowing(tabId: string, docId: string): Promise<string | null> {
+/** Waits until editor pane `paneId` shows document `docId` in its editor. */
+async function editorShowing(paneId: string, docId: string): Promise<boolean> {
   for (let i = 0; i < 100; i++) {
-    const w = useEditor.getState().workspaces[tabId];
+    const p = useEditor.getState().panes[paneId];
     const model = modelOf(docId);
-    if (w && model) {
-      const g = activeGroup(w);
-      if (g.active === docId && editorOfGroup(g.id)?.getModel() === model) return g.id;
-    }
+    if (p?.active === docId && model && editorOfPane(paneId)?.getModel() === model) return true;
     await new Promise((r) => setTimeout(r, 50));
   }
-  return null;
+  return false;
 }
 
-/** "Fix with AI" in the Problems panel: shows the document, then asks for a fix. */
-export async function fixProblemInTab(
-  tabId: string,
+/**
+ * "Fix with AI" in the Problems view: shows the document (`show` returns the editor pane it
+ * shows in), then asks for a fix.
+ */
+export async function fixProblem(
   docId: string,
   problem: FixRequest,
-  show: () => void,
+  show: () => string | null,
 ): Promise<void> {
-  show();
-  const groupId = await editorShowing(tabId, docId);
-  if (groupId) await fixWithAi(groupId, problem);
+  const paneId = show();
+  if (paneId && (await editorShowing(paneId, docId))) await fixWithAi(paneId, problem);
 }

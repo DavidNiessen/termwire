@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * A Monaco editor showing one document of an editor group. Each group has one editor instance;
+ * A Monaco editor showing one document of an editor pane. Each pane has one editor instance;
  * switching documents swaps the model and restores where the cursor and scroll position were.
  */
 import type { IDisposable, editor as MonacoEditor } from 'monaco-editor';
@@ -35,25 +35,26 @@ import {
   useEditorSettings,
   type EditorSettings,
 } from './settings';
-import { focusGroup, pinEverywhere, updateDoc, useEditor } from './store';
+import { markPaneFocused } from '../workspaces/paneFocus';
+import { pinEverywhere, updateDoc, useEditor } from './store';
 
-/** Editors by group id (commands such as "format document" act on the focused one). */
+/** Editors by editor pane id (commands such as "format document" act on the focused one). */
 const editors = new Map<string, MonacoEditor.IStandaloneCodeEditor>();
-/** Cursor and scroll state per group and document. */
+/** Cursor and scroll state per editor pane and document. */
 const viewStates = new Map<string, MonacoEditor.ICodeEditorViewState | null>();
 
-export function editorOfGroup(groupId: string): MonacoEditor.IStandaloneCodeEditor | null {
-  return editors.get(groupId) ?? null;
+export function editorOfPane(paneId: string): MonacoEditor.IStandaloneCodeEditor | null {
+  return editors.get(paneId) ?? null;
 }
 
-/** Every editor, with its group id. */
+/** Every editor, with its pane id. */
 export function allEditors(): [string, MonacoEditor.IStandaloneCodeEditor][] {
   return [...editors];
 }
 
 /** Where the cursor is in the focused editor (for the status bar). */
 export interface CursorInfo {
-  groupId: string;
+  paneId: string;
   line: number;
   column: number;
   /** Selected characters and number of cursors. */
@@ -127,23 +128,22 @@ export function editorOptions(
   };
 }
 
-function trackCursor(ed: MonacoEditor.IStandaloneCodeEditor, groupId: string): void {
+function trackCursor(ed: MonacoEditor.IStandaloneCodeEditor, paneId: string): void {
   const pos = ed.getPosition();
   const model = ed.getModel();
   const sels = ed.getSelections() ?? [];
   const selected = model ? sels.reduce((n, s) => n + model.getValueLengthInRange(s), 0) : 0;
   useCursor.setState({
     info: pos
-      ? { groupId, line: pos.lineNumber, column: pos.column, selected, cursors: sels.length }
+      ? { paneId, line: pos.lineNumber, column: pos.column, selected, cursors: sels.length }
       : null,
   });
 }
 
 interface Props {
-  tabId: string;
-  groupId: string;
+  paneId: string;
   docId: string;
-  /** The group's tab is the active app tab (the editor takes focus when a document opens). */
+  /** The pane is on screen (the editor takes focus when a document opens). */
   visible: boolean;
   className?: string;
   /** Called with the editor once it exists (markdown scroll sync). */
@@ -154,11 +154,7 @@ interface Props {
  * "Run file", "Run selection" and "File history" in the editor's context menu (the keys are
  * app shortcuts).
  */
-function addRunActions(
-  ed: MonacoEditor.IStandaloneCodeEditor,
-  tabId: string,
-  groupId: string,
-): void {
+function addRunActions(ed: MonacoEditor.IStandaloneCodeEditor, paneId: string): void {
   const docOf = () => {
     const model = ed.getModel();
     const id = model ? docOfUri(model.uri) : null;
@@ -172,7 +168,7 @@ function addRunActions(
     precondition: undefined,
     run: () => {
       const doc = docOf();
-      if (doc) void runFile(tabId, doc);
+      if (doc) void runFile(paneId, doc);
     },
   });
   ed.addAction({
@@ -180,7 +176,7 @@ function addRunActions(
     label: i18n.t('editor.runSelection'),
     contextMenuGroupId: 'termwire',
     contextMenuOrder: 2,
-    run: () => runSelection(tabId, ed),
+    run: () => runSelection(paneId, ed),
   });
   ed.addAction({
     id: 'termwire.fileHistory',
@@ -189,8 +185,8 @@ function addRunActions(
     contextMenuOrder: 3,
     run: () => {
       if (!docOf()?.ref) return;
-      focusGroup(tabId, groupId);
-      openFileHistory(tabId);
+      markPaneFocused(paneId);
+      openFileHistory(paneId);
     },
   });
 }
@@ -268,7 +264,7 @@ function minimapBox(
   };
 }
 
-export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor }: Props) {
+export function CodeEditor({ paneId, docId, visible, className, onEditor }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [ed, setEd] = useState<MonacoEditor.IStandaloneCodeEditor | null>(null);
   const [monaco, setMonaco] = useState<MonacoApi | null>(null);
@@ -298,9 +294,9 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
         model: null,
         theme: THEME_NAME,
       });
-      editors.set(groupId, instance);
-      addRunActions(instance, tabId, groupId);
-      addAiActions(m, instance, groupId);
+      editors.set(paneId, instance);
+      addRunActions(instance, paneId);
+      addAiActions(m, instance, paneId);
       installImagePaste(instance);
       installEditorMenu(m, instance);
       setMonaco(m);
@@ -310,14 +306,14 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
       disposed = true;
       if (instance) {
         const current = shown.current;
-        if (current) viewStates.set(`${groupId}\n${current}`, instance.saveViewState());
-        editors.delete(groupId);
+        if (current) viewStates.set(`${paneId}\n${current}`, instance.saveViewState());
+        editors.delete(paneId);
         instance.dispose();
       }
     };
-    // The editor lives as long as its group; options are updated below.
+    // The editor lives as long as its pane; options are updated below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupId]);
+  }, [paneId]);
 
   useEffect(() => {
     onEditor?.(ed);
@@ -359,14 +355,14 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
     const model = modelOf(docId);
     if (!model || ed.getModel() === model) return;
     const prev = shown.current;
-    if (prev) viewStates.set(`${groupId}\n${prev}`, ed.saveViewState());
+    if (prev) viewStates.set(`${paneId}\n${prev}`, ed.saveViewState());
     ed.setModel(model);
     shown.current = docId;
-    const state = viewStates.get(`${groupId}\n${docId}`);
+    const state = viewStates.get(`${paneId}\n${docId}`);
     if (state) ed.restoreViewState(state);
     if (visible) ed.focus();
-    trackCursor(ed, groupId);
-  }, [ed, ready, docId, groupId, visible]);
+    trackCursor(ed, paneId);
+  }, [ed, ready, docId, paneId, visible]);
 
   // Jump to a line (opened from the terminal, search results, go to definition).
   useEffect(() => {
@@ -383,10 +379,10 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
     if (!ed || !monaco) return;
     const subs = [
       ed.onDidFocusEditorText(() => {
-        focusGroup(tabId, groupId);
-        trackCursor(ed, groupId);
+        markPaneFocused(paneId);
+        trackCursor(ed, paneId);
       }),
-      ed.onDidChangeCursorSelection(() => trackCursor(ed, groupId)),
+      ed.onDidChangeCursorSelection(() => trackCursor(ed, paneId)),
       ed.onDidBlurEditorText(() => {
         const id = shown.current;
         if (id && currentEditorSettings().autoSave === 'onFocusChange') {
@@ -402,14 +398,14 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
     return () => {
       for (const s of subs) s.dispose();
     };
-  }, [ed, monaco, tabId, groupId]);
+  }, [ed, monaco, paneId]);
 
   return (
     <div className={cn('relative h-full min-h-0 w-full', className)}>
       <div
         ref={host}
         className={cn('absolute inset-x-0 top-0', vim ? 'bottom-6' : 'bottom-0')}
-        data-editor-group={groupId}
+        data-editor-code={paneId}
       />
       {ed && settings.minimap && !compact ? <MinimapResizer ed={ed} /> : null}
       {vim ? (
@@ -420,7 +416,7 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
           className="vim-status text-muted absolute inset-x-0 bottom-0 flex h-6 items-center gap-3 border-t border-[var(--border)] px-3 font-mono text-[12px]"
         />
       ) : null}
-      {ed && monaco ? <EditorAi ed={ed} monaco={monaco} groupId={groupId} /> : null}
+      {ed && monaco ? <EditorAi ed={ed} monaco={monaco} paneId={paneId} /> : null}
       {!ready ? (
         <div className="absolute inset-0 flex items-center justify-center">
           <Spinner />

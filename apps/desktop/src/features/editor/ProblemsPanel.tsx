@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Errors and warnings of the open documents, grouped by file; a click jumps to the spot. With
- * the local AI, "Fix with AI" next to a problem asks the model for a fix of its lines.
+ * The problems view of the project explorer: errors and warnings of the open documents, grouped
+ * by file; a click jumps to the spot. With the local AI, "Fix with AI" next to a problem asks
+ * the model for a fix of its lines.
  */
 import { ChevronRight, CircleAlert, CircleX, Info, Lightbulb, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
-import type { EditorTab } from '@/stores/app';
 
 import { EntryIcon } from '../files/fileIcons';
 import { useAiShown } from './ai/availability';
-import { fixProblemInTab } from './ai/session';
+import { fixProblem } from './ai/session';
 import { docOfUri } from './documents';
 import { monacoIfLoaded } from './monaco/loader';
-import { openInEditor } from './open';
+import { openDoc, openInEditor } from './open';
 import { useProblems, type Problem } from './problems';
-import { activeGroup, showDoc, updateDoc, useEditor, type EditorDoc } from './store';
+import { updateDoc, useEditor, type EditorDoc } from './store';
 
 const ICON = {
   error: <CircleX className="text-danger size-3.5 shrink-0" />,
@@ -31,7 +31,8 @@ function fixable(doc: EditorDoc | undefined): boolean {
   return Boolean(doc && (doc.viewer === 'text' || doc.viewer === 'markdown') && !doc.readOnly);
 }
 
-export function ProblemsPanel({ tab }: { tab: EditorTab }) {
+/** Problems of the open documents; files open beside (or in) pane `near`. */
+export function ProblemsPanel({ near }: { near?: string | undefined }) {
   const { t } = useTranslation();
   const byUri = useProblems((s) => s.byUri);
   const docs = useEditor((s) => s.docs);
@@ -48,16 +49,14 @@ export function ProblemsPanel({ tab }: { tab: EditorTab }) {
       .sort((a, b) => (a.doc?.name ?? '').localeCompare(b.doc?.name ?? ''));
   }, [byUri, docs]);
 
-  const jump = (docId: string, p: Problem) => {
+  /** Shows the problem's spot; returns the editor pane it shows in. */
+  const jump = (docId: string, p: Problem): string => {
     const doc = docs[docId];
-    if (doc?.ref) {
-      openInEditor({ ...doc.ref, tabId: tab.id, line: p.line, column: p.column });
-      return;
-    }
-    const w = useEditor.getState().workspaces[tab.id];
-    if (!w) return;
-    showDoc(tab.id, docId, false, activeGroup(w).id);
+    const at = near ? { near } : {};
+    if (doc?.ref) return openInEditor({ ...doc.ref, ...at, line: p.line, column: p.column });
+    const paneId = openDoc(docId, null, at);
     updateDoc(docId, { reveal: { line: p.line, column: p.column } });
+    return paneId;
   };
 
   return (
@@ -130,7 +129,7 @@ export function ProblemsPanel({ tab }: { tab: EditorTab }) {
                           type="button"
                           aria-label={t('editorAi.fixProblem', { message: p.message })}
                           title={t('editorAi.fix')}
-                          onClick={() => void fixProblemInTab(tab.id, id, p, () => jump(id, p))}
+                          onClick={() => void fixProblem(id, p, () => jump(id, p))}
                           className="text-muted hover:text-accent-text hover:bg-text/[0.08] absolute top-0.5 right-1 flex size-6 items-center justify-center rounded-md opacity-0 group-hover/problem:opacity-100 focus-visible:opacity-100"
                         >
                           <Sparkles className="size-3.5" />

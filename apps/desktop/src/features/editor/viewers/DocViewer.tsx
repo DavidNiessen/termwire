@@ -27,13 +27,12 @@ import { TableView } from './TableView';
 const PdfViewer = lazy(() => import('./PdfViewer').then((m) => ({ default: m.PdfViewer })));
 
 interface Props {
-  tabId: string;
-  groupId: string;
+  paneId: string;
   doc: EditorDoc;
   visible: boolean;
 }
 
-export function DocViewer({ tabId, groupId, doc, visible }: Props) {
+export function DocViewer({ paneId, doc, visible }: Props) {
   const { t } = useTranslation();
   // Restored documents are read when they are first shown.
   useEffect(() => ensureLoaded(doc.id), [doc.id]);
@@ -58,7 +57,7 @@ export function DocViewer({ tabId, groupId, doc, visible }: Props) {
     case 'diff':
       return <DiffViewer doc={doc} />;
     case 'markdown':
-      return <MarkdownView tabId={tabId} groupId={groupId} doc={doc} visible={visible} />;
+      return <MarkdownView paneId={paneId} doc={doc} visible={visible} />;
     case 'image':
       return <ImageViewer doc={doc} />;
     case 'video':
@@ -79,21 +78,19 @@ export function DocViewer({ tabId, groupId, doc, visible }: Props) {
     case 'table':
       return <TableView doc={doc} />;
     case 'archive':
-      return <ArchiveViewer tabId={tabId} doc={doc} />;
+      return <ArchiveViewer paneId={paneId} doc={doc} />;
     case 'hex':
       return <HexViewer doc={doc} />;
     case 'log':
       return <LogViewer doc={doc} />;
     case 'notebook':
-      return <NotebookView tabId={tabId} groupId={groupId} doc={doc} visible={visible} />;
+      return <NotebookView paneId={paneId} doc={doc} visible={visible} />;
     case 'text': {
       // JSON and YAML: the editor with its data tree.
       const flavour = dataFlavour(doc.name, doc.language);
       if (flavour)
-        return (
-          <DataView tabId={tabId} groupId={groupId} doc={doc} visible={visible} flavour={flavour} />
-        );
-      return <CodeEditor tabId={tabId} groupId={groupId} docId={doc.id} visible={visible} />;
+        return <DataView paneId={paneId} doc={doc} visible={visible} flavour={flavour} />;
+      return <CodeEditor paneId={paneId} docId={doc.id} visible={visible} />;
     }
   }
 }

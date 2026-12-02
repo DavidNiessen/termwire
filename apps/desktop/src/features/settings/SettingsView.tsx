@@ -175,8 +175,16 @@ function ThemePreview({
 
 function Appearance() {
   const { t, i18n } = useTranslation();
-  const { theme, setTheme, preset, setPreset, animatedBackground, setAnimatedBackground } =
-    useApp();
+  const {
+    theme,
+    setTheme,
+    preset,
+    setPreset,
+    animatedBackground,
+    setAnimatedBackground,
+    dimInactivePanes,
+    setDimInactivePanes,
+  } = useApp();
   return (
     <Card title={t('settings.appearance')}>
       <Row label={t('settings.appTheme')}>
@@ -204,6 +212,13 @@ function Appearance() {
           checked={animatedBackground}
           onCheckedChange={setAnimatedBackground}
           label={t('settings.animatedBackground')}
+        />
+      </Row>
+      <Row label={t('settings.dimInactivePanes')} description={t('settings.dimInactivePanesHint')}>
+        <Switch
+          checked={dimInactivePanes}
+          onCheckedChange={setDimInactivePanes}
+          label={t('settings.dimInactivePanes')}
         />
       </Row>
       <Row label={t('settings.language')}>

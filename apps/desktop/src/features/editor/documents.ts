@@ -32,13 +32,13 @@ import {
   openDocIds,
   pinEverywhere,
   removeDoc,
-  removeFromGroup,
+  removeFromPane,
   renameDoc,
   rememberRecent,
   updateDoc,
   useEditor,
   without,
-  workspace,
+  withoutDoc,
   type EditorDoc,
 } from './store';
 
@@ -728,10 +728,9 @@ export function markSaved(id: string, altVersion: number, version: string, size:
   });
 }
 
-/** Saves every unsaved document of workspace `tabId` (or of all workspaces). */
-export async function saveAll(tabId?: string): Promise<void> {
-  const ids = tabId ? new Set(workspace(tabId)?.groups.flatMap((g) => g.docs) ?? []) : openDocIds();
-  for (const id of ids) {
+/** Saves every unsaved document that is open. */
+export async function saveAll(): Promise<void> {
+  for (const id of openDocIds()) {
     const d = useEditor.getState().docs[id];
     if (d?.dirty) await saveDoc(id);
   }
@@ -853,81 +852,70 @@ export async function confirmDiscard(ids: string[]): Promise<boolean> {
   return true;
 }
 
-/** Documents that nobody would show once `ids` leave group `groupId` of workspace `tabId`. */
-function orphansAfter(tabId: string, groupId: string, ids: string[]): string[] {
+/** Documents that nobody would show once `ids` leave editor pane `paneId`. */
+function orphansAfter(paneId: string, ids: string[]): string[] {
   const state = useEditor.getState();
-  const w = state.workspaces[tabId];
-  if (!w) return [];
-  const gone = new Set(ids);
+  const p = state.panes[paneId];
+  if (!p) return [];
   const next = {
     ...state,
-    workspaces: {
-      ...state.workspaces,
-      [tabId]: {
-        ...w,
-        groups: w.groups.map((g) =>
-          g.id === groupId ? { ...g, docs: g.docs.filter((d) => !gone.has(d)) } : g,
-        ),
-      },
-    },
+    panes: { ...state.panes, [paneId]: ids.reduce(withoutDoc, p) },
   };
   const before = openDocIds(state);
   const after = openDocIds(next);
   return [...before].filter((d) => !after.has(d));
 }
 
-/** Closes document `docId` in group `groupId` of workspace `tabId`, asking about unsaved changes. */
-export async function closeDoc(tabId: string, groupId: string, docId: string): Promise<boolean> {
-  if (!(await confirmDiscard(orphansAfter(tabId, groupId, [docId])))) return false;
-  rememberClosed(tabId, [docId]);
-  removeFromGroup(tabId, groupId, docId);
+/**
+ * Closes document `docId` in editor pane `paneId`, asking about unsaved changes. A pane left
+ * without documents closes (see `watchEditorTabs`).
+ */
+export async function closeDoc(paneId: string, docId: string): Promise<boolean> {
+  if (!(await confirmDiscard(orphansAfter(paneId, [docId])))) return false;
+  rememberClosed([docId]);
+  removeFromPane(paneId, docId);
   collect([docId]);
   return true;
 }
 
-/** Closes several documents of a group (close others, to the right, saved…). */
-export async function closeDocs(tabId: string, groupId: string, ids: string[]): Promise<void> {
-  if (!(await confirmDiscard(orphansAfter(tabId, groupId, ids)))) return;
-  rememberClosed(tabId, ids);
-  for (const id of ids) removeFromGroup(tabId, groupId, id);
+/** Closes several documents of an editor pane (close others, to the right, saved…). */
+export async function closeDocs(paneId: string, ids: string[]): Promise<void> {
+  if (!(await confirmDiscard(orphansAfter(paneId, ids)))) return;
+  rememberClosed(ids);
+  for (const id of ids) removeFromPane(paneId, id);
   collect(ids);
 }
 
-/** Files closed in each editor tab, most recent last (Mod+Shift+T reopens them). */
-const closedFiles = new Map<string, FileRef[]>();
+/** Files closed in the editor, most recent last (Mod+Shift+T reopens them). */
+let closedFiles: FileRef[] = [];
 const MAX_CLOSED_FILES = 20;
 
-function rememberClosed(tabId: string, ids: string[]): void {
+function rememberClosed(ids: string[]): void {
   const docs = useEditor.getState().docs;
   const refs = ids.flatMap((id) => {
     const ref = docs[id]?.ref;
     return ref ? [ref] : [];
   });
   if (refs.length === 0) return;
-  const list = (closedFiles.get(tabId) ?? []).filter(
-    (r) => !refs.some((x) => docKey(x) === docKey(r)),
-  );
-  closedFiles.set(tabId, [...list, ...refs].slice(-MAX_CLOSED_FILES));
+  const rest = closedFiles.filter((r) => !refs.some((x) => docKey(x) === docKey(r)));
+  closedFiles = [...rest, ...refs].slice(-MAX_CLOSED_FILES);
 }
 
-/** The file closed last in editor tab `tabId`, taken off the list; `null` if there is none. */
-export function takeClosedFile(tabId: string): FileRef | null {
-  const list = closedFiles.get(tabId);
-  const ref = list?.pop() ?? null;
-  if (list?.length === 0) closedFiles.delete(tabId);
-  return ref;
+/** The file closed last, taken off the list; `null` if there is none. */
+export function takeClosedFile(): FileRef | null {
+  return closedFiles.pop() ?? null;
 }
 
 /** Forgets the closed files (vault lock). */
 export function forgetClosedFiles(): void {
-  closedFiles.clear();
+  closedFiles = [];
 }
 
-/** Unsaved documents that only workspace `tabId` shows (asked about when the tab closes). */
-export function unsavedOnlyIn(tabId: string): string[] {
+/** Unsaved documents that only editor pane `paneId` shows (asked about when it closes). */
+export function unsavedOnlyIn(paneId: string): string[] {
   const state = useEditor.getState();
-  const rest = without(state.workspaces, tabId);
-  const after = openDocIds({ ...state, workspaces: rest });
+  const rest = without(state.panes, paneId);
+  const after = openDocIds({ ...state, panes: rest });
   return [...openDocIds(state)].filter((id) => state.docs[id]?.dirty && !after.has(id));
 }
 

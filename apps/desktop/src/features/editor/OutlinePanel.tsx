@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The outline of the active document (classes, functions, variables… or Markdown headings),
- * following its edits; the symbol at the cursor is highlighted, a click goes there, and the
- * list can be filtered.
+ * The outline view of the project explorer: the outline of the file an editor pane shows
+ * (classes, functions, variables… or Markdown headings), following its edits; the symbol at the
+ * cursor is highlighted, a click goes there, and the list can be filtered.
  */
 import {
   Box,
@@ -21,11 +21,10 @@ import { useTranslation } from 'react-i18next';
 
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
-import type { EditorTab } from '@/stores/app';
 
-import { editorOfGroup, useCursor } from './CodeEditor';
+import { editorOfPane, useCursor } from './CodeEditor';
 import { useOutline, type OutlineItem, type OutlineKind } from './outline';
-import { activeGroup, useEditor } from './store';
+import { useEditor } from './store';
 
 const ICONS: Record<OutlineKind, ReactNode> = {
   class: <Box className="text-warning" />,
@@ -55,15 +54,14 @@ function itemAt(items: OutlineItem[], line: number): OutlineItem | null {
   return null;
 }
 
-export function OutlinePanel({ tab }: { tab: EditorTab }) {
+/** The outline of the file editor pane `paneId` shows (a hint without one). */
+export function OutlinePanel({ paneId }: { paneId: string | null }) {
   const { t } = useTranslation();
-  const w = useEditor((s) => s.workspaces[tab.id]);
-  const group = w ? activeGroup(w) : null;
-  const docId = group?.active ?? null;
+  const docId = useEditor((s) => (paneId ? (s.panes[paneId]?.active ?? null) : null));
   const doc = useEditor((s) => (docId ? s.docs[docId] : undefined));
   const [filter, setFilter] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const cursor = useCursor((s) => (s.info?.groupId === group?.id ? s.info : null));
+  const cursor = useCursor((s) => (paneId && s.info?.paneId === paneId ? s.info : null));
   const ready = doc?.state === 'ready';
 
   const outline = useOutline(docId, ready);
@@ -73,8 +71,8 @@ export function OutlinePanel({ tab }: { tab: EditorTab }) {
   const current = cursor && items ? itemAt(items, cursor.line) : null;
 
   const go = (it: OutlineItem) => {
-    if (!group) return;
-    const ed = editorOfGroup(group.id);
+    if (!paneId) return;
+    const ed = editorOfPane(paneId);
     if (!ed) return;
     ed.setPosition({ lineNumber: it.line, column: it.column });
     ed.revealLineInCenterIfOutsideViewport(it.line);

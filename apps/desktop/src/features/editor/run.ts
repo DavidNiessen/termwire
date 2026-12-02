@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Running code from the editor in its terminal panel: the current file with its interpreter
- * (saved first), or the selected lines as they are. Remote files run on their server, since the
- * panel's terminal is there.
+ * Running code from the editor in the terminal beside it: the current file with its interpreter
+ * (saved first), or the selected lines as they are. Remote files run on their server, since a
+ * new terminal for them starts there.
  */
 import type { editor } from 'monaco-editor';
 import { toast } from 'sonner';
@@ -14,8 +14,8 @@ import { useApp } from '@/stores/app';
 
 import { sendInput, terminalRegistry } from '../terminal/registry';
 import { saveDoc } from './documents';
-import { openTerminalPanel } from './TerminalPanel';
 import type { EditorDoc } from './store';
+import { editorTerminal } from './terminal';
 
 /** How a file of a language runs (`%f`: its quoted path). */
 const RUNNERS: Record<string, string> = {
@@ -66,28 +66,32 @@ export function runCommand(doc: EditorDoc, windows = windowsLocal(doc)): string 
   return runner.replace('%f', () => quoted);
 }
 
-/** Sends `text` to the terminal panel of editor tab `tabId`, opening it if needed. */
-export function toPanel(tabId: string, text: string): void {
-  const term = openTerminalPanel(tabId, `${text}\r`);
-  if (!term?.existing) return;
+/**
+ * Sends `text` to the terminal beside editor pane `paneId`, opening one if needed. Returns the
+ * terminal's id.
+ */
+export function toTerminal(paneId: string, text: string): string | null {
+  const term = editorTerminal(paneId, `${text}\r`);
+  if (!term?.existing) return term?.id ?? null;
   // An existing terminal takes it now; one still starting gets it once it has connected.
   if (terminalRegistry.get(term.id)) sendInput([term.id], `${text}\r`);
   else useApp.getState().updateTab(term.id, { initialInput: `${text}\r` });
+  return term.id;
 }
 
-/** Runs the file of `doc` (saved first) in the terminal panel of editor tab `tabId`. */
-export async function runFile(tabId: string, doc: EditorDoc): Promise<void> {
+/** Runs the file of `doc` (saved first) in the terminal beside editor pane `paneId`. */
+export async function runFile(paneId: string, doc: EditorDoc): Promise<void> {
   const command = runCommand(doc);
   if (!command) {
     toast.info(i18n.t('editor.noRunner', { language: doc.language }));
     return;
   }
   if (doc.dirty && !(await saveDoc(doc.id, { quiet: true }))) return;
-  toPanel(tabId, command);
+  toTerminal(paneId, command);
 }
 
-/** Runs the selected lines (or the cursor's line) of `ed` in the terminal panel. */
-export function runSelection(tabId: string, ed: editor.ICodeEditor): void {
+/** Runs the selected lines (or the cursor's line) of `ed` in the terminal beside it. */
+export function runSelection(paneId: string, ed: editor.ICodeEditor): void {
   const model = ed.getModel();
   const sel = ed.getSelection();
   if (!model || !sel) return;
@@ -96,7 +100,7 @@ export function runSelection(tabId: string, ed: editor.ICodeEditor): void {
     : model.getValueInRange(sel).replace(/\r?\n$/, '');
   if (text.trim() === '') return;
   // Each line runs in turn, as if typed.
-  toPanel(tabId, text.replace(/\r?\n/g, '\r'));
+  toTerminal(paneId, text.replace(/\r?\n/g, '\r'));
   // Keep the cursor moving down, as in other editors.
   if (sel.isEmpty() && sel.startLineNumber < model.getLineCount())
     ed.setPosition({ lineNumber: sel.startLineNumber + 1, column: 1 });

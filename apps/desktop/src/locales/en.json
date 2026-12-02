@@ -884,7 +884,9 @@
       "minimapWidth": "Minimap width",
       "minimapWidthHint": "In columns of text. You can also drag the minimap’s left edge.",
       "minimapScale": "Minimap size"
-    }
+    },
+    "dimInactivePanes": "Dim inactive panes",
+    "dimInactivePanesHint": "In a split, the panes that do not have the keyboard are drawn slightly dimmed."
   },
   "sftp": {
     "actions": "Actions",
@@ -1019,13 +1021,13 @@
     "quickOpen": "Go to file",
     "newFile": "New file",
     "openFile": "Open file…",
-    "toggleSidebar": "Toggle sidebar",
-    "explorer": "Show explorer",
+    "toggleSidebar": "Toggle project explorer",
+    "explorer": "Show files",
     "findInFiles": "Find in files",
     "problems": "Show problems",
     "splitEditor": "Split editor",
     "markdownPreview": "Toggle Markdown preview or data tree",
-    "toggleTerminal": "Toggle terminal",
+    "toggleTerminal": "Terminal beside the editor",
     "runFile": "Run file in terminal",
     "runSelection": "Run selection in terminal",
     "runTask": "Run task",
@@ -1518,7 +1520,9 @@
     "splitRightTerminal": "Split right with terminal",
     "splitDownTerminal": "Split down with terminal",
     "splitRightExplorer": "Split right with file explorer",
-    "splitDownExplorer": "Split down with file explorer"
+    "splitDownExplorer": "Split down with file explorer",
+    "unread": "Unread output",
+    "moveHere": "Move here"
   },
   "unlock": {
     "windowsHello": "Windows Hello",
@@ -1676,7 +1680,6 @@
     "copyPath": "Copy path",
     "openTerminalHere": "Open terminal here",
     "openWithSystem": "Open with system app",
-    "openFolderInEditor": "Open folder in editor",
     "revealInExplorer": "Show in file explorer",
     "noExplorer": "This session has no file channel. Open the host from the vault to browse its files.",
     "collapseAll": "Collapse all",
@@ -1686,7 +1689,6 @@
   "editor": {
     "untitled": "Untitled-{{n}}",
     "unsaved": "Unsaved",
-    "sessionSource": "Terminal session",
     "saved": "Saved {{name}}",
     "saving": "Saving…",
     "saveFailed": "Couldn't save {{name}}: {{error}}",
@@ -1722,7 +1724,6 @@
     "keepOpen": "Keep open",
     "splitRight": "Split right",
     "openFiles": "Open files",
-    "emptyGroup": "Empty editor",
     "more": "More actions",
     "open": "Open",
     "openAsText": "Open as text",
@@ -1731,13 +1732,8 @@
     "filePath": "File path",
     "folderPath": "Folder path",
     "newFile": "New file",
-    "noFolder": "No folder is open.",
     "quickOpen": "Go to file",
     "recent": "Recent",
-    "welcome": "Editor",
-    "welcomeHint": "Open a file from the explorer, a terminal or the command palette.",
-    "explorer": "Explorer",
-    "sidebar": "Editor sidebar",
     "problems": "Problems",
     "statusBar": "Status bar",
     "position": "Ln {{line}}, Col {{column}}",
@@ -1800,12 +1796,7 @@
     "fileNotFound": "{{path}} wasn't found.",
     "waiting": "A program is waiting for this file to be closed.",
     "waitDone": "Done",
-    "terminalPanel": "Terminal",
     "noTerminalHere": "No terminal can be opened for this folder (a quick connection). Open the host from the vault.",
-    "maximizePanel": "Maximize panel",
-    "restorePanel": "Restore panel size",
-    "hidePanel": "Hide panel",
-    "killTerminal": "Close terminal",
     "dropToOpen": "Drop to open in the editor",
     "outline": "Outline",
     "outlineFilter": "Filter symbols",
@@ -1835,7 +1826,8 @@
     "clipboard": "Clipboard",
     "saveWithSudo": "Save with sudo",
     "sudoUnavailable": "Saving with sudo works on Linux, macOS and servers.",
-    "sudoPassword": "Enter your password for sudo in the terminal panel to save."
+    "sudoPassword": "Enter your password for sudo in the terminal panel to save.",
+    "revealInExplorer": "Reveal in project explorer"
   },
   "editorAi": {
     "title": "Local AI",
@@ -2096,7 +2088,10 @@
       "untrusted": "not started"
     },
     "logTitle": "{{server}} log",
-    "logEmpty": "Nothing logged yet."
+    "logEmpty": "Nothing logged yet.",
+    "notEnabled": "Language support is not enabled",
+    "install": "Install {{command}}",
+    "installHint": "Install {{command}} on this device for completion, go to definition and diagnostics, then restart Termwire."
   },
   "imageEdit": {
     "edit": "Edit image",
@@ -2155,8 +2150,6 @@
     "needsFolder": "Open a folder or a file to see its changes.",
     "truncated": "Only the first {{count}} changes are shown.",
     "detached": "Detached at {{commit}}",
-    "branchTitle": "Branch {{name}}: show changes",
-    "aheadBehind": "{{ahead}} to push to and {{behind}} to pull from {{upstream}}",
     "renamedFrom": "Renamed from {{path}}",
     "headName": "{{name}} (HEAD)",
     "indexName": "{{name}} (Index)",
@@ -2214,8 +2207,13 @@
     "copyRelativePath": "Copy relative path",
     "followTerminal": "Follow the terminal's folder",
     "up": "Up one folder",
-    "noTerminal": "Open a terminal to browse its files.",
-    "notReachable": "The files of this connection can't be browsed (only local shells and SSH have them)."
+    "noTerminal": "Open a terminal or a file to browse its folder.",
+    "notReachable": "The files of this connection can't be browsed (only local shells and SSH have them).",
+    "showFolder": "Show only this folder",
+    "git": "Source control",
+    "problems": "Problems",
+    "outline": "Outline",
+    "followEditor": "Follow the editor's folder"
   },
   "explorerTab": {
     "label": "File explorer",

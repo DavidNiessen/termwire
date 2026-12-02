@@ -29,8 +29,9 @@ import i18n from '@/lib/i18n';
 import { useApp, type FileRef } from '@/stores/app';
 
 import { EDITOR_DONE_EVENT, EDITOR_EVENT } from '../agents/events';
+import { editorOfTab } from '../workspaces/paneFocus';
 import { minimalEdit, positionAt } from './agentEdits';
-import { editorOfGroup } from './CodeEditor';
+import { editorOfPane } from './CodeEditor';
 import { showDiff } from './diff';
 import { collect, ensureDoc, ensureLoaded, modelOf, newSnapshot, saveDoc } from './documents';
 import { monacoIfLoaded } from './monaco/loader';
@@ -41,9 +42,10 @@ import {
   docKey,
   openDocIds,
   removeDoc,
-  removeFromGroup,
+  removeFromPane,
   useEditor,
   type EditorDoc,
+  type EditorPaneState,
 } from './store';
 
 /** A change an agent proposed, shown as comparison `diffId`. */
@@ -76,21 +78,28 @@ function refOf(file: EditorFile): FileRef {
   return { source: file.source, path: file.path };
 }
 
-/** Workspaces with the active app tab first. */
-function workspacesByActivity(): [
-  string,
-  ReturnType<typeof useEditor.getState>['workspaces'][string],
-][] {
-  const active = useApp.getState().activeTab;
-  return Object.entries(useEditor.getState().workspaces).sort(
+/** The editor pane of the active tab (the one files open in), if any. */
+function activePane(): string | null {
+  const { tabs, activeTab } = useApp.getState();
+  return (
+    editorOfTab(
+      tabs.find((t) => t.id === activeTab),
+      tabs,
+    )?.id ?? null
+  );
+}
+
+/** Editor panes with the one of the active tab first. */
+function panesByActivity(): [string, EditorPaneState][] {
+  const active = activePane();
+  return Object.entries(useEditor.getState().panes).sort(
     ([a], [b]) => Number(b === active) - Number(a === active),
   );
 }
 
-/** The editor tab showing document `docId`, preferring the active one. */
+/** The editor pane showing document `docId`, preferring the active one. */
 function tabShowing(docId: string): string | null {
-  for (const [tabId, w] of workspacesByActivity())
-    if (w.groups.some((g) => g.docs.includes(docId))) return tabId;
+  for (const [id, p] of panesByActivity()) if (p.docs.includes(docId)) return id;
   return null;
 }
 
@@ -101,29 +110,24 @@ function caretOf(docId: string): {
 } {
   const model = modelOf(docId);
   if (model) {
-    for (const [, w] of workspacesByActivity()) {
-      const groups = [...w.groups].sort(
-        (a, b) => Number(b.id === w.activeGroup) - Number(a.id === w.activeGroup),
-      );
-      for (const g of groups) {
-        if (g.active !== docId) continue;
-        const ed = editorOfGroup(g.id);
-        if (ed?.getModel() !== model) continue;
-        const pos = ed.getPosition();
-        const sel = ed.getSelection();
-        return {
-          cursor: pos ? { line: pos.lineNumber, column: pos.column } : null,
-          selection:
-            sel && !sel.isEmpty()
-              ? {
-                  startLine: sel.startLineNumber,
-                  startColumn: sel.startColumn,
-                  endLine: sel.endLineNumber,
-                  endColumn: sel.endColumn,
-                }
-              : null,
-        };
-      }
+    for (const [id, p] of panesByActivity()) {
+      if (p.active !== docId) continue;
+      const ed = editorOfPane(id);
+      if (ed?.getModel() !== model) continue;
+      const pos = ed.getPosition();
+      const sel = ed.getSelection();
+      return {
+        cursor: pos ? { line: pos.lineNumber, column: pos.column } : null,
+        selection:
+          sel && !sel.isEmpty()
+            ? {
+                startLine: sel.startLineNumber,
+                startColumn: sel.startColumn,
+                endLine: sel.endLineNumber,
+                endColumn: sel.endColumn,
+              }
+            : null,
+      };
     }
   }
   return { cursor: null, selection: null };
@@ -132,12 +136,10 @@ function caretOf(docId: string): {
 /** The files open in editor tabs (not comparisons, new files or snapshots). */
 export function listOpenFiles(): AgentEditorResponse {
   const state = useEditor.getState();
-  const { activeTab, tabs } = useApp.getState();
-  const inEditor = tabs.some((t) => t.id === activeTab && t.kind === 'editor');
-  const active = inEditor && activeTab ? activeDocId(activeTab) : null;
+  const pane = activePane();
+  const active = pane ? activeDocId(pane) : null;
   const shown = new Set<string>();
-  for (const w of Object.values(state.workspaces))
-    for (const g of w.groups) for (const id of g.docs) shown.add(id);
+  for (const p of Object.values(state.panes)) for (const id of p.docs) shown.add(id);
   const docs = [...shown].flatMap((id) => {
     const d = state.docs[id];
     if (!d?.ref || d.viewer === 'diff') return [];
@@ -292,8 +294,8 @@ function forget(diffId: string): void {
 
 /** Closes the comparison of a proposal and lets go of what only it showed. */
 function closeComparison(diffId: string, p: AgentProposal): void {
-  for (const [tabId, w] of Object.entries(useEditor.getState().workspaces))
-    for (const g of w.groups) if (g.docs.includes(diffId)) removeFromGroup(tabId, g.id, diffId);
+  for (const [id, p] of Object.entries(useEditor.getState().panes))
+    if (p.docs.includes(diffId)) removeFromPane(id, diffId);
   removeDoc(diffId);
   collect([p.snapshotId]);
   // A document with unsaved changes is never let go here (it is shown, or the user decides).

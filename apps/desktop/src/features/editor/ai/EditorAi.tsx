@@ -83,11 +83,11 @@ function useLayout(ed: MonacoEditor.IStandaloneCodeEditor): MonacoEditor.EditorL
 }
 
 function Prompt({
-  groupId,
+  paneId,
   session,
   phase,
 }: {
-  groupId: string;
+  paneId: string;
   session: AiSession;
   phase: Extract<AiPhase, { kind: 'prompt' }>;
 }) {
@@ -99,7 +99,7 @@ function Prompt({
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      submitAi(groupId, text);
+      submitAi(paneId, text);
     }
   };
   return (
@@ -128,7 +128,7 @@ function Prompt({
   );
 }
 
-function Busy({ session, groupId }: { session: AiSession; groupId: string }) {
+function Busy({ session, paneId }: { session: AiSession; paneId: string }) {
   const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2 text-[13px]" data-testid="editor-ai-busy">
@@ -147,7 +147,7 @@ function Busy({ session, groupId }: { session: AiSession; groupId: string }) {
       ) : (
         <span className="flex-1" />
       )}
-      <Button size="sm" variant="ghost" onClick={() => cancelAi(groupId)}>
+      <Button size="sm" variant="ghost" onClick={() => cancelAi(paneId)}>
         {t('common.cancel')} <Kbd>esc</Kbd>
       </Button>
     </div>
@@ -157,12 +157,12 @@ function Busy({ session, groupId }: { session: AiSession; groupId: string }) {
 function Review({
   ed,
   monaco,
-  groupId,
+  paneId,
   phase,
 }: {
   ed: MonacoEditor.IStandaloneCodeEditor;
   monaco: MonacoApi;
-  groupId: string;
+  paneId: string;
   phase: Extract<AiPhase, { kind: 'review' }>;
 }) {
   const { t } = useTranslation();
@@ -177,11 +177,11 @@ function Review({
         <span className="text-muted min-w-0 flex-1 truncate text-[12.5px]">
           {phase.explanation || t('editorAi.proposal')}
         </span>
-        <Button size="sm" variant="accent" onClick={() => acceptAi(groupId)}>
+        <Button size="sm" variant="accent" onClick={() => acceptAi(paneId)}>
           <Check className="size-3.5" />
           {t('editorAi.accept')}
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => endAiSession(groupId, true)}>
+        <Button size="sm" variant="ghost" onClick={() => endAiSession(paneId, true)}>
           <X className="size-3.5" />
           {t('editorAi.discard')}
         </Button>
@@ -214,10 +214,10 @@ function Review({
 }
 
 function Explanation({
-  groupId,
+  paneId,
   phase,
 }: {
-  groupId: string;
+  paneId: string;
   phase: Extract<AiPhase, { kind: 'explain' }>;
 }) {
   const { t } = useTranslation();
@@ -244,7 +244,7 @@ function Explanation({
           variant="ghost"
           aria-label={t('common.close')}
           title={t('common.close')}
-          onClick={() => endAiSession(groupId, true)}
+          onClick={() => endAiSession(paneId, true)}
         >
           <X className="size-3.5" />
         </Button>
@@ -265,12 +265,12 @@ function Explanation({
 function Panel({
   ed,
   monaco,
-  groupId,
+  paneId,
   session,
 }: {
   ed: MonacoEditor.IStandaloneCodeEditor;
   monaco: MonacoApi;
-  groupId: string;
+  paneId: string;
   session: AiSession;
 }) {
   const { t } = useTranslation();
@@ -304,8 +304,8 @@ function Panel({
       if (e.key !== 'Escape' || e.isComposing) return;
       e.preventDefault();
       e.stopPropagation();
-      if (busy) cancelAi(groupId);
-      else endAiSession(groupId, true);
+      if (busy) cancelAi(paneId);
+      else endAiSession(paneId, true);
     };
     const onWheel = (e: globalThis.WheelEvent) => {
       if (e.shiftKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
@@ -317,7 +317,7 @@ function Panel({
       el.removeEventListener('keydown', onKey);
       el.removeEventListener('wheel', onWheel);
     };
-  }, [busy, ed, groupId]);
+  }, [busy, ed, paneId]);
 
   const hidden = top === null || top < -height || top > layout.height;
   return (
@@ -338,35 +338,35 @@ function Panel({
       }}
     >
       {phase.kind === 'prompt' ? (
-        <Prompt key={session.id} groupId={groupId} session={session} phase={phase} />
+        <Prompt key={session.id} paneId={paneId} session={session} phase={phase} />
       ) : phase.kind === 'busy' ? (
-        <Busy session={session} groupId={groupId} />
+        <Busy session={session} paneId={paneId} />
       ) : phase.kind === 'review' ? (
-        <Review ed={ed} monaco={monaco} groupId={groupId} phase={phase} />
+        <Review ed={ed} monaco={monaco} paneId={paneId} phase={phase} />
       ) : (
-        <Explanation groupId={groupId} phase={phase} />
+        <Explanation paneId={paneId} phase={phase} />
       )}
     </div>
   );
 }
 
-/** The AI panel of the editor of group `groupId`, while it has a session. */
+/** The AI panel of the editor of group `paneId`, while it has a session. */
 export function EditorAi({
   ed,
   monaco,
-  groupId,
+  paneId,
 }: {
   ed: MonacoEditor.IStandaloneCodeEditor;
   monaco: MonacoApi;
-  groupId: string;
+  paneId: string;
 }) {
-  const session = useEditorAi((s) => s.sessions[groupId]);
+  const session = useEditorAi((s) => s.sessions[paneId]);
   // The panel closes with the editor.
-  useEffect(() => () => endAiSession(groupId), [groupId]);
+  useEffect(() => () => endAiSession(paneId), [paneId]);
   if (!session) return null;
   return (
     <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-      <Panel key={session.id} ed={ed} monaco={monaco} groupId={groupId} session={session} />
+      <Panel key={session.id} ed={ed} monaco={monaco} paneId={paneId} session={session} />
     </div>
   );
 }
