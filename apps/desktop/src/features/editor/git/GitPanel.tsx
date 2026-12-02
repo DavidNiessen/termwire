@@ -4,10 +4,12 @@
  * repository the explorer's folder is in, staged and not staged. A click compares a file with its
  * staged version (or the staged version with the last commit). Files and whole groups can be
  * staged, unstaged and discarded; the message box above commits what is staged (or amends the
- * last commit), also with Ctrl/⌘+Enter.
+ * last commit), also with Ctrl/⌘+Enter. The branch line opens the branch picker (switch, check
+ * out a remote branch, create a branch).
  */
 import {
   Check,
+  ChevronDown,
   ChevronRight,
   FileText,
   GitBranch,
@@ -29,6 +31,7 @@ import type { FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../../files/fileIcons';
 import { openChange, openChangedFile } from './actions';
+import { BranchPicker } from './BranchPicker';
 import { GitLetter } from './GitLetter';
 import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
 import { refreshGit, repoFor, repoOfFolder, useGit, type Repo } from './status';
@@ -267,6 +270,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
   const { t } = useTranslation();
   const target = root ? { source: root.source, dir: root.path } : null;
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   const found = useGit((s) => {
     if (!target) return null;
     const r = repoOfFolder(target.source, target.dir, s);
@@ -335,22 +339,38 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
       ) : (
         <>
           {s ? (
-            <div
-              className="text-muted flex h-6 shrink-0 items-center gap-1.5 px-3 text-[12px] font-semibold"
-              title={s.root}
-            >
-              <GitBranch className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate" data-git-branch={s.branch ?? s.commit ?? ''}>
-                {s.branch ?? t('git.detached', { commit: s.commit ?? '' })}
-              </span>
-              {s.ahead || s.behind ? (
-                <span className="text-subtle tabular-nums">
-                  {s.behind ? `↓${String(s.behind)} ` : ''}
-                  {s.ahead ? `↑${String(s.ahead)}` : ''}
-                </span>
-              ) : null}
+            <div className="flex h-7 shrink-0 items-center px-1.5">
+              <Tooltip content={t('git.switchBranchHint', { root: s.root })}>
+                <button
+                  type="button"
+                  aria-label={t('git.switchBranchFrom', {
+                    branch: s.branch ?? t('git.detached', { commit: s.commit ?? '' }),
+                  })}
+                  aria-haspopup="dialog"
+                  disabled={repoBusy}
+                  onClick={() => setPicking(true)}
+                  className="text-muted hover:bg-text/[0.06] hover:text-text flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-semibold transition-colors disabled:opacity-60"
+                >
+                  <GitBranch className="size-3.5 shrink-0" />
+                  <span className="min-w-0 truncate" data-git-branch={s.branch ?? s.commit ?? ''}>
+                    {s.branch ?? t('git.detached', { commit: s.commit ?? '' })}
+                  </span>
+                  {s.ahead || s.behind ? (
+                    <span className="text-subtle tabular-nums">
+                      {s.behind ? `↓${String(s.behind)} ` : ''}
+                      {s.ahead ? `↑${String(s.ahead)}` : ''}
+                    </span>
+                  ) : null}
+                  {repoBusy ? (
+                    <Spinner className="size-3 shrink-0" />
+                  ) : (
+                    <ChevronDown className="size-3 shrink-0 opacity-70" />
+                  )}
+                </button>
+              </Tooltip>
             </div>
           ) : null}
+          {picking ? <BranchPicker repo={found} onClose={() => setPicking(false)} /> : null}
           <CommitBox repo={found} stagedCount={staged.length} />
           {staged.length === 0 && unstaged.length === 0 ? (
             <p className="text-subtle px-3 py-2 text-[12.5px]">{t('git.noChanges')}</p>

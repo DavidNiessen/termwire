@@ -437,6 +437,24 @@ export const commands = {
 	 *  commit's abbreviated hash.
 	 */
 	gitCommit: (source: FsSource, root: string, message: string, amend: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { source, root, message, amend }, options),
+	/**
+	 *  The local and remote-tracking branches of the repository at `root` (at most 2000, most
+	 *  recently committed to first), with the upstream of each local branch and how far apart they
+	 *  are.
+	 */
+	gitBranches: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitBranches_Serialize>("git_branches", { source, root }, options),
+	/**
+	 *  Switches the repository at `root` to local branch `branch`. With `start` (`HEAD` or the full
+	 *  name of a branch: `refs/heads/main`, `refs/remotes/origin/main`) the branch is created there
+	 *  first, tracking `start` with `track` (a remote branch). Never forces: when local changes
+	 *  would be overwritten nothing changes and the error's code is `conflict`.
+	 */
+	gitSwitch: (source: FsSource, root: string, branch: string, start: string | null, track: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_switch", { source, root, branch, start, track }, options),
+	/**
+	 *  Stashes the local changes of the repository at `root`, untracked files included, with
+	 *  `message`. Returns the stash's abbreviated commit hash; `None` when nothing was stashed.
+	 */
+	gitStashPush: (source: FsSource, root: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_stash_push", { source, root, message }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -1423,6 +1441,66 @@ export type GitBlameLine = {
 	summary: string,
 	/**  The line is not committed yet. */
 	uncommitted: boolean,
+};
+
+/**  A local or remote-tracking branch ([`git_branches`]). */
+export type GitBranch = GitBranch_Serialize | GitBranch_Deserialize;
+
+/**  A local or remote-tracking branch ([`git_branches`]). */
+export type GitBranch_Deserialize = {
+	/**  The short name: `main`, `feature/x`; `origin/main` for a remote-tracking branch. */
+	name: string,
+	/**  The full name: `refs/heads/main`, `refs/remotes/origin/main`. */
+	refname: string,
+	/**  A remote-tracking branch (`refs/remotes/…`). */
+	remote: boolean,
+	/**  The checked-out branch. */
+	current: boolean,
+	/**  The upstream of a local branch (`origin/main`), if it has one. */
+	upstream?: string | null,
+	ahead?: number | null,
+	behind?: number | null,
+	/**  The upstream is set but no longer exists. */
+	gone: boolean,
+	/**  When the branch's last commit was made (seconds since 1970). */
+	time: number,
+};
+
+/**  A local or remote-tracking branch ([`git_branches`]). */
+export type GitBranch_Serialize = {
+	/**  The short name: `main`, `feature/x`; `origin/main` for a remote-tracking branch. */
+	name: string,
+	/**  The full name: `refs/heads/main`, `refs/remotes/origin/main`. */
+	refname: string,
+	/**  A remote-tracking branch (`refs/remotes/…`). */
+	remote: boolean,
+	/**  The checked-out branch. */
+	current: boolean,
+	/**  The upstream of a local branch (`origin/main`), if it has one. */
+	upstream: string | null,
+	ahead: number | null,
+	behind: number | null,
+	/**  The upstream is set but no longer exists. */
+	gone: boolean,
+	/**  When the branch's last commit was made (seconds since 1970). */
+	time: number,
+};
+
+/**  The branches of a repository ([`git_branches`]), most recently committed to first. */
+export type GitBranches = GitBranches_Serialize | GitBranches_Deserialize;
+
+/**  The branches of a repository ([`git_branches`]), most recently committed to first. */
+export type GitBranches_Deserialize = {
+	branches: GitBranch_Deserialize[],
+	/**  More branches exist than are listed. */
+	truncated: boolean,
+};
+
+/**  The branches of a repository ([`git_branches`]), most recently committed to first. */
+export type GitBranches_Serialize = {
+	branches: GitBranch_Serialize[],
+	/**  More branches exist than are listed. */
+	truncated: boolean,
 };
 
 /**  What happened to a file, in the index (staged) or in the working tree. */

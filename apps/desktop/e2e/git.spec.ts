@@ -351,6 +351,146 @@ test.describe('git', () => {
     await expect(diff.locator('.editor.modified')).toContainText('export function summary');
   });
 
+  test('switches branches from the branch picker', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    // An open file follows the branch.
+    await row(page, 'index.html').click();
+    await expect(editorLines(page)).toContainText('All systems operational');
+    await sourceControl(page);
+    const branchLine = (name: string) => panel(page).locator(`[data-git-branch="${name}"]`);
+
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    const picker = page.getByRole('dialog', { name: 'Switch Branch' });
+    const item = (name: string) => picker.locator(`[data-git-branch-item="${name}"]`);
+    await expect(item('main')).toContainText('current');
+    await expect(item('main')).toContainText('origin/main');
+    await expect(item('fix/typo')).toBeVisible();
+    await expect(item('feature/dark-mode')).toBeVisible();
+    await expect(item('origin/release/1.0')).toBeVisible();
+    await expect(picker.getByRole('group', { name: 'Remote Branches' })).toContainText(
+      'origin/feature/dark-mode',
+    );
+
+    // Typing filters; Enter switches.
+    await picker.locator('[cmdk-input]').fill('typo');
+    await expect(item('main')).toHaveCount(0);
+    await expect(item('fix/typo')).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(item('fix/typo')).toHaveAttribute('data-selected', 'true');
+    await page.keyboard.press('Enter');
+    await expect(picker).toBeHidden();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Switched to fix/typo'),
+    ).toBeVisible();
+    await expect(branchLine('fix/typo')).toBeVisible();
+    await expect(editorLines(page)).toContainText('All systems go');
+    // Changes the branch does not touch come along.
+    await expect(changes(page).locator('[data-git-file="app.ts"]')).toBeVisible();
+
+    // A remote branch becomes a local branch that tracks it.
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await picker.locator('[cmdk-input]').fill('release');
+    await item('origin/release/1.0').click();
+    await expect(branchLine('release/1.0')).toBeVisible();
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await expect(item('release/1.0')).toContainText('current');
+    await expect(item('release/1.0')).toContainText('origin/release/1.0');
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+  });
+
+  test('creates branches', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const openPicker = () =>
+      panel(page)
+        .getByRole('button', { name: /^Switch branch/ })
+        .click();
+    const branchLine = (name: string) => panel(page).locator(`[data-git-branch="${name}"]`);
+    const nameField = page.getByRole('textbox', { name: 'Branch name' });
+    const create = page.getByRole('button', { name: 'Create Branch' });
+
+    // What was typed in the filter becomes the name.
+    await openPicker();
+    await page.locator('[cmdk-input]').fill('topic/idea');
+    await expect(page.locator('[data-git-branch-action="create"]')).toContainText(
+      'Create new branch “topic/idea”…',
+    );
+    await page.keyboard.press('Enter');
+    await expect(nameField).toHaveValue('topic/idea');
+    await expect(page.getByRole('dialog')).toContainText('The branch starts at main');
+    await nameField.press('Enter');
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Created branch topic/idea and switched to it'),
+    ).toBeVisible();
+    await expect(branchLine('topic/idea')).toBeVisible();
+
+    // Names git does not allow, or that a branch has, are refused as they are typed.
+    await openPicker();
+    await page.locator('[data-git-branch-action="create"]').click();
+    await nameField.fill('bad..name');
+    await expect(page.getByText('Git does not allow this name')).toBeVisible();
+    await expect(create).toBeDisabled();
+    await nameField.fill('main');
+    await expect(page.getByText('A branch with this name already exists.')).toBeVisible();
+    await expect(create).toBeDisabled();
+
+    // From another branch.
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.locator('[data-git-branch-action="create-from"]').click();
+    await expect(page.getByRole('dialog', { name: 'Create New Branch From…' })).toBeVisible();
+    await page.locator('[data-git-branch-item="fix/typo"]').click();
+    await expect(page.getByRole('dialog')).toContainText('The branch starts at fix/typo');
+    await nameField.fill('typo-2');
+    await create.click();
+    await expect(branchLine('typo-2')).toBeVisible();
+    await openPicker();
+    await expect(page.locator('[data-git-branch-item="typo-2"]')).toContainText('current');
+    await expect(page.locator('[data-git-branch-item="topic/idea"]')).toBeVisible();
+  });
+
+  test('offers to stash local changes that are in the way', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const switchTo = async (filter: string) => {
+      await panel(page)
+        .getByRole('button', { name: /^Switch branch/ })
+        .click();
+      await page.locator('[cmdk-input]').fill(filter);
+      await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    };
+    const blocked = page.getByRole('dialog', {
+      name: 'Local changes are in the way of feature/dark-mode',
+    });
+
+    // The branch changes app.ts, which has changes: git refuses, nothing changes.
+    await switchTo('dark');
+    await expect(blocked).toContainText('app.ts');
+    await blocked.getByRole('button', { name: 'Cancel' }).click();
+    await expect(blocked).toBeHidden();
+    await expect(panel(page).locator('[data-git-branch="main"]')).toBeVisible();
+    await expect(changes(page).locator('[data-git-file="app.ts"]')).toBeVisible();
+
+    // Stash and switch: the changes (untracked files too) go to the stash.
+    await switchTo('dark');
+    await blocked.getByRole('button', { name: 'Stash and Switch' }).click();
+    const toast = page.locator('[data-sonner-toast]', { hasText: 'Switched to feature/dark-mode' });
+    await expect(toast).toBeVisible();
+    await expect(toast).toContainText('git stash pop');
+    await expect(panel(page).locator('[data-git-branch="feature/dark-mode"]')).toBeVisible();
+    await expect(panel(page).getByText('No changes.')).toBeVisible();
+  });
+
   test('says when a folder is not in a repository', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+t');

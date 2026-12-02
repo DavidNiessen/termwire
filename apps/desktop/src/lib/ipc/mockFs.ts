@@ -590,18 +590,136 @@ function sameMap(a: Map<string, string>, b: Map<string, string>): boolean {
   return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
 }
 
+/**
+ * The repository's branches: `main` (checked out, one commit ahead of `origin/main`),
+ * `feature/dark-mode` (changes `app.ts`, which has local changes: switching needs a stash),
+ * `fix/typo` (changes `index.html`) and remote-only `origin/release/1.0`. Each keeps the text
+ * of its last commit; the checked-out branch's is `head`.
+ */
+interface MockBranch {
+  refname: string;
+  upstream: string | null;
+  ahead: number | null;
+  time: number;
+  tree: Map<string, string>;
+}
+const withText = (p: string, f: (t: string) => string) => {
+  const tree = new Map(head);
+  tree.set(join(REPO, p), f(tree.get(join(REPO, p)) ?? ''));
+  return tree;
+};
+const darkMode = withText('app.ts', (t) => `${t}\nexport const theme = 'dark';\n`);
+const typo = withText('index.html', (t) => t.replace('All systems operational', 'All systems go'));
+const release = withText('package.json', (t) => t.replace('"1.0.0"', '"1.0.1"'));
+const mockBranches: MockBranch[] = [
+  {
+    refname: 'refs/heads/main',
+    upstream: 'origin/main',
+    ahead: 1,
+    time: nowSec - 2 * 86_400,
+    tree: head,
+  },
+  {
+    refname: 'refs/heads/fix/typo',
+    upstream: null,
+    ahead: null,
+    time: nowSec - 5 * 86_400,
+    tree: typo,
+  },
+  {
+    refname: 'refs/heads/feature/dark-mode',
+    upstream: 'origin/feature/dark-mode',
+    ahead: 0,
+    time: nowSec - 9 * 86_400,
+    tree: darkMode,
+  },
+  {
+    refname: 'refs/remotes/origin/main',
+    upstream: null,
+    ahead: null,
+    time: nowSec - 3 * 86_400,
+    tree: new Map(head),
+  },
+  {
+    refname: 'refs/remotes/origin/feature/dark-mode',
+    upstream: null,
+    ahead: null,
+    time: nowSec - 9 * 86_400,
+    tree: new Map(darkMode),
+  },
+  {
+    refname: 'refs/remotes/origin/release/1.0',
+    upstream: null,
+    ahead: null,
+    time: nowSec - 20 * 86_400,
+    tree: release,
+  },
+];
+let currentRef = 'refs/heads/main';
+let stashes = 0;
+
+const shortRef = (r: string) => r.replace(/^refs\/(heads|remotes)\//, '');
+const currentBranch = () => mockBranches.find((b) => b.refname === currentRef);
+
+/** Checks out `target` as git does: refused when local changes would be overwritten. */
+function checkout(target: MockBranch, refname: string): void {
+  const now = new Map(head);
+  const changed = [...new Set([...now.keys(), ...target.tree.keys()])].filter(
+    (p) => now.get(p) !== target.tree.get(p),
+  );
+  const blocked = changed.filter((p) => {
+    const h = now.get(p);
+    const w = textOf(p);
+    return h === undefined ? w !== null : w !== h || staged.get(p) !== h;
+  });
+  if (blocked.length > 0)
+    throw fail(
+      'conflict',
+      `git switch: error: Your local changes to the following files would be overwritten by checkout:\n${blocked
+        .map((p) => p.slice(REPO.length + 1))
+        .join(
+          '\n',
+        )}\nPlease commit your changes or stash them before you switch branches.\nAborting`,
+    );
+  for (const p of changed) {
+    const t = target.tree.get(p);
+    if (t === undefined) {
+      localFs.nodes.delete(p);
+      staged.delete(p);
+    } else {
+      writeRepoFile(p, t);
+      staged.set(p, t);
+    }
+  }
+  const cur = currentBranch();
+  if (cur) cur.tree = now;
+  head.clear();
+  for (const [k, v] of target.tree) head.set(k, v);
+  let branch = mockBranches.find((b) => b.refname === refname);
+  if (!branch) {
+    branch = { refname, upstream: null, ahead: null, time: target.time, tree: head };
+    mockBranches.unshift(branch);
+  }
+  branch.tree = head;
+  currentRef = refname;
+}
+
 const gitHandlers: Record<string, Handler> = {
   git_status: (a) => {
     const source = a.source as Source;
     const p = norm(a.path as string);
     if (source.type !== 'local' || !inside(REPO, p)) return null;
+    const b = currentBranch();
     return {
       root: REPO,
-      branch: 'main',
-      commit: commits[0]?.commit.slice(0, 7) ?? null,
-      upstream: 'origin/main',
-      ahead: 1 + mockCommits,
-      behind: 0,
+      branch: shortRef(currentRef),
+      commit:
+        currentRef === 'refs/heads/main'
+          ? (commits[0]?.commit.slice(0, 7) ?? null)
+          : hexHash(`${currentRef}:${String(mockCommits)}`).slice(0, 7),
+      upstream: b?.upstream ?? null,
+      ahead: b?.ahead ?? null,
+      behind: b?.upstream ? 0 : null,
       files: gitFiles(),
       truncated: false,
     };
@@ -722,9 +840,79 @@ const gitHandlers: Record<string, Handler> = {
     if (amend) commits.shift();
     commits.unshift(entry);
     mockCommits++;
+    const branch = currentBranch();
+    if (branch) {
+      branch.time = entry.time;
+      if (!amend && branch.upstream) branch.ahead = (branch.ahead ?? 0) + 1;
+    }
     head.clear();
     for (const [k, v] of staged) head.set(k, v);
     return entry.commit.slice(0, 7);
+  },
+  git_branches: (a) => {
+    checkRepo(a);
+    return {
+      branches: [...mockBranches]
+        .sort((x, y) => y.time - x.time)
+        .map((b) => ({
+          name: shortRef(b.refname),
+          refname: b.refname,
+          remote: b.refname.startsWith('refs/remotes/'),
+          current: b.refname === currentRef,
+          upstream: b.upstream,
+          ahead: b.upstream ? (b.ahead ?? 0) : null,
+          behind: b.upstream ? 0 : null,
+          gone: false,
+          time: b.time,
+        })),
+      truncated: false,
+    };
+  },
+  git_switch: (a) => {
+    checkRepo(a);
+    const name = a.branch as string;
+    const start = a.start as string | null;
+    const track = a.track as boolean;
+    if (!/^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*@\{)[^\s~^:?*[\\]+(?<![/.])$/.test(name))
+      throw fail('invalid', `“${name}” is not a valid branch name`);
+    const refname = `refs/heads/${name}`;
+    if (start === null) {
+      const target = mockBranches.find((b) => b.refname === refname);
+      if (!target) throw fail('notFound', `there is no branch “${name}”`);
+      if (refname !== currentRef) checkout(target, refname);
+      return null;
+    }
+    if (mockBranches.some((b) => b.refname === refname))
+      throw fail('internal', `git switch: fatal: a branch named '${name}' already exists`);
+    const from = start === 'HEAD' ? { ...currentBranch(), tree: new Map(head) } : null;
+    const base = from ?? mockBranches.find((b) => b.refname === start);
+    if (!base?.tree) throw fail('internal', `git switch: fatal: invalid reference: ${start}`);
+    checkout(
+      { refname, upstream: null, ahead: null, time: base.time ?? nowSec, tree: new Map(base.tree) },
+      refname,
+    );
+    const created = currentBranch();
+    if (created && track) {
+      created.upstream = shortRef(start);
+      created.ahead = 0;
+    }
+    return null;
+  },
+  git_stash_push: (a) => {
+    checkRepo(a);
+    if (gitFiles().length === 0) return null;
+    for (const p of new Set([...head.keys(), ...staged.keys(), ...filesAt(REPO)])) {
+      const h = head.get(p);
+      if (h === undefined) {
+        localFs.nodes.delete(p);
+        staged.delete(p);
+      } else {
+        if (textOf(p) !== h) writeRepoFile(p, h);
+        staged.set(p, h);
+      }
+    }
+    stashes++;
+    return hexHash(`stash:${String(stashes)}`).slice(0, 7);
   },
 };
 
