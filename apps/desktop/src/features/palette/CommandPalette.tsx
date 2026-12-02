@@ -374,6 +374,13 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 'toggleTerminal',
               )}
               {action(
+                t('shortcuts.runTask'),
+                <ListChecks />,
+                () => useEditor.setState({ quickOpen: { tabId: editorTab.id, mode: 'tasks' } }),
+                ['task', 'script', 'npm', 'make', 'build', 'test', 'cargo'],
+                'runTask',
+              )}
+              {action(
                 t('git.shortcut'),
                 <GitBranch />,
                 () => setSidebar(editorTab.id, 'git'),

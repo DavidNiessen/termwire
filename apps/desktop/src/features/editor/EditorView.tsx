@@ -280,6 +280,9 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
         if (ed) runSelection(tab.id, ed);
         break;
       }
+      case 'runTask':
+        useEditor.setState({ quickOpen: { tabId: tab.id, mode: 'tasks' } });
+        break;
       case 'markdownPreview':
         window.dispatchEvent(new CustomEvent('termwire:markdown-preview', { detail: g.id }));
         break;

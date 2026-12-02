@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 
 import { queryClient } from '@/lib/queries';
 import i18n from '@/lib/i18n';
-import type { PlatformInfo } from '@/lib/ipc';
+import type { FsSource, PlatformInfo } from '@/lib/ipc';
 import { useApp } from '@/stores/app';
 
 import { sendInput, terminalRegistry } from '../terminal/registry';
@@ -37,10 +37,14 @@ const RUNNERS: Record<string, string> = {
   tcl: 'tclsh %f',
 };
 
-/** Whether a local terminal on this device is Windows' (quoting differs there). */
-function windowsLocal(doc: EditorDoc): boolean {
-  if (doc.ref?.source.type !== 'local') return false;
+/** Whether a terminal for files of `source` is a Windows shell (quoting differs there). */
+export function windowsShell(source: FsSource | undefined): boolean {
+  if (source?.type !== 'local') return false;
   return queryClient.getQueryData<PlatformInfo>(['platform'])?.kind === 'windows';
+}
+
+function windowsLocal(doc: EditorDoc): boolean {
+  return windowsShell(doc.ref?.source);
 }
 
 /**
@@ -63,7 +67,7 @@ export function runCommand(doc: EditorDoc, windows = windowsLocal(doc)): string 
 }
 
 /** Sends `text` to the terminal panel of editor tab `tabId`, opening it if needed. */
-function toPanel(tabId: string, text: string): void {
+export function toPanel(tabId: string, text: string): void {
   const term = openTerminalPanel(tabId, `${text}\r`);
   if (!term?.existing) return;
   // An existing terminal takes it now; one still starting gets it once it has connected.

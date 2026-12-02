@@ -1008,7 +1008,8 @@
     "markdownPreview": "Toggle Markdown preview",
     "toggleTerminal": "Toggle terminal",
     "runFile": "Run file in terminal",
-    "runSelection": "Run selection in terminal"
+    "runSelection": "Run selection in terminal",
+    "runTask": "Run task"
   },
   "snippets": {
     "all": "All",
@@ -1817,7 +1818,13 @@
     "pasteImageSaveFirst": "Save the document first: pasted images are saved next to it.",
     "pasteImageTooLarge": "Images over 20 MB can't be pasted.",
     "pasteImageSaved": "Image saved as {{path}}",
-    "pasteImageFailed": "Couldn't save the image: {{error}}"
+    "pasteImageFailed": "Couldn't save the image: {{error}}",
+    "runTask": "Run task",
+    "noTasks": "No tasks found in this folder (package.json scripts, Makefile, justfile, Cargo, Go, Compose…).",
+    "tasksNoFolder": "Open a folder to run its tasks.",
+    "tasksFailed": "Couldn't read the folder's tasks.",
+    "taskPlaceholder": "Run a task of this folder…",
+    "lastTask": "Last run"
   },
   "markdown": {
     "mode": "Markdown view",

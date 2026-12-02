@@ -563,6 +563,28 @@ test.describe('editor', () => {
     await expect.poll(text).toMatch(/\$ whoami\s+you/);
   });
 
+  test('runs a task of the folder in the terminal panel', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
+    await expect(page.getByRole('tree', { name: 'Explorer' })).toBeVisible();
+    await page.getByRole('tree', { name: 'Explorer' }).click();
+    await page.keyboard.press('Control+Shift+F5');
+    const dialog = page.getByRole('dialog', { name: 'Run task' });
+    await expect(dialog.getByRole('option', { name: /build.*tsc.*package\.json/ })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible();
+    const text = () =>
+      page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+    await expect
+      .poll(text, { timeout: 10_000 })
+      .toContain(`cd ${HOME}/Projects/site && npm run build`);
+    // The last task is offered first.
+    await page.keyboard.press('Control+k');
+    await page.locator('[cmdk-input]').fill('Run task');
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('option').first()).toContainText('Last run');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

@@ -1008,7 +1008,8 @@
     "markdownPreview": "Markdown-Vorschau ein/aus",
     "toggleTerminal": "Terminal ein-/ausblenden",
     "runFile": "Datei im Terminal ausführen",
-    "runSelection": "Auswahl im Terminal ausführen"
+    "runSelection": "Auswahl im Terminal ausführen",
+    "runTask": "Task ausführen"
   },
   "snippets": {
     "all": "Alle",
@@ -1817,7 +1818,13 @@
     "pasteImageSaveFirst": "Speichere das Dokument zuerst: Eingefügte Bilder werden daneben gespeichert.",
     "pasteImageTooLarge": "Bilder über 20 MB können nicht eingefügt werden.",
     "pasteImageSaved": "Bild gespeichert als {{path}}",
-    "pasteImageFailed": "Das Bild konnte nicht gespeichert werden: {{error}}"
+    "pasteImageFailed": "Das Bild konnte nicht gespeichert werden: {{error}}",
+    "runTask": "Task ausführen",
+    "noTasks": "Keine Tasks in diesem Ordner gefunden (package.json-Skripte, Makefile, justfile, Cargo, Go, Compose…).",
+    "tasksNoFolder": "Öffne einen Ordner, um seine Tasks auszuführen.",
+    "tasksFailed": "Die Tasks des Ordners konnten nicht gelesen werden.",
+    "taskPlaceholder": "Einen Task dieses Ordners ausführen…",
+    "lastTask": "Zuletzt ausgeführt"
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

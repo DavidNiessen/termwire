@@ -95,6 +95,7 @@ export type ShortcutId =
   | 'toggleTerminal'
   | 'runFile'
   | 'runSelection'
+  | 'runTask'
   | 'problems'
   | 'sourceControl';
 
@@ -523,6 +524,13 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'editor',
     scope: 'editor',
     ...both('Shift+F5'),
+  },
+  {
+    id: 'runTask',
+    label: 'shortcuts.runTask',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+F5'),
   },
 ];
 

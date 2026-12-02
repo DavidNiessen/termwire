@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * "Go to file" (fuzzy search over the files of the tab's folder, recent and open files first,
- * `name:line` jumps to a line) and the language picker, in the command palette's style.
+ * `name:line` jumps to a line), the language picker and the task picker, in the command
+ * palette's style.
  */
 import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
@@ -20,8 +21,9 @@ import { fileName } from './fileTypes';
 import { fuzzyFilter, parseLineSuffix } from './fuzzy';
 import { languageName } from './languageNames';
 import { monacoIfLoaded } from './monaco/loader';
-import { openInEditor } from './open';
+import { openInEditor, parentPath } from './open';
 import { activeGroup, docKey, sameSource, sourceKey, updateDoc, useEditor } from './store';
+import { detectTasks, lastTask, runTask, type Task } from './tasks';
 
 const itemCls =
   'flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3';
@@ -211,6 +213,71 @@ function LanguagesMode({ tabId, close }: { tabId: string; close: () => void }) {
   );
 }
 
+/** The folder whose tasks are offered: the tab's folder, else the shown file's folder. */
+function taskFolder(tabId: string): FileRef | null {
+  const tab = useApp.getState().tabs.find((x) => x.id === tabId);
+  if (tab?.kind !== 'editor') return null;
+  if (tab.root) return tab.root;
+  const w = useEditor.getState().workspaces[tabId];
+  const docId = w ? activeGroup(w).active : null;
+  const ref = docId ? useEditor.getState().docs[docId]?.ref : null;
+  return ref ? { source: ref.source, path: parentPath(ref.path) } : null;
+}
+
+function TasksMode({ tabId, close }: { tabId: string; close: () => void }) {
+  const { t } = useTranslation();
+  const [dir] = useState(() => taskFolder(tabId));
+  const found = useQuery({
+    queryKey: ['tasks', dir ? sourceKey(dir.source) : 'none', dir?.path ?? ''],
+    queryFn: () => (dir ? detectTasks(dir) : Promise.resolve([])),
+    enabled: Boolean(dir),
+    staleTime: 10_000,
+    retry: false,
+  });
+  const last = dir ? lastTask(tabId, dir.path) : null;
+  const tasks: Task[] = found.data ?? [];
+  const listed = last ? [last, ...tasks.filter((x) => x.command !== last.command)] : tasks;
+  const run = (task: Task) => {
+    close();
+    if (dir) runTask(tabId, dir, task);
+  };
+  let empty: string = t('editor.noTasks');
+  if (!dir) empty = t('editor.tasksNoFolder');
+  else if (found.isLoading) empty = t('common.loading');
+  else if (found.isError) empty = t('editor.tasksFailed');
+  return (
+    <Command label={t('editor.runTask')} className="-mx-2" loop>
+      <Command.Input
+        autoFocus
+        placeholder={t('editor.taskPlaceholder')}
+        className="bg-surface-3 text-text placeholder:text-subtle mx-2 mb-2 h-10 w-[calc(100%-1rem)] rounded-xl px-3 text-sm outline-none"
+      />
+      <Command.List className="max-h-[50vh] overflow-y-auto px-2">
+        <Command.Empty className="text-subtle py-6 text-center text-[13px]">{empty}</Command.Empty>
+        {listed.map((task, i) => (
+          <Command.Item
+            key={`${task.source}\n${task.command}`}
+            value={`${task.name} ${task.source} ${task.command} ${String(i)}`}
+            onSelect={() => run(task)}
+            className={itemCls}
+          >
+            <span className="text-text min-w-0 shrink-0 truncate font-semibold">{task.name}</span>
+            <span className="text-subtle min-w-0 flex-1 truncate font-mono text-xs">
+              {task.detail ?? task.command}
+            </span>
+            {task === last ? (
+              <span className="text-accent-text shrink-0 text-[11px] font-bold">
+                {t('editor.lastTask')}
+              </span>
+            ) : null}
+            <span className="text-subtle shrink-0 text-xs">{task.source}</span>
+          </Command.Item>
+        ))}
+      </Command.List>
+    </Command>
+  );
+}
+
 /** The quick-open dialog of the editor tab it was opened for. */
 export function QuickOpen() {
   const { t } = useTranslation();
@@ -226,11 +293,19 @@ export function QuickOpen() {
           focusEditor(open.tabId);
         }
       }}
-      title={open.mode === 'languages' ? t('editor.changeLanguage') : t('editor.quickOpen')}
+      title={
+        open.mode === 'languages'
+          ? t('editor.changeLanguage')
+          : open.mode === 'tasks'
+            ? t('editor.runTask')
+            : t('editor.quickOpen')
+      }
       className="sm:top-[18%] sm:translate-y-0"
     >
       {open.mode === 'languages' ? (
         <LanguagesMode tabId={open.tabId} close={close} />
+      ) : open.mode === 'tasks' ? (
+        <TasksMode tabId={open.tabId} close={close} />
       ) : (
         <FilesMode tabId={open.tabId} close={close} />
       )}
