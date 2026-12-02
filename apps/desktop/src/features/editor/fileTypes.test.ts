@@ -2,10 +2,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  dataFlavour,
   detectLanguage,
   extensionOf,
   fileName,
   hasSource,
+  isTextual,
   languageFor,
   tableSeparator,
   viewerFor,
@@ -78,5 +80,24 @@ describe('file types', () => {
     expect(tableSeparator('a.csv', 'a;b;c')).toBe(';');
     expect(tableSeparator('a.csv', 'a,b,c')).toBe(',');
     expect(tableSeparator('a.csv', 'single')).toBe(',');
+  });
+
+  it('shows notebooks in their viewer, with JSON as their source', () => {
+    expect(viewerFor('analysis.ipynb')).toBe('notebook');
+    expect(languageFor('analysis.ipynb')).toBe('json');
+    expect(hasSource('analysis.ipynb', 'notebook')).toBe(true);
+    expect(isTextual('notebook')).toBe(true);
+    expect(isTextual('hex')).toBe(false);
+  });
+
+  it('offers the data tree for JSON and YAML', () => {
+    expect(dataFlavour('a.json', 'json')).toBe('json');
+    expect(dataFlavour('tsconfig.json', 'json')).toBe('json');
+    expect(dataFlavour('a.json5', 'json')).toBe('json5');
+    expect(dataFlavour('events.jsonl', 'json')).toBe('jsonl');
+    expect(dataFlavour('events.ndjson', 'json')).toBe('jsonl');
+    expect(dataFlavour('compose.yml', 'yaml')).toBe('yaml');
+    expect(dataFlavour('a.json', 'plaintext')).toBeNull();
+    expect(dataFlavour('Cargo.toml', 'toml')).toBeNull();
   });
 });

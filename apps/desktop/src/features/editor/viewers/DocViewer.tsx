@@ -10,13 +10,16 @@ import { EmptyState } from '@/components/ui/misc';
 
 import { CodeEditor } from '../CodeEditor';
 import { ensureLoaded, reloadDoc } from '../documents';
+import { dataFlavour } from '../fileTypes';
 import type { EditorDoc } from '../store';
+import { DataView } from './DataView';
 import { DiffViewer } from './DiffViewer';
 import { HexViewer } from './HexViewer';
 import { LogViewer } from './LogViewer';
 import { ImageViewer } from './ImageViewer';
 import { MarkdownView } from './MarkdownView';
 import { MediaViewer } from './MediaViewer';
+import { NotebookView } from './NotebookView';
 import { TableView } from './TableView';
 
 // pdf.js is large: loaded with the first PDF.
@@ -78,7 +81,16 @@ export function DocViewer({ tabId, groupId, doc, visible }: Props) {
       return <HexViewer doc={doc} />;
     case 'log':
       return <LogViewer doc={doc} />;
-    case 'text':
+    case 'notebook':
+      return <NotebookView tabId={tabId} groupId={groupId} doc={doc} visible={visible} />;
+    case 'text': {
+      // JSON and YAML: the editor with its data tree.
+      const flavour = dataFlavour(doc.name, doc.language);
+      if (flavour)
+        return (
+          <DataView tabId={tabId} groupId={groupId} doc={doc} visible={visible} flavour={flavour} />
+        );
       return <CodeEditor tabId={tabId} groupId={groupId} docId={doc.id} visible={visible} />;
+    }
   }
 }

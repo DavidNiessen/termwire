@@ -1161,6 +1161,87 @@
   background: var(--surface-3);
 }
 
+/* HTML outputs of notebook cells (features/editor/viewers/NotebookView.tsx): tables as pandas makes them. */
+.nb-html {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.nb-html table {
+  font-variant-numeric: tabular-nums;
+}
+.nb-html :where(th, td) {
+  padding: 0.25em 0.7em;
+  text-align: right;
+}
+
+/* Terminal colours in notebook outputs (features/editor/viewers/ansi.ts). */
+.ansi-fg-0 {
+  color: var(--text-subtle);
+}
+.ansi-fg-1,
+.ansi-fg-9 {
+  color: var(--danger);
+}
+.ansi-fg-2,
+.ansi-fg-10 {
+  color: var(--success);
+}
+.ansi-fg-3,
+.ansi-fg-11 {
+  color: var(--warning);
+}
+.ansi-fg-4,
+.ansi-fg-12 {
+  color: var(--info);
+}
+.ansi-fg-5,
+.ansi-fg-13 {
+  color: var(--accent-text);
+}
+.ansi-fg-6,
+.ansi-fg-14 {
+  color: rgb(20 160 170);
+}
+.ansi-fg-7,
+.ansi-fg-15 {
+  color: var(--text-muted);
+}
+.ansi-fg-8 {
+  color: var(--text-subtle);
+}
+.ansi-bg-0,
+.ansi-bg-8 {
+  background: var(--surface-3);
+}
+.ansi-bg-1,
+.ansi-bg-9 {
+  background: var(--danger-soft);
+}
+.ansi-bg-2,
+.ansi-bg-10 {
+  background: var(--success-soft);
+}
+.ansi-bg-3,
+.ansi-bg-11 {
+  background: var(--warning-soft);
+}
+.ansi-bg-4,
+.ansi-bg-12 {
+  background: var(--info-soft);
+}
+.ansi-bg-5,
+.ansi-bg-13 {
+  background: var(--accent-soft);
+}
+.ansi-bg-6,
+.ansi-bg-14 {
+  background: rgb(20 160 170 / 0.18);
+}
+.ansi-bg-7,
+.ansi-bg-15 {
+  background: var(--surface-4);
+}
+
 /* Selectable text over a rendered PDF page (pdf.js TextLayer, features/editor/viewers/PdfViewer.tsx). */
 .pdf-text-layer {
   position: absolute;

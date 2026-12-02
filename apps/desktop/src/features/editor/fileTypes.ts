@@ -1,19 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * What a file is: which viewer shows it (text editor, markdown, image, video, audio, PDF,
- * table, hex) and, for text, which language highlights it. Decided from the file name first
- * (extension, well-known names such as `Dockerfile`), then from the first line (`#!` shebangs,
- * editor modelines) once the content is known.
+ * table, hex, Jupyter notebook) and, for text, which language highlights it (and whether the
+ * editor offers a data tree). Decided from the file name first (extension, well-known names such
+ * as `Dockerfile`), then from the first line (`#!` shebangs, editor modelines) once the content
+ * is known.
  */
 
 export type ViewerKind =
-  'text' | 'markdown' | 'image' | 'video' | 'audio' | 'pdf' | 'table' | 'hex' | 'log';
+  'text' | 'markdown' | 'image' | 'video' | 'audio' | 'pdf' | 'table' | 'hex' | 'log' | 'notebook';
+
+/** Viewers that show the file's text (read into an editor model). */
+export function isTextual(viewer: ViewerKind | 'diff'): boolean {
+  return viewer === 'text' || viewer === 'markdown' || viewer === 'table' || viewer === 'notebook';
+}
+
+/** How the text editor's data tree reads a file (`null`: no tree). */
+export type DataFlavour = 'json' | 'json5' | 'jsonl' | 'yaml';
 
 /** File-name extensions (lower case, without the dot) per language id. */
 const LANGUAGE_EXTENSIONS: Record<string, string[]> = {
   typescript: ['ts', 'tsx', 'cts', 'mts'],
   javascript: ['js', 'jsx', 'mjs', 'cjs', 'es6'],
-  json: ['json', 'jsonc', 'json5', 'jsonl', 'ndjson', 'har', 'webmanifest', 'code-workspace'],
+  json: [
+    'json',
+    'jsonc',
+    'json5',
+    'jsonl',
+    'ndjson',
+    'har',
+    'webmanifest',
+    'code-workspace',
+    'ipynb',
+  ],
   html: ['html', 'htm', 'xhtml', 'shtml'],
   css: ['css'],
   scss: ['scss', 'sass'],
@@ -297,6 +316,7 @@ export function viewerFor(name: string): ViewerKind {
   if (AUDIO.includes(ext)) return 'audio';
   if (ext === 'pdf') return 'pdf';
   if (TABLE.includes(ext)) return 'table';
+  if (ext === 'ipynb') return 'notebook';
   if (BINARY.includes(ext)) return 'hex';
   if (languageFor(name) === 'markdown' || languageFor(name) === 'mdx') return 'markdown';
   return 'text';
@@ -304,10 +324,18 @@ export function viewerFor(name: string): ViewerKind {
 
 /** Whether a file shown by `viewer` can also be opened as text (source of an SVG, a CSV…). */
 export function hasSource(name: string, viewer: ViewerKind): boolean {
-  if (viewer === 'text' || viewer === 'markdown' || viewer === 'table' || viewer === 'log')
-    return true;
+  if (isTextual(viewer) || viewer === 'log') return true;
   const ext = extensionOf(name);
   return ext === 'svg';
+}
+
+/** Whether (and how) the text editor shows a file in `language` as a data tree. */
+export function dataFlavour(name: string, language: string): DataFlavour | null {
+  if (language === 'yaml') return 'yaml';
+  if (language !== 'json') return null;
+  const ext = extensionOf(name);
+  if (ext === 'jsonl' || ext === 'ndjson') return 'jsonl';
+  return ext === 'json5' ? 'json5' : 'json';
 }
 
 /** The highlighting language for a file name (`plaintext` if unknown). */

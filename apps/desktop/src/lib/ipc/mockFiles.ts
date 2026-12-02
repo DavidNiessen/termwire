@@ -8,7 +8,125 @@
 export const SAMPLE_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAKSUlEQVR42pXVYcf6jqPH8f8DG2OMMcZujPktZUypmFIpY5oW07TsMuaaaxeJRCKRSCQSb5E4T+ic+N85nHOc75f3A3jd+nz+9Y9ARaAmYAs4AnWBpkBbwBXoCPQEBgIjAU/AFxgLTASmApHATGAusBD4EsgEcoFvgR+BX4GlwEpgLbAR2ArsBPYCB4GjwEngLHARuArcBO4CDwEEngIvgbfAv/4RqYjURGwRR6Qu0hRpi7giHZGeyEBkJOKJ+CJjkYnIVCQSmYnMRRYiXyKZSC7yLfIj8iuyFFmJrEU2IluRnche5CByFDmJnEUuIleRm8hd5CGCyFPkJfIWPyCJikRNwpZwJOoSTYm2hCvRkehJDCRGEp6ELzGWmEhMJSKJmcRcYiHxJZFJ5BLfEj8SvxJLiZXEWmIjsZXYSewlDhJHiZPEWeIicZW4SdwlHhJIPCVeEm/pA5KpyNRkbBlHpi7TlGnLuDIdmZ7MQGYk48n4MmOZicxUJpKZycxlFjJfMplMLvMt8yPzK7OUWcmsZTYyW5mdzF7mIHOUOcmcZS4yV5mbzF3mIYPMU+Yl85Y/IIWKQk3BVnAU6gpNhbaCq9BR6CkMFEYKnoKvMFaYKEwVIoWZwlxhofClkCnkCt8KPwq/CkuFlcJaYaOwVdgp7BUOCkeFk8JZ4aJwVbgp3BUeCig8FV4Kb+UDUqmo1FRsFUelrtJUaau4Kh2VnspAZaTiqfgqY5WJylQlUpmpzFUWKl8qmUqu8q3yo/KrslRZqaxVNipblZ3KXuWgclQ5qZxVLipXlZvKXeWhgspT5aXyVj8gjYpGTcPWcDTqGk2Ntoar0dHoaQw0Rhqehq8x1phoTDUijZnGXGOh8aWRaeQa3xo/Gr8aS42Vxlpjo7HV2GnsNQ4aR42TxlnjonHVuGncNR4aaDw1Xhpv7QPSqejUdGwdR6eu09Rp67g6HZ2ezkBnpOPp+DpjnYnOVCfSmenMdRY6XzqZTq7zrfOj86uz1FnprHU2Oludnc5e56Bz1DnpnHUuOledm85d56GDzlPnpfPWPyCDikHNwDZwDOoGTYO2gWvQMegZDAxGBp6BbzA2mBhMDSKDmcHcYGHwZZAZ5AbfBj8GvwZLg5XB2mBjsDXYGewNDgZHg5PB2eBicDW4GdwNHgYYPA1eBm/jAzKpmNRMbBPHpG7SNGmbuCYdk57JwGRk4pn4JmOTicnUJDKZmcxN/vM//vmfLU1WJmuTjcnWZGeyNzmYHE1OJmeTi8nV5GZyN3mYYPI0eZm8zQ/IomJRs7AtHIu6RdOibeFadCx6FgOLkYVn4VuMLSYWU4vI+t8p/721xcZia7Gz2FscLI4WJ4uzxcXianGzuFs8LLB4Wrws3tYHVKVSpVbFruJUqVdpVmlXcat0qvSqDKqMqnhV/CrjKpMq0+r/r/l3myrbKrsq+yqHKscqpyrnKpcq1yq3KvcqjypUeVZ5VXlXPyCbik3NxrZxbOo2TZu2jWvTsenZDGxGNp6NbzO2mdhM7T8G2WxtdjZ7m4PN0eZkc7a52FxtbjZ3m4cNNk+bl83b/oAcKg41B9vBcag7NB3aDq5Dx6HnMHAYOXgOvsPYYeL8qebfbR12DnuHg8PR4eRwdrg4XB1uDneHhwMOT4eXw9v5gBpUGtQa2A2cBvUGzQbtBm6DToNeg0GDUQOvgd9g3GDS+EtQg12DfYNDg2ODU4Nzg0uDa4Nbg3uDRwMaPBu8GrwbH1CLSotaC7uF06Leotmi3cJt0WnRazFoMWrhtfBbjFtMWn8JarFrsW9xaHFscWpxbnFpcW1xa3Fv8WhBi2eLV4t36wNyqbjUXGwXx6Xu0nRpu7guHZeey8Bl5OK5+C5jl4n7lyCXncve5eBydDm5nF0uLleXm8vd5eGCy9Pl5fJ2P6AulS61LnYXp0u9S7NLu4vbpdOl12XQZdTF6+J3GXeZdP8S1GXXZd/l0OXY5dTl3OXS5drl1uXe5dGFLs8ury7v7gfUp9Kn1sfu4/Sp92n2afdx+3T69PoM+oz6eH38PuM+k/5fgvrs+uz7HPoc+5z6nPtc+lz73Prc+zz60OfZ59Xn3f+AhlSG1IbYQ5wh9SHNIe0h7pDOkN6QwZDREG+IP2Q8ZDL8S9CQ3ZD9kMOQ45DTkPOQy5DrkNuQ+5DHEIY8h7yGvIcfkEfFo+ZhezgedY+mR9vD9eh49DwGHiMPz8P3GHtMPKbeH++Qx9Zj57H3OHgcPU4eZ4+Lx9Xj5nH3eHjg8fR4eby9D8in4lPzsX0cn7pP06ft4/p0fHo+A5+Rj+fj+4x9Jj5T/49BPlufnc/e5+Bz9Dn5nH0uPlefm8/d5+GDz9Pn5fP2P6CASkAtwA5wAuoBzYB2gBvQCegFDAJGAV6AHzAOmARMA6LgD74sYBOwDdgF7AMOAceAU8A54BJwDbgF3AMeAQQ8A14B7+ADCqmE1ELsECekHtIMaYe4IZ2QXsggZBTihfgh45BJyDQkCpmFzMP/4+1DViHrkE3INmQXsg85hBxDTiHnkEvINeQWcg95hBDyDHmFvMMPKKISUYuwI5yIekQzoh3hRnQiehGDiFGEF+FHjCMmEdOIKGIWMY9YRHxFZBF5xHfET8RvxDJiFbGO2ERsI3YR+4hDxDHiFHGOuERcI24R94hHBBHPiFfEO/qAYioxtRg7xompxzRj2jFuTCemFzOIGcV4MX7MOGYSM42JYmYx85hFzFdMFpPHfMf8xPzGLGNWMeuYTcw2ZhezjznEHGNOMeeYS8w15hZzj3nEEPOMecW84w8ooZJQS7ATnIR6QjOhneAmdBJ6CYOEUYKX4CeMEyYJ04QoYZYwT1gkfCVkCXnCd8JPwm/CMmGVsE7YJGwTdgn7hEPCMeGUcE64JFwTbgn3hEcCCc+EV8I7+YBSKim1FDvFSamnNFPaKW5KJ6WXMkgZpXgpfso4ZZIyTYlSZinzlEXKV0qWkqd8p/yk/KYsU1Yp65RNyjZll7JPOaQcU04p55RLyjXllnJPeaSQ8kx5pbzTDyijklHLsDOcjHpGM6Od4WZ0MnoZg4xRhpfhZ4wzJhnTjChjljHPWGR8ZWQZecZ3xk/Gb8YyY5WxzthkbDN2GfuMQ8Yx45RxzrhkXDNuGfeMRwYZz4xXxjv7gHIqObUcO8fJqec0c9o5bk4np5czyBnleDl+zjhnkjPNiXJmOfOcRc5XTpaT53zn/OT85ixzVjnrnE3ONmeXs8855BxzTjnnnEvONeeWc8955JDzzHnlvPMPqKBSUCuwC5yCekGzoF3gFnQKegWDglGBV+AXjAsmBdOCqGBWMC9YFHwVZAV5wXfBT8FvwbJgVbAu2BRsC3YF+4JDwbHgVHAuuBRcC24F94JHAQXPglfBu/iASioltRK7xCmplzRL2iVuSaekVzIoGZV4JX7JuGRSMi2JSmYl85JFyVdJVpKXfJf8lPyWLEtWJeuSTcm2ZFeyLzmUHEtOJeeSS8m15FZyL3mUUPIseZW8S/4LSzn7wUcEak4AAAAASUVORK5CYII=';
 
+/** A small Jupyter notebook: markdown, a stream and an HTML table, an image and an error. */
+export const SAMPLE_NOTEBOOK = JSON.stringify(
+  {
+    cells: [
+      {
+        cell_type: 'markdown',
+        metadata: {},
+        source: [
+          '# Uptime report\n',
+          '\n',
+          'Checks from **all regions**, see [the docs](#uptime-report).',
+        ],
+      },
+      {
+        cell_type: 'code',
+        execution_count: 1,
+        metadata: {},
+        source: [
+          'hosts = {"api-prod-eu-1": 99.98, "db-primary": 99.99}\n',
+          'for host, up in hosts.items():\n',
+          '    print(host, up)\n',
+          'table(hosts)',
+        ],
+        outputs: [
+          {
+            output_type: 'stream',
+            name: 'stdout',
+            text: ['api-prod-eu-1 99.98\n', 'db-primary 99.99\n'],
+          },
+          {
+            output_type: 'execute_result',
+            execution_count: 1,
+            metadata: {},
+            data: {
+              'text/plain': ['host  uptime'],
+              'text/html': [
+                '<style>.dataframe td { color: red }</style>',
+                '<table class="dataframe"><thead><tr><th>host</th><th>uptime</th></tr></thead>',
+                '<tbody><tr><td>api-prod-eu-1</td><td>99.98</td></tr><tr><td>db-primary</td><td>99.99</td></tr></tbody></table>',
+                '<script>window.__notebookScript = true;</script>',
+                '<img src="https://tracker.example/pixel.png" onerror="window.__notebookScript = true">',
+              ],
+            },
+          },
+        ],
+      },
+      {
+        cell_type: 'code',
+        execution_count: 2,
+        metadata: {},
+        source: ['plot(hosts)'],
+        outputs: [
+          {
+            output_type: 'display_data',
+            metadata: {},
+            data: { 'image/png': SAMPLE_PNG, 'text/plain': ['<Figure size 480x320>'] },
+          },
+        ],
+      },
+      {
+        cell_type: 'code',
+        execution_count: 3,
+        metadata: {},
+        source: ['1 / 0'],
+        outputs: [
+          {
+            output_type: 'error',
+            ename: 'ZeroDivisionError',
+            evalue: 'division by zero',
+            traceback: [
+              '\u001b[0;31m---------------------------------------------------------------------------\u001b[0m',
+              '\u001b[0;31mZeroDivisionError\u001b[0m                         Traceback (most recent call last)',
+              'Cell \u001b[0;32mIn[3], line 1\u001b[0m\n\u001b[0;32m----> 1\u001b[0m \u001b[38;5;241m1\u001b[39m \u001b[38;5;241m/\u001b[39m \u001b[38;5;241m0\u001b[39m\n',
+              '\u001b[0;31mZeroDivisionError\u001b[0m: division by zero',
+            ],
+          },
+        ],
+      },
+    ],
+    metadata: {
+      kernelspec: { display_name: 'Python 3', language: 'python', name: 'python3' },
+      language_info: { name: 'python', version: '3.12.4' },
+    },
+    nbformat: 4,
+    nbformat_minor: 5,
+  },
+  null,
+  1,
+);
+
 export const LOCAL_FILES: Record<string, string> = {
+  'Projects/data/inventory.json': `{
+  "region": "eu-central",
+  "updated": "2026-12-01T10:00:00Z",
+  "hosts": [
+    { "name": "api-prod-eu-1", "role": "api", "cpus": 8, "tags": ["prod", "edge"], "backup": null },
+    { "name": "db-primary", "role": "database", "cpus": 32, "tags": ["prod"], "backup": "nightly" },
+    { "name": "cache-1", "role": "cache", "cpus": 4, "tags": [], "backup": null }
+  ],
+  "limits": { "requests per second": 1200, "burst": 2400, "strict": true }
+}
+`,
+  'Projects/data/services.yaml': `# Services of the API stack
+services:
+  api:
+    image: ghcr.io/example/api:latest
+    replicas: 3
+    ports:
+      - "8080:8080"
+  worker:
+    image: ghcr.io/example/worker:latest
+    replicas: 2
+    enabled: false
+`,
+  'Projects/data/events.jsonl': `{"time": "2026-12-01T10:00:01Z", "level": "error", "msg": "db timeout"}
+{"time": "2026-12-01T10:02:13Z", "level": "warn", "msg": "retrying"}
+{"time": "2026-12-01T10:02:14Z", "level": "info", "msg": "connected"}
+`,
+  'Projects/data/report.ipynb': SAMPLE_NOTEBOOK,
   'Documents/notes.md': `# Notes
 
 Things to remember for the **release**:

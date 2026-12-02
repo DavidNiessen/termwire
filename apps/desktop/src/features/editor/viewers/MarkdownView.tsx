@@ -61,6 +61,22 @@ export function loadImages(el: HTMLElement, ref: FileRef, cancelled: () => boole
   }
 }
 
+/** Highlights the fenced code blocks (`language-…`) of rendered markdown like the editor. */
+export function highlightCode(el: HTMLElement, cancelled: () => boolean): void {
+  void loadMonaco().then((monaco) => {
+    for (const code of el.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
+      const lang = /language-([\w+-]+)/.exec(code.className)?.[1] ?? '';
+      const known = monaco.languages
+        .getLanguages()
+        .find((l) => l.id === lang || l.aliases?.includes(lang));
+      if (!known) continue;
+      void monaco.editor.colorize(code.textContent, known.id, { tabSize: 2 }).then((colored) => {
+        if (!cancelled()) code.innerHTML = colored;
+      });
+    }
+  });
+}
+
 /** The mode of each Markdown document (until it is closed). */
 const useModes = create<{ byDoc: Record<string, MarkdownMode> }>()(() => ({ byDoc: {} }));
 
@@ -297,18 +313,7 @@ function Preview({
     if (!el) return;
     let cancelled = false;
     if (doc.ref) loadImages(el, doc.ref, () => cancelled);
-    void loadMonaco().then((monaco) => {
-      for (const code of el.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
-        const lang = /language-([\w+-]+)/.exec(code.className)?.[1] ?? '';
-        const known = monaco.languages
-          .getLanguages()
-          .find((l) => l.id === lang || l.aliases?.includes(lang));
-        if (!known) continue;
-        void monaco.editor.colorize(code.textContent, known.id, { tabSize: 2 }).then((colored) => {
-          if (!cancelled) code.innerHTML = colored;
-        });
-      }
-    });
+    highlightCode(el, () => cancelled);
     el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((box) => {
       box.disabled = false;
     });
