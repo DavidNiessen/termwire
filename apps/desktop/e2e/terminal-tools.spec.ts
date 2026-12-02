@@ -112,7 +112,8 @@ test('opens suggestions below a prompt near the top and above one at the bottom'
 }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await page.setViewportSize({ width: 1440, height: 760 });
-  await openRouter(page);
+  // Classic: the prompt follows the output, so it can be near the top of the pane.
+  await openRouter(page, { inputPosition: 'classic' });
   const popup = page.getByTestId('autocomplete');
   const options = popup.getByRole('option');
   const live = page.locator('.vp-live');
@@ -339,7 +340,8 @@ test('a trigger notifies about a matching line of output', async ({ page, isMobi
 test('uploads a file dropped on an SSH terminal into its directory', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no file drag and drop');
   await openRouter(page);
-  const box = await page.locator('.terminal-host').boundingBox();
+  // Anywhere over the pane (the terminal itself may sit at its bottom, under the blocks).
+  const box = await page.getByTestId('terminal-scroll').boundingBox();
   if (!box) throw new Error('no terminal');
   await page.evaluate(
     ([x, y]) =>
@@ -900,7 +902,7 @@ test('input position: pinned to the top lists the blocks under the prompt, newes
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('input position');
   const position = page.getByRole('radiogroup', { name: 'Input position' });
-  await expect(position.getByRole('radio', { name: 'Classic' })).toHaveAttribute(
+  await expect(position.getByRole('radio', { name: 'Pinned to bottom' })).toHaveAttribute(
     'aria-checked',
     'true',
   );
@@ -1000,7 +1002,7 @@ test('input position: pinned to the top lists the blocks under the prompt, newes
 
 test('input position: classic follows the output down from the top', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
-  await openRouter(page);
+  await openRouter(page, { inputPosition: 'classic' });
   const scroll = page.getByTestId('terminal-scroll');
   await expect(scroll).toHaveAttribute('data-input', 'classic');
   await page.keyboard.type('echo one\r');

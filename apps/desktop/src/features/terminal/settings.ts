@@ -132,7 +132,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   commandBlocks: true,
   blockRendering: true,
   blockStatus: false,
-  inputPosition: 'classic',
+  inputPosition: 'bottom',
   notifyAfterSeconds: 10,
   aiHashPrompt: true,
   contextBar: false,
