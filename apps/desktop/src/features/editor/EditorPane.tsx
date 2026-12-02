@@ -8,10 +8,16 @@
  * changed on disk and takes files dropped from the system's file manager.
  */
 import {
+  ArrowRightToLine,
   Binary,
   Check,
+  CheckCheck,
+  Clipboard,
+  ClipboardCopy,
   Columns2,
   Copy,
+  Eye,
+  FileDiff,
   FileText,
   FolderSearch,
   FolderOpen,
@@ -21,7 +27,9 @@ import {
   RefreshCw,
   Rows2,
   Save,
+  ScrollText,
   SquareTerminal,
+  SquareX,
   X,
 } from 'lucide-react';
 import type { TFunction } from 'i18next';
@@ -185,11 +193,13 @@ function docMenu(
     },
     {
       label: t('tabs.closeOthers'),
+      icon: <SquareX />,
       disabled: others.length === 0,
       onSelect: () => void closeDocs(paneId, others),
     },
     {
       label: t('tabs.closeRight'),
+      icon: <ArrowRightToLine />,
       disabled: right.length === 0,
       onSelect: () => void closeDocs(paneId, right),
     },
@@ -233,6 +243,7 @@ function viewerItems(t: TFunction, doc: EditorDoc) {
   if (doc.ref && doc.viewer !== 'diff' && !doc.binary && fitting !== doc.viewer) {
     items.push({
       label: t('editor.openWithViewer', { viewer: t(`viewer.kinds.${fitting}`) }),
+      icon: <Eye />,
       onSelect: () => switchViewer(doc.id, fitting),
     });
   }
@@ -241,7 +252,11 @@ function viewerItems(t: TFunction, doc: EditorDoc) {
     !doc.binary &&
     (doc.viewer === 'text' || doc.viewer === 'markdown' || doc.viewer === 'table')
   ) {
-    items.push({ label: t('log.openAsLog'), onSelect: () => switchViewer(doc.id, 'log') });
+    items.push({
+      label: t('log.openAsLog'),
+      icon: <ScrollText />,
+      onSelect: () => switchViewer(doc.id, 'log'),
+    });
   }
   if (doc.ref && doc.viewer === 'archive') {
     items.push({
@@ -280,13 +295,18 @@ function paneMenu(
   return [
     {
       label: t('editor.closeSaved'),
+      icon: <CheckCheck />,
       onSelect: () =>
         void closeDocs(
           tab.id,
           pane.docs.filter((d) => !docs[d]?.dirty),
         ),
     },
-    { label: t('editor.closeAll'), onSelect: () => void closeDocs(tab.id, pane.docs) },
+    {
+      label: t('editor.closeAll'),
+      icon: <SquareX />,
+      onSelect: () => void closeDocs(tab.id, pane.docs),
+    },
     { separator: true },
     {
       label: t('shortcuts.splitRight'),
@@ -322,6 +342,7 @@ function paneMenu(
             ? [
                 {
                   label: t('explorer.copyRelativePath'),
+                  icon: <ClipboardCopy />,
                   onSelect: () => void copyText(relative),
                 },
               ]
@@ -355,12 +376,14 @@ function paneMenu(
             ? [
                 {
                   label: t('editor.compareWithClipboard'),
+                  icon: <Clipboard />,
                   onSelect: () => void openDiffWithClipboard(doc.id, tab.id),
                 },
                 ...(ref
                   ? [
                       {
                         label: t('editor.compareWithFile'),
+                        icon: <FileDiff />,
                         onSelect: () => void compareWithFile(doc.id, tab.id),
                       },
                     ]
