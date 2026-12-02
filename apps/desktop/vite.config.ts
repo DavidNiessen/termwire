@@ -36,6 +36,9 @@ export default defineConfig({
     sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
     // Monaco's core is one chunk of about 4 MB; it is loaded only when the first editor opens.
     chunkSizeWarningLimit: 5000,
+    // The file icons stay separate files, each loaded the first time it is shown, rather than
+    // data URIs in the main chunk (there are a few hundred of them).
+    assetsInlineLimit: (file) => (file.includes('/src/assets/file-icons/') ? false : undefined),
   },
   // Monaco's and pdf.js' workers are ES modules.
   worker: { format: 'es' },

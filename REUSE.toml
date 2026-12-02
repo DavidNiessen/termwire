@@ -15,6 +15,14 @@ precedence = "override"
 SPDX-FileCopyrightText = "The respective font authors"
 SPDX-License-Identifier = "OFL-1.1"
 
+# File and folder icons: a subset of the Material Icon Theme's SVGs (version 5.40.0,
+# github.com/material-extensions/vscode-material-icon-theme), optimized with svgo.
+[[annotations]]
+path = ["apps/desktop/src/assets/file-icons/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2025 Material Extensions"
+SPDX-License-Identifier = "MIT"
+
 # Converted from the Fig autocomplete specs (github.com/withfig/autocomplete) by
 # crates/term-intel/tools/import-fig.mjs.
 [[annotations]]

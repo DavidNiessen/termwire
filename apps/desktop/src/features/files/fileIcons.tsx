@@ -1,172 +1,127 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Icons for files and folders, by kind and type (shared by the trees and SFTP). */
-import {
-  File,
-  FileArchive,
-  FileBraces,
-  FileCode,
-  FileCog,
-  FileDatabase,
-  FileDiff,
-  FileImage,
-  FileKey,
-  FileLock,
-  FileMusic,
-  FileSpreadsheet,
-  FileSymlink,
-  FileTerminal,
-  FileText,
-  FileType,
-  FileVideoCamera,
-  Folder,
-  FolderGit,
-  FolderOpen,
-  NotebookText,
-} from 'lucide-react';
-import type { ComponentType } from 'react';
+/**
+ * Icons for files and folders (shared by the trees, the file explorer, tabs, quick open, search
+ * and the git views): a coloured icon per file type and well-known folder, from a vendored
+ * subset of the Material Icon Theme (MIT, see REUSE.toml); `fileIconMap.ts` picks the icon.
+ * Each SVG is its own asset, loaded the first time it is shown; unknown files and plain folders
+ * get a monochrome icon in the theme's colour.
+ */
+import { FileSymlink } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
 
 import { cn } from '@/lib/cn';
 
-import { extensionOf, fileName, languageFor, viewerFor } from '../editor/fileTypes';
+import {
+  fileIconId,
+  folderIconId,
+  GENERIC_FILE,
+  GENERIC_FOLDER,
+  themedIconId,
+} from './fileIconMap';
 
-type Icon = ComponentType<{ className?: string }>;
+/** The URL of each vendored icon by id (`typescript` → the asset of `typescript.svg`). */
+const ICON_URLS: ReadonlyMap<string, string> = new Map(
+  Object.entries(
+    import.meta.glob<string>('../../assets/file-icons/*.svg', {
+      eager: true,
+      query: '?url',
+      import: 'default',
+    }),
+  ).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1, -'.svg'.length), url]),
+);
 
-const CODE_LANGS = new Set([
-  'typescript',
-  'javascript',
-  'python',
-  'rust',
-  'go',
-  'java',
-  'kotlin',
-  'scala',
-  'swift',
-  'c',
-  'cpp',
-  'objective-c',
-  'csharp',
-  'fsharp',
-  'vb',
-  'php',
-  'ruby',
-  'perl',
-  'lua',
-  'r',
-  'julia',
-  'dart',
-  'elixir',
-  'clojure',
-  'scheme',
-  'html',
-  'css',
-  'scss',
-  'less',
-  'graphql',
-  'sql',
-  'proto',
-  'hcl',
-  'sol',
-  'systemverilog',
-  'verilog',
-  'wgsl',
-  'mdx',
-  'xml',
-  'pug',
-  'handlebars',
-  'twig',
-  'liquid',
-  'razor',
-  'coffeescript',
-  'pascal',
-  'tcl',
-  'apex',
-  'abap',
-  'bicep',
-]);
-
-const ARCHIVES = [
-  'zip',
-  'gz',
-  'tgz',
-  'bz2',
-  'xz',
-  'zst',
-  '7z',
-  'rar',
-  'tar',
-  'jar',
-  'war',
-  'deb',
-  'rpm',
-  'apk',
-  'dmg',
-  'iso',
-];
-const KEYS = ['pem', 'key', 'crt', 'cer', 'der', 'p12', 'pfx', 'pub', 'gpg', 'asc', 'kdbx'];
-const DATABASES = ['sqlite', 'sqlite3', 'db', 'mdb', 'parquet'];
-const FONTS = ['ttf', 'otf', 'woff', 'woff2', 'eot'];
-
-/** Icon and colour (a design-token text colour) for a file name. */
-export function fileIconFor(name: string): { icon: Icon; tone: string } {
-  const base = fileName(name).toLowerCase();
-  const ext = extensionOf(base);
-  if (
-    base.startsWith('id_') ||
-    KEYS.includes(ext) ||
-    base === 'authorized_keys' ||
-    base === 'known_hosts'
-  )
-    return { icon: FileKey, tone: 'text-warning' };
-  if (base.endsWith('.lock') || base === 'package-lock.json')
-    return { icon: FileLock, tone: 'text-subtle' };
-  if (ARCHIVES.includes(ext)) return { icon: FileArchive, tone: 'text-warning' };
-  if (DATABASES.includes(ext)) return { icon: FileDatabase, tone: 'text-info' };
-  if (FONTS.includes(ext)) return { icon: FileType, tone: 'text-muted' };
-  const viewer = viewerFor(base);
-  if (viewer === 'image') return { icon: FileImage, tone: 'text-success' };
-  if (viewer === 'video') return { icon: FileVideoCamera, tone: 'text-danger' };
-  if (viewer === 'audio') return { icon: FileMusic, tone: 'text-danger' };
-  if (viewer === 'pdf') return { icon: FileText, tone: 'text-danger' };
-  if (viewer === 'table') return { icon: FileSpreadsheet, tone: 'text-success' };
-  if (viewer === 'markdown') return { icon: FileText, tone: 'text-info' };
-  if (viewer === 'notebook') return { icon: NotebookText, tone: 'text-warning' };
-  const lang = languageFor(base);
-  if (lang === 'json' || lang === 'yaml' || lang === 'toml')
-    return { icon: FileBraces, tone: 'text-warning' };
-  if (
-    lang === 'shell' ||
-    lang === 'powershell' ||
-    lang === 'bat' ||
-    lang === 'makefile' ||
-    lang === 'dockerfile'
-  )
-    return { icon: FileTerminal, tone: 'text-success' };
-  if (lang === 'ini' || lang === 'dotenv' || lang === 'nginx' || lang === 'ignore')
-    return { icon: FileCog, tone: 'text-muted' };
-  if (lang === 'diff') return { icon: FileDiff, tone: 'text-info' };
-  if (CODE_LANGS.has(lang)) return { icon: FileCode, tone: 'text-accent-text' };
-  if (lang === 'log' || lang === 'plaintext') return { icon: FileText, tone: 'text-muted' };
-  return { icon: File, tone: 'text-muted' };
+/** The URL of icon `id` for the theme, if it is one of the vendored icons. */
+export function iconUrl(id: string, light = false): string | undefined {
+  return ICON_URLS.get(themedIconId(id, light)) ?? ICON_URLS.get(id);
 }
 
-/** The icon of a file or folder entry. */
+// Whether the light theme is on (`data-theme` on <html>, set by the app), for the few icons
+// with a light variant. One observer for every icon.
+const themeListeners = new Set<() => void>();
+let themeObserver: MutationObserver | null = null;
+
+function subscribeTheme(listener: () => void): () => void {
+  themeListeners.add(listener);
+  if (!themeObserver) {
+    themeObserver = new MutationObserver(() => {
+      for (const l of themeListeners) l();
+    });
+    themeObserver.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  }
+  return () => {
+    themeListeners.delete(listener);
+    if (themeListeners.size === 0) {
+      themeObserver?.disconnect();
+      themeObserver = null;
+    }
+  };
+}
+
+const isLightTheme = () => document.documentElement.dataset.theme === 'light';
+
+function useLightTheme(): boolean {
+  return useSyncExternalStore(subscribeTheme, isLightTheme, () => false);
+}
+
+// The generic icons: the Material Icon Theme's file and folder shapes in the current colour.
+const GENERIC_PATHS: Record<string, string> = {
+  [GENERIC_FILE]:
+    'M8.67 6h3.66L8.67 2.33zM4 1.33h5.33l4 4v8c0 .74-.6 1.34-1.33 1.34H4c-.74 0-1.33-.6-1.33-1.34V2.67c0-.74.6-1.34 1.33-1.34m3.33 1.34H4v10.66h8v-6H7.33z',
+  [GENERIC_FOLDER]:
+    'm6.92 3.77-.64-.54A1 1 0 0 0 5.64 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.56a1 1 0 0 1-.64-.23',
+  [`${GENERIC_FOLDER}-open`]:
+    'M14.48 6H4.72a1 1 0 0 0-.95.68L2 12V5h12a1 1 0 0 0-1-1H7.56a1 1 0 0 1-.64-.23l-.64-.54A1 1 0 0 0 5.64 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h11l2.4-5.6a1 1 0 0 0-.92-1.4',
+};
+
+/** The icon of a file or folder entry. `path` (optional) tells files in special folders apart. */
 export function EntryIcon({
   name,
   kind,
   open = false,
+  path,
   className,
 }: {
   name: string;
   kind: 'file' | 'dir' | 'symlink' | 'other';
   open?: boolean;
+  path?: string;
   className?: string;
 }) {
-  if (kind === 'dir') {
-    const I = name === '.git' ? FolderGit : open ? FolderOpen : Folder;
-    return <I className={cn('text-info size-4 shrink-0 fill-current/20', className)} />;
-  }
+  const light = useLightTheme();
   if (kind === 'symlink')
-    return <FileSymlink className={cn('text-muted size-4 shrink-0', className)} />;
-  const { icon: I, tone } = fileIconFor(name);
-  return <I className={cn('size-4 shrink-0', tone, className)} />;
+    return (
+      <FileSymlink
+        data-file-icon="symlink"
+        aria-hidden
+        className={cn('text-subtle size-4 shrink-0', className)}
+      />
+    );
+  const id = kind === 'dir' ? folderIconId(name, open) : fileIconId(path ?? name);
+  const url = iconUrl(id, light);
+  if (!url) {
+    const generic =
+      kind === 'dir' ? (open ? `${GENERIC_FOLDER}-open` : GENERIC_FOLDER) : GENERIC_FILE;
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="currentColor"
+        data-file-icon={generic}
+        aria-hidden
+        className={cn('text-subtle size-4 shrink-0', className)}
+      >
+        <path d={GENERIC_PATHS[generic]} />
+      </svg>
+    );
+  }
+  return (
+    <img
+      src={url}
+      alt=""
+      aria-hidden
+      draggable={false}
+      decoding="async"
+      data-file-icon={id}
+      className={cn('size-4 shrink-0 select-none', className)}
+    />
+  );
 }
