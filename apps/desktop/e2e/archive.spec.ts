@@ -167,8 +167,8 @@ test.describe('archive viewer', () => {
 
     // The archive can still be shown as bytes.
     await page
-      .locator('[data-editor-group-drop]')
-      .getByRole('button', { name: 'More actions' })
+      .locator('[data-editor-pane]:visible')
+      .getByRole('button', { name: /^Pane actions for/ })
       .click();
     await page.getByRole('menuitem', { name: 'Open in hex view' }).click();
     await expect(page.getByText('1f 8b', { exact: false }).first()).toBeVisible();

@@ -35,6 +35,7 @@ export function PaneDragLayer() {
         ? t('panes.moveHere')
         : t(`panes.zone.${target.zone}`);
   } else if (target?.kind === 'tabbar' && source.kind !== 'tab') hint = t('panes.toNewTab');
+  else if (target?.kind === 'docs') hint = t('panes.moveHere');
   return (
     <div className="pointer-events-none fixed inset-0 z-[60]" aria-hidden>
       {target?.kind === 'pane' ? (
@@ -69,7 +70,11 @@ export function PaneDragLayer() {
       >
         {icon}
         <span className="truncate">{source.title}</span>
-        {hint && target?.kind === 'tabbar' ? <span className="text-muted">· {hint}</span> : null}
+        {hint && target?.kind !== 'pane' ? (
+          <span className="text-muted">
+            · <span>{hint}</span>
+          </span>
+        ) : null}
       </div>
     </div>
   );

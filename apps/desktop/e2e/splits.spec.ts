@@ -147,7 +147,7 @@ test('drags a file explorer tab onto the edge of a terminal and back out', async
   await expect(row(explorers(page), 'Documents')).toBeVisible();
 
   // Its header drags it to the top of the terminal instead.
-  const header = page.getByRole('button', { name: /^Pane actions for This device/ }).locator('..');
+  const header = page.locator('[data-pane-header]').filter({ hasText: 'This device' });
   await drag(page, header, box.x + box.width / 4, box.y + 40, 'Top');
   await expect(page.getByRole('separator', { name: 'Resize panes' })).toHaveAttribute(
     'aria-orientation',

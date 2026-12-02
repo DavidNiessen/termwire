@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The editor, its viewers, the file explorer and opening files from the terminal, against the
- * mock core and its file system (`src/lib/ipc/mockFs.ts`, home `/home/you`).
+ * The editor, its viewers, the project explorer and opening files from the terminal (as a split
+ * beside it, as in Warp), against the mock core and its file system (`src/lib/ipc/mockFs.ts`,
+ * home `/home/you`).
  */
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 // The packaged app freezes Object.prototype (tauri.conf.json): Monaco and pdf.js must cope.
 test.beforeEach(async ({ page }) => {
@@ -58,13 +59,73 @@ const docTab = (page: Page, name: string) =>
   page.locator('[data-doc-tab]:visible', { hasText: name });
 const editorLines = (page: Page) => page.locator('.monaco-editor .view-lines').first();
 
-/** Opens `query` with quick open in the active editor tab. */
+/** The editor panes on screen. */
+const editorPanes = (page: Page) => page.locator('[data-editor-pane]:visible');
+/** The terminals on screen. */
+const terminals = (page: Page) => page.locator('[data-terminal-slot]').filter({ visible: true });
+const tabBar = (page: Page) => page.getByRole('tablist', { name: 'Tabs' });
+const terminalText = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+
+/** Opens a local terminal tab, in folder `dir` (relative to the home folder) if given. */
+async function terminal(page: Page, dir?: string) {
+  await page.keyboard.press('Control+t');
+  await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
+  await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+  if (dir) await page.keyboard.type(`cd ${dir}\n`);
+}
+
+/** Types `command` at the prompt of the terminal on screen. */
+async function inTerminal(page: Page, command: string) {
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.type(`${command}\n`);
+}
+
+/** `tw open FILE` in the terminal on screen; waits until the file shows. */
+async function twOpen(page: Page, file: string) {
+  await inTerminal(page, `tw open ${file}`);
+  const name = file.split('/').pop()?.replace(/:\d+$/, '') ?? file;
+  await expect(docTab(page, name)).toHaveAttribute('aria-selected', 'true');
+}
+
+/** Gives the keyboard to the editor pane on screen (a click on its header). */
+async function focusEditor(page: Page) {
+  await editorPanes(page)
+    .first()
+    .locator('[data-pane-header]')
+    .click({ position: { x: 4, y: 4 } });
+}
+
+/** The menu (⋮) of the editor pane on screen. */
+async function editorMenu(page: Page) {
+  await editorPanes(page)
+    .first()
+    .getByRole('button', { name: /^Pane actions for/ })
+    .click();
+}
+
+/** Drags with real pointer events (the app does not use HTML5 drag and drop). */
+async function drag(page: Page, from: Locator, x: number, y: number, hint: string) {
+  const a = await from.boundingBox();
+  if (!a) throw new Error('not visible');
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 8 });
+  await expect(page.getByText(hint, { exact: true }).first()).toBeVisible();
+  await page.mouse.up();
+}
+
+/** Opens `query` with quick open in the editor pane on screen. */
 async function quickOpen(page: Page, query: string) {
-  await page.getByRole('tree', { name: 'Explorer' }).click();
+  await focusEditor(page);
   await page.keyboard.press('Control+p');
   await page.locator('[cmdk-input]').fill(query);
-  await expect(page.getByRole('option').first()).toBeVisible();
+  // The file found, selected (the list fills in as the folder is searched).
+  const name = query.replace(/:\d+$/, '');
+  await expect(page.getByRole('option').first()).toContainText(name.slice(0, 3));
+  await expect(page.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
+  await expect(page.locator('[cmdk-input]')).toHaveCount(0);
 }
 
 test.describe('editor', () => {
@@ -131,12 +192,21 @@ test.describe('editor', () => {
 
   test('quick open goes to a line and find in files lists matches', async ({ page }) => {
     await unlock(page);
-    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
-    await expect(page.getByRole('tree', { name: 'Explorer' })).toContainText('style.css');
+    await terminal(page, 'Projects/site');
+    await inTerminal(page, 'tw open app.ts');
+    await expect(docTab(page, 'app.ts')).toHaveAttribute('aria-selected', 'true');
+    // The editor's folder is the terminal's: quick open finds the files around it.
     await quickOpen(page, 'sty:5');
     await expect(statusBar(page)).toContainText('Ln 5');
+    await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
 
+    // Find in files is the project explorer's search view.
     await page.keyboard.press('Control+Shift+f');
+    const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+    await expect(explorer.getByRole('tab', { name: 'Search' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await page.getByRole('textbox', { name: 'Search', exact: true }).fill('accent');
     const results = page.getByRole('tree', { name: 'Search results' });
     await expect(results).toContainText('style.css');
@@ -145,10 +215,10 @@ test.describe('editor', () => {
 
   test('shows markdown, images, tables, PDFs and binary files', async ({ page }) => {
     await unlock(page);
-    await paletteOpen(page, 'Open folder', HOME);
-    await expect(page.getByRole('tree', { name: 'Explorer' })).toBeVisible();
+    await terminal(page);
+    await inTerminal(page, 'tw open Documents/notes.md');
+    await expect(docTab(page, 'notes.md')).toBeVisible();
 
-    await quickOpen(page, 'notes.md');
     await page.getByRole('radio', { name: 'Preview' }).click();
     const preview = page.locator('article.md-preview');
     await expect(preview.getByRole('heading', { name: 'Notes' })).toBeVisible();
@@ -167,7 +237,7 @@ test.describe('editor', () => {
     await expect(page.locator('.pdf-hit').first()).toBeAttached();
 
     const a11y = await new AxeBuilder({ page })
-      .include('[data-editor-tab]')
+      .include('[data-editor-pane]')
       // Monaco's own DOM is checked by its authors and uses roles axe misreads.
       .exclude('.monaco-editor')
       .analyze();
@@ -246,21 +316,28 @@ test.describe('editor', () => {
 
   test('opens file names from terminal output and tw open', async ({ page }) => {
     await unlock(page);
-    await page.keyboard.press('Control+t');
-    await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
+    await terminal(page);
     await page.keyboard.type('ls\n');
     const link = page.locator('[data-path="deploy.sh"]').first();
     await expect(link).toBeVisible();
     await link.click({ modifiers: ['Control'] });
     await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
+    // As in Warp: a split of the terminal and an editor on its right, in the same tab.
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
+    await expect(editorPanes(page)).toHaveCount(1);
+    await expect(terminals(page)).toHaveCount(1);
+    const [term, editor] = await Promise.all([
+      terminals(page).boundingBox(),
+      editorPanes(page).boundingBox(),
+    ]);
+    expect(editor?.x ?? 0).toBeGreaterThan(term?.x ?? 0);
 
-    await page
-      .getByRole('tab', { name: /Local|Bash/ })
-      .first()
-      .click();
-    await page.keyboard.type('cd Documents\n');
-    await page.keyboard.type('tw open notes.md:9\n');
+    // The next file opens in the same editor pane, as a tab of its header.
+    await inTerminal(page, 'cd Documents');
+    await inTerminal(page, 'tw open notes.md:9');
     await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
+    await expect(editorPanes(page)).toHaveCount(1);
+    await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'false');
     await expect(statusBar(page)).toContainText('Ln 9');
   });
 
@@ -285,8 +362,7 @@ test.describe('editor', () => {
 
   test('edits an image: rotate, crop, resize and save', async ({ page }) => {
     await unlock(page);
-    await paletteOpen(page, 'Open folder', HOME);
-    await quickOpen(page, 'sunrise.png');
+    await paletteOpen(page, 'Open file', `${HOME}/Pictures/sunrise.png`);
     await expect(page.getByRole('img', { name: 'sunrise.png' })).toBeVisible();
     await page.getByRole('button', { name: 'Edit image' }).click();
     await expect(page.getByText('48 × 32')).toBeVisible();
@@ -319,38 +395,40 @@ test.describe('editor', () => {
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([16, 16]);
   });
 
-  test('opens a terminal panel in the editor folder', async ({ page }) => {
+  test('Ctrl+` opens a terminal below the editor, in its folder', async ({ page }) => {
     await unlock(page);
-    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
-    await expect(page.getByRole('tree', { name: 'Explorer' })).toContainText('style.css');
-    await page.getByRole('button', { name: 'Toggle terminal' }).click();
-    const panel = page.getByRole('region', { name: 'Terminal' });
-    await expect(panel).toBeVisible();
-    // The panel's terminal is not a tab of its own.
-    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(2);
-    const text = () =>
-      page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
-    await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to localhost');
-    await page.keyboard.type('pwd\n');
-    await expect.poll(text).toContain('/home/you/Projects/site');
-    // Hidden and shown again: the same terminal.
-    await panel.getByRole('button', { name: 'Hide panel' }).click();
-    await expect(panel).toHaveCount(0);
-    await page.getByRole('tree', { name: 'Explorer' }).click();
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    // Without a terminal around, a file opens as an editor tab of its own.
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
+    await expect(terminals(page)).toHaveCount(0);
+    await editorLines(page).click();
     await page.keyboard.press('Control+`');
-    await expect(panel).toBeVisible();
-    await expect.poll(text).toContain('/home/you/Projects/site');
-    await panel.getByRole('button', { name: 'Close terminal' }).click();
-    await expect(panel).toHaveCount(0);
+    // A split: the editor above, a terminal in the editor's folder below.
+    await expect(terminals(page)).toHaveCount(1);
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
+    const [editor, term] = await Promise.all([
+      editorPanes(page).boundingBox(),
+      terminals(page).boundingBox(),
+    ]);
+    expect(term?.y ?? 0).toBeGreaterThan(editor?.y ?? 0);
+    await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('Welcome');
+    await page.keyboard.type('pwd\n');
+    await expect.poll(() => terminalText(page)).toContain('/home/you/Projects/site');
+    // Again from the editor: the same terminal gets the keyboard, no second one opens.
+    await editorLines(page).click();
+    await page.keyboard.press('Control+`');
+    await page.keyboard.type('echo again\n');
+    await expect.poll(() => terminalText(page)).toContain('again');
+    await expect(terminals(page)).toHaveCount(1);
   });
 
   test('opens files dropped from the system file manager', async ({ page }) => {
     await unlock(page);
-    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
-    const tree = page.getByRole('tree', { name: 'Explorer' });
-    await expect(tree).toContainText('style.css');
-    const box = await page.locator('[data-editor-tab]').boundingBox();
-    if (!box) throw new Error('no editor tab');
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    const box = await editorPanes(page).boundingBox();
+    if (!box) throw new Error('no editor pane');
     await page.evaluate(
       ([x, y]) =>
         (
@@ -362,21 +440,23 @@ test.describe('editor', () => {
     );
     await expect(docTab(page, 'deploy.sh')).toBeVisible();
     await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
-    // Both joined the tab they were dropped on.
-    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(2);
+    // Both joined the editor they were dropped on.
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
+    await expect(editorPanes(page)).toHaveCount(1);
   });
 
   test('reopens the file closed last with Mod+Shift+T', async ({ page }) => {
     await unlock(page);
-    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
     await quickOpen(page, 'style.css');
     await expect(docTab(page, 'style.css')).toBeVisible();
     await page.locator('[data-close-doc="style.css"]').click();
     await expect(docTab(page, 'style.css')).toHaveCount(0);
+    await focusEditor(page);
     await page.keyboard.press('Control+Shift+t');
     await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
     // No terminal tab was reopened instead.
-    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(2);
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
   });
 
   test('exports markdown as an HTML page', async ({ page }) => {
@@ -461,7 +541,7 @@ test.describe('editor', () => {
     });
     await paletteOpen(page, 'Open file', path);
     await expect(editorLines(page)).toContainText('boot ok');
-    await page.getByRole('button', { name: 'More actions' }).last().click();
+    await editorMenu(page);
     await page.getByRole('menuitem', { name: 'Follow as log' }).click();
     const log = page.getByRole('log', { name: 'app.log' });
     await expect(log).toContainText('WARN disk 91% full');
@@ -486,7 +566,7 @@ test.describe('editor', () => {
     await editorLines(page).click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('\n.new { color: red; }\n');
-    await page.getByRole('button', { name: 'More actions' }).last().click();
+    await editorMenu(page);
     await page.getByRole('menuitem', { name: 'Compare with saved file' }).click();
     await expect(page.getByText('1 change', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Show inline' }).click();
@@ -496,7 +576,7 @@ test.describe('editor', () => {
     // Against the clipboard: the copied text on the left.
     await invoke(page, 'plugin:clipboard-manager|write_text', { text: ':root {\n}\n' });
     await docTab(page, 'style.css').first().click();
-    await page.getByRole('button', { name: 'More actions' }).last().click();
+    await editorMenu(page);
     await page.getByRole('menuitem', { name: 'Compare with clipboard' }).click();
     await expect(docTab(page, 'style.css ↔ clipboard')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('Clipboard', { exact: true })).toBeVisible();
@@ -506,7 +586,9 @@ test.describe('editor', () => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/deploy.sh`);
     await expect(docTab(page, 'deploy.sh')).toBeVisible();
-    await page.locator('[data-close-doc="deploy.sh"]').click();
+    // An editor pane with one file closes with it.
+    await page.getByRole('button', { name: 'Close pane deploy.sh' }).click();
+    await expect(editorPanes(page)).toHaveCount(0);
     await page.keyboard.press('Control+k');
     await page.locator('[cmdk-input]').fill('deploy');
     await page
@@ -516,11 +598,13 @@ test.describe('editor', () => {
     await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('shows the outline of the file', async ({ page }) => {
+  test('shows the outline of the file in the project explorer', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
     await expect(editorLines(page)).toContainText('interface Check');
-    await page.getByRole('button', { name: 'Outline' }).click();
+    await page.getByRole('button', { name: 'Project explorer' }).click();
+    const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+    await explorer.getByRole('tab', { name: 'Outline' }).click();
     const tree = page.getByRole('tree', { name: 'Outline' });
     await expect(tree).toContainText('loadChecks', { timeout: 15_000 });
     await expect(tree).toContainText('summary');
@@ -528,10 +612,6 @@ test.describe('editor', () => {
     await expect(tree).not.toContainText('loadChecks');
     await tree.getByRole('button', { name: 'summary' }).click();
     await expect(statusBar(page)).toContainText('Ln 13');
-    // The breadcrumbs show the symbol at the cursor.
-    await expect(
-      page.getByRole('navigation', { name: `${HOME}/Projects/site/app.ts` }),
-    ).toContainText('summary');
   });
 
   test('inserts a snippet with its variables as tab stops', async ({ page }) => {
@@ -553,41 +633,43 @@ test.describe('editor', () => {
     await expect(editorLines(page)).toContainText('sudo systemctl restart apache2');
   });
 
-  test('runs the file and the selection in the terminal panel', async ({ page }) => {
+  test('runs the file and the selection in a terminal below the editor', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/deploy.sh`);
     await expect(editorLines(page)).toContainText('#!/usr/bin/env bash');
     await editorLines(page).click();
     await page.keyboard.press('F5');
-    await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible();
-    const text = () =>
-      page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
-    await expect.poll(text, { timeout: 10_000 }).toContain(`bash ${HOME}/deploy.sh`);
-    // The cursor's line, sent as typed.
+    await expect(terminals(page)).toHaveCount(1);
+    await expect
+      .poll(() => terminalText(page), { timeout: 10_000 })
+      .toContain(`bash ${HOME}/deploy.sh`);
+    // The cursor's line, sent as typed, to the same terminal.
     await editorLines(page).click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('\nwhoami');
     await page.keyboard.press('Shift+F5');
-    await expect.poll(text).toMatch(/\$ whoami\s+you/);
+    await expect.poll(() => terminalText(page)).toMatch(/\$ whoami\s+you/);
+    await expect(terminals(page)).toHaveCount(1);
   });
 
-  test('runs a task of the folder in the terminal panel', async ({ page }) => {
+  test('runs a task of the folder in a terminal beside the editor', async ({ page }) => {
     await unlock(page);
-    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
-    await expect(page.getByRole('tree', { name: 'Explorer' })).toBeVisible();
-    await page.getByRole('tree', { name: 'Explorer' }).click();
+    await terminal(page, 'Projects/site');
+    await inTerminal(page, 'tw open app.ts');
+    await expect(editorLines(page)).toContainText('interface Check');
+    await editorLines(page).click();
     await page.keyboard.press('Control+Shift+F5');
     const dialog = page.getByRole('dialog', { name: 'Run task' });
     await expect(dialog.getByRole('option', { name: /build.*tsc.*package\.json/ })).toBeVisible();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible();
-    const text = () =>
-      page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+    // The split's terminal runs it: no other terminal opens.
     await expect
-      .poll(text, { timeout: 10_000 })
+      .poll(() => terminalText(page), { timeout: 10_000 })
       .toContain(`cd ${HOME}/Projects/site && npm run build`);
+    await expect(terminals(page)).toHaveCount(1);
     // The last task is offered first.
-    await page.keyboard.press('Control+k');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+Shift+p');
     await page.locator('[cmdk-input]').fill('Run task');
     await page.keyboard.press('Enter');
     await expect(dialog.getByRole('option').first()).toContainText('Last run');
@@ -630,9 +712,9 @@ test.describe('editor', () => {
     await page.keyboard.press('Control+s');
     await expect(page.getByText(/permission denied: \/etc\/hosts/)).toBeVisible();
     await page.getByRole('button', { name: 'Save with sudo' }).click();
-    await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible();
-    const text = () =>
-      page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+    // A terminal below the editor asks for the password.
+    await expect(terminals(page)).toHaveCount(1);
+    const text = () => terminalText(page);
     await expect.poll(text, { timeout: 10_000 }).toContain('[sudo] password for');
     await page.keyboard.type('hunter22\n');
     await expect
@@ -680,6 +762,134 @@ test.describe('editor', () => {
     await page.keyboard.press('Control+,');
     await page.getByRole('button', { name: 'Editor' }).first().click();
     await expect(page.getByRole('textbox', { name: 'Minimap width' })).not.toHaveValue('120');
+  });
+
+  test('drags a file tab onto the tab bar: an editor tab of its own', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await twOpen(page, 'app.ts');
+    await twOpen(page, 'style.css');
+    // Two files: the header shows their tabs.
+    await expect(docTab(page, 'app.ts')).toHaveAttribute('aria-selected', 'false');
+    await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
+
+    const bar = await tabBar(page).boundingBox();
+    if (!bar) throw new Error('no tab bar');
+    await drag(
+      page,
+      docTab(page, 'style.css'),
+      bar.x + bar.width - 20,
+      bar.y + bar.height / 2,
+      'Move to new tab',
+    );
+    // A full editor tab with the file, last in the tab bar and shown.
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(3);
+    await expect(tabBar(page).getByRole('tab', { selected: true })).toContainText('style.css');
+    await expect(terminals(page)).toHaveCount(0);
+    await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
+    // The split keeps the other file.
+    await tabBar(page).getByRole('tab').nth(1).click();
+    await expect(docTab(page, 'app.ts')).toHaveAttribute('aria-selected', 'true');
+    await expect(docTab(page, 'style.css')).toHaveCount(0);
+  });
+
+  test('drags a file tab onto a pane edge, then into another editor pane', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await twOpen(page, 'app.ts');
+    await twOpen(page, 'style.css');
+    await twOpen(page, 'index.html');
+    await expect(docTab(page, 'index.html')).toHaveAttribute('aria-selected', 'true');
+    const term = await terminals(page).boundingBox();
+    if (!term) throw new Error('no terminal');
+    // Onto the bottom edge of the terminal: a new editor pane there, with the file.
+    await drag(
+      page,
+      docTab(page, 'app.ts'),
+      term.x + term.width / 2,
+      term.y + term.height - 12,
+      'Bottom',
+    );
+    await expect(editorPanes(page)).toHaveCount(2);
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
+    await expect(docTab(page, 'app.ts')).toHaveCount(1);
+    const lower = editorPanes(page).filter({ has: docTab(page, 'app.ts') });
+    const [box, upper] = await Promise.all([
+      lower.boundingBox(),
+      editorPanes(page)
+        .filter({ has: docTab(page, 'index.html') })
+        .boundingBox(),
+    ]);
+    expect(box?.y ?? 0).toBeGreaterThan(upper?.y ?? 0);
+
+    // Onto the header of the other editor pane: it moves there.
+    const header = await lower.locator('[data-pane-header]').boundingBox();
+    if (!header) throw new Error('no header');
+    await drag(
+      page,
+      docTab(page, 'style.css'),
+      header.x + header.width / 2 + 40,
+      header.y + header.height / 2,
+      'Move here',
+    );
+    await expect(lower.locator('[data-doc-tab]')).toHaveCount(2);
+    await expect(lower.locator('[data-doc-tab]', { hasText: 'style.css' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(docTab(page, 'style.css')).toHaveCount(1);
+    await expect(editorPanes(page)).toHaveCount(2);
+  });
+
+  test('the editor pane menu maximizes, copies the path and reveals the file', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await inTerminal(page, 'tw open app.ts');
+    await expect(docTab(page, 'app.ts')).toHaveAttribute('aria-selected', 'true');
+    await editorMenu(page);
+    await page.getByRole('menuitem', { name: 'Maximize pane' }).click();
+    await expect(terminals(page)).toHaveCount(0);
+    await editorMenu(page);
+    await page.getByRole('menuitem', { name: 'Restore panes' }).click();
+    await expect(terminals(page)).toHaveCount(1);
+
+    await editorMenu(page);
+    await page.getByRole('menuitem', { name: 'Copy path', exact: true }).click();
+    await expect
+      .poll(() => invoke<string>(page, 'plugin:clipboard-manager|read_text', {}))
+      .toBe(`${HOME}/Projects/site/app.ts`);
+
+    await editorMenu(page);
+    await page.getByRole('menuitem', { name: 'Reveal in project explorer' }).click();
+    const tree = page
+      .getByRole('complementary', { name: 'Project explorer' })
+      .getByRole('tree', { name: 'Files' });
+    await expect(tree.getByRole('treeitem', { name: /app\.ts/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  test('closing an editor pane asks about unsaved files, then the split collapses', async ({
+    page,
+  }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await inTerminal(page, 'tw open style.css');
+    await expect(editorLines(page)).toContainText(':root');
+    await editorLines(page).click();
+    await page.keyboard.type('draft ');
+    await expect(docTab(page, 'style.css')).toHaveAttribute('data-dirty', 'true');
+    await page.getByRole('button', { name: 'Close pane style.css' }).click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(dialog).toContainText('Save changes to style.css?');
+    await dialog.getByRole('button', { name: "Don't save" }).click();
+    await expect(editorPanes(page)).toHaveCount(0);
+    // The terminal is a tab on its own again.
+    await expect(terminals(page)).toHaveCount(1);
+    await expect(page.locator('[data-pane-header]:visible')).toHaveCount(0);
+    expect(await readText(page, `${HOME}/Projects/site/style.css`)).not.toContain('draft');
   });
 
   test('lists language servers and adds one', async ({ page }) => {
@@ -745,9 +955,11 @@ test.describe('file explorer beside the terminal', () => {
       `${HOME}/Documents`,
     );
 
-    // A click opens the file in the editor.
+    // A click opens the file in an editor beside the terminal, as a split.
     await tree.getByText('notes.md', { exact: true }).click();
     await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-editor-pane]:visible')).toHaveCount(1);
+    await expect(page.locator('[data-terminal-slot]').filter({ visible: true })).toHaveCount(1);
     await expect(
       page.locator('article.md-preview:visible, .monaco-editor:visible').first(),
     ).toContainText('Rotate the deploy key');

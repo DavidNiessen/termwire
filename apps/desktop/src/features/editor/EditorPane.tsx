@@ -417,6 +417,7 @@ function DocTab({
           aria-selected={active}
           tabIndex={active ? 0 : -1}
           data-doc-tab={doc.id}
+          data-doc-drag
           data-dirty={doc.dirty || undefined}
           title={doc.ref?.path ?? doc.name}
           onPointerDown={(e) =>
@@ -522,7 +523,7 @@ function EditorHeader({
             : 'grid grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] gap-2 pl-2.5',
         )}
         onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest('[role="tab"]')) return;
+          if ((e.target as HTMLElement).closest('[data-doc-drag]')) return;
           startDrag(
             e,
             ws
@@ -532,7 +533,7 @@ function EditorHeader({
         }}
         onDoubleClick={(e) => {
           const hit = e.target as HTMLElement;
-          if (ws && !hit.closest('button, [role="tab"]')) toggleZoom(ws.id, tab.id);
+          if (ws && !hit.closest('button, [data-doc-drag]')) toggleZoom(ws.id, tab.id);
         }}
       >
         {many ? (
@@ -562,7 +563,13 @@ function EditorHeader({
         ) : (
           <>
             <span />
-            {active ? <SingleTitle tab={tab} pane={pane} doc={active} /> : <span />}
+            {active ? (
+              <span role="tablist" aria-label={t('editor.openFiles')} className="flex min-w-0">
+                <SingleTitle tab={tab} pane={pane} doc={active} />
+              </span>
+            ) : (
+              <span />
+            )}
           </>
         )}
         <span className="flex justify-end">
@@ -592,7 +599,11 @@ function SingleTitle({
   const git = useFileDecoration(doc.ref);
   const preview = pane.preview === doc.id;
   return (
+    // The pane's only file: a tab that stays selected (it moves the pane when dragged).
     <span
+      role="tab"
+      aria-selected
+      tabIndex={-1}
       data-doc-tab={doc.id}
       data-dirty={doc.dirty || undefined}
       title={doc.ref?.path ?? doc.name}

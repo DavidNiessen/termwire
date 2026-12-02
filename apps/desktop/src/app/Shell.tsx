@@ -552,7 +552,12 @@ function ExplorerSheet() {
   const bp = useBreakpoint();
   const tab = useApp((s) => s.tabs.find((x) => x.id === s.activeTab));
   const open = useExplorer((s) => s.open);
-  if (bp !== 'phone' || !open || !tab || (tab.kind !== 'terminal' && tab.kind !== 'workspace'))
+  if (
+    bp !== 'phone' ||
+    !open ||
+    !tab ||
+    (tab.kind !== 'terminal' && tab.kind !== 'workspace' && tab.kind !== 'editor')
+  )
     return null;
   return (
     <Sheet
@@ -617,6 +622,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
     ...(active ? [{ separator: true as const }, ...tabItems] : []),
   ];
   const terminalLike = active?.kind === 'terminal' || active?.kind === 'workspace';
+  const explorerHere = terminalLike || active?.kind === 'editor';
   return (
     <div className="safe-top border-border bg-surface-1 glass relative z-10 flex shrink-0 items-center gap-1 border-b px-1.5 py-1">
       <BarButton label={t('common.back')} onClick={onBack}>
@@ -660,7 +666,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
           );
         })}
       </div>
-      {terminalLike ? (
+      {explorerHere ? (
         <BarButton
           label={t('explorer.toggle')}
           pressed={explorerOpen}

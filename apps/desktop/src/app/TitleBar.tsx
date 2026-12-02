@@ -313,7 +313,8 @@ function SessionTab({
 }
 
 /**
- * Shows or hides the file explorer on the left of terminal tabs (as Warp's left panel toggle,
+ * Shows or hides the project explorer on the left of terminal and editor tabs (as Warp's left
+ * panel toggle,
  * at the start of the tab bar).
  */
 function ExplorerToggle() {
@@ -322,7 +323,7 @@ function ExplorerToggle() {
   const open = useExplorer((s) => s.open);
   const terminalLike = useApp((s) => {
     const kind = s.tabs.find((x) => x.id === s.activeTab)?.kind;
-    return kind === 'terminal' || kind === 'workspace';
+    return kind === 'terminal' || kind === 'workspace' || kind === 'editor';
   });
   const key = useKeymap((s) => primaryBinding(s.keymap, 'fileExplorer'));
   const label = t('explorer.toggle');

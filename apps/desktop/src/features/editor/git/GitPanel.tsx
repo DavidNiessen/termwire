@@ -340,7 +340,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
               title={s.root}
             >
               <GitBranch className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 truncate" data-git-branch={s.branch ?? s.commit ?? ''}>
                 {s.branch ?? t('git.detached', { commit: s.commit ?? '' })}
               </span>
               {s.ahead || s.behind ? (

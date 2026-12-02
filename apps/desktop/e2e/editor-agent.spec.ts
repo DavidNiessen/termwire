@@ -214,7 +214,8 @@ test.describe('editor and AI agents', () => {
       edits: [{ search: '"private": true', replace: '"private": false' }],
     });
     await expect(bar).toBeVisible();
-    await page.locator('[data-close-doc="package.json (proposed change)"]:visible').click();
+    // The comparison is the only file of its editor: closing the pane closes it.
+    await page.getByRole('button', { name: 'Close pane package.json (proposed change)' }).click();
     expect(await result(page)).toEqual({ result: 'rejected', saved: false });
 
     await startTool(page, 'propose_edit', {
