@@ -708,7 +708,9 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
 
 /** Whether a save failed because the file (or its folder) may not be written. */
 export function isPermissionDenied(e: unknown): boolean {
-  return /^permission denied\b|access is denied/i.test(errorMessage(e));
+  const message = errorMessage(e);
+  // Unix errors start with it; Windows says it within the message ("Access is denied. (os error 5)").
+  return /^permission denied\b/i.test(message) || /\baccess is denied\b/i.test(message);
 }
 
 /**
