@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Opening files and folders in the built-in editor: from a terminal (a clicked file name, the
- * `tw open` command), the Files tab, SFTP, the command palette or a restored session. Picks the
+ * `tw open` command), the file explorer, SFTP, the command palette or a restored session. Picks the
  * editor tab whose folder contains the file, or opens a new one.
  */
 import { newId, type FsSource } from '@/lib/ipc';

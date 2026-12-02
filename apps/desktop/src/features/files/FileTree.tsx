@@ -2,7 +2,7 @@
 /**
  * A folder tree: folders load when they are expanded, only the visible rows are rendered (so a
  * folder with thousands of entries scrolls smoothly), arrow keys move and expand, and entries
- * can be dragged onto folders to move them. Used by the editor's explorer and the Files tab.
+ * can be dragged onto folders to move them. Used by the editor's explorer and the file explorer beside the terminal.
  */
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
@@ -37,7 +37,7 @@ function setExpanded(treeId: string, fn: (open: string[]) => string[]): void {
   useExpanded.setState((s) => ({ byTree: { ...s.byTree, [treeId]: fn(s.byTree[treeId] ?? []) } }));
 }
 
-/** The query key of a folder listing (shared by every tree and the Files tab). */
+/** The query key of a folder listing (shared by every tree). */
 export function listingKey(source: FsSource, path: string) {
   return ['fs', sourceKey(source), path] as const;
 }
@@ -101,6 +101,11 @@ export interface FileTreeProps {
   label: string;
   /** A mark for an entry (its name takes the mark's colour). */
   decorate?: (entry: FileEntry) => EntryDecoration | null;
+  /**
+   * Entries dropped outside the tree (on a terminal…) at viewport point `x`, `y`; returns
+   * whether something took them.
+   */
+  onDropOutside?: (paths: string[], x: number, y: number) => boolean;
 }
 
 function isUnder(dir: string, path: string): boolean {
@@ -121,6 +126,7 @@ export function FileTree({
   className,
   label,
   decorate,
+  onDropOutside,
 }: FileTreeProps) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -342,7 +348,13 @@ export function FileTree({
       const d = dragRef.current;
       dragRef.current = null;
       setDrag(null);
-      if (!active || !d?.over) return;
+      if (!active || !d) return;
+      const swallowClick = () =>
+        window.addEventListener('click', (c) => c.stopPropagation(), { capture: true, once: true });
+      if (!d.over) {
+        if (onDropOutside?.(d.paths, d.x, d.y)) swallowClick();
+        return;
+      }
       void commands
         .fsMove(source, d.paths, d.over, 'skip')
         .then((res) => {
@@ -351,7 +363,7 @@ export function FileTree({
         })
         .catch((e: unknown) => toast.error(errorMessage(e)));
       // Swallow the click that ends the drag.
-      window.addEventListener('click', (c) => c.stopPropagation(), { capture: true, once: true });
+      swallowClick();
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

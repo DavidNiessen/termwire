@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The custom title bar: OS-appropriate window controls, pinned Vault, SFTP and Files tabs, session tabs
+ * The custom title bar: OS-appropriate window controls, the file explorer toggle, pinned Vault and SFTP tabs, session tabs
  * (drag to reorder, middle-click to close), new-tab and command-palette buttons. The whole bar
  * is a window drag region; double-clicking it toggles maximize (handled by Tauri).
  */
@@ -12,7 +12,7 @@ import {
   Columns2,
   Copy,
   FolderOpen,
-  FolderTree,
+  PanelLeft,
   History,
   Loader2,
   LayoutGrid,
@@ -32,7 +32,7 @@ import { Kbd, Tooltip } from '@/components/ui/controls';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { formatShortcut, usePlatform } from '@/lib/platform';
-import { FILES_TAB, SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
+import { SFTP_TAB, VAULT_TAB, useApp, type Tab, type TerminalTab } from '@/stores/app';
 
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
 import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
@@ -45,6 +45,7 @@ import {
   splitPane,
 } from '../features/terminal/tabActions';
 import { useEditor } from '../features/editor/store';
+import { useExplorer } from '../features/explorer/store';
 import { endedDrag, startDrag, usePaneDrag } from '../features/workspaces/paneDrag';
 
 import { LinuxControls, WindowsControls, useWindowControls } from './WindowControls';
@@ -311,6 +312,41 @@ function SessionTab({
   );
 }
 
+/**
+ * Shows or hides the file explorer on the left of terminal tabs (as Warp's left panel toggle,
+ * at the start of the tab bar).
+ */
+function ExplorerToggle() {
+  const { t } = useTranslation();
+  const platform = usePlatform();
+  const open = useExplorer((s) => s.open);
+  const terminalLike = useApp((s) => {
+    const kind = s.tabs.find((x) => x.id === s.activeTab)?.kind;
+    return kind === 'terminal' || kind === 'workspace';
+  });
+  const key = useKeymap((s) => primaryBinding(s.keymap, 'fileExplorer'));
+  const label = t('explorer.toggle');
+  return (
+    <Tooltip content={key ? `${label} (${formatShortcut(platform, key)})` : label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={open && terminalLike}
+        disabled={!terminalLike}
+        onClick={() => useExplorer.getState().toggle()}
+        className={cn(
+          'no-drag mr-1 flex size-8 shrink-0 items-center justify-center rounded-[9px] transition-colors disabled:opacity-40 [&>svg]:size-4',
+          open && terminalLike
+            ? 'bg-accent-soft text-accent-text'
+            : 'text-muted hover:bg-text/[0.08] hover:text-text',
+        )}
+      >
+        <PanelLeft />
+      </button>
+    </Tooltip>
+  );
+}
+
 export function TitleBar() {
   const { t } = useTranslation();
   const platform = usePlatform();
@@ -340,6 +376,7 @@ export function TitleBar() {
         <LinuxControls actions={controls.start} />
       ) : null}
 
+      <ExplorerToggle />
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-1">
         <div
           role="tablist"
@@ -358,12 +395,6 @@ export function TitleBar() {
             label={t('tabs.sftp')}
             icon={<FolderOpen className="size-4" />}
             active={activeTab === SFTP_TAB}
-          />
-          <PinnedTab
-            id={FILES_TAB}
-            label={t('tabs.files')}
-            icon={<FolderTree className="size-4" />}
-            active={activeTab === FILES_TAB}
           />
           {tabs.length > 0 && (
             <div className="bg-border-strong mx-1.5 h-4 w-px shrink-0" aria-hidden />

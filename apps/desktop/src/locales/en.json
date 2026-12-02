@@ -865,7 +865,7 @@
       "markdownMode": "Markdown opens as",
       "files": "Files",
       "openWith": "Open files with",
-      "openWithHint": "When you open a file in the Files tab or SFTP.",
+      "openWithHint": "When you open a file in SFTP.",
       "openWithTermwire": "Termwire's editor",
       "openWithSystem": "The system's app",
       "terminalLinks": "File names in terminals",
@@ -1029,7 +1029,8 @@
     "runFile": "Run file in terminal",
     "runSelection": "Run selection in terminal",
     "runTask": "Run task",
-    "askAi": "Ask AI"
+    "askAi": "Ask AI",
+    "fileExplorer": "Toggle file explorer"
   },
   "snippets": {
     "all": "All",
@@ -1218,7 +1219,6 @@
     "confirmClose": "A command is still running here. Close it anyway? The command will be stopped.",
     "confirmCloseTitle": "Close this tab?",
     "actions": "Tab actions",
-    "files": "Files",
     "kinds": {
       "terminal": "Terminal",
       "workspace": "Split",
@@ -1674,32 +1674,10 @@
     "openWithSystem": "Open with system app",
     "openFolderInEditor": "Open folder in editor",
     "revealInSftp": "Show in SFTP",
-    "revealInFiles": "Show in Files",
     "noSftp": "This session has no file channel. Open the host from the vault to browse its files.",
     "collapseAll": "Collapse all",
     "empty": "This folder is empty.",
-    "cannotList": "Can't show this folder",
-    "desktop": "Desktop",
-    "documents": "Documents",
-    "downloads": "Downloads",
-    "pictures": "Pictures",
-    "music": "Music",
-    "videos": "Videos",
-    "home": "Home",
-    "root": "Root (/)",
-    "thisDevice": "This device",
-    "hosts": "Hosts",
-    "sessions": "Open sessions",
-    "sources": "Places",
-    "gridView": "Show as grid",
-    "listView": "Show as list",
-    "up": "Up one folder",
-    "noMatches": "Nothing matches the filter.",
-    "noPreview": "No preview for this file.",
-    "path": "Path",
-    "quickLook": "Quick look",
-    "selectToPreview": "Select a file to preview it.",
-    "permissions": "Permissions"
+    "up": "Up one folder"
   },
   "editor": {
     "untitled": "Untitled-{{n}}",
@@ -2220,5 +2198,19 @@
       "untracked": "Untracked",
       "conflicted": "Conflict"
     }
+  },
+  "explorer": {
+    "label": "File explorer",
+    "files": "Files",
+    "search": "Search",
+    "close": "Close the explorer",
+    "toggle": "File explorer",
+    "cdHere": "Change to this folder",
+    "insertPath": "Insert path in terminal",
+    "copyRelativePath": "Copy relative path",
+    "followTerminal": "Follow the terminal's folder",
+    "up": "Up one folder",
+    "noTerminal": "Open a terminal to browse its files.",
+    "notReachable": "The files of this connection can't be browsed (only local shells and SSH have them)."
   }
 }

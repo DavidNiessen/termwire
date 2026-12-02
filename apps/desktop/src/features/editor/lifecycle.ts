@@ -8,7 +8,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { hasNativeDialogs } from '@/lib/ipc';
 import { useApp } from '@/stores/app';
 
-import { useFilesStore } from '../files/store';
+import { useExplorer } from '../explorer/store';
 import { resetGit } from './git/status';
 import { resetLsp } from './lsp/manager';
 import { clearMediaUrls } from './media';
@@ -77,6 +77,6 @@ export function resetEditorState(): void {
   resetEditor();
   resetGit();
   clearMediaUrls();
-  // The Files tab forgets where it was (hosts and sessions belong to the locked vault).
-  useFilesStore.setState({ source: { type: 'local' }, path: null, back: [], forward: [] });
+  // The file explorer forgets a folder it was pointed at (hosts belong to the locked vault).
+  useExplorer.getState().pin(null);
 }

@@ -40,7 +40,7 @@ export interface EditorSettings {
   /** Single-clicked files open in a preview tab that the next single-click replaces. */
   previewTabs: boolean;
   markdownMode: MarkdownMode;
-  /** Files opened from SFTP and the Files tab open in Termwire, or in the system's default app. */
+  /** Files opened from SFTP open in Termwire, or in the system's default app. */
   openWith: 'termwire' | 'system';
   /** File names in terminal output open in the editor with Ctrl/⌘+click, a plain click, or not. */
   terminalLinks: TerminalLinks;

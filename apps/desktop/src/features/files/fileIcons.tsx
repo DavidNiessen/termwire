@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Icons for files and folders, by kind and type (shared by the Files tab and the editor). */
+/** Icons for files and folders, by kind and type (shared by the trees and SFTP). */
 import {
   File,
   FileArchive,

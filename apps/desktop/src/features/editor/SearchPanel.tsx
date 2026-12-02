@@ -22,7 +22,7 @@ import { Spinner, Tooltip } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { commands, errorMessage, newId, type SearchEvent, type SearchMatch } from '@/lib/ipc';
-import type { EditorTab } from '@/stores/app';
+import type { EditorTab, FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../files/fileIcons';
 import { ensureDoc, modelOf } from './documents';
@@ -77,9 +77,28 @@ function regexFor(query: string, o: Options): RegExp {
   return new RegExp(src, o.caseSensitive ? 'g' : 'gi');
 }
 
+/** Find (and replace) in the files of the editor tab's folder. */
 export function SearchPanel({ tab }: { tab: EditorTab }) {
+  const focusNonce = useEditor((s) => s.workspaces[tab.id]?.sidebar);
+  return <FolderSearch root={tab.root} editorTab={tab.id} focus={focusNonce === 'search'} />;
+}
+
+/**
+ * Find (and replace) in the files under `root`. Files open in editor tab `editorTab` (or the
+ * editor tab that shows their folder, else a new one). `focus` moves the keyboard into the
+ * search field when it becomes true.
+ */
+export function FolderSearch({
+  root,
+  editorTab,
+  focus,
+}: {
+  root: FileRef | null;
+  editorTab?: string;
+  focus: boolean;
+}) {
   const { t } = useTranslation();
-  const root = tab.root;
+  const tabOpt = editorTab ? { tabId: editorTab } : {};
   const [query, setQuery] = useState('');
   const [replace, setReplace] = useState('');
   const [showReplace, setShowReplace] = useState(false);
@@ -100,11 +119,9 @@ export function SearchPanel({ tab }: { tab: EditorTab }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const searchId = useRef<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const focusNonce = useEditor((s) => s.workspaces[tab.id]?.sidebar);
-
   useEffect(() => {
-    if (focusNonce === 'search') input.current?.focus();
-  }, [focusNonce]);
+    if (focus) input.current?.focus();
+  }, [focus]);
 
   // Search as the query changes (debounced).
   const searching = Boolean(root) && query.trim() !== '';
@@ -199,7 +216,7 @@ export function SearchPanel({ tab }: { tab: EditorTab }) {
         () => null,
       );
       count += found.length;
-      openInEditor({ source: root.source, path, tabId: tab.id, background: true, preview: false });
+      openInEditor({ source: root.source, path, ...tabOpt, background: true, preview: false });
     }
     toast.success(
       t('editor.replaced', { count, files: t('editor.fileCount', { count: paths.length }) }),
@@ -405,7 +422,7 @@ export function SearchPanel({ tab }: { tab: EditorTab }) {
                           openInEditor({
                             source: root.source,
                             path,
-                            tabId: tab.id,
+                            ...tabOpt,
                             line: m.line,
                             column: m.column,
                             preview: true,

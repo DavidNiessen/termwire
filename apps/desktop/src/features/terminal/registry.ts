@@ -23,6 +23,7 @@ export type TerminalAction =
   | 'suggest'
   | 'aiCommand'
   | 'composer'
+  | 'fileExplorer'
   | 'prevBlock'
   | 'nextBlock'
   | 'copyLastOutput'

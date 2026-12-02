@@ -223,7 +223,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await page.keyboard.press('Control+Alt+Shift+d');
   await expect(closeButtons).toHaveCount(3);
   await expect(dividers).toHaveCount(2);
-  await expect(tabs.getByRole('tab')).toHaveCount(4); // Vault, SFTP, Files and the split
+  await expect(tabs.getByRole('tab')).toHaveCount(3); // Vault, SFTP and the split
   const [left, topRight, bottomRight] = await panes();
   expect(bottomRight.focused).toBe(true);
 
@@ -261,7 +261,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
     .first()
     .click();
   await page.getByRole('menuitem', { name: 'Move to new tab' }).click();
-  await expect(tabs.getByRole('tab')).toHaveCount(5);
+  await expect(tabs.getByRole('tab')).toHaveCount(4);
   await expect(closeButtons).toHaveCount(0);
   // …and back into the split by dragging its tab onto a pane's right edge.
   await tabs.getByRole('tab').nth(3).click();
@@ -274,7 +274,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await page.mouse.move(target.x + target.width - 10, target.y + target.height / 2, { steps: 8 });
   await expect(page.getByText('Right', { exact: true })).toBeVisible();
   await page.mouse.up();
-  await expect(tabs.getByRole('tab')).toHaveCount(4);
+  await expect(tabs.getByRole('tab')).toHaveCount(3);
   await expect(closeButtons).toHaveCount(3);
 
   // Ctrl+W closes the focused pane; the last one turns back into a plain tab.
@@ -298,7 +298,7 @@ test('saves a split as a workspace and reopens it', async ({ page, isMobile }) =
 
   await page.keyboard.press('Control+Shift+n');
   await page.getByRole('button', { name: /2 connections/ }).click();
-  await expect(tabs.getByRole('tab')).toHaveCount(5);
+  await expect(tabs.getByRole('tab')).toHaveCount(4);
   // The same layout, with new connections.
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
   await expect(divider).toHaveAttribute('aria-valuenow', '45');

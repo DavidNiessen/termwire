@@ -12,11 +12,9 @@ import {
   EyeOff,
   FilePlus,
   FileText,
-  Files,
   FolderInput,
   FolderOpen,
   FolderPlus,
-  FolderTree,
   GitCompare,
   MoreHorizontal,
   Pencil,
@@ -33,7 +31,7 @@ import { cn } from '@/lib/cn';
 import i18n from '@/lib/i18n';
 import type { FileEntry, FsSource } from '@/lib/ipc';
 import { formatShortcut, useBreakpoint, usePlatform } from '@/lib/platform';
-import { FILES_TAB, useApp, type EditorTab, type FileRef } from '@/stores/app';
+import { useApp, type EditorTab, type FileRef } from '@/stores/app';
 
 import {
   copyText,
@@ -52,7 +50,6 @@ import {
   refreshTree,
   type EntryDecoration,
 } from '../files/FileTree';
-import { useFilesStore } from '../files/store';
 import { primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts';
 import { parentDir } from '../sftp/paths';
 import { openDiff } from './diff';
@@ -146,16 +143,6 @@ export function ActivityRail({ tabId, w }: { tabId: string; w: EditorWorkspace }
         </RailButton>
       ))}
       <div className="flex-1" />
-      <RailButton
-        label={t('tabs.files')}
-        active={false}
-        onClick={() => {
-          if (w.root) useFilesStore.getState().show(w.root.source, w.root.path);
-          useApp.getState().activate(FILES_TAB);
-        }}
-      >
-        <FolderTree />
-      </RailButton>
     </nav>
   );
 }
@@ -172,7 +159,7 @@ function useSidebarBadges(root: FileRef | null): Partial<Record<SidebarView, num
   };
 }
 
-/** The context menu of an entry in a tree (also used by the Files tab). */
+/** The context menu of an entry in a tree (also used by the file explorer). */
 export function entryMenu(
   source: FsSource,
   e: FileEntry,
@@ -349,14 +336,6 @@ function ExplorerPanel({ tab, w }: { tab: EditorTab; w: EditorWorkspace }) {
       label: t('files.openTerminalHere'),
       icon: <SquareTerminal />,
       onSelect: () => openTerminalAt(root.source, root.path),
-    },
-    {
-      label: t('files.revealInFiles'),
-      icon: <Files />,
-      onSelect: () => {
-        useFilesStore.getState().show(root.source, root.path);
-        useApp.getState().activate(FILES_TAB);
-      },
     },
     { label: t('files.copyPath'), icon: <Copy />, onSelect: () => void copyText(root.path) },
   ];

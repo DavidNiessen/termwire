@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * File operations of the editor's explorer and the Files tab: new file or folder, rename,
+ * File operations of the editor's explorer and the file explorer: new file or folder, rename,
  * delete, copy path, download, open in a terminal or in SFTP, open with the system's app.
  */
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -19,7 +19,7 @@ import { localTerminalTab } from '../terminal/tabActions';
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
-/** Re-reads every listing of `source` (trees, the Files tab and SFTP). */
+/** Re-reads every listing of `source` (trees and SFTP). */
 export function refreshFiles(source?: FsSource): Promise<void> {
   void queryClient.invalidateQueries({ queryKey: ['sftp'] });
   return queryClient.invalidateQueries({

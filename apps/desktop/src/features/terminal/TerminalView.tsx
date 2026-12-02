@@ -116,6 +116,8 @@ import {
 import { Composer } from './Composer';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
 import { ContextBar, shortenHome, type TermContextView } from './ContextBar';
+import { useExplorer } from '../explorer/store';
+import { forgetTerminalCwd, setTerminalCwd } from './cwdStore';
 import { baseName, uploadToSession } from './uploads';
 import { physicalToClient } from '../sftp/dnd';
 import { closestCommand, fixCommandLine, isNotFound } from './didYouMean';
@@ -1564,6 +1566,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       ac.dispose();
       acRef.current = null;
       terminalRegistry.delete(tab.id);
+      forgetTerminalCwd(tab.id);
       term.dispose();
       termRef.current = null;
     };
@@ -1744,6 +1747,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
   const refreshContext = async (last?: TermContextView['last']) => {
     const cwd = acRef.current?.cwd() ?? null;
+    if (cwd) setTerminalCwd(tab.id, cwd);
     if (!cwd || !settingsRef.current.contextBar) {
       setContext(null);
       return;
@@ -2026,6 +2030,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         else writeSession('# ');
         return true;
       }
+      case 'fileExplorer':
+        useExplorer.getState().toggle(true);
+        return true;
       case 'composer':
         if (!atPrompt) return false;
         acRef.current?.close();

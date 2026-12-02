@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The editor, its viewers, the Files tab and opening files from the terminal, against the
+ * The editor, its viewers, the file explorer and opening files from the terminal, against the
  * mock core and its file system (`src/lib/ipc/mockFs.ts`, home `/home/you`).
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -327,7 +327,7 @@ test.describe('editor', () => {
     const panel = page.getByRole('region', { name: 'Terminal' });
     await expect(panel).toBeVisible();
     // The panel's terminal is not a tab of its own.
-    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(4);
+    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(3);
     const text = () =>
       page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
     await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to localhost');
@@ -363,7 +363,7 @@ test.describe('editor', () => {
     await expect(docTab(page, 'deploy.sh')).toBeVisible();
     await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
     // Both joined the tab they were dropped on.
-    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(4);
+    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(3);
   });
 
   test('reopens the file closed last with Mod+Shift+T', async ({ page }) => {
@@ -376,7 +376,7 @@ test.describe('editor', () => {
     await page.keyboard.press('Control+Shift+t');
     await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
     // No terminal tab was reopened instead.
-    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(4);
+    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(3);
   });
 
   test('exports markdown as an HTML page', async ({ page }) => {
@@ -673,36 +673,92 @@ test.describe('editor', () => {
   });
 });
 
-test('shows git status in the Files tab', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'the desktop list');
-  await unlock(page);
-  await page.getByRole('tab', { name: 'Files' }).click();
-  const list = page.getByRole('listbox', { name: 'Files' });
-  await list.getByRole('option', { name: /Projects/ }).dblclick();
-  await list.getByRole('option', { name: /^site/ }).dblclick();
-  await expect(
-    list.getByRole('option', { name: /app\.ts/ }).locator('[data-git-letter="M"]'),
-  ).toBeVisible();
-  await expect(
-    list.getByRole('option', { name: /TODO\.md/ }).locator('[data-git-letter="U"]'),
-  ).toBeVisible();
-});
+test.describe('file explorer beside the terminal', () => {
+  test.skip(({ isMobile }) => isMobile, 'a sheet on phones');
 
-test('browses the Files tab and opens a file in the editor', async ({ page, isMobile }) => {
-  await unlock(page);
-  if (isMobile) {
-    await page.getByRole('button', { name: 'Files' }).first().click();
-  } else {
-    await page.getByRole('tab', { name: 'Files' }).click();
-  }
-  const list = page.getByRole('listbox', { name: 'Files' });
-  await list.getByRole('option', { name: /Documents/ }).dblclick();
-  await expect(list.getByRole('option', { name: /notes\.md/ })).toBeVisible();
-  await list.getByRole('option', { name: /notes\.md/ }).dblclick();
-  await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
-  // On phones the floating explorer gets out of the way of the file.
-  if (isMobile) await expect(page.getByRole('tree', { name: 'Explorer' })).toHaveCount(0);
-  await expect(
-    page.locator('article.md-preview:visible, .monaco-editor:visible').first(),
-  ).toContainText('Rotate the deploy key');
+  const terminalText = (page: Page) =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+
+  test('follows the terminal folder, opens files and talks to the terminal', async ({ page }) => {
+    await unlock(page);
+    // No Files tab any more: the explorer is a panel of terminal tabs.
+    await expect(page.getByRole('tab', { name: 'Files', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Control+t');
+    await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
+    await expect.poll(() => terminalText(page)).toContain('$');
+
+    await page.getByRole('button', { name: 'File explorer' }).click();
+    const explorer = page.getByRole('complementary', { name: 'File explorer' });
+    const tree = explorer.getByRole('tree', { name: 'Files' });
+    await expect(tree).toContainText('Documents');
+
+    // It follows `cd`.
+    await page.locator('.xterm-helper-textarea').first().focus();
+    await page.keyboard.type('cd Documents\n');
+    await expect(explorer.locator('[data-explorer-root]')).toHaveAttribute(
+      'data-explorer-root',
+      `${HOME}/Documents`,
+    );
+    await expect(tree).toContainText('notes.md');
+
+    // Right-click: insert a path at the prompt.
+    await tree.getByText('guide.pdf', { exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Insert path in terminal' }).click();
+    await expect.poll(() => terminalText(page)).toMatch(/\$ guide\.pdf/);
+    await page.keyboard.press('Control+u');
+
+    // Up one folder, then back to following the terminal.
+    await explorer.getByRole('button', { name: 'Up one folder' }).click();
+    await expect(explorer.locator('[data-explorer-root]')).toHaveAttribute(
+      'data-explorer-root',
+      HOME,
+    );
+    await explorer.getByRole('button', { name: "Follow the terminal's folder" }).click();
+    await expect(explorer.locator('[data-explorer-root]')).toHaveAttribute(
+      'data-explorer-root',
+      `${HOME}/Documents`,
+    );
+
+    // A click opens the file in the editor.
+    await tree.getByText('notes.md', { exact: true }).click();
+    await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
+    await expect(
+      page.locator('article.md-preview:visible, .monaco-editor:visible').first(),
+    ).toContainText('Rotate the deploy key');
+
+    // Back in the terminal the panel is still open; its shortcut hides it.
+    await page
+      .getByRole('tab', { name: /Local|Bash/ })
+      .first()
+      .click();
+    await expect(explorer).toBeVisible();
+    await page.locator('.xterm-helper-textarea').first().focus();
+    await page.keyboard.press('Control+Shift+Backslash');
+    await expect(explorer).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+Backslash');
+    await expect(explorer).toBeVisible();
+  });
+
+  test('shows git status and tw files', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+t');
+    await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
+    await expect.poll(() => terminalText(page)).toContain('$');
+    await page.keyboard.type('cd Projects/site\n');
+    await page.getByRole('button', { name: 'File explorer' }).click();
+    const tree = page
+      .getByRole('complementary', { name: 'File explorer' })
+      .getByRole('tree', { name: 'Files' });
+    await expect(
+      tree.getByRole('treeitem', { name: /app\.ts/ }).locator('[data-git-letter="M"]'),
+    ).toBeVisible();
+    await expect(
+      tree.getByRole('treeitem', { name: /TODO\.md/ }).locator('[data-git-letter="U"]'),
+    ).toBeVisible();
+
+    // `tw files DIR` points the explorer at a folder.
+    await page.locator('.xterm-helper-textarea').first().focus();
+    await page.keyboard.type('tw files ~/Downloads\n');
+    await expect(tree).toContainText('firmware.bin');
+  });
 });

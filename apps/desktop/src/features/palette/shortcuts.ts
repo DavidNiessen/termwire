@@ -57,6 +57,7 @@ export type ShortcutId =
   | 'suggest'
   | 'aiCommand'
   | 'composer'
+  | 'fileExplorer'
   | 'prevBlock'
   | 'nextBlock'
   | 'copyLastOutput'
@@ -239,6 +240,15 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'terminal',
     scope: 'terminal',
     ...both('Mod+Shift+E'),
+  },
+  // As Warp's left panel (⌘\). Elsewhere Ctrl+\ is the terminal's quit signal, so with Shift.
+  {
+    id: 'fileExplorer',
+    label: 'shortcuts.fileExplorer',
+    group: 'terminal',
+    scope: 'terminal',
+    apple: ['Mod+\\'],
+    other: ['Ctrl+Shift+\\'],
   },
   {
     id: 'prevBlock',

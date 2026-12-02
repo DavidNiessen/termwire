@@ -31,7 +31,7 @@ import { EMPTY } from '@/lib/empty';
 import type { VaultStatus } from '@/lib/ipc';
 import { isApple, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useGroups, useHosts, useSettings } from '@/lib/queries';
-import { FILES_TAB, SFTP_TAB, VAULT_TAB, isPinnedTab, useApp, type Tab } from '@/stores/app';
+import { SFTP_TAB, VAULT_TAB, isPinnedTab, useApp, type Tab } from '@/stores/app';
 
 import { ForwardingView } from '../features/forwarding/ForwardingView';
 import { GroupInspector } from '../features/hosts/GroupInspector';
@@ -52,10 +52,11 @@ import {
   type ShortcutOverrides,
 } from '../features/palette/shortcuts';
 import { SettingsView } from '../features/settings/SettingsView';
-import { FilesView } from '../features/files/FilesView';
 import { SftpView } from '../features/sftp/SftpView';
 import { RunbooksView } from '../features/runbooks/RunbooksView';
 import { SnippetsView } from '../features/snippets/SnippetsView';
+import { ExplorerSidebar, ProjectExplorer } from '../features/explorer/ProjectExplorer';
+import { useExplorer } from '../features/explorer/store';
 import { TerminalSidePanel } from '../features/terminal/SidePanel';
 import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
 import { AgentApprovals } from '../features/agents/AgentApprovals';
@@ -368,6 +369,7 @@ function Inspector() {
 /** All session tabs stay mounted (hidden when inactive) so terminals keep their state. */
 function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
   const sidePanelOpen = useApp((s) => s.sidePanelOpen);
+  const explorerOpen = useExplorer((s) => s.open);
   const bp = useBreakpoint();
   return (
     <>
@@ -380,6 +382,12 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
             className={cn('absolute inset-0 flex min-h-0', !active && 'invisible')}
             aria-hidden={!active}
           >
+            {active &&
+            explorerOpen &&
+            bp !== 'phone' &&
+            (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
+              <ExplorerSidebar />
+            ) : null}
             <div className="min-w-0 flex-1">
               {tab.kind === 'terminal' ? (
                 // A tab or pane dragged onto a plain terminal tab splits it.
@@ -451,12 +459,6 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
           ) : null}
         </div>
         <div
-          className={cn('absolute inset-0', activeTab !== FILES_TAB && 'invisible')}
-          aria-hidden={activeTab !== FILES_TAB}
-        >
-          <FilesView />
-        </div>
-        <div
           className={cn('absolute inset-0', activeTab !== SFTP_TAB && 'invisible')}
           aria-hidden={activeTab !== SFTP_TAB}
         >
@@ -472,6 +474,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
         </Sheet>
       ) : null}
       <SidePanelSheet />
+      <ExplorerSheet />
       <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
       <QuickOpen />
       <NewTabDialog />
@@ -484,7 +487,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
   );
 }
 
-type PhoneTab = 'vault' | 'connections' | 'files' | 'sftp' | 'settings';
+type PhoneTab = 'vault' | 'connections' | 'sftp' | 'settings';
 
 /**
  * The terminal side panel (snippets, history, themes, AI) where there is no room for it beside
@@ -511,6 +514,26 @@ function SidePanelSheet() {
         tabId={tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id}
         hostId={tab.kind === 'terminal' ? tab.hostId : null}
       />
+    </Sheet>
+  );
+}
+
+/** The file explorer on phones: a bottom sheet (wider screens show it beside the terminal). */
+function ExplorerSheet() {
+  const { t } = useTranslation();
+  const bp = useBreakpoint();
+  const tab = useApp((s) => s.tabs.find((x) => x.id === s.activeTab));
+  const open = useExplorer((s) => s.open);
+  if (bp !== 'phone' || !open || !tab || (tab.kind !== 'terminal' && tab.kind !== 'workspace'))
+    return null;
+  return (
+    <Sheet
+      open
+      onOpenChange={(o) => !o && useExplorer.getState().setOpen(false)}
+      title={t('explorer.label')}
+      hideTitle
+    >
+      <ProjectExplorer className="h-[70vh]" />
     </Sheet>
   );
 }
@@ -549,6 +572,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
   const { activeTab, activate, setNewTabOpen, setPaletteOpen, renameTab } = useApp();
   const sidePanelOpen = useApp((s) => s.sidePanelOpen);
   const setSidePanelOpen = useApp((s) => s.setSidePanelOpen);
+  const explorerOpen = useExplorer((s) => s.open);
   const active = tabs.find((x) => x.id === activeTab);
   const rename = () => {
     if (!active) return;
@@ -610,6 +634,15 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
       </div>
       {terminalLike ? (
         <BarButton
+          label={t('explorer.toggle')}
+          pressed={explorerOpen}
+          onClick={() => useExplorer.getState().toggle()}
+        >
+          <FolderTree />
+        </BarButton>
+      ) : null}
+      {terminalLike ? (
+        <BarButton
           label={t('terminal.sidePanel')}
           pressed={sidePanelOpen}
           onClick={() => setSidePanelOpen(!sidePanelOpen)}
@@ -646,16 +679,13 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
   );
   const inSession = !isPinnedTab(activeTab) && sessionTabs.some((x) => x.id === activeTab);
   const inSftp = activeTab === SFTP_TAB;
-  const inFiles = activeTab === FILES_TAB;
 
   // Opening Settings or SFTP from elsewhere (palette, shortcuts) switches to that tab.
   const phoneTab: PhoneTab = inSftp
     ? 'sftp'
-    : inFiles
-      ? 'files'
-      : section === 'settings'
-        ? 'settings'
-        : selectedPhoneTab;
+    : section === 'settings'
+      ? 'settings'
+      : selectedPhoneTab;
 
   const go = (id: PhoneTab) => {
     setPhoneTab(id);
@@ -663,11 +693,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
       activate(SFTP_TAB);
       return;
     }
-    if (id === 'files') {
-      activate(FILES_TAB);
-      return;
-    }
-    if (inSftp || inFiles) activate(VAULT_TAB);
+    if (inSftp) activate(VAULT_TAB);
     if (id !== 'settings' && section === 'settings') setSection('hosts');
     if (id === 'settings') setSection('settings');
   };
@@ -704,7 +730,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
         </header>
       )}
       <main className="relative min-h-0 flex-1">
-        {!inSession && !inSftp && !inFiles ? (
+        {!inSession && !inSftp ? (
           <div className="absolute inset-0 flex flex-col">
             {phoneTab === 'vault' ? (
               <>
@@ -812,23 +838,17 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
             <SftpView />
           </div>
         ) : null}
-        {inFiles ? (
-          <div className="absolute inset-0 flex flex-col">
-            <FilesView />
-          </div>
-        ) : null}
       </main>
       {!inSession ? (
         <nav
           aria-label={t('nav.main')}
           className="relative z-10 shrink-0 px-3 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.625rem)]"
         >
-          <div className="bg-surface-1 glass border-border grid grid-cols-5 gap-1 rounded-[26px] border p-1.5 shadow-[var(--shadow)]">
+          <div className="bg-surface-1 glass border-border grid grid-cols-4 gap-1 rounded-[26px] border p-1.5 shadow-[var(--shadow)]">
             {(
               [
                 ['vault', <Server key="v" />, t('tabs.vault')],
                 ['connections', <SquareTerminal key="c" />, t('nav.connections')],
-                ['files', <FolderTree key="fi" />, t('tabs.files')],
                 ['sftp', <FolderOpen key="f" />, t('tabs.sftp')],
                 ['settings', <Settings key="s" />, t('nav.settings')],
               ] as const
@@ -866,6 +886,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
         </Sheet>
       ) : null}
       <SidePanelSheet />
+      <ExplorerSheet />
       <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
       <QuickOpen />
       <NewTabDialog />

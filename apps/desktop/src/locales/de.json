@@ -865,7 +865,7 @@
       "markdownMode": "Markdown öffnet als",
       "files": "Dateien",
       "openWith": "Dateien öffnen mit",
-      "openWithHint": "Wenn du eine Datei im Dateien-Tab oder in SFTP öffnest.",
+      "openWithHint": "Wenn du eine Datei in SFTP öffnest.",
       "openWithTermwire": "Termwires Editor",
       "openWithSystem": "Der System-App",
       "terminalLinks": "Dateinamen in Terminals",
@@ -1029,7 +1029,8 @@
     "runFile": "Datei im Terminal ausführen",
     "runSelection": "Auswahl im Terminal ausführen",
     "runTask": "Task ausführen",
-    "askAi": "KI fragen"
+    "askAi": "KI fragen",
+    "fileExplorer": "Datei-Explorer ein-/ausblenden"
   },
   "snippets": {
     "all": "Alle",
@@ -1218,7 +1219,6 @@
     "confirmClose": "Hier läuft noch ein Befehl. Trotzdem schließen? Der Befehl wird beendet.",
     "confirmCloseTitle": "Diesen Tab schließen?",
     "actions": "Tab-Aktionen",
-    "files": "Dateien",
     "kinds": {
       "terminal": "Terminal",
       "workspace": "Geteilt",
@@ -1674,32 +1674,10 @@
     "openWithSystem": "Mit System-App öffnen",
     "openFolderInEditor": "Ordner im Editor öffnen",
     "revealInSftp": "In SFTP zeigen",
-    "revealInFiles": "In Dateien zeigen",
     "noSftp": "Diese Sitzung hat keinen Dateikanal. Öffne den Host aus dem Tresor, um seine Dateien zu durchsuchen.",
     "collapseAll": "Alle einklappen",
     "empty": "Dieser Ordner ist leer.",
-    "cannotList": "Dieser Ordner kann nicht angezeigt werden",
-    "desktop": "Schreibtisch",
-    "documents": "Dokumente",
-    "downloads": "Downloads",
-    "pictures": "Bilder",
-    "music": "Musik",
-    "videos": "Videos",
-    "home": "Persönlicher Ordner",
-    "root": "Wurzel (/)",
-    "thisDevice": "Dieses Gerät",
-    "hosts": "Hosts",
-    "sessions": "Offene Sitzungen",
-    "sources": "Orte",
-    "gridView": "Als Raster zeigen",
-    "listView": "Als Liste zeigen",
-    "up": "Einen Ordner nach oben",
-    "noMatches": "Nichts passt zum Filter.",
-    "noPreview": "Keine Vorschau für diese Datei.",
-    "path": "Pfad",
-    "quickLook": "Übersicht",
-    "selectToPreview": "Wähle eine Datei aus, um sie anzusehen.",
-    "permissions": "Rechte"
+    "up": "Einen Ordner nach oben"
   },
   "editor": {
     "untitled": "Unbenannt-{{n}}",
@@ -2220,5 +2198,19 @@
       "untracked": "Nicht verfolgt",
       "conflicted": "Konflikt"
     }
+  },
+  "explorer": {
+    "label": "Datei-Explorer",
+    "files": "Dateien",
+    "search": "Suchen",
+    "close": "Explorer schließen",
+    "toggle": "Datei-Explorer",
+    "cdHere": "In diesen Ordner wechseln",
+    "insertPath": "Pfad im Terminal einfügen",
+    "copyRelativePath": "Relativen Pfad kopieren",
+    "followTerminal": "Dem Ordner des Terminals folgen",
+    "up": "Einen Ordner nach oben",
+    "noTerminal": "Öffne ein Terminal, um seine Dateien zu durchsuchen.",
+    "notReachable": "Die Dateien dieser Verbindung lassen sich nicht durchsuchen (nur lokale Shells und SSH haben welche)."
   }
 }

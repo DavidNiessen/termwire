@@ -18,8 +18,8 @@ import { openDiff } from '../editor/diff';
 import { openFolder, openInEditor, parentPath } from '../editor/open';
 import { currentEditorSettings } from '../editor/settings';
 import { isMarker, waitForClose } from '../editor/waiters';
-import { useFilesStore } from '../files/store';
-import { FILES_TAB } from '@/stores/app';
+import { useExplorer } from '../explorer/store';
+import { terminalCwd } from './cwdStore';
 import { findPaths } from './hints';
 import { unescape633 } from './shellDialect';
 import { terminalRegistry } from './registry';
@@ -333,8 +333,17 @@ export function handleOpenReport(tabId: string, raw: string, nonce: string | nul
           return;
         }
         const dir = r.entry.kind === 'dir' ? r.entry.path : parentPath(r.entry.path);
-        useFilesStore.getState().show(r.source, dir);
-        useApp.getState().activate(FILES_TAB);
+        // The explorer beside this terminal shows the folder (until the terminal changes
+        // directory).
+        const explorer = useExplorer.getState();
+        explorer.pin({
+          terminal: tab.id,
+          cwd: terminalCwd(tab, undefined, () => terminalRegistry.get(tab.id)?.cwd() ?? null),
+          source: r.source,
+          path: dir,
+        });
+        explorer.setView('files');
+        explorer.setOpen(true);
       });
       return true;
     }

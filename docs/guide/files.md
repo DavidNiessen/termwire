@@ -1,43 +1,46 @@
 ---
-title: The Files tab
-description: Browse files on this device, your saved hosts and open SSH sessions in one place, with thumbnails, a quick-look preview, and one click to the editor or a terminal.
+title: File explorer
+description: A file tree beside the terminal that follows the folder you are in, on this device or over SSH — open files in the editor, search the folder, cd, insert paths and drag them into the terminal.
 ---
 
-# The Files tab
+# File explorer
 
-The pinned **Files** tab is a file browser for everything Termwire can reach: this device, every saved host and the SSH sessions you have open. Where [SFTP](./sftp.md) is built for moving files between two places, the Files tab is built for finding a file and doing something with it — reading it, editing it in the [editor](./editor.md) or opening a terminal next to it.
+The file explorer is a panel on the left of your terminal tabs, like Warp's project explorer. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login).
 
-## Places
+## Show and hide it
 
-The sidebar lists:
+- The **File explorer** button at the left end of the tab bar.
+- <kbd>⌘</kbd>+<kbd>\\</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> on Windows and Linux (plain <kbd>Ctrl</kbd>+<kbd>\\</kbd> stays the terminal's quit signal). The key works from the terminal and from inside the panel; change it in **Settings → Keyboard shortcuts**.
+- **Toggle file explorer** in the command palette.
+- The **✕** at the top of the panel.
 
-- **This device**: your home folder and its **Desktop**, **Documents**, **Downloads**, **Pictures**, **Music** and **Videos**, and **Root (/)**.
-- **Hosts**: every saved host. Choosing one connects over SFTP with the host's saved settings, as the SFTP tab does.
-- **Open sessions**: the SSH sessions open in your tabs. Browsing one uses the session's own connection, so there is no second login.
+It stays open (with its width) across tabs and restarts. Drag its right edge to resize it. <kbd>Esc</kbd> in the panel gives the keyboard back to the terminal. On phones it opens as a sheet from the session bar.
 
-On phones, where there is no sidebar, use the path bar to move around. `tw files [DIR]` in a terminal with shell integration shows that folder here — on the server for an SSH session.
+## Files
 
-## Browsing
+The top node is the terminal's folder; its contents are listed below it.
 
-- Navigate with double-click or <kbd>Enter</kbd>, **Back**, **Forward**, **Up one folder** (<kbd>Backspace</kbd> or <kbd>Alt</kbd>+<kbd>↑</kbd>) and the path bar.
-- **Show as list** or **Show as grid**: the grid shows thumbnails of images, loaded as they scroll into view.
-- **Filter** the folder by name, and toggle **Show hidden files**.
-- In a git repository, changed files show their status as in the [editor](./editor.md#git): **M** modified, **A** added, **U** untracked, **D** deleted, and folders with changes get a dot.
-- Select like in a desktop file manager: click, <kbd>Mod</kbd>+click, <kbd>Shift</kbd>+click, <kbd>Mod</kbd>+<kbd>A</kbd>, and the arrow keys (with <kbd>Shift</kbd> to extend).
+- **Click** a file to open it in the [editor](./editor.md) (in a preview tab, replaced by the next file you click; double-click or edit it to keep it). **Click** a folder to expand it. Arrow keys move and expand, <kbd>Enter</kbd> opens.
+- **Up one folder** shows the parent instead; **Follow the terminal's folder** goes back. The terminal's next `cd` also follows it again. `tw files [DIR]` in a terminal with [shell integration](./terminal.md#shell-integration) opens the panel at that folder.
+- In a git repository, changed files show their status as in the [editor](./editor.md#git): **M** modified, **A** added, **U** untracked, **D** deleted; folders with changes are coloured.
+- **Show hidden files**, **Refresh**, **Collapse all** and **More actions** (new file or folder, open the folder in the editor, show it in SFTP, copy its path, `cd` to it) appear when you point at the top node.
+- Drag an entry onto a folder to move it there.
 
-## Quick look
+## With the terminal
 
-Press <kbd>Space</kbd> (or the **Quick look** button) to preview the selected file beside the list: images, video, audio and PDFs in their [viewers](./editor.md#viewers), text and code highlighted, Markdown rendered, with the file's size, date and permissions. Folders show their details. The preview follows the selection, so you can arrow through a folder of screenshots or logs. Quick look needs a wide window; on smaller screens, open the file instead.
+Right-click an entry for:
 
-## Actions
+- **Change to this folder** (folders): runs `cd` to it in the terminal.
+- **Insert path in terminal**: types its path, relative to the terminal's folder, at the prompt.
+- **Copy relative path**, and **Copy path** for the full one.
+- **Open**, **Open as text**, **Open with system app**, **Open folder in editor**, **Select for compare** / **Compare with selected**, **New file**, **New folder**, **Rename**, **Delete**, **Open terminal here**, **Show in SFTP**, and **Download** for files on a host.
 
-Double-click a file to open it in the editor (or in the system's app, if **Settings → Editor → Open files with** says so). Right-click an entry, or the selection, for:
+**Drag** an entry from the tree onto a terminal to type its path there (quoted when needed), for example into a command or an AI agent's prompt.
 
-- **Open**, **Open as text**, **Open with system app**, **Open folder in editor**
-- **Select for compare** and **Compare with selected**
-- **New file**, **New folder**, **Rename** (<kbd>F2</kbd>), **Delete** (<kbd>Delete</kbd>)
-- **Copy path**, **Open terminal here** (a local terminal, or an SSH session in that folder), **Show in SFTP**, and **Download** for files on a host
+## Search
 
-The toolbar has **New file**, **New folder**, **Refresh**, **Open terminal here** and **Open folder in editor** for the folder you are in.
+The second view of the panel searches the files of the folder, with regular expressions, case and whole-word options, include and exclude patterns, and replace — the same as **Find in files** in the [editor](./editor.md#editing) in the editor. On servers it runs there (`ripgrep`, else `grep`).
 
-Deleting asks first and never follows symbolic links. File names received from a server are checked before they are used on this device, as in [SFTP](./sftp.md#transfers).
+## What it can't browse
+
+Telnet and serial sessions have no files to show; nor does an ad-hoc connection whose session has no SFTP channel. For moving files between two places, use [SFTP](./sftp.md).
