@@ -11,10 +11,21 @@ const text = (page: Page) =>
   page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
 
 /** Unlocks the mock vault and opens a terminal on the router host. */
-async function openRouter(page: Page) {
+async function openRouter(page: Page, settings?: Record<string, unknown>) {
   await page.goto('/?platform=linux');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  if (settings) {
+    await page.evaluate(
+      (value) =>
+        (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__.invoke('save_settings', { name: 'terminal', value, sync: false }),
+      settings,
+    );
+  }
   await page
     .getByRole('button', { name: /router/ })
     .first()
@@ -64,7 +75,8 @@ test('hint mode labels links and addresses and acts on one', async ({ page, isMo
 
 test('shows host vitals in the context bar', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the context bar is hidden on phones');
-  await openRouter(page);
+  // The context bar is off by default.
+  await openRouter(page, { contextBar: true });
   const vitals = page.getByTestId('host-vitals');
   await expect(vitals).toContainText('load 0.42');
   await expect(vitals).toContainText('mem 43%');
@@ -659,15 +671,27 @@ test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isM
   await page.getByRole('radio', { name: 'Shell prompt (PS1)' }).click();
   await page.getByRole('radio', { name: 'Termwire prompt' }).click();
   const editor = page.getByTestId('prompt-editor');
-  await expect(editor.getByTestId('prompt-chips')).toContainText('~/projects/api');
+  const chosen = page.getByTestId('prompt-chosen');
+  // The preview is the row being edited.
+  await expect(chosen).toContainText('~/projects/api');
   // Add the user chip, remove the changes chip.
   await editor.getByRole('button', { name: 'Add User', exact: true }).click();
   await editor.getByRole('button', { name: 'Remove Git changes' }).click();
-  await expect(page.getByTestId('prompt-chosen').locator('[data-chip-item]')).toHaveText([
-    /projects\/api/,
-    /main/,
-    /alice/,
-  ]);
+  const items = chosen.locator('[data-chip-item]');
+  await expect(items).toHaveText([/projects\/api/, /main/, /alice/]);
+  // Dragging the user chip before the branch moves it there.
+  const from = await items.nth(2).locator('button').first().boundingBox();
+  const to = await items.nth(1).locator('button').first().boundingBox();
+  if (!from || !to) throw new Error('no chips');
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 4, to.y + to.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(items).toHaveText([/projects\/api/, /alice/, /main/]);
+  // And back by keyboard: Alt+→ on the focused chip.
+  await items.nth(1).locator('button').first().focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(items).toHaveText([/projects\/api/, /main/, /alice/]);
   await page.getByRole('button', { name: 'Hosts', exact: true }).click();
   await page
     .getByRole('button', { name: /router/ })
@@ -729,4 +753,33 @@ test('Ctrl+F finds with the text editor shortcuts, and block shortcuts follow th
   await expect(card).not.toHaveAttribute('data-bookmarked', 'true');
   await page.keyboard.press('Control+Alt+b');
   await expect(card).toHaveAttribute('data-bookmarked', 'true');
+});
+
+test('puts the chips above the line typed on, also when ConPTY marks the prompt late', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=linux&prompt=termwire&conpty=1');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
+  // The first prompt already has its chips, on the line above the cursor.
+  const live = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+  await expect(live).toBeVisible();
+  const gap = await page.evaluate(() => {
+    const chips = [
+      ...document.querySelectorAll('.terminal-host [data-testid="prompt-chips"]'),
+    ].pop();
+    const cursor = document.querySelector('.xterm-helper-textarea');
+    const a = chips?.getBoundingClientRect();
+    const b = cursor?.getBoundingClientRect();
+    return a && b ? b.top - a.top : null;
+  });
+  expect(gap).not.toBeNull();
+  expect(gap ?? 0).toBeGreaterThan(8);
 });

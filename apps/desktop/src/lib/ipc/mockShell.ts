@@ -73,9 +73,12 @@ function prompt(s: FakeSession) {
     const report = Object.entries(props)
       .map(([k, v]) => OSC(`633;P;${k}=${v}`))
       .join('');
+    // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
+    const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
+    const marks = `${OSC('133;A')}${OSC('633;P;Redraw=line')}`;
     out(
       s,
-      `${OSC(`7;file://${s.host}${path}`)}${report}${OSC('133;A')}${OSC('633;P;Redraw=line')}\r\n${OSC('133;B')}`,
+      `${OSC(`7;file://${s.host}${path}`)}${report}${conpty ? `\r\n${marks}` : `${marks}\r\n`}${OSC('133;B')}`,
     );
     return;
   }

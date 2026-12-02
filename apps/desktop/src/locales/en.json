@@ -739,7 +739,6 @@
     "promptShell": "Shell prompt (PS1)",
     "promptPreview": "Preview",
     "promptRunCommands": "Run commands",
-    "promptChosen": "Context chips (drag to reorder)",
     "promptRestore": "Restore default",
     "promptEmpty": "No chips: only the line you type on.",
     "promptAvailable": "Add a chip",
@@ -763,7 +762,8 @@
     "shortcutProfileAt": "New tab with terminal profile 1–9",
     "shortcutToPrompt": "Back down to the prompt (scrolled up in block rendering)",
     "shortcutSelectAll": "Select the command line (text editor shortcuts)",
-    "shortcutDeleteWord": "Delete the previous / next word"
+    "shortcutDeleteWord": "Delete the previous / next word",
+    "promptEditHint": "Drag the chips to reorder them, × removes one."
   },
   "sftp": {
     "actions": "Actions",

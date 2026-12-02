@@ -12,7 +12,7 @@ import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { Terminal, type IMarker, type IWindowsPty } from '@xterm/xterm';
+import { Terminal, type IDecoration, type IMarker, type IWindowsPty } from '@xterm/xterm';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpToLine,
@@ -124,6 +124,8 @@ import {
   guessWindowsDialect,
   isWindowsDialect,
   KnownCommands,
+  pathOfCwdProperty,
+  pathOfFileUrl,
   unescape633,
   type ShellDialect,
 } from './shellDialect';
@@ -747,20 +749,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // Termwire's prompt: the scripts report what its chips show before each prompt.
     const promptCtx: PromptContext = { ...EMPTY_CONTEXT };
     let promptReported = false;
-    term.parser.registerOscHandler(633, (data) => {
-      if (!data.startsWith('P;')) return false;
-      const eq = data.indexOf('=');
-      if (eq < 0) return false;
-      const key = data.slice(2, eq);
-      if (applyProperty(promptCtx, key, unescape633(data.slice(eq + 1))) && key === 'User') {
-        promptReported = true;
-      }
-      return false;
-    });
-    /** The chips of block `b`, on the empty line above its command line. */
-    const drawChips = (b: Block) => {
-      const deco = term.registerDecoration({ marker: b.prompt, x: 0, width: term.cols, height: 1 });
+    /** Each block's chip row (a decoration). */
+    const chipDecos = new Map<number, IDecoration>();
+    /** The chips of block `b`, on the empty line above its command line (`row`). */
+    const drawChips = (b: Block, row: IMarker) => {
+      const deco = term.registerDecoration({ marker: row, x: 0, width: term.cols, height: 1 });
       if (!deco) return;
+      const old = chipDecos.get(b.id);
+      chipDecos.set(b.id, deco);
+      old?.dispose();
+      // The row goes with its block (cleared, or trimmed from the scrollback).
+      const gone = b.prompt.onDispose(() => deco.dispose());
       deco.onRender((el) => {
         if (el.dataset.vpChips) return;
         el.dataset.vpChips = '1';
@@ -769,6 +768,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (ctx) setChipRows((m) => new Map(m).set(b.id, { host: el, ctx }));
       });
       deco.onDispose(() => {
+        gone.dispose();
+        if (row !== b.prompt) row.dispose();
+        // Replaced by a row placed again (see `onInput`).
+        if (chipDecos.get(b.id) !== deco) return;
+        chipDecos.delete(b.id);
         promptContextsRef.current.delete(b.id);
         setChipRows((m) => {
           if (!m.has(b.id)) return m;
@@ -778,8 +782,49 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         });
       });
     };
+    /**
+     * Where input starts (OSC 133;B): the chips are on the line above it. Windows' ConPTY can
+     * pass the prompt mark on before the empty line it draws, which would put them elsewhere;
+     * and PowerShell reports its directory only after the prompt mark.
+     */
+    const onInput = () => {
+      if (!promptReported) return;
+      const all = blocksRef.current?.blocks() ?? [];
+      const b = all[all.length - 1];
+      if (!b || b.output || b.prompt.isDisposed) return;
+      snapshotContext(b, promptCtx);
+      const buf = term.buffer.active;
+      const row = buf.baseY + buf.cursorY - 1;
+      if (row < 0 || chipDecos.get(b.id)?.marker.line === row) return;
+      drawChips(b, term.registerMarker(-1));
+    };
+    term.parser.registerOscHandler(633, (data) => {
+      if (data === 'B' || data.startsWith('B;')) {
+        onInput();
+        return false;
+      }
+      if (!data.startsWith('P;')) return false;
+      const eq = data.indexOf('=');
+      if (eq < 0) return false;
+      const key = data.slice(2, eq);
+      const value = data.slice(eq + 1);
+      if (key === 'Cwd') {
+        promptCtx.cwd = pathOfCwdProperty(value) ?? promptCtx.cwd;
+      } else if (applyProperty(promptCtx, key, unescape633(value)) && key === 'User') {
+        promptReported = true;
+      }
+      return false;
+    });
+    term.parser.registerOscHandler(133, (data) => {
+      if (data === 'B' || data.startsWith('B;')) onInput();
+      return false;
+    });
+    term.parser.registerOscHandler(7, (data) => {
+      promptCtx.cwd = pathOfFileUrl(data) ?? promptCtx.cwd;
+      return false;
+    });
     const snapshotContext = (b: Block, base: PromptContext) => {
-      const cwd = b.cwd ?? base.cwd;
+      const cwd = base.cwd ?? b.cwd;
       const ctx = { ...base, cwd, home: homeOf(base.user, cwd), at: Date.now() };
       promptContextsRef.current.set(b.id, ctx);
       setChipRows((m) => {
@@ -795,7 +840,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       onPrompt: (b) => {
         if (!promptReported) return;
         snapshotContext(b, promptCtx);
-        drawChips(b);
+        drawChips(b, b.prompt);
       },
       onStarted: (b) => {
         updateTab(tab.id, { activity: 'running' });
