@@ -94,6 +94,21 @@ The editor has what you would expect from a modern IDE:
 
 The Explorer creates, renames, moves (drag and drop) and deletes files and folders, copies paths, and opens a terminal in a folder.
 
+### Vim key bindings
+
+Set **Settings → Editor → Key bindings** to **Vim** to edit with Vim's keys: normal, insert, visual (also line and block) and replace modes, motions, operators and text objects, counts, registers, macros, marks, `.` to repeat, and `/` and `?` search. A status line under the editor shows the mode, the keys typed so far and the `:` command line. These commands act on the editor's files:
+
+| Command                 | Does                                                                     |
+| ----------------------- | ------------------------------------------------------------------------ |
+| `:w`                    | Save the file                                                            |
+| `:wa`                   | Save all files of the tab                                                |
+| `:q`                    | Close the file (asks about unsaved changes)                              |
+| `:wq`, `:x`             | Save and close                                                           |
+| `:e <file>`             | Open a file, relative to the tab's folder (or the current file's folder) |
+| `:s`, `:%s/a/b/g`, `:g` | Substitute and global commands, as in Vim                                |
+
+App shortcuts such as <kbd>Mod</kbd>+<kbd>P</kbd> (go to file) and <kbd>Mod</kbd>+<kbd>B</kbd> (sidebar) keep working; change them in **Settings → Keyboard shortcuts** if you want the keys for Vim.
+
 ### Saving
 
 <kbd>Mod</kbd>+<kbd>S</kbd> saves, <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> saves as and <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> saves all. Files are written safely: to a temporary file next to the original that then replaces it, keeping its permissions, so an interrupted save never leaves a half-written file. This works the same on servers.

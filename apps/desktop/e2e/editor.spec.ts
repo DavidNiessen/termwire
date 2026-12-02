@@ -585,6 +585,33 @@ test.describe('editor', () => {
     await expect(dialog.getByRole('option').first()).toContainText('Last run');
   });
 
+  test('edits with Vim key bindings', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    await page.getByRole('combobox', { name: 'Key bindings' }).selectOption('vim');
+    await page.keyboard.press('Escape');
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    const status = page.getByRole('status', { name: 'Vim status' });
+    await expect(status).toContainText('NORMAL');
+    await editorLines(page).click();
+    // gg, delete the first line, then insert a comment above the new first line.
+    await page.keyboard.type('ggddO');
+    await expect(status).toContainText('INSERT');
+    await page.keyboard.type('// vim was here');
+    await page.keyboard.press('Escape');
+    await expect(status).toContainText('NORMAL');
+    await page.keyboard.type(':w');
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() => readText(page, `${HOME}/Projects/site/app.ts`))
+      .toMatch(/^\/\/ vim was here\n/);
+    await page.keyboard.type(':q');
+    await page.keyboard.press('Enter');
+    await expect(docTab(page, 'app.ts')).toHaveCount(0);
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

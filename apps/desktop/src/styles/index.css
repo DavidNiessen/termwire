@@ -1230,3 +1230,14 @@
   top: -4px;
   bottom: auto;
 }
+
+/* Vim's status line under the editor (mode, pending keys, the `:` command input). */
+.vim-status input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+  border: 0;
+}

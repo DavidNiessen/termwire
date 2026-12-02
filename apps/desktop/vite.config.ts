@@ -10,7 +10,15 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: [
+      { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
+      // monaco-vim imports Monaco's files by their `esm/vs/…` paths, which the package's
+      // exports map does not resolve: point them at the files (the same modules Monaco uses).
+      {
+        find: /^monaco-editor\/esm\/vs\/(.*?)(\.js)?$/,
+        replacement: `${fileURLToPath(new URL('./node_modules/monaco-editor/esm/vs/', import.meta.url))}$1.js`,
+      },
+    ],
   },
   clearScreen: false,
   server: {

@@ -861,7 +861,10 @@
       "restoreFiles": "Dateien nach dem Entsperren wieder öffnen",
       "restoreFilesHint": "Merkt sich auf diesem Gerät, welche Dateien offen waren (nie ihren Inhalt).",
       "largeFile": "Schreibgeschützt ab (MB)",
-      "largeFileHint": "Größere Dateien öffnen schreibgeschützt, damit es schnell bleibt."
+      "largeFileHint": "Größere Dateien öffnen schreibgeschützt, damit es schnell bleibt.",
+      "keymap": "Tastenbelegung",
+      "keymapDefault": "Standard",
+      "keymapHint": "Vim: Normal-, Einfüge- und visueller Modus, Bewegungen, Register, Makros und :-Befehle (:w, :q, :wq, :e Datei). App-Kürzel wie Strg+P funktionieren weiterhin."
     }
   },
   "sftp": {
@@ -1824,7 +1827,8 @@
     "tasksNoFolder": "Öffne einen Ordner, um seine Tasks auszuführen.",
     "tasksFailed": "Die Tasks des Ordners konnten nicht gelesen werden.",
     "taskPlaceholder": "Einen Task dieses Ordners ausführen…",
-    "lastTask": "Zuletzt ausgeführt"
+    "lastTask": "Zuletzt ausgeführt",
+    "vimStatus": "Vim-Status"
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

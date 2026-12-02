@@ -3,8 +3,9 @@
  * A Monaco editor showing one document of an editor group. Each group has one editor instance;
  * switching documents swaps the model and restores where the cursor and scroll position were.
  */
-import type { editor as MonacoEditor } from 'monaco-editor';
+import type { IDisposable, editor as MonacoEditor } from 'monaco-editor';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 
 import { Spinner } from '@/components/ui/controls';
@@ -20,6 +21,7 @@ import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
 import { installImagePaste } from './pasteImage';
 import { runFile, runSelection } from './run';
+import { enableVim } from './vim';
 import { currentEditorSettings, useEditorSettings, type EditorSettings } from './settings';
 import { focusGroup, pinEverywhere, updateDoc, useEditor } from './store';
 
@@ -165,6 +167,8 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
   const readOnly = doc?.readOnly ?? false;
   const reveal = doc?.reveal ?? null;
   const shown = useRef<string | null>(null);
+  const vimBar = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation();
 
   // Create the editor once.
   useEffect(() => {
@@ -199,6 +203,24 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
   useEffect(() => {
     onEditor?.(ed);
   }, [ed, onEditor]);
+
+  // Vim key bindings, when they are on.
+  const vim = settings.keymap === 'vim';
+  useEffect(() => {
+    const bar = vimBar.current;
+    if (!ed || !vim || !bar) return;
+    let off: IDisposable | null = null;
+    let disposed = false;
+    void enableVim(ed, bar).then((d) => {
+      if (disposed) d.dispose();
+      else off = d;
+    });
+    return () => {
+      disposed = true;
+      off?.dispose();
+      bar.replaceChildren();
+    };
+  }, [ed, vim]);
 
   // Options follow the settings.
   useEffect(() => {
@@ -258,7 +280,19 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
 
   return (
     <div className={cn('relative h-full min-h-0 w-full', className)}>
-      <div ref={host} className="absolute inset-0" data-editor-group={groupId} />
+      <div
+        ref={host}
+        className={cn('absolute inset-x-0 top-0', vim ? 'bottom-6' : 'bottom-0')}
+        data-editor-group={groupId}
+      />
+      {vim ? (
+        <div
+          ref={vimBar}
+          aria-label={t('editor.vimStatus')}
+          role="status"
+          className="vim-status text-muted absolute inset-x-0 bottom-0 flex h-6 items-center gap-3 border-t border-[var(--border)] px-3 font-mono text-[12px]"
+        />
+      ) : null}
       {!ready ? (
         <div className="absolute inset-0 flex items-center justify-center">
           <Spinner />

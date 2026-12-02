@@ -146,6 +146,15 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
         {toggle('smoothScrolling', t('settings.editor.smoothScrolling'))}
       </Card>
       <Card title={t('settings.editor.editing')}>
+        {select(
+          'keymap',
+          t('settings.editor.keymap'),
+          [
+            { value: 'default', label: t('settings.editor.keymapDefault') },
+            { value: 'vim', label: 'Vim' },
+          ],
+          t('settings.editor.keymapHint'),
+        )}
         {number('tabSize', t('settings.editor.tabSize'), 1, 16)}
         {toggle('insertSpaces', t('settings.editor.insertSpaces'))}
         {toggle(

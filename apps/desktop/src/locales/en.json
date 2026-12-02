@@ -861,7 +861,10 @@
       "restoreFiles": "Reopen files after unlocking",
       "restoreFilesHint": "Remembers which files were open (never their content) on this device.",
       "largeFile": "Read-only above (MB)",
-      "largeFileHint": "Larger files open read-only to stay fast."
+      "largeFileHint": "Larger files open read-only to stay fast.",
+      "keymap": "Key bindings",
+      "keymapDefault": "Standard",
+      "keymapHint": "Vim: normal, insert and visual modes, motions, registers, macros and : commands (:w, :q, :wq, :e file). App shortcuts such as Ctrl+P still work."
     }
   },
   "sftp": {
@@ -1824,7 +1827,8 @@
     "tasksNoFolder": "Open a folder to run its tasks.",
     "tasksFailed": "Couldn't read the folder's tasks.",
     "taskPlaceholder": "Run a task of this folder…",
-    "lastTask": "Last run"
+    "lastTask": "Last run",
+    "vimStatus": "Vim status"
   },
   "markdown": {
     "mode": "Markdown view",
