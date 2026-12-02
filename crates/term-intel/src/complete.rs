@@ -2135,11 +2135,34 @@ mod tests {
     }
 
     #[test]
+    fn imported_specs_complete_quickly() {
+        let comp = Completer::new();
+        // Parse the specs before timing.
+        let _ = comp.complete("pyenv ", 6, NOW);
+        let mut best = std::time::Duration::MAX;
+        for line in ["t", "tmuxinator st", "pyenv local ", "vault kv ", "flutter run --"] {
+            let start = std::time::Instant::now();
+            let c = comp.complete(line, line.len(), NOW);
+            best = best.min(start.elapsed());
+            assert!(
+                !c.suggestions.is_empty() || c.expected.is_some(),
+                "nothing for {line:?}"
+            );
+        }
+        let c = comp.complete("pyenv local ", 12, NOW);
+        assert_eq!(c.expected, Some(ArgKind::Version));
+        let c = comp.complete("tmuxinator start ", 17, NOW);
+        assert_eq!(c.expected, Some(ArgKind::Project));
+        let bound = if cfg!(debug_assertions) { 300 } else { 10 };
+        assert!(best.as_millis() < bound, "took {best:?}");
+    }
+
+    #[test]
     fn commands_found_on_the_machine() {
         let mut comp = Completer::new();
         comp.set_commands([
             KnownCommand {
-                name: "zoxide".into(),
+                name: "quuxctl".into(),
                 description: Some("executable in /usr/bin".into()),
             },
             KnownCommand {
@@ -2152,8 +2175,8 @@ mod tests {
             },
         ]);
         assert_eq!(comp.commands().len(), 2);
-        let c = comp.complete("zox", 3, NOW);
-        assert_eq!(labels(&c), ["zoxide"]);
+        let c = comp.complete("quux", 4, NOW);
+        assert_eq!(labels(&c), ["quuxctl"]);
         assert_eq!(
             c.suggestions[0].description.as_deref(),
             Some("executable in /usr/bin")
