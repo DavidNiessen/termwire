@@ -70,6 +70,7 @@ import { DEFAULT_LOGGING_SETTINGS, type LoggingSettings } from './logging';
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from './security';
 import { UnlockMethods } from './UnlockMethods';
 import { EditorSettingsCards } from '../editor/EditorSettings';
+import { FileAssociationsCard } from '../editor/FileAssociationsCard';
 import { LspSettingsCard } from '../editor/lsp/LspSettings';
 
 type Section =
@@ -1084,7 +1085,18 @@ export function SettingsView({
           </>
         );
       case 'editor':
-        return <EditorSettingsCards extra={platform.mobile ? null : <LspSettingsCard />} />;
+        return (
+          <EditorSettingsCards
+            extra={
+              platform.mobile ? null : (
+                <>
+                  <FileAssociationsCard />
+                  <LspSettingsCard />
+                </>
+              )
+            }
+          />
+        );
       case 'security':
         return <Security status={status} onStatus={onStatus} />;
       case 'sync':

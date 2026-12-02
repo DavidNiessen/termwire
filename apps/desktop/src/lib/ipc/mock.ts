@@ -37,6 +37,8 @@ import type {
 } from './index';
 import type {
   DefaultTerminalStatus_Serialize as DefaultTerminalStatus,
+  FileAssociation,
+  FileAssociationsStatus_Serialize as FileAssociationsStatus,
   LaunchRequest_Serialize as LaunchRequest,
   OsIntegration,
 } from './bindings';
@@ -1256,6 +1258,11 @@ const handlers: Record<string, Handler> = {
     return defaultTerminalStatus();
   },
   default_terminal_open_settings: () => null,
+  file_associations_status: () => fileAssociationsStatus(),
+  file_associations_set: (a) => {
+    fileAssociations.set(a.association as FileAssociation, Boolean(a.enabled));
+    return fileAssociationsStatus();
+  },
   get_settings: (a) => db.settings.get(a.name as string) ?? null,
   // Language servers: the built-in list with the user's entries; none is installed.
   lsp_servers: () => {
@@ -1378,6 +1385,29 @@ function defaultTerminalStatus(): DefaultTerminalStatus {
         enabled,
         isDefault: kind === 'windows' && id === 'sshLinks' && enabled ? false : null,
       };
+    }),
+    hasOsSettings: kind === 'windows',
+  };
+}
+
+const fileAssociations = new Map<FileAssociation, boolean>();
+
+function fileAssociationsStatus(): FileAssociationsStatus {
+  const kind = platform().kind;
+  const groups: FileAssociation[] = ['text', 'markdown', 'data', 'images', 'media', 'pdf'];
+  const ids: FileAssociation[] =
+    kind === 'windows'
+      ? [...groups, 'openWithMenu']
+      : kind === 'macos' || kind === 'linux'
+        ? groups
+        : [];
+  return {
+    associations: ids.map((id) => {
+      const enabled = fileAssociations.get(id) ?? false;
+      // On Windows only the user picks the default: pretend Markdown was picked, nothing else.
+      const isDefault =
+        kind === 'windows' && enabled && id !== 'openWithMenu' ? id === 'markdown' : null;
+      return { id, enabled, isDefault };
     }),
     hasOsSettings: kind === 'windows',
   };
