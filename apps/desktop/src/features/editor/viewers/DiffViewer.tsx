@@ -13,6 +13,7 @@ import { useBreakpoint } from '@/lib/platform';
 import { useSettings } from '@/lib/queries';
 
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../../terminal/settings';
+import { AgentProposalBar } from '../AgentProposalBar';
 import { editorOptions } from '../CodeEditor';
 import { modelOf } from '../documents';
 import { loadMonaco } from '../monaco/loader';
@@ -125,6 +126,7 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
   const rightLabel = `${right?.ref?.path ?? right?.name ?? ''}${right?.dirty ? ` · ${t('editor.unsaved')}` : ''}`;
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <AgentProposalBar diffId={doc.id} />
       <ViewerBar>
         <ToolButton
           label={t('diff.previous')}

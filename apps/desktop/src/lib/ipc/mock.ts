@@ -53,6 +53,7 @@ import {
   mockTermComplete,
 } from './mockShell';
 import { fsHandlers, installMockFs } from './mockFs';
+import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -1251,6 +1252,7 @@ const handlers: Record<string, Handler> = {
   agent_audit_log: () => [...agent.audit],
   agent_rotate_token: () => agentStatus(),
   agent_disconnect_all: () => null,
+  agent_editor_respond: respondMockEditor,
   launch_take_pending: () => (vault.locked ? [] : launchQueue.splice(0)),
   default_terminal_status: () => defaultTerminalStatus(),
   default_terminal_set: (a) => {
@@ -1451,6 +1453,8 @@ export function installMockIpc(): void {
   installMockFs();
   (window as unknown as { __mockAgentRequest: typeof mockAgentRequest }).__mockAgentRequest =
     mockAgentRequest;
+  (window as unknown as { __mockEditorTool: typeof mockEditorTool }).__mockEditorTool =
+    mockEditorTool;
   (window as unknown as { __mockPairingPeer: typeof mockPairingPeer }).__mockPairingPeer =
     mockPairingPeer;
   (window as unknown as { __mockLaunch: typeof mockLaunch }).__mockLaunch = mockLaunch;

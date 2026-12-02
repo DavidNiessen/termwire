@@ -201,6 +201,10 @@ The status is read when the tab shows, when the window gets focus, after a save,
 
 Git runs read-only and without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, no network access (not even the on-demand downloads of a partial clone), no prompts and no pager, and it never takes the repository's lock. In repositories that rely on a clean filter, files may therefore show as modified. On this device, Termwire looks for `git` on your `PATH` (and in the usual install locations); on macOS it does not use the `/usr/bin/git` stub until the developer tools are installed.
 
+## AI agents
+
+With [agent access](/guide/ai-agents) turned on, AI tools such as Claude Code can work with the editor over MCP: list the files you have open, read their current text including unsaved changes, open a file for you at a line, and read the errors and warnings of open files. An agent never changes a file itself: it **proposes** a change, which opens as a comparison (your file on the left, the proposal on the right) with **Proposed by …** and **Reject**, **Accept and save** and **Accept**. Accepting changes the document as one step you can undo and leaves it unsaved until you save; closing the comparison rejects it. See [AI agents → Editor](/guide/ai-agents#editor) for the rules.
+
 ## Termwire as the default app for files
 
 On Windows, macOS and Linux, Termwire can open files from your file manager: double-click a Markdown file and it opens in the editor with its preview, or a PNG in the image viewer. Turn this on per group of file types in **Settings → Editor → Open files with Termwire**:

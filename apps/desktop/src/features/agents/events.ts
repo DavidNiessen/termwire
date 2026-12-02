@@ -6,3 +6,7 @@ export const AUDIT_EVENT = 'agent://audit';
 export const OPEN_TERMINAL_EVENT = 'agent://open-terminal';
 /** An agent typed into a terminal: show its tab (payload: the session id). */
 export const SHOW_SESSION_EVENT = 'agent://show-session';
+/** An agent asks the editor for something (payload: `AgentEditorRequest`). */
+export const EDITOR_EVENT = 'agent://editor';
+/** An editor request is no longer wanted (payload: its id); an open proposal closes. */
+export const EDITOR_DONE_EVENT = 'agent://editor-done';

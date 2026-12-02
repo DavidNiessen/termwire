@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
+use crate::agent::tools::editor::AgentEditorResponse;
 use crate::agent::{self, AgentDecision, AgentSettings, AgentState, AgentStatus, AuditEntry};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 
@@ -63,4 +64,19 @@ pub fn agent_rotate_token(app: AppHandle) -> CmdResult<AgentStatus> {
 #[specta::specta]
 pub fn agent_disconnect_all(state: State<'_, Arc<AgentState>>) {
     state.disconnect_all();
+}
+
+/// The editor's answer to an agent's request (see `agent::tools::editor`).
+#[tauri::command]
+#[specta::specta]
+pub fn agent_editor_respond(
+    state: State<'_, Arc<AgentState>>,
+    id: String,
+    response: AgentEditorResponse,
+) -> CmdResult<()> {
+    if state.respond_editor(&id, response) {
+        Ok(())
+    } else {
+        Err(CmdError::not_found("the request is no longer pending"))
+    }
 }
