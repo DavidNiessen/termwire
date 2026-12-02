@@ -45,8 +45,10 @@ import { emptyConfig } from './index';
 import {
   MOCK_COMMAND_NAMES,
   MOCK_HISTORY,
+  mockConptyPaints,
   mockSessionClose,
   mockSessionOpen,
+  mockSessionResize,
   mockSessionWrite,
   mockFillPassword,
   mockTermComplete,
@@ -1100,11 +1102,12 @@ const handlers: Record<string, Handler> = {
       () =>
         new URLSearchParams(window.location.search).get('prompt') === 'termwire' &&
         (db.settings.get('terminal') as { prompt?: string } | undefined)?.prompt !== 'shell',
+      () => platform().kind === 'windows',
     ),
   session_write: mockSessionWrite,
   session_has_password: () => true,
   session_fill_password: mockFillPassword,
-  session_resize: () => null,
+  session_resize: mockSessionResize,
   session_close: mockSessionClose,
   session_respond: () => null,
   serial_list_ports: () => [{ path: '/dev/ttyUSB0', description: 'FTDI USB Serial' }],
@@ -1477,6 +1480,8 @@ export function installMockIpc(): void {
   (window as unknown as { __mockPairingPeer: typeof mockPairingPeer }).__mockPairingPeer =
     mockPairingPeer;
   (window as unknown as { __mockLaunch: typeof mockLaunch }).__mockLaunch = mockLaunch;
+  (window as unknown as { __mockConptyPaints: typeof mockConptyPaints }).__mockConptyPaints =
+    mockConptyPaints;
   mockIPC(
     (cmd, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;

@@ -20,6 +20,14 @@
  * prompt's block starts there; a shell that draws its prompt again by itself (zsh and fish
  * after a job finished) needs no asking. Meanwhile the prompt shows as it was before the output
  * ([`BlockView.held`]), so the output never runs through the line being typed.
+ *
+ * ConPTY answers a resize by painting the whole screen again from its own buffer, at absolute
+ * positions: rows of earlier output (cards by now) included, and where its own reflow put
+ * them, which need not be where the terminal's reflow did. ConPTY's buffer is only as tall as
+ * the screen, so its rows move down when they wrap onto more rows and up when they unwrap,
+ * where the terminal pushes rows into its scrollback and pulls them back. Afterwards the
+ * prompt is where the cursor is (see `reanchor`), not where the terminal's reflow moved its
+ * rows, and what is painted above it stays hidden.
  */
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
@@ -75,6 +83,13 @@ export interface BlockViewDeps {
   typedAt?: () => number;
   /** Sends `REDRAW_KEY` to the shell; `false` when it cannot be sent. */
   redraw?: () => boolean;
+  /** The PTY paints the whole screen again after a resize (Windows' ConPTY). */
+  repaints?: () => boolean;
+  /**
+   * The prompt being typed at was put where the PTY painted it (`input`: the row of the line
+   * typed on), after the screen was painted again.
+   */
+  onPromptMoved?: (b: Block, input: number) => void;
 }
 
 /** The key the integration scripts bind to drawing the prompt again (an unused function key). */
@@ -90,6 +105,8 @@ const HOLD_MS = 1500;
  * meanwhile goes straight to its block, without its rows showing for a frame or two first.
  */
 const START_MS = 120;
+/** After a resize, the PTY painting the screen again is waited for at most this long. */
+const REPAINT_MS = 5000;
 
 /**
  * How the shell draws its prompt again on `REDRAW_KEY` (`OSC 633;P;Redraw=…`): `line` redraws
@@ -183,6 +200,28 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   let awaitingRedraw = false;
   let releaseAfterWrite = false;
   let startTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The prompt being typed at, as last drawn: rows from its first to the line typed on, and
+   * cells from that line's start to the cursor (the same at any width).
+   */
+  let shape: { block: Block; depth: number; offset: number } | null = null;
+  /**
+   * Resizes the PTY has yet to answer by painting the screen again (`repaints`), and until
+   * when that is waited for.
+   */
+  let repaintsDue = 0;
+  let repaintUntil = 0;
+  /** The cursor is hidden (ConPTY hides it while it paints), and how often it was hidden. */
+  let cursorHidden = false;
+  let hides = 0;
+  /**
+   * The cursor was put at an absolute position since the last write that ended with it shown
+   * (as painting the screen again does; output and typing move it relative to where it is).
+   */
+  let placed = false;
+  /** What was shown before ConPTY started painting the screen again (kept meanwhile). */
+  let lastWindow: LiveWindow | null = null;
+  const repainting = () => repaintsDue > 0 && Date.now() < repaintUntil;
 
   const release = () => {
     if (!hold) return;
@@ -474,10 +513,100 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   const followCursor = () => {
     const buf = term.buffer.active;
     if (buf.type !== 'normal' || !floor || floor.isDisposed) return;
+    // Halfway through ConPTY painting the screen again after a resize (see `reanchor`).
+    if (repainting() && cursorHidden) return;
     if (buf.baseY + buf.cursorY >= floor.line) return;
     floor.dispose();
     floor = term.registerMarker(0);
   };
+  /** At the prompt: where it is, relative to the cursor, as the shell drew it (see `shape`). */
+  const noteShape = () => {
+    const blocks = deps.tracker.blocks();
+    const b = blocks[blocks.length - 1];
+    const buf = term.buffer.active;
+    if (
+      buf.type !== 'normal' ||
+      !b ||
+      b.output ||
+      b.prompt.isDisposed ||
+      !inputAt ||
+      inputAt.isDisposed ||
+      inputAt.line < b.prompt.line
+    ) {
+      shape = null;
+      return;
+    }
+    const row = buf.baseY + buf.cursorY;
+    if (row < inputAt.line) {
+      shape = null;
+      return;
+    }
+    shape = {
+      block: b,
+      depth: inputAt.line - b.prompt.line,
+      offset: (row - inputAt.line) * term.cols + buf.cursorX,
+    };
+  };
+
+  /**
+   * ConPTY painted the screen again after a resize: the prompt is where the cursor is now
+   * (rows of its shape above it), and everything above it is cards as before.
+   */
+  const reanchor = () => {
+    const buf = term.buffer.active;
+    const blocks = deps.tracker.blocks();
+    const b = blocks[blocks.length - 1];
+    if (!shape || shape.block !== b || b.output || b.prompt.isDisposed) return;
+    if (buf.type !== 'normal' || mode() !== 'blocks' || background || hold) return;
+    const row = buf.baseY + buf.cursorY;
+    const input = row - Math.floor(shape.offset / term.cols);
+    const top = input - shape.depth;
+    if (top < 0) return;
+    const moved = b.prompt.line !== top || !inputAt || inputAt.isDisposed || inputAt.line !== input;
+    if (moved) {
+      deps.tracker.movePrompt(top, input);
+      if (b.prompt.line !== top) return;
+      inputAt?.dispose();
+      inputAt = term.registerMarker(input - row);
+    }
+    if (!floor || floor.isDisposed || floor.line !== top) {
+      floor?.dispose();
+      floor = term.registerMarker(top - row);
+    }
+    if (moved) deps.onPromptMoved?.(b, input);
+  };
+
+  disposables.push(
+    term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => {
+      if (params.includes(25)) {
+        cursorHidden = true;
+        hides++;
+      }
+      return false;
+    }),
+  );
+  disposables.push(
+    term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => {
+      if (params.includes(25)) cursorHidden = false;
+      return false;
+    }),
+  );
+  for (const final of ['H', 'f', 'd']) {
+    disposables.push(
+      term.parser.registerCsiHandler({ final }, () => {
+        placed = true;
+        return false;
+      }),
+    );
+  }
+  disposables.push(
+    term.onResize(() => {
+      if (!deps.repaints?.()) return;
+      repaintsDue = repainting() ? repaintsDue + 1 : 1;
+      repaintUntil = Date.now() + REPAINT_MS;
+    }),
+  );
+
   disposables.push(
     term.onWriteParsed(() => {
       followCursor();
@@ -554,6 +683,17 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       }
       // The prompt is drawn again under background output: it is captured once settled.
       if (pendingCapture && !background) captureNow();
+      // Not halfway through ConPTY painting the screen (it hides the cursor meanwhile).
+      if (!cursorHidden) {
+        if (repainting() && placed) {
+          reanchor();
+          // Each painting hides the cursor while it lasts.
+          repaintsDue = Math.max(0, repaintsDue - Math.max(1, hides));
+        }
+        noteShape();
+        placed = false;
+        hides = 0;
+      }
       deps.onChange();
     }),
   );
@@ -570,6 +710,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     window: () => {
       const buf = term.buffer.active;
       if (buf.type !== 'normal') return { skip: 0, rows: term.rows };
+      // Halfway through ConPTY painting the screen again: as it was.
+      if (lastWindow && repainting() && cursorHidden) return lastWindow;
       const skip = Math.min(term.rows - 1, Math.max(0, floorLine() - buf.viewportY));
       // The last row in use: the cursor's, or one with something on it below it.
       let last = buf.baseY + buf.cursorY - buf.viewportY;
@@ -596,7 +738,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       ) {
         last = Math.min(last, Math.max(skip, b.output.line - 1 - buf.viewportY));
       }
-      return { skip, rows: Math.max(1, last - skip + 1) };
+      lastWindow = { skip, rows: Math.max(1, last - skip + 1) };
+      return lastWindow;
     },
     firstLiveRow: floorLine,
     held: () => hold?.lines ?? null,

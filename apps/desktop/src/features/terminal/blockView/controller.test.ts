@@ -2,6 +2,8 @@
 import { Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { ConPtyScreen } from '@/lib/ipc/mockConpty';
+
 import { attachBlocks } from '../blocks';
 import { attachBlockView, REDRAW_KEY, type Card, type ViewMode } from './controller';
 
@@ -18,8 +20,22 @@ afterEach(() => {
   term = null;
 });
 
-function setup(rows = 8, extra: { typedAt?: () => number; redraws?: string[] } = {}) {
-  const t = new Terminal({ cols: 40, rows, allowProposedApi: true });
+function setup(
+  rows = 8,
+  extra: {
+    typedAt?: () => number;
+    redraws?: string[];
+    /** A local terminal on Windows: through ConPTY, which paints the screen again on a resize. */
+    conpty?: boolean;
+    moved?: number[];
+  } = {},
+) {
+  const t = new Terminal({
+    cols: 40,
+    rows,
+    allowProposedApi: true,
+    ...(extra.conpty ? { windowsPty: { backend: 'conpty' as const, buildNumber: 22631 } } : {}),
+  });
   term = t;
   const tracker = attachBlocks(t, {
     enabled: () => false,
@@ -45,6 +61,8 @@ function setup(rows = 8, extra: { typedAt?: () => number; redraws?: string[] } =
       extra.redraws?.push(REDRAW_KEY);
       return true;
     },
+    repaints: () => Boolean(extra.conpty),
+    onPromptMoved: (_, input) => extra.moved?.push(input),
   });
   const write = (d: string) =>
     new Promise<void>((resolve) => {
@@ -321,5 +339,94 @@ describe('background blocks', () => {
     await settled();
     expect(redraws).toEqual([]);
     expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
+  });
+});
+
+describe('block view through ConPTY', () => {
+  /** Termwire's prompt: a row for its chips, one of space, then the line typed on. */
+  const PROMPT = `${A}\r\n\r\n${B}`;
+
+  /** A terminal and the ConPTY in front of the shell, both written to. */
+  function conpty(rows: number) {
+    const moved: number[] = [];
+    const s = setup(rows, { conpty: true, moved });
+    const screen = new ConPtyScreen(s.t.cols, s.t.rows);
+    const write = (d: string) => {
+      screen.write(d);
+      return s.write(d);
+    };
+    /** Resizes both; ConPTY paints the screen again. */
+    const resize = async (cols: number, height: number) => {
+      s.t.resize(cols, height);
+      screen.resize(cols, height);
+      await s.write(screen.paint());
+    };
+    const fail = (cmd: string) =>
+      write(`${cmd}\r\n${E(cmd)}${C}${cmd}: not found ${'x'.repeat(30)}\r\n${D(1)}${PROMPT}`);
+    const cursor = () => s.t.buffer.active.baseY + s.t.buffer.active.cursorY;
+    return { ...s, screen, write, resize, fail, cursor, moved };
+  }
+
+  it('keeps the prompt where ConPTY paints it after a resize, the rows above hidden', async () => {
+    const s = conpty(8);
+    await s.write(`Welcome\r\n${PROMPT}`);
+    for (const cmd of ['one', 'two', 'three']) await s.fail(cmd);
+    // Taller: rows are added under the prompt, the output stays in the scrollback.
+    await s.resize(40, 12);
+    expect(s.shown()).toBe('\n\n');
+    // Narrower: the terminal pushes the rows it rewraps into its scrollback; ConPTY, which has
+    // none, moves them down. The prompt is where ConPTY painted it.
+    await s.resize(20, 12);
+    expect(s.shown()).toBe('\n\n');
+    expect(s.lastBlock().prompt.line).toBe(s.cursor() - 2);
+    expect(s.view.firstLiveRow()).toBe(s.cursor() - 2);
+    expect(s.moved).toEqual([s.cursor()]);
+    // Wider again: ConPTY's rows move up.
+    await s.resize(40, 12);
+    expect(s.shown()).toBe('\n\n');
+    expect(s.lastBlock().prompt.line).toBe(s.cursor() - 2);
+    // The next command's card has its own prompt, not rows ConPTY painted elsewhere.
+    await s.fail('four');
+    const card = s.cards[s.cards.length - 1];
+    expect(card?.command).toBe('four');
+    expect(card?.prompt.map((l) => l.runs.map((r) => r.text).join(''))).toEqual(['', '', 'four']);
+    expect(s.shown()).toBe('\n\n');
+  });
+
+  it('keeps the prompt that follows a line typed over several rows', async () => {
+    const s = conpty(8);
+    await s.write(`${A}PS C:\\> ${B}`);
+    for (const cmd of ['one', 'two', 'three']) await s.fail(cmd);
+    await s.write(`${A}PS C:\\> ${B}`);
+    await s.resize(40, 12);
+    await s.write(`echo ${'y'.repeat(40)}`);
+    await s.resize(30, 12);
+    expect(s.shown()).toBe(`PS C:\\> echo ${'y'.repeat(17)}\n${'y'.repeat(23)}`);
+    expect(s.lastBlock().prompt.line).toBe(s.cursor() - 1);
+  });
+
+  it('does not show the cards again while ConPTY paints the screen in parts', async () => {
+    const s = conpty(8);
+    await s.write(`Welcome\r\n${PROMPT}`);
+    await s.fail('one');
+    expect(s.shown()).toBe('\n\n');
+    s.t.resize(30, 8);
+    s.screen.resize(30, 8);
+    const paint = s.screen.paint();
+    const half = paint.indexOf('\x1b[4;1H');
+    await s.write(paint.slice(0, half));
+    expect(s.shown()).toBe('\n\n');
+    await s.write(paint.slice(half));
+    expect(s.shown()).toBe('\n\n');
+  });
+
+  it('follows a terminal cleared in place once it is not painting the screen again', async () => {
+    const s = conpty(8);
+    await s.write(`Welcome\r\n${PROMPT}`);
+    await s.fail('one');
+    // Ctrl+L redrawn by ConPTY, at the top of the screen.
+    await s.write(`\x1b[H\x1b[2J${PROMPT}`);
+    expect(s.lastBlock().prompt.line).toBe(s.t.buffer.active.baseY);
+    expect(s.shown()).toBe('\n\n');
   });
 });

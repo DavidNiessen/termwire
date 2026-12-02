@@ -4,6 +4,7 @@
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
 import type { SessionEvent } from './index';
+import { ConPtyScreen } from './mockConpty';
 import { mockCopyContent, mockCreateFile, mockIsDir, mockList, mockRemoveTree } from './mockFs';
 import { MockTmux } from './mockTmux';
 
@@ -39,6 +40,13 @@ interface FakeSession {
   loading: 'script' | null;
   /** Termwire draws the prompt: the scripts' empty line, and what its chips show. */
   chips: boolean;
+  /**
+   * A local shell on Windows: it runs through ConPTY, whose view of the screen this is (it
+   * paints the screen again on a resize), and answers as PowerShell does.
+   */
+  screen: ConPtyScreen | null;
+  /** The shell waits at its prompt (it draws the line typed on again on a resize). */
+  prompted: boolean;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -54,7 +62,13 @@ function b64(s: string): string {
   return btoa(bin);
 }
 
+/** What the shell writes (through ConPTY's buffer on Windows). */
 function out(s: FakeSession, text: string) {
+  s.screen?.write(text);
+  send(s, text);
+}
+
+function send(s: FakeSession, text: string) {
   s.channel.onmessage({ type: 'output', data: b64(text) });
 }
 
@@ -81,6 +95,7 @@ function absolute(s: FakeSession, p: string): string {
 }
 
 function prompt(s: FakeSession) {
+  s.prompted = true;
   const path = absolute(s, '.');
   if (!s.marks) {
     out(s, `${s.user}@${s.host}:${s.cwd}$ `);
@@ -88,13 +103,15 @@ function prompt(s: FakeSession) {
   }
   if (s.chips) {
     // As the scripts with TERMWIRE_PROMPT: what the chips show, an empty line for them.
-    const props = { User: s.user, Host: s.host, Shell: 'bash', Git: 'main', GitChanges: '2' };
+    const shell = s.screen ? 'powershell' : 'bash';
+    const props = { User: s.user, Host: s.host, Shell: shell, Git: 'main', GitChanges: '2' };
     const report = Object.entries(props)
       .map(([k, v]) => OSC(`633;P;${k}=${v}`))
       .join('');
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
-    const marks = `${OSC('133;A')}${OSC('633;P;Redraw=line')}`;
+    // PowerShell's script binds no key to drawing the line again.
+    const marks = `${OSC('133;A')}${s.screen ? '' : OSC('633;P;Redraw=line')}`;
     out(
       s,
       `${OSC(`7;file://${s.host}${path}`)}${report}${conpty ? `\r\n\r\n${marks}` : `${marks}\r\n\r\n`}${OSC('133;B')}`,
@@ -287,6 +304,22 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       out(s, 'logout\r\n');
       return { alive: false, exit: 0 };
     default:
+      if (s.screen) {
+        // As Windows PowerShell reports it (its first line wraps on a narrow screen).
+        const n = name ?? '';
+        const lines = [
+          `${n} : The term '${n}' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.`,
+          'At line:1 char:1',
+          `+ ${c}`,
+          `+ ${'~'.repeat(n.length)}`,
+          `    + CategoryInfo          : ObjectNotFound: (${n}:String) [], CommandNotFoundException`,
+          '    + FullyQualifiedErrorId : CommandNotFoundException',
+          ' ',
+        ];
+        out(s, `\x1b[91m${lines.join('\r\n')}\r\n\x1b[0m`);
+        exit = 1;
+        break;
+      }
       out(s, `${name ?? ''}: command not found\r\n`);
       exit = 127;
   }
@@ -299,10 +332,14 @@ export function mockSessionOpen(
   /** The saved host's shell integration setting (unset: Ask). */
   integration: (id: string) => 'ask' | 'on' | 'off' | null | undefined = () => undefined,
   termwirePrompt: () => boolean = () => false,
+  /** The mock runs on Windows: a local shell there runs through ConPTY. */
+  windows: () => boolean = () => false,
 ): string {
   const id = crypto.randomUUID();
   const channel = args.events as MockChannel;
   const req = args.request as {
+    cols?: number;
+    rows?: number;
     target: {
       type: string;
       hostId?: string;
@@ -337,6 +374,8 @@ export function mockSessionOpen(
     marks: !PLAIN_SHELLS.includes(host),
     loading: null,
     chips: termwirePrompt(),
+    screen: local && windows() ? new ConPtyScreen(req.cols ?? 80, req.rows ?? 24) : null,
+    prompted: false,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
@@ -401,6 +440,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       out(s, '\r\n');
       s.line = '';
     } else if (ch === '\r') {
+      s.prompted = false;
       out(s, '\r\n');
       const line = s.line;
       if (line.trim() && s.marks)
@@ -460,6 +500,39 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (s.sudo === null) out(s, ch);
     }
   }
+  return null;
+}
+
+let conptyPaints = 0;
+
+/** How often ConPTY painted a screen again (`window.__mockConptyPaints()` in tests). */
+export function mockConptyPaints(): number {
+  return conptyPaints;
+}
+
+/**
+ * The terminal was resized. Through ConPTY (Windows), the screen is painted again from its
+ * buffer; bash (readline) draws the line typed on again, as on SIGWINCH.
+ */
+export function mockSessionResize(args: Record<string, unknown>): null {
+  const id = args.id as string;
+  const s = sessions.get(id);
+  if (!s) return null;
+  const alive = () => sessions.get(id) === s;
+  if (s.screen) {
+    s.screen.resize(args.cols as number, args.rows as number);
+    // A moment later, as ConPTY's renderer paints on a timer.
+    setTimeout(() => {
+      if (!alive() || !s.screen) return;
+      send(s, s.screen.paint());
+      conptyPaints++;
+    }, 30);
+    return null;
+  }
+  setTimeout(() => {
+    if (!alive() || !s.prompted || !s.marks || s.tmux || s.follow || s.sudo !== null) return;
+    out(s, `\r\x1b[K${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
+  }, 30);
   return null;
 }
 

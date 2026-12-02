@@ -159,6 +159,18 @@ describe('command blocks', () => {
     expect(b?.prompt.line).toBe(t.buffer.active.baseY);
   });
 
+  it('moves the prompt and its input where ConPTY painted them again', async () => {
+    const { t, blocks } = await setup();
+    const prompt = t.buffer.active.baseY + t.buffer.active.cursorY;
+    // Painted three rows lower after a resize; the command line is read from there.
+    await write(t, `\x1b[${String(prompt + 4)};1HPS C:\\Users\\me> `);
+    blocks.movePrompt(prompt + 3, prompt + 3);
+    await write(t, '\x1b[93mecho moved\r\n\x1b]633;C\x07moved\r\n\x1b]633;D;0\x07');
+    const b = finished(blocks).pop();
+    expect(b?.command).toBe('echo moved');
+    expect(b?.prompt.line).toBe(prompt + 3);
+  });
+
   it('drops blocks whose rows are trimmed from the scrollback', async () => {
     const t = new Terminal({ cols: 40, rows: 5, scrollback: 10, allowProposedApi: true });
     term = t;
