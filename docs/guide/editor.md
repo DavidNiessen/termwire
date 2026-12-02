@@ -1,0 +1,117 @@
+---
+title: The editor
+description: Termwire's built-in editor — code with syntax highlighting and language servers, Markdown with live preview, images, video, audio, PDF, tables and hex, for files on this device and on your servers.
+---
+
+# The editor
+
+Termwire has a full code editor built in, based on [Monaco](https://microsoft.github.io/monaco-editor/), the editor of VS Code. It opens files on this device and on any host you can reach over SSH, so you can fix a config file on a server without leaving the terminal or setting up a remote workspace.
+
+## Opening files
+
+- **From the terminal**: <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the output of `ls`, a compiler error such as `src/main.rs:12:5`, a stack trace or `git status`. See [Opening files from the terminal](#opening-files-from-the-terminal).
+- **With `tw`**: run `tw open notes.md` in a terminal with shell integration.
+- **From the [Files tab](./files.md) and [SFTP](./sftp.md)**: double-click a file (or choose **Open with system app** to use another program; **Settings → Editor → Open files with** sets the default).
+- **From the command palette** (<kbd>Mod</kbd>+<kbd>K</kbd>): **Open file…**, **Open folder…** and **New file**.
+
+An editor tab is rooted at a folder, shown in its **Explorer**. A file you open from a terminal goes to the editor tab whose folder holds it, or to a new one rooted at the terminal's working directory. Files from different hosts never share a tab.
+
+## Opening files from the terminal
+
+With shell integration, Termwire knows each terminal's working directory and resolves file names in its output on the machine the terminal runs on: this device for a local shell, or the server over the session's own SFTP channel for an SSH session (no second login). Only names of files that exist become links, so ordinary words are left alone.
+
+Recognised forms include `path/to/file`, `~/file`, `./file`, `file:12`, `file:12:5`, `file(12,5)` (MSBuild, C#), `File "x.py", line 12` (Python) and bare names from the latest `ls` in that directory. A link opens the file at its line and column; a folder opens in an editor tab with that folder in the Explorer. In [command blocks](./terminal.md), names are resolved from the directory the command ran in.
+
+**Settings → Editor → File names in terminals** chooses **Ctrl/⌘ + click** (the default), a plain **Click**, or **Off**.
+
+### The `tw` command
+
+Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a small command, `termwire-open`, and `tw` as a short name for it unless a `tw` command already exists:
+
+| Command                      | What it does                                                    |
+| ---------------------------- | --------------------------------------------------------------- |
+| `tw FILE…` / `tw open FILE…` | Opens files in the editor; `FILE:LINE` and `FILE:LINE:COL` jump |
+| `tw folder [DIR]`            | Opens a folder (default: the current one) in an editor tab      |
+| `tw files [DIR]`             | Shows a folder in the [Files tab](./files.md)                   |
+| `tw diff A B`                | Compares two files side by side                                 |
+
+`tw` only prints a terminal escape sequence carrying the session's secret shell-integration token, so other programs' output cannot open files in Termwire, and it works the same over SSH: the files are opened on the server. On this device, `termwire open FILE[:LINE[:COL]]…` from any shell does the same through the app's command line.
+
+## Editing
+
+The editor has what you would expect from a modern IDE:
+
+- **Syntax highlighting** for about 100 languages, detected from the file name, its first line (`#!/usr/bin/env python3`) or an Emacs/Vim modeline; pick another in the status bar.
+- Multiple cursors, column selection, find and replace with regular expressions, folding, the minimap, bracket pair colours, sticky scroll and the **command palette of the editor** (<kbd>F1</kbd>).
+- **Completion, hover, go to definition, rename and diagnostics** for TypeScript, JavaScript, JSON, CSS, SCSS, Less and HTML out of the box, and for many more languages with a [language server](#language-servers).
+- **Document tabs** with an unsaved-changes dot, preview tabs (a file opened with one click is replaced by the next until you edit it or double-click), drag to reorder or to another group, and **Split right** (<kbd>Mod</kbd>+<kbd>\\</kbd>) for up to four groups side by side.
+- **Breadcrumbs** with the path, and a **status bar** with the line and column, selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252), line endings (LF/CRLF) and language. Click any of them to change it.
+- **Quick open** (<kbd>Mod</kbd>+<kbd>P</kbd>): fuzzy search for files in the folder and recent files; add `:LINE` to jump to a line.
+- **Find in files** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>): search the folder with case, whole word, regular expressions and include/exclude globs, and replace in the results. On this device, `.gitignore` is respected.
+- **Problems** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>): the errors and warnings of every open file.
+- **Compare**: **Compare with saved file**, or **Select for compare** and **Compare with selected** in the Explorer.
+
+The Explorer creates, renames, moves (drag and drop) and deletes files and folders, copies paths, and opens a terminal in a folder.
+
+### Saving
+
+<kbd>Mod</kbd>+<kbd>S</kbd> saves, <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> saves as and <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> saves all. Files are written safely: to a temporary file next to the original that then replaces it, keeping its permissions, so an interrupted save never leaves a half-written file. This works the same on servers.
+
+If another program changed the file since you opened it, Termwire notices (when the window gets focus and every few seconds while the file is visible): a file without unsaved changes reloads, and one with changes shows a warning where you can **Compare**, **Reload** or **Overwrite**. Saving over a file that changed is never silent.
+
+**Settings → Editor** has **Auto save** (after a pause or when leaving the file), **Format on save**, **Trim trailing whitespace** and **End files with a newline**. Closing a tab or the window, switching vaults or locking the vault by hand with unsaved files asks first. An automatic lock (after inactivity or when the computer sleeps) does not wait: save before you step away.
+
+Files larger than **Read-only above (MB)** (8 MB by default) open read-only to stay fast, and binary files open in the [hex viewer](#viewers).
+
+## Markdown
+
+Markdown files open with a **live preview**: side by side with the source, the preview alone, or the source alone (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> switches; **Settings → Editor → Markdown opens as** chooses the start). The preview follows GitHub-flavoured Markdown — tables, task lists, strikethrough — highlights code blocks, shows images next to the file, and scrolls with the source. Links open in your browser after asking.
+
+The toolbar formats the selection: headings, bold, italic, strikethrough, inline code, lists, task lists, quotes, links, images, code blocks, tables and rules.
+
+## Viewers
+
+Files that are not text open in a viewer; **Open as text** or **Show as hex** is always one click away.
+
+| Files                                             | Viewer                                                                         |
+| ------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Images: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG | Zoom, fit to window or width, actual size, rotate, background for transparency |
+| Video: MP4, WebM, MOV, M4V, OGV, MKV              | The system's player (with full screen), speed and loop                         |
+| Audio: MP3, M4A, AAC, WAV, OGG, Opus, FLAC        | Player with speed and loop                                                     |
+| PDF                                               | Pages with zoom, page navigation and selectable text                           |
+| Tables: CSV, TSV                                  | Table with a header row, sorting by column and a row filter                    |
+| Anything else that is not text                    | Hex view with offset navigation                                                |
+
+Media from servers streams over the session's SFTP channel, with seeking. Which video and audio formats play depends on the system's web view: on Linux, the GStreamer plugins (for example `gst-libav`) add formats. SVG files are shown as images, so scripts in them never run.
+
+## Language servers
+
+On desktop, a **language server** installed on your computer adds completion, hover, signature help, go to definition, declaration, type definition and implementation, references, highlights, outline, rename, formatting, quick fixes, inlay hints and diagnostics for its language. Termwire knows these, and finds them on your `PATH`:
+
+| Language                                                | Server (command)                                                                                                                             |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust                                                    | `rust-analyzer`                                                                                                                              |
+| TypeScript, JavaScript                                  | `typescript-language-server --stdio`                                                                                                         |
+| Python                                                  | `pyright-langserver --stdio`, or `pylsp`                                                                                                     |
+| Go                                                      | `gopls`                                                                                                                                      |
+| C, C++                                                  | `clangd`                                                                                                                                     |
+| Shell                                                   | `bash-language-server start`                                                                                                                 |
+| YAML                                                    | `yaml-language-server --stdio`                                                                                                               |
+| Lua                                                     | `lua-language-server`                                                                                                                        |
+| Markdown                                                | `marksman server`                                                                                                                            |
+| TOML                                                    | `taplo lsp stdio`                                                                                                                            |
+| Java, C#, PHP, Ruby, Kotlin, Terraform, Zig, Dockerfile | `jdtls`, `csharp-ls`, `intelephense --stdio`, `ruby-lsp`, `kotlin-language-server`, `terraform-ls serve`, `zls`, `docker-langserver --stdio` |
+
+A server starts for the project around a file: the closest folder with a marker such as `Cargo.toml`, `package.json`, `go.mod` or `pyproject.toml`. Language servers can run code from the project (build scripts, plugins), so the first time one could start in a folder, Termwire asks; after you **Trust and start**, it starts by itself in that folder and its subfolders. A server without open files stops after a minute.
+
+The status bar shows the server of the current file and what it is doing; click it to **Restart**, **Stop** or **Show log**. **Settings → Editor → Language servers** turns servers on and off, changes their commands, adds servers of your own (any program that speaks LSP over standard input and output) and lists the trusted folders. These settings stay on the device and are never synced, because they name programs on this computer. Termwire only starts commands from this list, never one sent by the UI.
+
+Language servers work on files on this device. Files on servers get the editor's built-in language features.
+
+## Settings
+
+**Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap, indentation guides, cursor animation, tab width and spaces, and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders when you unlock.
+
+## Keyboard shortcuts
+
+See [Keyboard shortcuts → Editor](./keyboard-shortcuts.md#editor). All of them can be changed in **Settings → Shortcuts**; inside a file, the editor's own keys (such as <kbd>Mod</kbd>+<kbd>D</kbd> and <kbd>Mod</kbd>+<kbd>F</kbd>) come first.

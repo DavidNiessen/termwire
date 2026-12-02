@@ -30,7 +30,7 @@ The bar at the bottom of each pane shows how many entries are selected and has b
 
 The **×** at the top right of a pane closes the location it shows (back to this device on the left, to the host picker on the right).
 
-Right-click (or use **Actions**) for **Open**, **Download**, **Upload to …** / **Download to this device** (copy to the other pane), **Rename**, **New folder**, **Delete** and **Permissions…** (octal, for example `644`). Right-clicking a selected entry acts on the whole selection; right-clicking any other entry selects just that one first.
+Double-click a file to open it in Termwire's [editor](./editor.md) (or, with **Settings → Editor → Open files with → The system's app**, in your default application). Right-click (or use **Actions**) for **Open in editor**, **Open with system app**, **Download**, **Upload to …** / **Download to this device** (copy to the other pane), **Rename**, **New folder**, **Delete** and **Permissions…** (octal, for example `644`). Right-clicking a selected entry acts on the whole selection; right-clicking any other entry selects just that one first.
 
 Deleting asks once for the whole selection and lists what will go. Deleting a folder is recursive but **never follows symbolic links**, so a link to `/` cannot take your system with it.
 
@@ -66,7 +66,7 @@ Drag files between the panes — or select them and choose **Upload to …** / *
 
 ## Edit locally
 
-**Edit locally** downloads a remote file into a private temporary folder (mode `0700`, files `0600`) and opens it with your default application. When you save, Termwire notices the change and offers to upload it.
+**Open with system app** (called **Edit locally** before) downloads a remote file into a private temporary folder (mode `0700`, files `0600`) and opens it with your default application. When you save, Termwire notices the change and offers to upload it.
 
 - The upload **refuses to overwrite** the remote file if it changed on the server since you opened it, so you do not clobber someone else's edit.
 - Remote permissions are preserved, and the upload uses the same part-file-and-rename approach.

@@ -241,6 +241,10 @@ Command blocks, exit codes, the working directory for new tabs and the best sugg
 
 On desktop, other programs can open Termwire like any terminal: `termwire -e htop`, `termwire --working-directory ~/src`, `termwire ssh://me@server`, a second launch that opens a tab in the running app, "Open in Termwire" for folders on Windows, `xdg-terminal-exec` on Linux and shell scripts on macOS. Turn these on in **Settings → Terminal → Default terminal**; [Default terminal](/guide/default-terminal) describes each OS, including why Windows' own "Default terminal application" list cannot show Termwire.
 
+## Opening files
+
+File names in the output — `ls` listings, `src/main.rs:12:5` in a compiler error, a Python traceback — open in Termwire's [editor](/guide/editor) with <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS), at the line they name. With [shell integration](#shell-integration), `tw open FILE[:LINE]`, `tw folder`, `tw files` and `tw diff A B` do the same from the prompt, also over SSH: the files are opened on the server. See [Opening files from the terminal](/guide/editor#opening-files-from-the-terminal).
+
 ## More
 
 - **Paste guard**: pasting a command Termwire rates as high or critical risk at a shell prompt — `curl … | sh`, `rm -rf /`, `mkfs`, a force push — first shows what it does and asks. Several lines pasted into a program without bracketed paste are shown before they run, too. Turn the risk check off with **Check risky pastes** in Settings → Terminal.

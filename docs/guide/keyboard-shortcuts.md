@@ -91,6 +91,29 @@ Text selected with the mouse inside the command works the same way. The keys wor
 
 On macOS the command at the prompt always selects like a text field: <kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> by character, <kbd>⌥</kbd>+<kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> by word, and <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> or <kbd>⇧</kbd>+<kbd>Home</kbd>/<kbd>End</kbd> to the start or end of the command. Typing, <kbd>⌫</kbd> and <kbd>Delete</kbd> replace or remove the selection, <kbd>⌘</kbd>+<kbd>X</kbd> / <kbd>C</kbd> / <kbd>V</kbd> cut, copy or paste over it, and <kbd>Esc</kbd> drops it.
 
+## Editor
+
+In an [editor](./editor.md) tab (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file there, not the tab):
+
+| Action                    | Windows / Linux                                                                                                            | macOS                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Save / save as / save all | <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> | <kbd>⌘</kbd>+<kbd>S</kbd> / <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>S</kbd> / <kbd>⌘</kbd>+<kbd>⌥</kbd>+<kbd>S</kbd> |
+| Go to file                | <kbd>Ctrl</kbd>+<kbd>P</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>P</kbd>                                                                                   |
+| New file                  | <kbd>Ctrl</kbd>+<kbd>N</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>N</kbd>                                                                                   |
+| Open file…                | <kbd>Ctrl</kbd>+<kbd>O</kbd>                                                                                               | Command palette                                                                                             |
+| Toggle sidebar            | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>B</kbd>                                                                                   |
+| Show explorer             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                                                                      |
+| Find in files             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F</kbd>                                                                      |
+| Show problems             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>M</kbd>                                                                      |
+| Split editor              | <kbd>Ctrl</kbd>+<kbd>\\</kbd>                                                                                              | <kbd>⌘</kbd>+<kbd>\\</kbd>                                                                                  |
+| Toggle Markdown preview   | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>V</kbd>                                                                      |
+
+Inside a file, the editor's own keys apply as in VS Code: <kbd>F1</kbd> for its commands, <kbd>Mod</kbd>+<kbd>F</kbd> / <kbd>Mod</kbd>+<kbd>H</kbd> to find and replace, <kbd>Mod</kbd>+<kbd>D</kbd> for the next match, <kbd>Mod</kbd>+<kbd>G</kbd> (<kbd>Ctrl</kbd>+<kbd>G</kbd> on macOS) to go to a line, <kbd>F12</kbd> to go to the definition, <kbd>F2</kbd> to rename and <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> to format.
+
+## Files tab
+
+The [Files tab](./files.md) list works like the SFTP lists below; in addition <kbd>Space</kbd> shows or hides **Quick look**, and <kbd>Enter</kbd> opens the file in the editor.
+
 ## SFTP
 
 With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
@@ -103,7 +126,7 @@ With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
 | <kbd>Mod</kbd>+<kbd>A</kbd>                                   | Select all                                      |
 | <kbd>Esc</kbd>                                                | Clear the selection (or cancel a drag)          |
 | <kbd>Space</kbd> / <kbd>Mod</kbd>+<kbd>Space</kbd>            | Select the focused entry / add or remove it     |
-| <kbd>Enter</kbd>                                              | Open the folder, or edit the file locally       |
+| <kbd>Enter</kbd>                                              | Open the folder, or the file in the editor      |
 | <kbd>Backspace</kbd>, <kbd>Alt</kbd>+<kbd>↑</kbd>             | Go to the parent folder                         |
 | <kbd>F2</kbd>                                                 | Rename the focused entry                        |
 | <kbd>Delete</kbd>                                             | Delete the selection (asks first)               |
