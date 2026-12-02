@@ -547,6 +547,51 @@ test.describe('editor', () => {
     await expect(terminals(page)).toHaveCount(1);
   });
 
+  test('installs a missing language server from the status line', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    // No server for TypeScript is installed (in the mock core): the status line offers one.
+    const hint = statusBar(page).getByRole('button', {
+      name: /Install typescript-language-server/,
+    });
+    await expect(hint).toContainText('Language support is not enabled');
+    await hint.click();
+    const dialog = page.getByRole('dialog', { name: 'Install TypeScript' });
+    const command = 'npm install -g typescript typescript-language-server';
+    await expect(dialog.locator('[data-lsp-install-command]')).toHaveText(command);
+    // Copy.
+    await dialog.getByRole('button', { name: 'Copy command' }).click();
+    await expect
+      .poll(() => invoke<string>(page, 'plugin:clipboard-manager|read_text', {}))
+      .toBe(command);
+    // Check again: still not there.
+    await dialog.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByText('typescript-language-server is still not found')).toBeVisible();
+
+    // Run in terminal: a terminal opens below the editor with the command typed, not run.
+    await expect(terminals(page)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Run in terminal' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(terminals(page)).toHaveCount(1);
+    const [editor, term] = await Promise.all([
+      editorPanes(page).boundingBox(),
+      terminals(page).boundingBox(),
+    ]);
+    expect(term?.y ?? 0).toBeGreaterThan(editor?.y ?? 0);
+    await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain(`$ ${command}`);
+    const lines = (await terminalText(page)).trimEnd().split('\n');
+    expect(lines[lines.length - 1]).toContain(command);
+    // The terminal has the keyboard.
+    await expect(page.locator('.xterm-helper-textarea:focus')).toHaveCount(1);
+
+    // Language server settings: Settings → Editor, at the Language servers card.
+    await hint.click();
+    await dialog.getByRole('button', { name: 'Language server settings' }).click();
+    await expect(page.locator('#settings-language-servers')).toBeInViewport();
+    await expect(page.locator('#settings-language-servers')).toContainText('TypeScript');
+  });
+
   test('opens files dropped from the system file manager', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);

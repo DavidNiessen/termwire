@@ -18,7 +18,7 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -69,20 +69,12 @@ import {
 import { DEFAULT_LOGGING_SETTINGS, type LoggingSettings } from './logging';
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from './security';
 import { UnlockMethods } from './UnlockMethods';
+import { useSettingsTarget, type SettingsSection } from './open';
 import { EditorSettingsCards } from '../editor/EditorSettings';
 import { FileAssociationsCard } from '../editor/FileAssociationsCard';
 import { LspSettingsCard } from '../editor/lsp/LspSettings';
 
-type Section =
-  | 'appearance'
-  | 'terminal'
-  | 'editor'
-  | 'security'
-  | 'sync'
-  | 'ai'
-  | 'agents'
-  | 'shortcuts'
-  | 'about';
+type Section = SettingsSection;
 
 /** Colour preset tiles: a tiny window with the preset's glow, an accent pill and its name. */
 function PresetPicker({ value, onChange }: { value: PresetId; onChange: (p: PresetId) => void }) {
@@ -1074,8 +1066,33 @@ export function SettingsView({
   const { t } = useTranslation();
   const bp = useBreakpoint();
   const platform = usePlatform();
-  const [section, setSection] = useState<Section>('appearance');
+  const [section, setSection] = useState<Section>(
+    () => useSettingsTarget.getState().target?.section ?? 'appearance',
+  );
   const [query, setQuery] = useState('');
+  // Asked to show a section (and card) from elsewhere (`openSettings`): go there, then forget
+  // the request. One made before this view showed set the first section above.
+  useEffect(() => {
+    const scrollTo = (card?: string) => {
+      if (!card) return;
+      // Once the section has rendered.
+      setTimeout(() => {
+        document.getElementById(card)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }, 50);
+    };
+    const first = useSettingsTarget.getState().target;
+    if (first) {
+      useSettingsTarget.setState({ target: null });
+      scrollTo(first.card);
+    }
+    return useSettingsTarget.subscribe(({ target }) => {
+      if (!target) return;
+      useSettingsTarget.setState({ target: null });
+      setQuery('');
+      setSection(target.section);
+      scrollTo(target.card);
+    });
+  }, []);
   const q = query.trim().toLowerCase();
   const items: { id: Section; icon: ReactNode; label: string }[] = [
     { id: 'appearance', icon: <Palette />, label: t('settings.appearance') },

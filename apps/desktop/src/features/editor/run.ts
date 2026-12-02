@@ -67,15 +67,16 @@ export function runCommand(doc: EditorDoc, windows = windowsLocal(doc)): string 
 }
 
 /**
- * Sends `text` to the terminal beside editor pane `paneId`, opening one if needed. Returns the
- * terminal's id.
+ * Sends `text` to the terminal beside editor pane `paneId`, opening one if needed, and runs it
+ * (`run` false: only types it, for the user to run). Returns the terminal's id.
  */
-export function toTerminal(paneId: string, text: string): string | null {
-  const term = editorTerminal(paneId, `${text}\r`);
+export function toTerminal(paneId: string, text: string, run = true): string | null {
+  const input = run ? `${text}\r` : text;
+  const term = editorTerminal(paneId, input);
   if (!term?.existing) return term?.id ?? null;
   // An existing terminal takes it now; one still starting gets it once it has connected.
-  if (terminalRegistry.get(term.id)) sendInput([term.id], `${text}\r`);
-  else useApp.getState().updateTab(term.id, { initialInput: `${text}\r` });
+  if (terminalRegistry.get(term.id)) sendInput([term.id], input);
+  else useApp.getState().updateTab(term.id, { initialInput: input });
   return term.id;
 }
 

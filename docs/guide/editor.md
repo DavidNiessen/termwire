@@ -48,7 +48,7 @@ and then **×**, which closes the pane, asking about unsaved files first. As wit
 - onto **another editor pane** (its header or its middle): it moves there;
 - onto the **edge of any pane**: a new editor pane opens on that side with the file.
 
-A slim **status line** at the foot of each editor pane shows the language (click to change it), the line and column, the selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252) and line endings (LF/CRLF); click any of them to change it. It also shows the file's [language server](#language-servers), or — when a server for the language is known but not installed — **Language support is not enabled · Install …** with the program to install.
+A slim **status line** at the foot of each editor pane shows the language (click to change it), the line and column, the selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252) and line endings (LF/CRLF); click any of them to change it. It also shows the file's [language server](#language-servers), or — when a server for the language is known but not installed — **Language support is not enabled · Install …** with the program to install; click it to [install the server](#installing-a-language-server).
 
 ## Opening files from the terminal
 
@@ -269,6 +269,18 @@ A server starts for the project around a file: the closest folder with a marker 
 The editor pane's status line shows the server of the current file and what it is doing; click it to **Restart**, **Stop** or **Show log**. **Settings → Editor → Language servers** turns servers on and off, changes their commands, adds servers of your own (any program that speaks LSP over standard input and output) and lists the trusted folders. These settings stay on the device and are never synced, because they name programs on this computer. Termwire only starts commands from this list, never one sent by the UI.
 
 Language servers work on files on this device. Files on servers get the editor's built-in language features.
+
+### Installing a language server
+
+When the language of a file has a known server that is not installed, the status line shows **Language support is not enabled · Install** _program_. Click it for the server's install dialog:
+
+- The usual **install command** for your system (for TypeScript and JavaScript `npm install -g typescript typescript-language-server`, for Rust `rustup component add rust-analyzer`), with a button to copy it. Termwire never runs it for you.
+- **Run in terminal** types the command in a terminal below the editor pane (the split's terminal, if it has one) and gives it the keyboard; press <kbd>Enter</kbd> to run it.
+- **Install page** opens the server's install instructions, for servers without a command for your system.
+- **Language server settings** opens **Settings → Editor → Language servers**, to point Termwire at a server installed elsewhere.
+- **Check again** looks for the server now.
+
+Termwire also looks for the server again when the window gets the focus back, and every few seconds for a while after **Run in terminal**; once it is found, the server starts for your file (in a folder you trust, after asking). The server must be on the `PATH` Termwire started with.
 
 ## Git
 
