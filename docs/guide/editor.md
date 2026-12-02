@@ -98,7 +98,7 @@ If another program changed the file since you opened it, Termwire notices (when 
 
 **EditorConfig**: `.editorconfig` files in a file's folder and the folders above it (up to one with `root = true`) set its `indent_style`, `indent_size`, `tab_width`, `trim_trailing_whitespace` and `insert_final_newline`, and `end_of_line` for new, empty files; they win over the settings. They are read on the file's machine, so projects on servers follow theirs too.
 
-Files larger than **Read-only above (MB)** (8 MB by default) open read-only to stay fast, and binary files open in the [hex viewer](#viewers).
+Files larger than **Read-only above (MB)** (8 MB by default) open read-only to stay fast, text files over 64 MB open in the [log viewer](#viewers), and binary files in the hex viewer.
 
 ## Markdown
 
@@ -112,14 +112,15 @@ The toolbar formats the selection: headings, bold, italic, strikethrough, inline
 
 Files that are not text open in a viewer; **Open as text** or **Show as hex** is always one click away.
 
-| Files                                             | Viewer                                                                                                                                                                                                  |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Images: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG | Zoom, fit to window or width, actual size, rotate, background for transparency                                                                                                                          |
-| Video: MP4, WebM, MOV, M4V, OGV, MKV              | The system's player (with full screen), speed and loop                                                                                                                                                  |
-| Audio: MP3, M4A, AAC, WAV, OGG, Opus, FLAC        | Player with speed and loop                                                                                                                                                                              |
-| PDF                                               | Pages with zoom, page navigation and selectable text                                                                                                                                                    |
-| Tables: CSV, TSV                                  | Table with a header row, sorting by column and a row filter; double-click a cell to edit it (<kbd>Enter</kbd> and <kbd>Tab</kbd> move on), add rows, or insert and delete them from a row number's menu |
-| Anything else that is not text                    | Hex view with offset navigation                                                                                                                                                                         |
+| Files                                             | Viewer                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Images: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG | Zoom, fit to window or width, actual size, rotate, background for transparency                                                                                                                                                                                                                        |
+| Video: MP4, WebM, MOV, M4V, OGV, MKV              | The system's player (with full screen), speed and loop                                                                                                                                                                                                                                                |
+| Audio: MP3, M4A, AAC, WAV, OGG, Opus, FLAC        | Player with speed and loop                                                                                                                                                                                                                                                                            |
+| PDF                                               | Pages with zoom, page navigation and selectable text                                                                                                                                                                                                                                                  |
+| Tables: CSV, TSV                                  | Table with a header row, sorting by column and a row filter; double-click a cell to edit it (<kbd>Enter</kbd> and <kbd>Tab</kbd> move on), add rows, or insert and delete them from a row number's menu                                                                                               |
+| Logs and other large text files                   | Opens at the end, loads earlier parts while you scroll up, **follows** the file as it grows (like `tail -f`, also on servers), filters lines and colours errors and warnings. Files too large for the editor open here read-only; **Follow as log** (in a file's ⋯ menu) opens any text file this way |
+| Anything else that is not text                    | Hex view with offset navigation                                                                                                                                                                                                                                                                       |
 
 Media from servers streams over the session's SFTP channel, with seeking. Which video and audio formats play depends on the system's web view: on Linux, the GStreamer plugins (for example `gst-libav`) add formats. SVG files are shown as images, so scripts in them never run.
 

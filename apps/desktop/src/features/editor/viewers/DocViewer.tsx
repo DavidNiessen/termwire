@@ -13,6 +13,7 @@ import { ensureLoaded, reloadDoc } from '../documents';
 import type { EditorDoc } from '../store';
 import { DiffViewer } from './DiffViewer';
 import { HexViewer } from './HexViewer';
+import { LogViewer } from './LogViewer';
 import { ImageViewer } from './ImageViewer';
 import { MarkdownView } from './MarkdownView';
 import { MediaViewer } from './MediaViewer';
@@ -75,6 +76,8 @@ export function DocViewer({ tabId, groupId, doc, visible }: Props) {
       return <TableView doc={doc} />;
     case 'hex':
       return <HexViewer doc={doc} />;
+    case 'log':
+      return <LogViewer doc={doc} />;
     case 'text':
       return <CodeEditor tabId={tabId} groupId={groupId} docId={doc.id} visible={visible} />;
   }

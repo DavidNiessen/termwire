@@ -363,6 +363,41 @@ test.describe('editor', () => {
     await expect(statusBar(page)).toContainText('Spaces: 2');
   });
 
+  test('follows a growing log file', async ({ page }) => {
+    await unlock(page);
+    const path = `${HOME}/app.log`;
+    const write = (text: string) =>
+      page.evaluate(
+        ([p, t]) =>
+          (
+            window as unknown as {
+              __mockTouch: (s: unknown, path: string, text: string) => void;
+            }
+          ).__mockTouch({ type: 'local' }, p, t),
+        [path, text] as const,
+      );
+    await invoke(page, 'fs_write_text', {
+      request: {
+        source: { type: 'local' },
+        path,
+        text: 'boot ok\nWARN disk 91% full\n',
+        encoding: 'utf8',
+        mode: { type: 'new' },
+        staged: null,
+      },
+    });
+    await paletteOpen(page, 'Open file', path);
+    await expect(editorLines(page)).toContainText('boot ok');
+    await page.getByRole('button', { name: 'More actions' }).last().click();
+    await page.getByRole('menuitem', { name: 'Follow as log' }).click();
+    const log = page.getByRole('log', { name: 'app.log' });
+    await expect(log).toContainText('WARN disk 91% full');
+    await write('boot ok\nWARN disk 91% full\nERROR db timeout after 5000ms\n');
+    await expect(log).toContainText('ERROR db timeout');
+    await page.getByRole('textbox', { name: 'Filter lines' }).fill('timeout');
+    await expect(page.getByText('1 matching line')).toBeVisible();
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

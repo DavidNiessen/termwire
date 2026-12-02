@@ -1674,7 +1674,7 @@
     "notText": "Diese Datei ist kein Text.",
     "reload": "Neu laden",
     "overwrite": "Überschreiben",
-    "tooLarge": "Diese Datei ist zu groß zum Bearbeiten; sie wird in der Hex-Ansicht gezeigt.",
+    "tooLarge": "Diese Datei ist zu groß zum Bearbeiten; sie wird schreibgeschützt in der Log-Ansicht gezeigt.",
     "readOnlyLarge": "Große Datei: schreibgeschützt geöffnet. Erhöhe die Grenze unter Einstellungen → Editor, um sie zu bearbeiten.",
     "readOnly": "Schreibgeschützt",
     "openFailed": "{{name}} konnte nicht geöffnet werden",
@@ -1811,7 +1811,8 @@
       "audio": "Audio",
       "pdf": "PDF",
       "table": "Tabelle",
-      "hex": "Hex"
+      "hex": "Hex",
+      "log": "Log"
     },
     "cannotShow": "{{name}} kann nicht angezeigt werden",
     "imageFailed": "Das Bild konnte nicht dekodiert werden. Es ist vielleicht beschädigt oder in einem Format, das dieses System nicht anzeigen kann.",
@@ -1904,5 +1905,18 @@
     "tooLarge": "Dieses Bild ist zu groß, um es hier zu bearbeiten.",
     "notReady": "Das Bild wird noch geladen.",
     "formatUnsupported": "Dieses Format kann hier nicht geschrieben werden. Nutze Speichern unter mit einem Namen auf .png, .jpg oder .webp."
+  },
+  "log": {
+    "follow": "Folgen (neue Zeilen anzeigen, sobald sie geschrieben werden)",
+    "wrap": "Zeilen umbrechen",
+    "top": "Zum Anfang",
+    "bottom": "Zum Ende",
+    "filter": "Zeilen filtern",
+    "lines_one": "{{count}} Zeile",
+    "lines_other": "{{count}} Zeilen",
+    "matching_one": "{{count}} passende Zeile",
+    "matching_other": "{{count}} passende Zeilen",
+    "earlier": "Frühere Zeilen laden ({{size}} davor)",
+    "openAsLog": "Als Log verfolgen"
   }
 }

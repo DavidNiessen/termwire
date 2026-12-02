@@ -483,8 +483,21 @@ export function EditorGroupView({
               },
             ]
           : []),
+        ...(active.ref &&
+        !active.binary &&
+        active.viewer !== 'log' &&
+        active.viewer !== 'diff' &&
+        (active.viewer === 'text' || active.viewer === 'markdown' || active.viewer === 'table')
+          ? [
+              {
+                label: t('log.openAsLog'),
+                onSelect: () => switchViewer(active.id, 'log'),
+              },
+            ]
+          : []),
         ...(active.viewer !== 'text' &&
         active.viewer !== 'diff' &&
+        !active.tooLarge &&
         hasSource(active.name, active.viewer)
           ? [
               {

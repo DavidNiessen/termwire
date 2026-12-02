@@ -7,7 +7,7 @@
  */
 
 export type ViewerKind =
-  'text' | 'markdown' | 'image' | 'video' | 'audio' | 'pdf' | 'table' | 'hex';
+  'text' | 'markdown' | 'image' | 'video' | 'audio' | 'pdf' | 'table' | 'hex' | 'log';
 
 /** File-name extensions (lower case, without the dot) per language id. */
 const LANGUAGE_EXTENSIONS: Record<string, string[]> = {
@@ -304,7 +304,8 @@ export function viewerFor(name: string): ViewerKind {
 
 /** Whether a file shown by `viewer` can also be opened as text (source of an SVG, a CSV…). */
 export function hasSource(name: string, viewer: ViewerKind): boolean {
-  if (viewer === 'text' || viewer === 'markdown' || viewer === 'table') return true;
+  if (viewer === 'text' || viewer === 'markdown' || viewer === 'table' || viewer === 'log')
+    return true;
   const ext = extensionOf(name);
   return ext === 'svg';
 }

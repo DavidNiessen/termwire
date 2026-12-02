@@ -173,8 +173,9 @@ async function loadText(id: string, ref: FileRef): Promise<void> {
     error: null,
   };
   if (file.text === null) {
-    // Binary or huge: the hex view reads it in pieces.
-    updateDoc(id, { ...base, viewer: 'hex', readOnly: true, state: 'ready' });
+    // Binary: the hex view reads it in pieces; too large text: the log view does.
+    const viewer = file.binary || !file.tooLarge ? 'hex' : 'log';
+    updateDoc(id, { ...base, viewer, readOnly: true, state: 'ready' });
     return;
   }
   const monaco = await loadMonaco();

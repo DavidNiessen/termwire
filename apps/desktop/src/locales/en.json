@@ -1674,7 +1674,7 @@
     "notText": "This file isn't text.",
     "reload": "Reload",
     "overwrite": "Overwrite",
-    "tooLarge": "This file is too large to edit; it is shown in the hex view.",
+    "tooLarge": "This file is too large to edit; it is shown read-only in the log view.",
     "readOnlyLarge": "Large file: opened read-only. Raise the limit in Settings → Editor to edit it.",
     "readOnly": "Read-only",
     "openFailed": "Couldn't open {{name}}",
@@ -1811,7 +1811,8 @@
       "audio": "audio",
       "pdf": "PDF",
       "table": "table",
-      "hex": "hex"
+      "hex": "hex",
+      "log": "log"
     },
     "cannotShow": "Can't show {{name}}",
     "imageFailed": "The image could not be decoded. It may be damaged or in a format this system can't show.",
@@ -1904,5 +1905,18 @@
     "tooLarge": "This image is too large to edit here.",
     "notReady": "The image is still loading.",
     "formatUnsupported": "This format can't be written here. Use Save as with a .png, .jpg or .webp name."
+  },
+  "log": {
+    "follow": "Follow (show new lines as they are written)",
+    "wrap": "Wrap lines",
+    "top": "Go to the start",
+    "bottom": "Go to the end",
+    "filter": "Filter lines",
+    "lines_one": "{{count}} line",
+    "lines_other": "{{count}} lines",
+    "matching_one": "{{count}} matching line",
+    "matching_other": "{{count}} matching lines",
+    "earlier": "Load earlier lines ({{size}} before)",
+    "openAsLog": "Follow as log"
   }
 }
