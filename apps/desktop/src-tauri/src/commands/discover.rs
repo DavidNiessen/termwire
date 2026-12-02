@@ -363,6 +363,7 @@ pub async fn values(
                     "composer.json" => generators::composer_scripts(&text),
                     "deno.json" | "deno.jsonc" => generators::deno_tasks(&text),
                     "Cargo.toml" => generators::cargo_targets(&text),
+                    "angular.json" | "workspace.json" => generators::workspace_projects(&text),
                     "justfile" | "Justfile" | ".justfile" => generators::just_recipes(&text),
                     _ => generators::make_targets(&text),
                 };
@@ -394,12 +395,24 @@ pub async fn values(
                     generators::ssh_config_hosts(&text)
                 });
             }
+            Source::HomeDir { path } => {
+                let Some(home) = home().await else { continue };
+                let Ok(entries) = fs.list(&join(&home, &path)).await else {
+                    continue;
+                };
+                out.extend(generators::dir_values(
+                    kind,
+                    entries.into_iter().map(|e| e.name),
+                ));
+            }
             Source::Dir { path } => {
                 let Ok(entries) = fs.list(&path).await else {
                     continue;
                 };
                 let names = entries.into_iter().map(|e| e.name);
-                out.extend(if kind == ArgKind::Interface {
+                out.extend(if matches!(kind, ArgKind::Version | ArgKind::Project) {
+                    generators::dir_values(kind, names)
+                } else if kind == ArgKind::Interface {
                     names
                         .map(|n| Value {
                             value: n,
@@ -517,6 +530,13 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(git_head(&fs, &cwd).await.as_deref(), Some("main"));
+        std::fs::write(
+            dir.join("angular.json"),
+            r#"{"projects":{"shop":{"projectType":"application"}}}"#,
+        )
+        .unwrap_or_default();
+        let projects = values(&fs, Some(&cwd), ArgKind::Project, &p(&["ng", "build"])).await;
+        assert_eq!(names(projects), ["shop"]);
         std::fs::write(git.join("HEAD"), "0123456789abcdef\n").unwrap_or_default();
         assert_eq!(git_head(&fs, &cwd).await.as_deref(), Some("0123456"));
         let _ = std::fs::remove_dir_all(&dir);

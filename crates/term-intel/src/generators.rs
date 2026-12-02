@@ -57,6 +57,8 @@ pub enum Source {
     HomeFile { path: String },
     /// The names in an absolute directory.
     Dir { path: String },
+    /// The names in a directory of the home directory.
+    HomeDir { path: String },
     /// Built-in values that need no I/O.
     Static,
 }
@@ -121,8 +123,100 @@ pub fn sources_for(kind: ArgKind, path: &[String]) -> Vec<Source> {
             path: "/sys/class/net".into(),
         }],
         ArgKind::Signal => vec![Source::Static],
+        ArgKind::Version => version_dirs(root),
+        ArgKind::Project => match root {
+            "tmuxinator" | "mux" => vec![home_dir(".config/tmuxinator"), home_dir(".tmuxinator")],
+            "ng" | "nx" => vec![project("angular.json"), project("workspace.json")],
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     }
+}
+
+fn home_dir(path: &str) -> Source {
+    Source::HomeDir {
+        path: path.to_owned(),
+    }
+}
+
+/// Where version managers keep their installed versions, one directory per version.
+fn version_dirs(root: &str) -> Vec<Source> {
+    match root {
+        "pyenv" => vec![home_dir(".pyenv/versions")],
+        "rbenv" => vec![home_dir(".rbenv/versions")],
+        "nodenv" => vec![home_dir(".nodenv/versions")],
+        "goenv" => vec![home_dir(".goenv/versions")],
+        "nvm" => vec![home_dir(".nvm/versions/node")],
+        "fnm" => vec![
+            home_dir(".local/share/fnm/node-versions"),
+            home_dir("Library/Application Support/fnm/node-versions"),
+            home_dir(".fnm/node-versions"),
+        ],
+        "tfenv" => vec![home_dir(".tfenv/versions")],
+        "fvm" => vec![home_dir("fvm/versions"), home_dir(".fvm/versions")],
+        "n" => vec![Source::Dir {
+            path: "/usr/local/n/versions/node".into(),
+        }],
+        _ => Vec::new(),
+    }
+}
+
+/// Values from the names in a directory of [`sources_for`]: installed versions (newest
+/// first) for [`ArgKind::Version`], tmuxinator projects (`*.yml`) for [`ArgKind::Project`].
+#[must_use]
+pub fn dir_values<S: AsRef<str>>(kind: ArgKind, names: impl IntoIterator<Item = S>) -> Vec<Value> {
+    let mut out = Vec::new();
+    for n in names.into_iter().take(MAX_VALUES * 2) {
+        let n = n.as_ref();
+        if n.starts_with('.') || n.is_empty() {
+            continue;
+        }
+        match kind {
+            ArgKind::Version => out.push(Value::new(n, Some("installed".into()))),
+            ArgKind::Project => {
+                if let Some(p) = n.strip_suffix(".yml").or_else(|| n.strip_suffix(".yaml")) {
+                    out.push(Value::new(p, Some("project".into())));
+                }
+            }
+            _ => out.push(Value::new(n, None)),
+        }
+    }
+    if kind == ArgKind::Version {
+        out.sort_by_key(|v| std::cmp::Reverse(version_key(&v.value)));
+    } else {
+        out.sort_by(|a, b| a.value.cmp(&b.value));
+    }
+    dedup(out)
+}
+
+/// Sort key comparing the numbers in a version (`v18.2.0` after `v9.11.1`).
+fn version_key(v: &str) -> (Vec<u64>, String) {
+    let nums = v
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.parse().unwrap_or(u64::MAX))
+        .collect();
+    (nums, v.to_owned())
+}
+
+/// Project names of an `angular.json` or Nx `workspace.json` (the keys of `projects`).
+#[must_use]
+pub fn workspace_projects(json: &str) -> Vec<Value> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Some(projects) = v.get("projects").and_then(|p| p.as_object()) {
+        for (name, p) in projects {
+            let desc = p
+                .get("projectType")
+                .and_then(|t| t.as_str())
+                .or_else(|| p.as_str())
+                .map(|d| shorten(d, 120));
+            out.push(Value::new(name.clone(), desc));
+        }
+    }
+    dedup(out)
 }
 
 /// Signal names (without `SIG`) with what they usually mean.
@@ -995,6 +1089,37 @@ mod tests {
             [Source::GitRepo]
         );
         assert!(sources_for(ArgKind::Text, &p(&["echo"])).is_empty());
+        assert_eq!(
+            sources_for(ArgKind::Version, &p(&["pyenv", "local"])),
+            [Source::HomeDir {
+                path: ".pyenv/versions".into()
+            }]
+        );
+        assert!(sources_for(ArgKind::Version, &p(&["unknown"])).is_empty());
+        assert_eq!(
+            sources_for(ArgKind::Project, &p(&["ng", "build"]))[0],
+            Source::ProjectFile {
+                name: "angular.json".into()
+            }
+        );
+    }
+
+    #[test]
+    fn versions_and_projects() {
+        let v = dir_values(
+            ArgKind::Version,
+            ["v9.11.1", "v18.2.0", ".DS_Store", "v18.10.0"],
+        );
+        assert_eq!(names(&v), ["v18.10.0", "v18.2.0", "v9.11.1"]);
+        assert_eq!(v[0].description.as_deref(), Some("installed"));
+        let p = dir_values(ArgKind::Project, ["work.yml", "blog.yaml", "notes.txt"]);
+        assert_eq!(names(&p), ["blog", "work"]);
+        let ws = workspace_projects(
+            r#"{"projects":{"app":{"projectType":"application"},"lib":"libs/lib"}}"#,
+        );
+        assert_eq!(names(&ws), ["app", "lib"]);
+        assert_eq!(ws[0].description.as_deref(), Some("application"));
+        assert!(workspace_projects("{").is_empty());
     }
 
     #[test]

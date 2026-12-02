@@ -22,6 +22,11 @@
 //! * `wrapper: true` marks commands such as `sudo` whose `command` argument starts a new
 //!   command line that is completed with that command's spec.
 //!
+//! `specs/fig.json` adds about 280 more tools. It is generated from the Fig autocomplete specs
+//! (<https://github.com/withfig/autocomplete>, MIT, see `LICENSES/MIT.txt`) by
+//! `tools/import-fig.mjs` from the list in `specs/fig.txt`, so do not edit it by hand: a
+//! command that needs changes gets a hand-written spec in `commands.json`, which always wins.
+//!
 //! `specs/powershell.json` and `specs/cmd.json` (same license) add the commands of the
 //! Windows shells; [`SpecSet::for_dialect`] merges them over the built-in specs, so `ls` is
 //! `Get-ChildItem` in PowerShell.
@@ -88,6 +93,10 @@ pub enum ArgKind {
     Session,
     /// A project script or build target (npm scripts, make targets).
     Script,
+    /// An installed version of a version manager (`pyenv`, `nvm`, `rbenv`, …).
+    Version,
+    /// A named project of a tool (tmuxinator projects, Angular and Nx workspace projects).
+    Project,
 }
 
 impl ArgKind {
@@ -123,6 +132,8 @@ impl ArgKind {
             "database" => Self::Database,
             "session" => Self::Session,
             "script" => Self::Script,
+            "version" => Self::Version,
+            "project" => Self::Project,
             _ => return None,
         })
     }
@@ -323,8 +334,13 @@ pub struct SpecSet {
 
 static BUILTIN_JSON: &str = include_str!("../specs/commands.json");
 
-static BUILTIN: LazyLock<SpecSet> =
-    LazyLock::new(|| SpecSet::from_json(BUILTIN_JSON).unwrap_or_default());
+static FIG_JSON: &str = include_str!("../specs/fig.json");
+
+static BUILTIN: LazyLock<SpecSet> = LazyLock::new(|| {
+    let mut set = SpecSet::from_json(FIG_JSON).unwrap_or_default();
+    set.merge(SpecSet::from_json(BUILTIN_JSON).unwrap_or_default());
+    set
+});
 
 static POWERSHELL_JSON: &str = include_str!("../specs/powershell.json");
 static CMD_JSON: &str = include_str!("../specs/cmd.json");
@@ -354,7 +370,8 @@ static CMD_NAMES: LazyLock<std::collections::HashSet<String>> =
     LazyLock::new(|| lower_names(CMD_JSON));
 
 impl SpecSet {
-    /// The built-in specs (about 300 common commands).
+    /// The built-in specs (about 600 commands): the hand-written ones over those imported
+    /// from Fig.
     #[must_use]
     pub fn builtin() -> &'static SpecSet {
         &BUILTIN
@@ -584,7 +601,90 @@ mod tests {
         ] {
             assert!(set.get(name).is_some(), "missing spec for {name}");
         }
-        assert_eq!(SpecSet::builtin().len(), set.len());
+        let fig = SpecSet::from_json(FIG_JSON).unwrap();
+        // The import skips commands with a hand-written spec, so no spec is shadowed.
+        assert_eq!(SpecSet::builtin().len(), set.len() + fig.len());
+    }
+
+    #[test]
+    fn fig_specs_cover_warps_full_list() {
+        let fig = SpecSet::from_json(FIG_JSON).unwrap();
+        assert!(fig.len() >= 280, "{}", fig.len());
+        let set = SpecSet::builtin();
+        for name in [
+            "bosh",
+            "flutter",
+            "ng",
+            "nx",
+            "phpunit-watcher",
+            "pyenv",
+            "react-native",
+            "tmuxinator",
+            "nvm",
+            "pipenv",
+            "pre-commit",
+            "prettier",
+            "eslint",
+            "jest",
+            "tsc",
+            "vite",
+            "turbo",
+            "pulumi",
+            "terragrunt",
+            "tailscale",
+            "vault",
+            "swift",
+            "dart",
+            "rbenv",
+            "zoxide",
+            "tldr",
+            "rclone",
+            "ngrok",
+            "stripe",
+            "op",
+            "noglob",
+        ] {
+            let spec = set
+                .get(name)
+                .unwrap_or_else(|| panic!("missing spec for {name}"));
+            assert!(
+                !spec.subcommands.is_empty() || !spec.options.is_empty() || !spec.args.is_empty(),
+                "empty spec for {name}"
+            );
+        }
+        let pyenv = set.get("pyenv").unwrap();
+        assert_eq!(
+            pyenv.subcommand("local").unwrap().arg_at(0).unwrap().kind,
+            ArgKind::Version
+        );
+        let tmuxinator = set.get("tmuxinator").unwrap();
+        assert_eq!(
+            tmuxinator
+                .subcommand("start")
+                .unwrap()
+                .arg_at(0)
+                .unwrap()
+                .kind,
+            ArgKind::Project
+        );
+        assert!(set.get("noglob").unwrap().wrapper);
+        // Hand-written specs win over Fig's.
+        assert_eq!(set.get("vi").unwrap().description, {
+            let hand = SpecSet::from_json(BUILTIN_JSON).unwrap();
+            hand.get("vi").unwrap().description.clone()
+        });
+    }
+
+    #[test]
+    fn builtin_specs_load_quickly() {
+        let start = std::time::Instant::now();
+        let fig = SpecSet::from_json(FIG_JSON).unwrap();
+        let hand = SpecSet::from_json(BUILTIN_JSON).unwrap();
+        let elapsed = start.elapsed();
+        assert!(fig.len() + hand.len() > 500);
+        // Parsed once per process, on the first completion. Generous for debug builds and
+        // busy CI machines; a release build takes a few tens of milliseconds.
+        assert!(elapsed.as_secs_f64() < 2.0, "{elapsed:?}");
     }
 
     #[test]
