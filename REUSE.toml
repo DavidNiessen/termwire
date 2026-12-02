@@ -14,3 +14,11 @@ path = ["apps/desktop/public/fonts/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "The respective font authors"
 SPDX-License-Identifier = "OFL-1.1"
+
+# Converted from the Fig autocomplete specs (github.com/withfig/autocomplete) by
+# crates/term-intel/tools/import-fig.mjs.
+[[annotations]]
+path = ["crates/term-intel/specs/fig.json"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2021 Hercules Labs Inc. (Fig)", "2026 David Niessen and Termwire contributors"]
+SPDX-License-Identifier = "MIT"
