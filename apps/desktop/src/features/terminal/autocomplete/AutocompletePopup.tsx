@@ -11,7 +11,7 @@ import {
   Variable,
   type LucideIcon,
 } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
@@ -67,6 +67,16 @@ export function AutocompletePopup({
   const base = useId();
   const active = `${base}-${view.selected}`;
   const selected = view.items[view.selected];
+  const listRef = useRef<HTMLDivElement>(null);
+  // When the pane is short and the rows scroll, the selected one stays in sight.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const row = list?.children[view.selected] as HTMLElement | undefined;
+    if (!list || !row) return;
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+  }, [view.selected, view.items]);
   return (
     <div
       role="listbox"
@@ -74,63 +84,66 @@ export function AutocompletePopup({
       aria-activedescendant={active}
       tabIndex={-1}
       data-testid="autocomplete"
+      data-placement={view.above ? 'above' : 'below'}
       className={cn(
-        'glass-pop animate-fade-in absolute z-20 w-[min(28rem,calc(100%-1rem))] overflow-hidden rounded-xl border py-1',
+        'glass-pop animate-fade-in absolute z-20 flex w-[min(28rem,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border py-1',
         view.above && '-translate-y-full',
       )}
-      style={{ left: view.left, top: view.top }}
+      style={{ left: view.left, top: view.top, maxHeight: view.maxHeight }}
       onMouseDown={(e) => e.preventDefault()}
     >
-      {view.items.map((item, i) => {
-        const Icon = iconFor(item);
-        const runs = highlightRuns(
-          item.label,
-          matchIndexes(item.label, queryFor(view.word, item.kind)),
-        );
-        return (
-          <div
-            key={`${item.kind}:${item.text}`}
-            id={`${base}-${i}`}
-            role="option"
-            aria-selected={i === view.selected}
-            tabIndex={-1}
-            className={cn(
-              'flex h-[30px] items-center gap-2 px-2.5 text-[13px]',
-              i === view.selected ? 'bg-accent-soft text-text' : 'text-muted',
-            )}
-            onMouseMove={() => onHover(i)}
-            onClick={() => onPick(i)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') onPick(i);
-            }}
-          >
-            <Icon className={cn('size-3.5 shrink-0', ICON_COLOR[item.kind])} aria-hidden />
-            <span className="text-text min-w-0 shrink truncate font-mono">
-              {runs.map((r, j) =>
-                r.hit ? (
-                  <mark key={j} className="text-accent-text bg-transparent font-bold">
-                    {r.text}
-                  </mark>
-                ) : (
-                  <span key={j}>{r.text}</span>
-                ),
+      <div ref={listRef} className="relative min-h-0 shrink overflow-y-auto">
+        {view.items.map((item, i) => {
+          const Icon = iconFor(item);
+          const runs = highlightRuns(
+            item.label,
+            matchIndexes(item.label, queryFor(view.word, item.kind)),
+          );
+          return (
+            <div
+              key={`${item.kind}:${item.text}`}
+              id={`${base}-${i}`}
+              role="option"
+              aria-selected={i === view.selected}
+              tabIndex={-1}
+              className={cn(
+                'flex h-[30px] items-center gap-2 px-2.5 text-[13px]',
+                i === view.selected ? 'bg-accent-soft text-text' : 'text-muted',
               )}
-            </span>
-            {item.description ? (
-              <span className="text-subtle min-w-0 flex-1 truncate text-right text-[12px]">
-                {item.description}
+              onMouseMove={() => onHover(i)}
+              onClick={() => onPick(i)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') onPick(i);
+              }}
+            >
+              <Icon className={cn('size-3.5 shrink-0', ICON_COLOR[item.kind])} aria-hidden />
+              <span className="text-text min-w-0 shrink truncate font-mono">
+                {runs.map((r, j) =>
+                  r.hit ? (
+                    <mark key={j} className="text-accent-text bg-transparent font-bold">
+                      {r.text}
+                    </mark>
+                  ) : (
+                    <span key={j}>{r.text}</span>
+                  ),
+                )}
               </span>
-            ) : (
-              <span className="flex-1" />
-            )}
-            <span className="text-subtle bg-surface-3 shrink-0 rounded px-1.5 py-px text-[11px]">
-              {t(`terminal.autocomplete.kind.${item.kind}`)}
-            </span>
-          </div>
-        );
-      })}
+              {item.description ? (
+                <span className="text-subtle min-w-0 flex-1 truncate text-right text-[12px]">
+                  {item.description}
+                </span>
+              ) : (
+                <span className="flex-1" />
+              )}
+              <span className="text-subtle bg-surface-3 shrink-0 rounded px-1.5 py-px text-[11px]">
+                {t(`terminal.autocomplete.kind.${item.kind}`)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
       {selected && (selected.description || selected.text !== selected.label) ? (
-        <div className="border-border mt-1 border-t px-2.5 pt-1.5 pb-0.5">
+        <div className="border-border mt-1 shrink-0 border-t px-2.5 pt-1.5 pb-0.5">
           {selected.text !== selected.label ? (
             <div className="text-muted truncate font-mono text-[11px]">{selected.text}</div>
           ) : null}
@@ -139,7 +152,7 @@ export function AutocompletePopup({
           ) : null}
         </div>
       ) : null}
-      <div className="text-subtle border-border mt-1 border-t px-2.5 pt-1 text-[11px]">
+      <div className="text-subtle border-border mt-1 shrink-0 border-t px-2.5 pt-1 text-[11px]">
         {t('terminal.autocomplete.hint')}
       </div>
     </div>

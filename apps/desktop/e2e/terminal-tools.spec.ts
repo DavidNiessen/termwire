@@ -106,6 +106,63 @@ test('asks before pasting a risky command', async ({ page, isMobile }) => {
   await expect.poll(() => text(page)).toContain('uptime');
 });
 
+test('opens suggestions below a prompt near the top and above one at the bottom', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.setViewportSize({ width: 1440, height: 760 });
+  await openRouter(page);
+  const popup = page.getByTestId('autocomplete');
+  const options = popup.getByRole('option');
+  const live = page.locator('.vp-live');
+  const pane = page.getByTestId('terminal-scroll');
+  const box = async (l: typeof live) => {
+    const b = await l.boundingBox();
+    if (!b) throw new Error('not on screen');
+    return b;
+  };
+
+  // Output that fills the pane: the prompt is at its bottom, and the list opens above it.
+  await page.keyboard.insertText(`printf '${'line\\n'.repeat(30)}'`);
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await box(live)).height).toBeLessThan(80);
+  await page.keyboard.type('dock');
+  await expect(popup).toHaveAttribute('data-placement', 'above');
+  const paneBox = await box(pane);
+  let prompt = await box(live);
+  let list = await box(popup);
+  expect(list.y + list.height).toBeLessThanOrEqual(prompt.y + prompt.height);
+  expect(list.y).toBeGreaterThanOrEqual(paneBox.y);
+  // Commands starting with the word, the command itself first and selected.
+  await expect(options).toHaveText([
+    /^docker\s*command$/,
+    /^docker-compose\s*command$/,
+    /^docker-proxy\s*command$/,
+    /^dockerd\s*command$/,
+    /^docker compose up -d\s*history$/,
+  ]);
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+u');
+  await expect(popup).toBeHidden();
+
+  // Folded, the block leaves the prompt near the top of an empty pane, as reported (the
+  // terminal's own rows still reach far down): the list opens below it.
+  const block = page.getByTestId('block-card').filter({ hasText: "printf 'line" });
+  await block.locator('header').click({ position: { x: 40, y: 8 } });
+  await expect(block.locator('.vp-card-line')).toHaveCount(1);
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await expect.poll(async () => (await box(live)).y - paneBox.y).toBeLessThan(paneBox.height / 2);
+  await page.keyboard.type('dock');
+  await expect(popup).toHaveAttribute('data-placement', 'below');
+  prompt = await box(live);
+  list = await box(popup);
+  expect(list.y).toBeGreaterThan(prompt.y);
+  expect(list.y + list.height).toBeLessThanOrEqual(paneBox.y + paneBox.height + 1);
+  await expect(options.first()).toHaveText(/^docker\s*command$/);
+});
+
 test('shows a notification a program sends with OSC 9', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);

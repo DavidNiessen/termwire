@@ -23,6 +23,7 @@ import {
 } from '../shellDialect';
 import { readInput, wordBefore, type InputLine } from './inputLine';
 import { matchIndexes, queryFor } from './match';
+import { placePopup, popupHeight } from './placement';
 
 /** Rows shown at most. */
 export const MAX_ITEMS = 8;
@@ -34,10 +35,6 @@ const DEBOUNCE_MS = 60;
  * line is read again on each of them rather than only on the first.
  */
 const ECHO_WINDOW_MS = 1500;
-/** Popup row height in px, for deciding whether it fits below the cursor. */
-const ROW_PX = 30;
-/** Extra height of the details footer. */
-const FOOTER_PX = 56;
 
 export interface PopupView {
   items: CompletionItem[];
@@ -49,6 +46,8 @@ export interface PopupView {
   top: number;
   /** Shown above the cursor (`top` is then the cursor row's top edge). */
   above: boolean;
+  /** The room on that side of the cursor line: the list scrolls when it needs more. */
+  maxHeight: number;
 }
 
 export interface GhostView {
@@ -258,6 +257,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
 
   const setView = (v: PopupView | null) => {
     view = v;
+    watch(v ? deps.root() : null);
     deps.onView(v);
   };
   const emitGhost = (v: GhostView | null) => {
@@ -395,17 +395,59 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     };
   };
 
-  const position = (): Pick<PopupView, 'left' | 'top' | 'above'> => {
+  /**
+   * Where the list for `items` opens: measured against the pane (the root element), not the
+   * terminal's screen, which in the block view reaches above the pane (its rows that are cards
+   * are moved out of sight).
+   */
+  const position = (
+    items: CompletionItem[],
+  ): Pick<PopupView, 'left' | 'top' | 'above' | 'maxHeight'> => {
+    const height = popupHeight(
+      items.length,
+      items.some((i) => Boolean(i.description) || i.text !== i.label),
+    );
     const m = metrics();
-    if (!m) return { left: 0, top: 0, above: false };
+    if (!m) return { left: 0, top: 0, above: false, maxHeight: height };
     const { sr, rr, cw, ch } = m;
     const { cursorX, cursorY } = term.buffer.active;
-    const below = (cursorY + 1) * ch;
-    const height = MAX_ITEMS * ROW_PX + FOOTER_PX;
-    const above = below + height > sr.height && cursorY * ch > sr.height / 2;
-    const left = Math.max(0, Math.min(sr.left - rr.left + cursorX * cw, rr.width - 448));
-    const top = sr.top - rr.top + (above ? cursorY * ch : below);
-    return { left, top, above };
+    const top = sr.top - rr.top + cursorY * ch;
+    return placePopup({
+      cursor: { left: sr.left - rr.left + cursorX * cw, top, bottom: top + ch },
+      pane: { width: rr.width, height: rr.height },
+      height,
+    });
+  };
+
+  /** Places the open list again (the pane was resized, or what holds the terminal scrolled). */
+  const reposition = () => {
+    if (!view) return;
+    const p = position(view.items);
+    if (
+      p.left !== view.left ||
+      p.top !== view.top ||
+      p.above !== view.above ||
+      p.maxHeight !== view.maxHeight
+    ) {
+      setView({ ...view, ...p });
+    }
+  };
+  /** The pane watched for size changes and scrolling while the list is open. */
+  let watched: HTMLElement | null = null;
+  const resizes =
+    typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => reposition());
+  const watch = (el: HTMLElement | null) => {
+    if (el === watched) return;
+    if (watched) {
+      resizes?.unobserve(watched);
+      watched.removeEventListener('scroll', reposition, true);
+    }
+    watched = el;
+    if (el) {
+      resizes?.observe(el);
+      // Scroll events do not bubble: caught on the way down, from any scroller in the pane.
+      el.addEventListener('scroll', reposition, true);
+    }
   };
 
   const currentInput = (): InputLine | null => {
@@ -423,7 +465,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       if (view) setView(null);
       return false;
     }
-    setView({ items: visible, selected: 0, word, ...position() });
+    setView({ items: visible, selected: 0, word, ...position(visible) });
     return true;
   };
 
@@ -633,6 +675,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       close();
       marker?.dispose();
       term.textarea?.removeEventListener('blur', blur);
+      watch(null);
+      resizes?.disconnect();
       for (const d of disposables) d.dispose();
     },
   };
