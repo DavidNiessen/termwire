@@ -220,6 +220,8 @@ test('browses the Files tab and opens a file in the editor', async ({ page, isMo
   await expect(list.getByRole('option', { name: /notes\.md/ })).toBeVisible();
   await list.getByRole('option', { name: /notes\.md/ }).dblclick();
   await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
+  // On phones the floating explorer gets out of the way of the file.
+  if (isMobile) await expect(page.getByRole('tree', { name: 'Explorer' })).toHaveCount(0);
   await expect(
     page.locator('article.md-preview:visible, .monaco-editor:visible').first(),
   ).toContainText('Rotate the deploy key');

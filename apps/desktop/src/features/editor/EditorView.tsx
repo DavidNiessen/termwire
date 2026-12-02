@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 
-import { useColorScheme } from '@/lib/platform';
+import { useBreakpoint, useColorScheme } from '@/lib/platform';
 import { useSettings } from '@/lib/queries';
 import { useApp, type EditorTab } from '@/stores/app';
 
@@ -154,6 +154,14 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
   useEffect(() => {
     if (!active && settings.autoSave === 'onFocusChange') saveAllQuietly();
   }, [active, settings.autoSave]);
+
+  // On phones the sidebar floats over the editor: showing a document puts it away.
+  const bp = useBreakpoint();
+  const shownDoc = w ? activeGroup(w).active : null;
+  useEffect(() => {
+    if (bp !== 'phone' || !shownDoc) return;
+    updateWorkspace(tab.id, (x) => (x.sidebar ? { ...x, sidebar: null } : x));
+  }, [bp, shownDoc, tab.id]);
 
   if (!w) return null;
 
