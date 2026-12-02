@@ -1020,3 +1020,166 @@
     transform: rotate(360deg) scale(1, 1);
   }
 }
+
+/* Markdown preview of the editor (features/editor/viewers/MarkdownView.tsx). */
+.md-preview {
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+.md-preview > div > :first-child {
+  margin-top: 0;
+}
+.md-preview :where(h1, h2, h3, h4, h5, h6) {
+  margin: 1.4em 0 0.5em;
+  font-weight: 800;
+  line-height: 1.25;
+  scroll-margin-top: 1rem;
+}
+.md-preview h1 {
+  font-family: 'Archivo Variable', var(--font-sans);
+  font-stretch: 115%;
+  font-size: 1.9em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+}
+.md-preview h2 {
+  font-size: 1.45em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--border);
+}
+.md-preview h3 {
+  font-size: 1.2em;
+}
+.md-preview h4 {
+  font-size: 1.05em;
+}
+.md-preview :where(h5, h6) {
+  font-size: 0.95em;
+  color: var(--text-muted);
+}
+.md-preview :where(p, ul, ol, blockquote, pre, table, hr) {
+  margin: 0 0 1em;
+}
+.md-preview a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.md-preview :where(ul, ol) {
+  padding-left: 1.6em;
+}
+.md-preview ul {
+  list-style: disc;
+}
+.md-preview ol {
+  list-style: decimal;
+}
+.md-preview li + li {
+  margin-top: 0.25em;
+}
+.md-preview li:has(> input[type='checkbox']) {
+  list-style: none;
+  margin-left: -1.4em;
+}
+.md-preview input[type='checkbox'] {
+  accent-color: var(--accent);
+  margin-right: 0.45em;
+  vertical-align: -0.1em;
+  cursor: pointer;
+}
+.md-preview code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+  background: var(--surface-3);
+}
+.md-preview pre {
+  padding: 0.9em 1em;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  line-height: 1.5;
+}
+.md-preview pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.86em;
+  white-space: pre;
+}
+.md-preview blockquote {
+  padding: 0.1em 1em;
+  border-left: 3px solid var(--accent);
+  color: var(--text-muted);
+}
+.md-preview hr {
+  border: 0;
+  border-top: 1px solid var(--border-strong);
+}
+.md-preview table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.md-preview :where(th, td) {
+  padding: 0.4em 0.8em;
+  border: 1px solid var(--border-strong);
+}
+.md-preview th {
+  font-weight: 700;
+  background: var(--surface-2);
+}
+.md-preview tr:nth-child(2n) td {
+  background: var(--surface-2);
+}
+.md-preview img {
+  max-width: 100%;
+  border-radius: 8px;
+}
+.md-preview img:not([src]) {
+  display: inline-block;
+  min-width: 2em;
+  min-height: 1.4em;
+  background: var(--surface-3);
+}
+
+/* Selectable text over a rendered PDF page (pdf.js TextLayer, features/editor/viewers/PdfViewer.tsx). */
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  transform-origin: 0 0;
+  forced-color-adjust: none;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pdf-text-layer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.pdf-text-layer > :not(.markedContent),
+.pdf-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.pdf-text-layer .markedContent {
+  display: contents;
+}
+.pdf-text-layer ::selection {
+  background: rgb(0 90 255 / 0.25);
+}

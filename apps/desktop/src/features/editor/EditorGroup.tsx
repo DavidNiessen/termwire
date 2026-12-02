@@ -36,7 +36,7 @@ import { breadcrumbs } from '../sftp/SftpView';
 import { parentDir } from '../sftp/paths';
 import { closeDoc, closeDocs, reloadDoc, saveDoc, switchViewer } from './documents';
 import { EmptyGroup } from './EmptyGroup';
-import { hasSource } from './fileTypes';
+import { hasSource, viewerFor } from './fileTypes';
 import { openDiffWithDisk } from './diff';
 import {
   focusGroup,
@@ -406,6 +406,19 @@ export function EditorGroupView({
                 label: t('editor.compareWithDisk'),
                 disabled: !active.dirty,
                 onSelect: () => void openDiffWithDisk(active.id),
+              },
+            ]
+          : []),
+        ...(active.ref &&
+        active.viewer !== 'diff' &&
+        !active.binary &&
+        viewerFor(active.name) !== active.viewer
+          ? [
+              {
+                label: t('editor.openWithViewer', {
+                  viewer: t(`viewer.kinds.${viewerFor(active.name)}`),
+                }),
+                onSelect: () => switchViewer(active.id, viewerFor(active.name)),
               },
             ]
           : []),

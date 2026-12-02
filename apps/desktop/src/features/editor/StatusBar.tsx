@@ -153,7 +153,7 @@ export function StatusBar({ tabId, w }: { tabId: string; w: EditorWorkspace }) {
           {t('editor.saving')}
         </Item>
       ) : null}
-      {doc?.readOnly ? (
+      {doc?.readOnly && (doc.viewer === 'text' || doc.viewer === 'markdown') ? (
         <Item>
           <Lock />
           {t('editor.readOnly')}

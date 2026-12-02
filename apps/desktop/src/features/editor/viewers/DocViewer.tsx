@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Shows a document in the viewer that fits it. */
 import { FileWarning, RefreshCw } from 'lucide-react';
+import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/controls';
 import { EmptyState } from '@/components/ui/misc';
 
 import { CodeEditor } from '../CodeEditor';
 import { reloadDoc } from '../documents';
 import type { EditorDoc } from '../store';
 import { DiffViewer } from './DiffViewer';
+import { HexViewer } from './HexViewer';
+import { ImageViewer } from './ImageViewer';
+import { MarkdownView } from './MarkdownView';
+import { MediaViewer } from './MediaViewer';
+import { TableView } from './TableView';
+
+// pdf.js is large: loaded with the first PDF.
+const PdfViewer = lazy(() => import('./PdfViewer').then((m) => ({ default: m.PdfViewer })));
 
 interface Props {
   tabId: string;
@@ -40,7 +50,30 @@ export function DocViewer({ tabId, groupId, doc, visible }: Props) {
   switch (doc.viewer) {
     case 'diff':
       return <DiffViewer doc={doc} />;
-    default:
+    case 'markdown':
+      return <MarkdownView tabId={tabId} groupId={groupId} doc={doc} visible={visible} />;
+    case 'image':
+      return <ImageViewer doc={doc} />;
+    case 'video':
+    case 'audio':
+      return <MediaViewer doc={doc} kind={doc.viewer} visible={visible} />;
+    case 'pdf':
+      return (
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center">
+              <Spinner />
+            </div>
+          }
+        >
+          <PdfViewer doc={doc} />
+        </Suspense>
+      );
+    case 'table':
+      return <TableView doc={doc} />;
+    case 'hex':
+      return <HexViewer doc={doc} />;
+    case 'text':
       return <CodeEditor tabId={tabId} groupId={groupId} docId={doc.id} visible={visible} />;
   }
 }
