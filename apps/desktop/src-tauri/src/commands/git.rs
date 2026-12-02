@@ -3,7 +3,8 @@
 //! ([`git_status`]), a file's committed, staged or older text for comparisons
 //! ([`git_original`], [`git_original_at`]), who changed which line ([`git_blame`]) and a file's
 //! history ([`git_log_file`]); and the few writes the Changes view offers: staging
-//! ([`git_stage`], [`git_unstage`]), discarding ([`git_discard`]) and committing ([`git_commit`]).
+//! ([`git_stage`], [`git_unstage`]), discarding ([`git_discard`]), committing ([`git_commit`])
+//! and switching branches ([`git_branches`], [`git_switch`], [`git_stash_push`]).
 //!
 //! Git runs as the `git` program: on this device as a child process, on hosts (and terminal
 //! sessions) over an exec channel of the existing SSH connection. A repository is someone
@@ -26,6 +27,12 @@
 //!   never ignored files), which the UI asks to confirm.
 //! - No automatic maintenance (`gc.auto=0`, `maintenance.auto=false`) and no editor
 //!   (`core.editor=false`) after a commit.
+//! - Branches: names are checked before they go on the command line (never an option, never a
+//!   revision expression), new names also with `git check-ref-format --branch`; a switch never
+//!   forces (local changes that would be overwritten make it fail, with
+//!   [`ErrorCode::Conflict`]), never guesses a branch from a remote one, and does not recurse
+//!   into submodules. A switch or stash that would write files using a filter driver is
+//!   refused, like staging them.
 //! - Commit signing: the user's choice to sign (`commit.gpgSign`, `gpg.format`, the key) still
 //!   applies, but the programs git runs for it (`gpg.program`, `gpg.ssh.program`,
 //!   `gpg.x509.program`, `gpg.ssh.defaultKeyCommand`) are taken only from the user's own (global)
@@ -59,6 +66,10 @@ const MAX_HISTORY_OUTPUT: usize = 4 * 1024 * 1024;
 const MAX_BLAME_LINES: u32 = 5_000;
 /// Most commits [`git_log_file`] lists.
 const MAX_LOG: u32 = 500;
+/// Most branches [`git_branches`] lists (the most recently committed to).
+const MAX_BRANCHES: usize = 2_000;
+/// Longest stash message.
+const MAX_STASH_MESSAGE: usize = 500;
 /// Most paths one write command takes.
 const MAX_PATHS: usize = 10_000;
 /// Most bytes of paths on one git command line (Windows allows 32K characters in all): more
@@ -159,6 +170,37 @@ pub struct GitLogEntry {
     /// Where the file was in this commit, relative to the repository root (it may have been
     /// renamed since).
     pub path: String,
+}
+
+/// A local or remote-tracking branch ([`git_branches`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranch {
+    /// The short name: `main`, `feature/x`; `origin/main` for a remote-tracking branch.
+    pub name: String,
+    /// The full name: `refs/heads/main`, `refs/remotes/origin/main`.
+    pub refname: String,
+    /// A remote-tracking branch (`refs/remotes/…`).
+    pub remote: bool,
+    /// The checked-out branch.
+    pub current: bool,
+    /// The upstream of a local branch (`origin/main`), if it has one.
+    pub upstream: Option<String>,
+    pub ahead: Option<u32>,
+    pub behind: Option<u32>,
+    /// The upstream is set but no longer exists.
+    pub gone: bool,
+    /// When the branch's last commit was made (seconds since 1970).
+    pub time: u32,
+}
+
+/// The branches of a repository ([`git_branches`]), most recently committed to first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranches {
+    pub branches: Vec<GitBranch>,
+    /// More branches exist than are listed.
+    pub truncated: bool,
 }
 
 // --- Parsing ------------------------------------------------------------------------------------
@@ -456,6 +498,153 @@ pub(crate) fn parse_log(out: &[u8], cut: bool, fallback_path: &str) -> Vec<GitLo
         });
     }
     entries
+}
+
+/// The `--format` of [`branches`]: NUL-separated fields, a line per branch (ref names cannot
+/// hold newlines or NUL).
+const BRANCH_FORMAT: &str = "--format=%(refname)%00%(HEAD)%00%(upstream:short)%00\
+                             %(upstream:track,nobracket)%00%(committerdate:unix)%00%(symref)";
+
+/// Parses `git for-each-ref` output in [`BRANCH_FORMAT`]. Symbolic refs (`origin/HEAD`) and
+/// refs outside `refs/heads` and `refs/remotes` are left out.
+pub(crate) fn parse_branches(out: &[u8]) -> Vec<GitBranch> {
+    let mut lines: Vec<&[u8]> = out.split(|&b| b == b'\n').collect();
+    // Complete output ends with a newline; in cut output the last line is partial.
+    lines.pop();
+    let mut branches = Vec::new();
+    for line in lines {
+        let f: Vec<String> = line.split(|&b| b == 0).map(text).collect();
+        let [refname, head, upstream, track, time, symref] = f.as_slice() else {
+            continue;
+        };
+        if !symref.is_empty() {
+            continue;
+        }
+        let (name, remote) = if let Some(n) = refname.strip_prefix("refs/heads/") {
+            (n, false)
+        } else if let Some(n) = refname.strip_prefix("refs/remotes/") {
+            (n, true)
+        } else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let (mut ahead, mut behind, mut gone) = (None, None, false);
+        // `ahead 2, behind 1`, `ahead 2`, `behind 1`, `gone` or empty (in step).
+        for part in track.split(", ") {
+            if let Some(n) = part.strip_prefix("ahead ") {
+                ahead = n.trim().parse().ok();
+            } else if let Some(n) = part.strip_prefix("behind ") {
+                behind = n.trim().parse().ok();
+            } else if part.trim() == "gone" {
+                gone = true;
+            }
+        }
+        let upstream = (!upstream.is_empty()).then(|| upstream.clone());
+        if upstream.is_some() && !gone {
+            ahead = ahead.or(Some(0));
+            behind = behind.or(Some(0));
+        }
+        branches.push(GitBranch {
+            name: name.to_owned(),
+            refname: refname.clone(),
+            remote,
+            current: head == "*",
+            upstream,
+            ahead,
+            behind,
+            gone,
+            time: time.parse().unwrap_or(0),
+        });
+    }
+    branches
+}
+
+/// Checks the name of a branch (`main`, `feature/x`, `origin/main`) before it goes on a git
+/// command line: never an option (`-…`), nothing git would read as a revision expression
+/// (`@{-1}`, `x^`, `a..b`), and only names git allows for refs (`git check-ref-format`).
+pub(crate) fn check_branch_name(name: &str) -> CmdResult<()> {
+    let bad = name.is_empty()
+        || name.len() > 255
+        || name.starts_with('-')
+        || name == "@"
+        || name == "HEAD"
+        || name.contains("..")
+        || name.contains("@{")
+        || name.contains("//")
+        || name.starts_with('/')
+        || name.ends_with('/')
+        || name.ends_with('.')
+        || name
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || "~^:?*[\\".contains(c))
+        || name
+            .split('/')
+            .any(|c| c.starts_with('.') || c.to_ascii_lowercase().ends_with(".lock"));
+    if bad {
+        return Err(CmdError::invalid(format!(
+            "“{name}” is not a valid branch name"
+        )));
+    }
+    Ok(())
+}
+
+/// Checks a start point of a new branch: `HEAD`, or the full name of a local or
+/// remote-tracking branch (`refs/heads/main`, `refs/remotes/origin/main`).
+pub(crate) fn check_start_point(start: &str) -> CmdResult<()> {
+    if start == "HEAD" {
+        return Ok(());
+    }
+    match start
+        .strip_prefix("refs/heads/")
+        .or_else(|| start.strip_prefix("refs/remotes/"))
+    {
+        Some(name) => check_branch_name(name),
+        None => Err(CmdError::invalid("invalid start point")),
+    }
+}
+
+/// The arguments (after `-C <root>`) that switch to local branch `branch`, or, with `start`,
+/// create it there and switch to it (tracking `start` with `track`).
+pub(crate) fn switch_args(
+    branch: &str,
+    start: Option<&str>,
+    track: bool,
+) -> CmdResult<Vec<String>> {
+    check_branch_name(branch)?;
+    let mut args: Vec<String> = ["switch", "-q", "--no-recurse-submodules"]
+        .map(str::to_owned)
+        .into();
+    match start {
+        None => {
+            if track {
+                return Err(CmdError::invalid("tracking needs a start point"));
+            }
+            // Never create a branch from a remote one of the same name unasked.
+            args.push("--no-guess".to_owned());
+            args.push(branch.to_owned());
+        }
+        Some(start) => {
+            check_start_point(start)?;
+            if track && !start.starts_with("refs/remotes/") {
+                return Err(CmdError::invalid("only a remote branch can be tracked"));
+            }
+            args.push("-c".to_owned());
+            args.push(branch.to_owned());
+            args.push(if track { "--track" } else { "--no-track" }.to_owned());
+            args.push(start.to_owned());
+        }
+    }
+    Ok(args)
+}
+
+/// Whether git refused to switch branches because local changes (or untracked files) would be
+/// overwritten.
+pub(crate) fn would_overwrite(stderr: &str) -> bool {
+    stderr.contains("would be overwritten by checkout")
+        || stderr.contains("would be overwritten by switch")
+        || stderr.contains("would be removed by checkout")
 }
 
 /// Parses `git check-attr -z filter` output (`<path>\0filter\0<value>\0`…): the paths with a
@@ -806,11 +995,36 @@ impl Runner {
         input: Option<&str>,
         slow: bool,
     ) -> CmdResult<GitOutput> {
+        self.exec(extra, args, max, input, slow, true).await
+    }
+
+    /// [`Runner::run`] (slow) for a command that takes no paths from the user, without
+    /// `--literal-pathspecs`: `git stash -u` cleans the stashed untracked files with the
+    /// pathspec `:/` (the whole working tree), which a literal pathspec would not match.
+    async fn run_without_paths(
+        &self,
+        extra: &[String],
+        args: &[&str],
+        max: usize,
+    ) -> CmdResult<GitOutput> {
+        self.exec(extra, args, max, None, true, false).await
+    }
+
+    async fn exec(
+        &self,
+        extra: &[String],
+        args: &[&str],
+        max: usize,
+        input: Option<&str>,
+        slow: bool,
+        literal_pathspecs: bool,
+    ) -> CmdResult<GitOutput> {
         if args.iter().chain(input.iter()).any(|a| a.contains('\0')) {
             return Err(CmdError::invalid("invalid path"));
         }
         let all: Vec<String> = HARDENING
             .iter()
+            .filter(|s| literal_pathspecs || **s != "--literal-pathspecs")
             .map(|s| (*s).to_owned())
             .chain(extra.iter().cloned())
             .chain(args.iter().map(|s| (*s).to_owned()))
@@ -1447,6 +1661,241 @@ pub(crate) async fn commit(
     Ok(text(&head.stdout).trim().to_owned())
 }
 
+// --- Branches -----------------------------------------------------------------------------------
+
+/// The local and remote-tracking branches of the repository at `root`, most recently committed
+/// to first.
+pub(crate) async fn branches(r: &Runner, root: &str) -> CmdResult<GitBranches> {
+    let count = format!("--count={}", MAX_BRANCHES + 1);
+    let out = r
+        .git(
+            &[],
+            &[
+                "-C",
+                root,
+                "for-each-ref",
+                "--sort=-committerdate",
+                &count,
+                BRANCH_FORMAT,
+                "refs/heads",
+                "refs/remotes",
+            ],
+            MAX_HISTORY_OUTPUT,
+        )
+        .await?;
+    if !out.ok() && !out.cut {
+        return Err(git_error("for-each-ref", &out));
+    }
+    let mut branches = parse_branches(&out.stdout);
+    let truncated = out.cut || branches.len() > MAX_BRANCHES;
+    branches.truncate(MAX_BRANCHES);
+    Ok(GitBranches {
+        branches,
+        truncated,
+    })
+}
+
+/// `-c` options for commands that write the working tree and refs: no automatic maintenance,
+/// no submodule recursion, no editor.
+fn write_overrides(cfg: RepoConfig) -> Vec<String> {
+    let mut extra = cfg.overrides;
+    for o in [
+        "gc.auto=0",
+        "maintenance.auto=false",
+        "core.editor=false",
+        "submodule.recurse=false",
+    ] {
+        extra.push("-c".to_owned());
+        extra.push(o.to_owned());
+    }
+    extra
+}
+
+/// Refuses when the repository configures filter drivers and checking out `rev` would write a
+/// file that uses one (or changes which files do): with the drivers turned off, git would write
+/// the wrong content (a Git LFS pointer instead of the file).
+async fn refuse_filtered_checkout(
+    r: &Runner,
+    root: &str,
+    filters: &[String],
+    rev: &str,
+) -> CmdResult<()> {
+    if filters.is_empty() || rev == "HEAD" {
+        return Ok(());
+    }
+    let out = r
+        .git(
+            &[],
+            &[
+                "-C",
+                root,
+                "diff",
+                "--name-only",
+                "-z",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                "HEAD",
+                rev,
+                "--",
+            ],
+            MAX_STATUS_OUTPUT,
+        )
+        .await?;
+    if !out.ok() || out.cut {
+        return Err(git_error("diff", &out));
+    }
+    let paths: Vec<String> = nul_paths(&out.stdout).collect();
+    if paths
+        .iter()
+        .any(|p| p == ".gitattributes" || p.ends_with("/.gitattributes"))
+    {
+        return Err(CmdError::new(
+            ErrorCode::Unsupported,
+            "the branches have different git attributes and the repository uses git filters \
+             (such as Git LFS), which Termwire does not run: use a terminal",
+        ));
+    }
+    refuse_filtered(r, root, filters, &paths).await
+}
+
+/// Switches the repository at `root` to local branch `branch`; with `start`, creates the
+/// branch there first (tracking `start` with `track`). Never forces: when local changes would
+/// be overwritten, nothing changes and the error's code is [`ErrorCode::Conflict`].
+pub(crate) async fn switch_branch(
+    r: &Runner,
+    root: &str,
+    branch: &str,
+    start: Option<&str>,
+    track: bool,
+) -> CmdResult<()> {
+    let args = switch_args(branch, start, track)?;
+    let cfg = repo_config(r, root).await?;
+    let target = if let Some(s) = start {
+        s.to_owned()
+    } else {
+        let full = format!("refs/heads/{branch}");
+        let found = r
+            .git(
+                &[],
+                &["-C", root, "rev-parse", "--verify", "--quiet", &full],
+                MAX_SMALL_OUTPUT,
+            )
+            .await?;
+        if !found.ok() {
+            return Err(CmdError::not_found(format!(
+                "there is no branch “{branch}”"
+            )));
+        }
+        full
+    };
+    if start.is_some() {
+        // Git's own rules for new branch names.
+        let ok = r
+            .git(
+                &[],
+                &["-C", root, "check-ref-format", "--branch", branch],
+                MAX_SMALL_OUTPUT,
+            )
+            .await?;
+        if !ok.ok() {
+            return Err(CmdError::invalid(format!(
+                "“{branch}” is not a valid branch name"
+            )));
+        }
+    }
+    refuse_filtered_checkout(r, root, &cfg.filters, &target).await?;
+    let extra = write_overrides(cfg);
+    let mut all = vec!["-C", root];
+    all.extend(args.iter().map(String::as_str));
+    let out = r.run(&extra, &all, MAX_SMALL_OUTPUT, None, true).await?;
+    if out.ok() {
+        return Ok(());
+    }
+    let err = text(&out.stderr);
+    if would_overwrite(&err) {
+        let e = git_error("switch", &out);
+        return Err(CmdError::new(ErrorCode::Conflict, e.message));
+    }
+    if err.contains("is not a git command") {
+        return Err(CmdError::new(
+            ErrorCode::Unsupported,
+            "switching branches needs git 2.23 or newer",
+        ));
+    }
+    Err(git_error("switch", &out))
+}
+
+/// Stashes the local changes of the repository at `root`, untracked files included (never
+/// ignored ones), as `git stash push -u` does. Returns the stash's abbreviated commit hash, or
+/// `None` when there was nothing to stash.
+pub(crate) async fn stash_push(r: &Runner, root: &str, message: &str) -> CmdResult<Option<String>> {
+    let message = message.lines().next().unwrap_or_default().trim();
+    if message.len() > MAX_STASH_MESSAGE || message.contains('\0') {
+        return Err(CmdError::invalid("invalid stash message"));
+    }
+    let cfg = repo_config(r, root).await?;
+    if !cfg.filters.is_empty() {
+        // Stashing writes the last commit's version of changed files back.
+        let out = r
+            .git(
+                &[],
+                &[
+                    "-C",
+                    root,
+                    "diff",
+                    "--name-only",
+                    "-z",
+                    "--no-renames",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "HEAD",
+                    "--",
+                ],
+                MAX_STATUS_OUTPUT,
+            )
+            .await?;
+        if !out.ok() || out.cut {
+            return Err(git_error("diff", &out));
+        }
+        let paths: Vec<String> = nul_paths(&out.stdout).collect();
+        refuse_filtered(r, root, &cfg.filters, &paths).await?;
+    }
+    let stash_ref = async || -> CmdResult<Option<String>> {
+        let out = r
+            .git(
+                &[],
+                &[
+                    "-C",
+                    root,
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    "--short",
+                    "refs/stash",
+                ],
+                MAX_SMALL_OUTPUT,
+            )
+            .await?;
+        Ok(out
+            .ok()
+            .then(|| text(&out.stdout).trim().to_owned())
+            .filter(|s| !s.is_empty()))
+    };
+    let before = stash_ref().await?;
+    let extra = write_overrides(cfg);
+    let mut args = vec!["-C", root, "stash", "push", "-q", "--include-untracked"];
+    if !message.is_empty() {
+        args.extend(["-m", message]);
+    }
+    let out = r.run_without_paths(&extra, &args, MAX_SMALL_OUTPUT).await?;
+    if !out.ok() {
+        return Err(git_error("stash", &out));
+    }
+    let after = stash_ref().await?;
+    Ok(after.filter(|a| before.as_ref() != Some(a)))
+}
+
 fn check_path(path: &str) -> CmdResult<()> {
     if path.is_empty() || path.len() > 4096 || path.contains('\0') {
         return Err(CmdError::invalid("invalid path"));
@@ -1603,6 +2052,59 @@ pub async fn git_commit(
 ) -> CmdResult<String> {
     check_path(&root)?;
     commit(&need_runner(&app, &source).await?, &root, &message, amend).await
+}
+
+/// The local and remote-tracking branches of the repository at `root` (at most 2000, most
+/// recently committed to first), with the upstream of each local branch and how far apart they
+/// are.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_branches(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+) -> CmdResult<GitBranches> {
+    check_path(&root)?;
+    branches(&need_runner(&app, &source).await?, &root).await
+}
+
+/// Switches the repository at `root` to local branch `branch`. With `start` (`HEAD` or the full
+/// name of a branch: `refs/heads/main`, `refs/remotes/origin/main`) the branch is created there
+/// first, tracking `start` with `track` (a remote branch). Never forces: when local changes
+/// would be overwritten nothing changes and the error's code is `conflict`.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_switch(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+    branch: String,
+    start: Option<String>,
+    track: bool,
+) -> CmdResult<()> {
+    check_path(&root)?;
+    switch_branch(
+        &need_runner(&app, &source).await?,
+        &root,
+        &branch,
+        start.as_deref(),
+        track,
+    )
+    .await
+}
+
+/// Stashes the local changes of the repository at `root`, untracked files included, with
+/// `message`. Returns the stash's abbreviated commit hash; `None` when nothing was stashed.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_stash_push(
+    app: AppHandle,
+    source: FsSource,
+    root: String,
+    message: String,
+) -> CmdResult<Option<String>> {
+    check_path(&root)?;
+    stash_push(&need_runner(&app, &source).await?, &root, &message).await
 }
 
 #[cfg(test)]
@@ -1815,6 +2317,109 @@ filename src/x.rs\n\tsummary text\n"
         let entries = parse_log(out.as_bytes(), false, "f.txt");
         assert_eq!(entries[0].path, "f.txt");
         assert!(parse_log(b"\x1enot-hex\x1fa\x1fb\x1f1\x1fs\0", false, "f").is_empty());
+    }
+
+    #[test]
+    fn parses_branches() {
+        let out = b"refs/heads/main\0*\0origin/main\0ahead 2, behind 1\x001700000000\0\n\
+refs/heads/feature/x\0 \0\0\x001600000000\0\n\
+refs/heads/old\0 \0origin/old\0gone\x001500000000\0\n\
+refs/heads/even\0 \0origin/even\0\x001400000000\0\n\
+refs/remotes/origin/HEAD\0 \0\0\x001700000000\0refs/remotes/origin/main\n\
+refs/remotes/origin/main\0 \0\0\x001700000000\0\n\
+refs/tags/v1\0 \0\0\x001\0\n\
+garbage\n\
+refs/remotes/origin/cut\0 \0";
+        let b = parse_branches(out);
+        let names: Vec<&str> = b.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["main", "feature/x", "old", "even", "origin/main"]
+        );
+        assert!(b[0].current && !b[0].remote);
+        assert_eq!(b[0].upstream.as_deref(), Some("origin/main"));
+        assert_eq!((b[0].ahead, b[0].behind), (Some(2), Some(1)));
+        assert_eq!(b[0].time, 1_700_000_000);
+        assert_eq!((b[1].upstream.as_ref(), b[1].ahead), (None, None));
+        assert!(b[2].gone && b[2].ahead.is_none());
+        assert_eq!((b[3].ahead, b[3].behind), (Some(0), Some(0)));
+        assert!(b[4].remote && !b[4].current);
+        assert_eq!(b[4].refname, "refs/remotes/origin/main");
+        assert!(parse_branches(b"").is_empty());
+    }
+
+    #[test]
+    fn checks_branch_names() {
+        for ok in ["main", "feature/x", "fix-1.2", "origin/main", "ü/ñ", "a@b"] {
+            assert!(check_branch_name(ok).is_ok(), "{ok:?}");
+        }
+        for bad in [
+            "", "-f", "--force", "@", "HEAD", "a..b", "@{-1}", "x@{u}", "a b", "a\tb", "a\nb",
+            "a\0b", "x^", "x~1", "a:b", "a?", "a*", "a[b", "a\\b", "/a", "a/", "a//b", ".a",
+            "a/.b", "a.", "a.lock", "a.lock/b",
+        ] {
+            assert!(check_branch_name(bad).is_err(), "{bad:?}");
+        }
+        assert!(check_start_point("HEAD").is_ok());
+        assert!(check_start_point("refs/heads/main").is_ok());
+        assert!(check_start_point("refs/remotes/origin/main").is_ok());
+        for bad in [
+            "main",
+            "refs/tags/v1",
+            "refs/heads/-x",
+            "refs/heads/",
+            "HEAD~1",
+        ] {
+            assert!(check_start_point(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn builds_switch_arguments() {
+        let a = switch_args("main", None, false).expect("args");
+        assert_eq!(
+            a,
+            vec![
+                "switch",
+                "-q",
+                "--no-recurse-submodules",
+                "--no-guess",
+                "main"
+            ]
+        );
+        let a = switch_args("feat", Some("refs/remotes/origin/feat"), true).expect("args");
+        assert_eq!(
+            a,
+            vec![
+                "switch",
+                "-q",
+                "--no-recurse-submodules",
+                "-c",
+                "feat",
+                "--track",
+                "refs/remotes/origin/feat"
+            ]
+        );
+        let a = switch_args("new", Some("HEAD"), false).expect("args");
+        assert_eq!(a[3..], ["-c", "new", "--no-track", "HEAD"]);
+        // Options and revision expressions never get through.
+        assert!(switch_args("-f", None, false).is_err());
+        assert!(switch_args("--orphan", None, false).is_err());
+        assert!(switch_args("main", None, true).is_err());
+        assert!(switch_args("x", Some("--force"), false).is_err());
+        assert!(switch_args("x", Some("refs/heads/main"), true).is_err());
+        assert!(switch_args("x", Some("main~2"), false).is_err());
+    }
+
+    #[test]
+    fn recognizes_overwrite_errors() {
+        assert!(would_overwrite(
+            "error: Your local changes to the following files would be overwritten by checkout:\n\ta.txt\n"
+        ));
+        assert!(would_overwrite(
+            "error: The following untracked working tree files would be overwritten by checkout:\n"
+        ));
+        assert!(!would_overwrite("fatal: invalid reference: x\n"));
     }
 
     #[test]
@@ -2249,5 +2854,147 @@ filename src/x.rs\n\tsummary text\n"
             .expect_err("hooks");
         assert_eq!(e.code, ErrorCode::Unsupported);
         assert!(!marker.exists(), "repository code ran");
+    }
+
+    #[tokio::test]
+    async fn switches_branches_in_a_real_repository() {
+        let Some(git) = find_git() else {
+            eprintln!("git is not installed: skipped");
+            return;
+        };
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = tmp.path().join("repo");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let root = dir.to_str().expect("utf-8");
+        let r = Runner::Local(git.clone());
+        setup(&git, &dir, &["init", "-q"]);
+        setup(&git, &dir, &["config", "user.name", "Ada"]);
+        setup(&git, &dir, &["config", "user.email", "ada@example.com"]);
+        setup(&git, &dir, &["config", "commit.gpgsign", "false"]);
+        setup(&git, &dir, &["config", "core.autocrlf", "false"]);
+        std::fs::write(dir.join("a.txt"), "main\n").expect("write");
+        setup(&git, &dir, &["add", "a.txt"]);
+        setup(&git, &dir, &["commit", "-q", "-m", "first"]);
+        // A branch that changes a.txt, and a remote-tracking branch.
+        setup(&git, &dir, &["branch", "feat"]);
+        setup(&git, &dir, &["checkout", "-q", "feat"]);
+        std::fs::write(dir.join("a.txt"), "feat\n").expect("write");
+        setup(&git, &dir, &["commit", "-q", "-am", "feat"]);
+        setup(&git, &dir, &["checkout", "-q", "main"]);
+        setup(&git, &dir, &["config", "remote.origin.url", "/nonexistent"]);
+        setup(
+            &git,
+            &dir,
+            &[
+                "config",
+                "remote.origin.fetch",
+                "+refs/heads/*:refs/remotes/origin/*",
+            ],
+        );
+        setup(
+            &git,
+            &dir,
+            &["update-ref", "refs/remotes/origin/rem", "HEAD"],
+        );
+        // Hooks never run (post-checkout).
+        let marker = tmp.path().join("ran");
+        evil_script(&dir.join(".git/hooks/post-checkout"), &marker);
+        let current =
+            async |r: &Runner| status(r, root).await.expect("status").expect("repo").branch;
+
+        let list = branches(&r, root).await.expect("branches");
+        assert!(!list.truncated);
+        let names: Vec<&str> = list.branches.iter().map(|b| b.name.as_str()).collect();
+        assert!(
+            names.contains(&"main") && names.contains(&"feat"),
+            "{names:?}"
+        );
+        assert!(names.contains(&"origin/rem"));
+        assert!(list.branches.iter().any(|b| b.name == "main" && b.current));
+
+        // Switch; a branch that does not exist is not created from a remote one.
+        switch_branch(&r, root, "feat", None, false)
+            .await
+            .expect("switch");
+        assert_eq!(current(&r).await.as_deref(), Some("feat"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt")).expect("read"),
+            "feat\n"
+        );
+        let e = switch_branch(&r, root, "rem", None, false)
+            .await
+            .expect_err("no local branch");
+        assert_eq!(e.code, ErrorCode::NotFound);
+        assert!(switch_branch(&r, root, "-f", None, false).await.is_err());
+
+        // A tracking branch from the remote one, and a new branch from HEAD.
+        switch_branch(&r, root, "rem", Some("refs/remotes/origin/rem"), true)
+            .await
+            .expect("track");
+        assert_eq!(current(&r).await.as_deref(), Some("rem"));
+        let list = branches(&r, root).await.expect("branches");
+        let rem = list
+            .branches
+            .iter()
+            .find(|b| b.name == "rem")
+            .expect("listed");
+        assert_eq!(rem.upstream.as_deref(), Some("origin/rem"));
+        switch_branch(&r, root, "topic/new", Some("HEAD"), false)
+            .await
+            .expect("create");
+        assert_eq!(current(&r).await.as_deref(), Some("topic/new"));
+        let e = switch_branch(&r, root, "bad..name", Some("HEAD"), false).await;
+        assert_eq!(e.expect_err("invalid").code, ErrorCode::Invalid);
+        let e = switch_branch(&r, root, "feat", Some("HEAD"), false).await;
+        assert!(e.expect_err("exists").message.contains("already exists"));
+
+        // Local changes that would be overwritten: refused, nothing changes.
+        std::fs::write(dir.join("a.txt"), "mine\n").expect("write");
+        std::fs::write(dir.join("new.txt"), "untracked\n").expect("write");
+        let e = switch_branch(&r, root, "feat", None, false)
+            .await
+            .expect_err("dirty");
+        assert_eq!(e.code, ErrorCode::Conflict, "{}", e.message);
+        assert!(e.message.contains("a.txt"), "{}", e.message);
+        assert_eq!(current(&r).await.as_deref(), Some("topic/new"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt")).expect("read"),
+            "mine\n"
+        );
+
+        // Stash (untracked files too), then switch; the stash brings everything back.
+        let stash = stash_push(&r, root, "termwire: switching to feat\nmore")
+            .await
+            .expect("stash")
+            .expect("stashed");
+        assert!(is_hex(&stash), "{stash}");
+        assert!(!dir.join("new.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt")).expect("read"),
+            "main\n"
+        );
+        assert_eq!(stash_push(&r, root, "again").await.expect("nothing"), None);
+        switch_branch(&r, root, "feat", None, false)
+            .await
+            .expect("switch");
+        assert_eq!(current(&r).await.as_deref(), Some("feat"));
+        assert!(!marker.exists(), "repository code ran");
+        setup(
+            &git,
+            &dir,
+            &[
+                "-c",
+                "core.hooksPath=/dev/null",
+                "checkout",
+                "-q",
+                "topic/new",
+            ],
+        );
+        setup(&git, &dir, &["stash", "pop", "-q"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt")).expect("read"),
+            "mine\n"
+        );
+        assert!(dir.join("new.txt").exists());
     }
 }
