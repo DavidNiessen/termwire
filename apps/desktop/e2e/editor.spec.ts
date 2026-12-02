@@ -301,7 +301,7 @@ test.describe('editor', () => {
     await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
     await quickOpen(page, 'style.css');
     await expect(docTab(page, 'style.css')).toBeVisible();
-    await page.getByRole('button', { name: 'Close style.css' }).click();
+    await page.locator('[data-close-doc="style.css"]').click();
     await expect(docTab(page, 'style.css')).toHaveCount(0);
     await page.keyboard.press('Control+Shift+t');
     await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
@@ -428,7 +428,7 @@ test.describe('editor', () => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/deploy.sh`);
     await expect(docTab(page, 'deploy.sh')).toBeVisible();
-    await page.getByRole('button', { name: 'Close deploy.sh' }).click();
+    await page.locator('[data-close-doc="deploy.sh"]').click();
     await page.keyboard.press('Control+k');
     await page.locator('[cmdk-input]').fill('deploy');
     await page

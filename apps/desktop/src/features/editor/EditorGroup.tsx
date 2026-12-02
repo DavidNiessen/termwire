@@ -225,31 +225,10 @@ function DocTab({ tabId, group, doc, active, focused, folder }: TabProps) {
 
   return (
     <ContextMenu items={items}>
+      {/* The pill: the tab itself, and its close button beside it (not nested in it). */}
       <div
-        role="tab"
-        aria-selected={active}
-        tabIndex={active ? 0 : -1}
-        data-doc-tab={doc.id}
-        data-dirty={doc.dirty || undefined}
-        data-group-id={group.id}
-        title={doc.ref?.path ?? doc.name}
-        onPointerDown={onPointerDown}
-        onClick={() => {
-          focusGroup(tabId, group.id);
-          showDoc(tabId, doc.id, preview, group.id);
-        }}
-        onDoubleClick={() => pinDoc(tabId, doc.id)}
-        onAuxClick={(e) => {
-          if (e.button === 1) {
-            e.preventDefault();
-            close();
-          }
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') showDoc(tabId, doc.id, preview, group.id);
-        }}
         className={cn(
-          'group relative flex h-7 max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-full pr-1 pl-2.5 text-[12.5px] font-semibold transition-colors duration-150',
+          'group relative flex h-7 max-w-56 min-w-0 shrink-0 items-center rounded-full pr-1 text-[12.5px] font-semibold transition-colors duration-150',
           active
             ? focused
               ? 'bg-text/[0.1] text-text glass-edge'
@@ -257,17 +236,54 @@ function DocTab({ tabId, group, doc, active, focused, folder }: TabProps) {
             : 'text-muted hover:bg-text/[0.06] hover:text-text',
         )}
       >
-        <EntryIcon name={doc.name} kind="file" className="size-3.5" />
-        <span className={cn('min-w-0 truncate', preview && 'italic', git && TONE_TEXT[git.tone])}>
-          {doc.name}
-          {folder ? (
-            <span className="text-subtle ml-1.5 text-[11px] font-medium not-italic">{folder}</span>
-          ) : null}
-        </span>
-        {git ? <GitLetter change={git.change} className="shrink-0" /> : null}
+        <div
+          role="tab"
+          aria-selected={active}
+          tabIndex={active ? 0 : -1}
+          data-doc-tab={doc.id}
+          data-dirty={doc.dirty || undefined}
+          data-group-id={group.id}
+          title={doc.ref?.path ?? doc.name}
+          onPointerDown={onPointerDown}
+          onClick={() => {
+            focusGroup(tabId, group.id);
+            showDoc(tabId, doc.id, preview, group.id);
+          }}
+          onDoubleClick={() => pinDoc(tabId, doc.id)}
+          onAuxClick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              close();
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') showDoc(tabId, doc.id, preview, group.id);
+            // Delete closes the focused tab (its close button is for the pointer).
+            if (e.key === 'Delete') {
+              e.preventDefault();
+              close();
+            }
+          }}
+          className="flex h-full min-w-0 cursor-default items-center gap-1.5 rounded-full pr-1.5 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          <EntryIcon name={doc.name} kind="file" className="size-3.5" />
+          <span className={cn('min-w-0 truncate', preview && 'italic', git && TONE_TEXT[git.tone])}>
+            {doc.name}
+            {folder ? (
+              <span className="text-subtle ml-1.5 text-[11px] font-medium not-italic">
+                {folder}
+              </span>
+            ) : null}
+          </span>
+          {git ? <GitLetter change={git.change} className="shrink-0" /> : null}
+        </div>
+        {/* For the pointer: the tab closes with Delete, Mod+W or its menu from the keyboard. */}
         <button
           type="button"
-          aria-label={t('editor.closeNamed', { name: doc.name })}
+          tabIndex={-1}
+          aria-hidden
+          title={t('editor.closeNamed', { name: doc.name })}
+          data-close-doc={doc.name}
           onClick={(e) => {
             e.stopPropagation();
             close();

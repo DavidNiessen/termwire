@@ -60,9 +60,11 @@ function Item({
     onClick && 'hover:bg-text/[0.08] hover:text-text transition-colors',
     className,
   );
+  // The visible text comes first in the accessible name; the label adds what it is.
   return onClick ? (
-    <button type="button" aria-label={label} title={label} onClick={onClick} className={cls}>
+    <button type="button" title={label} onClick={onClick} className={cls}>
       {children}
+      {label ? <span className="sr-only">{label}</span> : null}
     </button>
   ) : (
     <span className={cls} title={label}>
@@ -87,11 +89,11 @@ function Menu({
       trigger={
         <button
           type="button"
-          aria-label={label}
           title={label}
           className="hover:bg-text/[0.08] hover:text-text flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap transition-colors"
         >
           {children}
+          <span className="sr-only">{label}</span>
         </button>
       }
     />

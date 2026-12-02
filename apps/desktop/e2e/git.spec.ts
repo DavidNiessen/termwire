@@ -90,7 +90,7 @@ test.describe('git', () => {
     await expect(docTab(page, 'style.css (Staged)')).toHaveAttribute('aria-selected', 'true');
     await expect(diff.locator('.editor.modified')).toContainText('.title');
     // Closing it goes back to the previous comparison.
-    await docTab(page, 'style.css (Staged)').getByRole('button').click();
+    await page.locator('[data-close-doc="style.css (Staged)"]').click();
     await expect(docTab(page, 'app.ts (Working Tree)')).toHaveAttribute('aria-selected', 'true');
     await expect(diff.locator('.editor.original')).toContainText('latency: number');
 

@@ -161,17 +161,17 @@ export function OutlinePanel({ tab }: { tab: EditorTab }) {
           className="h-8 pl-7 text-[12.5px]"
         />
       </div>
-      <div
-        role="tree"
-        aria-label={t('editor.outline')}
-        className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
-      >
-        {body === undefined ? (
-          shown.map((it, i) => row(it, 0, `${String(i)}:${it.name}`))
-        ) : body ? (
-          <p className="text-subtle px-3 py-2 text-[12.5px]">{body}</p>
-        ) : null}
-      </div>
+      {body === undefined ? (
+        <div
+          role="tree"
+          aria-label={t('editor.outline')}
+          className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
+        >
+          {shown.map((it, i) => row(it, 0, `${String(i)}:${it.name}`))}
+        </div>
+      ) : body ? (
+        <p className="text-subtle px-3 py-2 text-[12.5px]">{body}</p>
+      ) : null}
     </div>
   );
 }

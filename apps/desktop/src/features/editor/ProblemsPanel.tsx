@@ -56,14 +56,14 @@ export function ProblemsPanel({ tab }: { tab: EditorTab }) {
           {t('editor.problems')}
         </span>
       </div>
+      {files.length === 0 ? (
+        <p className="text-subtle px-3 py-2 text-[12.5px]">{t('editor.noProblems')}</p>
+      ) : null}
       <div
         role="tree"
         aria-label={t('editor.problems')}
         className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
       >
-        {files.length === 0 ? (
-          <p className="text-subtle px-3 py-2 text-[12.5px]">{t('editor.noProblems')}</p>
-        ) : null}
         {files.map(({ uri, id, doc, list }) => {
           const open = !collapsed.has(uri);
           return (

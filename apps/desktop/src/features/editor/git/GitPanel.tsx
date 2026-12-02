@@ -200,14 +200,14 @@ export function GitPanel({ tab }: { tab: EditorTab }) {
               ) : null}
             </div>
           ) : null}
+          {staged.length === 0 && unstaged.length === 0 ? (
+            <p className="text-subtle px-3 py-2 text-[12.5px]">{t('git.noChanges')}</p>
+          ) : null}
           <div
             role="tree"
             aria-label={t('git.changes')}
             className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
           >
-            {staged.length === 0 && unstaged.length === 0 ? (
-              <p className="text-subtle px-3 py-2 text-[12.5px]">{t('git.noChanges')}</p>
-            ) : null}
             {staged.length > 0 ? (
               <Group label={t('git.staged')} count={staged.length}>
                 {staged.map((f) => (

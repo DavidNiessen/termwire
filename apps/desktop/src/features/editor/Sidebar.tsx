@@ -98,7 +98,7 @@ function RailButton({
     <Tooltip content={label} side="right">
       <button
         type="button"
-        aria-label={label}
+        aria-label={badge ? `${label}, ${badge > 99 ? '99+' : String(badge)}` : label}
         aria-pressed={active}
         onClick={onClick}
         className={cn(
