@@ -3,7 +3,7 @@
  * The editor's status bar: where the file lives, the cursor, indentation, encoding, line endings
  * and language of the active document. Indentation, encoding and line endings can be changed.
  */
-import { CircleAlert, HardDrive, Loader2, Lock, Server } from 'lucide-react';
+import { CircleAlert, HardDrive, Loader2, Lock, Server, SquareTerminal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,6 +16,7 @@ import { useSourceLabel } from './EditorGroup';
 import { languageName } from './languageNames';
 import { LspStatus } from './lsp/LspStatus';
 import { monacoIfLoaded } from './monaco/loader';
+import { toggleTerminalPanel } from './TerminalPanel';
 import {
   activeGroup,
   setSidebar,
@@ -166,6 +167,9 @@ export function StatusBar({ tabId, w }: { tabId: string; w: EditorWorkspace }) {
       >
         <CircleAlert />
         <span className="tabular-nums">{problems}</span>
+      </Item>
+      <Item label={t('shortcuts.toggleTerminal')} onClick={() => toggleTerminalPanel(tabId)}>
+        <SquareTerminal />
       </Item>
       <div className="min-w-0 flex-1" />
       {textDoc && cursor ? (

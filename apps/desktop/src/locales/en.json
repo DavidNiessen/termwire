@@ -975,7 +975,8 @@
     "findInFiles": "Find in files",
     "problems": "Show problems",
     "splitEditor": "Split editor",
-    "markdownPreview": "Toggle Markdown preview"
+    "markdownPreview": "Toggle Markdown preview",
+    "toggleTerminal": "Toggle terminal"
   },
   "snippets": {
     "all": "All",
@@ -1762,7 +1763,13 @@
     "noFilesHere": "Files of this terminal can't be opened: it has no file channel (Telnet, serial, or SFTP turned off).",
     "fileNotFound": "{{path}} wasn't found.",
     "waiting": "A program is waiting for this file to be closed.",
-    "waitDone": "Done"
+    "waitDone": "Done",
+    "terminalPanel": "Terminal",
+    "noTerminalHere": "No terminal can be opened for this folder (a quick connection). Open the host from the vault.",
+    "maximizePanel": "Maximize panel",
+    "restorePanel": "Restore panel size",
+    "hidePanel": "Hide panel",
+    "killTerminal": "Close terminal"
   },
   "markdown": {
     "mode": "Markdown view",

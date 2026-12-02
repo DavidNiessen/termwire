@@ -57,6 +57,7 @@ import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { activeGroup, splitGroup, toggleSidebar, useEditor } from '../editor/store';
+import { toggleTerminalPanel } from '../editor/TerminalPanel';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
 import { useSessions } from '../terminal/sessions';
@@ -100,6 +101,8 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
     fn();
   };
   const activeTerminal = tabs.find((x) => x.id === activeTab && x.kind === 'terminal');
+  // Panes of splits and editor terminal panels are reached through their tab.
+  const listed = tabs.filter((x) => !(x.kind === 'terminal' && x.workspace));
   const keymap = useKeymap((st) => st.keymap);
   const current = tabs.find((x) => x.id === activeTab);
 
@@ -179,12 +182,12 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
           <Command.Empty className="text-subtle py-6 text-center text-[13px]">
             {t('palette.empty')}
           </Command.Empty>
-          {tabs.length > 0 ? (
+          {listed.length > 0 ? (
             <Command.Group
               heading={t('palette.tabs')}
               className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
             >
-              {tabs.map((tab) => (
+              {listed.map((tab) => (
                 <Command.Item
                   key={tab.id}
                   value={`tab ${tab.title} ${tab.id}`}
@@ -307,6 +310,13 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 () => toggleSidebar(editorTab.id),
                 ['explorer', 'tree'],
                 'toggleSidebar',
+              )}
+              {action(
+                t('shortcuts.toggleTerminal'),
+                <SquareTerminal />,
+                () => toggleTerminalPanel(editorTab.id),
+                ['terminal', 'shell', 'console', 'panel'],
+                'toggleTerminal',
               )}
               {doc
                 ? action(

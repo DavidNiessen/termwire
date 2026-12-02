@@ -92,6 +92,7 @@ export type ShortcutId =
   | 'findInFiles'
   | 'splitEditor'
   | 'markdownPreview'
+  | 'toggleTerminal'
   | 'problems';
 
 const both = (...keys: string[]) => ({ apple: keys, other: keys });
@@ -496,6 +497,14 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'editor',
     scope: 'editor',
     ...both('Mod+Shift+V'),
+  },
+  // As in VS Code (Ctrl+` on every platform).
+  {
+    id: 'toggleTerminal',
+    label: 'shortcuts.toggleTerminal',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Ctrl+`'),
   },
 ];
 

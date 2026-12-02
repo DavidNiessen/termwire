@@ -119,6 +119,11 @@ export interface EditorTab {
   title: string;
   /** The folder shown in the explorer; `null` for files opened on their own. */
   root: FileRef | null;
+  /**
+   * The terminal panel under the editors: its terminal (a hidden terminal tab that belongs to
+   * this tab, like the panes of a split), whether it shows, and its share of the height.
+   */
+  panel?: { terminal: string; open: boolean; size: number } | undefined;
 }
 
 export type Tab = TerminalTab | SftpTab | WorkspaceTab | LogTab | EditorTab;
@@ -277,8 +282,12 @@ export const useApp = create<AppState>()(
         const idx = tabs.findIndex((t) => t.id === id);
         const closing = tabs[idx];
         if (!closing) return;
-        // A workspace takes its panes with it.
-        const gone = new Set([id, ...(closing.kind === 'workspace' ? closing.panes : [])]);
+        // A workspace takes its panes with it, an editor tab its terminal panel.
+        const gone = new Set([
+          id,
+          ...(closing.kind === 'workspace' ? closing.panes : []),
+          ...(closing.kind === 'editor' && closing.panel ? [closing.panel.terminal] : []),
+        ]);
         const next = tabs.filter((t) => !gone.has(t.id));
         let active = activeTab;
         if (gone.has(activeTab)) {
@@ -351,6 +360,15 @@ export const useApp = create<AppState>()(
       closePane: (wsId, paneId) => {
         const s = get();
         const ws = s.tabs.find((t) => t.id === wsId);
+        // The terminal panel of an editor tab: the panel goes with its terminal.
+        if (ws?.kind === 'editor' && ws.panel?.terminal === paneId) {
+          set({
+            tabs: s.tabs
+              .filter((t) => t.id !== paneId)
+              .map((t) => (t.id === wsId ? { ...ws, panel: undefined } : t)),
+          });
+          return;
+        }
         if (ws?.kind !== 'workspace' || !ws.panes.includes(paneId)) return;
         const closing = s.tabs.find((t) => t.id === paneId);
         const closedTabs =

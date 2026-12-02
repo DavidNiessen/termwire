@@ -48,9 +48,15 @@ function localCwd(tab: TerminalTab | null): string | undefined {
  * opens, see `newTabProfile`), in the directory of the current local tab if there is one.
  */
 export function openLocalTerminal(cwd?: string, profileId?: string): void {
+  useApp.getState().openTab(localTerminalTab(cwd, profileId));
+}
+
+/** A new local terminal tab (not opened yet): `profileId`, or the profile new tabs use. */
+export function localTerminalTab(cwd?: string, profileId?: string): TerminalTab {
   const doc = currentProfiles();
   const profile = profileId ? doc.profiles.find((p) => p.id === profileId) : newTabProfile(doc);
-  useApp.getState().openTab({
+  if (profile) rememberProfile(profile.id);
+  return {
     id: newId(),
     kind: 'terminal',
     title: profile?.name.trim() ? profile.name : 'Local',
@@ -61,8 +67,7 @@ export function openLocalTerminal(cwd?: string, profileId?: string): void {
     unread: false,
     cwd: cwd ?? localCwd(activeTerminal()),
     profileId: profile?.id ?? profileId,
-  });
-  if (profile) rememberProfile(profile.id);
+  };
 }
 
 /** Opens the `n`-th (1-based) profile of the new-tab menu. */

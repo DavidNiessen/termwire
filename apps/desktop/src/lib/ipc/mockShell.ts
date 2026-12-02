@@ -235,6 +235,9 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       // As ncurses' clear does for xterm: the screen and the scrollback.
       out(s, '\x1b[H\x1b[2J\x1b[3J');
       break;
+    case 'pwd':
+      out(s, `${absolute(s, '.')}\r\n`);
+      break;
     case 'cd': {
       const dir = absolute(s, args[0] ?? '~');
       if (!mockIsDir(s.files, dir)) {
@@ -284,7 +287,13 @@ export function mockSessionOpen(
   const id = crypto.randomUUID();
   const channel = args.events as MockChannel;
   const req = args.request as {
-    target: { type: string; hostId?: string; host?: string; username?: string | null };
+    target: {
+      type: string;
+      hostId?: string;
+      host?: string;
+      username?: string | null;
+      cwd?: string | null;
+    };
   };
   const host =
     req.target.type === 'local'
@@ -297,7 +306,11 @@ export function mockSessionOpen(
     host,
     // This device's mock home is /home/you; hosts' is /home/deploy (see mockFs).
     user: req.target.username ?? (local ? 'you' : 'deploy'),
-    cwd: '~',
+    // A local shell starts in its requested directory (as the real one does, if it exists).
+    cwd:
+      local && req.target.cwd && mockIsDir({ type: 'local' }, req.target.cwd)
+        ? req.target.cwd.replace(/^\/home\/you(?=\/|$)/, '~')
+        : '~',
     files: local ? { type: 'local' } : { type: 'session', sessionId: id },
     escape: false,
     seq: '',

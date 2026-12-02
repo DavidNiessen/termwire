@@ -246,6 +246,31 @@ test.describe('editor', () => {
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([16, 16]);
   });
 
+  test('opens a terminal panel in the editor folder', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
+    await expect(page.getByRole('tree', { name: 'Explorer' })).toContainText('style.css');
+    await page.getByRole('button', { name: 'Toggle terminal' }).click();
+    const panel = page.getByRole('region', { name: 'Terminal' });
+    await expect(panel).toBeVisible();
+    // The panel's terminal is not a tab of its own.
+    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(4);
+    const text = () =>
+      page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+    await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to localhost');
+    await page.keyboard.type('pwd\n');
+    await expect.poll(text).toContain('/home/you/Projects/site');
+    // Hidden and shown again: the same terminal.
+    await panel.getByRole('button', { name: 'Hide panel' }).click();
+    await expect(panel).toHaveCount(0);
+    await page.getByRole('tree', { name: 'Explorer' }).click();
+    await page.keyboard.press('Control+`');
+    await expect(panel).toBeVisible();
+    await expect.poll(text).toContain('/home/you/Projects/site');
+    await panel.getByRole('button', { name: 'Close terminal' }).click();
+    await expect(panel).toHaveCount(0);
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

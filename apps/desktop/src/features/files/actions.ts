@@ -10,12 +10,12 @@ import { askConfirm, askText } from '@/components/ask';
 import { commands, errorMessage, newId, type FileEntry, type FsSource } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import { queryClient } from '@/lib/queries';
-import { SFTP_TAB, useApp, type FileRef } from '@/stores/app';
+import { SFTP_TAB, useApp, type FileRef, type TerminalTab } from '@/stores/app';
 
 import { sourceKey } from '../editor/store';
 import { baseName, joinPath, parentDir } from '../sftp/paths';
 import { useSftpStore } from '../sftp/store';
-import { openLocalTerminal } from '../terminal/tabActions';
+import { localTerminalTab } from '../terminal/tabActions';
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
@@ -179,13 +179,13 @@ function terminalOfSession(sessionId: string) {
   return useApp.getState().tabs.find((x) => x.kind === 'terminal' && x.sessionId === sessionId);
 }
 
-/** Opens a terminal in folder `dir` (a local shell, or a new connection to the host). */
-export function openTerminalAt(source: FsSource, dir: string): void {
-  if (source.type === 'local') {
-    openLocalTerminal(dir);
-    return;
-  }
-  const app = useApp.getState();
+/**
+ * A new terminal tab (not opened yet) in folder `dir`: a local shell, or a new connection to
+ * the host that `cd`s there. `null` when the files come from a quick connection, which cannot
+ * be opened again without its details.
+ */
+export function terminalTabAt(source: FsSource, dir: string): TerminalTab | null {
+  if (source.type === 'local') return localTerminalTab(dir);
   const fromSession = source.type === 'session' ? terminalOfSession(source.sessionId) : undefined;
   const hostId =
     source.type === 'remote'
@@ -193,14 +193,9 @@ export function openTerminalAt(source: FsSource, dir: string): void {
       : fromSession?.kind === 'terminal'
         ? fromSession.hostId
         : null;
-  if (fromSession?.kind === 'terminal' && !hostId) {
-    // A quick connection: go back to its tab (it cannot be reopened without its details).
-    app.activate(fromSession.id);
-    return;
-  }
-  if (!hostId) return;
+  if (!hostId) return null;
   const template = fromSession?.kind === 'terminal' ? fromSession : undefined;
-  app.openTab({
+  return {
     id: newId(),
     kind: 'terminal',
     title: template?.title ?? baseName(dir),
@@ -210,7 +205,19 @@ export function openTerminalAt(source: FsSource, dir: string): void {
     status: 'connecting',
     unread: false,
     initialInput: `cd ${shellQuote(dir)}\n`,
-  });
+  };
+}
+
+/** Opens a terminal in folder `dir` (a local shell, or a new connection to the host). */
+export function openTerminalAt(source: FsSource, dir: string): void {
+  const tab = terminalTabAt(source, dir);
+  if (tab) {
+    useApp.getState().openTab(tab);
+    return;
+  }
+  // A quick connection: go back to its tab (it cannot be reopened without its details).
+  const fromSession = source.type === 'session' ? terminalOfSession(source.sessionId) : undefined;
+  if (fromSession) useApp.getState().activate(fromSession.id);
 }
 
 /** Shows folder `dir` of a saved host (or this device) in the SFTP tab. */

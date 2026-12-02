@@ -975,7 +975,8 @@
     "findInFiles": "In Dateien suchen",
     "problems": "Probleme zeigen",
     "splitEditor": "Editor teilen",
-    "markdownPreview": "Markdown-Vorschau ein/aus"
+    "markdownPreview": "Markdown-Vorschau ein/aus",
+    "toggleTerminal": "Terminal ein-/ausblenden"
   },
   "snippets": {
     "all": "Alle",
@@ -1762,7 +1763,13 @@
     "noFilesHere": "Dateien dieses Terminals können nicht geöffnet werden: Es hat keinen Dateikanal (Telnet, seriell oder SFTP aus).",
     "fileNotFound": "{{path}} wurde nicht gefunden.",
     "waiting": "Ein Programm wartet darauf, dass diese Datei geschlossen wird.",
-    "waitDone": "Fertig"
+    "waitDone": "Fertig",
+    "terminalPanel": "Terminal",
+    "noTerminalHere": "Für diesen Ordner kann kein Terminal geöffnet werden (eine Schnellverbindung). Öffne den Host aus dem Tresor.",
+    "maximizePanel": "Bereich maximieren",
+    "restorePanel": "Bereichsgröße wiederherstellen",
+    "hidePanel": "Bereich ausblenden",
+    "killTerminal": "Terminal schließen"
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

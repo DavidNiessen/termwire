@@ -23,6 +23,7 @@ import { watchProblems } from './problems';
 import { useEditorSettings } from './settings';
 import { ActivityRail, SidebarPanel } from './Sidebar';
 import { StatusBar } from './StatusBar';
+import { PanelDivider, TerminalPanel, toggleTerminalPanel } from './TerminalPanel';
 import {
   activeGroup,
   ensureWorkspace,
@@ -163,6 +164,14 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
     updateWorkspace(tab.id, (x) => (x.sidebar ? { ...x, sidebar: null } : x));
   }, [bp, shownDoc, tab.id]);
 
+  // The panel's terminal can end on its own (exit): the panel goes with it.
+  const panelTerminal = tab.panel?.terminal;
+  const panelAlive = useApp((st) => st.tabs.some((x) => x.id === panelTerminal));
+  useEffect(() => {
+    if (panelTerminal && !panelAlive) useApp.getState().updateTab(tab.id, { panel: undefined });
+  }, [panelTerminal, panelAlive, tab.id]);
+  const panelOpen = Boolean(tab.panel?.open && panelAlive);
+
   if (!w) return null;
 
   const showSidebar = (view: SidebarView) =>
@@ -216,6 +225,9 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
       case 'splitEditor':
         splitGroup(tab.id);
         break;
+      case 'toggleTerminal':
+        toggleTerminalPanel(tab.id);
+        break;
       case 'markdownPreview':
         window.dispatchEvent(new CustomEvent('termwire:markdown-preview', { detail: g.id }));
         break;
@@ -239,25 +251,40 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
       <ActivityRail tabId={tab.id} w={w} />
       <SidebarPanel tab={tab} w={w} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex min-h-0 flex-1">
-          {w.groups.map((g, i) => (
-            <div
-              key={g.id}
-              className="flex min-w-0"
-              style={{ flex: `${String(w.sizes[i] ?? 1)} 1 0` }}
-            >
-              <div className="min-w-0 flex-1">
-                <EditorGroupView
-                  tabId={tab.id}
-                  group={g}
-                  focused={g.id === w.activeGroup}
-                  visible={active}
-                  canSplit={w.groups.length < MAX_GROUPS}
-                />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div
+            className="flex min-h-0"
+            style={{ flex: `${String(panelOpen ? 1 - (tab.panel?.size ?? 0) : 1)} 1 0` }}
+          >
+            {w.groups.map((g, i) => (
+              <div
+                key={g.id}
+                className="flex min-w-0"
+                style={{ flex: `${String(w.sizes[i] ?? 1)} 1 0` }}
+              >
+                <div className="min-w-0 flex-1">
+                  <EditorGroupView
+                    tabId={tab.id}
+                    group={g}
+                    focused={g.id === w.activeGroup}
+                    visible={active}
+                    canSplit={w.groups.length < MAX_GROUPS}
+                  />
+                </div>
+                {i < w.groups.length - 1 ? <GroupDivider tabId={tab.id} index={i} /> : null}
               </div>
-              {i < w.groups.length - 1 ? <GroupDivider tabId={tab.id} index={i} /> : null}
-            </div>
-          ))}
+            ))}
+          </div>
+          {panelOpen && tab.panel ? (
+            <>
+              <PanelDivider tabId={tab.id} />
+              <TerminalPanel
+                tab={tab}
+                visible={active}
+                style={{ flex: `${String(tab.panel.size)} 1 0` }}
+              />
+            </>
+          ) : null}
         </div>
         <StatusBar tabId={tab.id} w={w} />
       </div>
