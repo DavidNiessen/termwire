@@ -1338,7 +1338,6 @@
 
 /* Who last changed the cursor's line, after its end (features/editor/git/blame.ts). */
 .monaco-editor .tw-git-blame {
-  margin-left: 3em;
   color: var(--text-subtle);
   opacity: 0.7;
   font-style: italic;

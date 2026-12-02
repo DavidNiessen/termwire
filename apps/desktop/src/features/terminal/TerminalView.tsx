@@ -449,6 +449,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const pointerDownRef = useRef(false);
   /** Scrolls block rendering to the bottom, when it follows the bottom. */
   const followBottomRef = useRef<() => void>(() => undefined);
+  /** Back down to the prompt, even when scrolled away from it (a command is run). */
+  const jumpToPromptRef = useRef<() => void>(() => undefined);
   const markStuckRef = useRef<() => void>(() => undefined);
   /** Search matches in the cards, and the selected one (`index` counts cards first). */
   const [cardMatches, setCardMatches] = useState<CardMatch[]>([]);
@@ -1192,6 +1194,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Typing or pasting edits the line again: an answer under it no longer applies.
       setInlineAi(null);
       if (data === '\r') aiArmedRef.current = false;
+      // Enter runs the line: the view goes back down to the prompt, as in Warp.
+      if (data.includes('\r')) jumpToPromptRef.current();
       ac.noteInput(data);
       // Enter: the line as coloured now is the command that runs.
       if (data === '\r') highlighter.freeze();
@@ -1401,8 +1405,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         sc.scrollHeight - sc.scrollTop - sc.clientHeight > 2
       ) {
         e.preventDefault();
-        stuckRef.current = true;
-        sc.scrollTo({ top: sc.scrollHeight, behavior: 'smooth' });
+        // At once (a smooth scroll counts as scrolled away while it runs, so what grows
+        // meanwhile would not be followed).
+        jumpToPromptRef.current();
         return false;
       }
       // `# what you want` + Enter asks the local AI instead of running a comment.
@@ -1644,10 +1649,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (text.includes('\n')) {
           // Bracketed paste keeps a multi-line command together.
           term?.paste(sanitizePaste(text));
-          setTimeout(() => writeSession('\r'), 30);
+          setTimeout(() => {
+            writeSession('\r');
+            jumpToPromptRef.current();
+          }, 30);
         } else {
           const line = stripControls(text);
           writeSession(run ? `${line}\r` : line);
+          if (run) jumpToPromptRef.current();
         }
       };
       // cmd clears with a lone Escape: text right after it would read as Alt+key.
@@ -2269,6 +2278,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (el && stuckRef.current && layoutRef.current === 'blocks') {
         el.scrollTop = el.scrollHeight;
       }
+    };
+    jumpToPromptRef.current = () => {
+      stuckRef.current = true;
+      if (selectedCardRef.current !== null) {
+        selectedCardRef.current = null;
+        setSelectedCard(null);
+      }
+      termRef.current?.scrollToBottom();
+      followBottomRef.current();
     };
   }, []);
   useLayoutEffect(() => {

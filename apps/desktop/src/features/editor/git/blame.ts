@@ -19,6 +19,9 @@ import { blameLabel, mapLine } from './format';
 import { diffLines } from './lineDiff';
 import { fileStatus, normPath, repoFor, useGit } from './status';
 
+/** Space between a line's text and its blame note. */
+const NOTE_GAP = '      ';
+
 /** Lines read per request. */
 const BLOCK = 200;
 /** Wait after the cursor moves (milliseconds). */
@@ -69,7 +72,10 @@ export function useInlineBlame(
           options: {
             showIfCollapsed: true,
             after: {
-              content: label,
+              // The gap is part of the text, not a CSS margin: Monaco puts the cursor at the
+              // start of the injected text, and a margin in front of it would push the cursor
+              // that far right on a short or empty line.
+              content: `${NOTE_GAP}${label}`,
               inlineClassName: 'tw-git-blame',
               // The cursor stays before the note (never after it, a tab's width further on).
               cursorStops: monacoIfLoaded()?.editor.InjectedTextCursorStops.Left,
