@@ -26,6 +26,7 @@ import { watchProblems } from './problems';
 import { useEditorSettings } from './settings';
 import { ActivityRail, SidebarPanel } from './Sidebar';
 import { StatusBar } from './StatusBar';
+import { runFile, runSelection } from './run';
 import { PanelDivider, TerminalPanel, toggleTerminalPanel } from './TerminalPanel';
 import { listenEditorDrops, useEditorDrop } from './osDrop';
 import {
@@ -244,6 +245,16 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
       case 'toggleTerminal':
         toggleTerminalPanel(tab.id);
         break;
+      case 'runFile': {
+        const d = doc ? useEditor.getState().docs[doc] : undefined;
+        if (d) void runFile(tab.id, d);
+        break;
+      }
+      case 'runSelection': {
+        const ed = editorOfGroup(g.id);
+        if (ed) runSelection(tab.id, ed);
+        break;
+      }
       case 'markdownPreview':
         window.dispatchEvent(new CustomEvent('termwire:markdown-preview', { detail: g.id }));
         break;

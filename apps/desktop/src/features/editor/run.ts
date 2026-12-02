@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Running code from the editor in its terminal panel: the current file with its interpreter
+ * (saved first), or the selected lines as they are. Remote files run on their server, since the
+ * panel's terminal is there.
+ */
+import type { editor } from 'monaco-editor';
+import { toast } from 'sonner';
+
+import { queryClient } from '@/lib/queries';
+import i18n from '@/lib/i18n';
+import type { PlatformInfo } from '@/lib/ipc';
+
+import { sendInput, terminalRegistry } from '../terminal/registry';
+import { saveDoc } from './documents';
+import { openTerminalPanel } from './TerminalPanel';
+import type { EditorDoc } from './store';
+
+/** How a file of a language runs (`%f`: its quoted path). */
+const RUNNERS: Record<string, string> = {
+  shell: 'bash %f',
+  python: 'python3 %f',
+  javascript: 'node %f',
+  ruby: 'ruby %f',
+  perl: 'perl %f',
+  php: 'php %f',
+  lua: 'lua %f',
+  r: 'Rscript %f',
+  go: 'go run %f',
+  powershell: 'pwsh -File %f',
+  julia: 'julia %f',
+  elixir: 'elixir %f',
+  swift: 'swift %f',
+  kotlin: 'kotlinc -script %f',
+  dart: 'dart run %f',
+  tcl: 'tclsh %f',
+};
+
+/** Whether a local terminal on this device is Windows' (quoting differs there). */
+function windowsLocal(doc: EditorDoc): boolean {
+  if (doc.ref?.source.type !== 'local') return false;
+  return queryClient.getQueryData<PlatformInfo>(['platform'])?.kind === 'windows';
+}
+
+/** `path` quoted for the shell it runs in. */
+export function quotePath(path: string, windows: boolean): string {
+  if (/^[\w./:@%+=,-]+$/.test(path)) return path;
+  return windows ? `"${path.replace(/"/g, '""')}"` : `'${path.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The command that runs `doc`'s file, or `null` when its language has no runner. */
+export function runCommand(doc: EditorDoc, windows = windowsLocal(doc)): string | null {
+  if (!doc.ref) return null;
+  const runner = RUNNERS[doc.language];
+  return runner ? runner.replace('%f', quotePath(doc.ref.path, windows)) : null;
+}
+
+/** Sends `text` to the terminal panel of editor tab `tabId`, opening it if needed. */
+function toPanel(tabId: string, text: string): void {
+  const term = openTerminalPanel(tabId, `${text}\r`);
+  if (!term) return;
+  // An existing terminal takes it now; a new one gets it once it has connected.
+  if (term.existing && terminalRegistry.get(term.id)) sendInput([term.id], `${text}\r`);
+}
+
+/** Runs the file of `doc` (saved first) in the terminal panel of editor tab `tabId`. */
+export async function runFile(tabId: string, doc: EditorDoc): Promise<void> {
+  const command = runCommand(doc);
+  if (!command) {
+    toast.info(i18n.t('editor.noRunner', { language: doc.language }));
+    return;
+  }
+  if (doc.dirty && !(await saveDoc(doc.id, { quiet: true }))) return;
+  toPanel(tabId, command);
+}
+
+/** Runs the selected lines (or the cursor's line) of `ed` in the terminal panel. */
+export function runSelection(tabId: string, ed: editor.ICodeEditor): void {
+  const model = ed.getModel();
+  const sel = ed.getSelection();
+  if (!model || !sel) return;
+  const text = sel.isEmpty()
+    ? model.getLineContent(sel.startLineNumber)
+    : model.getValueInRange(sel).replace(/\r?\n$/, '');
+  if (text.trim() === '') return;
+  // Each line runs in turn, as if typed.
+  toPanel(tabId, text.replace(/\r?\n/g, '\r'));
+  // Keep the cursor moving down, as in other editors.
+  if (sel.isEmpty() && sel.startLineNumber < model.getLineCount())
+    ed.setPosition({ lineNumber: sel.startLineNumber + 1, column: 1 });
+}

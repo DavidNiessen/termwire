@@ -470,6 +470,24 @@ test.describe('editor', () => {
     await expect(editorLines(page)).toContainText('sudo systemctl restart apache2');
   });
 
+  test('runs the file and the selection in the terminal panel', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/deploy.sh`);
+    await expect(editorLines(page)).toContainText('#!/usr/bin/env bash');
+    await editorLines(page).click();
+    await page.keyboard.press('F5');
+    await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible();
+    const text = () =>
+      page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+    await expect.poll(text, { timeout: 10_000 }).toContain(`bash ${HOME}/deploy.sh`);
+    // The cursor's line, sent as typed.
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\nwhoami');
+    await page.keyboard.press('Shift+F5');
+    await expect.poll(text).toMatch(/\$ whoami\s+you/);
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

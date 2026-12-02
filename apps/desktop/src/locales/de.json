@@ -977,7 +977,9 @@
     "problems": "Probleme zeigen",
     "splitEditor": "Editor teilen",
     "markdownPreview": "Markdown-Vorschau ein/aus",
-    "toggleTerminal": "Terminal ein-/ausblenden"
+    "toggleTerminal": "Terminal ein-/ausblenden",
+    "runFile": "Datei im Terminal ausführen",
+    "runSelection": "Auswahl im Terminal ausführen"
   },
   "snippets": {
     "all": "Alle",
@@ -1779,7 +1781,10 @@
     "outlineNone": "Keine Symbole. Ein Language-Server ergänzt sie für weitere Sprachen.",
     "outlineNoMatch": "Kein Symbol passt.",
     "collapse": "Einklappen",
-    "expand": "Ausklappen"
+    "expand": "Ausklappen",
+    "runFile": "Datei im Terminal ausführen",
+    "runSelection": "Auswahl im Terminal ausführen",
+    "noRunner": "Termwire weiß nicht, wie {{language}}-Dateien ausgeführt werden. Starte sie im Terminalbereich."
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

@@ -93,6 +93,8 @@ export type ShortcutId =
   | 'splitEditor'
   | 'markdownPreview'
   | 'toggleTerminal'
+  | 'runFile'
+  | 'runSelection'
   | 'problems'
   | 'sourceControl';
 
@@ -513,6 +515,14 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'editor',
     scope: 'editor',
     ...both('Ctrl+`'),
+  },
+  { id: 'runFile', label: 'shortcuts.runFile', group: 'editor', scope: 'editor', ...both('F5') },
+  {
+    id: 'runSelection',
+    label: 'shortcuts.runSelection',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Shift+F5'),
   },
 ];
 

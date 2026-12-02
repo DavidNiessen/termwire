@@ -13,9 +13,12 @@ import { useBreakpoint } from '@/lib/platform';
 import { useSettings } from '@/lib/queries';
 
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
-import { modelOf, saveDoc } from './documents';
+import i18n from '@/lib/i18n';
+
+import { docOfUri, modelOf, saveDoc } from './documents';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
+import { runFile, runSelection } from './run';
 import { currentEditorSettings, useEditorSettings, type EditorSettings } from './settings';
 import { focusGroup, pinEverywhere, updateDoc, useEditor } from './store';
 
@@ -118,6 +121,33 @@ interface Props {
   onEditor?: (ed: MonacoEditor.IStandaloneCodeEditor | null) => void;
 }
 
+/** "Run file" and "Run selection" in the editor's context menu (the keys are app shortcuts). */
+function addRunActions(ed: MonacoEditor.IStandaloneCodeEditor, tabId: string): void {
+  const docOf = () => {
+    const model = ed.getModel();
+    const id = model ? docOfUri(model.uri) : null;
+    return id ? useEditor.getState().docs[id] : undefined;
+  };
+  ed.addAction({
+    id: 'termwire.runFile',
+    label: i18n.t('editor.runFile'),
+    contextMenuGroupId: 'termwire',
+    contextMenuOrder: 1,
+    precondition: undefined,
+    run: () => {
+      const doc = docOf();
+      if (doc) void runFile(tabId, doc);
+    },
+  });
+  ed.addAction({
+    id: 'termwire.runSelection',
+    label: i18n.t('editor.runSelection'),
+    contextMenuGroupId: 'termwire',
+    contextMenuOrder: 2,
+    run: () => runSelection(tabId, ed),
+  });
+}
+
 export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [ed, setEd] = useState<MonacoEditor.IStandaloneCodeEditor | null>(null);
@@ -147,6 +177,7 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
         theme: THEME_NAME,
       });
       editors.set(groupId, instance);
+      addRunActions(instance, tabId);
       setMonaco(m);
       setEd(instance);
     });

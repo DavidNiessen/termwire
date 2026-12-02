@@ -32,26 +32,51 @@ function panelFolder(tab: EditorTab): FileRef | null {
   return ref ? { source: ref.source, path: parentPath(ref.path) } : null;
 }
 
+/**
+ * Shows the terminal panel of editor tab `tabId`, starting its terminal if needed (with
+ * `initialInput` typed once it connects). Returns the terminal and whether it ran already, or
+ * `null` when no terminal can be opened for the tab's folder.
+ */
+export function openTerminalPanel(
+  tabId: string,
+  initialInput?: string,
+): { id: string; existing: boolean } | null {
+  const s = useApp.getState();
+  const tab = s.tabs.find((t) => t.id === tabId);
+  if (tab?.kind !== 'editor') return null;
+  const panel = tab.panel;
+  if (panel && s.tabs.some((t) => t.id === panel.terminal)) {
+    if (!panel.open) s.updateTab(tabId, { panel: { ...panel, open: true } });
+    return { id: panel.terminal, existing: true };
+  }
+  const folder = panelFolder(tab);
+  const term = folder ? terminalTabAt(folder.source, folder.path) : localTerminalTab();
+  if (!term) {
+    toast.info(i18n.t('editor.noTerminalHere'));
+    return null;
+  }
+  // A remote terminal changes to the folder first (its initial input).
+  const input = [term.initialInput, initialInput].filter(Boolean).join('');
+  useApp.setState((st) => ({
+    tabs: [...st.tabs, { ...term, workspace: tabId, initialInput: input || undefined }],
+  }));
+  s.updateTab(tabId, {
+    panel: { terminal: term.id, open: true, size: panel?.size ?? PANEL_SIZE },
+  });
+  return { id: term.id, existing: false };
+}
+
 /** Shows or hides the terminal panel of editor tab `tabId`, starting its terminal if needed. */
 export function toggleTerminalPanel(tabId: string): void {
   const s = useApp.getState();
   const tab = s.tabs.find((t) => t.id === tabId);
   if (tab?.kind !== 'editor') return;
   const panel = tab.panel;
-  if (panel && s.tabs.some((t) => t.id === panel.terminal)) {
-    s.updateTab(tabId, { panel: { ...panel, open: !panel.open } });
+  if (panel?.open && s.tabs.some((t) => t.id === panel.terminal)) {
+    s.updateTab(tabId, { panel: { ...panel, open: false } });
     return;
   }
-  const folder = panelFolder(tab);
-  const term = folder ? terminalTabAt(folder.source, folder.path) : localTerminalTab();
-  if (!term) {
-    toast.info(i18n.t('editor.noTerminalHere'));
-    return;
-  }
-  useApp.setState((st) => ({ tabs: [...st.tabs, { ...term, workspace: tabId }] }));
-  s.updateTab(tabId, {
-    panel: { terminal: term.id, open: true, size: panel?.size ?? PANEL_SIZE },
-  });
+  openTerminalPanel(tabId);
 }
 
 function PanelButton({

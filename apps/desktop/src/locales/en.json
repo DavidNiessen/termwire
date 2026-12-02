@@ -977,7 +977,9 @@
     "problems": "Show problems",
     "splitEditor": "Split editor",
     "markdownPreview": "Toggle Markdown preview",
-    "toggleTerminal": "Toggle terminal"
+    "toggleTerminal": "Toggle terminal",
+    "runFile": "Run file in terminal",
+    "runSelection": "Run selection in terminal"
   },
   "snippets": {
     "all": "All",
@@ -1779,7 +1781,10 @@
     "outlineNone": "No symbols here. A language server adds them for more languages.",
     "outlineNoMatch": "No symbol matches.",
     "collapse": "Collapse",
-    "expand": "Expand"
+    "expand": "Expand",
+    "runFile": "Run File in Terminal",
+    "runSelection": "Run Selection in Terminal",
+    "noRunner": "Termwire doesn't know how to run {{language}} files. Run them from the terminal panel."
   },
   "markdown": {
     "mode": "Markdown view",
