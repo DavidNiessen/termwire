@@ -445,6 +445,7 @@ export const editorFsHandlers: Record<string, Handler> = {
       source: Source;
       path: string;
       text: string;
+      encoding: string;
       mode: { type: 'new' } | { type: 'unchanged'; version: string } | { type: 'overwrite' };
       staged: string | null;
     };
@@ -461,7 +462,8 @@ export const editorFsHandlers: Record<string, Handler> = {
       text = (stages.get(r.staged) ?? '') + text;
       stages.delete(r.staged);
     }
-    const content = encoder.encode(text);
+    // `base64`: binary content (an edited image).
+    const content = r.encoding === 'base64' ? fromBase64(text) : encoder.encode(text);
     const node: Node = {
       kind: 'file',
       size: content.length,

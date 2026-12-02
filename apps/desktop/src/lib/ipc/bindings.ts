@@ -2108,7 +2108,10 @@ export type SaveRequest_Deserialize = {
 	source: FsSource,
 	path: string,
 	text: string,
-	/**  An encoding id of [`TextFile::encoding`]. */
+	/**
+	 *  An encoding id of [`TextFile::encoding`], or `base64` when `text` (with the staged
+	 *  pieces) is binary content in base64.
+	 */
 	encoding: string,
 	mode: SaveMode,
 	/**  A stage of [`fs_stage_text`] whose text goes before `text`. */
@@ -2120,7 +2123,10 @@ export type SaveRequest_Serialize = {
 	source: FsSource,
 	path: string,
 	text: string,
-	/**  An encoding id of [`TextFile::encoding`]. */
+	/**
+	 *  An encoding id of [`TextFile::encoding`], or `base64` when `text` (with the staged
+	 *  pieces) is binary content in base64.
+	 */
 	encoding: string,
 	mode: SaveMode,
 	/**  A stage of [`fs_stage_text`] whose text goes before `text`. */

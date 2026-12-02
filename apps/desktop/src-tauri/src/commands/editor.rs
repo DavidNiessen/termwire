@@ -24,6 +24,8 @@ const MAX_RANGE_BYTES: u32 = 1024 * 1024;
 /// Most text staged for one save, and how many staged saves are kept at once.
 const MAX_STAGED_BYTES: usize = 96 * 1024 * 1024;
 const MAX_STAGES: usize = 4;
+/// The `encoding` of [`SaveRequest`] for binary content: `text` is base64.
+pub const BINARY_ENCODING: &str = "base64";
 
 /// Text staged by [`fs_stage_text`] for a following [`fs_write_text`].
 #[derive(Default)]
@@ -295,7 +297,8 @@ pub struct SaveRequest {
     pub source: FsSource,
     pub path: String,
     pub text: String,
-    /// An encoding id of [`TextFile::encoding`].
+    /// An encoding id of [`TextFile::encoding`], or `base64` when `text` (with the staged
+    /// pieces) is binary content in base64.
     pub encoding: String,
     pub mode: SaveMode,
     /// A stage of [`fs_stage_text`] whose text goes before `text`.
@@ -319,8 +322,6 @@ pub async fn fs_write_text(
         mode,
         staged,
     } = request;
-    let enc = TextEncoding::from_id(&encoding)
-        .ok_or_else(|| CmdError::invalid(format!("unknown encoding {encoding}")))?;
     let full = match staged {
         Some(id) => {
             let mut stages = editor.stages.lock();
@@ -334,7 +335,16 @@ pub async fn fs_write_text(
         }
         None => text,
     };
-    let bytes = text::encode(&full, enc).map_err(map_fs)?;
+    let bytes = if encoding == BINARY_ENCODING {
+        // Binary content (an edited image), base64-encoded to cross IPC.
+        base64::engine::general_purpose::STANDARD
+            .decode(full.as_bytes())
+            .map_err(|_| CmdError::invalid("invalid base64 content"))?
+    } else {
+        let enc = TextEncoding::from_id(&encoding)
+            .ok_or_else(|| CmdError::invalid(format!("unknown encoding {encoding}")))?;
+        text::encode(&full, enc).map_err(map_fs)?
+    };
     let expect = match mode {
         SaveMode::New => Expect::New,
         SaveMode::Unchanged { version } => Expect::Unchanged(stamp_of(&version)?),
