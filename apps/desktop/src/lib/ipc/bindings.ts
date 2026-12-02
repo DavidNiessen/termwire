@@ -396,6 +396,36 @@ export const commands = {
 	 *  for files git does not have there (new files, outside a repository). At most 4 MiB.
 	 */
 	gitOriginal: (source: FsSource, path: string, rev: GitRev, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_original", { source, path, rev }, options),
+	/**
+	 *  The text of file `path` (relative to repository root `root`) in commit `commit` (a hash),
+	 *  to compare with; `None` when the commit has no such file. At most 4 MiB.
+	 */
+	gitOriginalAt: (source: FsSource, root: string, commit: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_original_at", { source, root, commit, path }, options),
+	/**
+	 *  Who last changed lines `start_line..=end_line` (1-based, at most 5000) of file `path`
+	 *  (relative to repository root `root`) as it is on disk; `None` when git does not track it.
+	 */
+	gitBlame: (source: FsSource, root: string, path: string, startLine: number, endLine: number, options?: InvokeOptions) => __TAURI_INVOKE<GitBlameLine[] | null>("git_blame", { source, root, path, startLine, endLine }, options),
+	/**
+	 *  The last `limit` (at most 500) commits that changed file `path` (relative to repository
+	 *  root `root`), newest first, following renames.
+	 */
+	gitLogFile: (source: FsSource, root: string, path: string, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<GitLogEntry[]>("git_log_file", { source, root, path, limit }, options),
+	/**  Stages `paths` (relative to repository root `root`; deletions too). */
+	gitStage: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stage", { source, root, paths }, options),
+	/**  Unstages `paths` (relative to repository root `root`); the files are not touched. */
+	gitUnstage: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_unstage", { source, root, paths }, options),
+	/**
+	 *  Discards the working tree changes of `paths` (relative to repository root `root`): tracked
+	 *  files get their staged version back, untracked files and folders are deleted.
+	 */
+	gitDiscard: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_discard", { source, root, paths }, options),
+	/**
+	 *  Commits what is staged in the repository at `root` with `message`, or amends the last
+	 *  commit (`amend`; an empty message keeps its message). No hooks run. Returns the new
+	 *  commit's abbreviated hash.
+	 */
+	gitCommit: (source: FsSource, root: string, message: string, amend: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { source, root, message, amend }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -999,6 +1029,21 @@ export type GenerateKeyRequest_Serialize = {
 	savePassphrase: boolean,
 };
 
+/**  One line of [`git_blame`]: the commit that last changed it. */
+export type GitBlameLine = {
+	/**  The line's number in the file (1-based). */
+	line: number,
+	/**  The full commit hash (all zeros for a line that is not committed yet). */
+	commit: string,
+	author: string,
+	/**  When the author made the change (seconds since 1970). */
+	time: number,
+	/**  The first line of the commit message. */
+	summary: string,
+	/**  The line is not committed yet. */
+	uncommitted: boolean,
+};
+
 /**  What happened to a file, in the index (staged) or in the working tree. */
 export type GitChange = "modified" | "typeChanged" | "added" | "deleted" | "renamed" | "copied" | "untracked" | "conflicted";
 
@@ -1027,6 +1072,22 @@ export type GitFile_Serialize = {
 	staged: GitChange | null,
 	/**  The change in the working tree (against the index). */
 	unstaged: GitChange | null,
+};
+
+/**  A commit of a file's history ([`git_log_file`]). */
+export type GitLogEntry = {
+	/**  The full commit hash. */
+	commit: string,
+	author: string,
+	email: string,
+	/**  When the author made the change (seconds since 1970). */
+	time: number,
+	subject: string,
+	/**
+	 *  Where the file was in this commit, relative to the repository root (it may have been
+	 *  renamed since).
+	 */
+	path: string,
 };
 
 /**  Which version of a file [`git_original`] returns. */
