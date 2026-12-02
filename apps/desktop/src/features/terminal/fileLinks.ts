@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * File names in terminal output open in the editor: paths (`src/main.rs`, `~/notes.md`,
+ * `/etc/hosts`), bare names with an extension (`README.md` in `ls` output), with a line and
+ * column (`main.rs:12:5`, Python's `File "x.py", line 12`). Candidates are resolved against the
+ * terminal's working directory on the terminal's own machine (this device, or the host over its
+ * SFTP channel) and only become links when the file exists. The `tw open` command of the shell
+ * integration uses the same way in.
+ */
+import type { IDisposable, ILink, Terminal } from '@xterm/xterm';
+import { toast } from 'sonner';
+
+import { commands, type FileEntry, type FsSource } from '@/lib/ipc';
+import i18n from '@/lib/i18n';
+import { useApp, type TerminalTab } from '@/stores/app';
+
+import { openDiff } from '../editor/diff';
+import { openFolder, openInEditor, parentPath } from '../editor/open';
+import { currentEditorSettings } from '../editor/settings';
+import { useFilesStore } from '../files/store';
+import { FILES_TAB } from '@/stores/app';
+import { findPaths } from './hints';
+import { terminalRegistry } from './registry';
+
+export interface Candidate {
+  start: number;
+  end: number;
+  /** The path as written (without a line suffix). */
+  path: string;
+  line?: number;
+  column?: number;
+}
+
+/** A bare file name with an extension that starts with a letter (`a.md`, not `1.2.3` or `0.5s`). */
+const BARE = /(?<![\w/.~@%+-])[\w@%+-][\w.@%+-]*\.[A-Za-z]\w{0,11}(?::\d+(?::\d+)?)?(?![\w/])/g;
+/** Python tracebacks: `File "path", line 12`. */
+const PYTHON = /File "([^"]+)", line (\d+)/g;
+/** `path(12,5)` as compilers on Windows write it. */
+const PAREN = /((?:[A-Za-z]:)?[\w./\\~-]+\.\w+)\((\d+)(?:,(\d+))?\)/g;
+
+function split(raw: string): { path: string; line?: number; column?: number } {
+  const m = /^(.*?):(\d+)(?::(\d+))?$/.exec(raw);
+  if (!m?.[1]) return { path: raw };
+  return { path: m[1], line: Number(m[2]), ...(m[3] ? { column: Number(m[3]) } : {}) };
+}
+
+/** File name candidates in one line of terminal text. */
+export function findCandidates(text: string): Candidate[] {
+  const out: Candidate[] = [];
+  const taken: [number, number][] = [];
+  const free = (a: number, b: number) => taken.every(([x, y]) => b <= x || a >= y);
+  const add = (c: Candidate) => {
+    if (!c.path || !free(c.start, c.end)) return;
+    taken.push([c.start, c.end]);
+    out.push(c);
+  };
+  for (const m of text.matchAll(PYTHON)) {
+    const path = m[1] ?? '';
+    const start = m.index + m[0].indexOf(path);
+    add({ start, end: start + path.length, path, line: Number(m[2]) });
+  }
+  for (const m of text.matchAll(PAREN)) {
+    const path = m[1] ?? '';
+    add({
+      start: m.index,
+      end: m.index + m[0].length,
+      path,
+      line: Number(m[2]),
+      ...(m[3] ? { column: Number(m[3]) } : {}),
+    });
+  }
+  for (const m of findPaths(text)) add({ start: m.start, end: m.end, ...split(m.text) });
+  for (const m of text.matchAll(BARE)) {
+    const raw = m[0].replace(/[.,;:]+$/, '');
+    add({ start: m.index, end: m.index + raw.length, ...split(raw) });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** Where files of a terminal tab live, in the order to try. */
+export function sourcesOf(tab: TerminalTab): FsSource[] {
+  if (tab.protocol === 'local') return [{ type: 'local' }];
+  if (tab.protocol === 'ssh' || tab.protocol === 'mosh') {
+    const out: FsSource[] = [];
+    if (tab.sessionId) out.push({ type: 'session', sessionId: tab.sessionId });
+    if (tab.hostId) out.push({ type: 'remote', hostId: tab.hostId });
+    return out;
+  }
+  return [];
+}
+
+interface Resolved {
+  source: FsSource;
+  entry: FileEntry;
+}
+
+const cache = new Map<string, { at: number; value: Promise<Resolved | null> }>();
+const TTL = 15_000;
+
+/** Finds `path` (relative to `cwd`) on the terminal's machine; `null` if it does not exist. */
+export function resolveFile(
+  tab: TerminalTab,
+  path: string,
+  cwd: string | null,
+): Promise<Resolved | null> {
+  const key = `${tab.id}\n${cwd ?? ''}\n${path}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.value;
+  const value = (async () => {
+    for (const source of sourcesOf(tab)) {
+      try {
+        const entry = await commands.fsResolve(source, cwd, path);
+        if (entry) return { source, entry };
+        return null;
+      } catch {
+        // No file channel on the session (or it is gone): try the next way in.
+      }
+    }
+    return null;
+  })();
+  cache.set(key, { at: Date.now(), value });
+  if (cache.size > 500) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  return value;
+}
+
+function tabOf(id: string): TerminalTab | null {
+  const t = useApp.getState().tabs.find((x) => x.id === id);
+  return t?.kind === 'terminal' ? t : null;
+}
+
+/** Opens a resolved entry: files in the editor, folders in an editor tab. */
+function openResolved(r: Resolved, line?: number, column?: number): void {
+  if (r.entry.kind === 'dir') {
+    openFolder(r.source, r.entry.path);
+    return;
+  }
+  openInEditor({
+    source: r.source,
+    path: r.entry.path,
+    root: { source: r.source, path: parentPath(r.entry.path) },
+    ...(line ? { line } : {}),
+    ...(column ? { column } : {}),
+  });
+}
+
+/** Opens `path` (as written in terminal `tabId`) in the editor; says so if it is not there. */
+export async function openFromTerminal(
+  tabId: string,
+  path: string,
+  cwd: string | null,
+  line?: number,
+  column?: number,
+): Promise<boolean> {
+  const tab = tabOf(tabId);
+  if (!tab) return false;
+  if (sourcesOf(tab).length === 0) {
+    toast.info(i18n.t('editor.noFilesHere'));
+    return false;
+  }
+  const r = await resolveFile(tab, path, cwd);
+  if (!r) {
+    toast.error(i18n.t('editor.fileNotFound', { path }));
+    return false;
+  }
+  openResolved(r, line, column);
+  return true;
+}
+
+/**
+ * Adds a link provider to `term` (terminal tab `tabId`): file names that exist become links,
+ * opened with Ctrl/⌘ + click (or a plain click, as set).
+ */
+export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
+  return term.registerLinkProvider({
+    provideLinks(y, callback) {
+      const mode = currentEditorSettings().terminalLinks;
+      const tab = tabOf(tabId);
+      const line = term.buffer.active.getLine(y - 1);
+      if (mode === 'off' || !tab || !line || sourcesOf(tab).length === 0) {
+        callback(undefined);
+        return;
+      }
+      // The line's text with the cell (column) of each character.
+      let text = '';
+      const cols: number[] = [];
+      for (let x = 0; x < line.length; x++) {
+        const cell = line.getCell(x);
+        const chars = cell?.getChars() ?? '';
+        if (cell?.getWidth() === 0) continue;
+        const c = chars || ' ';
+        // One entry per UTF-16 unit of the cell's text.
+        cols.push(...Array.from({ length: c.length }, () => x + 1));
+        text += c;
+      }
+      const candidates = findCandidates(text);
+      if (candidates.length === 0) {
+        callback(undefined);
+        return;
+      }
+      const cwd = terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null;
+      void Promise.all(candidates.map((c) => resolveFile(tab, c.path, cwd))).then((found) => {
+        const links: ILink[] = [];
+        candidates.forEach((c, i) => {
+          const r = found[i];
+          if (!r) return;
+          const startX = cols[c.start] ?? c.start + 1;
+          const endX = cols[c.end - 1] ?? c.end;
+          links.push({
+            range: { start: { x: startX, y }, end: { x: endX, y } },
+            text: text.slice(c.start, c.end),
+            decorations: { underline: true, pointerCursor: true },
+            activate: (event) => {
+              const wanted = currentEditorSettings().terminalLinks;
+              if (wanted === 'modifier' && !(event.ctrlKey || event.metaKey)) return;
+              openResolved(r, c.line, c.column);
+            },
+          });
+        });
+        callback(links.length > 0 ? links : undefined);
+      });
+    },
+  });
+}
+
+/** What `tw` asked for (see the shell integration scripts). */
+interface OpenRequest {
+  cmd: 'open' | 'files' | 'diff' | 'folder';
+  cwd?: string;
+  paths?: string[];
+}
+
+/**
+ * Handles a `TermwireOpen` report of terminal `tabId`: `<nonce>;<json>` with the nonce of the
+ * session's shell integration (anything else is ignored).
+ */
+export function handleOpenReport(tabId: string, payload: string, nonce: string | null): boolean {
+  const sep = payload.indexOf(';');
+  if (!nonce || sep < 0 || payload.slice(0, sep) !== nonce) return false;
+  let req: OpenRequest;
+  try {
+    req = JSON.parse(payload.slice(sep + 1)) as OpenRequest;
+  } catch {
+    return false;
+  }
+  const tab = tabOf(tabId);
+  if (!tab) return false;
+  const cwd = req.cwd ?? terminalRegistry.get(tabId)?.cwd() ?? null;
+  const paths = (req.paths ?? []).filter((p) => typeof p === 'string' && p.length > 0).slice(0, 20);
+  switch (req.cmd) {
+    case 'open':
+      for (const raw of paths) {
+        const { path, line, column } = split(raw);
+        void openFromTerminal(tabId, path, cwd, line, column);
+      }
+      return true;
+    case 'folder': {
+      void openFromTerminal(tabId, paths[0] ?? '.', cwd);
+      return true;
+    }
+    case 'files': {
+      void resolveFile(tab, paths[0] ?? '.', cwd).then((r) => {
+        if (!r) {
+          toast.error(i18n.t('editor.fileNotFound', { path: paths[0] ?? '.' }));
+          return;
+        }
+        const dir = r.entry.kind === 'dir' ? r.entry.path : parentPath(r.entry.path);
+        useFilesStore.getState().show(r.source, dir);
+        useApp.getState().activate(FILES_TAB);
+      });
+      return true;
+    }
+    case 'diff': {
+      const [a, b] = paths;
+      if (!a || !b) return true;
+      void Promise.all([resolveFile(tab, a, cwd), resolveFile(tab, b, cwd)]).then(([x, y]) => {
+        if (!x || !y) {
+          toast.error(i18n.t('editor.fileNotFound', { path: !x ? a : b }));
+          return;
+        }
+        openDiff(
+          { source: x.source, path: x.entry.path },
+          { source: y.source, path: y.entry.path },
+        );
+      });
+      return true;
+    }
+    default:
+      return false;
+  }
+}

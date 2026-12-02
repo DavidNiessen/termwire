@@ -1758,7 +1758,9 @@
     "current": "Aktuell",
     "fileCount_one": "{{count}} Datei",
     "fileCount_other": "{{count}} Dateien",
-    "openWithViewer": "Als {{viewer}} öffnen"
+    "openWithViewer": "Als {{viewer}} öffnen",
+    "noFilesHere": "Dateien dieses Terminals können nicht geöffnet werden: Es hat keinen Dateikanal (Telnet, seriell oder SFTP aus).",
+    "fileNotFound": "{{path}} wurde nicht gefunden."
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

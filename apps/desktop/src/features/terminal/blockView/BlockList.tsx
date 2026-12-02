@@ -20,6 +20,8 @@ import { cn } from '@/lib/cn';
 
 import { badgeText, formatDuration } from '../blocks';
 import { filterLines } from '../blockTools';
+import { currentEditorSettings } from '../../editor/settings';
+import { findCandidates } from '../fileLinks';
 import { findMatches } from '../hints';
 import { PromptChips } from '../PromptChips';
 import type { ChipId } from '../promptContext';
@@ -77,6 +79,8 @@ interface Range {
   end: number;
   /** A link to open (`data-url`), or a search match (`current`: the one selected). */
   url?: string;
+  /** A file name to open in the editor (`data-path`, with `:line:col` if written). */
+  path?: string;
   match?: 'hit' | 'current';
 }
 
@@ -101,14 +105,16 @@ const Line = memo(function Line({ line, ranges }: { line: StyledLine; ranges: Ra
       const b = points[i + 1] ?? end;
       const text = run.text.slice(a - x, b - x);
       const url = ranges.find((r) => r.url && r.start <= a && r.end >= b)?.url;
+      const path = ranges.find((r) => r.path && r.start <= a && r.end >= b)?.path;
       const match = ranges.find((r) => r.match && r.start <= a && r.end >= b)?.match;
       parts.push(
         <span
           key={k++}
           style={style}
           data-url={url}
+          data-path={path}
           className={cn(
-            url && 'vp-card-link',
+            (url ?? path) && 'vp-card-link',
             match === 'hit' && 'vp-card-hit',
             match === 'current' && 'vp-card-hit vp-card-current',
           )}
@@ -151,6 +157,13 @@ function lineRanges(line: StyledLine, matches: CardMatch[], current: CardMatch |
     for (const m of findMatches(text)) {
       if (m.kind === 'url') out.push({ start: m.start, end: m.end, url: m.text });
     }
+  }
+  // File names (checked for existence when clicked), unless turned off in Settings → Editor.
+  const links = currentEditorSettings().terminalLinks;
+  for (const c of links === 'off' ? [] : findCandidates(text)) {
+    if (out.some((r) => r.url && c.start < r.end && c.end > r.start)) continue;
+    const suffix = c.line ? `:${String(c.line)}${c.column ? `:${String(c.column)}` : ''}` : '';
+    out.push({ start: c.start, end: c.end, path: `${c.path}${suffix}` });
   }
   for (const m of matches) {
     out.push({
@@ -306,6 +319,7 @@ const BlockCard = memo(function BlockCard({
       data-key={card.key}
       data-block={card.blockId ?? undefined}
       data-kind={card.kind}
+      data-cwd={card.cwd ?? undefined}
       title={card.kind === 'background' ? t('terminal.blockView.background') : undefined}
       data-failed={failed || undefined}
       data-selected={selected || undefined}
@@ -321,7 +335,7 @@ const BlockCard = memo(function BlockCard({
         // A click selects the block (and on its command line folds it); dragging selects
         // text instead.
         const target = e.target as HTMLElement;
-        if (target.closest('button, input, [data-url]')) return;
+        if (target.closest('button, input, [data-url], [data-path]')) return;
         if (window.getSelection()?.toString()) return;
         if (card.kind === 'command' && target.closest('.vp-card-head')) actions.onToggle(card.key);
         actions.onSelect(card.key);

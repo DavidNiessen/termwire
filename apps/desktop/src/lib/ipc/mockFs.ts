@@ -558,6 +558,22 @@ export const editorFsHandlers: Record<string, Handler> = {
   },
 };
 
+/** What `ls` shows in the mock shell: the names in `dir` (folders marked), or `null`. */
+export function mockList(source: Source, dir: string): { name: string; dir: boolean }[] | null {
+  const fs = fsOf(source);
+  const p = norm(dir);
+  if (fs.nodes.get(p)?.kind !== 'dir') return null;
+  return children(fs, p)
+    .map((c) => ({ name: base(c), dir: fs.nodes.get(c)?.kind === 'dir' }))
+    .filter((e) => !e.name.startsWith('.'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Whether `dir` is a folder of the mock file system of `source`. */
+export function mockIsDir(source: Source, dir: string): boolean {
+  return fsOf(source).nodes.get(norm(dir))?.kind === 'dir';
+}
+
 /** Changes a mock file as another program would (for conflict tests). */
 function mockTouch(source: Source, path: string, text: string): void {
   const node = fileNode(fsOf(source), path);

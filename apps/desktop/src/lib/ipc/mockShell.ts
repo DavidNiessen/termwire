@@ -4,6 +4,7 @@
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
 import type { SessionEvent } from './index';
+import { mockIsDir, mockList } from './mockFs';
 import { MockTmux } from './mockTmux';
 
 interface MockChannel {
@@ -16,6 +17,8 @@ interface FakeSession {
   host: string;
   user: string;
   cwd: string;
+  /** The mock file system the shell's commands see. */
+  files: { type: 'local' } | { type: 'session'; sessionId: string };
   /** Inside an escape sequence sent by the terminal. */
   escape: boolean;
   /** The escape sequence being read (after ESC). */
@@ -61,8 +64,24 @@ const OSC = (body: string) => `\x1b]${body}\x07`;
 const promptText = (s: FakeSession) =>
   `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${OSC('133;B')}`;
 
+/** `p` as an absolute path: `~` is the user's home, relative paths start at the cwd. */
+function absolute(s: FakeSession, p: string): string {
+  const home = `/home/${s.user}`;
+  const cwd = s.cwd === '~' ? home : s.cwd.startsWith('~/') ? `${home}${s.cwd.slice(1)}` : s.cwd;
+  if (p === '~') return home;
+  if (p.startsWith('~/')) return `${home}${p.slice(1)}`;
+  const raw = p.startsWith('/') ? p : `${cwd}/${p}`;
+  const out: string[] = [];
+  for (const part of raw.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return `/${out.join('/')}`;
+}
+
 function prompt(s: FakeSession) {
-  const path = s.cwd === '~' ? `/home/${s.user}` : s.cwd;
+  const path = absolute(s, '.');
   if (!s.marks) {
     out(s, `${s.user}@${s.host}:${s.cwd}$ `);
     return;
@@ -135,12 +154,28 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
         'Demo shell. Try: ls, uname -a, uptime, date, whoami, df -h, systemctl status nginx, clear, exit\r\n',
       );
       break;
-    case 'ls':
-      out(
-        s,
-        '\x1b[1;34mapp\x1b[0m  \x1b[1;34mbackups\x1b[0m  deploy.sh  \x1b[1;34mlogs\x1b[0m  README.md  \x1b[32mrun.sh\x1b[0m\r\n',
-      );
+    case 'ls': {
+      const dir = absolute(s, args.find((a) => !a.startsWith('-')) ?? '.');
+      const names = mockList(s.files, dir);
+      if (!names) {
+        out(s, `ls: cannot access '${args[0] ?? '.'}': No such file or directory\r\n`);
+        exit = 2;
+        break;
+      }
+      out(s, `${names.map((n) => (n.dir ? `\x1b[1;34m${n.name}\x1b[0m` : n.name)).join('  ')}\r\n`);
       break;
+    }
+    case 'tw':
+    case 'termwire-open': {
+      // As the shell integration's `tw`: a nonce-tagged report the app acts on.
+      const [sub = 'open', ...rest] = args;
+      const cmd = ['open', 'files', 'diff', 'folder'].includes(sub) ? sub : 'open';
+      const paths = cmd === sub ? rest : args;
+      const json = JSON.stringify({ cmd, cwd: absolute(s, '.'), paths });
+      const escaped = json.replace(/\\/g, '\\\\').replace(/;/g, '\\x3b');
+      out(s, OSC(`633;P;TermwireOpen=${s.nonce};${escaped}`));
+      break;
+    }
     case 'whoami':
       out(s, `${user}\r\n`);
       break;
@@ -193,9 +228,17 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       // As ncurses' clear does for xterm: the screen and the scrollback.
       out(s, '\x1b[H\x1b[2J\x1b[3J');
       break;
-    case 'cd':
-      s.cwd = args[0] ?? '~';
+    case 'cd': {
+      const dir = absolute(s, args[0] ?? '~');
+      if (!mockIsDir(s.files, dir)) {
+        out(s, `cd: ${args[0] ?? ''}: No such file or directory\r\n`);
+        exit = 1;
+        break;
+      }
+      const home = `/home/${s.user}`;
+      s.cwd = dir === home ? '~' : dir.startsWith(`${home}/`) ? `~${dir.slice(home.length)}` : dir;
       break;
+    }
     case 'false':
       exit = 1;
       break;
@@ -240,12 +283,15 @@ export function mockSessionOpen(
     req.target.type === 'local'
       ? 'localhost'
       : (req.target.host ?? hostLabel(req.target.hostId ?? '') ?? 'server');
+  const local = req.target.type === 'local';
   const s: FakeSession = {
     channel,
     line: '',
     host,
-    user: req.target.username ?? 'deploy',
+    // This device's mock home is /home/you; hosts' is /home/deploy (see mockFs).
+    user: req.target.username ?? (local ? 'you' : 'deploy'),
     cwd: '~',
+    files: local ? { type: 'local' } : { type: 'session', sessionId: id },
     escape: false,
     seq: '',
     nonce: crypto.randomUUID().replace(/-/g, ''),

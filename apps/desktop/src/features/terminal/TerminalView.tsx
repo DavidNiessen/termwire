@@ -176,6 +176,8 @@ import {
 } from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
+import { handleOpenReport, openFromTerminal, registerFileLinks } from './fileLinks';
+import { currentEditorSettings } from '../editor/settings';
 
 /** Where path suggestions can be listed for this tab. */
 function pathSource(tab: TerminalTab): PathSource {
@@ -586,6 +588,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (event.ctrlKey || event.metaKey) void confirmAndOpen(uri);
       }),
     );
+    // File names in the output open in the editor (disposed with the terminal).
+    registerFileLinks(term, tab.id);
     term.open(el);
     try {
       const webgl = new WebglAddon();
@@ -1035,6 +1039,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           .filter((n) => n.length > 0);
         for (const n of reportedRef.current) knownRef.current?.add(n);
         return false;
+      }
+      // `tw open …` of the shell integration (nonce-checked).
+      const open = 'P;TermwireOpen=';
+      if (data.startsWith(open)) {
+        handleOpenReport(tab.id, unescape633(data.slice(open.length)), nonceRef.current);
+        return true;
       }
       const ready = 'P;TermwireReady=';
       if (data.startsWith(ready)) {
@@ -3418,11 +3428,31 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   if (text && settingsRef.current.copyOnSelect) void writeText(text);
                 }}
                 onClick={(e) => {
-                  const link = (e.target as HTMLElement).closest<HTMLElement>('[data-url]');
+                  const target = e.target as HTMLElement;
+                  const link = target.closest<HTMLElement>('[data-url]');
                   if (link?.dataset.url && (e.ctrlKey || e.metaKey)) {
                     e.preventDefault();
                     void confirmAndOpen(link.dataset.url).finally(() => termRef.current?.focus());
+                    return;
                   }
+                  // File names open in the editor, relative to the block's directory.
+                  const file = target.closest<HTMLElement>('[data-path]');
+                  const mode = currentEditorSettings().terminalLinks;
+                  if (!file?.dataset.path || mode === 'off') return;
+                  if (mode === 'modifier' && !(e.ctrlKey || e.metaKey)) return;
+                  e.preventDefault();
+                  const cwd =
+                    file.closest<HTMLElement>('[data-cwd]')?.dataset.cwd ??
+                    terminalRegistry.get(tab.id)?.cwd() ??
+                    null;
+                  const m = /^(.*?)(?::(\d+)(?::(\d+))?)?$/.exec(file.dataset.path);
+                  void openFromTerminal(
+                    tab.id,
+                    m?.[1] ?? file.dataset.path,
+                    cwd,
+                    m?.[2] ? Number(m[2]) : undefined,
+                    m?.[3] ? Number(m[3]) : undefined,
+                  );
                 }}
                 onKeyDown={(e) => {
                   const mod = e.ctrlKey || e.metaKey;
