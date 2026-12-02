@@ -144,7 +144,8 @@ export const useDeleteRunbook = () =>
   useDelete('runbooks', (id) => commands.deleteRunbook(id), ['runbookRuns']);
 export const useSavePackage = () =>
   useSave<SnippetPackage>('packages', (e) => commands.savePackage(e));
-export const useDeletePackage = () => useDelete('packages', (id) => commands.deletePackage(id));
+export const useDeletePackage = () =>
+  useDelete('packages', (id) => commands.deletePackage(id), ['snippets']);
 export const useSaveForward = () =>
   useSave<PortForwardRule>('forwards', (e) => commands.saveForward(e));
 export const useDeleteForward = () => useDelete('forwards', (id) => commands.deleteForward(id));

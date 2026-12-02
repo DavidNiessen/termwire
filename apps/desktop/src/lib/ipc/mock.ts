@@ -1076,7 +1076,14 @@ const handlers: Record<string, Handler> = {
   },
   list_packages: packages.list,
   save_package: packages.save,
-  delete_package: packages.remove,
+  delete_package: (args: Record<string, unknown>) => {
+    // Like the core: the package's snippets stay, without a package.
+    for (const s of db.snippets.values()) {
+      if (s.package === args.id) s.package = null;
+    }
+    emit('snippet');
+    return packages.remove(args);
+  },
   list_forwards: forwards.list,
   save_forward: forwards.save,
   delete_forward: forwards.remove,
