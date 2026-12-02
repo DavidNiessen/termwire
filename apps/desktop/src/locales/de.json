@@ -1933,5 +1933,34 @@
     "ignoreWhitespace": "Änderungen an Leerraum ignorieren",
     "inline": "Untereinander zeigen",
     "sideBySide": "Nebeneinander zeigen"
+  },
+  "git": {
+    "changes": "Änderungen",
+    "shortcut": "Änderungen zeigen (Quellcodeverwaltung)",
+    "staged": "Vorgemerkte Änderungen",
+    "unstaged": "Änderungen",
+    "noChanges": "Keine Änderungen.",
+    "notRepo": "Dieser Ordner liegt in keinem Git-Repository, oder Git ist hier nicht verfügbar.",
+    "needsFolder": "Öffne einen Ordner oder eine Datei, um ihre Änderungen zu sehen.",
+    "truncated": "Nur die ersten {{count}} Änderungen werden gezeigt.",
+    "detached": "Losgelöst bei {{commit}}",
+    "branchTitle": "Branch {{name}}: Änderungen zeigen",
+    "aheadBehind": "{{ahead}} zum Pushen nach und {{behind}} zum Pullen von {{upstream}}",
+    "renamedFrom": "Umbenannt von {{path}}",
+    "headName": "{{name}} (HEAD)",
+    "indexName": "{{name}} (Index)",
+    "diffName": "{{name}} (Arbeitsverzeichnis)",
+    "stagedDiffName": "{{name}} (vorgemerkt)",
+    "deletedName": "{{name}} (gelöscht)",
+    "change": {
+      "modified": "Geändert",
+      "typeChanged": "Typ geändert",
+      "added": "Hinzugefügt",
+      "deleted": "Gelöscht",
+      "renamed": "Umbenannt",
+      "copied": "Kopiert",
+      "untracked": "Nicht verfolgt",
+      "conflicted": "Konflikt"
+    }
   }
 }

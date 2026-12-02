@@ -3,16 +3,26 @@
  * The editor's status bar: where the file lives, the cursor, indentation, encoding, line endings
  * and language of the active document. Indentation, encoding and line endings can be changed.
  */
-import { CircleAlert, HardDrive, Loader2, Lock, Server, SquareTerminal } from 'lucide-react';
+import {
+  CircleAlert,
+  GitBranch,
+  HardDrive,
+  Loader2,
+  Lock,
+  Server,
+  SquareTerminal,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
+import { useApp } from '@/stores/app';
 
 import { editorOfGroup, useCursor } from './CodeEditor';
 import { modelOf } from './documents';
 import { useSourceLabel } from './EditorGroup';
+import { repoFor, useGit } from './git/status';
 import { languageName } from './languageNames';
 import { LspStatus } from './lsp/LspStatus';
 import { monacoIfLoaded } from './monaco/loader';
@@ -128,6 +138,48 @@ function Indentation({ doc }: { doc: EditorDoc }) {
   );
 }
 
+/** The branch of the active file's repository (else the tab folder's); opens the Changes view. */
+function Branch({ tabId, w, doc }: { tabId: string; w: EditorWorkspace; doc?: EditorDoc }) {
+  const { t } = useTranslation();
+  const root = useApp((s) => {
+    const tab = s.tabs.find((x) => x.id === tabId);
+    return tab?.kind === 'editor' ? tab.root : null;
+  });
+  const at = doc?.ref ?? root;
+  const status = useGit((s) => (at ? repoFor(at.source, at.path, s.repos)?.status : undefined));
+  if (!status) return null;
+  const name = status.branch ?? status.commit ?? '';
+  const sync = [
+    status.behind ? `↓${String(status.behind)}` : '',
+    status.ahead ? `↑${String(status.ahead)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const title = [
+    status.branch
+      ? t('git.branchTitle', { name })
+      : t('git.detached', { commit: status.commit ?? '' }),
+    status.upstream && (status.ahead || status.behind)
+      ? t('git.aheadBehind', {
+          ahead: status.ahead ?? 0,
+          behind: status.behind ?? 0,
+          upstream: status.upstream,
+        })
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <Item label={title} onClick={() => setSidebar(tabId, w.sidebar === 'git' ? null : 'git')}>
+      <GitBranch />
+      <span className="max-w-40 truncate" data-git-branch={name}>
+        {name}
+      </span>
+      {sync ? <span className="tabular-nums">{sync}</span> : null}
+    </Item>
+  );
+}
+
 export function StatusBar({ tabId, w }: { tabId: string; w: EditorWorkspace }) {
   const { t } = useTranslation();
   const group = activeGroup(w);
@@ -149,6 +201,7 @@ export function StatusBar({ tabId, w }: { tabId: string; w: EditorWorkspace }) {
           <span className="max-w-48 truncate">{source}</span>
         </Item>
       ) : null}
+      <Branch tabId={tabId} w={w} doc={doc} />
       {doc?.saving ? (
         <Item>
           <Loader2 className="animate-spin" />

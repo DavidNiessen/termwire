@@ -35,7 +35,7 @@ mod sync_git;
 mod unlock;
 
 use commands::{
-    agent as agent_cmd, ai, complete, data, editor, entities, files, forwarding, keys,
+    agent as agent_cmd, ai, complete, data, editor, entities, files, forwarding, git, keys,
     launch as launch_cmd, logs, platform, runbooks, search, sessions as session_cmd,
     sync as sync_cmd, update, vault as vault_cmd,
 };
@@ -175,6 +175,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             search::fs_find,
             search::fs_search,
             search::fs_search_cancel,
+            git::git_status,
+            git::git_original,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,

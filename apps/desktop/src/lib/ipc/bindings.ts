@@ -386,6 +386,16 @@ export const commands = {
 	fsSearch: (query: SearchQuery_Deserialize, searchId: string, channel: Channel<SearchEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_search", { query, searchId, channel }, options),
 	/**  Stops search `search_id`. */
 	fsSearchCancel: (searchId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("fs_search_cancel", { searchId }, options),
+	/**
+	 *  The branch and changed files of the repository folder `path` is in; `None` when it is not
+	 *  in a repository or git is not available there.
+	 */
+	gitStatus: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize | null>("git_status", { source, path }, options),
+	/**
+	 *  The text of file `path` as committed (`head`) or staged (`index`), to compare with; `None`
+	 *  for files git does not have there (new files, outside a repository). At most 4 MiB.
+	 */
+	gitOriginal: (source: FsSource, path: string, rev: GitRev, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_original", { source, path, rev }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -914,6 +924,80 @@ export type GenerateKeyRequest_Serialize = {
 	bits: number | null,
 	passphrase: string | null,
 	savePassphrase: boolean,
+};
+
+/**  What happened to a file, in the index (staged) or in the working tree. */
+export type GitChange = "modified" | "typeChanged" | "added" | "deleted" | "renamed" | "copied" | "untracked" | "conflicted";
+
+/**  A changed file of a repository. */
+export type GitFile = GitFile_Serialize | GitFile_Deserialize;
+
+/**  A changed file of a repository. */
+export type GitFile_Deserialize = {
+	/**  Relative to the repository root, with `/` separators. Untracked folders end in `/`. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath?: string | null,
+	/**  The change staged in the index (against `HEAD`). */
+	staged?: GitChange | null,
+	/**  The change in the working tree (against the index). */
+	unstaged?: GitChange | null,
+};
+
+/**  A changed file of a repository. */
+export type GitFile_Serialize = {
+	/**  Relative to the repository root, with `/` separators. Untracked folders end in `/`. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath: string | null,
+	/**  The change staged in the index (against `HEAD`). */
+	staged: GitChange | null,
+	/**  The change in the working tree (against the index). */
+	unstaged: GitChange | null,
+};
+
+/**  Which version of a file [`git_original`] returns. */
+export type GitRev = 
+/**  The last commit. */
+"head" | 
+/**  The index (what is staged; the same as `HEAD` for files without staged changes). */
+"index";
+
+/**  The state of the repository a folder is in. */
+export type GitStatus = GitStatus_Serialize | GitStatus_Deserialize;
+
+/**  The state of the repository a folder is in. */
+export type GitStatus_Deserialize = {
+	/**  The repository's root folder, spelled like the folder that was asked about. */
+	root: string,
+	/**  The checked-out branch; `None` when `HEAD` is detached. */
+	branch?: string | null,
+	/**  The abbreviated commit `HEAD` is at; `None` before the first commit. */
+	commit?: string | null,
+	/**  The branch's upstream (`origin/main`), if it has one. */
+	upstream?: string | null,
+	ahead?: number | null,
+	behind?: number | null,
+	files: GitFile_Deserialize[],
+	/**  More files changed than are listed. */
+	truncated: boolean,
+};
+
+/**  The state of the repository a folder is in. */
+export type GitStatus_Serialize = {
+	/**  The repository's root folder, spelled like the folder that was asked about. */
+	root: string,
+	/**  The checked-out branch; `None` when `HEAD` is detached. */
+	branch: string | null,
+	/**  The abbreviated commit `HEAD` is at; `None` before the first commit. */
+	commit: string | null,
+	/**  The branch's upstream (`origin/main`), if it has one. */
+	upstream: string | null,
+	ahead: number | null,
+	behind: number | null,
+	files: GitFile_Serialize[],
+	/**  More files changed than are listed. */
+	truncated: boolean,
 };
 
 /**

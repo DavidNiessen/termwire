@@ -20,6 +20,7 @@ import { THEME_NAME } from '../monaco/theme';
 import { useEditorSettings } from '../settings';
 import { useEditor, type EditorDoc } from '../store';
 import { BarText, Gap, ToolButton, ViewerBar } from './common';
+import { trackDiffEditor } from './diffEditors';
 
 export function DiffViewer({ doc }: { doc: EditorDoc }) {
   const { t } = useTranslation();
@@ -41,10 +42,13 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
   const right = diff ? docs[diff.modified] : undefined;
   const ready =
     right?.state === 'ready' && (diff?.original.kind === 'text' || left?.state === 'ready');
+  /** The model made for fixed text on the left, disposed once it is no longer shown. */
+  const [temp] = useState<{ model: MonacoEditor.ITextModel | null }>(() => ({ model: null }));
 
   useEffect(() => {
     let disposed = false;
     let instance: MonacoEditor.IStandaloneDiffEditor | null = null;
+    let untrack: (() => void) | null = null;
     void loadMonaco().then((m) => {
       if (disposed || !host.current) return;
       instance = m.editor.createDiffEditor(host.current, {
@@ -55,23 +59,29 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
         renderSideBySideInlineBreakpoint: 0,
         ignoreTrimWhitespace: false,
       });
+      untrack = trackDiffEditor(instance);
       setEd(instance);
     });
     return () => {
       disposed = true;
+      untrack?.();
       instance?.dispose();
+      temp.model?.dispose();
+      temp.model = null;
     };
     // Created once; options follow below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const readOnly = right?.readOnly ?? false;
   useEffect(() => {
     ed?.updateOptions({
       ...editorOptions(settings, terminal.fontFamily, compact),
       renderSideBySide: sideBySide,
       ignoreTrimWhitespace: ignoreSpace,
+      readOnly,
     });
-  }, [ed, settings, terminal.fontFamily, compact, sideBySide, ignoreSpace]);
+  }, [ed, settings, terminal.fontFamily, compact, sideBySide, ignoreSpace, readOnly]);
 
   // How many changes there are (after each new comparison).
   useEffect(() => {
@@ -80,26 +90,35 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
     return () => sub.dispose();
   }, [ed]);
 
+  // Another comparison replaces the models in place: setting no model in between, or
+  // disposing models the editor still shows, breaks a diff that is being computed.
   useEffect(() => {
     if (!ed || !diff || !ready) return;
-    let temp: MonacoEditor.ITextModel | null = null;
+    let cancelled = false;
     void loadMonaco().then((m) => {
+      if (cancelled) return;
       const modified = modelOf(diff.modified);
       let original = diff.original.kind === 'doc' ? modelOf(diff.original.docId) : null;
+      let made: MonacoEditor.ITextModel | null = null;
       if (diff.original.kind === 'text') {
-        temp = m.editor.createModel(
+        made = m.editor.createModel(
           diff.original.text,
           modified?.getLanguageId() ?? diff.original.language,
         );
-        original = temp;
+        original = made;
       }
-      if (original && modified) ed.setModel({ original, modified });
+      if (!original || !modified) {
+        made?.dispose();
+        return;
+      }
+      ed.setModel({ original, modified });
+      temp.model?.dispose();
+      temp.model = made;
     });
     return () => {
-      ed.setModel(null);
-      temp?.dispose();
+      cancelled = true;
     };
-  }, [ed, diff, ready]);
+  }, [ed, diff, ready, temp]);
 
   const leftLabel =
     diff?.original.kind === 'text' ? diff.original.label : (left?.ref?.path ?? left?.name ?? '');

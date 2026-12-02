@@ -15,6 +15,8 @@ import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/se
 import { editorOfGroup } from './CodeEditor';
 import { checkOnDisk, saveAll, saveAllQuietly, saveDoc } from './documents';
 import { EditorGroupView } from './EditorGroup';
+import { useGitGutters } from './git/gutter';
+import { useGitWatch } from './git/watch';
 import { loadMonaco } from './monaco/loader';
 import { applyTheme, editorBackdrop, type ThemeInput } from './monaco/theme';
 import { newFile, openInEditor } from './open';
@@ -146,6 +148,10 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
     };
   }, [active, visibleKey]);
 
+  // Git status of the tab's folder and shown files, and change markers in the gutter.
+  useGitWatch(tab, visibleDocs, active);
+  useGitGutters(visibleDocs, active);
+
   // Auto save "on focus change" also covers leaving the window or the tab.
   const { settings } = useEditorSettings();
   useEffect(() => {
@@ -228,6 +234,9 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
         break;
       case 'problems':
         showSidebar('problems');
+        break;
+      case 'sourceControl':
+        showSidebar('git');
         break;
       case 'splitEditor':
         splitGroup(tab.id);

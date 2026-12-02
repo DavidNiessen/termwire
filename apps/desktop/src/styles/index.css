@@ -1201,3 +1201,32 @@
 .pdf-text-layer ::selection {
   background: rgb(0 90 255 / 0.25);
 }
+
+/* Git change markers in the editor's gutter (features/editor/git/gutter.ts), as in VS Code. */
+.monaco-editor .tw-git-gutter {
+  margin-left: 3px;
+  z-index: 5;
+}
+.monaco-editor .tw-git-added {
+  border-left: 3px solid var(--success);
+}
+.monaco-editor .tw-git-modified {
+  border-left: 3px solid var(--info);
+}
+.monaco-editor .tw-git-deleted::after,
+.monaco-editor .tw-git-deleted-top::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 9;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 4px solid var(--danger);
+}
+.monaco-editor .tw-git-deleted-top::after {
+  top: -4px;
+  bottom: auto;
+}

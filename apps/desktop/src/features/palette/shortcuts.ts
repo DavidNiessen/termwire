@@ -93,7 +93,8 @@ export type ShortcutId =
   | 'splitEditor'
   | 'markdownPreview'
   | 'toggleTerminal'
-  | 'problems';
+  | 'problems'
+  | 'sourceControl';
 
 const both = (...keys: string[]) => ({ apple: keys, other: keys });
 
@@ -483,6 +484,13 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'editor',
     scope: 'editor',
     ...both('Mod+Shift+M'),
+  },
+  {
+    id: 'sourceControl',
+    label: 'git.shortcut',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+G'),
   },
   {
     id: 'splitEditor',

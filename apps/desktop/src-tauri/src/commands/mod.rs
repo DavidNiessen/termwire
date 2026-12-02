@@ -8,6 +8,7 @@ pub mod editor;
 pub mod entities;
 pub mod files;
 pub mod forwarding;
+pub mod git;
 pub mod keys;
 pub mod launch;
 pub mod logs;

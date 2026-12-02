@@ -1933,5 +1933,34 @@
     "ignoreWhitespace": "Ignore whitespace changes",
     "inline": "Show inline",
     "sideBySide": "Show side by side"
+  },
+  "git": {
+    "changes": "Changes",
+    "shortcut": "Show changes (source control)",
+    "staged": "Staged Changes",
+    "unstaged": "Changes",
+    "noChanges": "No changes.",
+    "notRepo": "This folder is not in a git repository, or git is not available here.",
+    "needsFolder": "Open a folder or a file to see its changes.",
+    "truncated": "Only the first {{count}} changes are shown.",
+    "detached": "Detached at {{commit}}",
+    "branchTitle": "Branch {{name}}: show changes",
+    "aheadBehind": "{{ahead}} to push to and {{behind}} to pull from {{upstream}}",
+    "renamedFrom": "Renamed from {{path}}",
+    "headName": "{{name}} (HEAD)",
+    "indexName": "{{name}} (Index)",
+    "diffName": "{{name}} (Working Tree)",
+    "stagedDiffName": "{{name}} (Staged)",
+    "deletedName": "{{name}} (deleted)",
+    "change": {
+      "modified": "Modified",
+      "typeChanged": "Type changed",
+      "added": "Added",
+      "deleted": "Deleted",
+      "renamed": "Renamed",
+      "copied": "Copied",
+      "untracked": "Untracked",
+      "conflicted": "Conflict"
+    }
   }
 }

@@ -389,6 +389,98 @@ const mediaUrls = new Map<string, string>();
 const stages = new Map<string, string>();
 let nextStage = 1;
 
+// --- A git repository: `~/Projects/site` on branch `main` -------------------------------------
+
+const REPO = join(localFs.home, 'Projects/site');
+const decoder = new TextDecoder();
+const textOf = (p: string) => {
+  const n = localFs.nodes.get(p);
+  return n?.kind === 'file' ? decoder.decode(bytesOf(n, p)) : null;
+};
+/** Committed (HEAD) and staged (index) text of the repository's files, by absolute path. */
+const head = new Map<string, string>();
+const staged = new Map<string, string>();
+for (const p of subtree(localFs, REPO)) {
+  const t = textOf(p);
+  if (t !== null && !p.endsWith('/TODO.md')) head.set(p, t);
+}
+{
+  // app.ts: `summary` was added and a field renamed since the last commit (not staged).
+  const app = join(REPO, 'app.ts');
+  const now = head.get(app) ?? '';
+  head.set(
+    app,
+    now
+      .replace('  latencyMs: number;\n', '  latency: number;\n')
+      .replace(/\nexport function summary[\s\S]*$/, ''),
+  );
+  // style.css: a staged change (a rule was added and `git add`ed).
+  const css = join(REPO, 'style.css');
+  const cssNow = head.get(css) ?? '';
+  head.set(css, cssNow.replace(/\n\.title \{[\s\S]*$/, ''));
+}
+for (const [p, t] of head) staged.set(p, p.endsWith('/style.css') ? (textOf(p) ?? t) : t);
+
+type Change = 'modified' | 'added' | 'deleted' | 'untracked';
+
+function gitFiles() {
+  const files: {
+    path: string;
+    origPath: null;
+    staged: Change | null;
+    unstaged: Change | null;
+  }[] = [];
+  const paths = new Set([
+    ...head.keys(),
+    ...staged.keys(),
+    ...subtree(localFs, REPO).filter((p) => localFs.nodes.get(p)?.kind === 'file'),
+  ]);
+  for (const p of [...paths].sort()) {
+    const h = head.get(p);
+    const i = staged.get(p);
+    const w = textOf(p);
+    const s: Change | null =
+      h === i ? null : h === undefined ? 'added' : i === undefined ? 'deleted' : 'modified';
+    const u: Change | null =
+      i === undefined
+        ? w === null
+          ? null
+          : 'untracked'
+        : w === null
+          ? 'deleted'
+          : w === i
+            ? null
+            : 'modified';
+    if (s || u)
+      files.push({ path: p.slice(REPO.length + 1), origPath: null, staged: s, unstaged: u });
+  }
+  return files;
+}
+
+const gitHandlers: Record<string, Handler> = {
+  git_status: (a) => {
+    const source = a.source as Source;
+    const p = norm(a.path as string);
+    if (source.type !== 'local' || !inside(REPO, p)) return null;
+    return {
+      root: REPO,
+      branch: 'main',
+      commit: '3f2c1ab',
+      upstream: 'origin/main',
+      ahead: 1,
+      behind: 0,
+      files: gitFiles(),
+      truncated: false,
+    };
+  },
+  git_original: (a) => {
+    const source = a.source as Source;
+    const p = norm(a.path as string);
+    if (source.type !== 'local' || !inside(REPO, p)) return null;
+    return (a.rev === 'head' ? head.get(p) : staged.get(p)) ?? null;
+  },
+};
+
 function toBase64(bytes: Uint8Array): string {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000)
@@ -397,6 +489,7 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 export const editorFsHandlers: Record<string, Handler> = {
+  ...gitHandlers,
   fs_stat: (a) => {
     const p = norm(a.path as string);
     return entryOf(p, fileNode(fsOf(a.source as Source), p));

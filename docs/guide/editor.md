@@ -155,6 +155,19 @@ The status bar shows the server of the current file and what it is doing; click 
 
 Language servers work on files on this device. Files on servers get the editor's built-in language features.
 
+## Git
+
+When the folder of an editor tab, or an open file, is in a git repository, the editor shows what changed, as in VS Code. It only reads: committing, staging and switching branches stay in the terminal.
+
+- **Status bar**: the branch of the current file's repository (or the commit, when `HEAD` is detached), with the commits to pull (↓) and to push (↑) when the branch has an upstream. Click it to show the changes.
+- **Explorer and document tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
+- **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
+- **Changes** view (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>, or the branch icon in the sidebar): the changed files, as **Staged Changes** and **Changes**. Click a file to compare: a change that is not staged compares the staged version (left) with the file (right, which you can edit); a staged change compares the last commit with the staged version. Untracked files open as they are, and deleted files show their last version, read-only. The refresh button reads the status again.
+
+The status is read when the tab shows, when the window gets focus, after a save, and every few seconds while the tab is visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there.
+
+Git runs read-only and without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, no network access (not even the on-demand downloads of a partial clone), no prompts and no pager, and it never takes the repository's lock. In repositories that rely on a clean filter, files may therefore show as modified. On this device, Termwire looks for `git` on your `PATH` (and in the usual install locations); on macOS it does not use the `/usr/bin/git` stub until the developer tools are installed.
+
 ## Settings
 
 **Settings → Editor** also sets the font (by default the terminal's), size, line height and ligatures, the **syntax colours** (from the terminal theme or the app's palette), line numbers, word wrap, whitespace, the minimap, indentation guides, cursor animation, tab width and spaces, and **Reopen files after unlocking**, which remembers which files were open on this device (never their content). Editor tabs come back with their folders when you unlock.

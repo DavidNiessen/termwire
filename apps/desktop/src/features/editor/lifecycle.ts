@@ -9,6 +9,7 @@ import { hasNativeDialogs } from '@/lib/ipc';
 import { useApp } from '@/stores/app';
 
 import { useFilesStore } from '../files/store';
+import { resetGit } from './git/status';
 import { resetLsp } from './lsp/manager';
 import { clearMediaUrls } from './media';
 import { collect, confirmDiscard, disposeAll, forgetClosedFiles, unsavedOnlyIn } from './documents';
@@ -74,6 +75,7 @@ export function resetEditorState(): void {
   resetLsp();
   disposeAll();
   resetEditor();
+  resetGit();
   clearMediaUrls();
   // The Files tab forgets where it was (hosts and sessions belong to the locked vault).
   useFilesStore.setState({ source: { type: 'local' }, path: null, back: [], forward: [] });

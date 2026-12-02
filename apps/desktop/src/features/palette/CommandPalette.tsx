@@ -14,6 +14,7 @@ import {
   FileSearch,
   FolderOpen,
   FolderTree,
+  GitBranch,
   ListTree,
   PanelLeft,
   Replace,
@@ -56,7 +57,7 @@ import { editorOfGroup } from '../editor/CodeEditor';
 import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { pickFile, pickFolder } from '../editor/pickers';
-import { activeGroup, splitGroup, toggleSidebar, useEditor } from '../editor/store';
+import { activeGroup, setSidebar, splitGroup, toggleSidebar, useEditor } from '../editor/store';
 import { toggleTerminalPanel } from '../editor/TerminalPanel';
 import { EntryIcon } from '../files/fileIcons';
 import { ProfileIcon } from '../terminal/ProfileMenu';
@@ -339,6 +340,13 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 () => toggleTerminalPanel(editorTab.id),
                 ['terminal', 'shell', 'console', 'panel'],
                 'toggleTerminal',
+              )}
+              {action(
+                t('git.shortcut'),
+                <GitBranch />,
+                () => setSidebar(editorTab.id, 'git'),
+                ['git', 'source control', 'scm', 'diff', 'changes'],
+                'sourceControl',
               )}
               {doc
                 ? action(
