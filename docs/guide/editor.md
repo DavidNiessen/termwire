@@ -125,7 +125,7 @@ Files that are not text open in a viewer; **Open as text** or **Show as hex** is
 | PDF                                               | Pages with zoom, page navigation, selectable text and search (highlighted hits, <kbd>Enter</kbd> for the next page with a hit)                                                                                                                                                                        |
 | Tables: CSV, TSV                                  | Table with a header row, sorting by column and a row filter; double-click a cell to edit it (<kbd>Enter</kbd> and <kbd>Tab</kbd> move on), add rows, or insert and delete them from a row number's menu                                                                                               |
 | Logs and other large text files                   | Opens at the end, loads earlier parts while you scroll up, **follows** the file as it grows (like `tail -f`, also on servers), filters lines and colours errors and warnings. Files too large for the editor open here read-only; **Follow as log** (in a file's ⋯ menu) opens any text file this way |
-| Anything else that is not text                    | Hex view with offset navigation                                                                                                                                                                                                                                                                       |
+| Anything else that is not text                    | Hex editor (see below)                                                                                                                                                                                                                                                                                |
 
 Media from servers streams over the session's SFTP channel, with seeking. Which video and audio formats play depends on the system's web view: on Linux, the GStreamer plugins (for example `gst-libav`) add formats. SVG files are shown as images, so scripts in them never run.
 
@@ -134,6 +134,15 @@ Media from servers streams over the session's SFTP channel, with seeking. Which 
 **Edit image** (the pencil in the image viewer) opens PNG, JPEG, WebP, GIF, BMP, AVIF and ICO files for simple edits: **Rotate left/right**, **Flip horizontally/vertically**, **Crop** (drag a frame, move it or pull its corners; free or at 1:1, 4:3, 3:2, 16:9 or 9:16; <kbd>Enter</kbd> crops, <kbd>Esc</kbd> cancels) and **Resize** (with or without keeping the aspect ratio). <kbd>Mod</kbd>+<kbd>Z</kbd> and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo and redo the last twelve steps.
 
 Save with **Save** or <kbd>Mod</kbd>+<kbd>S</kbd>, like any file: the edited image is written safely to the same file, on this device or on a server, and unsaved edits are asked about when you close the file. PNG, JPEG (with a white background for transparent areas) and WebP are written in their own format; for other formats use **Save as** with a `.png`, `.jpg` or `.webp` name. **Discard edits** goes back to the file as it is. Switching to another file keeps your edits until you come back. Images up to 64 MB and 64 megapixels can be edited.
+
+### Hex editor
+
+Binary files open in the hex editor: offsets, bytes in hex and the same bytes as text, 16 to a row. Only the rows on screen are read, so files of any size open at once.
+
+- **Move** with the mouse or the arrow keys, <kbd>Page Up</kbd>/<kbd>Page Down</kbd>, <kbd>Home</kbd>/<kbd>End</kbd> (row) and <kbd>Mod</kbd>+<kbd>Home</kbd>/<kbd>End</kbd> (file); hold <kbd>Shift</kbd> (or drag) to select. <kbd>Tab</kbd> switches between the hex and the text column. **Go to offset** takes decimal or `0x…` hex.
+- **Data inspector**: the bar at the bottom reads the bytes at the cursor as binary, signed and unsigned 8-, 16-, 32- and 64-bit integers, 32- and 64-bit floats and a UTF-8 character; **LE**/**BE** switches the byte order.
+- **Find bytes**: hex such as `de ad be ef` (also `0xDEADBEEF` or `de:ad`), or text with the hex button turned off. <kbd>Enter</kbd> selects the next match, from the cursor on, wrapping around at the end.
+- **Edit** files up to 48 MB: type hex digits in the hex column or characters in the text column to overwrite bytes (the file keeps its size). <kbd>Mod</kbd>+<kbd>C</kbd> copies the selection (as hex, or as text from the text column), <kbd>Mod</kbd>+<kbd>V</kbd> overwrites from the cursor, <kbd>Mod</kbd>+<kbd>Z</kbd> and <kbd>Mod</kbd>+<kbd>Y</kbd> undo and redo. Changed bytes are highlighted; **Save** writes them safely, on this device or on a server, and **Discard changes** goes back to the file.
 
 ## Language servers
 

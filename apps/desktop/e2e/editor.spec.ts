@@ -174,6 +174,45 @@ test.describe('editor', () => {
     expect(a11y.violations.filter((v) => v.impact === 'critical')).toEqual([]);
   });
 
+  test('edits binary files in the hex view', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Downloads/firmware.bin`);
+    const hex = page.getByRole('textbox', { name: 'Hex view of firmware.bin' });
+    await expect(hex).toContainText('7f 45 4c 46');
+    const inspector = page.locator('footer[aria-label="Data inspector"]');
+    await expect(inspector).toContainText('uint32 1179403647');
+
+    // Find DEADBEEF, then the text after it is selected.
+    await page.getByRole('textbox', { name: 'Find bytes' }).fill('de ad be ef');
+    await page.keyboard.press('Enter');
+    await expect(inspector).toContainText('Offset 0x32');
+    await expect(inspector).toContainText('Selected 4');
+
+    // Overwrite the first byte, undo, redo, save.
+    await hex.locator('[data-o="0"][data-pane="hex"]').click();
+    await page.keyboard.type('41');
+    await expect(hex.locator('[data-o="0"][data-pane="hex"]')).toHaveText('41');
+    await expect(page.getByText('1 byte changed')).toBeVisible();
+    await expect(docTab(page, 'firmware.bin')).toHaveAttribute('data-dirty', 'true');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await expect(hex.locator('[data-o="0"][data-pane="hex"]')).toHaveText('7f');
+    await page.keyboard.press('Control+y');
+    await page.keyboard.press('Control+y');
+    await hex.locator('[data-o="1"][data-pane="text"]').click();
+    await page.keyboard.type('Z');
+    await expect(hex.locator('[data-o="1"][data-pane="hex"]')).toHaveText('5a');
+    await page.keyboard.press('Control+s');
+    await expect(page.getByText('2 bytes changed')).toBeHidden();
+    const saved = await invoke<string>(page, 'fs_read_range', {
+      source: { type: 'local' },
+      path: `${HOME}/Downloads/firmware.bin`,
+      offset: 0,
+      length: 4,
+    });
+    expect(saved).toBe(Buffer.from('AZLF').toString('base64'));
+  });
+
   test('opens file names from terminal output and tw open', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+t');

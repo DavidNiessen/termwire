@@ -180,4 +180,7 @@ export const SAMPLE_PDF =
 export const LOCAL_BINARY: Record<string, string> = {
   'Pictures/sunrise.png': SAMPLE_PNG,
   'Documents/guide.pdf': SAMPLE_PDF,
+  // An ELF-like header, a string and DEADBEEF (the hex editor's tests).
+  'Downloads/firmware.bin':
+    'f0VMRgIBAQAAAAAAAAAAAAMAPgABAAAAQBAAAAAAAABUZXJtd2lyZSBoZXggdGVzdADerb7vAAAAAAAAAAAAAAAA',
 };
