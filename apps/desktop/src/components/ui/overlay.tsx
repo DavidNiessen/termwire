@@ -2,7 +2,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import * as DropdownPrimitive from '@radix-ui/react-dropdown-menu';
 import * as ContextPrimitive from '@radix-ui/react-context-menu';
-import { X } from 'lucide-react';
+import { ChevronRight, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -88,33 +88,78 @@ export interface MenuEntry {
   disabled?: boolean;
   shortcut?: string;
   separator?: false;
+  /** Opens a submenu with these entries instead of running an action. */
+  items?: MenuItemDef[];
 }
 
 export type MenuItemDef = MenuEntry | { separator: true };
 
+/** The Radix parts a menu is built from (dropdown or context menu). */
+interface MenuKit {
+  Item: typeof DropdownPrimitive.Item | typeof ContextPrimitive.Item;
+  Separator: typeof DropdownPrimitive.Separator | typeof ContextPrimitive.Separator;
+  Sub: typeof DropdownPrimitive.Sub | typeof ContextPrimitive.Sub;
+  SubTrigger: typeof DropdownPrimitive.SubTrigger | typeof ContextPrimitive.SubTrigger;
+  SubContent: typeof DropdownPrimitive.SubContent | typeof ContextPrimitive.SubContent;
+  Portal: typeof DropdownPrimitive.Portal | typeof ContextPrimitive.Portal;
+}
+
+const DROPDOWN: MenuKit = {
+  Item: DropdownPrimitive.Item,
+  Separator: DropdownPrimitive.Separator,
+  Sub: DropdownPrimitive.Sub,
+  SubTrigger: DropdownPrimitive.SubTrigger,
+  SubContent: DropdownPrimitive.SubContent,
+  Portal: DropdownPrimitive.Portal,
+};
+
+const CONTEXT: MenuKit = {
+  Item: ContextPrimitive.Item,
+  Separator: ContextPrimitive.Separator,
+  Sub: ContextPrimitive.Sub,
+  SubTrigger: ContextPrimitive.SubTrigger,
+  SubContent: ContextPrimitive.SubContent,
+  Portal: ContextPrimitive.Portal,
+};
+
 /** Long menus (a block's actions) use smaller rows, as Warp's do. */
 const denseItem = 'h-7 rounded-[7px] text-[13px] font-medium pointer-coarse:h-10 [&>svg]:size-3.5';
 
-function renderEntries(
-  items: MenuItemDef[],
-  Item: typeof DropdownPrimitive.Item | typeof ContextPrimitive.Item,
-  Sep: typeof DropdownPrimitive.Separator | typeof ContextPrimitive.Separator,
-  dense = false,
-) {
-  return items.map((item, i) =>
-    item.separator ? (
-      <Sep
-        key={`sep-${String(i)}`}
-        className={cn('bg-border-strong mx-1 h-px', dense ? 'my-1' : 'my-1.5')}
-      />
-    ) : (
+function renderEntries(items: MenuItemDef[], kit: MenuKit, dense = false): ReactNode {
+  const { Item, Separator: Sep, Sub, SubTrigger, SubContent, Portal } = kit;
+  return items.map((item, i) => {
+    if (item.separator) {
+      return (
+        <Sep
+          key={`sep-${String(i)}`}
+          className={cn('bg-border-strong mx-1 h-px', dense ? 'my-1' : 'my-1.5')}
+        />
+      );
+    }
+    const cls = cn(menuItem, dense && denseItem, item.danger && 'text-danger [&>svg]:text-danger');
+    if (item.items) {
+      return (
+        <Sub key={`sub-${String(i)}`}>
+          <SubTrigger
+            className={cn(cls, 'data-[state=open]:bg-text/[0.08]')}
+            disabled={item.disabled}
+          >
+            {item.icon}
+            <span className="flex-1">{item.label}</span>
+            <ChevronRight className="text-subtle ml-2" />
+          </SubTrigger>
+          <Portal>
+            <SubContent sideOffset={6} className={menuContent}>
+              {renderEntries(item.items, kit, dense)}
+            </SubContent>
+          </Portal>
+        </Sub>
+      );
+    }
+    return (
       <Item
         key={`item-${String(i)}`}
-        className={cn(
-          menuItem,
-          dense && denseItem,
-          item.danger && 'text-danger [&>svg]:text-danger',
-        )}
+        className={cls}
         disabled={item.disabled}
         onSelect={item.onSelect}
       >
@@ -122,8 +167,8 @@ function renderEntries(
         <span className="flex-1">{item.label}</span>
         {item.shortcut ? <span className="text-subtle text-[11px]">{item.shortcut}</span> : null}
       </Item>
-    ),
-  );
+    );
+  });
 }
 
 export function DropdownMenu({
@@ -140,7 +185,7 @@ export function DropdownMenu({
       <DropdownPrimitive.Trigger asChild>{trigger}</DropdownPrimitive.Trigger>
       <DropdownPrimitive.Portal>
         <DropdownPrimitive.Content align={align} sideOffset={6} className={menuContent}>
-          {renderEntries(items, DropdownPrimitive.Item, DropdownPrimitive.Separator)}
+          {renderEntries(items, DROPDOWN)}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
     </DropdownPrimitive.Root>
@@ -153,7 +198,7 @@ export function ContextMenu({ children, items }: { children: ReactNode; items: M
       <ContextPrimitive.Trigger asChild>{children}</ContextPrimitive.Trigger>
       <ContextPrimitive.Portal>
         <ContextPrimitive.Content className={menuContent}>
-          {renderEntries(items, ContextPrimitive.Item, ContextPrimitive.Separator)}
+          {renderEntries(items, CONTEXT)}
         </ContextPrimitive.Content>
       </ContextPrimitive.Portal>
     </ContextPrimitive.Root>
@@ -193,7 +238,7 @@ export function PointMenu({
           collisionPadding={8}
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
-          {renderEntries(items, DropdownPrimitive.Item, DropdownPrimitive.Separator, dense)}
+          {renderEntries(items, DROPDOWN, dense)}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
     </DropdownPrimitive.Root>
