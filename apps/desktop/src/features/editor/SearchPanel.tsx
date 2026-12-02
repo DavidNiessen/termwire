@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Find in files: searches the tab's folder (streamed results, grouped by file) and replaces
- * matches. Replacing edits the files' documents (they stay unsaved until saved, so the change
- * can be reviewed and undone).
+ * Find in files (the project explorer's search view): searches a folder (streamed results,
+ * grouped by file) and replaces matches. Replacing edits the files' documents (they stay
+ * unsaved until saved, so the change can be reviewed and undone).
  */
 import { Channel } from '@tauri-apps/api/core';
 import {
@@ -22,7 +22,7 @@ import { Spinner, Tooltip } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { commands, errorMessage, newId, type SearchEvent, type SearchMatch } from '@/lib/ipc';
-import type { EditorTab, FileRef } from '@/stores/app';
+import type { FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../files/fileIcons';
 import { ensureDoc, modelOf } from './documents';
@@ -77,28 +77,22 @@ function regexFor(query: string, o: Options): RegExp {
   return new RegExp(src, o.caseSensitive ? 'g' : 'gi');
 }
 
-/** Find (and replace) in the files of the editor tab's folder. */
-export function SearchPanel({ tab }: { tab: EditorTab }) {
-  const focusNonce = useEditor((s) => s.workspaces[tab.id]?.sidebar);
-  return <FolderSearch root={tab.root} editorTab={tab.id} focus={focusNonce === 'search'} />;
-}
-
 /**
- * Find (and replace) in the files under `root`. Files open in editor tab `editorTab` (or the
- * editor tab that shows their folder, else a new one). `focus` moves the keyboard into the
- * search field when it becomes true.
+ * Find (and replace) in the files under `root` (the project explorer's search view). Files open
+ * beside (or in) pane `near`, as files from the explorer do. `focus` moves the keyboard into
+ * the search field when it becomes true.
  */
 export function FolderSearch({
   root,
-  editorTab,
+  near,
   focus,
 }: {
   root: FileRef | null;
-  editorTab?: string;
+  near?: string | undefined;
   focus: boolean;
 }) {
   const { t } = useTranslation();
-  const tabOpt = editorTab ? { tabId: editorTab } : {};
+  const tabOpt = near ? { near } : {};
   const [query, setQuery] = useState('');
   const [replace, setReplace] = useState('');
   const [showReplace, setShowReplace] = useState(false);

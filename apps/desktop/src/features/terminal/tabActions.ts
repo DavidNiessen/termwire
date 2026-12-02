@@ -18,7 +18,9 @@ import {
   type WorkspaceTab,
 } from '@/stores/app';
 
-import { confirmCloseEditors } from '../editor/lifecycle';
+import { confirmCloseEditors, unsavedIn } from '../editor/lifecycle';
+import { editorPane, parentPath } from '../editor/open';
+import { discardPane, showDoc, useEditor } from '../editor/store';
 import { terminalTabAt } from '../files/actions';
 import { toFsSource } from '../sftp/actions';
 import {
@@ -113,7 +115,10 @@ export function duplicate(id: string): void {
 /** Smallest pane a split may leave, in CSS pixels. */
 export const MIN_PANE = { width: 160, height: 90 };
 
-/** What a split adds next to a pane: one of the same kind, a terminal or a file explorer. */
+/**
+ * What a split adds next to a pane: one of the same kind (an editor showing the same file), a
+ * terminal or a file explorer.
+ */
 export type SplitWith = 'same' | 'terminal' | 'explorer';
 
 /**
@@ -141,8 +146,30 @@ function terminalIn(place: PaneSource, dir: string | null): TerminalTab | null {
   return tab;
 }
 
+/** The folder an editor pane works in: its root, else the folder of the file it shows. */
+function editorFolder(id: string): PaneSource {
+  const { panes, docs } = useEditor.getState();
+  const p = panes[id];
+  const ref = p?.root ?? (p?.active ? docs[p.active]?.ref : null);
+  const dir = p?.root ? p.root.path : ref ? parentPath(ref.path) : null;
+  if (!ref || ref.source.type === 'local') return { kind: 'local', path: dir };
+  if (ref.source.type === 'remote') return { kind: 'remote', hostId: ref.source.hostId, path: dir };
+  return LOCAL;
+}
+
 /** The new pane a split of `source` adds (see {@link SplitWith}). */
 export function paneFor(source: PaneTab, kind: SplitWith = 'same'): PaneTab | null {
+  if (source.kind === 'editor') {
+    if (kind === 'same') {
+      // The same file again, in a pane of its own.
+      const p = useEditor.getState().panes[source.id];
+      const pane = editorPane(p?.root ?? source.root, source.title);
+      if (p?.active) showDoc(pane.id, p.active, false);
+      return pane;
+    }
+    const place = editorFolder(source.id);
+    return kind === 'explorer' ? explorerTab(place) : terminalIn(place, place.path);
+  }
   const as = kind === 'same' ? source.kind : kind === 'terminal' ? 'terminal' : 'explorer';
   if (source.kind === 'terminal') {
     return as === 'terminal'
@@ -175,11 +202,13 @@ export function splitPane(id: string, side: Side = 'right', kind: SplitWith = 's
   }
   // Splitting a maximized pane splits the visible one; restore the split first.
   if (ws?.kind === 'workspace' && ws.zoomed) s.updateTab(ws.id, { zoomed: null });
-  const slot = document.querySelector(
+  const attr =
     source.kind === 'terminal'
-      ? `[data-terminal-slot="${CSS.escape(source.id)}"]`
-      : `[data-explorer-pane="${CSS.escape(source.id)}"]`,
-  );
+      ? 'data-terminal-slot'
+      : source.kind === 'editor'
+        ? 'data-editor-pane'
+        : 'data-explorer-pane';
+  const slot = document.querySelector(`[${attr}="${CSS.escape(source.id)}"]`);
   const rect = slot?.getBoundingClientRect();
   const across = side === 'left' || side === 'right';
   if (
@@ -191,7 +220,11 @@ export function splitPane(id: string, side: Side = 'right', kind: SplitWith = 's
     return;
   }
   const pane = paneFor(source, kind);
-  if (!pane || !s.splitPane(source.id, side, pane, newId())) return;
+  if (!pane) return;
+  if (!s.splitPane(source.id, side, pane, newId())) {
+    if (pane.kind === 'editor') discardPane(pane.id);
+    return;
+  }
   // The new pane gets the keyboard, also after a menu returned it to its trigger.
   setTimeout(() => focusPaneElement(pane.id), 50);
 }
@@ -233,8 +266,8 @@ function confirmClose(message: string): Promise<boolean> {
 
 /**
  * Closes tab `id`, or only pane `paneId` of a workspace. Asks first when a command is
- * running there, so a stray Ctrl+W does not end a long job, and about unsaved files of an
- * editor tab.
+ * running there, so a stray Ctrl+W does not end a long job, and about unsaved files of
+ * editors there.
  */
 export function requestClose(id: string, paneId?: string): void {
   const target = paneId ?? id;
@@ -243,33 +276,21 @@ export function requestClose(id: string, paneId?: string): void {
     if (paneId) s.closePane(id, paneId);
     else s.closeTab(id);
   };
-  const tab = useApp.getState().tabs.find((t) => t.id === id);
-  if (tab?.kind === 'editor' && !paneId) {
-    const panel = tab.panel?.terminal;
-    void confirmCloseEditors([id])
-      .then((ok) =>
-        // A command running in its terminal panel is asked about as in any terminal tab.
-        ok && panel && isBusy(panel) ? confirmClose(i18n.t('tabs.confirmClose')) : ok,
-      )
-      .then((ok) => {
-        if (ok) close();
-      });
-    return;
-  }
-  if (!isBusy(target)) {
+  const unsaved = unsavedIn([target]).length > 0;
+  if (!unsaved && !isBusy(target)) {
     close();
     return;
   }
-  void confirmClose(i18n.t('tabs.confirmClose')).then((ok) => {
-    if (ok) close();
-  });
+  void (unsaved ? confirmCloseEditors([target]) : Promise.resolve(true))
+    .then((ok) => (ok && isBusy(target) ? confirmClose(i18n.t('tabs.confirmClose')) : ok))
+    .then((ok) => {
+      if (ok) close();
+    });
 }
 
-/** Closes the session tabs `ids`, asking once about unsaved files of editor tabs among them. */
+/** Closes the session tabs `ids`, asking once about unsaved files of editors among them. */
 async function closeMany(ids: string[]): Promise<void> {
-  const s = useApp.getState();
-  const editors = ids.filter((id) => s.tabs.find((t) => t.id === id)?.kind === 'editor');
-  if (!(await confirmCloseEditors(editors))) return;
+  if (!(await confirmCloseEditors(ids))) return;
   for (const id of ids) useApp.getState().closeTab(id);
 }
 

@@ -1,17 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Restoring tabs on start (opt-in, Settings → Terminal): the open terminal tabs, split
- * workspaces (of terminals and file explorers) and file explorer tabs are saved in the
+ * workspaces (of terminals, file explorers and editors) and file explorer tabs are saved in the
  * device-only vault settings document `openTabs` (encrypted like the rest of the vault, not
  * synced) and reopened, as new connections, after the next unlock. Only references are saved —
- * host ids, titles, working directories and the folders a file explorer shows — never
- * credentials or output.
+ * host ids, titles, working directories, the folders a file explorer shows and the files an
+ * editor pane has open — never credentials, output or file contents. Editor tabs on their own
+ * are restored by the editor (see `features/editor/restore.ts`).
  */
 import { useEffect, useRef } from 'react';
 
 import { commands, newId } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
-import { useApp, type ExplorerTab, type PaneTab, type Tab, type TerminalTab } from '@/stores/app';
+import {
+  useApp,
+  type EditorTab,
+  type ExplorerTab,
+  type PaneTab,
+  type Tab,
+  type TerminalTab,
+} from '@/stores/app';
+
+import { migrateEditor, restoreEditor, saveEditor, type SavedEditor } from '../editor/restore';
 
 import { dirOn, useShownDirs, type PaneSource } from '../sftp/store';
 import { newWorkspace } from '../workspaces/paneOps';
@@ -42,8 +52,11 @@ export interface SavedExplorer {
   place: PaneSource;
 }
 
-/** A pane of a split: a terminal (saved without a `kind`) or a file explorer. */
-export type SavedPane = SavedTerminal | SavedExplorer;
+/** An editor pane of a split: its folder and files. */
+export type SavedEditorPane = { kind: 'editor' } & SavedEditor;
+
+/** A pane of a split: a terminal (saved without a `kind`), a file explorer or an editor. */
+export type SavedPane = SavedTerminal | SavedExplorer | SavedEditorPane;
 
 /**
  * A file explorer tab as saved before file explorers became panes: one place, or two side by
@@ -105,8 +118,15 @@ function saveExplorer(t: ExplorerTab): SavedExplorer {
   };
 }
 
-/** What to save for the tabs in `tabs` (log viewers and editors are left out). */
-export function snapshot(tabs: Tab[], activeTab: string): SavedTabs {
+/**
+ * What to save for the tabs in `tabs` (log viewers and editor tabs are left out; editor panes
+ * of splits are saved with `editor`).
+ */
+export function snapshot(
+  tabs: Tab[],
+  activeTab: string,
+  editor: (tab: EditorTab) => SavedEditor | null = saveEditor,
+): SavedTabs {
   const out: SavedTab[] = [];
   let active: number | null = null;
   for (const t of tabs) {
@@ -117,18 +137,26 @@ export function snapshot(tabs: Tab[], activeTab: string): SavedTabs {
       if (t.id === activeTab) active = out.length;
       out.push(saveExplorer(t));
     } else if (t.kind === 'workspace') {
-      const panes = t.panes
-        .map((id) => tabs.find((x) => x.id === id))
-        .filter((x): x is PaneTab => x?.kind === 'terminal' || x?.kind === 'explorer');
-      if (panes.length === 0) continue;
+      const saved: { id: string; pane: SavedPane }[] = [];
+      for (const id of t.panes) {
+        const p = tabs.find((x) => x.id === id);
+        if (p?.kind === 'terminal') saved.push({ id, pane: saveTerminal(p) });
+        else if (p?.kind === 'explorer') saved.push({ id, pane: saveExplorer(p) });
+        else if (p?.kind === 'editor') {
+          // An editor without files worth keeping is left out.
+          const e = editor(p);
+          if (e) saved.push({ id, pane: { kind: 'editor', ...e } });
+        }
+      }
+      if (saved.length === 0) continue;
       if (t.id === activeTab) active = out.length;
       out.push({
         kind: 'workspace',
         title: t.title,
-        panes: panes.map((p) => (p.kind === 'terminal' ? saveTerminal(p) : saveExplorer(p))),
+        panes: saved.map((x) => x.pane),
         layout: serializeLayout(
           t.layout,
-          panes.map((x) => x.id),
+          saved.map((x) => x.id),
         ),
       });
     }
@@ -174,9 +202,17 @@ function workspace(id: string, title: string, layout: PaneNode | null, panes: Pa
   return [newWorkspace(id, title, layout), ...panes];
 }
 
-/** Tabs (new ids, not connected) for a snapshot, and which one to activate. */
-export function restoreTabs(saved: SavedTabs): { tabs: Tab[]; active: string | null } {
+/**
+ * Tabs (new ids, not connected) for a snapshot, which one to activate, and the files to open in
+ * its editor panes (see `restoreEditor`).
+ */
+export function restoreTabs(saved: SavedTabs): {
+  tabs: Tab[];
+  active: string | null;
+  editors: { id: string; saved: SavedEditor }[];
+} {
   const tabs: Tab[] = [];
+  const editors: { id: string; saved: SavedEditor }[] = [];
   let active: string | null = null;
   saved.tabs.forEach((s, i) => {
     let opened: Tab[];
@@ -205,7 +241,17 @@ export function restoreTabs(saved: SavedTabs): { tabs: Tab[]; active: string | n
       const panes: PaneTab[] = [];
       s.panes.forEach((p, n) => {
         const paneId = ids[n] ?? newId();
-        const pane = 'kind' in p ? explorer(p, p.place, id) : terminal(p, id);
+        let pane: PaneTab | null;
+        if (!('kind' in p)) pane = terminal(p, id);
+        else if (p.kind === 'explorer') pane = explorer(p, p.place, id);
+        else {
+          const e = migrateEditor(p);
+          pane =
+            e && e.files.length > 0
+              ? { id: paneId, kind: 'editor', title: e.title, root: e.root, workspace: id }
+              : null;
+          if (pane && e) editors.push({ id: paneId, saved: e });
+        }
         if (pane) panes.push({ ...pane, id: paneId });
         else if (layout) layout = removeLeaf(layout, paneId);
       });
@@ -215,7 +261,7 @@ export function restoreTabs(saved: SavedTabs): { tabs: Tab[]; active: string | n
     tabs.push(...opened);
     if (i === saved.active) active = opened[0]?.id ?? null;
   });
-  return { tabs, active };
+  return { tabs, active, editors };
 }
 
 /** Saves the open tabs while "Restore tabs" is on, and reopens them once after unlocking. */
@@ -237,7 +283,8 @@ export function useTabRestore(): void {
       .then((v) => {
         const saved = v as SavedTabs | null;
         if (!saved || !Array.isArray(saved.tabs) || saved.tabs.length === 0) return;
-        const { tabs, active } = restoreTabs(saved);
+        const { tabs, active, editors } = restoreTabs(saved);
+        for (const e of editors) restoreEditor(e.id, e.saved);
         useApp.setState((s) => ({
           tabs: [...s.tabs, ...tabs],
           activeTab: active ?? s.activeTab,

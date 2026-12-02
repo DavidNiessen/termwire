@@ -57,7 +57,7 @@ import { usePlatform } from '@/lib/platform';
 import { useHosts } from '@/lib/queries';
 import { useApp, type ExplorerTab } from '@/stores/app';
 
-import { openFolder, openInEditor } from '../editor/open';
+import { openInEditor } from '../editor/open';
 import { useEditorSettings } from '../editor/settings';
 import { requestClose, splitPane } from '../terminal/tabActions';
 
@@ -354,8 +354,9 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
     void commands
       .fsEdit(toFsSource(source), e.path)
       .catch((err: unknown) => toast.error(errorMessage(err)));
+  // Beside this file explorer, as a split (or in the editor pane its split has).
   const openInTermwire = (e: FileEntry) =>
-    openInEditor({ source: toFsSource(source), path: e.path });
+    openInEditor({ source: toFsSource(source), path: e.path, near: paneId });
   const openEntry = (e: FileEntry) => {
     if (e.kind === 'dir') navigate(e.path);
     else if (editor.openWith === 'system') openWithSystem(e);
@@ -387,15 +388,6 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
               label: t('files.openWithSystem'),
               icon: <ExternalLink />,
               onSelect: () => openWithSystem(one),
-            },
-          ]
-        : []),
-      ...(one?.kind === 'dir'
-        ? [
-            {
-              label: t('files.openFolderInEditor'),
-              icon: <Code2 />,
-              onSelect: () => void openFolder(toFsSource(source), one.path),
             },
           ]
         : []),

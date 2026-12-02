@@ -9,7 +9,6 @@ import {
   Bell,
   CircleCheck,
   CircleX,
-  Code2,
   Columns2,
   Copy,
   FolderOpen,
@@ -46,6 +45,7 @@ import {
   splitPane,
 } from '../features/terminal/tabActions';
 import { useEditor } from '../features/editor/store';
+import { EntryIcon } from '../features/files/fileIcons';
 import { useExplorer } from '../features/explorer/store';
 import { endedDrag, startDrag, usePaneDrag } from '../features/workspaces/paneDrag';
 
@@ -109,7 +109,7 @@ function TabIcon({ tab }: { tab: Tab }) {
     case 'log':
       return <History className={cls} />;
     case 'editor':
-      return <Code2 className={cls} />;
+      return <EntryIcon name={tab.title} kind="file" className="size-3.5 shrink-0" />;
     case 'explorer':
       return <FolderOpen className={cls} />;
   }
@@ -223,11 +223,10 @@ function SessionTab({
   const { t } = useTranslation();
   const { activate, renaming, setRenaming, renameTab } = useApp();
   const dragging = usePaneDrag((s) => s.source?.id === tab.id);
-  // An editor tab with unsaved files shows a dot, as the files' own tabs do.
+  // A tab with unsaved files in its editors shows a dot, as the files' own tabs do.
+  const editors = tab.kind === 'editor' ? [tab.id] : tab.kind === 'workspace' ? tab.panes : [];
   const unsaved = useEditor((s) =>
-    tab.kind === 'editor'
-      ? (s.workspaces[tab.id]?.groups.some((g) => g.docs.some((d) => s.docs[d]?.dirty)) ?? false)
-      : false,
+    editors.some((id) => s.panes[id]?.docs.some((d) => s.docs[d]?.dirty) ?? false),
   );
   const dot = unsaved ? 'bg-text' : statusColor(tab);
   const editing = renaming === tab.id;
@@ -314,7 +313,8 @@ function SessionTab({
 }
 
 /**
- * Shows or hides the file explorer on the left of terminal tabs (as Warp's left panel toggle,
+ * Shows or hides the project explorer on the left of terminal and editor tabs (as Warp's left
+ * panel toggle,
  * at the start of the tab bar).
  */
 function ExplorerToggle() {
@@ -323,7 +323,7 @@ function ExplorerToggle() {
   const open = useExplorer((s) => s.open);
   const terminalLike = useApp((s) => {
     const kind = s.tabs.find((x) => x.id === s.activeTab)?.kind;
-    return kind === 'terminal' || kind === 'workspace';
+    return kind === 'terminal' || kind === 'workspace' || kind === 'editor';
   });
   const key = useKeymap((s) => primaryBinding(s.keymap, 'fileExplorer'));
   const label = t('explorer.toggle');

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * When git status is read: for the folder of an editor tab and the folders of its shown files,
- * when the tab shows, when the window gets focus, after a save, and every few seconds while the
- * tab is visible and the window has focus (less often on hosts).
+ * When git status is read: for a folder (an editor pane's, the project explorer's) and the
+ * folders of the files shown, when they show, when the window gets focus, after a save, and
+ * every few seconds while they are visible and the window has focus (less often on hosts).
  */
 import { useEffect } from 'react';
 
 import type { FsSource } from '@/lib/ipc';
-import type { EditorTab } from '@/stores/app';
+import type { FileRef } from '@/stores/app';
 
 import { parentDir } from '../../sftp/paths';
 import { docOfUri, onDocSaved } from '../documents';
@@ -16,7 +16,7 @@ import { pruneBlame } from './blame';
 import { pruneGutters } from './gutter';
 import { knownNotRepo, refreshGit, refreshRepoOf, repoFor } from './status';
 
-/** How often status is read while the tab is visible (milliseconds). */
+/** How often status is read while it is visible (milliseconds). */
 const POLL_LOCAL = 3_000;
 const POLL_REMOTE = 10_000;
 
@@ -40,8 +40,8 @@ interface Target {
   dir: string;
 }
 
-/** The folders to read status for: the tab's folder and the folders of the shown files. */
-function targets(root: EditorTab['root'], docIds: string[]): Target[] {
+/** The folders to read status for: `root` and the folders of the shown files. */
+function targets(root: FileRef | null, docIds: string[]): Target[] {
   const docs = useEditor.getState().docs;
   const out = new Map<string, Target>();
   const add = (source: FsSource, dir: string) => {
@@ -60,15 +60,17 @@ function targets(root: EditorTab['root'], docIds: string[]): Target[] {
   return [...out.values()];
 }
 
-/** Reads git status for editor tab `tab` while it is `active`. */
-export function useGitWatch(tab: EditorTab, docIds: string[], active: boolean): void {
+/** Reads git status for folder `root` and documents `docIds` while `active`. */
+export function useGitWatch(root: FileRef | null, docIds: string[], active: boolean): void {
+  // Document ids hold a newline (source and path): key the effect with JSON.
   const key = JSON.stringify(docIds);
+  const rootKey = root ? `${sourceKey(root.source)}\n${root.path}` : '';
   useEffect(() => {
     if (!active) return;
     watchSaves();
     const ids = JSON.parse(key) as string[];
     const run = (poll: boolean) => {
-      for (const t of targets(tab.root, ids)) {
+      for (const t of targets(root, ids)) {
         // Folders outside a repository are only looked at again on focus.
         if (poll && knownNotRepo(t.source, t.dir)) continue;
         const local = t.source.type === 'local';
@@ -90,5 +92,7 @@ export function useGitWatch(tab: EditorTab, docIds: string[], active: boolean): 
       window.removeEventListener('focus', onFocus);
       clearInterval(timer);
     };
-  }, [active, key, tab.root]);
+    // `rootKey` stands for `root` (a new object on every render).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, key, rootKey]);
 }

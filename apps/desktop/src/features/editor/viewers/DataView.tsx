@@ -437,15 +437,13 @@ const ALL_CLOSED: Expansion = { base: 'none', toggled: new Set() };
 const DEFAULT: Expansion = { base: 'default', toggled: new Set() };
 
 export function DataView({
-  tabId,
-  groupId,
+  paneId,
   doc,
   visible,
   flavour,
   leading,
 }: {
-  tabId: string;
-  groupId: string;
+  paneId: string;
   doc: EditorDoc;
   visible: boolean;
   flavour: DataFlavour;
@@ -470,14 +468,14 @@ export function DataView({
   // Mod+Shift+V in this group: source, split, tree.
   useEffect(() => {
     const on = (e: Event) => {
-      if ((e as CustomEvent<string>).detail !== groupId) return;
+      if ((e as CustomEvent<string>).detail !== paneId) return;
       setMode(
         mode === 'editor' ? (compact ? 'tree' : 'split') : mode === 'split' ? 'tree' : 'editor',
       );
     };
     window.addEventListener('termwire:markdown-preview', on);
     return () => window.removeEventListener('termwire:markdown-preview', on);
-  }, [groupId, mode, setMode, compact]);
+  }, [paneId, mode, setMode, compact]);
 
   /** Selects `[start, end)` of the text in the editor (shown first if only the tree is). */
   const revealRange = (start: number, end: number, focus: boolean) => {
@@ -582,13 +580,7 @@ export function DataView({
       </div>
       <div className="flex min-h-0 flex-1">
         <div className={cn('min-w-0 flex-1', mode === 'tree' && 'hidden')}>
-          <CodeEditor
-            tabId={tabId}
-            groupId={groupId}
-            docId={doc.id}
-            visible={visible}
-            onEditor={onEditor}
-          />
+          <CodeEditor paneId={paneId} docId={doc.id} visible={visible} onEditor={onEditor} />
         </div>
         {showTree ? (
           <div

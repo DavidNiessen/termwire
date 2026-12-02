@@ -24,10 +24,10 @@ const noop = () => undefined;
 /** The editor showing `uri`, preferring the focused one, with its group. */
 function editorFor(uri: string): string | null {
   let found: string | null = null;
-  for (const [groupId, ed] of allEditors()) {
+  for (const [paneId, ed] of allEditors()) {
     if (ed.getModel()?.uri.toString() !== uri) continue;
-    if (ed.hasTextFocus()) return groupId;
-    found ??= groupId;
+    if (ed.hasTextFocus()) return paneId;
+    found ??= paneId;
   }
   return found;
 }
@@ -48,8 +48,8 @@ function installFixes(monaco: MonacoApi): void {
   if (installed) return;
   installed = [
     monaco.editor.registerCommand(FIX_COMMAND, (_accessor, uri: string, fix: FixRequest) => {
-      const groupId = editorFor(uri);
-      if (groupId) void fixWithAi(groupId, fix);
+      const paneId = editorFor(uri);
+      if (paneId) void fixWithAi(paneId, fix);
     }),
     monaco.languages.registerCodeActionProvider('*', {
       provideCodeActions: (model, _range, context) => {
@@ -86,7 +86,7 @@ function installFixes(monaco: MonacoApi): void {
 export function addAiActions(
   monaco: MonacoApi,
   ed: MonacoEditor.IStandaloneCodeEditor,
-  groupId: string,
+  paneId: string,
 ): void {
   trackAiContextKey(ed);
   installFixes(monaco);
@@ -96,7 +96,7 @@ export function addAiActions(
     contextMenuGroupId: 'termwire-ai',
     contextMenuOrder: 1,
     precondition: `${AI_CONTEXT_KEY} && !editorReadonly`,
-    run: () => void askAi(groupId),
+    run: () => void askAi(paneId),
   });
   ed.addAction({
     id: 'termwire.explainAi',
@@ -104,6 +104,6 @@ export function addAiActions(
     contextMenuGroupId: 'termwire-ai',
     contextMenuOrder: 2,
     precondition: AI_CONTEXT_KEY,
-    run: () => void explainAi(groupId),
+    run: () => void explainAi(paneId),
   });
 }

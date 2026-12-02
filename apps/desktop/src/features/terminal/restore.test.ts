@@ -211,3 +211,64 @@ describe('restoring tabs', () => {
     ]);
   });
 });
+
+describe('restoring editor panes of splits', () => {
+  it('saves their folder and files, and leaves out editors without any', () => {
+    const local = { type: 'local' as const };
+    const tabs: Tab[] = [
+      {
+        id: 'w',
+        kind: 'workspace',
+        title: 'W',
+        layout: {
+          type: 'split',
+          direction: 'row',
+          children: [leaf('t'), leaf('e'), leaf('empty')],
+          sizes: [0.5, 0.25, 0.25],
+        },
+        panes: ['t', 'e', 'empty'],
+        zoomed: null,
+        broadcast: false,
+        focused: 'e',
+        templateId: null,
+      },
+      term('t', { workspace: 'w' }),
+      {
+        id: 'e',
+        kind: 'editor',
+        title: 'app.ts',
+        root: { source: local, path: '/p' },
+        workspace: 'w',
+      },
+      { id: 'empty', kind: 'editor', title: 'x', root: null, workspace: 'w' },
+    ];
+    const snap = snapshot(tabs, 'w', (tab) =>
+      tab.id === 'e'
+        ? {
+            title: tab.title,
+            root: tab.root,
+            files: [{ source: local, path: '/p/app.ts' }],
+            active: 0,
+            preview: -1,
+          }
+        : null,
+    );
+    const saved = snap.tabs[0];
+    expect(saved?.kind === 'workspace' && saved.panes).toEqual([
+      expect.objectContaining({ title: 't' }),
+      expect.objectContaining({ kind: 'editor', title: 'app.ts', active: 0 }),
+    ]);
+
+    const { tabs: restored, editors } = restoreTabs(snap);
+    const ws = restored[0];
+    const editor = restored.find((x) => x.kind === 'editor');
+    expect(editor).toMatchObject({ title: 'app.ts', root: { path: '/p' }, workspace: ws?.id });
+    expect(ws?.kind === 'workspace' && ws.panes).toHaveLength(2);
+    expect(editors).toEqual([
+      {
+        id: editor?.id,
+        saved: expect.objectContaining({ files: [{ source: local, path: '/p/app.ts' }] }),
+      },
+    ]);
+  });
+});

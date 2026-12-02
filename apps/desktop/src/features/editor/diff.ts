@@ -10,21 +10,13 @@ import { toast } from 'sonner';
 
 import { commands, errorMessage, isTauri } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
-import { useApp, type FileRef } from '@/stores/app';
+import type { FileRef } from '@/stores/app';
 
 import { collect, ensureDoc } from './documents';
 import { fileName } from './fileTypes';
-import { activeEditorTab, openEditorTab, parentPath } from './open';
+import { openDoc, parentPath } from './open';
 import { pickFile } from './pickers';
-import {
-  addDoc,
-  docKey,
-  ensureWorkspace,
-  showDoc,
-  updateDoc,
-  useEditor,
-  type DiffSide,
-} from './store';
+import { addDoc, docKey, updateDoc, useEditor, type DiffSide } from './store';
 
 function addDiff(id: string, name: string, original: DiffSide, modified: string): void {
   const existing = useEditor.getState().docs[id];
@@ -56,14 +48,13 @@ function addDiff(id: string, name: string, original: DiffSide, modified: string)
   });
 }
 
-function targetTab(): string {
-  const tab = activeEditorTab();
-  if (tab) return tab.id;
-  return openEditorTab(null, i18n.t('editor.compare'));
+/** Shows comparison `id` beside (or in) pane `near`, as files open. */
+function showComparison(id: string, near?: string): void {
+  openDoc(id, null, near ? { near } : {});
 }
 
 /** Compares document `docId` (unsaved changes) with its file on disk. */
-export async function openDiffWithDisk(docId: string): Promise<void> {
+export async function openDiffWithDisk(docId: string, near?: string): Promise<void> {
   const doc = useEditor.getState().docs[docId];
   if (!doc?.ref) return;
   try {
@@ -79,17 +70,14 @@ export async function openDiffWithDisk(docId: string): Promise<void> {
       { kind: 'text', text: file.text, label: i18n.t('editor.onDisk'), language: doc.language },
       docId,
     );
-    const tabId = targetTab();
-    ensureWorkspace(tabId, null);
-    showDoc(tabId, id, false);
-    useApp.getState().activate(tabId);
+    showComparison(id, near);
   } catch (e) {
     toast.error(errorMessage(e));
   }
 }
 
 /** Compares document `docId` (left: the clipboard's text, right: the document). */
-export async function openDiffWithClipboard(docId: string, tabId?: string): Promise<void> {
+export async function openDiffWithClipboard(docId: string, near?: string): Promise<void> {
   const doc = useEditor.getState().docs[docId];
   if (!doc) return;
   let text: string;
@@ -109,31 +97,25 @@ export async function openDiffWithClipboard(docId: string, tabId?: string): Prom
     { kind: 'text', text, label: i18n.t('editor.clipboard'), language: doc.language },
     docId,
   );
-  const target = tabId ?? targetTab();
-  ensureWorkspace(target, null);
-  showDoc(target, id, false);
-  useApp.getState().activate(target);
+  showComparison(id, near);
 }
 
 /** Asks for another file and compares it (left) with document `docId` (right). */
-export async function compareWithFile(docId: string, tabId?: string): Promise<void> {
+export async function compareWithFile(docId: string, near?: string): Promise<void> {
   const doc = useEditor.getState().docs[docId];
   if (!doc?.ref) return;
   const path = await pickFile(doc.ref.source, parentPath(doc.ref.path));
   if (!path) return;
-  openDiff({ source: doc.ref.source, path }, doc.ref, tabId);
+  openDiff({ source: doc.ref.source, path }, doc.ref, near);
 }
 
 /** Compares two files (left: `a`, right: `b`). */
-export function openDiff(a: FileRef, b: FileRef, tabId?: string): void {
+export function openDiff(a: FileRef, b: FileRef, near?: string): void {
   const left = ensureDoc(a, 'text');
   const right = ensureDoc(b, 'text');
   const id = `diff:${docKey(a)}\n${docKey(b)}`;
   addDiff(id, `${fileName(a.path)} ↔ ${fileName(b.path)}`, { kind: 'doc', docId: left }, right);
-  const target = tabId ?? targetTab();
-  ensureWorkspace(target, null);
-  showDoc(target, id, false);
-  useApp.getState().activate(target);
+  showComparison(id, near);
 }
 
 /**
@@ -145,13 +127,10 @@ export function showDiff(
   name: string,
   original: DiffSide,
   modified: string,
-  tabId?: string,
+  near?: string,
 ): void {
   const before = useEditor.getState().docs[id]?.diff?.modified;
   addDiff(id, name, original, modified);
-  const target = tabId ?? targetTab();
-  ensureWorkspace(target, null);
-  showDoc(target, id, false);
-  useApp.getState().activate(target);
+  showComparison(id, near);
   if (before && before !== modified) collect([before]);
 }

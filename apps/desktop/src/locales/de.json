@@ -884,7 +884,9 @@
       "minimapWidth": "Breite der Minimap",
       "minimapWidthHint": "In Textspalten. Du kannst auch den linken Rand der Minimap ziehen.",
       "minimapScale": "Größe der Minimap"
-    }
+    },
+    "dimInactivePanes": "Inaktive Bereiche abdunkeln",
+    "dimInactivePanesHint": "In einem geteilten Tab werden die Bereiche ohne Tastaturfokus leicht abgedunkelt."
   },
   "sftp": {
     "actions": "Aktionen",
@@ -1019,13 +1021,13 @@
     "quickOpen": "Zu Datei wechseln",
     "newFile": "Neue Datei",
     "openFile": "Datei öffnen …",
-    "toggleSidebar": "Seitenleiste ein/aus",
-    "explorer": "Explorer zeigen",
+    "toggleSidebar": "Projekt-Explorer ein/aus",
+    "explorer": "Dateien zeigen",
     "findInFiles": "In Dateien suchen",
     "problems": "Probleme zeigen",
     "splitEditor": "Editor teilen",
     "markdownPreview": "Markdown-Vorschau oder Datenbaum ein/aus",
-    "toggleTerminal": "Terminal ein-/ausblenden",
+    "toggleTerminal": "Terminal neben dem Editor",
     "runFile": "Datei im Terminal ausführen",
     "runSelection": "Auswahl im Terminal ausführen",
     "runTask": "Task ausführen",
@@ -1518,7 +1520,9 @@
     "splitRightTerminal": "Rechts mit Terminal teilen",
     "splitDownTerminal": "Unten mit Terminal teilen",
     "splitRightExplorer": "Rechts mit Datei-Explorer teilen",
-    "splitDownExplorer": "Unten mit Datei-Explorer teilen"
+    "splitDownExplorer": "Unten mit Datei-Explorer teilen",
+    "unread": "Ungelesene Ausgabe",
+    "moveHere": "Hierher verschieben"
   },
   "unlock": {
     "windowsHello": "Windows Hello",
@@ -1676,7 +1680,6 @@
     "copyPath": "Pfad kopieren",
     "openTerminalHere": "Terminal hier öffnen",
     "openWithSystem": "Mit System-App öffnen",
-    "openFolderInEditor": "Ordner im Editor öffnen",
     "revealInExplorer": "Im Datei-Explorer zeigen",
     "noExplorer": "Diese Sitzung hat keinen Dateikanal. Öffne den Host aus dem Tresor, um seine Dateien zu durchsuchen.",
     "collapseAll": "Alle einklappen",
@@ -1686,7 +1689,6 @@
   "editor": {
     "untitled": "Unbenannt-{{n}}",
     "unsaved": "Nicht gespeichert",
-    "sessionSource": "Terminal-Sitzung",
     "saved": "{{name}} gespeichert",
     "saving": "Speichert …",
     "saveFailed": "{{name}} konnte nicht gespeichert werden: {{error}}",
@@ -1722,7 +1724,6 @@
     "keepOpen": "Geöffnet lassen",
     "splitRight": "Rechts teilen",
     "openFiles": "Geöffnete Dateien",
-    "emptyGroup": "Leerer Editor",
     "more": "Weitere Aktionen",
     "open": "Öffnen",
     "openAsText": "Als Text öffnen",
@@ -1731,13 +1732,8 @@
     "filePath": "Dateipfad",
     "folderPath": "Ordnerpfad",
     "newFile": "Neue Datei",
-    "noFolder": "Kein Ordner geöffnet.",
     "quickOpen": "Zu Datei wechseln",
     "recent": "Zuletzt geöffnet",
-    "welcome": "Editor",
-    "welcomeHint": "Öffne eine Datei aus dem Explorer, einem Terminal oder der Befehlspalette.",
-    "explorer": "Explorer",
-    "sidebar": "Editor-Seitenleiste",
     "problems": "Probleme",
     "statusBar": "Statusleiste",
     "position": "Z. {{line}}, Sp. {{column}}",
@@ -1800,12 +1796,7 @@
     "fileNotFound": "{{path}} wurde nicht gefunden.",
     "waiting": "Ein Programm wartet darauf, dass diese Datei geschlossen wird.",
     "waitDone": "Fertig",
-    "terminalPanel": "Terminal",
     "noTerminalHere": "Für diesen Ordner kann kein Terminal geöffnet werden (eine Schnellverbindung). Öffne den Host aus dem Tresor.",
-    "maximizePanel": "Bereich maximieren",
-    "restorePanel": "Bereichsgröße wiederherstellen",
-    "hidePanel": "Bereich ausblenden",
-    "killTerminal": "Terminal schließen",
     "dropToOpen": "Zum Öffnen im Editor ablegen",
     "outline": "Gliederung",
     "outlineFilter": "Symbole filtern",
@@ -1835,7 +1826,8 @@
     "clipboard": "Zwischenablage",
     "saveWithSudo": "Mit sudo speichern",
     "sudoUnavailable": "Speichern mit sudo geht unter Linux, macOS und auf Servern.",
-    "sudoPassword": "Gib im Terminalbereich dein Passwort für sudo ein, um zu speichern."
+    "sudoPassword": "Gib im Terminalbereich dein Passwort für sudo ein, um zu speichern.",
+    "revealInExplorer": "Im Projekt-Explorer zeigen"
   },
   "editorAi": {
     "title": "Lokale KI",
@@ -2096,7 +2088,10 @@
       "untrusted": "nicht gestartet"
     },
     "logTitle": "Protokoll von {{server}}",
-    "logEmpty": "Noch nichts protokolliert."
+    "logEmpty": "Noch nichts protokolliert.",
+    "notEnabled": "Sprachunterstützung ist nicht aktiviert",
+    "install": "{{command}} installieren",
+    "installHint": "Installiere {{command}} auf diesem Gerät für Vervollständigung, Gehe zu Definition und Diagnosen und starte Termwire dann neu."
   },
   "imageEdit": {
     "edit": "Bild bearbeiten",
@@ -2155,8 +2150,6 @@
     "needsFolder": "Öffne einen Ordner oder eine Datei, um ihre Änderungen zu sehen.",
     "truncated": "Nur die ersten {{count}} Änderungen werden gezeigt.",
     "detached": "Losgelöst bei {{commit}}",
-    "branchTitle": "Branch {{name}}: Änderungen zeigen",
-    "aheadBehind": "{{ahead}} zum Pushen nach und {{behind}} zum Pullen von {{upstream}}",
     "renamedFrom": "Umbenannt von {{path}}",
     "headName": "{{name}} (HEAD)",
     "indexName": "{{name}} (Index)",
@@ -2214,8 +2207,13 @@
     "copyRelativePath": "Relativen Pfad kopieren",
     "followTerminal": "Dem Ordner des Terminals folgen",
     "up": "Einen Ordner nach oben",
-    "noTerminal": "Öffne ein Terminal, um seine Dateien zu durchsuchen.",
-    "notReachable": "Die Dateien dieser Verbindung lassen sich nicht durchsuchen (nur lokale Shells und SSH haben welche)."
+    "noTerminal": "Öffne ein Terminal oder eine Datei, um ihren Ordner zu durchsuchen.",
+    "notReachable": "Die Dateien dieser Verbindung lassen sich nicht durchsuchen (nur lokale Shells und SSH haben welche).",
+    "showFolder": "Nur diesen Ordner zeigen",
+    "git": "Quellcodeverwaltung",
+    "problems": "Probleme",
+    "outline": "Gliederung",
+    "followEditor": "Dem Ordner des Editors folgen"
   },
   "explorerTab": {
     "label": "Datei-Explorer",

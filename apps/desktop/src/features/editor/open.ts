@@ -1,25 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Opening files and folders in the built-in editor: from a terminal (a clicked file name, the
- * `tw open` command), the file explorer, SFTP, the command palette or a restored session. Picks the
- * editor tab whose folder contains the file, or opens a new one.
+ * Opening files in the built-in editor, as in Warp: from a terminal (a clicked file name, the
+ * `tw open` command), the project explorer, a file explorer, the command palette or a restored
+ * session. A file opens in the editor pane you are in (or the one your split has), else as a
+ * new editor pane split to the right of the terminal or file explorer you are in, else in an
+ * editor tab of its own (see `openTarget`).
  */
 import { newId, type FsSource } from '@/lib/ipc';
-import { useApp, type EditorTab, type FileRef } from '@/stores/app';
+import { useApp, type EditorTab, type FileRef, type Tab } from '@/stores/app';
 
+import { useExplorer } from '../explorer/store';
+import { toFsSource } from '../sftp/actions';
 import { isSameOrInside, parentDir } from '../sftp/paths';
+import { dirOn, openExplorer, useShownDirs } from '../sftp/store';
+import { terminalCwd } from '../terminal/cwdStore';
+import { terminalRegistry } from '../terminal/registry';
+import { editorOfTab, focusPaneElement, splitEditor, terminalOfTab } from '../workspaces/paneFocus';
 import { ensureDoc, newUntitled, revealAt } from './documents';
 import { fileName, type ViewerKind } from './fileTypes';
+import { contextPane, holds, openTarget, type OpenTarget } from './openTarget';
 import { currentEditorSettings } from './settings';
-import {
-  ensureWorkspace,
-  sameSource,
-  setSidebar,
-  showDoc,
-  updateWorkspace,
-  useEditor,
-  workspace,
-} from './store';
+import { discardPane, ensurePane, showDoc, updatePane } from './store';
 
 export interface OpenRequest extends FileRef {
   line?: number;
@@ -28,11 +29,15 @@ export interface OpenRequest extends FileRef {
   preview?: boolean;
   /** Force a viewer (e.g. `text` to see an image's source). */
   viewer?: ViewerKind;
-  /** The folder to show if a new editor tab is needed (default: the file's folder). */
+  /** The folder of a new editor pane (default: the folder of where it opens, or the file's). */
   root?: FileRef | null;
-  /** Open in this editor tab. */
+  /** Open in this editor pane. */
   tabId?: string;
-  /** Do not switch to the editor tab (open in the background). */
+  /** The tab or pane the request came from (the terminal that printed a clicked path…). */
+  near?: string;
+  /** Not from inside the app (`termwire FILE`): an editor tab of its own. */
+  alone?: boolean;
+  /** Do not switch to the editor (open in the background). */
   background?: boolean;
 }
 
@@ -46,100 +51,202 @@ export function isInside(dir: string, path: string): boolean {
   return isSameOrInside(dir, path);
 }
 
-function editorTabs(): EditorTab[] {
-  return useApp.getState().tabs.filter((t): t is EditorTab => t.kind === 'editor');
-}
-
-/** The editor tab to open `ref` in: the active one or one whose folder holds the file. */
-function tabFor(ref: FileRef): EditorTab | null {
-  const { activeTab } = useApp.getState();
-  const tabs = editorTabs();
-  const holds = (t: EditorTab) =>
-    t.root ? sameSource(t.root.source, ref.source) && isInside(t.root.path, ref.path) : false;
-  const active = tabs.find((t) => t.id === activeTab);
-  if (active && (holds(active) || (!active.root && tabs.length === 1))) return active;
-  // The deepest folder that holds the file.
-  const holding = tabs
-    .filter(holds)
-    .sort((a, b) => (b.root?.path.length ?? 0) - (a.root?.path.length ?? 0));
-  return holding[0] ?? null;
-}
-
-function titleFor(root: FileRef | null, file?: string): string {
-  if (root) return fileName(root.path) || root.path;
-  return file ? fileName(file) : 'Editor';
-}
-
-/** Opens a new editor tab on folder `root` (or with no folder). Returns its id. */
-export function openEditorTab(root: FileRef | null, title?: string, background = false): string {
+/** A new editor pane (not in the tab list yet) on folder `root`. */
+export function editorPane(root: FileRef | null, title?: string): EditorTab {
   const id = newId();
-  const tab: EditorTab = { id, kind: 'editor', title: title ?? titleFor(root), root };
-  ensureWorkspace(id, root);
-  const app = useApp.getState();
-  if (background) useApp.setState((s) => ({ tabs: [...s.tabs, tab] }));
-  else app.openTab(tab);
-  return id;
+  ensurePane(id, root);
+  return {
+    id,
+    kind: 'editor',
+    title: title ?? (root ? fileName(root.path) || root.path : 'Editor'),
+    root,
+  };
 }
 
-/** Opens a file in the editor. Returns the editor tab's id. */
+/**
+ * Opens a new editor tab on folder `root` (or with no folder), showing documents `docs`, before
+ * tab `beforeId` (or last). Returns its id.
+ */
+export function openEditorTab(
+  root: FileRef | null,
+  docs: string[] = [],
+  opts: { title?: string; background?: boolean; beforeId?: string | null } = {},
+): string {
+  const tab = editorPane(root, opts.title);
+  for (const d of docs) showDoc(tab.id, d, false);
+  const app = useApp.getState();
+  if (opts.background) useApp.setState((s) => ({ tabs: [...s.tabs, tab] }));
+  else app.openTab(tab);
+  if (opts.beforeId !== undefined) app.placeTab(tab.id, opts.beforeId);
+  return tab.id;
+}
+
+/** The folder a terminal, file explorer or editor pane works in, on the machine of `ref`. */
+function folderOf(tab: Tab | undefined, ref: FileRef | null): FileRef | null {
+  if (!tab || !ref) return null;
+  if (tab.kind === 'editor') return tab.root;
+  if (tab.kind === 'explorer') {
+    const dir = dirOn(tab.place, useShownDirs.getState().dirs[tab.id]);
+    return dir ? { source: toFsSource(tab.place), path: dir } : null;
+  }
+  if (tab.kind !== 'terminal') return null;
+  const pinned = useExplorer.getState().pinned;
+  if (pinned?.terminal === tab.id && holds(pinned, ref)) return pinned;
+  const cwd = terminalCwd(tab, undefined, () => terminalRegistry.get(tab.id)?.cwd() ?? null);
+  // The working directory is on the terminal's machine, which is where its files come from.
+  return cwd ? { source: ref.source, path: cwd } : null;
+}
+
+/** The folder of a new editor pane for `ref` opened beside `nextTo`. */
+function rootFor(
+  ref: FileRef | null,
+  nextTo: Tab | undefined,
+  asked?: FileRef | null,
+): FileRef | null {
+  if (asked !== undefined && (asked === null || !ref || holds(asked, ref))) return asked;
+  const near = folderOf(nextTo, ref);
+  if (near && holds(near, ref)) return near;
+  return ref ? { source: ref.source, path: parentPath(ref.path) } : null;
+}
+
+/** Shows pane `id` (switching to its tab) and gives it the keyboard. */
+export function revealPane(id: string): void {
+  const s = useApp.getState();
+  const tab = s.tabs.find((t) => t.id === id);
+  if (!tab) return;
+  const ws = 'workspace' in tab && tab.workspace ? tab.workspace : null;
+  s.activate(ws ?? id);
+  if (ws) {
+    const split = useApp.getState().tabs.find((t) => t.id === ws);
+    // A maximized split shows the pane that the file opened in.
+    if (split?.kind === 'workspace' && split.zoomed && split.zoomed !== id) {
+      s.updateTab(ws, { zoomed: null });
+    }
+    s.focusPane(ws, id);
+  }
+  requestAnimationFrame(() => focusPaneElement(id));
+}
+
+/** Where a document for `ref` opens now (see `openTarget`). */
+export function targetFor(
+  ref: FileRef | null,
+  req: { tabId?: string | undefined; near?: string | undefined; alone?: boolean | undefined },
+): OpenTarget {
+  const { tabs, activeTab } = useApp.getState();
+  if (req.alone && !req.tabId) return openTarget(tabs, '', ref, {}, () => null);
+  return openTarget(tabs, activeTab, ref, req, (ws) => splitEditor(ws, tabs)?.id ?? null);
+}
+
+/**
+ * Shows document `docId` (of file `ref`, if it has one) where the rules put it. Returns the id
+ * of the editor pane it shows in.
+ */
+export function openDoc(
+  docId: string,
+  ref: FileRef | null,
+  req: Omit<OpenRequest, 'source' | 'path'> = {},
+): string {
+  const preview = (req.preview ?? false) && currentEditorSettings().previewTabs;
+  const target = targetFor(ref, req);
+  const s = useApp.getState();
+  let paneId: string | null = null;
+  if (target.kind === 'pane') {
+    paneId = target.id;
+    ensurePane(paneId, null);
+    showDoc(paneId, docId, preview);
+  } else if (target.kind === 'split') {
+    const nextTo = s.tabs.find((t) => t.id === target.nextTo);
+    const pane = editorPane(rootFor(ref, nextTo, req.root));
+    showDoc(pane.id, docId, preview);
+    const wasActive =
+      s.activeTab === target.nextTo ||
+      (nextTo && 'workspace' in nextTo && s.activeTab === nextTo.workspace);
+    if (s.splitPane(target.nextTo, 'right', pane, newId())) {
+      paneId = pane.id;
+      if (req.background) {
+        // Beside where it came from, without taking the keyboard or the tab bar there.
+        const opened = useApp.getState().tabs.find((t) => t.id === pane.id);
+        const wsId = opened?.kind === 'editor' ? opened.workspace : undefined;
+        if (wsId) useApp.getState().updateTab(wsId, { focused: target.nextTo });
+        if (!wasActive) useApp.setState({ activeTab: s.activeTab });
+      }
+    } else {
+      discardPane(pane.id);
+    }
+  } else if (target.id) {
+    paneId = target.id;
+    showDoc(paneId, docId, preview);
+  }
+  if (!paneId) {
+    const root =
+      req.root !== undefined
+        ? req.root
+        : ref
+          ? { source: ref.source, path: parentPath(ref.path) }
+          : null;
+    paneId = openEditorTab(root, [], { background: req.background ?? false });
+    showDoc(paneId, docId, preview);
+  }
+  if (!req.background) revealPane(paneId);
+  return paneId;
+}
+
+/** Opens a file in the editor. Returns the id of the editor pane it shows in. */
 export function openInEditor(req: OpenRequest): string {
   const ref: FileRef = { source: req.source, path: req.path };
-  const existing = req.tabId ? (editorTabs().find((t) => t.id === req.tabId) ?? null) : tabFor(ref);
-  const tabId =
-    existing?.id ??
-    openEditorTab(
-      req.root === undefined ? { source: req.source, path: parentPath(req.path) } : req.root,
-      undefined,
-      req.background,
-    );
-  ensureWorkspace(tabId, existing?.root ?? null);
   const docId = ensureDoc(ref, req.viewer);
-  const preview = req.preview ?? false;
-  showDoc(tabId, docId, preview && currentEditorSettings().previewTabs);
+  const paneId = openDoc(docId, ref, req);
   if (req.line) revealAt(docId, req.line, req.column);
-  if (!req.background) useApp.getState().activate(tabId);
-  return tabId;
+  return paneId;
 }
 
-/** Opens a folder in a new editor tab (or the tab already showing it). */
-export function openFolder(source: FsSource, path: string): string {
-  const same = editorTabs().find(
-    (t) => t.root && sameSource(t.root.source, source) && t.root.path === path,
-  );
-  if (same) {
-    useApp.getState().activate(same.id);
-    setSidebar(same.id, 'explorer');
-    return same.id;
+/** A file explorer place for a folder (`null` for the files of a terminal session). */
+function placeFor(source: FsSource, path: string) {
+  if (source.type === 'local') return { kind: 'local' as const, path };
+  if (source.type === 'remote') return { kind: 'remote' as const, hostId: source.hostId, path };
+  return null;
+}
+
+/**
+ * Shows a folder: in the project explorer beside the terminal you are in (as `tw files DIR`
+ * does), else in a file explorer tab.
+ */
+export function openFolder(source: FsSource, path: string, near?: string): void {
+  const s = useApp.getState();
+  const ctx = contextPane(s.tabs, s.activeTab, near);
+  const top = s.tabs.find((t) => t.id === (ctx?.workspace ?? ctx?.id));
+  const term = ctx?.kind === 'terminal' ? ctx : terminalOfTab(top, s.tabs);
+  const explorer = useExplorer.getState();
+  if (term) {
+    explorer.pin({
+      terminal: term.id,
+      cwd: terminalCwd(term, undefined, () => terminalRegistry.get(term.id)?.cwd() ?? null),
+      source,
+      path,
+    });
+  } else {
+    const editor = ctx?.kind === 'editor' ? ctx : editorOfTab(top, s.tabs);
+    if (editor) {
+      setRoot(editor.id, { source, path });
+    } else {
+      const place = placeFor(source, path);
+      if (place) openExplorer(place);
+      return;
+    }
   }
-  return openEditorTab({ source, path });
+  explorer.setView('files');
+  explorer.setOpen(true);
 }
 
-/** Opens a new, empty file (in the active editor tab, or a new one). */
-export function newFile(language?: string, text?: string): string {
-  const { activeTab, tabs } = useApp.getState();
-  const active = tabs.find((t) => t.id === activeTab && t.kind === 'editor');
-  const tabId = active?.id ?? openEditorTab(null);
-  ensureWorkspace(tabId, null);
-  const docId = newUntitled(language, text);
-  showDoc(tabId, docId, false);
-  useApp.getState().activate(tabId);
-  return tabId;
+/** Opens a new, empty file (in the editor pane you are in, or beside where you are). */
+export function newFile(language?: string, text?: string, near?: string): string {
+  return openDoc(newUntitled(language, text), null, near ? { near } : {});
 }
 
-/** Points editor tab `tabId` at another folder. */
-export function setRoot(tabId: string, root: FileRef): void {
-  useApp.getState().updateTab(tabId, { root, title: titleFor(root) });
-  updateWorkspace(tabId, (w) => ({ ...w, root, sidebar: 'explorer' }));
-}
-
-/** The editor tab that is active, if any. */
-export function activeEditorTab(): EditorTab | null {
-  const { tabs, activeTab } = useApp.getState();
-  const t = tabs.find((x) => x.id === activeTab);
-  return t?.kind === 'editor' ? t : null;
-}
-
-/** Whether workspace `tabId` exists in the editor store (it is created on first open). */
-export function hasWorkspace(tabId: string): boolean {
-  return Boolean(workspace(tabId)) || Boolean(useEditor.getState().workspaces[tabId]);
+/** Points editor pane `id` at another folder. */
+export function setRoot(id: string, root: FileRef): void {
+  const tab = useApp.getState().tabs.find((t) => t.id === id);
+  if (tab?.kind !== 'editor') return;
+  useApp.getState().updateTab(id, { root });
+  updatePane(id, (p) => ({ ...p, root }));
 }

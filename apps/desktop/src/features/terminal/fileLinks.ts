@@ -133,16 +133,19 @@ function tabOf(id: string): TerminalTab | null {
   return t?.kind === 'terminal' ? t : null;
 }
 
-/** Opens a resolved entry: files in the editor, folders in an editor tab. */
-function openResolved(r: Resolved, line?: number, column?: number): void {
+/**
+ * Opens a resolved entry for terminal `near`: a file in an editor split beside it (as Warp
+ * does), a folder in the project explorer beside it.
+ */
+function openResolved(r: Resolved, near: string, line?: number, column?: number): void {
   if (r.entry.kind === 'dir') {
-    openFolder(r.source, r.entry.path);
+    openFolder(r.source, r.entry.path, near);
     return;
   }
   openInEditor({
     source: r.source,
     path: r.entry.path,
-    root: { source: r.source, path: parentPath(r.entry.path) },
+    near,
     ...(line ? { line } : {}),
     ...(column ? { column } : {}),
   });
@@ -167,7 +170,7 @@ export async function openFromTerminal(
     toast.error(i18n.t('editor.fileNotFound', { path }));
     return false;
   }
-  openResolved(r, line, column);
+  openResolved(r, tabId, line, column);
   return true;
 }
 
@@ -217,7 +220,7 @@ export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
             activate: (event) => {
               const wanted = currentEditorSettings().terminalLinks;
               if (wanted === 'modifier' && !(event.ctrlKey || event.metaKey)) return;
-              openResolved(r, c.line, c.column);
+              openResolved(r, tabId, c.line, c.column);
             },
           });
         });
@@ -270,7 +273,7 @@ async function openAndWait(
       toast.error(i18n.t('editor.fileNotFound', { path }));
       continue;
     }
-    openResolved(r, line, column);
+    openResolved(r, tab.id, line, column);
     opened.push(r.entry.path);
     source = r.source;
   }
@@ -311,12 +314,7 @@ export function handleOpenReport(tabId: string, raw: string, nonce: string | nul
             toast.error(i18n.t('editor.fileNotFound', { path }));
             return;
           }
-          openInEditor({
-            source: r.source,
-            path: r.entry.path,
-            root: { source: r.source, path: parentPath(r.entry.path) },
-            viewer: 'log',
-          });
+          openInEditor({ source: r.source, path: r.entry.path, viewer: 'log', near: tabId });
         });
       }
       return true;
@@ -358,6 +356,7 @@ export function handleOpenReport(tabId: string, raw: string, nonce: string | nul
         openDiff(
           { source: x.source, path: x.entry.path },
           { source: y.source, path: y.entry.path },
+          tabId,
         );
       });
       return true;

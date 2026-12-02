@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { distinctFolders } from './EditorGroup';
+import { distinctFolders } from './EditorPane';
 import type { EditorDoc } from './store';
 
 const doc = (path: string) =>

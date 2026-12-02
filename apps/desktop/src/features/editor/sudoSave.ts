@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Saving a file you may not write (`/etc/…` on a server) as root: the text is written to a
- * private temporary folder (mode 700) next to the file's machine, then `sudo tee` in the editor
- * tab's terminal panel copies it over the file — `sudo` asks for the password there, and the
+ * private temporary folder (mode 700) next to the file's machine, then `sudo tee` in the terminal
+ * beside the editor copies it over the file — `sudo` asks for the password there, and the
  * file keeps its owner and mode. The temporary folder is removed whatever happens. Once the
  * file holds the text, the document counts as saved.
  */
@@ -12,22 +12,26 @@ import i18n from '@/lib/i18n';
 import { commands, errorMessage, newId } from '@/lib/ipc';
 import { useApp } from '@/stores/app';
 
+import { editorOfTab } from '../workspaces/paneFocus';
 import { markSaved, modelOf } from './documents';
-import { quotePath, toPanel, windowsShell } from './run';
+import { quotePath, toTerminal, windowsShell } from './run';
 import { useEditor } from './store';
-import { focusPanelTerminal } from './TerminalPanel';
+import { focusTerminalPane } from './terminal';
 
 /** How long to wait for the password and the copy. */
 const WAIT_MS = 5 * 60_000;
 const POLL_MS = 1000;
 
-/** The editor tab showing document `id` (the active one first). */
+/** The editor pane showing document `id` (the one you are in first). */
 function tabOf(id: string): string | null {
-  const { tabs, activeTab: activeId } = useApp.getState();
-  const workspaces = useEditor.getState().workspaces;
-  const shows = (tabId: string) =>
-    workspaces[tabId]?.groups.some((g) => g.docs.includes(id)) ?? false;
-  if (activeId && shows(activeId)) return activeId;
+  const { tabs, activeTab } = useApp.getState();
+  const panes = useEditor.getState().panes;
+  const shows = (paneId: string) => panes[paneId]?.docs.includes(id) ?? false;
+  const here = editorOfTab(
+    tabs.find((t) => t.id === activeTab),
+    tabs,
+  );
+  if (here && shows(here.id)) return here.id;
   return tabs.find((t) => t.kind === 'editor' && shows(t.id))?.id ?? null;
 }
 
@@ -68,8 +72,8 @@ export async function saveWithSudo(id: string): Promise<void> {
     toast.error(i18n.t('editor.saveFailed', { name: doc.name, error: errorMessage(e) }));
     return;
   }
-  toPanel(tabId, sudoCommand(path, tmpDir, tmpFile));
-  focusPanelTerminal(tabId);
+  const term = toTerminal(tabId, sudoCommand(path, tmpDir, tmpFile));
+  if (term) focusTerminalPane(term);
   toast.info(i18n.t('editor.sudoPassword'));
   // Wait until the file holds the text (sudo may first ask for the password).
   const until = Date.now() + WAIT_MS;

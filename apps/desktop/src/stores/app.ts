@@ -93,23 +93,20 @@ export interface ExplorerTab {
   customTitle?: boolean | undefined;
 }
 
-/** What a split tab's panes are: terminals and file explorers. */
-export type PaneTab = TerminalTab | ExplorerTab;
+/** What a split tab's panes are: terminals, file explorers and editors. */
+export type PaneTab = TerminalTab | ExplorerTab | EditorTab;
 
-/** Whether `tab` can be a pane of a split (a terminal or a file explorer). */
+/** Whether `tab` can be a pane of a split (a terminal, a file explorer or an editor). */
 export function isPaneTab(tab: Tab | undefined | null): tab is PaneTab {
-  return tab?.kind === 'terminal' || tab?.kind === 'explorer';
+  return tab?.kind === 'terminal' || tab?.kind === 'explorer' || tab?.kind === 'editor';
 }
 
-/**
- * Whether `tab` is shown inside another tab rather than in the tab bar: a pane of a split, or
- * the terminal panel of an editor tab (whose `workspace` is the editor tab's id).
- */
+/** Whether `tab` is shown inside another tab rather than in the tab bar: a pane of a split. */
 export function isHiddenPane(tab: Tab): boolean {
   return isPaneTab(tab) && Boolean(tab.workspace);
 }
 
-/** A split tab: terminals and file explorers arranged in a pane tree. */
+/** A split tab: terminals, file explorers and editors arranged in a pane tree. */
 export interface WorkspaceTab {
   id: string;
   kind: 'workspace';
@@ -138,18 +135,20 @@ export interface FileRef {
   path: string;
 }
 
-/** The built-in editor: a folder (`root`) with its open files, or loose files. */
+/**
+ * An editor pane: open files, shown one at a time, in a folder (`root`) or on their own. A tab
+ * of its own, or a pane of a split tab like a terminal. Its documents live in the editor store.
+ */
 export interface EditorTab {
   id: string;
   kind: 'editor';
   title: string;
-  /** The folder shown in the explorer; `null` for files opened on their own. */
+  /** The folder the editor works in; `null` for files opened on their own. */
   root: FileRef | null;
-  /**
-   * The terminal panel under the editors: its terminal (a hidden terminal tab that belongs to
-   * this tab, like the panes of a split), whether it shows, and its share of the height.
-   */
-  panel?: { terminal: string; open: boolean; size: number } | undefined;
+  /** The split tab the editor is a pane of, if any. */
+  workspace?: string | undefined;
+  /** The user renamed the tab: it no longer follows the file shown. */
+  customTitle?: boolean | undefined;
 }
 
 export type Tab = TerminalTab | ExplorerTab | WorkspaceTab | LogTab | EditorTab;
@@ -164,11 +163,25 @@ export function isPinnedTab(id: string): boolean {
   return (PINNED_TABS as readonly string[]).includes(id);
 }
 
-/** A closed tab that "Reopen closed tab" can bring back. */
-export type ClosedTab = TerminalTab | ExplorerTab;
+/** A closed editor and the files it showed (filled in by the editor as it lets go of them). */
+export type ClosedEditor = EditorTab & {
+  files?: FileRef[] | undefined;
+  active?: number | undefined;
+};
 
-/** Closed terminal and file explorer tabs remembered for "Reopen closed tab". */
+/** A closed tab or pane that "Reopen closed tab" can bring back. */
+export type ClosedTab = TerminalTab | ExplorerTab | ClosedEditor;
+
+/** Closed tabs and panes remembered for "Reopen closed tab". */
 const MAX_CLOSED = 20;
+
+/** Opens the files of a reopened editor (`id`); set by the editor (see `setEditorReopener`). */
+let reopenEditor: ((id: string, closed: ClosedEditor) => void) | null = null;
+
+/** Lets the editor open the files of editor tabs that "Reopen closed tab" brings back. */
+export function setEditorReopener(fn: (id: string, closed: ClosedEditor) => void): void {
+  reopenEditor = fn;
+}
 
 /**
  * A fresh, unconnected copy of a terminal tab (for duplicate, split and reopen): the same
@@ -194,6 +207,8 @@ interface AppState {
   preset: PresetId;
   /** Slowly moving glow behind the UI (also off with prefers-reduced-motion). */
   animatedBackground: boolean;
+  /** Unfocused panes of a split are drawn slightly dimmed. */
+  dimInactivePanes: boolean;
   section: VaultSection;
   selected: { kind: 'host' | 'group'; id: string } | null;
   currentGroup: string | null;
@@ -214,6 +229,7 @@ interface AppState {
   setTheme: (t: ThemePref) => void;
   setPreset: (p: PresetId) => void;
   setAnimatedBackground: (on: boolean) => void;
+  setDimInactivePanes: (on: boolean) => void;
   setSection: (s: VaultSection) => void;
   select: (s: AppState['selected']) => void;
   setCurrentGroup: (g: string | null) => void;
@@ -273,6 +289,7 @@ export const useApp = create<AppState>()(
       theme: 'system',
       preset: DEFAULT_PRESET,
       animatedBackground: true,
+      dimInactivePanes: false,
       section: 'hosts',
       selected: null,
       currentGroup: null,
@@ -290,6 +307,7 @@ export const useApp = create<AppState>()(
       setTheme: (theme) => set({ theme }),
       setPreset: (preset) => set({ preset }),
       setAnimatedBackground: (animatedBackground) => set({ animatedBackground }),
+      setDimInactivePanes: (dimInactivePanes) => set({ dimInactivePanes }),
       setSection: (section) => set({ section, selected: null, activeTab: VAULT_TAB }),
       select: (selected) => set({ selected }),
       setCurrentGroup: (currentGroup) => set({ currentGroup, selected: null }),
@@ -310,12 +328,8 @@ export const useApp = create<AppState>()(
         const idx = tabs.findIndex((t) => t.id === id);
         const closing = tabs[idx];
         if (!closing) return;
-        // A workspace takes its panes with it, an editor tab its terminal panel.
-        const gone = new Set([
-          id,
-          ...(closing.kind === 'workspace' ? closing.panes : []),
-          ...(closing.kind === 'editor' && closing.panel ? [closing.panel.terminal] : []),
-        ]);
+        // A workspace takes its panes with it.
+        const gone = new Set([id, ...(closing.kind === 'workspace' ? closing.panes : [])]);
         const next = tabs.filter((t) => !gone.has(t.id));
         let active = activeTab;
         if (gone.has(activeTab)) {
@@ -346,11 +360,19 @@ export const useApp = create<AppState>()(
         const last = closed.pop();
         if (!last) return false;
         const id = crypto.randomUUID();
-        const tab: Tab =
-          last.kind === 'explorer'
-            ? { ...last, id, workspace: undefined }
-            : cloneTerminal(last, id);
+        let tab: Tab;
+        if (last.kind === 'editor') {
+          const editor: Partial<ClosedEditor> = { ...last };
+          delete editor.files;
+          delete editor.active;
+          tab = { ...(editor as EditorTab), id, workspace: undefined };
+        } else if (last.kind === 'explorer') {
+          tab = { ...last, id, workspace: undefined };
+        } else {
+          tab = cloneTerminal(last, id);
+        }
         set((s) => ({ closedTabs: closed, tabs: [...s.tabs, tab], activeTab: tab.id }));
+        if (last.kind === 'editor') reopenEditor?.(id, last);
         return true;
       },
       duplicateTab: (id, newId, cwd) => {
@@ -369,7 +391,7 @@ export const useApp = create<AppState>()(
           tabs: s.tabs.map((t) => {
             if (t.id !== id) return t;
             const trimmed = title.trim();
-            if (t.kind !== 'terminal' && t.kind !== 'explorer') {
+            if (!isPaneTab(t)) {
               return trimmed ? { ...t, title: trimmed } : t;
             }
             return trimmed
@@ -387,15 +409,6 @@ export const useApp = create<AppState>()(
       closePane: (wsId, paneId) => {
         const s = get();
         const ws = s.tabs.find((t) => t.id === wsId);
-        // The terminal panel of an editor tab: the panel goes with its terminal.
-        if (ws?.kind === 'editor' && ws.panel?.terminal === paneId) {
-          set({
-            tabs: s.tabs
-              .filter((t) => t.id !== paneId)
-              .map((t) => (t.id === wsId ? { ...ws, panel: undefined } : t)),
-          });
-          return;
-        }
         if (ws?.kind !== 'workspace' || !ws.panes.includes(paneId)) return;
         const closing = s.tabs.find((t) => t.id === paneId);
         const closedTabs = isPaneTab(closing)
@@ -507,6 +520,7 @@ export const useApp = create<AppState>()(
         theme: s.theme,
         preset: s.preset,
         animatedBackground: s.animatedBackground,
+        dimInactivePanes: s.dimInactivePanes,
         hostView: s.hostView,
         section: s.section,
         navCollapsed: s.navCollapsed,

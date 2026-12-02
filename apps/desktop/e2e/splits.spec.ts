@@ -87,6 +87,8 @@ test('splits a terminal with a file explorer and moves the keyboard between them
   // Alt+arrows move between the terminal and the file explorer, as between terminals.
   await page.keyboard.press('Alt+ArrowLeft');
   expect((await panes(page)).map((p) => p.focused)).toEqual([true, false]);
+  // The terminal takes the keyboard on the next frame.
+  await expect(page.locator('.xterm-helper-textarea:focus')).toHaveCount(1);
   await page.keyboard.type('whoami\r');
   await expect.poll(() => terminalText(page)).toContain('\nyou\n');
   await page.keyboard.press('Alt+ArrowRight');
@@ -147,7 +149,7 @@ test('drags a file explorer tab onto the edge of a terminal and back out', async
   await expect(row(explorers(page), 'Documents')).toBeVisible();
 
   // Its header drags it to the top of the terminal instead.
-  const header = page.getByRole('button', { name: /^Pane actions for This device/ }).locator('..');
+  const header = page.locator('[data-pane-header]').filter({ hasText: 'This device' });
   await drag(page, header, box.x + box.width / 4, box.y + 40, 'Top');
   await expect(page.getByRole('separator', { name: 'Resize panes' })).toHaveAttribute(
     'aria-orientation',

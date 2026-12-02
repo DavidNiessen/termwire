@@ -164,8 +164,9 @@ async function openLocal(req: LocalRequest): Promise<void> {
 }
 
 /**
- * `termwire open <file>`: the file in the editor, a folder in an editor tab. Returns whether a
- * file opened (a waiting program then waits for it).
+ * `termwire open <file>`: the file in an editor tab of its own, a folder in the project
+ * explorer (or a file explorer tab). Returns whether a file opened (a waiting program then
+ * waits for it).
  */
 async function openFile(req: OpenRequest): Promise<boolean> {
   const source = { type: 'local' as const };
@@ -177,6 +178,7 @@ async function openFile(req: OpenRequest): Promise<boolean> {
   openInEditor({
     source,
     path: req.path,
+    alone: true,
     ...(req.line !== null ? { line: req.line } : {}),
     ...(req.column !== null ? { column: req.column } : {}),
   });

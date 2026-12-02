@@ -43,7 +43,7 @@ import { mediaUrl } from '../media';
 import { loadMonaco } from '../monaco/loader';
 import { openInEditor } from '../open';
 import { useEditorSettings, type MarkdownMode } from '../settings';
-import { useEditor, type EditorDoc } from '../store';
+import type { EditorDoc } from '../store';
 import { resolvePath } from './paths';
 import { isExternal, isRelative, renderMarkdown, taskLines, toggleTask } from './markdown';
 import { exportMarkdown } from './markdownExport';
@@ -420,13 +420,11 @@ function Preview({
 }
 
 export function MarkdownView({
-  tabId,
-  groupId,
+  paneId,
   doc,
   visible,
 }: {
-  tabId: string;
-  groupId: string;
+  paneId: string;
   doc: EditorDoc;
   visible: boolean;
 }) {
@@ -437,12 +435,10 @@ export function MarkdownView({
   const onEditor = useCallback((e: Ed | null) => setEd(e), []);
   const compact = useBreakpoint() === 'phone';
 
-  // Mod+Shift+V in this group: preview on/off.
+  // Mod+Shift+V in this pane: preview on/off.
   useEffect(() => {
     const on = (e: Event) => {
-      if ((e as CustomEvent<string>).detail !== groupId) return;
-      const w = useEditor.getState().workspaces[tabId];
-      if (!w) return;
+      if ((e as CustomEvent<string>).detail !== paneId) return;
       setMode(
         mode === 'editor'
           ? compact
@@ -455,7 +451,7 @@ export function MarkdownView({
     };
     window.addEventListener('termwire:markdown-preview', on);
     return () => window.removeEventListener('termwire:markdown-preview', on);
-  }, [groupId, tabId, mode, setMode, compact]);
+  }, [paneId, mode, setMode, compact]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -487,13 +483,7 @@ export function MarkdownView({
       </div>
       <div className="flex min-h-0 flex-1">
         <div className={cn('min-w-0 flex-1', mode === 'preview' && 'hidden')}>
-          <CodeEditor
-            tabId={tabId}
-            groupId={groupId}
-            docId={doc.id}
-            visible={visible}
-            onEditor={onEditor}
-          />
+          <CodeEditor paneId={paneId} docId={doc.id} visible={visible} onEditor={onEditor} />
         </div>
         {mode !== 'editor' ? (
           <div

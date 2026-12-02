@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Files and folders dropped from the system's file manager onto an editor tab open there:
- * files in the editor, folders as the editor tab's folder (or in a tab of their own). Dropped
- * paths are on this device.
+ * Files and folders dropped from the system's file manager onto an editor pane open there:
+ * files in the pane, a folder as the folder of a pane without one (else in the project
+ * explorer). Dropped paths are on this device.
  */
 import { getCurrentWebview, type DragDropEvent } from '@tauri-apps/api/webview';
 import { create } from 'zustand';
@@ -16,21 +16,21 @@ import { openFolder, openInEditor, setRoot } from './open';
 /** At most this many dropped files open at once. */
 const MAX_FILES = 20;
 
-/** The editor tab a drop from the system is over (for the highlight). */
+/** The editor pane a drop from the system is over (for the highlight). */
 export const useEditorDrop = create<{ over: string | null }>()(() => ({ over: null }));
 
-/** The editor tab under a viewport point, if any. */
+/** The editor pane under a viewport point, if any. */
 function editorTabAt(x: number, y: number): string | null {
   const el = document.elementFromPoint(x, y);
-  return el?.closest<HTMLElement>('[data-editor-tab]')?.dataset.editorTab ?? null;
+  return el?.closest<HTMLElement>('[data-editor-pane]')?.dataset.editorPane ?? null;
 }
 
 async function openDropped(tabId: string, paths: string[]): Promise<void> {
   const local = { type: 'local' as const };
   const tab = useApp.getState().tabs.find((t) => t.id === tabId);
-  // Files of this device join the tab only if it shows this device (or no folder).
+  // Files of this device join the pane only if it shows this device (or no folder).
   const sameMachine = tab?.kind === 'editor' && (!tab.root || tab.root.source.type === 'local');
-  // The first folder becomes the folder of a tab without one; others open tabs of their own.
+  // The first folder becomes the folder of a pane without one; others show in the explorer.
   let needsRoot = tab?.kind === 'editor' && tab.root === null;
   for (const path of paths.slice(0, MAX_FILES)) {
     const entry = await commands.fsStat(local, path).catch(() => null);
@@ -39,9 +39,9 @@ async function openDropped(tabId: string, paths: string[]): Promise<void> {
       if (needsRoot) {
         setRoot(tabId, { source: local, path });
         needsRoot = false;
-      } else openFolder(local, path);
+      } else openFolder(local, path, tabId);
     } else {
-      openInEditor({ source: local, path, ...(sameMachine ? { tabId } : {}) });
+      openInEditor({ source: local, path, ...(sameMachine ? { tabId } : { near: tabId }) });
     }
   }
 }
@@ -62,7 +62,7 @@ export function handleEditorDrop(ev: DragDropEvent, ratio = window.devicePixelRa
   if (tabId && ev.paths.length > 0) void openDropped(tabId, [...ev.paths]);
 }
 
-/** Listens for drops from the system while an editor tab shows; returns the unsubscribe. */
+/** Listens for drops from the system while an editor pane shows; returns the unsubscribe. */
 export function listenEditorDrops(): () => void {
   let unlisten: (() => void) | null = null;
   let disposed = false;

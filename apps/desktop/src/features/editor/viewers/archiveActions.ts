@@ -46,7 +46,7 @@ export function entryTitle(archive: string, entry: string): string {
   return `${fileName(archive)} › ${entry}`;
 }
 
-/** Opens file `entry` of `archive` read-only in a new document of editor tab `tabId`. */
+/** Opens file `entry` of `archive` read-only in a new document of editor pane `tabId`. */
 export async function openArchiveEntry(
   tabId: string,
   archive: FileRef,

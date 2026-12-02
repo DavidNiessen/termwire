@@ -7,6 +7,7 @@ import { gridLayout, leaf } from '@/features/workspaces/paneTree';
 import {
   VAULT_TAB,
   cloneTerminal,
+  setEditorReopener,
   useApp,
   type ExplorerTab,
   type TerminalTab,
@@ -323,17 +324,45 @@ describe('tab store', () => {
     expect(useApp.getState().closedTabs).toEqual([]);
   });
 
-  it("keeps an editor's terminal panel out of splits", () => {
+  it('splits editors like terminals and file explorers, and collapses back', () => {
     const s = useApp.getState();
-    s.openTab({ id: 'e', kind: 'editor', title: 'e', root: null });
-    useApp.setState((st) => ({ tabs: [...st.tabs, term('panel', { workspace: 'e' })] }));
-    expect(visible()).toEqual(['e']);
-    // The panel's `workspace` is its editor tab, not a split it could be split in or moved out of.
-    expect(s.splitPane('panel', 'right', files('f'), 'w')).toBeNull();
+    const editor = (id: string) => ({ id, kind: 'editor' as const, title: id, root: null });
     s.openTab(term('t'));
-    s.dropOnPane('panel', 't', 't', 'right', 'w');
-    expect(visible()).toEqual(['e', 't']);
-    expect(useApp.getState().tabs.some((t) => t.kind === 'workspace')).toBe(false);
+    // A file opened beside the terminal: an editor pane on its right.
+    s.splitPane('t', 'right', editor('e'), 'w');
+    expect(visible()).toEqual(['w']);
+    expect(workspace().panes).toEqual(['t', 'e']);
+    expect(workspace().focused).toBe('e');
+    // An editor tab dropped on a pane edge joins the split; out again onto the tab bar.
+    s.openTab(editor('e2'));
+    s.dropOnPane('e2', 'w', 't', 'bottom', 'x');
+    expect(workspace().panes).toEqual(['t', 'e2', 'e']);
+    s.detachPane('w', 'e2', null);
+    expect(visible()).toEqual(['w', 'e2']);
+    // Closing the editor pane leaves the terminal as a tab of its own.
+    s.closePane('w', 'e');
+    expect(visible()).toEqual(['t', 'e2']);
+  });
+
+  it('reopens a closed editor with the files it showed', () => {
+    const s = useApp.getState();
+    const opened: { id: string; files: string[] }[] = [];
+    setEditorReopener((id, closed) =>
+      opened.push({ id, files: (closed.files ?? []).map((f) => f.path) }),
+    );
+    s.openTab({ id: 'e', kind: 'editor', title: 'app.ts', root: null });
+    s.closeTab('e');
+    // The editor fills in the files as it lets go of them.
+    useApp.setState((st) => ({
+      closedTabs: st.closedTabs.map((c) =>
+        c.kind === 'editor' ? { ...c, files: [{ source: { type: 'local' }, path: '/a' }] } : c,
+      ),
+    }));
+    expect(s.reopenClosed()).toBe(true);
+    const tab = useApp.getState().tabs[0];
+    expect(tab).toMatchObject({ kind: 'editor', title: 'app.ts' });
+    expect(tab && 'files' in tab).toBe(false);
+    expect(opened).toEqual([{ id: tab?.id, files: ['/a'] }]);
   });
 
   it('clears finished activity when a tab is shown, but not a running command', () => {

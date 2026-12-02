@@ -1,40 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The editor's status bar: where the file lives, the cursor, indentation, encoding, line endings
- * and language of the active document. Indentation, encoding and line endings can be changed.
+ * The slim status line at the foot of an editor pane: the language (click to change), cursor,
+ * indentation, encoding, line endings and language server of the document it shows.
+ * Indentation, encoding and line endings can be changed.
  */
-import {
-  CircleAlert,
-  GitBranch,
-  HardDrive,
-  Loader2,
-  Lock,
-  Server,
-  SquareTerminal,
-} from 'lucide-react';
+import { Loader2, Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
-import { useApp } from '@/stores/app';
 
-import { editorOfGroup, useCursor } from './CodeEditor';
+import { editorOfPane, useCursor } from './CodeEditor';
 import { modelOf } from './documents';
-import { useSourceLabel } from './EditorGroup';
-import { repoFor, useGit } from './git/status';
 import { languageName } from './languageNames';
 import { LspStatus } from './lsp/LspStatus';
 import { monacoIfLoaded } from './monaco/loader';
-import { toggleTerminalPanel } from './TerminalPanel';
-import {
-  activeGroup,
-  setSidebar,
-  updateDoc,
-  useEditor,
-  type EditorDoc,
-  type EditorWorkspace,
-} from './store';
+import { updateDoc, useEditor, type EditorDoc } from './store';
 
 export const ENCODINGS: { id: string; label: string }[] = [
   { id: 'utf8', label: 'UTF-8' },
@@ -43,6 +25,8 @@ export const ENCODINGS: { id: string; label: string }[] = [
   { id: 'utf16be', label: 'UTF-16 BE' },
   { id: 'windows1252', label: 'Windows 1252' },
 ];
+
+const ITEM = 'flex h-5 shrink-0 items-center gap-1 rounded px-1.5 whitespace-nowrap [&>svg]:size-3';
 
 function Item({
   children,
@@ -56,7 +40,7 @@ function Item({
   className?: string;
 }) {
   const cls = cn(
-    'flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap [&>svg]:size-3.5',
+    ITEM,
     onClick && 'hover:bg-text/[0.08] hover:text-text transition-colors',
     className,
   );
@@ -90,7 +74,7 @@ function Menu({
         <button
           type="button"
           title={label}
-          className="hover:bg-text/[0.08] hover:text-text flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap transition-colors"
+          className={cn(ITEM, 'hover:bg-text/[0.08] hover:text-text transition-colors')}
         >
           {children}
           <span className="sr-only">{label}</span>
@@ -140,98 +124,46 @@ function Indentation({ doc }: { doc: EditorDoc }) {
   );
 }
 
-/** The branch of the active file's repository (else the tab folder's); opens the Changes view. */
-function Branch({ tabId, w, doc }: { tabId: string; w: EditorWorkspace; doc?: EditorDoc }) {
+/** The status line of editor pane `paneId`, for document `doc`. */
+export function StatusLine({ paneId, doc }: { paneId: string; doc: EditorDoc }) {
   const { t } = useTranslation();
-  const root = useApp((s) => {
-    const tab = s.tabs.find((x) => x.id === tabId);
-    return tab?.kind === 'editor' ? tab.root : null;
-  });
-  const at = doc?.ref ?? root;
-  const status = useGit((s) => (at ? repoFor(at.source, at.path, s.repos)?.status : undefined));
-  if (!status) return null;
-  const name = status.branch ?? status.commit ?? '';
-  const sync = [
-    status.behind ? `↓${String(status.behind)}` : '',
-    status.ahead ? `↑${String(status.ahead)}` : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const title = [
-    status.branch
-      ? t('git.branchTitle', { name })
-      : t('git.detached', { commit: status.commit ?? '' }),
-    status.upstream && (status.ahead || status.behind)
-      ? t('git.aheadBehind', {
-          ahead: status.ahead ?? 0,
-          behind: status.behind ?? 0,
-          upstream: status.upstream,
-        })
-      : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  return (
-    <Item label={title} onClick={() => setSidebar(tabId, w.sidebar === 'git' ? null : 'git')}>
-      <GitBranch />
-      <span className="max-w-40 truncate" data-git-branch={name}>
-        {name}
-      </span>
-      {sync ? <span className="tabular-nums">{sync}</span> : null}
-    </Item>
-  );
-}
-
-export function StatusBar({ tabId, w }: { tabId: string; w: EditorWorkspace }) {
-  const { t } = useTranslation();
-  const group = activeGroup(w);
-  const doc = useEditor((s) => (group.active ? s.docs[group.active] : undefined));
-  const problems = useEditor((s) => s.problemCount);
-  const cursor = useCursor((s) => (s.info?.groupId === group.id ? s.info : null));
-  const source = useSourceLabel(doc?.ref ?? null);
+  const cursor = useCursor((s) => (s.info?.paneId === paneId ? s.info : null));
   const textDoc =
-    doc && (doc.viewer === 'text' || doc.viewer === 'markdown') && modelOf(doc.id) ? doc : null;
-  const RemoteIcon = doc?.ref?.source.type === 'local' ? HardDrive : Server;
+    (doc.viewer === 'text' || doc.viewer === 'markdown') && modelOf(doc.id) ? doc : null;
   return (
     <footer
       aria-label={t('editor.statusBar')}
-      className="text-subtle bg-sidebar glass flex h-7 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto border-t border-[var(--border)] px-1.5 text-[11.5px] font-semibold"
+      className="text-subtle flex h-6 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto border-t border-[var(--border)] px-1 text-[11px] font-medium"
     >
-      {doc ? (
-        <Item label={doc.ref?.path ?? doc.name}>
-          <RemoteIcon />
-          <span className="max-w-48 truncate">{source}</span>
+      {textDoc ? (
+        <Item
+          label={t('editor.language')}
+          onClick={() => useEditor.setState({ quickOpen: { tabId: paneId, mode: 'languages' } })}
+        >
+          {languageName(textDoc.language)}
         </Item>
       ) : null}
-      <Branch tabId={tabId} w={w} doc={doc} />
-      {doc?.saving ? (
+      {doc.saving ? (
         <Item>
           <Loader2 className="animate-spin" />
           {t('editor.saving')}
         </Item>
       ) : null}
-      {doc?.readOnly && (doc.viewer === 'text' || doc.viewer === 'markdown') ? (
+      {doc.readOnly && textDoc ? (
         <Item>
           <Lock />
           {t('editor.readOnly')}
         </Item>
       ) : null}
-      <Item
-        label={t('editor.problems')}
-        onClick={() => setSidebar(tabId, w.sidebar === 'problems' ? null : 'problems')}
-      >
-        <CircleAlert />
-        <span className="tabular-nums">{problems}</span>
-      </Item>
-      <Item label={t('shortcuts.toggleTerminal')} onClick={() => toggleTerminalPanel(tabId)}>
-        <SquareTerminal />
-      </Item>
+      {textDoc?.ref?.source.type === 'local' ? (
+        <LspStatus uri={modelOf(textDoc.id)?.uri.toString() ?? ''} language={textDoc.language} />
+      ) : null}
       <div className="min-w-0 flex-1" />
       {textDoc && cursor ? (
         <Item
           label={t('editor.goToLine')}
           onClick={() => {
-            const ed = editorOfGroup(group.id);
+            const ed = editorOfPane(paneId);
             ed?.focus();
             void ed?.getAction('editor.action.gotoLine')?.run();
           }}
@@ -277,15 +209,6 @@ export function StatusBar({ tabId, w }: { tabId: string; w: EditorWorkspace }) {
           >
             {textDoc.eol}
           </Menu>
-          {textDoc.ref?.source.type === 'local' ? (
-            <LspStatus uri={modelOf(textDoc.id)?.uri.toString() ?? ''} />
-          ) : null}
-          <Item
-            label={t('editor.language')}
-            onClick={() => useEditor.setState({ quickOpen: { tabId, mode: 'languages' } })}
-          >
-            {languageName(textDoc.language)}
-          </Item>
         </>
       ) : null}
     </footer>

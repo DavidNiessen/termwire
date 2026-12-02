@@ -41,7 +41,7 @@ async function palette(page: Page, label: string) {
 
 const editorLines = (page: Page) => page.locator('.monaco-editor .view-lines:visible').first();
 const tree = (page: Page, name: string) => page.getByRole('tree', { name: `Data tree of ${name}` });
-/** The editor group showing `name`. */
+/** The editor pane showing `name`. */
 const doc = (page: Page, name: string) => page.getByRole('region', { name });
 const item = (page: Page, path: string) => page.locator(`[role="treeitem"][data-path="${path}"]`);
 
@@ -211,7 +211,9 @@ test.describe('notebook viewer', () => {
     await expect(page.getByText('In [1]:')).toBeVisible();
 
     // "Open as text" stays available.
-    await doc(page, 'report.ipynb').getByRole('button', { name: 'More actions' }).click();
+    await doc(page, 'report.ipynb')
+      .getByRole('button', { name: /^Pane actions for/ })
+      .click();
     await page.getByRole('menuitem', { name: 'Open as text' }).click();
     // As text it is JSON with the data tree (still in the mode chosen above).
     await expect(tree(page, 'report.ipynb')).toBeVisible();

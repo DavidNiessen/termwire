@@ -94,7 +94,7 @@ On macOS the command at the prompt always selects like a text field: <kbd>⇧</k
 
 ## Editor
 
-In an [editor](./editor.md) tab (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file there, not the tab, and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens the file closed last):
+In an [editor](./editor.md) pane (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file there — the pane closes with its last file — and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens the file closed last):
 
 | Action                               | Windows / Linux                                                                                                            | macOS                                                                                                       |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -102,15 +102,15 @@ In an [editor](./editor.md) tab (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file the
 | Go to file                           | <kbd>Ctrl</kbd>+<kbd>P</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>P</kbd>                                                                                   |
 | New file                             | <kbd>Ctrl</kbd>+<kbd>N</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>N</kbd>                                                                                   |
 | Open file…                           | <kbd>Ctrl</kbd>+<kbd>O</kbd>                                                                                               | Command palette                                                                                             |
-| Toggle sidebar                       | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>B</kbd>                                                                                   |
-| Show explorer                        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                                                                      |
-| Find in files                        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F</kbd>                                                                      |
-| Show problems                        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>M</kbd>                                                                      |
-| Show changes (git)                   | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>G</kbd>                                                                      |
+| Toggle project explorer              | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>B</kbd>                                                                                   |
+| Show files (project explorer)        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                                                                      |
+| Find in files (project explorer)     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F</kbd>                                                                      |
+| Show problems (project explorer)     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>M</kbd>                                                                      |
+| Source control (project explorer)    | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>G</kbd>                                                                      |
 | Commit (in the message box)          | <kbd>Ctrl</kbd>+<kbd>Enter</kbd>                                                                                           | <kbd>⌘</kbd>+<kbd>Enter</kbd>                                                                               |
-| Split editor                         | <kbd>Ctrl</kbd>+<kbd>\\</kbd>                                                                                              | <kbd>⌘</kbd>+<kbd>\\</kbd>                                                                                  |
+| Split editor (the same file, right)  | <kbd>Ctrl</kbd>+<kbd>\\</kbd>                                                                                              | <kbd>⌘</kbd>+<kbd>\\</kbd>                                                                                  |
 | Toggle Markdown preview or data tree | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>V</kbd>                                                                      |
-| Toggle terminal panel                | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                                                                           | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                                                                               |
+| Terminal beside the editor           | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                                                                           | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                                                                               |
 | Run file / selection in terminal     | <kbd>F5</kbd> / <kbd>Shift</kbd>+<kbd>F5</kbd>                                                                             | <kbd>F5</kbd> / <kbd>⇧</kbd>+<kbd>F5</kbd>                                                                  |
 | Run task                             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd>                                                                             | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F5</kbd>                                                                     |
 | Ask AI (local AI)                    | <kbd>Ctrl</kbd>+<kbd>I</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>I</kbd>                                                                                   |
@@ -119,7 +119,7 @@ Inside a file, the editor's own keys apply as in VS Code: <kbd>F1</kbd> for its 
 
 ## Project explorer
 
-<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal. In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in the editor, and <kbd>Esc</kbd> returns to the terminal.
+<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal (in an editor, <kbd>Mod</kbd>+<kbd>B</kbd>). In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in an editor beside the terminal, and <kbd>Esc</kbd> returns to the terminal.
 
 ## File explorer
 

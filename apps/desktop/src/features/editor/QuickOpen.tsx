@@ -16,14 +16,14 @@ import { useApp, type FileRef } from '@/stores/app';
 import { EntryIcon } from '../files/fileIcons';
 import { joinPath } from '../sftp/paths';
 import { modelOf } from './documents';
-import { focusEditor } from './EditorView';
+import { focusEditor } from './EditorPane';
 import { fileName } from './fileTypes';
 import { fuzzyFilter, parseLineSuffix } from './fuzzy';
 import { HistoryMode } from './git/FileHistory';
 import { languageName } from './languageNames';
 import { monacoIfLoaded } from './monaco/loader';
 import { openInEditor, parentPath } from './open';
-import { activeGroup, docKey, sameSource, sourceKey, updateDoc, useEditor } from './store';
+import { docKey, sameSource, sourceKey, updateDoc, useEditor } from './store';
 import { detectTasks, lastTask, runTask, type Task } from './tasks';
 
 const itemCls =
@@ -71,7 +71,8 @@ function FilesMode({ tabId, close }: { tabId: string; close: () => void }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const tab = useApp((s) => s.tabs.find((x) => x.id === tabId));
-  const root = tab?.kind === 'editor' ? tab.root : null;
+  const paneRoot = useEditor((s) => s.panes[tabId]?.root ?? null);
+  const root = paneRoot ?? (tab?.kind === 'editor' ? tab.root : null);
   const recent = useEditor((s) => s.recent);
   const docs = useEditor((s) => s.docs);
   const found = useQuery({
@@ -162,8 +163,7 @@ function FilesMode({ tabId, close }: { tabId: string; close: () => void }) {
 
 function LanguagesMode({ tabId, close }: { tabId: string; close: () => void }) {
   const { t } = useTranslation();
-  const w = useEditor((s) => s.workspaces[tabId]);
-  const docId = w ? activeGroup(w).active : null;
+  const docId = useEditor((s) => s.panes[tabId]?.active ?? null);
   const current = useEditor((s) => (docId ? s.docs[docId]?.language : undefined));
   const languages = useMemo(
     () =>
@@ -214,13 +214,14 @@ function LanguagesMode({ tabId, close }: { tabId: string; close: () => void }) {
   );
 }
 
-/** The folder whose tasks are offered: the tab's folder, else the shown file's folder. */
+/** The folder whose tasks are offered: the pane's folder, else the shown file's folder. */
 function taskFolder(tabId: string): FileRef | null {
   const tab = useApp.getState().tabs.find((x) => x.id === tabId);
   if (tab?.kind !== 'editor') return null;
-  if (tab.root) return tab.root;
-  const w = useEditor.getState().workspaces[tabId];
-  const docId = w ? activeGroup(w).active : null;
+  const pane = useEditor.getState().panes[tabId];
+  const root = pane?.root ?? tab.root;
+  if (root) return root;
+  const docId = pane?.active ?? null;
   const ref = docId ? useEditor.getState().docs[docId]?.ref : null;
   return ref ? { source: ref.source, path: parentPath(ref.path) } : null;
 }
@@ -279,7 +280,7 @@ function TasksMode({ tabId, close }: { tabId: string; close: () => void }) {
   );
 }
 
-/** The quick-open dialog of the editor tab it was opened for. */
+/** The quick-open dialog of the editor pane it was opened for. */
 export function QuickOpen() {
   const { t } = useTranslation();
   const open = useEditor((s) => s.quickOpen);

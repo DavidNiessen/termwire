@@ -18,7 +18,7 @@ export type ShortcutGroup = 'tabs' | 'app' | 'terminal' | 'workspaces' | 'editor
 /**
  * `global` shortcuts work everywhere; `terminal` ones only while a terminal has focus (they
  * are handled by the terminal so the key is not also sent to the shell); `editor` ones only in
- * an editor tab.
+ * an editor pane (a tab of its own or a pane of a split).
  */
 export type ShortcutScope = 'global' | 'terminal' | 'editor';
 
@@ -447,7 +447,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+Shift+Enter'),
   },
-  // Editor (only in an editor tab; Mod+W closes the file, Mod+K and Mod+D go to the editor)
+  // Editor (only in an editor pane; Mod+W closes the file, Mod+K and Mod+D go to the editor).
+  // The sidebar, search, source control and problems keys open the project explorer's views.
   { id: 'save', label: 'shortcuts.save', group: 'editor', scope: 'editor', ...both('Mod+S') },
   {
     id: 'saveAs',
@@ -529,7 +530,7 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'editor',
     ...both('Mod+Shift+V'),
   },
-  // As in VS Code (Ctrl+` on every platform).
+  // As in VS Code (Ctrl+` on every platform): the terminal of the split, or a new one below.
   {
     id: 'toggleTerminal',
     label: 'shortcuts.toggleTerminal',

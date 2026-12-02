@@ -70,7 +70,7 @@ function formatTime(ms: number | null): string {
     : new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export function ArchiveViewer({ tabId, doc }: { tabId: string; doc: EditorDoc }) {
+export function ArchiveViewer({ paneId, doc }: { paneId: string; doc: EditorDoc }) {
   const { t } = useTranslation();
   const ref = doc.ref;
   const listing = useQuery({
@@ -134,7 +134,7 @@ export function ArchiveViewer({ tabId, doc }: { tabId: string; doc: EditorDoc })
     });
   const open = (node: ArchiveNode) => {
     if (node.kind === 'dir') toggle(node.path);
-    else if (node.kind === 'file' && node.entry) void openArchiveEntry(tabId, ref, node.entry);
+    else if (node.kind === 'file' && node.entry) void openArchiveEntry(paneId, ref, node.entry);
   };
   /** Moves the cursor to row `i` (selecting it, or extending the selection with Shift). */
   const moveTo = (i: number, extend: boolean) => {

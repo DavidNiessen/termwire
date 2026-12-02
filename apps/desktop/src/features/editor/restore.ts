@@ -3,55 +3,119 @@
  * Reopening editor tabs after unlocking (Settings → Editor → "Reopen files"): which folders and
  * files were open is kept in the device-only vault settings document `openFiles` (encrypted,
  * not synced). Only references are kept, never content; files of terminal sessions are left
- * out (sessions do not survive), and files are read when they are first shown.
+ * out (sessions do not survive), and files are read when they are first shown. Editor panes of
+ * splits are saved with their split (see `features/terminal/restore.ts`).
  */
 import { useEffect, useRef, useState } from 'react';
 
 import { commands } from '@/lib/ipc';
-import { useApp, type FileRef } from '@/stores/app';
+import { useApp, type EditorTab, type FileRef } from '@/stores/app';
 
 import { ensureDoc } from './documents';
 import { openEditorTab } from './open';
 import { useEditorSettings } from './settings';
-import { docKey, showDoc, useEditor } from './store';
+import { docKey, ensurePane, showDoc, useEditor } from './store';
 
 export const OPEN_FILES_DOC = 'openFiles';
 
-interface SavedEditorTab {
+/** An editor pane: its folder, its files in tab order, and which one shows. */
+export interface SavedEditor {
   title: string;
   root: FileRef | null;
-  /** Files of each group, in tab order. */
-  groups: FileRef[][];
-  /** The active file of each group (index into its files, or -1). */
-  active: number[];
+  files: FileRef[];
+  /** Index of the file shown (-1: none). */
+  active: number;
+  /** Index of the preview file (-1: none). */
+  preview?: number | undefined;
 }
 
 export interface SavedFiles {
-  tabs: SavedEditorTab[];
+  /** Editor tabs (older versions saved editor groups instead, see `migrateEditor`). */
+  tabs: unknown[];
   /** Recently opened files, newest first. */
   recent?: FileRef[];
 }
 
-const keep = (r: FileRef | null) => r !== null && r.source.type !== 'session';
+const keep = (r: FileRef | null | undefined): r is FileRef =>
+  Boolean(r) && r?.source.type !== 'session';
 
-/** What to save for the open editor tabs. */
+/** What to save for editor pane `tab` (`null` when it shows no file worth keeping). */
+export function saveEditor(tab: EditorTab): SavedEditor | null {
+  const { panes, docs } = useEditor.getState();
+  const p = panes[tab.id];
+  if (!p) return null;
+  const ids = p.docs.filter((d) => keep(docs[d]?.ref));
+  const files = ids.map((d) => docs[d]?.ref).filter(keep);
+  if (files.length === 0) return null;
+  const root = p.root ?? tab.root;
+  return {
+    title: tab.title,
+    root: keep(root) ? root : null,
+    files,
+    active: p.active ? ids.indexOf(p.active) : -1,
+    preview: p.preview ? ids.indexOf(p.preview) : -1,
+  };
+}
+
+function isRef(r: unknown): r is FileRef {
+  if (typeof r !== 'object' || r === null) return false;
+  const v = r as Record<string, unknown>;
+  const s = v.source as Record<string, unknown> | undefined;
+  return typeof v.path === 'string' && typeof s?.type === 'string';
+}
+
+/**
+ * A saved editor as this version knows it. Older versions saved editor tabs with groups side
+ * by side (`groups`, `active` per group): their files are merged into one pane, the first
+ * group's shown file stays shown.
+ */
+export function migrateEditor(saved: unknown): SavedEditor | null {
+  if (typeof saved !== 'object' || saved === null) return null;
+  const s = saved as Record<string, unknown>;
+  const title = typeof s.title === 'string' ? s.title : '';
+  const root = isRef(s.root) ? s.root : null;
+  if (Array.isArray(s.files)) {
+    const files = (s.files as unknown[]).filter(isRef);
+    return {
+      title,
+      root,
+      files,
+      active: typeof s.active === 'number' ? s.active : -1,
+      preview: typeof s.preview === 'number' ? s.preview : -1,
+    };
+  }
+  if (!Array.isArray(s.groups)) return null;
+  const groups = (s.groups as unknown[]).map((g) => (Array.isArray(g) ? g.filter(isRef) : []));
+  const actives = Array.isArray(s.active) ? (s.active as unknown[]) : [];
+  const files: FileRef[] = [];
+  for (const g of groups) {
+    for (const f of g) if (!files.some((x) => docKey(x) === docKey(f))) files.push(f);
+  }
+  const first = groups[0];
+  const index = typeof actives[0] === 'number' ? actives[0] : -1;
+  const shown = first?.[index];
+  const active = shown ? files.findIndex((f) => docKey(f) === docKey(shown)) : -1;
+  return { title, root, files, active, preview: -1 };
+}
+
+/** Opens the files of saved editor `saved` in editor pane `id` (read when they show). */
+export function restoreEditor(id: string, saved: SavedEditor): void {
+  ensurePane(id, saved.root);
+  const ids = saved.files.map((f) => ensureDoc(f, undefined, true));
+  const preview = ids[saved.preview ?? -1];
+  for (const d of ids) showDoc(id, d, d === preview);
+  const active = ids[saved.active] ?? ids[0];
+  if (active) showDoc(id, active, active === preview);
+}
+
+/** What to save for the open editor tabs (editor panes of splits are saved with the split). */
 export function snapshotFiles(): SavedFiles {
   const { tabs } = useApp.getState();
-  const { workspaces, docs } = useEditor.getState();
-  const out: SavedEditorTab[] = [];
+  const out: SavedEditor[] = [];
   for (const tab of tabs) {
-    if (tab.kind !== 'editor') continue;
-    const w = workspaces[tab.id];
-    if (!w) continue;
-    const groups = w.groups.map((g) =>
-      g.docs.map((d) => docs[d]?.ref ?? null).filter((r): r is FileRef => keep(r)),
-    );
-    const active = w.groups.map((g, i) => {
-      const ref = g.active ? docs[g.active]?.ref : null;
-      return ref ? (groups[i]?.findIndex((r) => r.path === ref.path) ?? -1) : -1;
-    });
-    if (!keep(tab.root) && groups.every((g) => g.length === 0)) continue;
-    out.push({ title: tab.title, root: keep(tab.root) ? tab.root : null, groups, active });
+    if (tab.kind !== 'editor' || tab.workspace) continue;
+    const saved = saveEditor(tab);
+    if (saved) out.push(saved);
   }
   const recent = useEditor
     .getState()
@@ -62,40 +126,11 @@ export function snapshotFiles(): SavedFiles {
 
 /** Opens the editor tabs of a snapshot (in the background, files read when shown). */
 export function restoreFiles(saved: SavedFiles): void {
-  for (const t of saved.tabs) {
-    const id = openEditorTab(t.root, t.title, true);
-    t.groups.forEach((files, gi) => {
-      let groupId = useEditor.getState().workspaces[id]?.groups[gi]?.id;
-      if (!groupId && gi > 0) {
-        // More groups than one: add them to the right.
-        useEditor.setState((s) => {
-          const w = s.workspaces[id];
-          if (!w) return s;
-          const g = {
-            id: `group-restored-${String(gi)}-${id}`,
-            docs: [],
-            active: null,
-            preview: null,
-          };
-          return {
-            workspaces: {
-              ...s.workspaces,
-              [id]: {
-                ...w,
-                groups: [...w.groups, g],
-                sizes: [...w.groups, g].map((_, _i, a) => 1 / a.length),
-              },
-            },
-          };
-        });
-        groupId = useEditor.getState().workspaces[id]?.groups[gi]?.id;
-      }
-      if (!groupId) return;
-      const ids = files.map((f) => ensureDoc(f, undefined, true));
-      for (const d of ids) showDoc(id, d, false, groupId);
-      const active = ids[t.active[gi] ?? -1];
-      if (active) showDoc(id, active, false, groupId);
-    });
+  for (const raw of saved.tabs) {
+    const t = migrateEditor(raw);
+    if (!t || t.files.length === 0) continue;
+    const id = openEditorTab(t.root, [], { title: t.title || undefined, background: true });
+    restoreEditor(id, t);
   }
 }
 
@@ -111,7 +146,7 @@ export function useEditorRestore(): void {
     if (loading || restored.current) return;
     restored.current = true;
     if (!enabled) return;
-    const hasTabs = useApp.getState().tabs.some((t) => t.kind === 'editor');
+    const hasTabs = useApp.getState().tabs.some((t) => t.kind === 'editor' && !t.workspace);
     void commands
       .getSettings(OPEN_FILES_DOC)
       .then((v) => {
@@ -151,7 +186,7 @@ export function useEditorRestore(): void {
       if (s.tabs !== prev.tabs) schedule();
     });
     const offEditor = useEditor.subscribe((s, prev) => {
-      if (s.workspaces !== prev.workspaces || s.recent !== prev.recent) schedule();
+      if (s.panes !== prev.panes || s.recent !== prev.recent) schedule();
     });
     return () => {
       offApp();

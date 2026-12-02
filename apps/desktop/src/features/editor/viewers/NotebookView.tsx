@@ -330,13 +330,11 @@ function Cells({ nb, doc }: { nb: Notebook; doc: EditorDoc }) {
 }
 
 export function NotebookView({
-  tabId,
-  groupId,
+  paneId,
   doc,
   visible,
 }: {
-  tabId: string;
-  groupId: string;
+  paneId: string;
   doc: EditorDoc;
   visible: boolean;
 }) {
@@ -349,8 +347,7 @@ export function NotebookView({
   if (mode === 'json')
     return (
       <DataView
-        tabId={tabId}
-        groupId={groupId}
+        paneId={paneId}
         doc={doc}
         visible={visible}
         flavour="json"

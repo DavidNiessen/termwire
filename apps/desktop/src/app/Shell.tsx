@@ -82,17 +82,17 @@ import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/te
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
 import { useTerminalFocusReturn } from '../features/terminal/focusReturn';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
-import { terminalOfTab } from '../features/workspaces/paneFocus';
+import { focusedPane, terminalOfTab } from '../features/workspaces/paneFocus';
 import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
-import { EditorView } from '../features/editor/EditorView';
+import { EditorPane } from '../features/editor/EditorPane';
 import { EditorMenuHost } from '../features/editor/editorMenu';
 import { QuickOpen } from '../features/editor/QuickOpen';
 import { closeDoc, takeClosedFile } from '../features/editor/documents';
 import { openInEditor } from '../features/editor/open';
 import { watchEditorTabs } from '../features/editor/lifecycle';
 import { useEditorRestore } from '../features/editor/restore';
-import { activeGroup, useEditor } from '../features/editor/store';
+import { useEditor } from '../features/editor/store';
 import { SerialDialog } from '../features/terminal/SerialDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
@@ -210,14 +210,14 @@ function useShortcuts(onLock: () => void) {
         case 'closeTab': {
           const id = currentTabId();
           const tab = s.tabs.find((x) => x.id === id);
-          const editor = tab?.kind === 'editor' ? useEditor.getState().workspaces[tab.id] : null;
-          const doc = editor ? activeGroup(editor) : null;
-          // In a split, Mod+W closes the focused pane, as in other terminal apps; in an editor
-          // tab it closes the file.
-          if (tab?.kind === 'workspace' && tab.focused && tab.panes.length > 1) {
+          const pane = id ? focusedPane(s.tabs, id) : null;
+          const doc = pane?.kind === 'editor' ? useEditor.getState().panes[pane.id]?.active : null;
+          // In an editor, Mod+W closes the file (the pane goes with its last file); in a split
+          // it closes the focused pane, as in other terminal apps.
+          if (pane && doc) {
+            void closeDoc(pane.id, doc);
+          } else if (tab?.kind === 'workspace' && tab.focused && tab.panes.length > 1) {
             requestClose(tab.id, tab.focused);
-          } else if (tab && doc?.active) {
-            void closeDoc(tab.id, doc.id, doc.active);
           } else if (id) requestClose(id);
           break;
         }
@@ -225,7 +225,13 @@ function useShortcuts(onLock: () => void) {
         case 'splitDown': {
           const id = currentTabId();
           const kind = s.tabs.find((x) => x.id === id)?.kind;
-          if (id && (kind === 'terminal' || kind === 'explorer' || kind === 'workspace')) {
+          if (
+            id &&
+            (kind === 'terminal' ||
+              kind === 'explorer' ||
+              kind === 'editor' ||
+              kind === 'workspace')
+          ) {
             splitPane(id, action === 'splitRight' ? 'right' : 'bottom');
           } else handled = false;
           break;
@@ -263,12 +269,21 @@ function useShortcuts(onLock: () => void) {
           break;
         }
         case 'reopenTab': {
-          // In an editor tab, the file closed last there comes back first.
+          // In an editor, the file closed last comes back first; elsewhere the tab or pane
+          // closed last, else the file closed last (beside where you are).
           const id = currentTabId();
-          const ref =
-            s.tabs.find((x) => x.id === id)?.kind === 'editor' && id ? takeClosedFile(id) : null;
-          if (ref && id) openInEditor({ ...ref, tabId: id });
-          else s.reopenClosed();
+          const pane = id ? focusedPane(s.tabs, id) : null;
+          if (pane?.kind === 'editor') {
+            const ref = takeClosedFile();
+            if (ref) {
+              openInEditor({ ...ref, tabId: pane.id });
+              break;
+            }
+          }
+          if (!s.reopenClosed()) {
+            const ref = takeClosedFile();
+            if (ref) openInEditor(ref);
+          }
           break;
         }
         case 'duplicateTab': {
@@ -392,7 +407,7 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
             {active &&
             explorerOpen &&
             bp !== 'phone' &&
-            (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
+            (tab.kind === 'terminal' || tab.kind === 'workspace' || tab.kind === 'editor') ? (
               <ExplorerSidebar />
             ) : null}
             <div className="min-w-0 flex-1">
@@ -410,7 +425,12 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
                   <ExplorerPane pane={tab} />
                 </div>
               ) : null}
-              {tab.kind === 'editor' ? <EditorView tab={tab} active={active} /> : null}
+              {tab.kind === 'editor' ? (
+                // A tab or pane dragged onto an editor tab splits it.
+                <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
+                  <EditorPane tab={tab} active={active} />
+                </div>
+              ) : null}
             </div>
             {active &&
             sidePanelOpen &&
@@ -532,7 +552,12 @@ function ExplorerSheet() {
   const bp = useBreakpoint();
   const tab = useApp((s) => s.tabs.find((x) => x.id === s.activeTab));
   const open = useExplorer((s) => s.open);
-  if (bp !== 'phone' || !open || !tab || (tab.kind !== 'terminal' && tab.kind !== 'workspace'))
+  if (
+    bp !== 'phone' ||
+    !open ||
+    !tab ||
+    (tab.kind !== 'terminal' && tab.kind !== 'workspace' && tab.kind !== 'editor')
+  )
     return null;
   return (
     <Sheet
@@ -597,6 +622,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
     ...(active ? [{ separator: true as const }, ...tabItems] : []),
   ];
   const terminalLike = active?.kind === 'terminal' || active?.kind === 'workspace';
+  const explorerHere = terminalLike || active?.kind === 'editor';
   return (
     <div className="safe-top border-border bg-surface-1 glass relative z-10 flex shrink-0 items-center gap-1 border-b px-1.5 py-1">
       <BarButton label={t('common.back')} onClick={onBack}>
@@ -640,7 +666,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
           );
         })}
       </div>
-      {terminalLike ? (
+      {explorerHere ? (
         <BarButton
           label={t('explorer.toggle')}
           pressed={explorerOpen}
