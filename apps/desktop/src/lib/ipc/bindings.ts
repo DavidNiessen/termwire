@@ -366,6 +366,15 @@ export const commands = {
 	fsReadRange: (source: FsSource, path: string, offset: number | null, length: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("fs_read_range", { source, path, offset, length }, options),
 	/**  A token the webview can load `path` with through the `twfile:` scheme. */
 	mediaToken: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("media_token", { source, path }, options),
+	/**  Lists the files under `root` (for "Go to file"). */
+	fsFind: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundFiles>("fs_find", { source, root }, options),
+	/**
+	 *  Searches the files under `query.root` for `query.pattern`, streaming matches to `channel`
+	 *  until done, the result limit, or [`fs_search_cancel`] with the same `search_id`.
+	 */
+	fsSearch: (query: SearchQuery_Deserialize, searchId: string, channel: Channel<SearchEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_search", { query, searchId, channel }, options),
+	/**  Stops search `search_id`. */
+	fsSearchCancel: (searchId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("fs_search_cancel", { searchId }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -841,6 +850,13 @@ export type ForwardStatus = {
 	ruleId: string,
 	connections: number,
 	localAddr: string,
+};
+
+export type FoundFiles = {
+	/**  Paths relative to the root, with `/` separators, sorted. */
+	files: string[],
+	/**  Stopped at the limit: more files exist. */
+	truncated: boolean,
 };
 
 export type FsListing = FsListing_Serialize | FsListing_Deserialize;
@@ -2005,6 +2021,56 @@ export type SavedFile_Serialize = {
 	size: number | null,
 	modified: number | null,
 	version: string,
+};
+
+export type SearchEvent = SearchEvent_Serialize | SearchEvent_Deserialize;
+
+export type SearchEvent_Deserialize = { type: "matches"; matches: SearchMatch[] } | { type: "done"; files: number; matches: number; truncated: boolean; cancelled: boolean; error?: string | null };
+
+export type SearchEvent_Serialize = { type: "matches"; matches: SearchMatch[] } | { type: "done"; files: number; matches: number; truncated: boolean; cancelled: boolean; error: string | null };
+
+export type SearchMatch = {
+	/**  Full path of the file. */
+	path: string,
+	/**  1-based line and column (columns count UTF-16 code units, as the editor does). */
+	line: number,
+	column: number,
+	/**  Length of the match in UTF-16 code units. */
+	length: number,
+	/**  The line (or the part of a long line around the match). */
+	preview: string,
+	/**  Where the match starts in `preview` (UTF-16 code units). */
+	previewStart: number,
+};
+
+export type SearchQuery = SearchQuery_Serialize | SearchQuery_Deserialize;
+
+export type SearchQuery_Deserialize = {
+	source: FsSource,
+	root: string,
+	pattern: string,
+	regex: boolean,
+	caseSensitive: boolean,
+	wholeWord: boolean,
+	/**  Comma-separated globs a file must match (`*.ts, src/**`); empty: every file. */
+	include: string,
+	/**  Comma-separated globs of files and folders to leave out. */
+	exclude: string,
+	maxResults?: number | null,
+};
+
+export type SearchQuery_Serialize = {
+	source: FsSource,
+	root: string,
+	pattern: string,
+	regex: boolean,
+	caseSensitive: boolean,
+	wholeWord: boolean,
+	/**  Comma-separated globs a file must match (`*.ts, src/**`); empty: every file. */
+	include: string,
+	/**  Comma-separated globs of files and folders to leave out. */
+	exclude: string,
+	maxResults: number | null,
 };
 
 /**  Identifier of a secret blob stored in the vault (password, private key, token). */

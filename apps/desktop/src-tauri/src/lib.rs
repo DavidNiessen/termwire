@@ -35,8 +35,8 @@ mod unlock;
 
 use commands::{
     agent as agent_cmd, ai, complete, data, editor, entities, files, forwarding, keys,
-    launch as launch_cmd, logs, platform, runbooks, sessions as session_cmd, sync as sync_cmd,
-    update, vault as vault_cmd,
+    launch as launch_cmd, logs, platform, runbooks, search, sessions as session_cmd,
+    sync as sync_cmd, update, vault as vault_cmd,
 };
 use state::AppState;
 use tauri::Manager;
@@ -167,6 +167,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             editor::fs_write_text,
             editor::fs_read_range,
             media::media_token,
+            search::fs_find,
+            search::fs_search,
+            search::fs_search_cancel,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,
@@ -305,6 +308,7 @@ pub fn run() {
         app.manage(files::FilesState::new());
         app.manage(editor::EditorState::default());
         app.manage(media::MediaState::default());
+        app.manage(search::SearchState::default());
         app.manage(complete::CompletionState::default());
         app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());

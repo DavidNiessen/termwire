@@ -486,6 +486,70 @@ export const editorFsHandlers: Record<string, Handler> = {
     }
     return url;
   },
+  fs_find: (a) => {
+    const fs = fsOf(a.source as Source);
+    const root = norm(a.root as string);
+    const files = subtree(fs, root)
+      .filter((p) => fs.nodes.get(p)?.kind === 'file')
+      .map((p) => p.slice(root === '/' ? 1 : root.length + 1))
+      .sort();
+    return { files, truncated: false };
+  },
+  fs_search: (a) => {
+    const q = a.query as {
+      source: Source;
+      root: string;
+      pattern: string;
+      regex: boolean;
+      caseSensitive: boolean;
+      wholeWord: boolean;
+    };
+    const channel = a.channel as { onmessage: (m: unknown) => void };
+    const fs = fsOf(q.source);
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let src = q.regex ? q.pattern : esc(q.pattern);
+    if (q.wholeWord) src = `\\b(?:${src})\\b`;
+    let re: RegExp;
+    try {
+      re = new RegExp(src, q.caseSensitive ? 'g' : 'gi');
+    } catch (e) {
+      throw fail('invalid', (e as Error).message);
+    }
+    const matches: unknown[] = [];
+    let files = 0;
+    for (const p of subtree(fs, norm(q.root))) {
+      const node = fs.nodes.get(p);
+      if (node?.kind !== 'file' || !node.content) continue;
+      files++;
+      const text = new TextDecoder().decode(node.content);
+      text.split('\n').forEach((line, i) => {
+        for (const m of line.matchAll(re)) {
+          if (!m[0]) continue;
+          matches.push({
+            path: p,
+            line: i + 1,
+            column: m.index + 1,
+            length: m[0].length,
+            preview: line,
+            previewStart: m.index,
+          });
+        }
+      });
+    }
+    window.setTimeout(() => {
+      if (matches.length > 0) channel.onmessage({ type: 'matches', matches });
+      channel.onmessage({
+        type: 'done',
+        files,
+        matches: matches.length,
+        truncated: false,
+        cancelled: false,
+        error: null,
+      });
+    }, 50);
+    return null;
+  },
+  fs_search_cancel: () => null,
   fs_read_range: (a) => {
     const p = norm(a.path as string);
     const bytes = bytesOf(fileNode(fsOf(a.source as Source), p), p);
