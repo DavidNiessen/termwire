@@ -17,6 +17,9 @@ fuzz_target!(|data: &[u8]| {
     let _ = g::known_hosts_names(&s);
     let _ = g::etc_hosts(&s);
     let _ = g::service_names(s.lines());
+    let _ = g::workspace_projects(&s);
+    let _ = g::dir_values(term_intel::ArgKind::Version, s.lines());
+    let _ = g::dir_values(term_intel::ArgKind::Project, s.lines());
     let refs = g::git_refs(&g::GitFiles {
         head: s.to_string(),
         packed_refs: s.to_string(),
