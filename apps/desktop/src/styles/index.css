@@ -994,6 +994,27 @@
   animation: none;
 }
 
+/*
+ * While a divider or the explorer's edge is dragged (lib/layoutDrag.ts): the lights hold still
+ * (the frosted panes over them need not be blurred again every frame on top of the resize),
+ * the page shows the resize cursor (the dragged edge captures the pointer) and no text gets
+ * selected. Only these elements' styles change when a drag starts or ends.
+ */
+:root[data-layout-drag] .ambient-wander,
+:root[data-layout-drag] .ambient-blob {
+  animation-play-state: paused;
+}
+:root[data-layout-drag] body {
+  user-select: none;
+  -webkit-user-select: none;
+}
+:root[data-layout-drag='x'] body {
+  cursor: col-resize;
+}
+:root[data-layout-drag='y'] body {
+  cursor: row-resize;
+}
+
 @keyframes ambient-path-1 {
   0%,
   100% {

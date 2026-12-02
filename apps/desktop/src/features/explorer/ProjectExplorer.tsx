@@ -637,15 +637,11 @@ export function ExplorerSidebar() {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
-      document.body.style.removeProperty('cursor');
-      document.body.style.removeProperty('user-select');
       if (next !== startWidth) useExplorer.getState().setWidth(next);
       endDrag();
     };
-    // Terminals beside it fit their new size once, when the drag ends.
-    const endDrag = beginLayoutDrag();
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
+    // Terminals beside it fit their new size (and editors lay out) once, when the drag ends.
+    const endDrag = beginLayoutDrag('x');
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);

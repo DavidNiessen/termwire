@@ -15,6 +15,7 @@ import { useSettings } from '@/lib/queries';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../../terminal/settings';
 import { AgentProposalBar } from '../AgentProposalBar';
 import { editorOptions } from '../CodeEditor';
+import { followSize } from '../followSize';
 import { modelOf } from '../documents';
 import { loadMonaco } from '../monaco/loader';
 import { THEME_NAME } from '../monaco/theme';
@@ -50,6 +51,7 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
     let disposed = false;
     let instance: MonacoEditor.IStandaloneDiffEditor | null = null;
     let untrack: (() => void) | null = null;
+    let unfollow: (() => void) | null = null;
     void loadMonaco().then((m) => {
       if (disposed || !host.current) return;
       instance = m.editor.createDiffEditor(host.current, {
@@ -61,11 +63,13 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
         ignoreTrimWhitespace: false,
       });
       untrack = trackDiffEditor(instance);
+      unfollow = followSize(instance, host.current);
       setEd(instance);
     });
     return () => {
       disposed = true;
       untrack?.();
+      unfollow?.();
       instance?.dispose();
       temp.model?.dispose();
       temp.model = null;
@@ -171,7 +175,7 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
         </div>
       )}
       <div className="relative min-h-0 flex-1">
-        <div ref={host} className="absolute inset-0" />
+        <div ref={host} className="absolute inset-0 overflow-hidden" />
         {!ready ? (
           <div className="absolute inset-0 flex items-center justify-center">
             <Spinner />

@@ -347,10 +347,8 @@ function Divider({
       });
       el.setAttribute('aria-valuenow', String(dividerValue(s, index)));
     };
-    // Terminals fit their new size once, when the drag ends.
-    const endDrag = beginLayoutDrag();
-    document.body.style.cursor = row ? 'col-resize' : 'row-resize';
-    document.body.style.userSelect = 'none';
+    // Terminals fit their new size (and editors lay out) once, when the drag ends.
+    const endDrag = beginLayoutDrag(row ? 'x' : 'y');
     el.dataset.active = 'true';
     const move = (ev: globalThis.PointerEvent) => {
       if (total <= 0 || boxes.length !== startSizes.length) return;
@@ -364,8 +362,6 @@ function Divider({
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       delete el.dataset.active;
-      document.body.style.removeProperty('cursor');
-      document.body.style.removeProperty('user-select');
       // (Nothing to store if the split is gone.)
       if (el.isConnected) {
         if (next?.some((s, i) => s !== startSizes[i])) apply(next);

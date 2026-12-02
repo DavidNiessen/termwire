@@ -27,6 +27,7 @@ import { installEditorMenu } from './editorMenu';
 import { installImagePaste } from './pasteImage';
 import { runFile, runSelection } from './run';
 import { enableVim } from './vim';
+import { followSize } from './followSize';
 import { syncEmmet } from './emmet';
 import {
   currentEditorSettings,
@@ -101,7 +102,8 @@ export function editorOptions(
     smoothScrolling: s.smoothScrolling,
     scrollBeyondLastLine: false,
     padding: { top: 10, bottom: 10 },
-    automaticLayout: true,
+    // Laid out by followSize instead (not every frame while a divider is dragged).
+    automaticLayout: false,
     fixedOverflowWidgets: true,
     mouseWheelZoom: true,
     renderLineHighlight: 'all',
@@ -298,6 +300,7 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
   useEffect(() => {
     let disposed = false;
     let instance: MonacoEditor.IStandaloneCodeEditor | null = null;
+    let unfollow: (() => void) | null = null;
     void loadMonaco().then((m) => {
       if (disposed || !host.current) return;
       instance = m.editor.create(host.current, {
@@ -305,6 +308,7 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
         model: null,
         theme: THEME_NAME,
       });
+      unfollow = followSize(instance, host.current);
       editors.set(paneId, instance);
       addRunActions(instance, paneId);
       addAiActions(m, instance, paneId);
@@ -315,6 +319,7 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
     });
     return () => {
       disposed = true;
+      unfollow?.();
       if (instance) {
         const current = shown.current;
         if (current) viewStates.set(`${paneId}\n${current}`, instance.saveViewState());
@@ -415,7 +420,8 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
     <div className={cn('relative h-full min-h-0 w-full', className)}>
       <div
         ref={host}
-        className={cn('absolute inset-x-0 top-0', vim ? 'bottom-6' : 'bottom-0')}
+        // (Clips the editor while a drag keeps its size, see followSize.)
+        className={cn('absolute inset-x-0 top-0 overflow-hidden', vim ? 'bottom-6' : 'bottom-0')}
         data-editor-code={paneId}
         // Vim's control keys stay with the editor (see `editorKeeps`).
         data-vim={vim ? '' : undefined}
