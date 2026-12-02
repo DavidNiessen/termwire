@@ -210,6 +210,42 @@ test.describe('editor', () => {
     await expect.poll(markers).toBe(0);
   });
 
+  test('edits an image: rotate, crop, resize and save', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', HOME);
+    await quickOpen(page, 'sunrise.png');
+    await expect(page.getByRole('img', { name: 'sunrise.png' })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit image' }).click();
+    await expect(page.getByText('48 × 32')).toBeVisible();
+    await page.getByRole('button', { name: 'Rotate right' }).click();
+    await expect(page.getByText('32 × 48')).toBeVisible();
+    await expect(docTab(page, 'sunrise.png')).toHaveAttribute('data-dirty', 'true');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByText('48 × 32')).toBeVisible();
+    await page.getByRole('button', { name: 'Crop', exact: true }).click();
+    await page.getByLabel('Aspect ratio').selectOption('1:1');
+    await page.getByRole('button', { name: 'Crop', exact: true }).click();
+    await expect(page.getByText('32 × 32')).toBeVisible();
+    await page.getByRole('button', { name: 'Resize' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Resize image' });
+    await dialog.getByLabel('Width').fill('16');
+    await dialog.getByLabel('Width').press('Tab');
+    await expect(dialog.getByLabel('Height')).toHaveValue('16');
+    await dialog.getByRole('button', { name: 'Resize' }).click();
+    await expect(page.getByText('16 × 16')).toBeVisible();
+    await page.keyboard.press('Control+s');
+    await expect(docTab(page, 'sunrise.png')).not.toHaveAttribute('data-dirty');
+    // The file is a 16 × 16 PNG now (width and height are bytes 16–23 of the header).
+    const header = await invoke<string>(page, 'fs_read_range', {
+      source: { type: 'local' },
+      path: `${HOME}/Pictures/sunrise.png`,
+      offset: 0,
+      length: 24,
+    });
+    const bytes = Buffer.from(header, 'base64');
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([16, 16]);
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

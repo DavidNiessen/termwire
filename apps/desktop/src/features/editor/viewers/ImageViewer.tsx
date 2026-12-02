@@ -4,7 +4,7 @@
  * with the buttons, Ctrl/⌘ + wheel or pinch, drag to pan, and a choice of backgrounds for
  * transparent images. SVGs are shown as images, so their scripts never run.
  */
-import { Maximize, Minus, Plus, RotateCw, Scan, SquareDashed } from 'lucide-react';
+import { Maximize, Minus, Pencil, Plus, RotateCw, Scan, SquareDashed } from 'lucide-react';
 import {
   useEffect,
   useRef,
@@ -19,6 +19,9 @@ import { cn } from '@/lib/cn';
 
 import type { EditorDoc } from '../store';
 import { BarText, formatBytes, Gap, ToolButton, useMediaUrl, ViewerBar } from './common';
+import { ImageEditor } from './ImageEditor';
+import { editable } from './imageOps';
+import { useImageSessions } from './imageSessions';
 import { ViewerError } from './ViewerError';
 
 type Background = 'checker' | 'dark' | 'light';
@@ -30,6 +33,14 @@ const BACKGROUNDS: Record<Background, string> = {
 };
 
 export function ImageViewer({ doc }: { doc: EditorDoc }) {
+  // An edit session (kept while switching between files) shows the editor.
+  const [editing, setEditing] = useState(false);
+  const hasSession = useImageSessions((s) => doc.id in s.sessions);
+  if (editing || hasSession) return <ImageEditor doc={doc} onDone={() => setEditing(false)} />;
+  return <ImageView doc={doc} onEdit={() => setEditing(true)} />;
+}
+
+function ImageView({ doc, onEdit }: { doc: EditorDoc; onEdit: () => void }) {
   const { t } = useTranslation();
   const url = useMediaUrl(doc);
   const [fit, setFit] = useState(true);
@@ -125,6 +136,11 @@ export function ImageViewer({ doc }: { doc: EditorDoc }) {
         >
           <SquareDashed />
         </ToolButton>
+        {doc.ref && editable(doc.ref.path) ? (
+          <ToolButton label={t('imageEdit.edit')} onClick={onEdit}>
+            <Pencil />
+          </ToolButton>
+        ) : null}
         <Gap />
         {size ? <BarText>{`${String(size.w)} × ${String(size.h)}`}</BarText> : null}
         <BarText>{formatBytes(doc.size)}</BarText>

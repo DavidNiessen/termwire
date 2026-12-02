@@ -117,6 +117,12 @@ Files that are not text open in a viewer; **Open as text** or **Show as hex** is
 
 Media from servers streams over the session's SFTP channel, with seeking. Which video and audio formats play depends on the system's web view: on Linux, the GStreamer plugins (for example `gst-libav`) add formats. SVG files are shown as images, so scripts in them never run.
 
+### Editing images
+
+**Edit image** (the pencil in the image viewer) opens PNG, JPEG, WebP, GIF, BMP, AVIF and ICO files for simple edits: **Rotate left/right**, **Flip horizontally/vertically**, **Crop** (drag a frame, move it or pull its corners; free or at 1:1, 4:3, 3:2, 16:9 or 9:16; <kbd>Enter</kbd> crops, <kbd>Esc</kbd> cancels) and **Resize** (with or without keeping the aspect ratio). <kbd>Mod</kbd>+<kbd>Z</kbd> and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo and redo the last twelve steps.
+
+Save with **Save** or <kbd>Mod</kbd>+<kbd>S</kbd>, like any file: the edited image is written safely to the same file, on this device or on a server, and unsaved edits are asked about when you close the file. PNG, JPEG (with a white background for transparent areas) and WebP are written in their own format; for other formats use **Save as** with a `.png`, `.jpg` or `.webp` name. **Discard edits** goes back to the file as it is. Switching to another file keeps your edits until you come back. Images up to 64 MB and 64 megapixels can be edited.
+
 ## Language servers
 
 On desktop, a **language server** installed on your computer adds completion, hover, signature help, go to definition, declaration, type definition and implementation, references, highlights, outline, rename, formatting, quick fixes, inlay hints and diagnostics for its language. Termwire knows these, and finds them on your `PATH`:

@@ -1864,5 +1864,29 @@
     },
     "logTitle": "{{server}} log",
     "logEmpty": "Nothing logged yet."
+  },
+  "imageEdit": {
+    "edit": "Edit image",
+    "undo": "Undo",
+    "redo": "Redo",
+    "rotateLeft": "Rotate left",
+    "rotateRight": "Rotate right",
+    "flipH": "Flip horizontally",
+    "flipV": "Flip vertically",
+    "crop": "Crop",
+    "applyCrop": "Crop",
+    "aspect": "Aspect ratio",
+    "free": "Free",
+    "resize": "Resize",
+    "resizeTitle": "Resize image",
+    "current": "Now {{w}} × {{h}} pixels.",
+    "width": "Width",
+    "height": "Height",
+    "keepAspect": "Keep aspect ratio",
+    "discard": "Discard edits",
+    "close": "Stop editing",
+    "tooLarge": "This image is too large to edit here.",
+    "notReady": "The image is still loading.",
+    "formatUnsupported": "This format can't be written here. Use Save as with a .png, .jpg or .webp name."
   }
 }

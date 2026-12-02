@@ -395,9 +395,103 @@ export interface SaveOptions {
   where?: FileRef | null;
 }
 
+/** Encodes an edited binary document (an image) for the file at `path`. */
+export type BinaryEncoder = (path: string) => Promise<Uint8Array>;
+
+const binaryEncoders = new Map<string, BinaryEncoder>();
+
+/**
+ * Lets `saveDoc` save document `id` from binary content (the image editor). Returns the
+ * function that takes it back.
+ */
+export function registerBinaryEncoder(id: string, encode: BinaryEncoder): () => void {
+  binaryEncoders.set(id, encode);
+  return () => {
+    if (binaryEncoders.get(id) === encode) binaryEncoders.delete(id);
+  };
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Saves a binary document (see [`registerBinaryEncoder`]). */
+async function saveBinary(
+  doc: EditorDoc,
+  encode: BinaryEncoder,
+  opts: SaveOptions,
+): Promise<boolean> {
+  let ref = doc.ref;
+  let mode: SaveMode =
+    opts.force || !doc.version
+      ? { type: 'overwrite' }
+      : { type: 'unchanged', version: doc.version };
+  if (!ref || opts.saveAs) {
+    const source = ref?.source ?? opts.where?.source ?? { type: 'local' as const };
+    const dir = ref ? ref.path.replace(/[\\/][^\\/]*$/, '') : (opts.where?.path ?? null);
+    const path = await askSavePath(doc, source, dir);
+    if (!path) return false;
+    ref = { source, path };
+    mode = { type: 'overwrite' };
+  }
+  updateDoc(doc.id, { saving: true });
+  try {
+    const { staged, rest } = await stage(toBase64(await encode(ref.path)));
+    const saved = await commands.fsWriteText({
+      source: ref.source,
+      path: ref.path,
+      text: rest,
+      encoding: 'base64',
+      mode,
+      staged,
+    });
+    if (docKey(ref) === doc.id) {
+      updateDoc(doc.id, {
+        saving: false,
+        dirty: false,
+        version: saved.version,
+        size: saved.size,
+        changedOnDisk: false,
+        deleted: false,
+      });
+    } else {
+      // Saved under another name: the original file keeps its content; show the new one.
+      updateDoc(doc.id, { saving: false });
+      ensureDoc(ref);
+      rememberRecent(ref);
+      savedAs.forEach((l) => l(doc.id, docKey(ref)));
+    }
+    if (!opts.quiet) toast.success(i18n.t('editor.saved', { name: fileName(ref.path) }));
+    return true;
+  } catch (e) {
+    updateDoc(doc.id, { saving: false });
+    const code = (e as { code?: string } | null)?.code;
+    if (code === 'conflict' && mode.type === 'unchanged') {
+      updateDoc(doc.id, { changedOnDisk: true });
+      toast.error(i18n.t('editor.conflict', { name: doc.name }));
+    } else {
+      toast.error(i18n.t('editor.saveFailed', { name: doc.name, error: errorMessage(e) }));
+    }
+    return false;
+  }
+}
+
+const savedAs = new Set<(from: string, to: string) => void>();
+
+/** Calls `listener` when a binary document was saved under another name (from, to ids). */
+export function onSavedAs(listener: (from: string, to: string) => void): () => void {
+  savedAs.add(listener);
+  return () => savedAs.delete(listener);
+}
+
 /** Saves a document. Resolves `true` once it is saved. */
 export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boolean> {
   const doc = useEditor.getState().docs[id];
+  const encode = binaryEncoders.get(id);
+  if (doc && encode && !doc.saving) return saveBinary(doc, encode, opts);
   const model = models.get(id);
   if (!doc || !model || doc.saving) return false;
   let ref = doc.ref;

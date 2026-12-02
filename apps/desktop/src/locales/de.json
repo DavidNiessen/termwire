@@ -1864,5 +1864,29 @@
     },
     "logTitle": "Protokoll von {{server}}",
     "logEmpty": "Noch nichts protokolliert."
+  },
+  "imageEdit": {
+    "edit": "Bild bearbeiten",
+    "undo": "Rückgängig",
+    "redo": "Wiederholen",
+    "rotateLeft": "Nach links drehen",
+    "rotateRight": "Nach rechts drehen",
+    "flipH": "Horizontal spiegeln",
+    "flipV": "Vertikal spiegeln",
+    "crop": "Zuschneiden",
+    "applyCrop": "Zuschneiden",
+    "aspect": "Seitenverhältnis",
+    "free": "Frei",
+    "resize": "Größe ändern",
+    "resizeTitle": "Bildgröße ändern",
+    "current": "Jetzt {{w}} × {{h}} Pixel.",
+    "width": "Breite",
+    "height": "Höhe",
+    "keepAspect": "Seitenverhältnis beibehalten",
+    "discard": "Änderungen verwerfen",
+    "close": "Bearbeiten beenden",
+    "tooLarge": "Dieses Bild ist zu groß, um es hier zu bearbeiten.",
+    "notReady": "Das Bild wird noch geladen.",
+    "formatUnsupported": "Dieses Format kann hier nicht geschrieben werden. Nutze Speichern unter mit einem Namen auf .png, .jpg oder .webp."
   }
 }
