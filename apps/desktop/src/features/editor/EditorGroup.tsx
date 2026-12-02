@@ -38,7 +38,7 @@ import { breadcrumbs } from '../sftp/SftpView';
 import { parentDir } from '../sftp/paths';
 import { closeDoc, closeDocs, reloadDoc, saveDoc, switchViewer } from './documents';
 import { EmptyGroup } from './EmptyGroup';
-import { hasSource, viewerFor } from './fileTypes';
+import { hasSource, isTextual, viewerFor } from './fileTypes';
 import { openDiffWithDisk } from './diff';
 import { GitLetter } from './git/GitLetter';
 import { useFileDecoration } from './git/status';
@@ -503,8 +503,7 @@ export function EditorGroupView({
         {
           label: t('editor.saveAs'),
           shortcut: hint('saveAs'),
-          disabled:
-            active.viewer !== 'text' && active.viewer !== 'markdown' && active.viewer !== 'table',
+          disabled: !isTextual(active.viewer),
           onSelect: () => void saveDoc(active.id, { saveAs: true }),
         },
         ...(active.ref

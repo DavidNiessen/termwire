@@ -1005,7 +1005,7 @@
     "findInFiles": "Find in files",
     "problems": "Show problems",
     "splitEditor": "Split editor",
-    "markdownPreview": "Toggle Markdown preview",
+    "markdownPreview": "Toggle Markdown preview or data tree",
     "toggleTerminal": "Toggle terminal",
     "runFile": "Run file in terminal",
     "runSelection": "Run selection in terminal"
@@ -1845,6 +1845,48 @@
     "exportExists": "Replace the existing file?",
     "overwrite": "Replace"
   },
+  "data": {
+    "mode": "Data view",
+    "tree": "Tree",
+    "treeOf": "Data tree of {{name}}",
+    "root": "root",
+    "filter": "Filter keys and values",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "matches_one": "{{count}} match",
+    "matches_other": "{{count}} matches",
+    "noMatches": "Nothing matches the filter.",
+    "keys_one": "{{count}} key",
+    "keys_other": "{{count}} keys",
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items",
+    "copyJsonPath": "Copy path {{path}}",
+    "copyJqPath": "Copy jq path {{path}}",
+    "copyValue": "Copy value",
+    "reveal": "Reveal in editor",
+    "nodeActions": "Node actions",
+    "parseError": "Line {{line}}, column {{column}}: {{error}}",
+    "goToError": "Go to error",
+    "commands": "Data commands",
+    "format": "Format JSON",
+    "minify": "Minify JSON",
+    "sortKeys": "Sort keys",
+    "showTree": "Show data tree",
+    "commandFailed": "Can't rewrite the document: line {{line}}, column {{column}}: {{error}}"
+  },
+  "notebook": {
+    "mode": "Notebook view",
+    "notebook": "Notebook",
+    "json": "JSON",
+    "cells_one": "{{count}} cell",
+    "cells_other": "{{count}} cells",
+    "moreCells_one": "{{count}} more cell",
+    "moreCells_other": "{{count}} more cells",
+    "imageOutput": "Image output",
+    "showAll": "Show all ({{size}} KB)",
+    "invalid": "The notebook does not parse ({{error}}); showing the last version that did.",
+    "showJson": "Show JSON"
+  },
   "viewer": {
     "kinds": {
       "text": "text",
@@ -1855,7 +1897,8 @@
       "pdf": "PDF",
       "table": "table",
       "hex": "hex",
-      "log": "log"
+      "log": "log",
+      "notebook": "notebook"
     },
     "cannotShow": "Can't show {{name}}",
     "imageFailed": "The image could not be decoded. It may be damaged or in a format this system can't show.",

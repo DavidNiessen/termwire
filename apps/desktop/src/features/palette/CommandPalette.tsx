@@ -54,6 +54,9 @@ import { formatShortcut, usePlatform } from '@/lib/platform';
 import { FILES_TAB, VAULT_TAB, useApp } from '@/stores/app';
 
 import { editorOfGroup } from '../editor/CodeEditor';
+import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../editor/dataCommands';
+import { dataFlavour } from '../editor/fileTypes';
+import { setDataMode } from '../editor/viewers/DataView';
 import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { pickFile, pickFolder } from '../editor/pickers';
@@ -150,6 +153,9 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
       ? editorOfGroup(group.id)
       : null;
   const textDoc = doc && (doc.viewer === 'text' || doc.viewer === 'markdown') ? doc : null;
+  // JSON and YAML documents: the data tree and the commands that rewrite them.
+  const dataDoc = textDoc?.viewer === 'text' ? textDoc : null;
+  const flavour = dataDoc ? dataFlavour(dataDoc.name, dataDoc.language) : null;
   /** Runs a Monaco action in the focused editor once the palette has closed. */
   const monacoAction = (id: string, label: string, icon: ReactNode, keywords: string[] = []) =>
     group && textDoc
@@ -433,6 +439,24 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 'monaco',
                 'command',
               ])}
+              {dataDoc && flavour
+                ? action(t('data.showTree'), <ListTree />, () => setDataMode(dataDoc.id, 'split'), [
+                    'json',
+                    'yaml',
+                    'tree',
+                    'structure',
+                  ])
+                : null}
+              {dataDoc && flavour && !dataDoc.readOnly
+                ? dataCommandsFor(flavour).map((c) =>
+                    action(
+                      t(DATA_COMMAND_LABELS[c]),
+                      <Wand2 />,
+                      () => void runDataCommand(dataDoc.id, flavour, c, editorOfGroup(group.id)),
+                      ['json', 'yaml', 'pretty', 'compact', 'sort'],
+                    ),
+                  )
+                : null}
               {textDoc
                 ? action(
                     t('editor.changeLanguage'),

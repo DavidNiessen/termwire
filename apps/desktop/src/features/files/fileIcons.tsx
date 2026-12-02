@@ -21,6 +21,7 @@ import {
   Folder,
   FolderGit,
   FolderOpen,
+  NotebookText,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 
@@ -128,6 +129,7 @@ export function fileIconFor(name: string): { icon: Icon; tone: string } {
   if (viewer === 'pdf') return { icon: FileText, tone: 'text-danger' };
   if (viewer === 'table') return { icon: FileSpreadsheet, tone: 'text-success' };
   if (viewer === 'markdown') return { icon: FileText, tone: 'text-info' };
+  if (viewer === 'notebook') return { icon: NotebookText, tone: 'text-warning' };
   const lang = languageFor(base);
   if (lang === 'json' || lang === 'yaml' || lang === 'toml')
     return { icon: FileBraces, tone: 'text-warning' };

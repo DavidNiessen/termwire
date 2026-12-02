@@ -13,7 +13,14 @@ import i18n from '@/lib/i18n';
 import type { FileRef } from '@/stores/app';
 
 import { clearEditorConfigCache, editorConfigFor, type EditorConfig } from './editorconfig';
-import { detectLanguage, fileName, languageFor, viewerFor, type ViewerKind } from './fileTypes';
+import {
+  detectLanguage,
+  fileName,
+  isTextual,
+  languageFor,
+  viewerFor,
+  type ViewerKind,
+} from './fileTypes';
 import { loadMonaco, monacoIfLoaded, type MonacoApi } from './monaco/loader';
 import { registerExtraLanguages } from './monaco/languages';
 import { currentEditorSettings } from './settings';
@@ -248,7 +255,7 @@ function load(id: string): Promise<void> {
   const doc = useEditor.getState().docs[id];
   if (!doc?.ref) return Promise.resolve();
   const ref = doc.ref;
-  const textual = doc.viewer === 'text' || doc.viewer === 'markdown' || doc.viewer === 'table';
+  const textual = isTextual(doc.viewer);
   const p = (textual ? loadText(id, ref) : loadMeta(id, ref))
     .catch((e: unknown) => {
       updateDoc(id, { state: 'error', error: errorMessage(e) });
@@ -317,7 +324,7 @@ export function newSnapshot(name: string, text: string, language: string): strin
 export function switchViewer(id: string, viewer: ViewerKind): void {
   const doc = useEditor.getState().docs[id];
   if (!doc || doc.viewer === viewer) return;
-  const needsText = viewer === 'text' || viewer === 'markdown' || viewer === 'table';
+  const needsText = isTextual(viewer);
   updateDoc(id, { viewer });
   if (needsText && !models.has(id) && doc.ref && !doc.binary && !doc.tooLarge) {
     updateDoc(id, { state: 'loading' });
@@ -614,13 +621,14 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
       const name = fileName(ref.path);
       const text = model.getValue();
       const language = doc.ref ? doc.language : languageFor(name);
+      const viewer = viewerFor(name);
       renameDoc(id, {
         ...doc,
         ...patch,
         id: newId,
         ref,
         name,
-        viewer: viewerFor(name) === 'markdown' ? 'markdown' : 'text',
+        viewer: viewer === 'markdown' || viewer === 'notebook' ? viewer : 'text',
       });
       disposeModel(id);
       await fillModel(newId, text, language);

@@ -1005,7 +1005,7 @@
     "findInFiles": "In Dateien suchen",
     "problems": "Probleme zeigen",
     "splitEditor": "Editor teilen",
-    "markdownPreview": "Markdown-Vorschau ein/aus",
+    "markdownPreview": "Markdown-Vorschau oder Datenbaum ein/aus",
     "toggleTerminal": "Terminal ein-/ausblenden",
     "runFile": "Datei im Terminal ausführen",
     "runSelection": "Auswahl im Terminal ausführen"
@@ -1845,6 +1845,48 @@
     "exportExists": "Vorhandene Datei ersetzen?",
     "overwrite": "Ersetzen"
   },
+  "data": {
+    "mode": "Datenansicht",
+    "tree": "Baum",
+    "treeOf": "Datenbaum von {{name}}",
+    "root": "Wurzel",
+    "filter": "Schlüssel und Werte filtern",
+    "expandAll": "Alle aufklappen",
+    "collapseAll": "Alle zuklappen",
+    "matches_one": "{{count}} Treffer",
+    "matches_other": "{{count}} Treffer",
+    "noMatches": "Nichts passt zum Filter.",
+    "keys_one": "{{count}} Schlüssel",
+    "keys_other": "{{count}} Schlüssel",
+    "items_one": "{{count}} Eintrag",
+    "items_other": "{{count}} Einträge",
+    "copyJsonPath": "Pfad {{path}} kopieren",
+    "copyJqPath": "jq-Pfad {{path}} kopieren",
+    "copyValue": "Wert kopieren",
+    "reveal": "Im Editor zeigen",
+    "nodeActions": "Aktionen für den Knoten",
+    "parseError": "Zeile {{line}}, Spalte {{column}}: {{error}}",
+    "goToError": "Zum Fehler",
+    "commands": "Datenbefehle",
+    "format": "JSON formatieren",
+    "minify": "JSON minimieren",
+    "sortKeys": "Schlüssel sortieren",
+    "showTree": "Datenbaum zeigen",
+    "commandFailed": "Das Dokument kann nicht umgeschrieben werden: Zeile {{line}}, Spalte {{column}}: {{error}}"
+  },
+  "notebook": {
+    "mode": "Notebook-Ansicht",
+    "notebook": "Notebook",
+    "json": "JSON",
+    "cells_one": "{{count}} Zelle",
+    "cells_other": "{{count}} Zellen",
+    "moreCells_one": "{{count}} weitere Zelle",
+    "moreCells_other": "{{count}} weitere Zellen",
+    "imageOutput": "Bildausgabe",
+    "showAll": "Alles zeigen ({{size}} KB)",
+    "invalid": "Das Notebook lässt sich nicht lesen ({{error}}); gezeigt wird die letzte lesbare Fassung.",
+    "showJson": "JSON zeigen"
+  },
   "viewer": {
     "kinds": {
       "text": "Text",
@@ -1855,7 +1897,8 @@
       "pdf": "PDF",
       "table": "Tabelle",
       "hex": "Hex",
-      "log": "Log"
+      "log": "Log",
+      "notebook": "Notebook"
     },
     "cannotShow": "{{name}} kann nicht angezeigt werden",
     "imageFailed": "Das Bild konnte nicht dekodiert werden. Es ist vielleicht beschädigt oder in einem Format, das dieses System nicht anzeigen kann.",
