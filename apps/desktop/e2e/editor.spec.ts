@@ -955,6 +955,24 @@ test.describe('editor', () => {
     await expect(page.getByRole('textbox', { name: 'Minimap width' })).not.toHaveValue('120');
   });
 
+  test('a maximized editor pane does not show over Home or Settings', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await twOpen(page, 'app.ts');
+    const editor = page.locator('.monaco-editor').first();
+    // The file has the keyboard: maximize its pane.
+    await page.keyboard.press('Control+Shift+Enter');
+    await expect(page.locator('[data-terminal-slot]').filter({ visible: true })).toHaveCount(0);
+    await expect(editor).toBeVisible();
+    // Settings (the Home tab) shows alone; the split's maximized pane stays hidden.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    await expect(editor).toBeHidden();
+    // Back on the split, the pane is still maximized and shows.
+    await tabBar(page).getByRole('tab').nth(1).click();
+    await expect(editor).toBeVisible();
+  });
+
   test('drags a file tab onto the tab bar: an editor tab of its own', async ({ page }) => {
     await unlock(page);
     await terminal(page, 'Projects/site');

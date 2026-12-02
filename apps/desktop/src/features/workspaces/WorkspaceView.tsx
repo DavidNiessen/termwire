@@ -237,7 +237,9 @@ function Pane({
       data-focused={focused || undefined}
       className={cn(
         'flex min-h-0 min-w-0 flex-col',
-        zoomed ? 'visible absolute inset-0 z-[1]' : 'relative h-full w-full',
+        // A maximized pane shows over its hidden split, but only while its tab is shown: a
+        // `visible` pane would show through any other tab (Home, Settings) too.
+        zoomed ? cn('absolute inset-0 z-[1]', active && 'visible') : 'relative h-full w-full',
       )}
       onPointerDown={(e) => {
         // A click on the header focuses the pane; its buttons and menu keep their own focus
