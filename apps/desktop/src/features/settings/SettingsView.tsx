@@ -335,6 +335,18 @@ function Terminal() {
         )}
         {toggle('commandBlocks', t('settings.commandBlocks'), t('settings.commandBlocksHint'))}
         {toggle('blockRendering', t('settings.blockRendering'), t('settings.blockRenderingHint'))}
+        <Row label={t('settings.inputPosition')} description={t('settings.inputPositionHint')}>
+          <Segmented
+            ariaLabel={t('settings.inputPosition')}
+            value={settings.inputPosition}
+            onChange={(v) => update({ inputPosition: v })}
+            options={[
+              { value: 'bottom', label: t('settings.inputPositionBottom') },
+              { value: 'top', label: t('settings.inputPositionTop') },
+              { value: 'classic', label: t('settings.inputPositionClassic') },
+            ]}
+          />
+        </Row>
         {toggle('blockStatus', t('settings.blockStatus'), t('settings.blockStatusHint'))}
         {toggle('contextBar', t('settings.contextBar'), t('settings.contextBarHint'))}
         {toggle('hostVitals', t('settings.hostVitals'), t('settings.hostVitalsHint'))}

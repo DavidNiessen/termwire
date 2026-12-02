@@ -159,7 +159,7 @@ import { plainTerminalText, sanitizePaste, stripControls, visibleControls } from
 import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
 import { isPasswordPrompt } from './passwordPrompt';
 import { reviewPaste } from './pasteGuard';
-import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
+import { DEFAULT_TERMINAL_SETTINGS, type InputPosition, type TerminalSettings } from './settings';
 import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } from './triggers';
 import type { Vitals } from './vitals';
 import { minimumContrast, terminalBackdrop, themeColors } from './themes';
@@ -217,6 +217,14 @@ const VITALS_INTERVAL_MS = 5000;
  * for the chips and one of space, as Warp spaces them).
  */
 const CHIP_ROWS = 2;
+
+/**
+ * How far block rendering is scrolled away from the prompt: from the bottom, or from the top
+ * when the input is pinned there.
+ */
+function fromPrompt(el: HTMLElement, pinTop: boolean): number {
+  return pinTop ? el.scrollTop : el.scrollHeight - el.scrollTop - el.clientHeight;
+}
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph']);
 
@@ -436,7 +444,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [chipRows, setChipRows] = useState<
     ReadonlyMap<number, { host: HTMLElement; ctx: PromptContext; live: boolean }>
   >(new Map());
-  /** Block rendering is scrolled back from the bottom (the prompt floats over the blocks). */
+  /**
+   * Block rendering is scrolled back from the bottom (the prompt floats over the blocks). Set
+   * from where the view is whenever it may have changed (see `noteScroll`), not only when it
+   * scrolls: content growing above the prompt moves it away without a scroll event.
+   */
   const [scrolledUp, setScrolledUp] = useState(false);
   /** Height of the terminal area (the terminal keeps it while only part of it shows). */
   const [paneHeight, setPaneHeight] = useState<number | null>(null);
@@ -444,14 +456,26 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const scrollRef = useRef<HTMLDivElement>(null);
   const liveRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);
+  /**
+   * The view was at the prompt when last looked at: at the bottom, or at the top with the input
+   * pinned there (it stays there when the blocks grow).
+   */
+  const atPromptRef = useRef(true);
+  /** The input is pinned to the top of block rendering (the `inputPosition` setting). */
+  const pinTopRef = useRef(false);
   /** When the user last scrolled block rendering (wheel, touch), and a pointer is down. */
   const userScrollRef = useRef(0);
   const pointerDownRef = useRef(false);
-  /** Scrolls block rendering to the bottom, when it follows the bottom. */
-  const followBottomRef = useRef<() => void>(() => undefined);
+  /**
+   * Scrolls block rendering to the prompt (the bottom, or the top with the input pinned there),
+   * when it follows the prompt (with `keep`, also when it was there before what changed).
+   */
+  const followBottomRef = useRef<(keep?: boolean) => void>(() => undefined);
   /** Back down to the prompt, even when scrolled away from it (a command is run). */
   const jumpToPromptRef = useRef<() => void>(() => undefined);
   const markStuckRef = useRef<() => void>(() => undefined);
+  /** Notes whether block rendering is at the bottom or scrolled back (`scrolledUp`). */
+  const noteScrollRef = useRef<(el: HTMLElement) => void>(() => undefined);
   /** Search matches in the cards, and the selected one (`index` counts cards first). */
   const [cardMatches, setCardMatches] = useState<CardMatch[]>([]);
   /**
@@ -1393,7 +1417,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         sc.scrollTop += e.key === 'PageUp' ? -page : page;
         return false;
       }
-      // Escape, scrolled back through the blocks: down to the prompt (the shell does not get it).
+      // Escape, scrolled back through the blocks: back to the prompt (the shell does not get it).
       if (
         sc &&
         layoutRef.current === 'blocks' &&
@@ -1402,7 +1426,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
-        sc.scrollHeight - sc.scrollTop - sc.clientHeight > 2
+        fromPrompt(sc, pinTopRef.current) > 2
       ) {
         e.preventDefault();
         // At once (a smooth scroll counts as scrolled away while it runs, so what grows
@@ -1910,6 +1934,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     ]);
   };
 
+  /** Pixels of block rendering the prompt covers while it sticks to the edge of the view. */
+  const promptCover = () => {
+    const live = liveRef.current;
+    return live?.classList.contains('vp-live-sticky') ? live.offsetHeight : 0;
+  };
+
   /** Selects a card (`null`: none, back to the prompt) and shows it. */
   const selectCard = (key: number | null) => {
     selectedCardRef.current = key;
@@ -1927,17 +1957,25 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       `[data-testid="block-card"][data-key="${String(key)}"]`,
     );
     if (!sc || !el) return;
-    // Into view: a block taller than the view shows from its start.
+    // Into view, not under the prompt: a block taller than the view shows from its start.
+    const cover = promptCover();
+    const above = pinTopRef.current ? cover : 0;
+    const view = sc.clientHeight - cover;
     const top = el.offsetTop;
     const bottom = top + el.offsetHeight;
-    if (el.offsetHeight > sc.clientHeight || top < sc.scrollTop) sc.scrollTop = top;
-    else if (bottom > sc.scrollTop + sc.clientHeight) sc.scrollTop = bottom - sc.clientHeight;
+    if (el.offsetHeight > view || top < sc.scrollTop + above) sc.scrollTop = top - above;
+    else if (bottom > sc.scrollTop + above + view) sc.scrollTop = bottom - above - view;
   };
 
-  /** Selects the previous / next card; past the last one, back to the prompt. */
-  const stepCard = (dir: -1 | 1): boolean => {
+  /**
+   * Selects the card above / below the selected one on screen (`onScreen`: -1 / 1), from the
+   * prompt the one next to it; past the newest one, back to the prompt.
+   */
+  const stepCard = (onScreen: -1 | 1): boolean => {
     const list = cardsRef.current;
     if (list.length === 0) return false;
+    // In time: -1 is the one before (above it, or under it with the input pinned to the top).
+    const dir = pinTopRef.current ? (-onScreen as -1 | 1) : onScreen;
     const cur = list.findIndex((c) => c.key === selectedCardRef.current);
     if (cur < 0) {
       selectCard(dir < 0 ? (list[list.length - 1]?.key ?? null) : null);
@@ -1959,7 +1997,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const markStuck = () => {
     const sc = scrollRef.current;
     if (!sc) return;
-    const top = sc.scrollTop;
+    // Under the input pinned to the top, the headers stick under it.
+    const top = sc.scrollTop + (pinTopRef.current ? promptCover() : 0);
     const els = sc.querySelectorAll<HTMLElement>('[data-testid="block-card"]');
     let found: HTMLElement | null = null;
     let lo = 0;
@@ -2246,8 +2285,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           : Math.min(paneHeight, Math.ceil(live.rows * live.cell) + LIVE_PADDING)
       : null;
   /**
-   * At the prompt, the line being typed stays at the bottom while the blocks scroll, as Warp's
-   * input does (not while a command runs: its output is the live part then).
+   * Where the prompt sits in block rendering: at the bottom of the pane, at its top with the
+   * newest block under it, or following the output down (see `InputPosition`).
+   */
+  const inputPosition: InputPosition = blockMode ? settings.inputPosition : 'classic';
+  const pinTop = inputPosition === 'top';
+  /** The cards in the order shown: newest first with the input pinned to the top. */
+  const shownCards = useMemo(() => (pinTop ? [...cards].reverse() : cards), [cards, pinTop]);
+  /**
+   * At the prompt, the line being typed stays at the bottom (the top, pinned there) while the
+   * blocks scroll, as Warp's input does (not while a command runs: its output is the live part
+   * then).
    */
   const stickyPrompt =
     blockMode &&
@@ -2266,18 +2314,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   useLayoutEffect(() => {
     layoutRef.current = layout;
   }, [layout]);
-  // Leaving copy mode: back down to the prompt.
-  useEffect(() => {
-    if (!copyMode && viewModeRef.current === 'blocks') termRef.current?.scrollToBottom();
+  // Another input position: to the prompt, where it is now.
+  useLayoutEffect(() => {
+    pinTopRef.current = pinTop;
+    stuckRef.current = true;
+  }, [pinTop]);
+  // Leaving copy mode: back down to the prompt (the blocks come back scrolled to their top).
+  useLayoutEffect(() => {
+    if (copyMode || viewModeRef.current !== 'blocks') return;
+    termRef.current?.scrollToBottom();
+    stuckRef.current = true;
   }, [copyMode]);
 
-  // Block rendering follows the bottom (the prompt) unless scrolled away from it.
+  // Block rendering follows the prompt (the bottom, or the top) unless scrolled away from it.
   useEffect(() => {
-    followBottomRef.current = () => {
+    noteScrollRef.current = (el) => {
+      const away = fromPrompt(el, pinTopRef.current) > 2;
+      atPromptRef.current = !away;
+      setScrolledUp(away);
+    };
+    followBottomRef.current = (keep = false) => {
       const el = scrollRef.current;
-      if (el && stuckRef.current && layoutRef.current === 'blocks') {
-        el.scrollTop = el.scrollHeight;
+      if (!el || layoutRef.current !== 'blocks') return;
+      if (stuckRef.current || (keep && atPromptRef.current)) {
+        el.scrollTop = pinTopRef.current ? 0 : el.scrollHeight;
       }
+      // Also when it did not scroll: the prompt sticks to the edge over the blocks while they
+      // reach past it, and has a background of its own then (`vp-live-floating`).
+      noteScrollRef.current(el);
     };
     jumpToPromptRef.current = () => {
       stuckRef.current = true;
@@ -2289,10 +2353,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       followBottomRef.current();
     };
   }, []);
+  // What was at the prompt stays there when the blocks change size (a block unfolded or
+  // expanded above the prompt), or come back after copy mode.
   useLayoutEffect(() => {
-    followBottomRef.current();
+    followBottomRef.current(true);
     markStuckRef.current();
-  }, [cards, liveHeight, paneHeight, viewMode, folded]);
+  }, [cards, liveHeight, paneHeight, viewMode, folded, blockMode, inputPosition]);
   // A pointer pressed in block rendering is released anywhere (also outside of it).
   useEffect(() => {
     const up = () => {
@@ -2306,18 +2372,21 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
   }, []);
   // The cards also grow after they are rendered (bodies laid out when they come into view,
-  // images loading): the bottom is followed then too.
+  // images loading, a block unfolded): the bottom is followed then too. The list is a new
+  // element each time it shows again (after copy mode).
   const hasCards = cards.length > 0;
   useEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
+    const list = listRef.current;
+    const live = liveRef.current;
+    if (!list || !blockMode) return;
     const ro = new ResizeObserver(() => {
-      followBottomRef.current();
+      followBottomRef.current(true);
       markStuckRef.current();
     });
-    ro.observe(el);
+    ro.observe(list);
+    if (live) ro.observe(live);
     return () => ro.disconnect();
-  }, [hasCards, viewMode]);
+  }, [hasCards, viewMode, blockMode]);
   // Leaving block rendering (a full-screen program, or the setting): the terminal fills it.
   useLayoutEffect(() => {
     if (viewMode !== 'blocks') stuckRef.current = true;
@@ -2355,12 +2424,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (layoutRef.current !== 'blocks' || !term || !sc) return;
       if (term.modes.mouseTrackingMode !== 'none') return;
       const buf = term.buffer.active;
-      const atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+      const atPrompt = fromPrompt(sc, pinTopRef.current) <= 2;
       const up = e.deltaY < 0;
       // Not above the first row that is not a card.
       const first = blockViewRef.current?.firstLiveRow() ?? 0;
       const terminalCanScroll = up ? buf.viewportY > first : buf.viewportY < buf.baseY;
-      if (atBottom && terminalCanScroll) return;
+      if (atPrompt && terminalCanScroll) return;
       e.preventDefault();
       e.stopPropagation();
       const unit =
@@ -3129,7 +3198,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const sc = scrollRef.current;
           if (el && sc) {
             stuckRef.current = false;
-            sc.scrollTop = el.offsetTop;
+            sc.scrollTop = el.offsetTop - (pinTopRef.current ? promptCover() : 0);
           }
           return;
         }
@@ -3142,7 +3211,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const sc = scrollRef.current;
           if (el && sc) {
             stuckRef.current = false;
-            sc.scrollTop = Math.max(0, el.offsetTop + el.offsetHeight - sc.clientHeight);
+            // Its last line at the bottom, not under the prompt.
+            const view = sc.clientHeight - (pinTopRef.current ? 0 : promptCover());
+            sc.scrollTop = Math.max(0, el.offsetTop + el.offsetHeight - view);
           }
           return;
         }
@@ -3491,11 +3562,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             ref={scrollRef}
             data-testid="terminal-scroll"
             data-view={viewMode}
+            data-input={inputPosition}
             className={cn(
               'vp-scroll relative min-h-0 flex-1',
               blockMode ? 'overflow-x-hidden overflow-y-auto' : 'overflow-hidden',
+              inputPosition !== 'classic' && 'flex flex-col',
+              pinTop && 'vp-input-top',
             )}
-            style={blockColors}
+            style={
+              pinTop && stickyPrompt
+                ? ({ ...blockColors, '--vp-cover': `${String(liveHeight)}px` } as CSSProperties)
+                : blockColors
+            }
             onWheelCapture={() => {
               userScrollRef.current = Date.now();
             }}
@@ -3508,7 +3586,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             onScroll={(e) => {
               const el = e.currentTarget;
               markStuck();
-              setScrolledUp(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+              noteScrollRef.current(el);
               // Only the user scrolling (wheel, touch, the scrollbar, selecting text) leaves
               // the bottom: content growing or shrinking keeps following the prompt.
               // Typing since then takes back to the prompt (a smooth scroll still running does
@@ -3521,9 +3599,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 followBottomRef.current();
                 return;
               }
-              stuckRef.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+              stuckRef.current = fromPrompt(el, pinTopRef.current) <= 2;
             }}
           >
+            {/* Pinned to the bottom: the room above the blocks while they do not fill it. */}
+            {inputPosition === 'bottom' ? <div aria-hidden className="vp-spacer" /> : null}
             {blockMode && cards.length > 0 ? (
               // The cards forward clicks and typing to the terminal, which has the keyboard.
               // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -3532,7 +3612,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 role="log"
                 tabIndex={-1}
                 aria-label={t('terminal.blockView.label')}
-                className="outline-none"
+                className="flex-none outline-none"
                 style={roomShift}
                 onMouseUp={() => {
                   const text = window.getSelection()?.toString() ?? '';
@@ -3624,7 +3704,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 }}
               >
                 <BlockList
-                  cards={cards}
+                  cards={shownCards}
                   font={cardFont}
                   scheme={cardScheme}
                   folded={folded}

@@ -26,4 +26,15 @@ describe('terminal settings migration', () => {
     expect(migrateTerminalSettings({ version: 3, contextBar: true })).toBeNull();
     expect(migrateTerminalSettings({ ...DEFAULT_TERMINAL_SETTINGS })).toBeNull();
   });
+
+  it('keeps the classic input position for documents from before the setting', () => {
+    expect(DEFAULT_TERMINAL_SETTINGS.inputPosition).toBe('classic');
+    for (const stored of [{ fontSize: 15 }, { version: 3, blockRendering: true }]) {
+      const loaded = {
+        ...DEFAULT_TERMINAL_SETTINGS,
+        ...(migrateTerminalSettings(stored) ?? stored),
+      };
+      expect(loaded.inputPosition).toBe('classic');
+    }
+  });
 });
