@@ -1312,6 +1312,19 @@
   bottom: auto;
 }
 
+/* The local AI in the editor (features/editor/ai): what it was asked about, and the lines a
+   proposal would remove. */
+.monaco-editor .tw-ai-target {
+  background: var(--accent-soft);
+}
+.monaco-editor .tw-ai-removed {
+  background: var(--danger-soft);
+}
+.monaco-editor .tw-ai-removed-text {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--danger) 60%, transparent);
+}
+
 /* Vim's status line under the editor (mode, pending keys, the `:` command input). */
 .vim-status input {
   flex: 1;

@@ -72,6 +72,8 @@ import {
 import { insertSnippet } from '../editor/snippets';
 import { compareWithFile, openDiffWithClipboard } from '../editor/diff';
 import { toggleTerminalPanel } from '../editor/TerminalPanel';
+import { useAiShown } from '../editor/ai/availability';
+import { askAi, explainAi } from '../editor/ai/session';
 import { EntryIcon } from '../files/fileIcons';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
@@ -158,6 +160,25 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
   // JSON and YAML documents: the data tree and the commands that rewrite them.
   const dataDoc = textDoc?.viewer === 'text' ? textDoc : null;
   const flavour = dataDoc ? dataFlavour(dataDoc.name, dataDoc.language) : null;
+  const aiShown = useAiShown();
+  /** Runs an AI entry in the focused editor once the palette has closed. */
+  const aiAction = (
+    label: string,
+    fn: (groupId: string) => Promise<void>,
+    shortcut?: ShortcutId,
+  ) =>
+    group && textDoc && aiShown
+      ? action(
+          label,
+          <Sparkles />,
+          () => {
+            editorOfGroup(group.id)?.focus();
+            setTimeout(() => void fn(group.id), 0);
+          },
+          ['ai', 'local ai', 'model', 'generate', 'llm'],
+          shortcut,
+        )
+      : null;
   /** Runs a Monaco action in the focused editor once the palette has closed. */
   const monacoAction = (id: string, label: string, icon: ReactNode, keywords: string[] = []) =>
     group && textDoc
@@ -430,6 +451,8 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                     ['diff'],
                   )
                 : null}
+              {textDoc && !textDoc.readOnly ? aiAction(t('editorAi.ask'), askAi, 'askAi') : null}
+              {aiAction(t('editorAi.explain'), explainAi)}
               {monacoAction('editor.action.formatDocument', t('editor.format'), <Wand2 />, [
                 'prettier',
                 'beautify',

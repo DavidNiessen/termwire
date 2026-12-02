@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Errors and warnings of the open documents, grouped by file; a click jumps to the spot. */
-import { ChevronRight, CircleAlert, CircleX, Info, Lightbulb } from 'lucide-react';
+/**
+ * Errors and warnings of the open documents, grouped by file; a click jumps to the spot. With
+ * the local AI, "Fix with AI" next to a problem asks the model for a fix of its lines.
+ */
+import { ChevronRight, CircleAlert, CircleX, Info, Lightbulb, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,11 +11,13 @@ import { cn } from '@/lib/cn';
 import type { EditorTab } from '@/stores/app';
 
 import { EntryIcon } from '../files/fileIcons';
+import { useAiShown } from './ai/availability';
+import { fixProblemInTab } from './ai/session';
 import { docOfUri } from './documents';
 import { monacoIfLoaded } from './monaco/loader';
 import { openInEditor } from './open';
 import { useProblems, type Problem } from './problems';
-import { activeGroup, showDoc, updateDoc, useEditor } from './store';
+import { activeGroup, showDoc, updateDoc, useEditor, type EditorDoc } from './store';
 
 const ICON = {
   error: <CircleX className="text-danger size-3.5 shrink-0" />,
@@ -21,11 +26,17 @@ const ICON = {
   hint: <Lightbulb className="text-subtle size-3.5 shrink-0" />,
 };
 
+/** Whether "Fix with AI" can change the document (a text document that is not read-only). */
+function fixable(doc: EditorDoc | undefined): boolean {
+  return Boolean(doc && (doc.viewer === 'text' || doc.viewer === 'markdown') && !doc.readOnly);
+}
+
 export function ProblemsPanel({ tab }: { tab: EditorTab }) {
   const { t } = useTranslation();
   const byUri = useProblems((s) => s.byUri);
   const docs = useEditor((s) => s.docs);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const aiShown = useAiShown();
   const files = useMemo(() => {
     const monaco = monacoIfLoaded();
     return Object.entries(byUri)
@@ -94,20 +105,38 @@ export function ProblemsPanel({ tab }: { tab: EditorTab }) {
               </button>
               {open && id
                 ? list.map((p, i) => (
-                    <button
+                    <div
                       key={`${String(i)}:${String(p.line)}:${String(p.column)}`}
-                      type="button"
-                      onClick={() => jump(id, p)}
-                      className="hover:bg-text/[0.06] flex w-full items-start gap-2 rounded-md py-1 pr-2 pl-7 text-left text-[12.5px]"
+                      className="group/problem relative"
                     >
-                      <span className="mt-0.5">{ICON[p.severity]}</span>
-                      <span className="text-text min-w-0 flex-1 break-words">
-                        {p.message}
-                        <span className="text-subtle ml-1.5 text-[11.5px] whitespace-nowrap">
-                          {[p.source, p.code].filter(Boolean).join(' ')} [{p.line}, {p.column}]
+                      <button
+                        type="button"
+                        onClick={() => jump(id, p)}
+                        className={cn(
+                          'hover:bg-text/[0.06] flex w-full items-start gap-2 rounded-md py-1 pr-2 pl-7 text-left text-[12.5px]',
+                          aiShown && fixable(doc) && 'pr-8',
+                        )}
+                      >
+                        <span className="mt-0.5">{ICON[p.severity]}</span>
+                        <span className="text-text min-w-0 flex-1 break-words">
+                          {p.message}
+                          <span className="text-subtle ml-1.5 text-[11.5px] whitespace-nowrap">
+                            {[p.source, p.code].filter(Boolean).join(' ')} [{p.line}, {p.column}]
+                          </span>
                         </span>
-                      </span>
-                    </button>
+                      </button>
+                      {aiShown && fixable(doc) ? (
+                        <button
+                          type="button"
+                          aria-label={t('editorAi.fixProblem', { message: p.message })}
+                          title={t('editorAi.fix')}
+                          onClick={() => void fixProblemInTab(tab.id, id, p, () => jump(id, p))}
+                          className="text-muted hover:text-accent-text hover:bg-text/[0.08] absolute top-0.5 right-1 flex size-6 items-center justify-center rounded-md opacity-0 group-hover/problem:opacity-100 focus-visible:opacity-100"
+                        >
+                          <Sparkles className="size-3.5" />
+                        </button>
+                      ) : null}
+                    </div>
                   ))
                 : null}
             </div>

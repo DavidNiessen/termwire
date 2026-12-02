@@ -97,7 +97,8 @@ export type ShortcutId =
   | 'runSelection'
   | 'runTask'
   | 'problems'
-  | 'sourceControl';
+  | 'sourceControl'
+  | 'askAi';
 
 const both = (...keys: string[]) => ({ apple: keys, other: keys });
 
@@ -532,6 +533,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'editor',
     ...both('Mod+Shift+F5'),
   },
+  // The local AI at the selection (as in VS Code's inline chat).
+  { id: 'askAi', label: 'shortcuts.askAi', group: 'editor', scope: 'editor', ...both('Mod+I') },
 ];
 
 export const SHORTCUT_GROUPS: ShortcutGroup[] = ['tabs', 'app', 'terminal', 'workspaces', 'editor'];

@@ -16,6 +16,8 @@ import { useSettings } from '@/lib/queries';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
 import i18n from '@/lib/i18n';
 
+import { addAiActions } from './ai/actions';
+import { EditorAi } from './ai/EditorAi';
 import { docOfUri, modelOf, saveDoc } from './documents';
 import { openFileHistory } from './git/actions';
 import { useInlineBlame } from './git/blame';
@@ -35,6 +37,11 @@ const viewStates = new Map<string, MonacoEditor.ICodeEditorViewState | null>();
 
 export function editorOfGroup(groupId: string): MonacoEditor.IStandaloneCodeEditor | null {
   return editors.get(groupId) ?? null;
+}
+
+/** Every editor, with its group id. */
+export function allEditors(): [string, MonacoEditor.IStandaloneCodeEditor][] {
+  return [...editors];
 }
 
 /** Where the cursor is in the focused editor (for the status bar). */
@@ -204,6 +211,7 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
       });
       editors.set(groupId, instance);
       addRunActions(instance, tabId, groupId);
+      addAiActions(m, instance, groupId);
       installImagePaste(instance);
       setMonaco(m);
       setEd(instance);
@@ -321,6 +329,7 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
           className="vim-status text-muted absolute inset-x-0 bottom-0 flex h-6 items-center gap-3 border-t border-[var(--border)] px-3 font-mono text-[12px]"
         />
       ) : null}
+      {ed && monaco ? <EditorAi ed={ed} monaco={monaco} groupId={groupId} /> : null}
       {!ready ? (
         <div className="absolute inset-0 flex items-center justify-center">
           <Spinner />

@@ -14,6 +14,8 @@ export interface Problem {
   code: string | null;
   line: number;
   column: number;
+  /** Last line of the problem's range. */
+  endLine: number;
 }
 
 export const useProblems = create<{ byUri: Record<string, Problem[]> }>()(() => ({ byUri: {} }));
@@ -36,6 +38,7 @@ function toProblem(monaco: MonacoApi, m: MonacoEditor.IMarker): Problem {
     code,
     line: m.startLineNumber,
     column: m.startColumn,
+    endLine: m.endLineNumber,
   };
 }
 

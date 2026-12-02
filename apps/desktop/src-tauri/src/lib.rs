@@ -198,6 +198,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ai::ai_fix_command,
             ai::ai_cancel_request,
             ai::ai_generate_snippet,
+            ai::ai_edit_code,
+            ai::ai_explain_code,
             update::update_check,
             update::update_install,
             net::prompt_respond,
