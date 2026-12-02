@@ -271,6 +271,28 @@ test.describe('editor', () => {
     await expect(panel).toHaveCount(0);
   });
 
+  test('opens files dropped from the system file manager', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open folder', `${HOME}/Projects/site`);
+    const tree = page.getByRole('tree', { name: 'Explorer' });
+    await expect(tree).toContainText('style.css');
+    const box = await page.locator('[data-editor-tab]').boundingBox();
+    if (!box) throw new Error('no editor tab');
+    await page.evaluate(
+      ([x, y]) =>
+        (
+          window as unknown as {
+            __mockOsDrop: (p: string[], x: number, y: number) => Promise<void>;
+          }
+        ).__mockOsDrop(['/home/you/deploy.sh', '/home/you/Documents/notes.md'], x, y),
+      [box.x + box.width / 2, box.y + box.height / 2],
+    );
+    await expect(docTab(page, 'deploy.sh')).toBeVisible();
+    await expect(docTab(page, 'notes.md')).toHaveAttribute('aria-selected', 'true');
+    // Both joined the tab they were dropped on.
+    await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab')).toHaveCount(4);
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

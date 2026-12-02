@@ -4,6 +4,7 @@
  * the status bar. Handles the editor's keyboard shortcuts and notices files changed on disk.
  */
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useBreakpoint, useColorScheme } from '@/lib/platform';
 import { useSettings } from '@/lib/queries';
@@ -24,6 +25,7 @@ import { useEditorSettings } from './settings';
 import { ActivityRail, SidebarPanel } from './Sidebar';
 import { StatusBar } from './StatusBar';
 import { PanelDivider, TerminalPanel, toggleTerminalPanel } from './TerminalPanel';
+import { listenEditorDrops, useEditorDrop } from './osDrop';
 import {
   activeGroup,
   ensureWorkspace,
@@ -164,6 +166,11 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
     updateWorkspace(tab.id, (x) => (x.sidebar ? { ...x, sidebar: null } : x));
   }, [bp, shownDoc, tab.id]);
 
+  // Files dropped from the system's file manager open here.
+  useEffect(() => (active ? listenEditorDrops() : undefined), [active]);
+  const dropOver = useEditorDrop((st) => st.over === tab.id);
+  const { t } = useTranslation();
+
   // The panel's terminal can end on its own (exit): the panel goes with it.
   const panelTerminal = tab.panel?.terminal;
   const panelAlive = useApp((st) => st.tabs.some((x) => x.id === panelTerminal));
@@ -248,6 +255,13 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
       onKeyDownCapture={onKeyDownCapture}
       data-editor-tab={tab.id}
     >
+      {dropOver ? (
+        <div className="border-accent bg-accent/[0.06] pointer-events-none absolute inset-1 z-40 flex items-center justify-center rounded-xl border-2 border-dashed">
+          <span className="glass-pop rounded-full px-4 py-2 text-[13px] font-bold">
+            {t('editor.dropToOpen')}
+          </span>
+        </div>
+      ) : null}
       <ActivityRail tabId={tab.id} w={w} />
       <SidebarPanel tab={tab} w={w} />
       <div className="flex min-w-0 flex-1 flex-col">

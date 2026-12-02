@@ -1769,7 +1769,8 @@
     "maximizePanel": "Maximize panel",
     "restorePanel": "Restore panel size",
     "hidePanel": "Hide panel",
-    "killTerminal": "Close terminal"
+    "killTerminal": "Close terminal",
+    "dropToOpen": "Drop to open in the editor"
   },
   "markdown": {
     "mode": "Markdown view",

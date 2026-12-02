@@ -1769,7 +1769,8 @@
     "maximizePanel": "Bereich maximieren",
     "restorePanel": "Bereichsgröße wiederherstellen",
     "hidePanel": "Bereich ausblenden",
-    "killTerminal": "Terminal schließen"
+    "killTerminal": "Terminal schließen",
+    "dropToOpen": "Zum Öffnen im Editor ablegen"
   },
   "markdown": {
     "mode": "Markdown-Ansicht",
