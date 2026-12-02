@@ -12,6 +12,7 @@ import {
   typedSince,
   type Autocomplete,
   type GhostView,
+  type PopupView,
 } from './controller';
 
 /** Cell size the fake layout uses. */
@@ -261,5 +262,77 @@ describe('ghost text on a slow link', () => {
     ac.noteInput('o');
     expect(ac.handleKey(new KeyboardEvent('keydown', { key: 'ArrowRight' }))).toBe(true);
     expect(sent.at(-1)).toBe('cuments');
+  });
+});
+
+describe('where the list opens', () => {
+  /**
+   * A terminal of 20 rows whose screen starts `shift` px above a `paneHeight` px pane, as in
+   * the block view, where the rows that are cards are moved out of sight.
+   */
+  async function openAt(row: number, shift: number, paneHeight: number) {
+    const root = document.createElement('div');
+    document.body.append(root);
+    const t = new Terminal({ cols: 80, rows: 20, allowProposedApi: true });
+    term = t;
+    const element = document.createElement('div');
+    const screen = document.createElement('div');
+    screen.className = 'xterm-screen';
+    element.append(screen);
+    screen.getBoundingClientRect = () =>
+      ({ left: 0, top: -shift, width: 80 * CW, height: 20 * CH }) as DOMRect;
+    Object.defineProperty(t, 'element', { get: () => element });
+    root.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 800, height: paneHeight }) as DOMRect;
+    const views: (PopupView | null)[] = [];
+    const items = ['docker', 'docker-compose', 'docker-proxy', 'dockerd'].map(
+      (n): CompletionItem => ({
+        text: n,
+        label: n,
+        description: `/usr/bin/${n}`,
+        kind: 'command',
+        deleteBefore: 4,
+        deleteAfter: 0,
+      }),
+    );
+    ac = attachAutocomplete(t, {
+      enabled: () => true,
+      mode: () => 'auto',
+      ghost: () => false,
+      request: () => Promise.resolve(items),
+      send: () => undefined,
+      onView: (v) => views.push(v),
+      onGhost: () => undefined,
+      root: () => root,
+    });
+    await write(t, `\x1b[${String(row + 1)};1H${PROMPT}`);
+    for (const ch of 'dock') {
+      ac.noteInput(ch);
+      await write(t, ch);
+    }
+    await wait(150);
+    return views.at(-1) ?? null;
+  }
+
+  it('opens below a prompt near the top of the pane, best match first', async () => {
+    // Rows 0–9 are cards moved above the pane; the prompt is on row 12, 40 px into the pane
+    // (the old check, against the screen, took it for the bottom half and opened above).
+    const view = await openAt(12, 200, 400);
+    expect(view?.above).toBe(false);
+    expect(view?.top).toBe(3 * CH);
+    expect(view?.items.map((i) => i.label)).toEqual([
+      'docker',
+      'docker-compose',
+      'docker-proxy',
+      'dockerd',
+    ]);
+    expect(view?.selected).toBe(0);
+  });
+
+  it('opens above a prompt at the bottom of the pane', async () => {
+    const view = await openAt(19, 0, 20 * CH);
+    expect(view?.above).toBe(true);
+    expect(view?.top).toBe(19 * CH);
+    expect(view?.maxHeight).toBeLessThanOrEqual(19 * CH);
   });
 });
