@@ -20,6 +20,7 @@ mod commands;
 mod error;
 mod keystore;
 mod launch;
+mod media;
 mod mobile;
 mod net;
 mod prefs;
@@ -165,6 +166,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             editor::fs_stage_text,
             editor::fs_write_text,
             editor::fs_read_range,
+            media::media_token,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,
@@ -283,6 +285,7 @@ pub fn run() {
             })
             .build(),
     )
+    .register_asynchronous_uri_scheme_protocol(media::SCHEME, media::handle)
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_clipboard_manager::init())
@@ -301,6 +304,7 @@ pub fn run() {
         app.manage(forwarding::ForwardManager::default());
         app.manage(files::FilesState::new());
         app.manage(editor::EditorState::default());
+        app.manage(media::MediaState::default());
         app.manage(complete::CompletionState::default());
         app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());

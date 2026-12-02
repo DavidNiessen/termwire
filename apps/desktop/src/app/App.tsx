@@ -8,6 +8,7 @@ import { AppContextMenu } from '@/components/AppContextMenu';
 import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
+import { clearMediaUrls } from '@/features/editor/media';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
 import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
@@ -110,6 +111,7 @@ function Root() {
           predicate: (q) => q.queryKey[0] !== 'platform' && q.queryKey[0] !== 'vaultStatus',
         });
         useApp.setState({ tabs: [], activeTab: 'vault', selected: null, closedTabs: [] });
+        clearMediaUrls();
       }
       if (!s.locked) void qc.invalidateQueries();
     },

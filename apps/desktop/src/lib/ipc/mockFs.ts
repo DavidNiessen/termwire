@@ -369,6 +369,21 @@ function entryOf(p: string, n: Node) {
   };
 }
 
+const MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  pdf: 'application/pdf',
+};
+const mediaUrls = new Map<string, string>();
+
 const stages = new Map<string, string>();
 let nextStage = 1;
 
@@ -455,6 +470,21 @@ export const editorFsHandlers: Record<string, Handler> = {
     };
     fs.nodes.set(p, node);
     return { size: node.size, modified: node.modified, version: versionOf(node) };
+  },
+  media_token: (a) => {
+    const p = norm(a.path as string);
+    const node = fileNode(fsOf(a.source as Source), p);
+    const k = `${JSON.stringify(a.source)}:${p}:${versionOf(node)}`;
+    let url = mediaUrls.get(k);
+    if (!url) {
+      const ext = p.split('.').pop()?.toLowerCase() ?? '';
+      const blob = new Blob([bytesOf(node, p).slice()], {
+        type: MIME[ext] ?? 'application/octet-stream',
+      });
+      url = URL.createObjectURL(blob);
+      mediaUrls.set(k, url);
+    }
+    return url;
   },
   fs_read_range: (a) => {
     const p = norm(a.path as string);

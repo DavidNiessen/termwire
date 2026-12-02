@@ -963,6 +963,7 @@ async fn lock_inner(app: &tauri::AppHandle) {
         .reset()
         .await;
     app.state::<crate::commands::editor::EditorState>().reset();
+    app.state::<crate::media::MediaState>().reset();
     app.state::<crate::commands::complete::CompletionState>()
         .clear();
     {
