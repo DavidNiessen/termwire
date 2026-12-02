@@ -12,6 +12,7 @@ import { useApp, type EditorTab } from '@/stores/app';
 
 import { actionFor, useKeymap } from '../palette/shortcuts';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
+import { askAi } from './ai/session';
 import { editorOfGroup } from './CodeEditor';
 import { checkOnDisk, saveAll, saveAllQuietly, saveDoc } from './documents';
 import { EditorGroupView } from './EditorGroup';
@@ -285,6 +286,9 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
         break;
       case 'markdownPreview':
         window.dispatchEvent(new CustomEvent('termwire:markdown-preview', { detail: g.id }));
+        break;
+      case 'askAi':
+        void askAi(g.id);
         break;
       default:
         return;

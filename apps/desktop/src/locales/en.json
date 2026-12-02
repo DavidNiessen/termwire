@@ -1012,7 +1012,8 @@
     "toggleTerminal": "Toggle terminal",
     "runFile": "Run file in terminal",
     "runSelection": "Run selection in terminal",
-    "runTask": "Run task"
+    "runTask": "Run task",
+    "askAi": "Ask AI"
   },
   "snippets": {
     "all": "All",
@@ -1837,6 +1838,31 @@
     "saveWithSudo": "Save with sudo",
     "sudoUnavailable": "Saving with sudo works on Linux, macOS and servers.",
     "sudoPassword": "Enter your password for sudo in the terminal panel to save."
+  },
+  "editorAi": {
+    "title": "Local AI",
+    "ask": "Ask AI…",
+    "explain": "Explain with AI",
+    "fix": "Fix with AI",
+    "fixProblem": "Fix with AI: {{message}}",
+    "instruction": "Instruction for the local AI",
+    "placeholder": "Describe the change, or the code to write…",
+    "generate": "generate",
+    "thinking": "Writing code…",
+    "fixing": "Writing a fix…",
+    "explaining": "Reading the code…",
+    "proposal": "Proposed change",
+    "accept": "Accept",
+    "discard": "Discard",
+    "explanation": "Explanation",
+    "copy": "Copy explanation",
+    "tooLarge": "Select at most {{count}} characters for the local AI.",
+    "readOnly": "This file is read-only.",
+    "selectCode": "Select the code to explain.",
+    "changedMeanwhile": "The code changed while the model was working. Ask again.",
+    "disabled": "Local AI is turned off. Turn it on in Settings → Local AI.",
+    "openSettings": "Open Settings",
+    "downloading": "The local AI model is still downloading."
   },
   "markdown": {
     "mode": "Markdown view",

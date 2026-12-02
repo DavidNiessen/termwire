@@ -1012,7 +1012,8 @@
     "toggleTerminal": "Terminal ein-/ausblenden",
     "runFile": "Datei im Terminal ausführen",
     "runSelection": "Auswahl im Terminal ausführen",
-    "runTask": "Task ausführen"
+    "runTask": "Task ausführen",
+    "askAi": "KI fragen"
   },
   "snippets": {
     "all": "Alle",
@@ -1837,6 +1838,31 @@
     "saveWithSudo": "Mit sudo speichern",
     "sudoUnavailable": "Speichern mit sudo geht unter Linux, macOS und auf Servern.",
     "sudoPassword": "Gib im Terminalbereich dein Passwort für sudo ein, um zu speichern."
+  },
+  "editorAi": {
+    "title": "Lokale KI",
+    "ask": "KI fragen…",
+    "explain": "Mit KI erklären",
+    "fix": "Mit KI beheben",
+    "fixProblem": "Mit KI beheben: {{message}}",
+    "instruction": "Anweisung für die lokale KI",
+    "placeholder": "Beschreibe die Änderung oder den Code, den du brauchst…",
+    "generate": "erzeugen",
+    "thinking": "Schreibt Code…",
+    "fixing": "Schreibt eine Korrektur…",
+    "explaining": "Liest den Code…",
+    "proposal": "Vorgeschlagene Änderung",
+    "accept": "Übernehmen",
+    "discard": "Verwerfen",
+    "explanation": "Erklärung",
+    "copy": "Erklärung kopieren",
+    "tooLarge": "Wähle für die lokale KI höchstens {{count}} Zeichen aus.",
+    "readOnly": "Diese Datei ist schreibgeschützt.",
+    "selectCode": "Wähle den Code aus, den du erklärt haben möchtest.",
+    "changedMeanwhile": "Der Code hat sich geändert, während das Modell gearbeitet hat. Frag noch einmal.",
+    "disabled": "Die lokale KI ist aus. Schalte sie unter Einstellungen → Lokale KI ein.",
+    "openSettings": "Einstellungen öffnen",
+    "downloading": "Das Modell der lokalen KI wird noch heruntergeladen."
   },
   "markdown": {
     "mode": "Markdown-Ansicht",
