@@ -88,6 +88,10 @@ pub enum ArgKind {
     Session,
     /// A project script or build target (npm scripts, make targets).
     Script,
+    /// An installed version of a version manager (`pyenv`, `nvm`, `rbenv`, …).
+    Version,
+    /// A named project of a tool (tmuxinator projects, Angular and Nx workspace projects).
+    Project,
 }
 
 impl ArgKind {
@@ -123,6 +127,8 @@ impl ArgKind {
             "database" => Self::Database,
             "session" => Self::Session,
             "script" => Self::Script,
+            "version" => Self::Version,
+            "project" => Self::Project,
             _ => return None,
         })
     }
