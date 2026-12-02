@@ -12,33 +12,17 @@
 //! * With the `watch` feature (desktop), [`EditSession::watch`] reports modifications
 //!   (debounced, content-based, robust against editors that save via rename).
 
+use crate::content::{Expect, Stamp, write_atomic};
 use crate::error::FsError;
-use crate::fs::{Entry, FileSystem};
+use crate::fs::FileSystem;
 use crate::path::safe_local_join;
-use crate::transfer::create_random_part;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 
 /// Files larger than this are not opened for editing by default.
 pub const DEFAULT_MAX_EDIT_SIZE: u64 = 64 * 1024 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RemoteStamp {
-    size: u64,
-    modified: Option<SystemTime>,
-}
-
-impl From<&Entry> for RemoteStamp {
-    fn from(e: &Entry) -> Self {
-        Self {
-            size: e.size,
-            modified: e.modified,
-        }
-    }
-}
 
 /// A remote file checked out for local editing.
 #[derive(Debug)]
@@ -46,10 +30,9 @@ pub struct EditSession {
     remote: Arc<dyn FileSystem>,
     remote_path: String,
     local_path: PathBuf,
-    permissions: Option<u32>,
     /// Hash of the content last downloaded or uploaded.
     baseline: u64,
-    remote_stamp: RemoteStamp,
+    remote_stamp: Stamp,
     // Keep last: dropping it removes the directory.
     dir: tempfile::TempDir,
 }
@@ -124,9 +107,8 @@ impl EditSession {
             remote,
             remote_path: remote_path.to_owned(),
             local_path,
-            permissions: entry.permissions,
             baseline: hash(&content),
-            remote_stamp: RemoteStamp::from(&entry),
+            remote_stamp: Stamp::from(&entry),
             dir,
         })
     }
@@ -156,39 +138,26 @@ impl EditSession {
     /// Whether the remote file changed since it was downloaded (size or mtime).
     pub async fn remote_changed(&self) -> Result<bool, FsError> {
         let e = self.remote.stat(&self.remote_path).await?;
-        Ok(RemoteStamp::from(&e) != self.remote_stamp)
+        Ok(Stamp::from(&e) != self.remote_stamp)
     }
 
     /// Uploads the local copy unless the remote file changed in the meantime.
     pub async fn upload(&mut self) -> Result<(), FsError> {
-        if self.remote_changed().await? {
-            return Err(FsError::RemoteChanged(self.remote_path.clone()));
-        }
-        self.upload_force().await
+        self.save(Expect::Unchanged(self.remote_stamp)).await
     }
 
     /// Uploads the local copy, overwriting remote changes.
     pub async fn upload_force(&mut self) -> Result<(), FsError> {
+        self.save(Expect::Any).await
+    }
+
+    async fn save(&mut self, expect: Expect) -> Result<(), FsError> {
         let content = tokio::fs::read(&self.local_path)
             .await
             .map_err(|e| FsError::io(&e, &self.local_path.to_string_lossy()))?;
-        let (part, mut w) = create_random_part(&*self.remote, &self.remote_path).await?;
-        let written = async {
-            w.write_all(&content).await?;
-            w.shutdown().await
-        }
-        .await;
-        if let Err(e) = written {
-            let _ = self.remote.remove_file(&part).await;
-            return Err(FsError::stream(&e, &part));
-        }
-        if let Some(p) = self.permissions {
-            let _ = self.remote.chmod(&part, p).await;
-        }
-        self.remote.rename_replace(&part, &self.remote_path).await?;
+        let entry = write_atomic(&*self.remote, &self.remote_path, &content, expect).await?;
         self.baseline = hash(&content);
-        let e = self.remote.stat(&self.remote_path).await?;
-        self.remote_stamp = RemoteStamp::from(&e);
+        self.remote_stamp = Stamp::from(&entry);
         Ok(())
     }
 
