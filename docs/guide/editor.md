@@ -110,7 +110,7 @@ How it works: the waiting command creates an empty `termwire-wait-…` file in i
 The editor has what you would expect from a modern IDE:
 
 - **Syntax highlighting** for about 100 languages, detected from the file name, its first line (`#!/usr/bin/env python3`) or an Emacs/Vim modeline; pick another in the status line.
-- Multiple cursors, column selection, find and replace with regular expressions, folding, the minimap, bracket pair colours, sticky scroll and the **command palette of the editor** (<kbd>F1</kbd>).
+- Multiple cursors, column selection, find and replace with regular expressions, folding, the minimap, bracket pair colours, sticky scroll and the **command palette of the editor** (<kbd>F1</kbd>). The app's shortcuts work in the editor too (<kbd>Mod</kbd>+<kbd>K</kbd> is the app's command palette, so the editor has no <kbd>Mod</kbd>+<kbd>K</kbd> chords); see [Keyboard shortcuts](./keyboard-shortcuts.md#editor) for the keys the editor keeps.
 - **Completion, hover, go to definition, rename and diagnostics** for TypeScript, JavaScript, JSON, CSS, SCSS, Less and HTML out of the box, and for many more languages with a [language server](#language-servers).
 - **File tabs** in the pane's header, with an unsaved-changes dot, the folder next to the name when two open files share a name, and preview tabs (see [Editor panes](#editor-panes)). The same file can show in several panes (**Split right**, <kbd>Mod</kbd>+<kbd>\\</kbd>): an edit in one shows in the others.
 - **Quick open** (<kbd>Mod</kbd>+<kbd>P</kbd>): fuzzy search for files in the pane's folder and recent files; add `:LINE` to jump to a line.
@@ -143,7 +143,7 @@ Set **Settings → Editor → Key bindings** to **Vim** to edit with Vim's keys:
 | `:e <file>`             | Open a file, relative to the pane's folder (or the current file's one) |
 | `:s`, `:%s/a/b/g`, `:g` | Substitute and global commands, as in Vim                              |
 
-App shortcuts such as <kbd>Mod</kbd>+<kbd>P</kbd> (go to file) and <kbd>Mod</kbd>+<kbd>B</kbd> (project explorer) keep working; change them in **Settings → Keyboard shortcuts** if you want the keys for Vim.
+App shortcuts such as <kbd>Mod</kbd>+<kbd>K</kbd> (command palette) and <kbd>Mod</kbd>+<kbd>P</kbd> (go to file) keep working, but Vim keeps its control keys: <kbd>Ctrl</kbd>+<kbd>R</kbd>, <kbd>O</kbd>, <kbd>I</kbd>, <kbd>V</kbd>, <kbd>D</kbd>, <kbd>U</kbd>, <kbd>F</kbd>, <kbd>B</kbd>, <kbd>E</kbd>, <kbd>Y</kbd>, <kbd>A</kbd>, <kbd>X</kbd> and <kbd>[</kbd> (so on Windows and Linux, open a file, toggle the project explorer and ask the AI from the command palette). Change shortcuts in **Settings → Keyboard shortcuts** if you want more keys for Vim.
 
 ### Saving
 

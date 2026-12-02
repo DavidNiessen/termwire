@@ -49,7 +49,7 @@ import { useExplorer, type ExplorerView } from '../explorer/store';
 import { copyText, revealInFileExplorer } from '../files/actions';
 import { EntryIcon } from '../files/fileIcons';
 import { TONE_TEXT } from '../files/FileTree';
-import { actionFor, useKeymap } from '../palette/shortcuts';
+import { actionFor, editorKeeps, useKeymap } from '../palette/shortcuts';
 import { parentDir } from '../sftp/paths';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
 import { splitPane } from '../terminal/tabActions';
@@ -854,7 +854,7 @@ export function EditorPane({
 
   const onKeyDownCapture = (e: KeyboardEvent<HTMLElement>) => {
     const { keymap, apple, recording } = useKeymap.getState();
-    if (recording || e.nativeEvent.isComposing) return;
+    if (recording || e.nativeEvent.isComposing || editorKeeps(e.nativeEvent, apple)) return;
     const action = actionFor(e.nativeEvent, keymap, apple, 'editor');
     if (!action) return;
     const where = pane.root ?? tab.root;

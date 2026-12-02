@@ -7,6 +7,7 @@ import {
   bindingFromEvent,
   buildKeymap,
   conflicts,
+  editorKeeps,
   matches,
   parseBinding,
 } from './shortcuts';
@@ -128,5 +129,50 @@ describe('shortcuts', () => {
       expect([...conflicts(buildKeymap(apple)).keys()]).toEqual([]);
     }
     expect(new Set(SHORTCUTS.map((s) => s.id)).size).toBe(SHORTCUTS.length);
+  });
+
+  it('leaves the code editor its editing keys and takes the rest', () => {
+    document.body.innerHTML = `
+      <div class="monaco-editor"><textarea id="plain"></textarea></div>
+      <div data-vim><div class="monaco-editor"><textarea id="vim"></textarea></div></div>
+      <input id="other" />`;
+    const at = (id: string, e: KeyboardEvent) => {
+      Object.defineProperty(e, 'target', { value: document.getElementById(id) });
+      return e;
+    };
+    const ctrl = (k: string, code: string, mods = {}) => key(k, code, { ctrlKey: true, ...mods });
+    const cmd = (k: string, code: string, mods = {}) => key(k, code, { metaKey: true, ...mods });
+    // Mod+K, tab and pane keys go to the app, also from the editor.
+    expect(editorKeeps(at('plain', ctrl('k', 'KeyK')), false)).toBe(false);
+    expect(editorKeeps(at('plain', cmd('k', 'KeyK')), true)).toBe(false);
+    expect(editorKeeps(at('plain', ctrl('D', 'KeyD', { shiftKey: true })), false)).toBe(false);
+    expect(editorKeeps(at('plain', key('ArrowLeft', 'ArrowLeft', { altKey: true })), false)).toBe(
+      false,
+    );
+    expect(editorKeeps(at('plain', cmd('}', 'BracketRight', { shiftKey: true })), true)).toBe(
+      false,
+    );
+    // Editing keys stay with the editor.
+    expect(editorKeeps(at('plain', cmd('d', 'KeyD')), true)).toBe(true);
+    expect(editorKeeps(at('plain', cmd(']', 'BracketRight')), true)).toBe(true);
+    expect(editorKeeps(at('plain', ctrl('L', 'KeyL', { shiftKey: true })), false)).toBe(true);
+    expect(editorKeeps(at('plain', ctrl('.', 'Period')), false)).toBe(true);
+    expect(editorKeeps(at('plain', key('ArrowUp', 'ArrowUp', { altKey: true })), false)).toBe(true);
+    expect(
+      editorKeeps(
+        at('plain', key('ArrowRight', 'ArrowRight', { altKey: true, shiftKey: true })),
+        false,
+      ),
+    ).toBe(true);
+    // Vim keeps its control keys; without Vim they are app shortcuts (Ctrl+O opens a file).
+    expect(editorKeeps(at('vim', ctrl('o', 'KeyO')), false)).toBe(true);
+    expect(editorKeeps(at('vim', ctrl('r', 'KeyR')), true)).toBe(true);
+    expect(editorKeeps(at('vim', ctrl('k', 'KeyK')), false)).toBe(false);
+    expect(editorKeeps(at('vim', ctrl('w', 'KeyW')), false)).toBe(false);
+    expect(editorKeeps(at('plain', ctrl('o', 'KeyO')), false)).toBe(false);
+    // Outside the code editor nothing is kept.
+    expect(editorKeeps(at('other', key('ArrowUp', 'ArrowUp', { altKey: true })), false)).toBe(
+      false,
+    );
   });
 });

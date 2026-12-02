@@ -447,7 +447,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+Shift+Enter'),
   },
-  // Editor (only in an editor pane; Mod+W closes the file, Mod+K and Mod+D go to the editor).
+  // Editor (only in an editor pane; Mod+W closes the file there, see `editorKeeps` for the keys
+  // the code editor keeps).
   // The sidebar, search, source control and problems keys open the project explorer's views.
   { id: 'save', label: 'shortcuts.save', group: 'editor', scope: 'editor', ...both('Mod+S') },
   {
@@ -744,6 +745,64 @@ export function actionFor(
     if (keymap[s.id].some((k) => matches(e, k, apple))) return s.id;
   }
   return null;
+}
+
+/**
+ * Keys the code editor (Monaco) keeps although an app shortcut uses them by default, because
+ * they are part of editing text there. Every other app shortcut also works in the editor and
+ * wins over Monaco's own key for it (Mod+K opens the command palette, not one of Monaco's
+ * Mod+K chords; tab and pane keys move between tabs and panes).
+ */
+const EDITOR_KEYS = {
+  // ⌘D adds the next match to the selection, ⌘⇧L selects all matches, ⌘. shows the quick
+  // fixes, ⌘] and ⌘[ indent and outdent the lines.
+  apple: ['Mod+D', 'Mod+Shift+L', 'Mod+.', 'Mod+]', 'Mod+['],
+  // Ctrl+Shift+L and Ctrl+. as above; Alt+↑/↓ move the lines, Alt+Shift+↑/↓ copy them (add
+  // cursors on Linux) and Alt+Shift+←/→ shrink and expand the selection.
+  other: [
+    'Mod+Shift+L',
+    'Mod+.',
+    'Alt+Up',
+    'Alt+Down',
+    'Alt+Shift+Up',
+    'Alt+Shift+Down',
+    'Alt+Shift+Left',
+    'Alt+Shift+Right',
+  ],
+};
+
+/**
+ * Control keys Vim needs in the code editor (Settings → Editor → Key bindings): redo, the jump
+ * list (Ctrl+O, Ctrl+I), visual block, scrolling, increment and decrement, and Esc.
+ */
+const VIM_KEYS = [
+  'Ctrl+R',
+  'Ctrl+O',
+  'Ctrl+I',
+  'Ctrl+V',
+  'Ctrl+D',
+  'Ctrl+U',
+  'Ctrl+F',
+  'Ctrl+B',
+  'Ctrl+E',
+  'Ctrl+Y',
+  'Ctrl+A',
+  'Ctrl+X',
+  'Ctrl+[',
+];
+
+/**
+ * Whether key `e` stays with the code editor it was pressed in (see `EDITOR_KEYS`), instead of
+ * running the app shortcut bound to it. An editor with Vim key bindings (`data-vim`) also
+ * keeps Vim's control keys.
+ */
+export function editorKeeps(e: KeyboardEvent, apple: boolean): boolean {
+  const el = e.target instanceof Element ? e.target : null;
+  if (!el?.closest('.monaco-editor')) return false;
+  if ((apple ? EDITOR_KEYS.apple : EDITOR_KEYS.other).some((k) => matches(e, k, apple))) {
+    return true;
+  }
+  return el.closest('[data-vim]') !== null && VIM_KEYS.some((k) => matches(e, k, apple));
 }
 
 /** The binding string for a key press (for recording a new shortcut), or `null` while only

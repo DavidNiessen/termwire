@@ -48,6 +48,7 @@ import { NewTabDialog } from '../features/palette/NewTabDialog';
 import {
   SHORTCUTS_DOC,
   actionFor,
+  editorKeeps,
   useKeymap,
   type ShortcutOverrides,
 } from '../features/palette/shortcuts';
@@ -133,38 +134,6 @@ const PANE_DIRECTION: Record<
   resizePaneDown: 'down',
 };
 
-/** Global shortcuts that give way to the code editor while it has the keyboard. */
-const EDITOR_YIELDS = new Set<string>([
-  'palette',
-  'jump',
-  'lock',
-  'sidePanel',
-  'splitRight',
-  'splitDown',
-  'broadcast',
-  'nextPane',
-  'prevPane',
-  'focusPaneLeft',
-  'focusPaneRight',
-  'focusPaneUp',
-  'focusPaneDown',
-  'resizePaneLeft',
-  'resizePaneRight',
-  'resizePaneUp',
-  'resizePaneDown',
-  'zoomPane',
-  'moveTabLeft',
-  'moveTabRight',
-]);
-
-/** Whether a key goes to a code editor (Monaco), where some app shortcuts give way. */
-function inCodeEditor(e: KeyboardEvent): boolean {
-  const el = e.target instanceof Element ? e.target : null;
-  if (!el?.closest('.monaco-editor')) return false;
-  // Mod+Shift+P stays the app's command palette (with the editor's commands in it).
-  return !(e.shiftKey && e.key.toLowerCase() === 'p');
-}
-
 function useShortcuts(onLock: () => void) {
   const platform = usePlatform();
   const sessions = useSessions();
@@ -183,11 +152,11 @@ function useShortcuts(onLock: () => void) {
       if (e.type !== 'keydown' || e.isComposing) return;
       const { keymap, recording } = useKeymap.getState();
       if (recording) return;
+      // App shortcuts win over the code editor's own keys, except those it needs for editing
+      // text (⌘D adds a cursor, Alt+↑/↓ move lines, Vim's control keys…).
+      if (editorKeeps(e, apple)) return;
       const s = useApp.getState();
-      let action = actionFor(e, keymap, apple, 'global');
-      // In the code editor, keys it needs for editing win over app shortcuts that only make
-      // sense elsewhere (⌘D adds a cursor, Mod+K starts chords, Alt+arrows move lines…).
-      if (action && EDITOR_YIELDS.has(action) && inCodeEditor(e)) action = null;
+      const action = actionFor(e, keymap, apple, 'global');
       let handled = true;
       switch (action) {
         case 'palette':
