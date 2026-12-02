@@ -364,6 +364,20 @@ export const commands = {
 	fsWriteText: (request: SaveRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SavedFile_Serialize>("fs_write_text", { request }, options),
 	/**  Up to `length` bytes (at most 1 MiB) of `path` from `offset`, base64-encoded. */
 	fsReadRange: (source: FsSource, path: string, offset: number | null, length: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("fs_read_range", { source, path, offset, length }, options),
+	/**  Lists the entries of archive `path` (zip and zip-based formats, tar, tar.gz, gz). */
+	archiveList: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveListing_Serialize>("archive_list", { source, path }, options),
+	/**
+	 *  Reads file `entry` of archive `path`: text with its encoding, or base64 bytes for binary
+	 *  entries (always with `raw`). Entries larger than `max_bytes` (default 16 MiB, at most
+	 *  64 MiB) come back `too_large` and empty.
+	 */
+	archiveReadEntry: (source: FsSource, path: string, entry: string, maxBytes: number | null, raw: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveEntryContent_Serialize>("archive_read_entry", { source, path, entry, maxBytes, raw }, options),
+	/**
+	 *  Extracts entries of an archive into a folder on the same file system. Names that would
+	 *  land outside the folder, links and special files are skipped and reported; existing files
+	 *  are kept (and listed) unless `overwrite` is set. Progress goes to `progress`.
+	 */
+	archiveExtract: (request: ArchiveExtractRequest_Deserialize, progress: Channel<ArchiveProgress>, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveExtractReport>("archive_extract", { request, progress }, options),
 	/**  A token the webview can load `path` with through the `twfile:` scheme. */
 	mediaToken: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("media_token", { source, path }, options),
 	/**  The language servers the editor can use, and whether each is installed. */
@@ -630,6 +644,155 @@ export type ApprovalPolicy =
 "always" | 
 /**  Reads (listing hosts, directories, reading files) run without asking. */
 "changesOnly";
+
+export type ArchiveEntry = ArchiveEntry_Serialize | ArchiveEntry_Deserialize;
+
+/**  One entry's content, like [`crate::commands::editor::TextFile`]. */
+export type ArchiveEntryContent = ArchiveEntryContent_Serialize | ArchiveEntryContent_Deserialize;
+
+/**  One entry's content, like [`crate::commands::editor::TextFile`]. */
+export type ArchiveEntryContent_Deserialize = {
+	entry: string,
+	size: number | null,
+	/**  The text, when it decodes as text (and `raw` was not asked for). */
+	text?: string | null,
+	encoding: string,
+	/**  The bytes, base64-encoded: for binary entries and with `raw`. */
+	data?: string | null,
+	binary: boolean,
+	tooLarge: boolean,
+};
+
+/**  One entry's content, like [`crate::commands::editor::TextFile`]. */
+export type ArchiveEntryContent_Serialize = {
+	entry: string,
+	size: number | null,
+	/**  The text, when it decodes as text (and `raw` was not asked for). */
+	text: string | null,
+	encoding: string,
+	/**  The bytes, base64-encoded: for binary entries and with `raw`. */
+	data: string | null,
+	binary: boolean,
+	tooLarge: boolean,
+};
+
+export type ArchiveEntryKind = "file" | "dir" | "symlink" | "other";
+
+export type ArchiveEntry_Deserialize = {
+	/**  `/`-separated path inside the archive (no `./`, no trailing `/`). */
+	path: string,
+	size: number | null,
+	compressedSize?: number | null,
+	/**  Milliseconds since the epoch (see [`ArchiveListing::local_times`]). */
+	mtime?: number | null,
+	kind: ArchiveEntryKind,
+	encrypted: boolean,
+	/**  Target of a link (tar). */
+	linkTarget?: string | null,
+	/**  The name would land outside a destination folder (`..`, absolute): never extracted. */
+	unsafePath: boolean,
+};
+
+export type ArchiveEntry_Serialize = {
+	/**  `/`-separated path inside the archive (no `./`, no trailing `/`). */
+	path: string,
+	size: number | null,
+	compressedSize: number | null,
+	/**  Milliseconds since the epoch (see [`ArchiveListing::local_times`]). */
+	mtime: number | null,
+	kind: ArchiveEntryKind,
+	encrypted: boolean,
+	/**  Target of a link (tar). */
+	linkTarget: string | null,
+	/**  The name would land outside a destination folder (`..`, absolute): never extracted. */
+	unsafePath: boolean,
+};
+
+export type ArchiveExtractReport = {
+	files: number,
+	dirs: number,
+	bytes: number | null,
+	/**  Files that already exist and were kept (`overwrite` off). */
+	existing: string[],
+	skipped: ArchiveSkipped[],
+	skippedTotal: number,
+};
+
+export type ArchiveExtractRequest = ArchiveExtractRequest_Serialize | ArchiveExtractRequest_Deserialize;
+
+export type ArchiveExtractRequest_Deserialize = {
+	source: FsSource,
+	/**  The archive. */
+	path: string,
+	/**  Entries to extract (a folder takes everything below it); `None`: all of them. */
+	entries?: string[] | null,
+	/**  Folder to extract into, on the archive's file system (created if missing). */
+	destDir: string,
+	/**  Replace files that exist (asked first); otherwise they are kept and reported. */
+	overwrite: boolean,
+};
+
+export type ArchiveExtractRequest_Serialize = {
+	source: FsSource,
+	/**  The archive. */
+	path: string,
+	/**  Entries to extract (a folder takes everything below it); `None`: all of them. */
+	entries: string[] | null,
+	/**  Folder to extract into, on the archive's file system (created if missing). */
+	destDir: string,
+	/**  Replace files that exist (asked first); otherwise they are kept and reported. */
+	overwrite: boolean,
+};
+
+export type ArchiveListing = ArchiveListing_Serialize | ArchiveListing_Deserialize;
+
+export type ArchiveListing_Deserialize = {
+	/**  `zip`, `tar`, `tar.gz` or `gz`. */
+	format: string,
+	entries: ArchiveEntry_Deserialize[],
+	/**  Not every entry is listed (more than 100 000, or the archive is damaged: `warning`). */
+	truncated: boolean,
+	/**  `mtime`s are wall-clock times (zip) written as if they were UTC. */
+	localTimes: boolean,
+	warning?: string | null,
+	/**  Size of the archive file. */
+	archiveSize: number | null,
+};
+
+export type ArchiveListing_Serialize = {
+	/**  `zip`, `tar`, `tar.gz` or `gz`. */
+	format: string,
+	entries: ArchiveEntry_Serialize[],
+	/**  Not every entry is listed (more than 100 000, or the archive is damaged: `warning`). */
+	truncated: boolean,
+	/**  `mtime`s are wall-clock times (zip) written as if they were UTC. */
+	localTimes: boolean,
+	warning: string | null,
+	/**  Size of the archive file. */
+	archiveSize: number | null,
+};
+
+export type ArchiveProgress = {
+	files: number,
+	bytes: number | null,
+};
+
+export type ArchiveSkipReason = 
+/**  The name would land outside the destination (`..`, absolute path, drive letter). */
+"unsafePath" | 
+/**  Symbolic and hard links are never created. */
+"link" | 
+/**  Devices, FIFOs. */
+"special" | "encrypted" | 
+/**  A compression method that is not supported. */
+"unsupported" | 
+/**  A folder where a file goes, or a symbolic link at the destination. */
+"blocked";
+
+export type ArchiveSkipped = {
+	path: string,
+	reason: ArchiveSkipReason,
+};
 
 /**  One recorded agent action. */
 export type AuditEntry = AuditEntry_Serialize | AuditEntry_Deserialize;

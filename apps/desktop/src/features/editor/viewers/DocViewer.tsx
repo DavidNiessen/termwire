@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/misc';
 import { CodeEditor } from '../CodeEditor';
 import { ensureLoaded, reloadDoc } from '../documents';
 import type { EditorDoc } from '../store';
+import { ArchiveViewer } from './ArchiveViewer';
 import { DiffViewer } from './DiffViewer';
 import { HexViewer } from './HexViewer';
 import { LogViewer } from './LogViewer';
@@ -74,6 +75,8 @@ export function DocViewer({ tabId, groupId, doc, visible }: Props) {
       );
     case 'table':
       return <TableView doc={doc} />;
+    case 'archive':
+      return <ArchiveViewer tabId={tabId} doc={doc} />;
     case 'hex':
       return <HexViewer doc={doc} />;
     case 'log':

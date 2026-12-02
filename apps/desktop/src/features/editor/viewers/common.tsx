@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn';
 
 import { mediaUrl } from '../media';
 import { sourceKey, type EditorDoc } from '../store';
+import { virtualBytes, virtualUrl } from '../virtualFiles';
 
 export function ViewerBar({ children, className }: { children: ReactNode; className?: string }) {
   return (
@@ -66,18 +67,21 @@ export function BarText({ children }: { children: ReactNode }) {
 
 export const Gap = () => <span className="min-w-2 flex-1" />;
 
-/** The `twfile:` URL of a document's file (fresh when the file changes). */
+/** The `twfile:` URL of a document's file (fresh when the file changes), or a `blob:` URL. */
 export function useMediaUrl(doc: EditorDoc) {
   return useQuery({
     queryKey: [
       'media',
-      doc.ref ? sourceKey(doc.ref.source) : '',
+      doc.ref ? sourceKey(doc.ref.source) : doc.id,
       doc.ref?.path ?? '',
       doc.version ?? '',
     ],
     queryFn: () =>
-      doc.ref ? mediaUrl(doc.ref.source, doc.ref.path, doc.version ?? '') : Promise.resolve(null),
-    enabled: Boolean(doc.ref) && doc.state === 'ready',
+      doc.ref
+        ? mediaUrl(doc.ref.source, doc.ref.path, doc.version ?? '')
+        : Promise.resolve(virtualUrl(doc.id, doc.name)),
+    // Documents without a file (an archive's entry) have their bytes in memory.
+    enabled: (Boolean(doc.ref) || virtualBytes(doc.id) !== null) && doc.state === 'ready',
     staleTime: Infinity,
     retry: false,
   });

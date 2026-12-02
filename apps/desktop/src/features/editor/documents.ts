@@ -18,6 +18,7 @@ import { loadMonaco, monacoIfLoaded, type MonacoApi } from './monaco/loader';
 import { registerExtraLanguages } from './monaco/languages';
 import { currentEditorSettings } from './settings';
 import { releaseFromDiffs } from './viewers/diffEditors';
+import { dropAllVirtualFiles, dropVirtualFile, setVirtualFile } from './virtualFiles';
 import {
   addDoc,
   docKey,
@@ -305,11 +306,44 @@ let snapshotCount = 0;
  * A read-only document with fixed text that belongs to no file (a file as committed or
  * staged in git), named `name`, in `language`.
  */
-export function newSnapshot(name: string, text: string, language: string): string {
+export function newSnapshot(
+  name: string,
+  text: string,
+  language: string,
+  viewer: 'text' | 'markdown' | 'table' = 'text',
+): string {
   snapshotCount += 1;
   const id = `snapshot:${String(snapshotCount)}`;
-  addDoc({ ...freshDoc(id, null, name, 'text'), language, readOnly: true });
+  addDoc({ ...freshDoc(id, null, name, viewer), language, readOnly: true });
   void fillModel(id, text, language).then(() => updateDoc(id, { state: 'ready', readOnly: true }));
+  return id;
+}
+
+/** The language of text from a file named `path`: by name, refined by the content. */
+export async function languageOfText(path: string, text: string): Promise<string> {
+  const monaco = await loadMonaco();
+  registerExtraLanguages(monaco);
+  return detectLanguage(path, text, knownLanguages(monaco));
+}
+
+let virtualCount = 0;
+
+/**
+ * A read-only document that shows `bytes` belonging to no file (an archive's entry) in
+ * `viewer` (image, audio, video, PDF or hex), named `name`.
+ */
+export function newVirtualDoc(name: string, viewer: ViewerKind, bytes: Uint8Array): string {
+  virtualCount += 1;
+  const id = `virtual:${String(virtualCount)}`;
+  setVirtualFile(id, bytes);
+  addDoc({
+    ...freshDoc(id, null, name, viewer),
+    state: 'ready',
+    readOnly: true,
+    binary: viewer === 'hex',
+    size: bytes.length,
+    version: `${String(bytes.length)}:0`,
+  });
   return id;
 }
 
@@ -708,6 +742,7 @@ export function sameStamp(a: string, b: string): boolean {
 
 function disposeModel(id: string): void {
   docConfigs.delete(id);
+  dropVirtualFile(id);
   listeners.get(id)?.dispose();
   listeners.delete(id);
   savedVersion.delete(id);
@@ -848,5 +883,6 @@ export function unsavedOnlyIn(tabId: string): string[] {
 /** Forgets all models (vault lock). */
 export function disposeAll(): void {
   for (const id of [...models.keys()]) disposeModel(id);
+  dropAllVirtualFiles();
   loads.clear();
 }

@@ -61,6 +61,13 @@ dirs = "6"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 async-trait = "0.1"
 futures = "0.3"
+# Archive viewer (commands/archive*.rs): zip with stored and deflate entries only (no new
+# compression crates), tar and gzip. All three are already in the build (updater, russh).
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+# Local copies of archives on SSH hosts (zip needs random access).
+tempfile = "3"
 # Find in files / go to file: walks that honour .gitignore, include/exclude globs, matching.
 ignore = "0.4"
 globset = "0.4"
@@ -103,9 +110,6 @@ rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux"))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [features]
 default = ["local-ai"]

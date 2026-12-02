@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { commands } from '@/lib/ipc';
 
 import { sourceKey, type EditorDoc } from '../store';
+import { virtualBytes } from '../virtualFiles';
 import { BarText, formatBytes, Gap, ViewerBar } from './common';
 
 const ROW = 22;
@@ -37,6 +38,8 @@ export function HexViewer({ doc }: { doc: EditorDoc }) {
   const chunks: number[] = [];
   for (let c = Math.floor(from / CHUNK); c * CHUNK < to; c++) chunks.push(c);
 
+  // A document without a file (an archive's entry) has its bytes in memory.
+  const inMemory = doc.ref ? null : virtualBytes(doc.id);
   const results = useQueries({
     queries: chunks.map((c) => ({
       queryKey: [
@@ -55,6 +58,7 @@ export function HexViewer({ doc }: { doc: EditorDoc }) {
     })),
   });
   const byte = (offset: number): number | null => {
+    if (inMemory) return inMemory[offset] ?? null;
     const c = Math.floor(offset / CHUNK);
     const data = results[chunks.indexOf(c)]?.data;
     return data ? (data[offset - c * CHUNK] ?? null) : null;
