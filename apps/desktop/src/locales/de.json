@@ -739,7 +739,6 @@
     "promptShell": "Shell-Prompt (PS1)",
     "promptPreview": "Vorschau",
     "promptRunCommands": "Befehle ausführen",
-    "promptChosen": "Kontext-Chips (zum Sortieren ziehen)",
     "promptRestore": "Standard wiederherstellen",
     "promptEmpty": "Keine Chips: nur die Eingabezeile.",
     "promptAvailable": "Chip hinzufügen",
@@ -763,7 +762,8 @@
     "shortcutProfileAt": "Neuer Tab mit Terminalprofil 1–9",
     "shortcutToPrompt": "Zurück zum Prompt (in der Blockdarstellung hochgescrollt)",
     "shortcutSelectAll": "Befehlszeile markieren (Texteditor-Kürzel)",
-    "shortcutDeleteWord": "Vorheriges / nächstes Wort löschen"
+    "shortcutDeleteWord": "Vorheriges / nächstes Wort löschen",
+    "promptEditHint": "Chips zum Sortieren ziehen, × entfernt einen."
   },
   "sftp": {
     "actions": "Aktionen",
