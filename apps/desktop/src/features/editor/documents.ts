@@ -214,11 +214,15 @@ async function applyEditorConfig(id: string, ref: FileRef): Promise<void> {
   // Line endings only decide for empty files: an existing file keeps its own.
   const monaco = monacoIfLoaded();
   if (config.endOfLine && monaco && model.getValueLength() === 0) {
+    // Not an edit of the user's: a clean document stays clean (no dirty mark, no auto save).
+    const clean = !useEditor.getState().docs[id]?.dirty;
+    if (clean) listeners.get(id)?.dispose();
     model.setEOL(
       config.endOfLine === 'crlf'
         ? monaco.editor.EndOfLineSequence.CRLF
         : monaco.editor.EndOfLineSequence.LF,
     );
+    if (clean) trackDirty(id, model);
     updateDoc(id, { eol: config.endOfLine === 'crlf' ? 'CRLF' : 'LF' });
   } else {
     updateDoc(id, {});
@@ -498,6 +502,21 @@ async function saveBinary(
   }
   updateDoc(doc.id, { saving: true });
   try {
+    if (mode.type === 'unchanged') {
+      // Viewer documents know their file's version as `size:millis` (from its listing); the
+      // core checks its own exact one. Ask for that and compare here.
+      const expected = mode.version;
+      const now = await commands.fsReadText(ref.source, ref.path, 0).catch(() => null);
+      if (!now) {
+        mode = { type: 'new' };
+      } else if (sameStamp(expected, now.version)) {
+        mode = { type: 'unchanged', version: now.version };
+      } else {
+        updateDoc(doc.id, { saving: false, changedOnDisk: true });
+        toast.error(i18n.t('editor.conflict', { name: doc.name }));
+        return false;
+      }
+    }
     const { staged, rest } = await stage(toBase64(await encode(ref.path)));
     const saved = await commands.fsWriteText({
       source: ref.source,
@@ -665,7 +684,7 @@ export async function checkOnDisk(ids: Iterable<string>): Promise<void> {
     const same = doc.version === version || sameStamp(doc.version, version);
     if (same) continue;
     if (!doc.dirty && models.has(id)) await reloadDoc(id);
-    else if (!models.has(id)) await load(id);
+    else if (!models.has(id) && !doc.dirty) await load(id);
     else if (!doc.changedOnDisk) updateDoc(id, { changedOnDisk: true });
   }
 }

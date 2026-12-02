@@ -165,7 +165,13 @@ export function ImageEditor({ doc, onDone }: { doc: EditorDoc; onDone: () => voi
   const root = useRef<HTMLDivElement>(null);
   const shown = useRef<HTMLCanvasElement>(null);
   // Keys (undo, Mod+S) keep working after a dialog or the crop frame closes.
-  const refocus = () => requestAnimationFrame(() => root.current?.focus());
+  // (After a dialog's closing animation, which hands focus back on its own.)
+  const refocus = () => {
+    requestAnimationFrame(() => root.current?.focus());
+    setTimeout(() => {
+      if (!root.current?.contains(document.activeElement)) root.current?.focus();
+    }, 250);
+  };
   const current = session ? (session.steps[session.at] ?? null) : null;
   const loaded = session?.version === (doc.version ?? null);
 

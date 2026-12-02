@@ -14,6 +14,8 @@ import { encode, FormatError, writableType, type Canvas } from './imageOps';
 
 /** Undo steps kept. */
 const MAX_HISTORY = 12;
+/** Pixels kept over all undo steps (about 800 MB of canvases); older steps go first. */
+const MAX_PIXELS = 200_000_000;
 
 export interface ImageSession {
   steps: Canvas[];
@@ -78,7 +80,14 @@ export function applyOp(id: string, op: (c: Canvas) => Canvas): void {
   const cur = s?.steps[s.at];
   if (!s || !cur) return;
   const steps = [...s.steps.slice(0, s.at + 1), op(cur)];
-  const drop = Math.max(0, steps.length - MAX_HISTORY);
+  let drop = Math.max(0, steps.length - MAX_HISTORY);
+  const pixels = (c: Canvas) => c.width * c.height;
+  let total = steps.slice(drop).reduce((sum, c) => sum + pixels(c), 0);
+  while (total > MAX_PIXELS && drop < steps.length - 1) {
+    const old = steps[drop];
+    if (old) total -= pixels(old);
+    drop++;
+  }
   const saved = s.saved - drop;
   set(id, {
     ...s,
