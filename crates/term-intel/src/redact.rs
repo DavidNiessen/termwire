@@ -190,7 +190,8 @@ fn ends_with_secret_name(name: &[u8]) -> bool {
     SECRET_NAMES.iter().any(|n| lower.ends_with(n.as_bytes()))
 }
 
-/// Values that are not secrets: empty, masked already, or a variable reference.
+/// Values that are not secrets: empty, masked already (wholly or in part: once a secret
+/// inside is masked, what is left may read as a value of its own), or a variable reference.
 fn placeholder(v: &[u8]) -> bool {
     v.len() < 4
         || v.starts_with(b"$")
@@ -198,7 +199,7 @@ fn placeholder(v: &[u8]) -> bool {
         || v.starts_with(b"%")
         || v.starts_with(b"{{")
         || all(v, |b| b == b'*' || b == b'x' || b == b'X' || b == b'.')
-        || v.starts_with(MASK.as_bytes())
+        || v.windows(MASK.len()).any(|w| w == MASK.as_bytes())
 }
 
 /// After a secret name at `i` (`=`, `:`, optionally quoted and spaced), where its value starts
@@ -475,6 +476,15 @@ mod tests {
         let once = redact(&input);
         assert!(once.contains("xoxb-[redacted]"), "{once}");
         assert_eq!(redact(&once), once);
+    }
+
+    #[test]
+    fn what_a_mask_reveals_is_not_masked_again() {
+        // Found by the property test below.
+        for s in ["://:password=abcDEF123456\",@", "password://:,ghp_@"] {
+            let once = redact(s);
+            assert_eq!(redact(&once), once, "{s}");
+        }
     }
 
     #[test]
