@@ -472,7 +472,12 @@ function DocTab({
           }}
           className="flex h-full min-w-0 cursor-default items-center gap-1.5 pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset"
         >
-          <EntryIcon name={doc.name} kind="file" className="size-3.5 shrink-0" />
+          <EntryIcon
+            name={doc.name}
+            kind="file"
+            path={doc.ref?.path}
+            className="size-3.5 shrink-0"
+          />
           <span className={cn('min-w-0 truncate', preview && 'italic', git && TONE_TEXT[git.tone])}>
             {doc.name}
             {folder ? (
@@ -637,7 +642,7 @@ function SingleTitle({
       }}
       className="text-text flex min-w-0 items-center justify-center gap-1.5 font-medium"
     >
-      <EntryIcon name={doc.name} kind="file" className="size-3.5 shrink-0" />
+      <EntryIcon name={doc.name} kind="file" path={doc.ref?.path} className="size-3.5 shrink-0" />
       <span className={cn('min-w-0 truncate', preview && 'italic', git && TONE_TEXT[git.tone])}>
         {doc.name}
       </span>

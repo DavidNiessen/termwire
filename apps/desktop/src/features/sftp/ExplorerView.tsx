@@ -16,10 +16,7 @@ import {
   Copy,
   Download,
   ExternalLink,
-  File,
   Files,
-  FileSymlink,
-  Folder,
   FolderPlus,
   HardDrive,
   MoreHorizontal,
@@ -57,6 +54,7 @@ import { useApp, type ExplorerTab } from '@/stores/app';
 
 import { openInEditor } from '../editor/open';
 import { useEditorSettings } from '../editor/settings';
+import { EntryIcon } from '../files/fileIcons';
 import { requestClose, splitPane } from '../terminal/tabActions';
 
 import {
@@ -185,13 +183,7 @@ const KEY_MOVES: Record<string, FocusMove> = {
 };
 
 function entryIcon(e: FileEntry) {
-  return e.kind === 'dir' ? (
-    <Folder className="text-info size-4 shrink-0 fill-current/20" />
-  ) : e.kind === 'symlink' ? (
-    <FileSymlink className="text-muted size-4 shrink-0" />
-  ) : (
-    <File className="text-muted size-4 shrink-0" />
-  );
+  return <EntryIcon name={e.name} kind={e.kind} path={e.path} />;
 }
 
 interface PaneProps {
@@ -1028,11 +1020,9 @@ function DragPreview() {
       >
         {drag.items.length > 1 ? (
           <Files className="text-accent size-4 shrink-0" />
-        ) : first?.kind === 'dir' ? (
-          <Folder className="text-info size-4 shrink-0" />
-        ) : (
-          <File className="text-muted size-4 shrink-0" />
-        )}
+        ) : first ? (
+          <EntryIcon name={first.name} kind={first.kind} path={first.path} />
+        ) : null}
         <span className="min-w-0 truncate font-semibold">{label}</span>
         {hint ? <span className="text-muted shrink-0">{hint}</span> : null}
       </div>

@@ -446,7 +446,7 @@ export function FileTree({
                   />
                 ) : null}
               </span>
-              <EntryIcon name={e.name} kind={e.kind} open={r.open} />
+              <EntryIcon name={e.name} kind={e.kind} open={r.open} path={e.path} />
               <span className={cn('min-w-0 flex-1 truncate', mark && TONE_TEXT[mark.tone])}>
                 {e.name}
               </span>
