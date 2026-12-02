@@ -31,11 +31,44 @@ Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a 
 | Command                      | What it does                                                    |
 | ---------------------------- | --------------------------------------------------------------- |
 | `tw FILE…` / `tw open FILE…` | Opens files in the editor; `FILE:LINE` and `FILE:LINE:COL` jump |
+| `tw --wait FILE…`            | Opens files and returns once you close them (see below)         |
 | `tw folder [DIR]`            | Opens a folder (default: the current one) in an editor tab      |
 | `tw files [DIR]`             | Shows a folder in the [Files tab](./files.md)                   |
 | `tw diff A B`                | Compares two files side by side                                 |
 
-`tw` only prints a terminal escape sequence carrying the session's secret shell-integration token, so other programs' output cannot open files in Termwire, and it works the same over SSH: the files are opened on the server. On this device, `termwire open FILE[:LINE[:COL]]…` from any shell does the same through the app's command line.
+`tw` only prints a terminal escape sequence carrying the session's secret shell-integration token, so other programs' output cannot open files in Termwire, and it works the same over SSH: the files are opened on the server.
+
+### From any shell or program
+
+On this device, the `termwire` command opens files too, from any terminal, script or launcher:
+
+```bash
+termwire notes.md
+```
+
+```bash
+termwire open src/main.rs:12:5 README.md
+```
+
+A file named on the command line always opens in the editor and is never run. A folder opens a terminal tab there (`termwire open DIR` opens it in an editor tab instead). If Termwire is not running, it starts; requests made while the vault is locked wait until you unlock it.
+
+### Waiting for the file: Termwire as your `$EDITOR`
+
+`termwire --wait FILE…` (or `-w`) opens the files and returns only once you have closed all of them, so programs that start an editor and wait for it can use Termwire:
+
+```bash
+git config --global core.editor "termwire --wait"
+```
+
+```bash
+export EDITOR="termwire --wait" VISUAL="termwire --wait"
+```
+
+Files a program is waiting for show **A program is waiting for this file to be closed** with a **Done** button, which saves the file and closes it. Closing the tab, or locking the vault, lets the program go as well; <kbd>Ctrl</kbd>+<kbd>C</kbd> in the waiting terminal stops waiting.
+
+In a terminal with shell integration, `tw --wait FILE…` does the same, also over SSH: run `tw --wait ~/.ssh/config` on a server to edit the file in Termwire and continue when you close it. Since `tw` is a shell function, programs that start an editor themselves (such as `git` on the server) cannot use it; they need a real command on that machine.
+
+How it works: the waiting command creates an empty `termwire-wait-…` file in its machine's temp folder and returns when it is gone; Termwire deletes it (on that machine, over the session's SFTP channel for SSH) when the files are closed. Termwire only ever deletes files with that name.
 
 ## Editing
 
