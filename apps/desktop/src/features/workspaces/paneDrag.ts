@@ -61,11 +61,26 @@ const THRESHOLD = 6;
 /** How long hovering over a tab shows it, in milliseconds. */
 const SPRING_DELAY = 550;
 
-let suppressClickUntil = 0;
+/**
+ * The click the browser sends after a drag's pointerup is not a click: it is swallowed once.
+ * Only that one: the next press clears it (a quick click on a tab right after a drop counts).
+ */
+let suppressClick = false;
 
-/** Whether a click should be ignored because it ended a drag. */
+function suppressNextClick(): void {
+  suppressClick = true;
+  const clear = () => {
+    suppressClick = false;
+  };
+  window.addEventListener('pointerdown', clear, { capture: true, once: true });
+  setTimeout(clear, 250);
+}
+
+/** Whether a click should be ignored because it ended a drag (asking uses it up). */
 export function endedDrag(): boolean {
-  return performance.now() < suppressClickUntil;
+  const ended = suppressClick;
+  suppressClick = false;
+  return ended;
 }
 
 const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, width: r.width, height: r.height });
@@ -247,7 +262,7 @@ export function startDrag(e: ReactPointerEvent<HTMLElement>, source: DragSource)
     window.removeEventListener('keydown', key, true);
     clearSpring();
     if (dragging) {
-      suppressClickUntil = performance.now() + 250;
+      suppressNextClick();
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
       try {
