@@ -253,7 +253,8 @@ test.describe('git', () => {
     const blame = page.locator('.monaco-editor:visible .tw-git-blame');
     await editorLines(page).click();
     await page.keyboard.press('Control+Home');
-    await expect(blame).toHaveCount(1);
+    // (The note may be drawn in two parts: its leading gap and its text.)
+    await expect(blame.first()).toBeVisible();
     await expect(blame).toContainText('Grace Hopper');
     await expect(blame).toContainText('Start the status page');
     // Line 4 is changed and not committed.
@@ -281,12 +282,13 @@ test.describe('git', () => {
     const blame = page.locator('.monaco-editor:visible .tw-git-blame');
     await editorLines(page).click();
     await page.keyboard.press('Control+Home');
-    await expect(blame).toHaveCount(1);
+    // (The note may be drawn in two parts: its leading gap and its text.)
+    await expect(blame.first()).toBeVisible();
     // A click far right of the line's end, with the note shown: the cursor goes to the end of
     // the text, not past the note. (The note is drawn again after a short wait: retry until
     // it holds still.)
     await expect(async () => {
-      const note = await blame.boundingBox({ timeout: 1000 });
+      const note = await blame.last().boundingBox({ timeout: 1000 });
       if (!note) throw new Error('no blame note');
       await page.mouse.click(note.x + note.width + 40, note.y + note.height / 2);
       const cursor = await page
@@ -294,7 +296,34 @@ test.describe('git', () => {
         .first()
         .boundingBox({ timeout: 1000 });
       if (!cursor) throw new Error('no cursor');
-      expect(cursor.x).toBeLessThan(note.x);
+      const gap = await blame.first().boundingBox({ timeout: 1000 });
+      expect(cursor.x).toBeLessThanOrEqual((gap ?? note).x + 1);
+      // Right at the end of the text, not further on (a gap before the note must not move it).
+      const textEnd = await page.evaluate(() => {
+        const line = document.querySelector('.monaco-editor .view-line');
+        const spans = [...(line?.querySelectorAll(':scope > span > span') ?? [])].filter(
+          (el) => !el.classList.contains('tw-git-blame') && el.textContent.trim() !== '',
+        );
+        return spans.at(-1)?.getBoundingClientRect().right ?? 0;
+      });
+      expect(Math.abs(cursor.x - textEnd)).toBeLessThan(4);
+    }).toPass({ timeout: 15_000 });
+
+    // On an empty line (line 6) the cursor stays at the start of the line, before the note.
+    const lineStart = await page.evaluate(
+      () => document.querySelector('.monaco-editor .view-lines')?.getBoundingClientRect().left ?? 0,
+    );
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
+    await expect(page.getByText('Ln 6, Col 1')).toBeVisible();
+    await expect(async () => {
+      await expect(blame.first()).toBeVisible();
+      const cursor = await page
+        .locator('.monaco-editor:visible .cursor')
+        .first()
+        .boundingBox({ timeout: 1000 });
+      if (!cursor) throw new Error('no cursor');
+      expect(Math.abs(cursor.x - lineStart)).toBeLessThan(4);
     }).toPass({ timeout: 15_000 });
   });
 
