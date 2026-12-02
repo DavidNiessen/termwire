@@ -91,7 +91,7 @@ export interface HighlightRule {
 }
 
 /** The version of the terminal settings document this build writes. */
-export const TERMINAL_SETTINGS_VERSION = 2;
+export const TERMINAL_SETTINGS_VERSION = 3;
 
 export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   version: TERMINAL_SETTINGS_VERSION,
@@ -124,7 +124,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   blockStatus: false,
   notifyAfterSeconds: 10,
   aiHashPrompt: true,
-  contextBar: true,
+  contextBar: false,
   restoreTabs: false,
   highlightRules: [],
   pasteGuard: true,
@@ -152,6 +152,8 @@ export function migrateTerminalSettings(
   const version = typeof stored.version === 'number' ? stored.version : 1;
   if (version >= TERMINAL_SETTINGS_VERSION) return null;
   const next: Record<string, unknown> = { ...stored, version: TERMINAL_SETTINGS_VERSION };
-  if (next.cursorStyle === 'block') next.cursorStyle = 'bar';
+  if (version < 2 && next.cursorStyle === 'block') next.cursorStyle = 'bar';
+  // Version 3: the context bar is off by default (it was on, and stored as such).
+  if (version < 3 && next.contextBar === true) next.contextBar = false;
   return next;
 }

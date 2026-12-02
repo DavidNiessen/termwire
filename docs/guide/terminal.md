@@ -152,7 +152,7 @@ When a command fails because it does not exist, Termwire offers the closest inst
 
 ## Context bar
 
-A slim bar under the terminal shows the working directory (click it to copy the path), the **git branch** (or commit, when detached) and the exit status and duration of the last command. Turn it off in **Settings → Terminal → Command blocks**.
+A slim bar under the terminal shows the working directory (click it to copy the path), the **git branch** (or commit, when detached) and the exit status and duration of the last command. It is off by default (Termwire's prompt shows the directory and branch already): turn it on in **Settings → Terminal → Command blocks**.
 
 On Linux hosts (and local shells on Linux) it also shows **host vitals**: the load average, CPU use, memory in use, how full the disk of the working directory is and how long the machine has been up. A value turns amber from 80 % and red from 95 %; hover over it for the details. Termwire reads them every five seconds from `/proc` over the session's own SFTP channel, only while the tab is on screen, so nothing is run on the server. The disk needs an SFTP server with the `statvfs` extension (OpenSSH has it). Turn them off with **Host vitals** in the same settings.
 
