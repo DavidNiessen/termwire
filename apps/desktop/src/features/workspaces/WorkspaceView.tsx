@@ -285,6 +285,11 @@ function Pane({
   );
 }
 
+/** Where divider `index` of a split is, in percent of the split (its `aria-valuenow`). */
+function dividerValue(sizes: readonly number[], index: number): number {
+  return Math.round(sizes.slice(0, index + 1).reduce((a, b) => a + b, 0) * 100);
+}
+
 function Divider({
   ws,
   path,
@@ -322,13 +327,26 @@ function Divider({
     const start = row ? e.clientX : e.clientY;
     const startSizes = [...sizes];
     const { total, min } = measure();
+    // While dragging, only the split's own boxes change (their flex-grow, on the DOM): a new
+    // layout in the store re-renders the whole window, so it is stored once, on release.
+    const boxes = [...(el.parentElement?.children ?? [])].filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && c.dataset.splitChild !== undefined,
+    );
+    let next: number[] | null = null;
+    const show = (s: readonly number[]) => {
+      boxes.forEach((b, i) => {
+        b.style.flexGrow = String(s[i] ?? 1);
+      });
+      el.setAttribute('aria-valuenow', String(dividerValue(s, index)));
+    };
     document.body.style.cursor = row ? 'col-resize' : 'row-resize';
     document.body.style.userSelect = 'none';
     el.dataset.active = 'true';
     const move = (ev: globalThis.PointerEvent) => {
-      if (total <= 0) return;
+      if (total <= 0 || boxes.length !== startSizes.length) return;
       const delta = ((row ? ev.clientX : ev.clientY) - start) / total;
-      apply(moveDivider(startSizes, index, delta, min));
+      next = moveDivider(startSizes, index, delta, min);
+      show(next);
     };
     const up = () => {
       el.removeEventListener('pointermove', move);
@@ -337,6 +355,8 @@ function Divider({
       delete el.dataset.active;
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
+      if (next?.some((s, i) => s !== startSizes[i])) apply(next);
+      else show(startSizes);
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
@@ -354,7 +374,7 @@ function Divider({
     const n = sizes.length;
     apply(sizes.map(() => 1 / n));
   };
-  const value = Math.round(sizes.slice(0, index + 1).reduce((a, b) => a + b, 0) * 100);
+  const value = dividerValue(sizes, index);
   // A focusable separator with a value is the WAI-ARIA "window splitter" pattern, which the
   // jsx-a11y rules do not know as interactive.
   /* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
@@ -432,6 +452,7 @@ function PaneTree({
             />
           ) : null}
           <div
+            data-split-child
             className="flex min-h-0 min-w-0"
             style={{ flexGrow: node.sizes[i] ?? 1, flexShrink: 1, flexBasis: 0 }}
           >
