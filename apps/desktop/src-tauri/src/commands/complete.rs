@@ -62,6 +62,8 @@ pub struct CompletionState {
     recent: Mutex<HashMap<String, Vec<(String, i64)>>>,
     /// SFTP channels on the SSH connection of a terminal session, by session id.
     session_fs: Mutex<HashMap<String, Arc<dyn sftp_engine::FileSystem>>>,
+    /// The SSH connection of a terminal session, by session id (to run git there).
+    session_conn: Mutex<HashMap<String, ssh_engine::Connection>>,
     /// The last directory listing the shell of a terminal session reported (for sessions
     /// without SFTP), by session id.
     reported: Mutex<HashMap<String, term_intel::listing::Listing>>,
@@ -86,19 +88,35 @@ impl CompletionState {
         self.cache.lock().clear();
         self.recent.lock().clear();
         self.session_fs.lock().clear();
+        self.session_conn.lock().clear();
         self.discovered.lock().clear();
         self.values.lock().clear();
     }
 
     /// Makes the files of a remote terminal session available to completion (an SFTP channel
     /// on the session's own connection, so no second login is needed).
-    pub fn attach(&self, session_id: &str, fs: Arc<dyn sftp_engine::FileSystem>) {
+    pub fn attach(
+        &self,
+        session_id: &str,
+        fs: Arc<dyn sftp_engine::FileSystem>,
+        conn: ssh_engine::Connection,
+    ) {
         self.session_fs.lock().insert(session_id.to_owned(), fs);
+        self.session_conn.lock().insert(session_id.to_owned(), conn);
     }
 
     /// The SFTP channel of a remote terminal session, if it has one.
     pub fn session_fs(&self, session_id: &str) -> Option<Arc<dyn sftp_engine::FileSystem>> {
         self.session_fs.lock().get(session_id).cloned()
+    }
+
+    /// The SSH connection of a remote terminal session with a file channel.
+    pub fn session_conn(&self, session_id: &str) -> Option<ssh_engine::Connection> {
+        self.session_conn
+            .lock()
+            .get(session_id)
+            .filter(|c| !c.is_closed())
+            .cloned()
     }
 
     /// Forgets a session that ended.
@@ -109,6 +127,7 @@ impl CompletionState {
 
     pub fn detach(&self, session_id: &str) {
         self.reported.lock().remove(session_id);
+        self.session_conn.lock().remove(session_id);
         if self.session_fs.lock().remove(session_id).is_some() {
             let key = format!("session:{session_id}");
             self.discovered.lock().remove(&key);
