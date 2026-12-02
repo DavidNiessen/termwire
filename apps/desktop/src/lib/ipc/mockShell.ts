@@ -551,7 +551,19 @@ export function mockSessionClose(args: Record<string, unknown>): null {
   return null;
 }
 
-const MOCK_COMMANDS = ['df', 'docker', 'git', 'kubectl', 'ls', 'systemctl', 'uname', 'uptime'];
+const MOCK_COMMANDS = [
+  'df',
+  'docker',
+  'docker-compose',
+  'docker-proxy',
+  'dockerd',
+  'git',
+  'kubectl',
+  'ls',
+  'systemctl',
+  'uname',
+  'uptime',
+];
 /** Commands "installed" on the mock machine (for syntax highlighting). */
 export const MOCK_COMMAND_NAMES = [
   ...MOCK_COMMANDS,
