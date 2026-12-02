@@ -58,6 +58,7 @@ import { newFile, openFolder, openInEditor } from '../editor/open';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { activeGroup, splitGroup, toggleSidebar, useEditor } from '../editor/store';
 import { toggleTerminalPanel } from '../editor/TerminalPanel';
+import { EntryIcon } from '../files/fileIcons';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
 import { useSessions } from '../terminal/sessions';
@@ -103,6 +104,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
   const activeTerminal = tabs.find((x) => x.id === activeTab && x.kind === 'terminal');
   // Panes of splits and editor terminal panels are reached through their tab.
   const listed = tabs.filter((x) => !(x.kind === 'terminal' && x.workspace));
+  const recent = useEditor((st) => st.recent);
   const keymap = useKeymap((st) => st.keymap);
   const current = tabs.find((x) => x.id === activeTab);
 
@@ -182,6 +184,26 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
           <Command.Empty className="text-subtle py-6 text-center text-[13px]">
             {t('palette.empty')}
           </Command.Empty>
+          {recent.length > 0 ? (
+            <Command.Group
+              heading={t('editor.recent')}
+              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
+            >
+              {recent.slice(0, 8).map((r) => (
+                <Command.Item
+                  key={`${r.source.type}:${r.path}`}
+                  value={`recent ${r.path} ${r.source.type}`}
+                  keywords={['file', 'open', 'recent']}
+                  onSelect={run(() => void openInEditor(r))}
+                  className={itemCls}
+                >
+                  <EntryIcon name={r.path} kind="file" className="size-4" />
+                  <span className="truncate">{r.path.split(/[\\/]/).pop()}</span>
+                  <span className="text-subtle min-w-0 flex-1 truncate text-[12px]">{r.path}</span>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          ) : null}
           {listed.length > 0 ? (
             <Command.Group
               heading={t('palette.tabs')}

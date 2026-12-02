@@ -424,6 +424,20 @@ test.describe('editor', () => {
     await page.getByRole('button', { name: 'Next change' }).click();
   });
 
+  test('lists recent files in the command palette', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/deploy.sh`);
+    await expect(docTab(page, 'deploy.sh')).toBeVisible();
+    await page.getByRole('button', { name: 'Close deploy.sh' }).click();
+    await page.keyboard.press('Control+k');
+    await page.locator('[cmdk-input]').fill('deploy');
+    await page
+      .getByRole('option', { name: /deploy\.sh/ })
+      .first()
+      .click();
+    await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

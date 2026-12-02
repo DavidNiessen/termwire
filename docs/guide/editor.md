@@ -13,7 +13,7 @@ Termwire has a full code editor built in, based on [Monaco](https://microsoft.gi
 - **With `tw`**: run `tw open notes.md` in a terminal with shell integration.
 - **From the [Files tab](./files.md) and [SFTP](./sftp.md)**: double-click a file (or choose **Open with system app** to use another program; **Settings → Editor → Open files with** sets the default).
 - **By drag and drop**: drop files from Explorer, Finder or your file manager onto an editor tab; a dropped folder becomes the tab's folder if it has none.
-- **From the command palette** (<kbd>Mod</kbd>+<kbd>K</kbd>): **Open file…**, **Open folder…** and **New file**.
+- **From the command palette** (<kbd>Mod</kbd>+<kbd>K</kbd>): **Open file…**, **Open folder…**, **New file**, and your recent files (kept across restarts with **Reopen files after unlocking**).
 
 An editor tab is rooted at a folder, shown in its **Explorer**. A file you open from a terminal goes to the editor tab whose folder holds it, or to a new one rooted at the terminal's working directory. Files from different hosts never share a tab.
 

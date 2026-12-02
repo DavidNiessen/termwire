@@ -13,7 +13,7 @@ import { useApp, type FileRef } from '@/stores/app';
 import { ensureDoc } from './documents';
 import { openEditorTab } from './open';
 import { useEditorSettings } from './settings';
-import { showDoc, useEditor } from './store';
+import { docKey, showDoc, useEditor } from './store';
 
 export const OPEN_FILES_DOC = 'openFiles';
 
@@ -28,6 +28,8 @@ interface SavedEditorTab {
 
 export interface SavedFiles {
   tabs: SavedEditorTab[];
+  /** Recently opened files, newest first. */
+  recent?: FileRef[];
 }
 
 const keep = (r: FileRef | null) => r !== null && r.source.type !== 'session';
@@ -51,7 +53,11 @@ export function snapshotFiles(): SavedFiles {
     if (!keep(tab.root) && groups.every((g) => g.length === 0)) continue;
     out.push({ title: tab.title, root: keep(tab.root) ? tab.root : null, groups, active });
   }
-  return { tabs: out };
+  const recent = useEditor
+    .getState()
+    .recent.filter((r) => keep(r))
+    .slice(0, 20);
+  return { tabs: out, recent };
 }
 
 /** Opens the editor tabs of a snapshot (in the background, files read when shown). */
@@ -102,12 +108,19 @@ export function useEditorRestore(): void {
   useEffect(() => {
     if (loading || restored.current) return;
     restored.current = true;
-    if (!enabled || useApp.getState().tabs.some((t) => t.kind === 'editor')) return;
+    if (!enabled) return;
+    const hasTabs = useApp.getState().tabs.some((t) => t.kind === 'editor');
     void commands
       .getSettings(OPEN_FILES_DOC)
       .then((v) => {
         const saved = v as SavedFiles | null;
-        if (saved && Array.isArray(saved.tabs) && saved.tabs.length > 0) restoreFiles(saved);
+        if (Array.isArray(saved?.recent)) {
+          const known = new Set(useEditor.getState().recent.map(docKey));
+          const add = saved.recent.filter((r) => !known.has(docKey(r)));
+          useEditor.setState((st) => ({ recent: [...st.recent, ...add].slice(0, 20) }));
+        }
+        if (!hasTabs && saved && Array.isArray(saved.tabs) && saved.tabs.length > 0)
+          restoreFiles(saved);
       })
       .catch(() => undefined);
   }, [loading, enabled]);
@@ -135,7 +148,7 @@ export function useEditorRestore(): void {
       if (s.tabs !== prev.tabs) schedule();
     });
     const offEditor = useEditor.subscribe((s, prev) => {
-      if (s.workspaces !== prev.workspaces) schedule();
+      if (s.workspaces !== prev.workspaces || s.recent !== prev.recent) schedule();
     });
     return () => {
       offApp();
