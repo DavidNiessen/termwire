@@ -177,9 +177,15 @@ export function requestClose(id: string, paneId?: string): void {
   };
   const tab = useApp.getState().tabs.find((t) => t.id === id);
   if (tab?.kind === 'editor' && !paneId) {
-    void confirmCloseEditors([id]).then((ok) => {
-      if (ok) close();
-    });
+    const panel = tab.panel?.terminal;
+    void confirmCloseEditors([id])
+      .then((ok) =>
+        // A command running in its terminal panel is asked about as in any terminal tab.
+        ok && panel && isBusy(panel) ? confirmClose(i18n.t('tabs.confirmClose')) : ok,
+      )
+      .then((ok) => {
+        if (ok) close();
+      });
     return;
   }
   if (!isBusy(target)) {

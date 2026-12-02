@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { queryClient } from '@/lib/queries';
 import i18n from '@/lib/i18n';
 import type { PlatformInfo } from '@/lib/ipc';
+import { useApp } from '@/stores/app';
 
 import { sendInput, terminalRegistry } from '../terminal/registry';
 import { saveDoc } from './documents';
@@ -42,25 +43,32 @@ function windowsLocal(doc: EditorDoc): boolean {
   return queryClient.getQueryData<PlatformInfo>(['platform'])?.kind === 'windows';
 }
 
-/** `path` quoted for the shell it runs in. */
+/**
+ * `path` quoted for the shell it runs in: POSIX single quotes, or on Windows PowerShell's
+ * (single quotes too, `'` doubled; double quotes would expand `$(…)` there).
+ */
 export function quotePath(path: string, windows: boolean): string {
   if (/^[\w./:@%+=,-]+$/.test(path)) return path;
-  return windows ? `"${path.replace(/"/g, '""')}"` : `'${path.replace(/'/g, `'\\''`)}'`;
+  return windows ? `'${path.replace(/'/g, "''")}'` : `'${path.replace(/'/g, `'\\''`)}'`;
 }
 
 /** The command that runs `doc`'s file, or `null` when its language has no runner. */
 export function runCommand(doc: EditorDoc, windows = windowsLocal(doc)): string | null {
   if (!doc.ref) return null;
   const runner = RUNNERS[doc.language];
-  return runner ? runner.replace('%f', quotePath(doc.ref.path, windows)) : null;
+  if (!runner) return null;
+  const quoted = quotePath(doc.ref.path, windows);
+  // A function, so `$&`, `$$`… in the path are not replacement patterns.
+  return runner.replace('%f', () => quoted);
 }
 
 /** Sends `text` to the terminal panel of editor tab `tabId`, opening it if needed. */
 function toPanel(tabId: string, text: string): void {
   const term = openTerminalPanel(tabId, `${text}\r`);
-  if (!term) return;
-  // An existing terminal takes it now; a new one gets it once it has connected.
-  if (term.existing && terminalRegistry.get(term.id)) sendInput([term.id], `${text}\r`);
+  if (!term?.existing) return;
+  // An existing terminal takes it now; one still starting gets it once it has connected.
+  if (terminalRegistry.get(term.id)) sendInput([term.id], `${text}\r`);
+  else useApp.getState().updateTab(term.id, { initialInput: `${text}\r` });
 }
 
 /** Runs the file of `doc` (saved first) in the terminal panel of editor tab `tabId`. */
