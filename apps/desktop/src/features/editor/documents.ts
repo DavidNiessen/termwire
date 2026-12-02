@@ -210,9 +210,10 @@ function load(id: string): Promise<void> {
 
 /**
  * The document for file `ref`, created (and loading) if it is not open yet. `viewer` forces a
- * viewer (e.g. `text` for "open as text").
+ * viewer (e.g. `text` for "open as text"); `lazy` waits with reading the file until the
+ * document is shown (restored tabs).
  */
-export function ensureDoc(ref: FileRef, viewer?: ViewerKind): string {
+export function ensureDoc(ref: FileRef, viewer?: ViewerKind, lazy = false): string {
   const id = docKey(ref);
   const existing = useEditor.getState().docs[id];
   if (existing) {
@@ -221,9 +222,18 @@ export function ensureDoc(ref: FileRef, viewer?: ViewerKind): string {
   }
   const name = fileName(ref.path);
   addDoc(freshDoc(id, ref, name, viewer ?? viewerFor(name)));
-  rememberRecent(ref);
-  void load(id);
+  if (!lazy) {
+    rememberRecent(ref);
+    void load(id);
+  }
   return id;
+}
+
+/** Starts reading a document that was opened lazily, once it is shown. */
+export function ensureLoaded(id: string): void {
+  const doc = useEditor.getState().docs[id];
+  if (!doc?.ref || doc.state !== 'loading' || loads.has(id) || models.has(id)) return;
+  void load(id);
 }
 
 /** A new, empty, unsaved document. */

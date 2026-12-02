@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Shows a document in the viewer that fits it. */
 import { FileWarning, RefreshCw } from 'lucide-react';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import { Spinner } from '@/components/ui/controls';
 import { EmptyState } from '@/components/ui/misc';
 
 import { CodeEditor } from '../CodeEditor';
-import { reloadDoc } from '../documents';
+import { ensureLoaded, reloadDoc } from '../documents';
 import type { EditorDoc } from '../store';
 import { DiffViewer } from './DiffViewer';
 import { HexViewer } from './HexViewer';
@@ -30,6 +30,8 @@ interface Props {
 
 export function DocViewer({ tabId, groupId, doc, visible }: Props) {
   const { t } = useTranslation();
+  // Restored documents are read when they are first shown.
+  useEffect(() => ensureLoaded(doc.id), [doc.id]);
   if (doc.state === 'error') {
     return (
       <div className="flex h-full items-center justify-center p-6">

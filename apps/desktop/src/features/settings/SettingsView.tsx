@@ -5,6 +5,7 @@ import {
   Bot,
   Brain,
   Check,
+  Code2,
   Cloud,
   Info,
   Keyboard,
@@ -68,9 +69,18 @@ import {
 import { DEFAULT_LOGGING_SETTINGS, type LoggingSettings } from './logging';
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from './security';
 import { UnlockMethods } from './UnlockMethods';
+import { EditorSettingsCards } from '../editor/EditorSettings';
 
 type Section =
-  'appearance' | 'terminal' | 'security' | 'sync' | 'ai' | 'agents' | 'shortcuts' | 'about';
+  | 'appearance'
+  | 'terminal'
+  | 'editor'
+  | 'security'
+  | 'sync'
+  | 'ai'
+  | 'agents'
+  | 'shortcuts'
+  | 'about';
 
 /** Colour preset tiles: a tiny window with the preset's glow, an accent pill and its name. */
 function PresetPicker({ value, onChange }: { value: PresetId; onChange: (p: PresetId) => void }) {
@@ -1052,6 +1062,7 @@ export function SettingsView({
   const items: { id: Section; icon: ReactNode; label: string }[] = [
     { id: 'appearance', icon: <Palette />, label: t('settings.appearance') },
     { id: 'terminal', icon: <SquareTerminal />, label: t('settings.terminal') },
+    { id: 'editor', icon: <Code2 />, label: t('settings.editor.title') },
     { id: 'security', icon: <Shield />, label: t('settings.security') },
     { id: 'sync', icon: <Cloud />, label: t('settings.sync') },
     { id: 'ai', icon: <Brain />, label: t('settings.ai') },
@@ -1070,6 +1081,8 @@ export function SettingsView({
             <DefaultTerminalCard />
           </>
         );
+      case 'editor':
+        return <EditorSettingsCards />;
       case 'security':
         return <Security status={status} onStatus={onStatus} />;
       case 'sync':

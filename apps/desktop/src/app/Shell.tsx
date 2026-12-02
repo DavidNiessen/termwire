@@ -86,6 +86,7 @@ import { EditorView } from '../features/editor/EditorView';
 import { QuickOpen } from '../features/editor/QuickOpen';
 import { closeDoc } from '../features/editor/documents';
 import { watchEditorTabs } from '../features/editor/lifecycle';
+import { useEditorRestore } from '../features/editor/restore';
 import { activeGroup, useEditor } from '../features/editor/store';
 import { SerialDialog } from '../features/terminal/SerialDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
@@ -876,5 +877,6 @@ export function Shell(props: ShellProps) {
   useProfileSetup(platform.localTerminal);
   useLaunchRequests();
   useEffect(() => watchEditorTabs(), []);
+  useEditorRestore();
   return bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />;
 }
