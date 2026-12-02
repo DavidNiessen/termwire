@@ -22,7 +22,7 @@ Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as we
 | Next / previous tab      | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgDn/PgUp</kbd> | <kbd>⌃</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>]</kbd>/<kbd>[</kbd> |
 | Go to tab 1–8, last tab¹ | <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>8</kbd>, <kbd>9</kbd>              | <kbd>⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd>, <kbd>9</kbd>                             |
 
-¹ The pinned Vault tab is 1. On Windows and Linux, <kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd> works too.
+¹ The pinned Home tab is 1. On Windows and Linux, <kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd> works too.
 
 - **New terminal tab** opens a local shell on desktop — the default [terminal profile](#terminal-profiles) — in the directory of the local tab you are in. On phones and tablets, where there is no local shell, it opens the connection picker.
 - The **▾** next to the title bar's **+** opens a new tab with any terminal profile (or the connection picker); <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the first nine profiles directly, and the command palette has a **New terminal: …** entry for each.

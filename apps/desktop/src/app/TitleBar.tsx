@@ -13,17 +13,17 @@ import {
   Columns2,
   Copy,
   FolderOpen,
-  PanelLeft,
   History,
-  Loader2,
+  House,
   LayoutGrid,
+  Loader2,
+  PanelLeft,
   PanelRight,
   Pencil,
   Plus,
   Rows2,
   Search,
   SquareTerminal,
-  Vault,
   X,
 } from 'lucide-react';
 import { type MouseEvent } from 'react';
@@ -397,7 +397,7 @@ export function TitleBar() {
           <PinnedTab
             id={VAULT_TAB}
             label={t('tabs.vault')}
-            icon={<Vault className="size-4" />}
+            icon={<House className="size-4" />}
             active={activeTab === VAULT_TAB}
           />
           {tabs.length > 0 && (

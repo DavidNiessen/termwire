@@ -580,7 +580,7 @@ test('a saved host keeps the answer about shell integration', async ({ page, isM
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('terminal-scroll')).toHaveAttribute('data-view', 'classic');
   // The next connection does not ask again.
-  await page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab', { name: /Vault/ }).click();
+  await page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab', { name: /Home/ }).click();
   await pi.dblclick();
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to raspberry-pi');
   await page.waitForTimeout(2000);
@@ -742,7 +742,7 @@ test('Ctrl+F finds with the text editor shortcuts, and block shortcuts follow th
   await page.keyboard.press('Control+b');
   await expect(card).not.toHaveAttribute('data-bookmarked', 'true');
   // Settings → Shortcuts shows both, and changing one changes the key.
-  await page.getByRole('tab', { name: /Vault/ }).click();
+  await page.getByRole('tab', { name: /Home/ }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Remove Ctrl+F' })).toHaveCount(1);

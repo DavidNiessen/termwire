@@ -218,7 +218,7 @@ test('reopens a mixed split after locking and unlocking', async ({ page, isMobil
   await expect(row(explorers(page), 'notes.md')).toBeVisible();
   // Saving is debounced.
   await page.waitForTimeout(1500);
-  await page.getByRole('tab', { name: 'Vault' }).click();
+  await page.getByRole('tab', { name: 'Home' }).click();
   await page.getByRole('button', { name: 'Lock vault' }).first().click();
   await unlock(page);
 

@@ -780,7 +780,7 @@ test('reaches the vault menu, palette, file explorer and session tools from a ph
   // The session bar's back button (the pane has one of its own for the folder history).
   await page.getByRole('button', { name: 'Back' }).first().click();
   await expect(page.getByRole('button', { name: /^This device: you/ })).toBeVisible();
-  await nav.getByRole('button', { name: /Vault/ }).click();
+  await nav.getByRole('button', { name: /Home/ }).click();
 
   // A session: tab actions and the side panel (as a sheet).
   await page

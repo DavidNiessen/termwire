@@ -9,11 +9,11 @@ Termwire on iOS, iPadOS and Android is the same app with the same Rust core and 
 
 ## Layouts
 
-| Width                | Layout                                                                                       |
-| -------------------- | -------------------------------------------------------------------------------------------- |
-| Phone (< 640 px)     | A bottom tab bar with **Vault**, **Connections** and **Settings**, and full-screen terminals |
-| Tablet (640–1023 px) | The tabbed title bar from desktop, with the vault navigation as a compact icon rail          |
-| Desktop (≥ 1024 px)  | Full layout with labelled navigation                                                         |
+| Width                | Layout                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| Phone (< 640 px)     | A bottom tab bar with **Home**, **Connections** and **Settings**, and full-screen terminals |
+| Tablet (640–1023 px) | The tabbed title bar from desktop, with the vault navigation as a compact icon rail         |
+| Desktop (≥ 1024 px)  | Full layout with labelled navigation                                                        |
 
 On an iPad with a hardware keyboard, the [keyboard shortcuts](/guide/keyboard-shortcuts) work with <kbd>⌘</kbd>.
 

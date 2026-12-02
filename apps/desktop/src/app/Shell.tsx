@@ -8,13 +8,13 @@ import {
   Code2,
   FolderOpen,
   FolderTree,
+  House,
   LayoutGrid,
   Lock,
   MoreVertical,
   PanelRight,
   Plus,
   Search,
-  Server,
   Settings,
   SquareTerminal,
   X,
@@ -853,7 +853,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
           <div className="bg-surface-1 glass border-border grid grid-cols-3 gap-1 rounded-[26px] border p-1.5 shadow-[var(--shadow)]">
             {(
               [
-                ['vault', <Server key="v" />, t('tabs.vault')],
+                ['vault', <House key="v" />, t('tabs.vault')],
                 ['connections', <SquareTerminal key="c" />, t('nav.connections')],
                 ['settings', <Settings key="s" />, t('nav.settings')],
               ] as const
