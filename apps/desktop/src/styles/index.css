@@ -784,6 +784,15 @@
   margin-bottom: 4px;
   font-size: 0.86em;
 }
+/* Earlier prompts: the chips' values as a line of muted text, as Warp's block headers. */
+.vp-chips-text {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1ch;
+  min-width: 0;
+  color: color-mix(in oklab, var(--vp-fg, var(--text)) 55%, transparent);
+  white-space: nowrap;
+}
 /* At the prompt, the line being typed stays at the bottom while the blocks scroll under it. */
 .vp-live.vp-live-sticky {
   position: sticky;

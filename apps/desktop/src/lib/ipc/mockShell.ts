@@ -78,7 +78,7 @@ function prompt(s: FakeSession) {
     const marks = `${OSC('133;A')}${OSC('633;P;Redraw=line')}`;
     out(
       s,
-      `${OSC(`7;file://${s.host}${path}`)}${report}${conpty ? `\r\n${marks}` : `${marks}\r\n`}${OSC('133;B')}`,
+      `${OSC(`7;file://${s.host}${path}`)}${report}${conpty ? `\r\n\r\n${marks}` : `${marks}\r\n\r\n`}${OSC('133;B')}`,
     );
     return;
   }
