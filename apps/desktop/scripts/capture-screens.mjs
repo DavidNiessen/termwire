@@ -170,7 +170,7 @@ async function workspaceScene(page) {
   await page.waitForTimeout(SHELL_READY_MS);
 
   // Broadcast types each command into all four panes at once.
-  await page.getByRole('button', { name: 'Broadcast', exact: true }).click();
+  await page.getByRole('button', { name: 'Broadcast input', exact: true }).click();
   await page.locator('.xterm-helper-textarea').first().focus();
   for (const command of ['uptime', 'df -h']) {
     const before = await promptCounts(page, WORKSPACE_HOSTS);

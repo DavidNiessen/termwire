@@ -35,7 +35,7 @@
     </td>
     <td width="50%" valign="top">
       <img src=".github/screenshots/workspace.png" alt="A workspace with four terminals and broadcast input" />
-      <p align="center"><sub><b>Workspaces</b> · split terminals with broadcast input</sub></p>
+      <p align="center"><sub><b>Split panes</b> · terminals, files and editors with broadcast input</sub></p>
     </td>
   </tr>
   <tr>

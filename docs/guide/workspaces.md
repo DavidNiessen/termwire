@@ -1,11 +1,11 @@
 ---
-title: Split panes & workspaces
-description: Split a tab into panes of terminals, file explorers and editors, resize, move and maximize them, broadcast keystrokes to all terminals, and save the layout as a workspace to reopen later.
+title: Split panes
+description: Split a tab into panes of terminals, file explorers and editors, resize, move and maximize them, and broadcast keystrokes to all its terminals.
 ---
 
-# Split panes & workspaces
+# Split panes
 
-A tab can hold several terminals, [file explorers](./sftp.md) and [editors](./editor.md) side by side or stacked — **panes**, as in Warp. They split the same way and mix freely: a shell next to the file it works on, two servers' files above their terminals, and so on. A file you open from a terminal opens as an editor pane on its right (see [Where a file opens](./editor.md#where-a-file-opens)). Saved with their layout, a set of panes is a **workspace** you can reopen with one click.
+A tab can hold several terminals, [file explorers](./sftp.md) and [editors](./editor.md) side by side or stacked — **panes**, as in Warp. They split the same way and mix freely: a shell next to the file it works on, two servers' files above their terminals, and so on. A file you open from a terminal opens as an editor pane on its right (see [Where a file opens](./editor.md#where-a-file-opens)). A split has no toolbar of its own: everything lives in the pane headers, their menus, the tab's right-click menu, the title bar and the command palette.
 
 ## Splitting
 
@@ -29,13 +29,13 @@ While a file explorer or editor pane is focused, the [project explorer](./files.
 
 ## Resizing
 
-- Panes sit edge to edge, with a hairline between them. Drag a **divider**: its grab area is wider than the line, which turns your accent colour when you hover it a moment or drag it. **Double-click** it to make the panes on both sides equal, or use **Equal sizes** in the tab's toolbar or a pane's menu for the whole tab.
+- Panes sit edge to edge, with a hairline between them. Drag a **divider**: its grab area is wider than the line, which turns your accent colour when you hover it a moment or drag it. **Double-click** it to make the panes on both sides equal, or use **Equal sizes** in a pane's menu or the command palette for the whole tab.
 - From the keyboard, <kbd>Alt</kbd>+<kbd>Shift</kbd>+arrows (<kbd>⌘</kbd>+<kbd>⌃</kbd>+arrows) move the nearest divider of the focused pane in that direction. Dividers can also be focused with <kbd>Tab</kbd> and moved with the arrow keys.
 - Sizes are proportions, so the layout keeps its shape when the window changes size. Panes keep a minimum size while you drag.
 
 ## Maximizing
 
-**Maximize** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Enter</kbd>, the ⤢ button or double-clicking a pane's header) shows one pane on its own, filling the tab. The toolbar then says **Maximized**; click it, press the shortcut again or move focus to another pane to bring the others back.
+**Maximize** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Enter</kbd>, the ⤢ button or double-clicking a pane's header) shows one pane on its own, filling the tab. Its header's ⤡ button (**Restore panes**), the shortcut again, double-clicking the header or moving focus to another pane brings the others back.
 
 ## Moving panes
 
@@ -53,23 +53,27 @@ Hover over another tab while dragging to switch to it, then drop into one of its
 
 ## Broadcast
 
-Turn on **Broadcast** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>) to send every keystroke to all terminal panes of the tab (file explorers are left out; a split of file explorers only has no broadcast) — handy for running the same update on a fleet, or comparing output side by side. All panes are outlined in red while broadcast is on; turn it off before typing anything host-specific.
+**Broadcast** sends every keystroke typed into one terminal of a split to all of its terminals — handy for running the same update on a fleet, or comparing output side by side. Only terminals take part: file explorer and editor panes are left out, and broadcast is offered once a split has two terminals or more. Turn it on or off with:
+
+- the **broadcast button** (the antenna) in the title bar, shown while such a split is the active tab,
+- **Broadcast input to all terminals** in a terminal pane's menu (⋮ or right-click its header) or the split's tab menu,
+- the command palette, or <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>.
+
+While it is on, the title bar's button and the split's tab icon are red, every terminal is outlined in red and its header shows a red **Broadcast** badge (an antenna alone in a narrow pane); click a badge to stop. It also stops by itself when fewer than two terminals are left. Turn it off before typing anything host-specific.
 
 ::: warning
 Broadcast sends exactly what you type, including mistakes, to every host at once. Snippets can also [run on many hosts](/guide/snippets#running-on-several-hosts) with a confirmation step instead.
 :::
 
-## Saving workspaces
-
-**Save** in a split tab's toolbar stores its panes and their layout in the vault: the hosts, local shells (with their directory), file explorers (with their place and folder) and the sizes of every split. Editor panes are not part of a workspace. Saved workspaces appear under **Workspaces** in the new-tab dialog, open as new connections in the same layout, and sync with the rest of your vault. Quick connections and serial ports are not saved; panes of hosts you deleted are left out when you open a workspace.
+## Restoring
 
 **Reopen tabs on start** (Settings → Terminal) also brings back your split tabs, layouts, file explorer panes and editor panes (with their files, read again from disk) included.
 
 ## Phones
 
-Phones show one pane at a time: the chips above the pane switch between the panes of a tab, terminals, file explorers and editors alike. Dragging is not available there; a file explorer's **Split** menu splits it (with another file explorer or a terminal) and its **Close pane** closes it. Saved workspaces open there too, one pane at a time.
+Phones show one pane at a time: the chips above the pane switch between the panes of a tab, terminals, file explorers and editors alike. Dragging is not available there; a file explorer's **Split** menu splits it (with another file explorer or a terminal) and its **Close pane** closes it. Broadcast is in the command palette and the tab's menu there.
 
 ## Tips
 
-- Give the hosts of a workspace distinct terminal themes per environment to see at a glance which pane is production.
-- Every pane shortcut can be changed in **Settings → Shortcuts**; see [Keyboard shortcuts](/guide/keyboard-shortcuts#split-panes-workspaces).
+- Give the hosts of a split distinct terminal themes per environment to see at a glance which pane is production.
+- Every pane shortcut can be changed in **Settings → Shortcuts**; see [Keyboard shortcuts](/guide/keyboard-shortcuts#split-panes).

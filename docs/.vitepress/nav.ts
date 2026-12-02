@@ -36,7 +36,7 @@ export const sections: DocSection[] = [
       { text: 'The editor', link: '/guide/editor' },
       { text: 'Project explorer', link: '/guide/files' },
       { text: 'File explorer & SFTP', link: '/guide/sftp' },
-      { text: 'Split panes & workspaces', link: '/guide/workspaces' },
+      { text: 'Split panes', link: '/guide/workspaces' },
       { text: 'Snippets & autocomplete', link: '/guide/snippets' },
       { text: 'Runbooks', link: '/guide/runbooks' },
       { text: 'Mosh', link: '/guide/mosh' },

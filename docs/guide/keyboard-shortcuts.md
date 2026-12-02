@@ -1,6 +1,6 @@
 ---
 title: Keyboard shortcuts
-description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom), split panes and workspaces, and how to change them.
+description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom), split panes and broadcast, and how to change them.
 ---
 
 # Keyboard shortcuts
@@ -140,7 +140,7 @@ Inside a file, the editor's own keys apply as in VS Code: <kbd>F1</kbd> for its 
 
 With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+click selects a range, and dragging moves or copies the selection (see [File explorer & SFTP](./sftp.md#drag-and-drop)).
 
-## Split panes & workspaces
+## Split panes
 
 | Action                                   | Windows / Linux                                                                                            | macOS                                                                         |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -151,7 +151,7 @@ With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+
 | Move the divider                         | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>                        | <kbd>⌘</kbd>+<kbd>⌃</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> |
 | Maximize / restore a pane                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>                                                          | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Enter</kbd>                                    |
 | Close pane                               | <kbd>Ctrl</kbd>+<kbd>W</kbd> (in a split)                                                                  | <kbd>⌘</kbd>+<kbd>W</kbd> (in a split)                                        |
-| Toggle broadcast                         | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>B</kbd>                                        |
+| Broadcast to all terminals of the split  | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>B</kbd>                                        |
 
 Panes can be terminals or [file explorers](/guide/sftp#splitting); splitting a file explorer adds another file explorer, and the pane menus have **Split right/down with terminal** or **…with file explorer** for the other kind. The pane keys only act in a tab with several panes: elsewhere <kbd>Alt</kbd>+arrows still reach the shell (for example for word movement). The divider keys move the nearest divider of the focused pane in the arrow's direction, 5% at a time. On a focused divider (<kbd>Tab</kbd> to it), the arrow keys move it too. See [Split panes](/guide/workspaces) for the mouse.
 

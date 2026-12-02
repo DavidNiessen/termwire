@@ -30,7 +30,7 @@ const ROWS = [
     'Secure Enclave',
     'Windows Hello',
     'Android Keystore',
-    'Split workspaces',
+    'Split panes',
     'Broadcast input',
     'Snippets',
     'Sealed session logs',

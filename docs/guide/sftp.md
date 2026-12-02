@@ -32,7 +32,7 @@ Per host or group you can set the **start path**, whether **hidden files** are s
 
 ## Splitting
 
-File explorers split exactly like terminals: they become [panes of a split tab](./workspaces.md), with the same headers, dividers, shortcuts, maximizing, dragging and saved workspaces, and a split can mix both.
+File explorers split exactly like terminals: they become [panes of a split tab](./workspaces.md), with the same headers, dividers, shortcuts, maximizing and dragging, and a split can mix both.
 
 - **Split** (the button at the top right of a file explorer tab) has **Split right**, **Split down**, **Split right with terminal** and **Split down with terminal**. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> (<kbd>⌘</kbd>+<kbd>D</kbd> / <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>D</kbd>), the tab's right-click menu and the command palette split too. In a split, the pane's header has these actions.
 - A new file explorer opens on this device beside a host, otherwise at the home folder of the same place; change its place with its picker. A new terminal opens in the folder shown: a local shell, or an SSH connection to the host that changes to that folder.

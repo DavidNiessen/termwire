@@ -53,4 +53,4 @@ Run logs are kept in the vault **on the device that ran them** and are not synce
 
 ## Runbooks or broadcast?
 
-Runbooks are for repeatable, checked procedures. For interactive work on several machines at once, use [broadcast input in workspaces](/guide/workspaces#broadcast); to run a single command in terminal tabs, use [snippets](/guide/snippets#running-on-several-hosts).
+Runbooks are for repeatable, checked procedures. For interactive work on several machines at once, use [broadcast input in split panes](/guide/workspaces#broadcast); to run a single command in terminal tabs, use [snippets](/guide/snippets#running-on-several-hosts).
