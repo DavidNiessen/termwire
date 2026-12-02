@@ -95,6 +95,11 @@ api-prod-us-1,api,us-east,99.95
 db-primary,database,eu-central,99.99
 cache-1,cache,eu-central,99.90
 `,
+  // Not committed yet (the mock repository in mockFs.ts).
+  'Projects/site/TODO.md': `# To do
+
+- Show latency per check
+`,
   '.bashrc': `# ~/.bashrc
 export EDITOR=vim
 alias ll='ls -alF'
