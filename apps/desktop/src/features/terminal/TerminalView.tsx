@@ -2558,6 +2558,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         }
         sessionRef.current = id;
         updateTab(tab.id, { sessionId: id });
+        // Resized while it opened (fitted to its pane): otherwise the PTY keeps the old size
+        // until the next resize, and ConPTY would paint the screen at it.
+        if (term.cols !== cols || term.rows !== rows) {
+          void commands.sessionResize(id, term.cols, term.rows).catch(() => undefined);
+        }
       })
       .catch((e: unknown) => {
         if (disposed) return;
