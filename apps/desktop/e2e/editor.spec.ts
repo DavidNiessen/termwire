@@ -469,6 +469,21 @@ test.describe('editor', () => {
   });
 });
 
+test('shows git status in the Files tab', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the desktop list');
+  await unlock(page);
+  await page.getByRole('tab', { name: 'Files' }).click();
+  const list = page.getByRole('listbox', { name: 'Files' });
+  await list.getByRole('option', { name: /Projects/ }).dblclick();
+  await list.getByRole('option', { name: /^site/ }).dblclick();
+  await expect(
+    list.getByRole('option', { name: /app\.ts/ }).locator('[data-git-letter="M"]'),
+  ).toBeVisible();
+  await expect(
+    list.getByRole('option', { name: /TODO\.md/ }).locator('[data-git-letter="U"]'),
+  ).toBeVisible();
+});
+
 test('browses the Files tab and opens a file in the editor', async ({ page, isMobile }) => {
   await unlock(page);
   if (isMobile) {

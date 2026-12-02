@@ -38,6 +38,8 @@ import { mediaUrl } from '../editor/media';
 import { openFolder, openInEditor } from '../editor/open';
 import { useEditorSettings } from '../editor/settings';
 import { entryMenu } from '../editor/Sidebar';
+import { GitLetter } from '../editor/git/GitLetter';
+import { decorationFor, refreshGit, repoFor, useGit } from '../editor/git/status';
 import { sourceKey } from '../editor/store';
 import { breadcrumbs, formatSize } from '../sftp/SftpView';
 import { parentDir } from '../sftp/paths';
@@ -59,7 +61,7 @@ import {
   renameEntry,
 } from './actions';
 import { EntryIcon } from './fileIcons';
-import { listingKey, sortEntries } from './FileTree';
+import { listingKey, sortEntries, TONE_TEXT } from './FileTree';
 import { QuickLook } from './QuickLook';
 import { SourcePicker, Sources } from './Sources';
 import { useFilesStore } from './store';
@@ -189,6 +191,21 @@ export function FilesView() {
   const sel = useMemo(() => pruneSelection(rawSel, order), [rawSel, order]);
   const focused = entries.find((e) => e.path === sel.focus) ?? null;
   const selected = entries.filter((e) => sel.selected.has(e.path));
+
+  // Git status of the folder's repository (letters and colours as in the editor's explorer).
+  const repos = useGit((st) => st.repos);
+  const shownKey = shown ? `${sourceKey(source)}\n${shown}` : '';
+  useEffect(() => {
+    if (!shown) return;
+    const refresh = () => void refreshGit(source, shown, { minInterval: 4000 });
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+    // The folder (and its machine) decide; `source` is part of the key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownKey]);
+  const gitOf = (e: FileEntry) =>
+    decorationFor(repoFor(source, e.path, repos), e.path, e.kind === 'dir');
 
   // Grid columns (for arrow keys).
   useEffect(() => {
@@ -458,6 +475,7 @@ export function FilesView() {
           ) : null}
           {entries.map((e) => {
             const isSel = sel.selected.has(e.path);
+            const git = gitOf(e);
             const common = {
               role: 'option' as const,
               'aria-selected': isSel,
@@ -485,7 +503,15 @@ export function FilesView() {
                     <div className="h-[84px] w-full">
                       <Thumb source={source} entry={e} />
                     </div>
-                    <span className="w-full truncate text-center text-[12.5px]">{e.name}</span>
+                    <span
+                      className={cn(
+                        'w-full truncate text-center text-[12.5px]',
+                        git && TONE_TEXT[git.tone],
+                      )}
+                    >
+                      {e.name}
+                      {git?.letter ? <GitLetter change={git.change} className="ml-1" /> : null}
+                    </span>
                   </div>
                 ) : (
                   <div
@@ -498,7 +524,19 @@ export function FilesView() {
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <EntryIcon name={e.name} kind={e.kind} />
-                      <span className="truncate text-[13px]">{e.name}</span>
+                      <span className={cn('truncate text-[13px]', git && TONE_TEXT[git.tone])}>
+                        {e.name}
+                      </span>
+                      {git?.letter ? <GitLetter change={git.change} className="shrink-0" /> : null}
+                      {git && !git.letter && e.kind === 'dir' ? (
+                        <span
+                          aria-hidden
+                          className={cn(
+                            'size-1.5 shrink-0 rounded-full bg-current',
+                            TONE_TEXT[git.tone],
+                          )}
+                        />
+                      ) : null}
                     </div>
                     <span className="text-subtle truncate text-xs">
                       {e.modified

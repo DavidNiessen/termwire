@@ -22,6 +22,7 @@ On phones, where there is no sidebar, use the path bar to move around. `tw files
 - Navigate with double-click or <kbd>Enter</kbd>, **Back**, **Forward**, **Up one folder** (<kbd>Backspace</kbd> or <kbd>Alt</kbd>+<kbd>↑</kbd>) and the path bar.
 - **Show as list** or **Show as grid**: the grid shows thumbnails of images, loaded as they scroll into view.
 - **Filter** the folder by name, and toggle **Show hidden files**.
+- In a git repository, changed files show their status as in the [editor](./editor.md#git): **M** modified, **A** added, **U** untracked, **D** deleted, and folders with changes get a dot.
 - Select like in a desktop file manager: click, <kbd>Mod</kbd>+click, <kbd>Shift</kbd>+click, <kbd>Mod</kbd>+<kbd>A</kbd>, and the arrow keys (with <kbd>Shift</kbd> to extend).
 
 ## Quick look
