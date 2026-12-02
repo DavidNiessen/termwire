@@ -15,8 +15,6 @@ import {
   Columns2,
   Copy,
   Download,
-  Eye,
-  EyeOff,
   ExternalLink,
   File,
   Files,
@@ -210,10 +208,10 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
   const hosts = useHosts().data ?? EMPTY;
   const pane: PaneRef = useMemo(() => ({ paneId }), [paneId]);
   const { settings: editor } = useEditorSettings();
+  const showHidden = editor.showHidden;
   const [history, setHistory] = useState<string[]>([]);
   const [forward, setForward] = useState<string[]>([]);
   const [filter, setFilter] = useState('');
-  const [showHidden, setShowHidden] = useState(false);
   const [rawSel, setSel] = useState<Selection>(EMPTY_SELECTION);
   // Touch selection mode (entered by long-press): taps toggle instead of opening.
   const [selectMode, setSelectMode] = useState(false);
@@ -703,11 +701,6 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
             </Button>
           }
           items={[
-            {
-              label: showHidden ? t('sftp.hideHidden') : t('sftp.showHidden'),
-              icon: showHidden ? <EyeOff /> : <Eye />,
-              onSelect: () => setShowHidden(!showHidden),
-            },
             {
               label: t('sftp.newFolder'),
               icon: <FolderPlus />,

@@ -62,6 +62,11 @@ export interface EditorSettings {
   emmet: boolean;
   /** Who last changed the cursor's line, faded after its end (files in a repository). */
   inlineBlame: boolean;
+  /**
+   * Hidden files (dot files, and on Windows files with the hidden attribute) in the project
+   * explorer and file explorer tabs.
+   */
+  showHidden: boolean;
 }
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
@@ -99,6 +104,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   keymap: 'default',
   emmet: true,
   inlineBlame: true,
+  showHidden: true,
 };
 
 /** The editor settings in effect (for code outside React; the defaults until they are loaded). */
