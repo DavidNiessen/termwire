@@ -2140,7 +2140,13 @@ mod tests {
         // Parse the specs before timing.
         let _ = comp.complete("pyenv ", 6, NOW);
         let mut best = std::time::Duration::MAX;
-        for line in ["t", "tmuxinator st", "pyenv local ", "vault kv ", "flutter run --"] {
+        for line in [
+            "t",
+            "tmuxinator st",
+            "pyenv local ",
+            "vault kv ",
+            "flutter run --",
+        ] {
             let start = std::time::Instant::now();
             let c = comp.complete(line, line.len(), NOW);
             best = best.min(start.elapsed());
