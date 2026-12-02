@@ -1918,5 +1918,15 @@
     "matching_other": "{{count}} passende Zeilen",
     "earlier": "Frühere Zeilen laden ({{size}} davor)",
     "openAsLog": "Als Log verfolgen"
+  },
+  "diff": {
+    "previous": "Vorherige Änderung",
+    "next": "Nächste Änderung",
+    "identical": "Keine Unterschiede",
+    "changes_one": "{{count}} Änderung",
+    "changes_other": "{{count}} Änderungen",
+    "ignoreWhitespace": "Änderungen an Leerraum ignorieren",
+    "inline": "Untereinander zeigen",
+    "sideBySide": "Nebeneinander zeigen"
   }
 }

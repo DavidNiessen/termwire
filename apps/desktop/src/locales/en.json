@@ -1918,5 +1918,15 @@
     "matching_other": "{{count}} matching lines",
     "earlier": "Load earlier lines ({{size}} before)",
     "openAsLog": "Follow as log"
+  },
+  "diff": {
+    "previous": "Previous change",
+    "next": "Next change",
+    "identical": "No differences",
+    "changes_one": "{{count}} change",
+    "changes_other": "{{count}} changes",
+    "ignoreWhitespace": "Ignore whitespace changes",
+    "inline": "Show inline",
+    "sideBySide": "Show side by side"
   }
 }

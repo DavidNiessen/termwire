@@ -406,6 +406,21 @@ test.describe('editor', () => {
     await expect(page.getByRole('log', { name: 'deploy.sh' })).toContainText('#!/usr/bin/env bash');
   });
 
+  test('compares with the saved file and moves between changes', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/style.css`);
+    await expect(editorLines(page)).toContainText(':root');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n.new { color: red; }\n');
+    await page.getByRole('button', { name: 'More actions' }).last().click();
+    await page.getByRole('menuitem', { name: 'Compare with saved file' }).click();
+    await expect(page.getByText('1 change', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Show inline' }).click();
+    await expect(page.getByRole('button', { name: 'Show side by side' })).toBeVisible();
+    await page.getByRole('button', { name: 'Next change' }).click();
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

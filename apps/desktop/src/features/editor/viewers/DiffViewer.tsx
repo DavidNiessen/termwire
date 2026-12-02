@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Two versions side by side (inline on narrow screens); the right side can be edited. */
+/**
+ * Two versions side by side or inline (always inline on narrow screens); the right side can be
+ * edited. Jump between changes, and ignore changes in whitespace if wanted.
+ */
+import { ArrowDown, ArrowUp, Columns2, Rows2, Space } from 'lucide-react';
 import type { editor as MonacoEditor } from 'monaco-editor';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +19,7 @@ import { loadMonaco } from '../monaco/loader';
 import { THEME_NAME } from '../monaco/theme';
 import { useEditorSettings } from '../settings';
 import { useEditor, type EditorDoc } from '../store';
+import { BarText, Gap, ToolButton, ViewerBar } from './common';
 
 export function DiffViewer({ doc }: { doc: EditorDoc }) {
   const { t } = useTranslation();
@@ -26,6 +31,10 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
     DEFAULT_TERMINAL_SETTINGS,
   );
   const compact = useBreakpoint() === 'phone';
+  const [inline, setInline] = useState(false);
+  const [ignoreSpace, setIgnoreSpace] = useState(false);
+  const [changes, setChanges] = useState<number | null>(null);
+  const sideBySide = !compact && !inline;
   const diff = doc.diff;
   const docs = useEditor((s) => s.docs);
   const left = diff?.original.kind === 'doc' ? docs[diff.original.docId] : undefined;
@@ -43,6 +52,7 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
         theme: THEME_NAME,
         renderSideBySide: !compact,
         originalEditable: false,
+        renderSideBySideInlineBreakpoint: 0,
         ignoreTrimWhitespace: false,
       });
       setEd(instance);
@@ -58,9 +68,17 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
   useEffect(() => {
     ed?.updateOptions({
       ...editorOptions(settings, terminal.fontFamily, compact),
-      renderSideBySide: !compact,
+      renderSideBySide: sideBySide,
+      ignoreTrimWhitespace: ignoreSpace,
     });
-  }, [ed, settings, terminal.fontFamily, compact]);
+  }, [ed, settings, terminal.fontFamily, compact, sideBySide, ignoreSpace]);
+
+  // How many changes there are (after each new comparison).
+  useEffect(() => {
+    if (!ed) return;
+    const sub = ed.onDidUpdateDiff(() => setChanges(ed.getLineChanges()?.length ?? 0));
+    return () => sub.dispose();
+  }, [ed]);
 
   useEffect(() => {
     if (!ed || !diff || !ready) return;
@@ -85,15 +103,52 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
 
   const leftLabel =
     diff?.original.kind === 'text' ? diff.original.label : (left?.ref?.path ?? left?.name ?? '');
+  const rightLabel = `${right?.ref?.path ?? right?.name ?? ''}${right?.dirty ? ` · ${t('editor.unsaved')}` : ''}`;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="text-subtle grid shrink-0 grid-cols-2 border-b border-[var(--border)] text-[11.5px] font-semibold">
-        <span className="truncate px-3 py-1">{leftLabel}</span>
-        <span className="truncate px-3 py-1">
-          {right?.ref?.path ?? right?.name ?? ''}
-          {right?.dirty ? ` · ${t('editor.unsaved')}` : ''}
-        </span>
-      </div>
+      <ViewerBar>
+        <ToolButton
+          label={t('diff.previous')}
+          disabled={!changes}
+          onClick={() => ed?.goToDiff('previous')}
+        >
+          <ArrowUp />
+        </ToolButton>
+        <ToolButton label={t('diff.next')} disabled={!changes} onClick={() => ed?.goToDiff('next')}>
+          <ArrowDown />
+        </ToolButton>
+        {changes !== null ? (
+          <BarText>
+            {changes === 0 ? t('diff.identical') : t('diff.changes', { count: changes })}
+          </BarText>
+        ) : null}
+        <Gap />
+        <ToolButton
+          label={t('diff.ignoreWhitespace')}
+          pressed={ignoreSpace}
+          onClick={() => setIgnoreSpace(!ignoreSpace)}
+        >
+          <Space />
+        </ToolButton>
+        {!compact ? (
+          <ToolButton
+            label={inline ? t('diff.sideBySide') : t('diff.inline')}
+            onClick={() => setInline(!inline)}
+          >
+            {inline ? <Columns2 /> : <Rows2 />}
+          </ToolButton>
+        ) : null}
+      </ViewerBar>
+      {sideBySide ? (
+        <div className="text-subtle grid shrink-0 grid-cols-2 border-b border-[var(--border)] text-[11.5px] font-semibold">
+          <span className="truncate px-3 py-1">{leftLabel}</span>
+          <span className="truncate px-3 py-1">{rightLabel}</span>
+        </div>
+      ) : (
+        <div className="text-subtle shrink-0 truncate border-b border-[var(--border)] px-3 py-1 text-[11.5px] font-semibold">
+          {leftLabel} ↔ {rightLabel}
+        </div>
+      )}
       <div className="relative min-h-0 flex-1">
         <div ref={host} className="absolute inset-0" />
         {!ready ? (
