@@ -56,6 +56,7 @@ import { FILES_TAB, VAULT_TAB, useApp } from '@/stores/app';
 import { editorOfGroup } from '../editor/CodeEditor';
 import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
+import { openFileHistory } from '../editor/git/actions';
 import { pickFile, pickFolder } from '../editor/pickers';
 import {
   activeGroup,
@@ -380,6 +381,16 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 ['git', 'source control', 'scm', 'diff', 'changes'],
                 'sourceControl',
               )}
+              {textDoc?.ref
+                ? action(t('git.fileHistory'), <History />, () => openFileHistory(editorTab.id), [
+                    'git',
+                    'log',
+                    'history',
+                    'revisions',
+                    'commits',
+                    'blame',
+                  ])
+                : null}
               {doc
                 ? action(
                     t('shortcuts.splitEditor'),

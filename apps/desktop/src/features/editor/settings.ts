@@ -48,6 +48,8 @@ export interface EditorSettings {
   restoreFiles: boolean;
   /** Files larger than this many megabytes open read-only. */
   largeFileMb: number;
+  /** Who last changed the cursor's line, faded after its end (files in a repository). */
+  inlineBlame: boolean;
 }
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
@@ -80,6 +82,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   terminalLinks: 'modifier',
   restoreFiles: true,
   largeFileMb: 8,
+  inlineBlame: true,
 };
 
 /** The editor settings in effect (for code outside React; the defaults until they are loaded). */

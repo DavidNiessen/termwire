@@ -124,6 +124,11 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
           t('settings.editor.stickyScroll'),
           t('settings.editor.stickyScrollHint'),
         )}
+        {toggle(
+          'inlineBlame',
+          t('settings.editor.inlineBlame'),
+          t('settings.editor.inlineBlameHint'),
+        )}
         <Row label={t('settings.cursor')}>
           <Segmented
             ariaLabel={t('settings.cursor')}

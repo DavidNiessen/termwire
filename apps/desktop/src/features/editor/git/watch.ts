@@ -12,6 +12,7 @@ import type { EditorTab } from '@/stores/app';
 import { parentDir } from '../../sftp/paths';
 import { docOfUri, onDocSaved } from '../documents';
 import { openDocIds, sourceKey, useEditor } from '../store';
+import { pruneBlame } from './blame';
 import { pruneGutters } from './gutter';
 import { knownNotRepo, refreshGit, refreshRepoOf, repoFor } from './status';
 
@@ -77,7 +78,9 @@ export function useGitWatch(tab: EditorTab, docIds: string[], active: boolean): 
       }
     };
     run(false);
-    pruneGutters(openDocIds());
+    const open = openDocIds();
+    pruneGutters(open);
+    pruneBlame(open);
     const onFocus = () => run(false);
     window.addEventListener('focus', onFocus);
     const timer = setInterval(() => {
