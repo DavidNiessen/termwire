@@ -513,6 +513,8 @@ export const commands = {
 	agentRotateToken: (options?: InvokeOptions) => __TAURI_INVOKE<AgentStatus_Serialize>("agent_rotate_token", undefined, options),
 	/**  Disconnects every agent without changing settings. */
 	agentDisconnectAll: (options?: InvokeOptions) => __TAURI_INVOKE<void>("agent_disconnect_all", undefined, options),
+	/**  The editor's answer to an agent's request (see `agent::tools::editor`). */
+	agentEditorRespond: (id: string, response: AgentEditorResponse_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_editor_respond", { id, response }, options),
 	/**
 	 *  Takes the tabs other programs asked for (command line, second launch, `ssh://` links).
 	 *  Returns nothing while the vault is locked: the requests wait for the unlock.
@@ -597,6 +599,34 @@ export type AgentClientConfig_Serialize = {
 export type AgentDecision = "deny" | "allowOnce" | 
 /**  Allow this tool on this host until the agent disconnects. */
 "allowSession";
+
+/**  A request to the editor. */
+export type AgentEditorRequest = AgentEditorRequest_Serialize | AgentEditorRequest_Deserialize;
+
+/**  A request to the editor. */
+export type AgentEditorRequest_Deserialize = {
+	id: string,
+	/**  The agent's name as it reports it (display only, never trusted). */
+	client: string,
+	op: EditorOp_Deserialize,
+};
+
+/**  A request to the editor. */
+export type AgentEditorRequest_Serialize = {
+	id: string,
+	/**  The agent's name as it reports it (display only, never trusted). */
+	client: string,
+	op: EditorOp_Serialize,
+};
+
+/**  The editor's answer. */
+export type AgentEditorResponse = AgentEditorResponse_Serialize | AgentEditorResponse_Deserialize;
+
+/**  The editor's answer. */
+export type AgentEditorResponse_Deserialize = { kind: "error"; message: string } | { kind: "docs"; docs: EditorDocInfo_Deserialize[] } | { kind: "text"; text: EditorText_Deserialize } | { kind: "opened" } | { kind: "proposal"; outcome: ProposalOutcome; saved: boolean } | { kind: "diagnostics"; files: EditorFileProblems_Deserialize[] };
+
+/**  The editor's answer. */
+export type AgentEditorResponse_Serialize = { kind: "error"; message: string } | { kind: "docs"; docs: EditorDocInfo_Serialize[] } | { kind: "text"; text: EditorText_Serialize } | { kind: "opened" } | { kind: "proposal"; outcome: ProposalOutcome; saved: boolean } | { kind: "diagnostics"; files: EditorFileProblems_Serialize[] };
 
 /**  Device-local agent settings (never synced: granting an agent access is a per-device choice). */
 export type AgentSettings = AgentSettings_Serialize | AgentSettings_Deserialize;
@@ -1057,6 +1087,162 @@ export type DeviceUnavailable =
  *  the keychain entitlement the Secure Enclave needs).
  */
 "unsignedBuild";
+
+/**  An open document. */
+export type EditorDocInfo = EditorDocInfo_Serialize | EditorDocInfo_Deserialize;
+
+/**  An open document. */
+export type EditorDocInfo_Deserialize = {
+	source: EditorSource,
+	path: string,
+	language: string,
+	/**  `text`, `markdown`, `table`, `image`, `hex`, … */
+	viewer: string,
+	/**  Has unsaved changes. */
+	dirty: boolean,
+	readOnly: boolean,
+	/**  Shown in the active group of the editor tab the user is in. */
+	active: boolean,
+	cursorLine?: number | null,
+};
+
+/**  An open document. */
+export type EditorDocInfo_Serialize = {
+	source: EditorSource,
+	path: string,
+	language: string,
+	/**  `text`, `markdown`, `table`, `image`, `hex`, … */
+	viewer: string,
+	/**  Has unsaved changes. */
+	dirty: boolean,
+	readOnly: boolean,
+	/**  Shown in the active group of the editor tab the user is in. */
+	active: boolean,
+	cursorLine: number | null,
+};
+
+/**  A file, as the editor identifies it. */
+export type EditorFile = {
+	source: EditorSource,
+	path: string,
+};
+
+export type EditorFileProblems = EditorFileProblems_Serialize | EditorFileProblems_Deserialize;
+
+export type EditorFileProblems_Deserialize = {
+	file: EditorFile,
+	problems: EditorProblem_Deserialize[],
+};
+
+export type EditorFileProblems_Serialize = {
+	file: EditorFile,
+	problems: EditorProblem_Serialize[],
+};
+
+export type EditorOp = EditorOp_Serialize | EditorOp_Deserialize;
+
+export type EditorOp_Deserialize = 
+/**  The files open in editor tabs ([`AgentEditorResponse::Docs`]). */
+{ kind: "list" } | 
+/**
+ *  The current text of a document ([`AgentEditorResponse::Text`]); with `load`, a file
+ *  that is not open is read into a document first (without showing it).
+ */
+{ kind: "read"; file: EditorFile; load: boolean } | 
+/**  Opens the file for the user, at a line and column ([`AgentEditorResponse::Opened`]). */
+{ kind: "open"; file: EditorFile; line?: number | null; column?: number | null } | 
+/**
+ *  Shows a comparison of the document and `text` with Accept and Reject, and answers once
+ *  the user decided ([`AgentEditorResponse::Proposal`]).
+ */
+{ kind: "propose"; file: EditorFile; text: string; description?: string | null } | 
+/**  Problems of the open documents ([`AgentEditorResponse::Diagnostics`]). */
+{ kind: "diagnostics" };
+
+export type EditorOp_Serialize = 
+/**  The files open in editor tabs ([`AgentEditorResponse::Docs`]). */
+{ kind: "list" } | 
+/**
+ *  The current text of a document ([`AgentEditorResponse::Text`]); with `load`, a file
+ *  that is not open is read into a document first (without showing it).
+ */
+{ kind: "read"; file: EditorFile; load: boolean } | 
+/**  Opens the file for the user, at a line and column ([`AgentEditorResponse::Opened`]). */
+{ kind: "open"; file: EditorFile; line: number | null; column: number | null } | 
+/**
+ *  Shows a comparison of the document and `text` with Accept and Reject, and answers once
+ *  the user decided ([`AgentEditorResponse::Proposal`]).
+ */
+{ kind: "propose"; file: EditorFile; text: string; description: string | null } | 
+/**  Problems of the open documents ([`AgentEditorResponse::Diagnostics`]). */
+{ kind: "diagnostics" };
+
+/**  1-based, columns in UTF-16 code units (as Monaco counts). */
+export type EditorPosition = {
+	line: number,
+	column: number,
+};
+
+export type EditorProblem = EditorProblem_Serialize | EditorProblem_Deserialize;
+
+export type EditorProblem_Deserialize = {
+	line: number,
+	column: number,
+	severity: ProblemSeverity,
+	message: string,
+	source?: string | null,
+	code?: string | null,
+};
+
+export type EditorProblem_Serialize = {
+	line: number,
+	column: number,
+	severity: ProblemSeverity,
+	message: string,
+	source: string | null,
+	code: string | null,
+};
+
+export type EditorSelection = {
+	startLine: number,
+	startColumn: number,
+	endLine: number,
+	endColumn: number,
+};
+
+/**  Where a file lives (the same shape as the file manager's `FsSource`). */
+export type EditorSource = { type: "local" } | { type: "remote"; hostId: string } | { type: "session"; sessionId: string };
+
+/**  A document's text (line breaks as `\n`, whatever the file uses). */
+export type EditorText = EditorText_Serialize | EditorText_Deserialize;
+
+/**  A document's text (line breaks as `\n`, whatever the file uses). */
+export type EditorText_Deserialize = {
+	text: string,
+	language: string,
+	dirty: boolean,
+	readOnly: boolean,
+	/**  `LF` or `CRLF`: what the file uses. */
+	eol: string,
+	/**  Where the cursor is in an editor showing the document, if one does. */
+	cursor?: EditorPosition | null,
+	/**  The selection there, if it is not empty. */
+	selection?: EditorSelection | null,
+};
+
+/**  A document's text (line breaks as `\n`, whatever the file uses). */
+export type EditorText_Serialize = {
+	text: string,
+	language: string,
+	dirty: boolean,
+	readOnly: boolean,
+	/**  `LF` or `CRLF`: what the file uses. */
+	eol: string,
+	/**  Where the cursor is in an editor showing the document, if one does. */
+	cursor: EditorPosition | null,
+	/**  The selection there, if it is not empty. */
+	selection: EditorSelection | null,
+};
 
 /**  An environment variable sent on connect (`SendEnv`). The server must `AcceptEnv` it. */
 export type EnvVar = {
@@ -2226,6 +2412,8 @@ export type PortForwardRule_Serialize = {
 	updatedAt: number | null,
 };
 
+export type ProblemSeverity = "hint" | "info" | "warning" | "error";
+
 /**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
 export type ProfileKind = ProfileKind_Serialize | ProfileKind_Deserialize;
 
@@ -2284,6 +2472,8 @@ export type PromptResponse_Deserialize = { type: "hostKey"; accept: boolean; rem
 export type PromptResponse_Serialize = { type: "hostKey"; accept: boolean; remember: boolean } | 
 /**  `None` cancels authentication. */
 { type: "auth"; answers: string[] | null };
+
+export type ProposalOutcome = "accepted" | "rejected";
 
 /**  A proxy used to reach the first hop of a connection. */
 export type ProxyConfig = ProxyConfig_Serialize | ProxyConfig_Deserialize;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The MCP tools offered to AI agents.
 
+pub mod editor;
+
 use core_model::{Group, Host, PortForwardRule, Snippet};
 use mcp_server::{CallContext, Tool, ToolAnnotations, ToolResult};
 use serde::Deserialize;
@@ -18,6 +20,7 @@ use crate::commands::files::{FilesState, FsSource};
 use crate::commands::forwarding;
 use crate::error::{CmdError, ErrorCode};
 use crate::state::AppState;
+use editor::EditorPlan;
 
 /// Usage notes sent to the model in `initialize`.
 pub const INSTRUCTIONS: &str = "Termwire gives you access to the servers saved in the user's \
@@ -28,7 +31,10 @@ not retry it unchanged — ask the user. Commands run non-interactively (no TTY)
 prompts (use flags like -y, --no-pager), and prefer read-only inspection before changing \
 anything. Use open_terminal when the user should take over interactively. list_terminals and \
 read_terminal show what happens in the terminals the user has open (e.g. to explain an error \
-they just got); type_in_terminal types into one of them where the user can watch.";
+they just got); type_in_terminal types into one of them where the user can watch. \
+list_editor_files, read_editor_file and get_diagnostics show the files open in Termwire's \
+built-in editor (including unsaved changes) and their problems; open_in_editor shows the user \
+a file, and propose_edit lets the user review a change and accept or reject it.";
 
 const DEFAULT_TIMEOUT_SECS: u64 = 120;
 const MAX_TIMEOUT_SECS: u64 = 1800;
@@ -52,6 +58,11 @@ struct Def {
 
 const HOST: &str = "Host id, label or address (see list_hosts).";
 const TERMINAL: &str = "Terminal id or label (see list_terminals).";
+const EDITOR_FILE: &str = "Path of a file open in the editor (see list_editor_files).";
+const EDITOR_HOST: &str = "Host id or label, or 'local' for this computer; needed when the \
+                           same path is open from several hosts.";
+const EDITOR_HOST_CLOSED: &str = "Host id or label, or 'local' for this computer. Needed when \
+                                  the file is not open in the editor yet.";
 /// Output returned by the terminal tools, in characters.
 const MAX_TERMINAL_OUTPUT: usize = 40_000;
 
@@ -293,6 +304,114 @@ const DEFS: &[Def] = &[
         },
     },
     Def {
+        name: "list_editor_files",
+        title: "List editor files",
+        description: "Lists the files open in Termwire's built-in editor: path, host ('this \
+                      computer' for local files), language, whether it has unsaved changes, \
+                      which one the user is looking at, and the cursor line. Use \
+                      read_editor_file for their current text.",
+        changes: false,
+        destructive: false,
+        schema: || obj(json!({}), &[]),
+    },
+    Def {
+        name: "read_editor_file",
+        title: "Read editor file",
+        description: "Reads the current text of a file open in Termwire's editor, including \
+                      unsaved changes, with the cursor and selection. Optionally only some \
+                      lines. Line breaks are returned as LF.",
+        changes: false,
+        destructive: false,
+        schema: || {
+            obj(
+                json!({
+                    "file": { "type": "string", "description": EDITOR_FILE },
+                    "host": { "type": "string", "description": EDITOR_HOST },
+                    "start_line": { "type": "integer", "minimum": 1, "description": "First line to return (1-based)." },
+                    "end_line": { "type": "integer", "minimum": 1, "description": "Last line to return." },
+                    "max_bytes": { "type": "integer", "minimum": 1, "maximum": MAX_READ_BYTES, "default": DEFAULT_READ_BYTES }
+                }),
+                &["file"],
+            )
+        },
+    },
+    Def {
+        name: "open_in_editor",
+        title: "Open in editor",
+        description: "Opens a file in Termwire's editor for the user, optionally at a line and \
+                      column, to show them something. It returns nothing of the file; use \
+                      read_editor_file to read it.",
+        changes: false,
+        destructive: false,
+        schema: || {
+            obj(
+                json!({
+                    "file": { "type": "string", "description": "Absolute path of the file." },
+                    "host": { "type": "string", "description": EDITOR_HOST_CLOSED },
+                    "line": { "type": "integer", "minimum": 1 },
+                    "column": { "type": "integer", "minimum": 1 }
+                }),
+                &["file"],
+            )
+        },
+    },
+    Def {
+        name: "propose_edit",
+        title: "Propose edit",
+        description: "Proposes a change to a file for the user to review in Termwire's editor. \
+                      Termwire shows the current text (with unsaved changes) next to your \
+                      proposal with Accept and Reject, and waits for the user (up to 10 \
+                      minutes). Accepting changes the document without saving it. Send either \
+                      content (the whole new text) or edits (search/replace pairs applied in \
+                      order; each search text must occur exactly once, so include enough \
+                      context). Returns accepted, rejected or timed out, and whether the user \
+                      saved.",
+        changes: true,
+        destructive: true,
+        schema: || {
+            obj(
+                json!({
+                    "file": { "type": "string", "description": "Absolute path of the file (it is opened if needed)." },
+                    "host": { "type": "string", "description": EDITOR_HOST_CLOSED },
+                    "content": { "type": "string", "description": "The whole new text of the file." },
+                    "edits": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": editor::MAX_EDITS,
+                        "items": obj(
+                            json!({
+                                "search": { "type": "string", "description": "Exact text to replace; must occur once." },
+                                "replace": { "type": "string" }
+                            }),
+                            &["search", "replace"],
+                        )
+                    },
+                    "description": { "type": "string", "maxLength": editor::MAX_DESCRIPTION, "description": "A short explanation shown to the user." }
+                }),
+                &["file"],
+            )
+        },
+    },
+    Def {
+        name: "get_diagnostics",
+        title: "Get diagnostics",
+        description: "Lists the problems (errors, warnings, hints) that the editor's language \
+                      support and language servers report for the files open in Termwire's \
+                      editor, or for one of them: file, line, column, severity, message, source.",
+        changes: false,
+        destructive: false,
+        schema: || {
+            obj(
+                json!({
+                    "file": { "type": "string", "description": EDITOR_FILE },
+                    "host": { "type": "string", "description": EDITOR_HOST },
+                    "min_severity": { "type": "string", "enum": ["error", "warning", "info", "hint"], "default": "hint" }
+                }),
+                &[],
+            )
+        },
+    },
+    Def {
         name: "open_terminal",
         title: "Open terminal",
         description: "Opens an interactive terminal tab for the user in Termwire. You cannot \
@@ -376,6 +495,7 @@ enum Plan {
         run: bool,
         wait: Duration,
     },
+    Editor(EditorPlan),
 }
 
 /// An open terminal session agents may see.
@@ -854,6 +974,7 @@ impl AgentHandler {
             Plan::ReadTerminal { terminal, .. } | Plan::TypeInTerminal { terminal, .. } => {
                 Some(format!("terminal:{}", terminal.id))
             }
+            Plan::Editor(p) => p.session_scope(),
             _ => Self::describe(plan).0.map(|h| h.id.to_string()),
         }
     }
@@ -922,6 +1043,10 @@ impl AgentHandler {
                     terminal.info.label
                 ),
             ),
+            Plan::Editor(p) => {
+                let (summary, details) = p.describe();
+                (None, summary, details)
+            }
             Plan::TypeInTerminal {
                 terminal,
                 text,
@@ -1315,6 +1440,7 @@ impl AgentHandler {
                 }
                 Ok(json!({ "opened": label(&host) }))
             }
+            Plan::Editor(_) => Err("editor tools run through execute_editor".into()),
         }
     }
 
@@ -1394,7 +1520,13 @@ impl mcp_server::Handler for AgentHandler {
             self.state.record(&self.app, entry);
             return ToolResult::error(msg);
         }
-        let plan = match self.plan(&name, arguments) {
+        let planned = if editor::is_editor_tool(&name) {
+            self.plan_editor(&name, arguments, ctx.connection_id, &client)
+                .await
+        } else {
+            self.plan(&name, arguments)
+        };
+        let plan = match planned {
             Ok(p) => p,
             Err(e) => {
                 entry.message = Some(e.clone());
@@ -1411,20 +1543,33 @@ impl mcp_server::Handler for AgentHandler {
             }
             _ => None,
         };
+        let editor_plan = match &plan {
+            Plan::Editor(p) => Some(p),
+            _ => None,
+        };
         entry.host = host
             .map(label)
             .or_else(|| terminal.as_ref().map(|t| t.info.label.clone()))
+            .or_else(|| editor_plan.and_then(EditorPlan::host_label))
             .map(|h| visible(&h));
         entry.summary.clone_from(&summary);
         // Local shells, ad-hoc connections and serial consoles are not saved hosts the user
         // scoped agents to, so reading or typing into them always asks.
         let unscoped_terminal = terminal.as_ref().is_some_and(|t| t.info.host_id.is_none());
-        let needs_approval =
-            def.changes || settings.approval == ApprovalPolicy::Always || unscoped_terminal;
+        // The same for files in the editor that are not on a saved host.
+        let unscoped_file = editor_plan.is_some_and(EditorPlan::unscoped);
+        // A proposed edit is reviewed in the editor, where the user accepts or rejects it:
+        // nothing changes without that click, so it needs no approval dialog first.
+        let reviewed = editor_plan.is_some_and(EditorPlan::reviewed);
+        let needs_approval = !reviewed
+            && (def.changes
+                || settings.approval == ApprovalPolicy::Always
+                || unscoped_terminal
+                || unscoped_file);
         if needs_approval {
             let request = AgentApprovalRequest {
                 id: String::new(),
-                client,
+                client: client.clone(),
                 tool: name.clone(),
                 title: def.title.into(),
                 host: entry.host.clone(),
@@ -1453,9 +1598,18 @@ impl mcp_server::Handler for AgentHandler {
                 }
             }
         }
-        match Box::pin(self.execute(plan)).await {
+        let result = match plan {
+            Plan::Editor(p) => Box::pin(self.execute_editor(p, ctx.connection_id, &client)).await,
+            plan => Box::pin(self.execute(plan)).await,
+        };
+        match result {
             Ok(v) => {
-                entry.outcome = AuditOutcome::Ok;
+                // A rejected proposal is the user saying no.
+                entry.outcome = if reviewed && v["result"] == "rejected" {
+                    AuditOutcome::Denied
+                } else {
+                    AuditOutcome::Ok
+                };
                 self.state.record(&self.app, entry);
                 ToolResult::json(v)
             }

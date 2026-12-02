@@ -47,8 +47,20 @@
       "always": "Every action",
       "changesOnly": "Changes only"
     },
-    "redactSecrets": "Mask secrets in terminal text",
-    "redactSecretsHint": "Tokens, API keys, private keys and passwords that Termwire recognises are replaced with [redacted] before an agent reads a terminal."
+    "redactSecrets": "Mask secrets in terminal and editor text",
+    "redactSecretsHint": "Tokens, API keys, private keys and passwords that Termwire recognises are replaced with [redacted] before an agent reads a terminal or a file in the editor.",
+    "editor": {
+      "proposal": "Change proposed by an AI agent",
+      "proposedBy": "Proposed by {{client}}",
+      "selfReported": "The name the agent reports itself, not verified",
+      "hint": "Left: your file as it is now. Right: the proposal. Accepting changes the file in the editor; it is not saved until you save it.",
+      "accept": "Accept",
+      "acceptSave": "Accept and save",
+      "reject": "Reject",
+      "proposalTab": "{{name}} (proposed change)",
+      "proposedName": "{{name}} (proposed)",
+      "withdrawn": "The AI agent's proposal for {{name}} was closed: it timed out or the agent stopped waiting."
+    }
   },
   "ai": {
     "description": "Turn plain-language requests into shell commands with a small model that runs entirely on this device. Nothing you type leaves your computer.",

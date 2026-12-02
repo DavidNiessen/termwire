@@ -213,6 +213,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             agent_cmd::agent_audit_log,
             agent_cmd::agent_rotate_token,
             agent_cmd::agent_disconnect_all,
+            agent_cmd::agent_editor_respond,
             launch_cmd::launch_take_pending,
             launch_cmd::default_terminal_status,
             launch_cmd::default_terminal_set,
@@ -222,6 +223,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         ])
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()
+        .typ::<agent::tools::editor::AgentEditorRequest>()
         .typ::<runbooks::RunbookRunEvent>()
         .typ::<lsp::LspPrefs>()
 }

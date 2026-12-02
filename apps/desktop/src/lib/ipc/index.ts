@@ -110,6 +110,12 @@ export type AgentSettings = B.AgentSettings_Serialize;
 export type AgentClientConfig = B.AgentClientConfig_Serialize;
 export type AgentApprovalRequest = B.AgentApprovalRequest_Serialize;
 export type AgentDecision = B.AgentDecision;
+export type AgentEditorRequest = B.AgentEditorRequest_Serialize;
+export type AgentEditorResponse = B.AgentEditorResponse_Deserialize;
+export type EditorOp = B.EditorOp_Serialize;
+export type EditorFile = B.EditorFile;
+export type EditorPosition = B.EditorPosition;
+export type EditorSelection = B.EditorSelection;
 export type AuditEntry = B.AuditEntry_Serialize;
 
 /** `true` when running inside the Tauri webview (as opposed to a plain browser). */

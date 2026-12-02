@@ -47,8 +47,20 @@
       "always": "Jeder Aktion",
       "changesOnly": "Nur Änderungen"
     },
-    "redactSecrets": "Geheimnisse im Terminaltext maskieren",
-    "redactSecretsHint": "Tokens, API-Schlüssel, private Schlüssel und Passwörter, die Termwire erkennt, werden durch [redacted] ersetzt, bevor ein Agent ein Terminal liest."
+    "redactSecrets": "Geheimnisse in Terminal- und Editortext maskieren",
+    "redactSecretsHint": "Tokens, API-Schlüssel, private Schlüssel und Passwörter, die Termwire erkennt, werden durch [redacted] ersetzt, bevor ein Agent ein Terminal oder eine Datei im Editor liest.",
+    "editor": {
+      "proposal": "Von einem KI-Agenten vorgeschlagene Änderung",
+      "proposedBy": "Vorgeschlagen von {{client}}",
+      "selfReported": "Der Name, den der Agent selbst angibt, nicht geprüft",
+      "hint": "Links: deine Datei, wie sie jetzt ist. Rechts: der Vorschlag. Annehmen ändert die Datei im Editor; gespeichert wird sie erst, wenn du sie speicherst.",
+      "accept": "Annehmen",
+      "acceptSave": "Annehmen und speichern",
+      "reject": "Ablehnen",
+      "proposalTab": "{{name}} (vorgeschlagene Änderung)",
+      "proposedName": "{{name}} (Vorschlag)",
+      "withdrawn": "Der Vorschlag des KI-Agenten für {{name}} wurde geschlossen: Die Zeit ist abgelaufen oder der Agent wartet nicht mehr."
+    }
   },
   "ai": {
     "description": "Wandle Anfragen in natürlicher Sprache mit einem kleinen Modell, das vollständig auf diesem Gerät läuft, in Shell-Befehle um. Nichts von dem, was du eingibst, verlässt deinen Computer.",
