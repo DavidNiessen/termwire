@@ -300,6 +300,75 @@ test('resizes terminals once, when a divider or the explorer edge is let go', as
   await expect(divider).toHaveAttribute('aria-valuenow', value ?? '');
 });
 
+test('keeps a terminal and an editor at their size while a divider is dragged', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'dividers are dragged with a mouse');
+  await page.goto('/?platform=linux');
+  await unlock(page);
+  await page.keyboard.press('Control+t');
+  await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+  // A file opens beside the terminal.
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.type('tw open deploy.sh\n');
+  const editor = page.locator('[data-editor-pane]:visible .monaco-editor').first();
+  await expect(editor).toBeVisible({ timeout: 20_000 });
+  const divider = page.getByRole('separator', { name: 'Resize panes' });
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+  await page.waitForTimeout(500);
+
+  /** The widths of the terminal's slot and box, of the editor's pane and of the editor. */
+  const widths = () =>
+    page.evaluate(() => {
+      const w = (sel: string) =>
+        document.querySelector(sel)?.getBoundingClientRect().width ?? Number.NaN;
+      const id = document.querySelector<HTMLElement>('[data-terminal-slot]')?.dataset.terminalSlot;
+      return {
+        slot: w(`[data-terminal-slot="${id}"]`),
+        box: w(`[data-terminal-box="${id}"]`),
+        clip: document.querySelector<HTMLElement>(`[data-terminal-box="${id}"]`)?.style.clipPath,
+        pane: w('[data-editor-pane] [data-editor-code]'),
+        editor: w('[data-editor-pane] .monaco-editor'),
+        drag: document.documentElement.dataset.layoutDrag ?? null,
+      };
+    });
+  const before = await widths();
+  expect(before.drag).toBeNull();
+  expect(before.box).toBeCloseTo(before.slot, 0);
+  expect(Math.abs(before.editor - before.pane)).toBeLessThanOrEqual(1);
+
+  const box = await divider.boundingBox();
+  if (!box) throw new Error('divider not visible');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 20; i++) {
+    await page.mouse.move(box.x + box.width / 2 - i * 10, box.y + box.height / 2);
+  }
+  // While dragging: the panes follow the divider, but the terminal (moved, clipped to its slot)
+  // and the editor keep their size; nothing inside them is laid out every frame.
+  await expect.poll(async () => (await widths()).slot).toBeLessThan(before.slot - 150);
+  const during = await widths();
+  expect(during.drag).toBe('x');
+  expect(during.box).toBeCloseTo(before.box, 0);
+  expect(during.clip).toMatch(/^inset\(/);
+  expect(during.pane).toBeGreaterThan(before.pane + 150);
+  expect(during.editor).toBe(before.editor);
+
+  // Once let go, both take their new size.
+  await page.mouse.up();
+  await expect.poll(async () => (await widths()).drag).toBeNull();
+  await expect
+    .poll(async () => {
+      const w = await widths();
+      return Math.abs(w.editor - during.pane) <= 1;
+    })
+    .toBe(true);
+  const after = await widths();
+  expect(after.box).toBeCloseTo(after.slot, 0);
+  expect(after.clip).toBe('');
+});
+
 test('reopens a mixed split after locking and unlocking', async ({ page, isMobile }) => {
   test.skip(isMobile, 'local terminals are a desktop feature');
   await page.goto('/?platform=linux');
