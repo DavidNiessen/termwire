@@ -1345,3 +1345,59 @@
   white-space: pre;
   pointer-events: none;
 }
+
+/*
+ * Monaco's completion list, drawn like the terminal's (features/terminal/autocomplete/
+ * AutocompletePopup.tsx): frosted panel, rounded, accent-tinted selection, bold matches, the
+ * kind of the focused item as a chip, a hint line at the bottom.
+ */
+.monaco-editor .suggest-widget {
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  background-color: var(--glass-pop) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--shadow);
+}
+.monaco-editor .suggest-widget .monaco-list .monaco-list-rows {
+  background: transparent;
+}
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row {
+  padding-inline: 4px;
+  color: var(--text-muted);
+}
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row.focused {
+  background-color: var(--accent-soft) !important;
+  color: var(--text);
+}
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row .monaco-highlighted-label .highlight {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row .label-name {
+  font-family: var(--font-mono);
+}
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row .details-label {
+  margin-left: 12px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  opacity: 1;
+}
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row:first-child {
+  border-top-left-radius: 11px;
+  border-top-right-radius: 11px;
+}
+.monaco-editor .suggest-widget .suggest-status-bar {
+  border-top: 1px solid var(--border) !important;
+  color: var(--text-subtle);
+  font-size: 11px;
+}
+.monaco-editor .suggest-details-container .suggest-details {
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 12px;
+  background-color: var(--glass-pop) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--shadow);
+}

@@ -23,6 +23,7 @@ import { openFileHistory } from './git/actions';
 import { useInlineBlame } from './git/blame';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
+import { installEditorMenu } from './editorMenu';
 import { installImagePaste } from './pasteImage';
 import { runFile, runSelection } from './run';
 import { enableVim } from './vim';
@@ -99,11 +100,15 @@ export function editorOptions(
     glyphMargin: !compact,
     lineDecorationsWidth: compact ? 4 : 10,
     lineNumbersMinChars: compact ? 3 : 4,
-    contextmenu: true,
+    // The app's own menu instead (see editorMenu.tsx).
+    contextmenu: false,
     dragAndDrop: true,
     links: true,
     colorDecorators: true,
     suggest: { preview: true, showStatusBar: true },
+    // Rows as tall as the terminal's completion list.
+    suggestLineHeight: 30,
+    suggestFontSize: 13,
     quickSuggestions: { other: true, comments: false, strings: true },
     scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
     overviewRulerBorder: false,
@@ -213,6 +218,7 @@ export function CodeEditor({ tabId, groupId, docId, visible, className, onEditor
       addRunActions(instance, tabId, groupId);
       addAiActions(m, instance, groupId);
       installImagePaste(instance);
+      installEditorMenu(m, instance);
       setMonaco(m);
       setEd(instance);
     });
