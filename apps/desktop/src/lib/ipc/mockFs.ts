@@ -457,6 +457,78 @@ function gitFiles() {
   return files;
 }
 
+/** The repository's commits, newest first, with the text of every file in them. */
+interface MockCommit {
+  commit: string;
+  author: string;
+  email: string;
+  /** Seconds since 1970. */
+  time: number;
+  subject: string;
+  texts: Map<string, string>;
+}
+const NOT_COMMITTED = '0'.repeat(40);
+const hexHash = (seed: string) => {
+  let x = 2_166_136_261;
+  let out = '';
+  for (let i = 0; out.length < 40; i++) {
+    x = Math.imul(x ^ (seed.charCodeAt(i % seed.length) + i), 16_777_619) >>> 0;
+    out += (x >>> 28).toString(16);
+  }
+  return out;
+};
+const nowSec = Math.floor(Date.now() / 1000);
+const commits: MockCommit[] = [
+  {
+    commit: `3f2c1ab${hexHash('second').slice(7)}`,
+    author: 'Ada Lovelace',
+    email: 'ada@example.com',
+    time: nowSec - 2 * 86_400,
+    subject: 'Show the uptime of every check',
+    texts: new Map(head),
+  },
+  {
+    commit: hexHash('first'),
+    author: 'Grace Hopper',
+    email: 'grace@example.com',
+    time: nowSec - 30 * 86_400,
+    subject: 'Start the status page',
+    // The first version: without the last line of each file.
+    texts: new Map([...head].map(([p, t]) => [p, t.replace(/[^\n]*\n?$/, '')])),
+  },
+];
+let mockCommits = 0;
+
+/** The absolute path of `rel` (relative to the repository root, `/` separators). */
+const repoPath = (rel: string) => norm(join(REPO, rel.replace(/\/$/, '')));
+
+function checkRepo(a: Record<string, unknown>): void {
+  if ((a.source as Source).type !== 'local' || norm(a.root as string) !== REPO)
+    throw fail('invalid', 'not a repository');
+}
+
+/** The files of the working tree at or below `p`. */
+const filesAt = (p: string) =>
+  subtree(localFs, p).filter((f) => localFs.nodes.get(f)?.kind === 'file');
+
+function writeRepoFile(p: string, text: string): void {
+  for (let d = parent(p); d && !localFs.nodes.has(d); d = parent(d))
+    localFs.nodes.set(d, { kind: 'dir', size: 0, modified: Date.now(), mode: 0o755 });
+  const old = localFs.nodes.get(p);
+  const content = encoder.encode(text);
+  localFs.nodes.set(p, {
+    kind: 'file',
+    size: content.length,
+    modified: Math.max(Date.now(), (old?.modified ?? 0) + 1000),
+    mode: old?.mode ?? 0o644,
+    content,
+  });
+}
+
+function sameMap(a: Map<string, string>, b: Map<string, string>): boolean {
+  return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+}
+
 const gitHandlers: Record<string, Handler> = {
   git_status: (a) => {
     const source = a.source as Source;
@@ -465,9 +537,9 @@ const gitHandlers: Record<string, Handler> = {
     return {
       root: REPO,
       branch: 'main',
-      commit: '3f2c1ab',
+      commit: commits[0]?.commit.slice(0, 7) ?? null,
       upstream: 'origin/main',
-      ahead: 1,
+      ahead: 1 + mockCommits,
       behind: 0,
       files: gitFiles(),
       truncated: false,
@@ -478,6 +550,120 @@ const gitHandlers: Record<string, Handler> = {
     const p = norm(a.path as string);
     if (source.type !== 'local' || !inside(REPO, p)) return null;
     return (a.rev === 'head' ? head.get(p) : staged.get(p)) ?? null;
+  },
+  git_original_at: (a) => {
+    checkRepo(a);
+    const id = a.commit as string;
+    const c = commits.find((x) => x.commit.startsWith(id));
+    if (!c) throw fail('internal', `git cat-file: not a valid object name ${id}`);
+    return c.texts.get(repoPath(a.path as string)) ?? null;
+  },
+  git_log_file: (a) => {
+    checkRepo(a);
+    const p = repoPath(a.path as string);
+    const rel = p.slice(REPO.length + 1);
+    return commits
+      .filter((c, i) => c.texts.has(p) && c.texts.get(p) !== commits[i + 1]?.texts.get(p))
+      .slice(0, a.limit as number)
+      .map((c) => ({
+        commit: c.commit,
+        author: c.author,
+        email: c.email,
+        time: c.time,
+        subject: c.subject,
+        path: rel,
+      }));
+  },
+  git_blame: (a) => {
+    checkRepo(a);
+    const p = repoPath(a.path as string);
+    const text = textOf(p);
+    if (text === null || !head.has(p)) return null;
+    const lines = text.split('\n');
+    const committed = (head.get(p) ?? '').split('\n');
+    const oldest = commits.at(-1);
+    const out = [];
+    for (let n = a.startLine as number; n <= Math.min(a.endLine as number, lines.length); n++) {
+      const line = lines[n - 1] ?? '';
+      const c = committed[n - 1] === line ? commits.find((x) => x.texts.has(p)) : undefined;
+      // Lines already in the first version keep its commit.
+      const from = c && oldest?.texts.get(p)?.split('\n')[n - 1] === line ? oldest : c;
+      out.push(
+        from
+          ? {
+              line: n,
+              commit: from.commit,
+              author: from.author,
+              time: from.time,
+              summary: from.subject,
+              uncommitted: false,
+            }
+          : {
+              line: n,
+              commit: NOT_COMMITTED,
+              author: 'Not Committed Yet',
+              time: nowSec,
+              summary: 'Version of the file on disk',
+              uncommitted: true,
+            },
+      );
+    }
+    return out;
+  },
+  git_stage: (a) => {
+    checkRepo(a);
+    for (const rel of a.paths as string[]) {
+      const p = repoPath(rel);
+      const files = filesAt(p);
+      if (files.length === 0) staged.delete(p);
+      for (const f of files) staged.set(f, textOf(f) ?? '');
+    }
+    return null;
+  },
+  git_unstage: (a) => {
+    checkRepo(a);
+    for (const rel of a.paths as string[]) {
+      const p = repoPath(rel);
+      for (const f of [...staged.keys(), ...head.keys()].filter((k) => inside(p, k))) {
+        const h = head.get(f);
+        if (h === undefined) staged.delete(f);
+        else staged.set(f, h);
+      }
+    }
+    return null;
+  },
+  git_discard: (a) => {
+    checkRepo(a);
+    for (const rel of a.paths as string[]) {
+      const p = repoPath(rel);
+      const s = staged.get(p);
+      if (s !== undefined) writeRepoFile(p, s);
+      else for (const k of subtree(localFs, p)) localFs.nodes.delete(k);
+    }
+    return null;
+  },
+  git_commit: (a) => {
+    checkRepo(a);
+    const message = (a.message as string).trim();
+    const amend = a.amend as boolean;
+    if (!message && !amend) throw fail('invalid', 'the commit message is empty');
+    if (!amend && sameMap(head, staged))
+      throw fail('internal', 'git commit: nothing to commit, working tree clean');
+    const prev = commits[0];
+    const entry: MockCommit = {
+      commit: hexHash(`${String(Date.now())}:${message}:${String(mockCommits)}`),
+      author: 'You',
+      email: 'you@example.com',
+      time: Math.floor(Date.now() / 1000),
+      subject: (message.split('\n')[0] ?? '') || (prev?.subject ?? ''),
+      texts: new Map(staged),
+    };
+    if (amend) commits.shift();
+    commits.unshift(entry);
+    mockCommits++;
+    head.clear();
+    for (const [k, v] of staged) head.set(k, v);
+    return entry.commit.slice(0, 7);
   },
 };
 
