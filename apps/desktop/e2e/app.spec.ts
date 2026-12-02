@@ -975,3 +975,29 @@ test('resets a changed shortcut, one at a time or all at once', async ({ page, i
   await expect(added).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reset all shortcuts' })).toHaveCount(0);
 });
+
+test('scrolls the tab bar with the mouse wheel, with or without Shift', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'phones list tabs instead of a tab bar');
+  await unlock(page);
+  await page.setViewportSize({ width: 900, height: 700 });
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Control+t');
+  const strip = page.locator('[data-tab-strip]');
+  await expect(strip.getByRole('tab')).toHaveCount(12);
+  const scrollLeft = () => strip.evaluate((el) => el.scrollLeft);
+  await strip.evaluate((el) => {
+    el.scrollLeft = 0;
+  });
+  await strip.hover();
+  // The wheel alone…
+  await page.mouse.wheel(0, 200);
+  await expect.poll(scrollLeft).toBeGreaterThan(0);
+  // …and with Shift (sideways), back.
+  const before = await scrollLeft();
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, -200);
+  await page.keyboard.up('Shift');
+  await expect.poll(scrollLeft).toBeLessThan(before);
+});

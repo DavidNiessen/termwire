@@ -462,6 +462,13 @@ export function TitleBar() {
             data-tauri-drag-region
             data-tab-strip
             className="flex min-w-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto"
+            // The mouse wheel scrolls the tabs sideways (Shift+wheel and sideways swipes do so
+            // by themselves).
+            onWheel={(e) => {
+              if (e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+              const lines = e.deltaMode === WheelEvent.DOM_DELTA_LINE;
+              e.currentTarget.scrollLeft += lines ? e.deltaY * 16 : e.deltaY;
+            }}
           >
             {tabs.map((tab) =>
               isHiddenPane(tab) ? null : (
