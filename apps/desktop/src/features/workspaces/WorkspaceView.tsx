@@ -351,20 +351,24 @@ function Divider({
       next = moveDivider(startSizes, index, delta, min);
       show(next);
     };
+    // On the window: the drag also ends if the split closes under the pointer.
     const up = () => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
       delete el.dataset.active;
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
-      if (next?.some((s, i) => s !== startSizes[i])) apply(next);
-      else show(startSizes);
+      // (Nothing to store if the split is gone.)
+      if (el.isConnected) {
+        if (next?.some((s, i) => s !== startSizes[i])) apply(next);
+        else show(startSizes);
+      }
       endDrag();
     };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const back = row ? 'ArrowLeft' : 'ArrowUp';
