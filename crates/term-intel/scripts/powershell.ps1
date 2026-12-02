@@ -105,11 +105,11 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $line
     }
   }
-  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in
+  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log FILE`: opened in
   # Termwire. With --wait, returns once the files are closed there (Termwire deletes the marker).
   function Global:termwire-open {
     $c = 'open'; $a = @($args); $m = $null
-    if ($a.Count -and @('open', 'files', 'folder', 'diff') -contains $a[0]) { $c = $a[0]; $a = @($a | Select-Object -Skip 1) }
+    if ($a.Count -and @('open', 'files', 'folder', 'diff', 'log') -contains $a[0]) { $c = $a[0]; $a = @($a | Select-Object -Skip 1) }
     if ($c -eq 'open' -and $a.Count -and @('--wait', '-w') -contains $a[0]) {
       $a = @($a | Select-Object -Skip 1); $c = 'wait'
       $m = Join-Path ([IO.Path]::GetTempPath()) ('termwire-wait-' + [guid]::NewGuid().ToString('N'))

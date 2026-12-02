@@ -229,12 +229,12 @@ export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
 
 /** What `tw` asked for (see the shell integration scripts). */
 export interface OpenReport {
-  cmd: 'open' | 'files' | 'diff' | 'folder' | 'wait';
+  cmd: 'open' | 'files' | 'diff' | 'folder' | 'wait' | 'log';
   cwd: string | null;
   paths: string[];
 }
 
-const COMMANDS = new Set(['open', 'files', 'diff', 'folder', 'wait']);
+const COMMANDS = new Set(['open', 'files', 'diff', 'folder', 'wait', 'log']);
 
 /**
  * Reads a `TermwireOpen` report: `<nonce>;<command>;<cwd>;<path>…`, each field escaped as in
@@ -302,6 +302,23 @@ export function handleOpenReport(tabId: string, raw: string, nonce: string | nul
       void openFromTerminal(tabId, paths[0] ?? '.', cwd);
       return true;
     }
+    case 'log':
+      // `tw log FILE…`: the log view, following the file.
+      for (const path of paths) {
+        void resolveFile(tab, path, cwd).then((r) => {
+          if (!r || r.entry.kind === 'dir') {
+            toast.error(i18n.t('editor.fileNotFound', { path }));
+            return;
+          }
+          openInEditor({
+            source: r.source,
+            path: r.entry.path,
+            root: { source: r.source, path: parentPath(r.entry.path) },
+            viewer: 'log',
+          });
+        });
+      }
+      return true;
     case 'wait': {
       // `tw --wait FILE…`: the first path is the marker the shell waits on.
       const [marker, ...files] = paths;

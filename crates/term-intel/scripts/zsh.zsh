@@ -108,12 +108,12 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     c=${c//$'\e'/\\x1b}
     printf '\e]633;E;%s;%s\a\e]133;C\a' "$c" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
   }
-  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in
+  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log FILE`: opened in
   # Termwire. With --wait, returns once the files are closed there (Termwire deletes the marker).
   termwire-open() {
     emulate -L zsh
     local c=open f o e m= t
-    case ${1-} in open|files|folder|diff) c=$1; shift ;; esac
+    case ${1-} in open|files|folder|diff|log) c=$1; shift ;; esac
     if [[ $c == open && ( ${1-} == --wait || ${1-} == -w ) ]]; then
       shift
       t=${TMPDIR:-/tmp}

@@ -398,6 +398,14 @@ test.describe('editor', () => {
     await expect(page.getByText('1 matching line')).toBeVisible();
   });
 
+  test('tw log opens a file in the log view', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+t');
+    await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
+    await page.keyboard.type('tw log deploy.sh\n');
+    await expect(page.getByRole('log', { name: 'deploy.sh' })).toContainText('#!/usr/bin/env bash');
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

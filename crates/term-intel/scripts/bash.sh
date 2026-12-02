@@ -122,11 +122,11 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     bind -m "$__sshc_km" '"\e[2425~": redraw-current-line' 2>/dev/null && __sshc_redraw=1
   done
   unset __sshc_km
-  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in
+  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log FILE`: opened in
   # Termwire. With --wait, returns once the files are closed there (Termwire deletes the marker).
   termwire-open() {
     local c=open f o m= t REPLY
-    case ${1-} in open | files | folder | diff) c=$1; shift ;; esac
+    case ${1-} in open | files | folder | diff | log) c=$1; shift ;; esac
     if [[ $c == open && ( ${1-} == --wait || ${1-} == -w ) ]]; then
       shift
       t=${TMPDIR:-/tmp}

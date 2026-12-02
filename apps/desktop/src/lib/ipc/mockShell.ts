@@ -169,7 +169,7 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
     case 'termwire-open': {
       // As the shell integration's `tw`: a nonce-tagged report the app acts on.
       const [sub = 'open', ...rest] = args;
-      let cmd = ['open', 'files', 'diff', 'folder'].includes(sub) ? sub : 'open';
+      let cmd = ['open', 'files', 'diff', 'folder', 'log'].includes(sub) ? sub : 'open';
       let paths = cmd === sub ? rest : args;
       // `tw --wait FILE`: a marker the real shell would wait on (the mock does not block).
       if (cmd === 'open' && (paths[0] === '--wait' || paths[0] === '-w')) {

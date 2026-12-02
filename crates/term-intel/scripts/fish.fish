@@ -114,10 +114,10 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             end
         end
     end
-    # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`.
+    # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log F`.
     function termwire-open
         set -l c open
-        contains -- "$argv[1]" open files folder diff; and set c $argv[1]; and set -e argv[1]
+        contains -- "$argv[1]" open files folder diff log; and set c $argv[1]; and set -e argv[1]
         set -l m
         if test $c = open; and contains -- "$argv[1]" --wait -w
             set -e argv[1]; set c wait

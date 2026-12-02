@@ -29,13 +29,14 @@ Recognised forms include `path/to/file`, `~/file`, `./file`, `file:12`, `file:12
 
 Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a small command, `termwire-open`, and `tw` as a short name for it unless a `tw` command already exists:
 
-| Command                      | What it does                                                    |
-| ---------------------------- | --------------------------------------------------------------- |
-| `tw FILE…` / `tw open FILE…` | Opens files in the editor; `FILE:LINE` and `FILE:LINE:COL` jump |
-| `tw --wait FILE…`            | Opens files and returns once you close them (see below)         |
-| `tw folder [DIR]`            | Opens a folder (default: the current one) in an editor tab      |
-| `tw files [DIR]`             | Shows a folder in the [Files tab](./files.md)                   |
-| `tw diff A B`                | Compares two files side by side                                 |
+| Command                      | What it does                                                           |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `tw FILE…` / `tw open FILE…` | Opens files in the editor; `FILE:LINE` and `FILE:LINE:COL` jump        |
+| `tw --wait FILE…`            | Opens files and returns once you close them (see below)                |
+| `tw folder [DIR]`            | Opens a folder (default: the current one) in an editor tab             |
+| `tw files [DIR]`             | Shows a folder in the [Files tab](./files.md)                          |
+| `tw diff A B`                | Compares two files side by side                                        |
+| `tw log FILE…`               | Opens files in the [log viewer](#viewers), following them as they grow |
 
 `tw` only prints a terminal escape sequence carrying the session's secret shell-integration token, so other programs' output cannot open files in Termwire, and it works the same over SSH: the files are opened on the server.
 
