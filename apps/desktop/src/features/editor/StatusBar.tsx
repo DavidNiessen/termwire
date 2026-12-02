@@ -141,7 +141,7 @@ export function StatusBar({ tabId, w }: { tabId: string; w: EditorWorkspace }) {
   return (
     <footer
       aria-label={t('editor.statusBar')}
-      className="text-subtle bg-sidebar glass flex h-7 shrink-0 items-center gap-0.5 border-t border-[var(--border)] px-1.5 text-[11.5px] font-semibold"
+      className="text-subtle bg-sidebar glass flex h-7 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto border-t border-[var(--border)] px-1.5 text-[11.5px] font-semibold"
     >
       {doc ? (
         <Item label={doc.ref?.path ?? doc.name}>
