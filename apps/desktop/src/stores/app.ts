@@ -119,7 +119,6 @@ export interface WorkspaceTab {
   zoomed: string | null;
   broadcast: boolean;
   focused: string | null;
-  templateId: string | null;
 }
 
 export interface LogTab {

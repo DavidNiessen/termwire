@@ -27,7 +27,6 @@ import type {
   SyncTarget,
   TerminalProfile,
   VaultStatus,
-  WorkspaceTemplate,
   HostConfig,
   CreateVaultRequest,
   MethodsInfo,
@@ -148,7 +147,6 @@ interface MockDb {
   runbookRuns: Map<string, RunbookRun>;
   forwards: Map<string, PortForwardRule>;
   knownHosts: Map<string, KnownHost>;
-  workspaces: Map<string, WorkspaceTemplate>;
   settings: Map<string, unknown>;
   secrets: Map<string, string>;
   syncTargets: Map<string, SyncTarget>;
@@ -168,7 +166,6 @@ function seed(): MockDb {
     runbookRuns: new Map(),
     forwards: new Map(),
     knownHosts: new Map(),
-    workspaces: new Map(),
     // The offer to install the local AI is answered, except with `?aiOffer` (its own test).
     settings: new Map(
       new URLSearchParams(window.location.search).has('aiOffer')
@@ -618,7 +615,6 @@ const snippets = crud(() => db.snippets, 'snippet');
 const packages = crud(() => db.packages, 'package');
 const forwards = crud(() => db.forwards, 'forward');
 const knownHosts = crud(() => db.knownHosts, 'knownHost');
-const workspaces = crud(() => db.workspaces, 'workspace');
 
 const runbooks = crud(() => db.runbooks, 'runbook');
 
@@ -1088,9 +1084,6 @@ const handlers: Record<string, Handler> = {
   list_known_hosts: knownHosts.list,
   save_known_host: knownHosts.save,
   delete_known_host: knownHosts.remove,
-  list_workspaces: workspaces.list,
-  save_workspace: workspaces.save,
-  delete_workspace: workspaces.remove,
   store_secret: (a) => {
     const id = (a.existing as string | null) ?? crypto.randomUUID();
     db.secrets.set(id, a.value as string);

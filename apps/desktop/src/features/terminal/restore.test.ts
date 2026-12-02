@@ -39,7 +39,6 @@ describe('restoring tabs', () => {
         zoomed: 'p1',
         broadcast: true,
         focused: 'p2',
-        templateId: null,
       },
       term('p2', { workspace: 'w', protocol: 'local', hostId: null, cwd: '/srv' }),
       term('p1', { workspace: 'w' }),
@@ -93,7 +92,6 @@ describe('restoring tabs', () => {
         zoomed: null,
         broadcast: false,
         focused: 'y',
-        templateId: null,
       },
       term('t', { workspace: 'w', protocol: 'local', hostId: null, cwd: '/srv' }),
       {
@@ -230,7 +228,6 @@ describe('restoring editor panes of splits', () => {
         zoomed: null,
         broadcast: false,
         focused: 'e',
-        templateId: null,
       },
       term('t', { workspace: 'w' }),
       {

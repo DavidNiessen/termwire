@@ -141,9 +141,6 @@ export const commands = {
 	listKnownHosts: (options?: InvokeOptions) => __TAURI_INVOKE<KnownHost_Serialize[]>("list_known_hosts", undefined, options),
 	saveKnownHost: (entity: KnownHost_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<KnownHost_Serialize>("save_known_host", { entity }, options),
 	deleteKnownHost: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_known_host", { id }, options),
-	listWorkspaces: (options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceTemplate_Serialize[]>("list_workspaces", undefined, options),
-	saveWorkspace: (entity: WorkspaceTemplate_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceTemplate_Serialize>("save_workspace", { entity }, options),
-	deleteWorkspace: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_workspace", { id }, options),
 	listRunbooks: (options?: InvokeOptions) => __TAURI_INVOKE<Runbook_Serialize[]>("list_runbooks", undefined, options),
 	saveRunbook: (entity: Runbook_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Runbook_Serialize>("save_runbook", { entity }, options),
 	/**  Deletes a runbook and the run logs kept for it. */
@@ -2300,14 +2297,6 @@ export type PairingInfo_Serialize = {
 	target: string | null,
 };
 
-/**
- *  The pane tree of a workspace: a split holds children with relative sizes, a leaf refers to
- *  a pane of [`WorkspaceTemplate::panes`] by index.
- */
-export type PaneLayout = { type: "leaf"; pane: number } | { type: "split"; direction: SplitDirection; children: PaneLayout[]; 
-/**  Fractions of the split's size, one per child (sum to 1.0). */
-sizes: (number | null)[] };
-
 /**  A configured passkey. */
 export type PasskeyInfo = {
 	id: string,
@@ -2998,9 +2987,6 @@ export type Snippet_Serialize = {
 	updatedAt: number | null,
 };
 
-/**  How a split lays out its children: side by side (`row`) or stacked (`column`). */
-export type SplitDirection = "row" | "column";
-
 /**  SSH protocol settings. */
 export type SshConfig = SshConfig_Serialize | SshConfig_Deserialize;
 
@@ -3562,64 +3548,4 @@ export type VaultStatus_Serialize = {
 	 */
 	integrityIssues: string[],
 	capabilities: UnlockCapabilities_Serialize,
-};
-
-/**  Identifier of a [`crate::WorkspaceTemplate`]. */
-export type WorkspaceId = string;
-
-/**  One pane in a workspace template. */
-export type WorkspacePane = WorkspacePane_Serialize | WorkspacePane_Deserialize;
-
-/**  What a pane of a workspace template shows. */
-export type WorkspacePaneKind = 
-/**  A terminal: a session to `host`, or a local shell in `cwd`. */
-"terminal" | 
-/**  A file explorer on `host` (`None`: this device) at folder `cwd` (`None`: home). */
-"explorer";
-
-/**  One pane in a workspace template. */
-export type WorkspacePane_Deserialize = {
-	/**  The host to connect to (or to browse); `None` opens a local terminal (or this device). */
-	host?: HostId | null,
-	title?: string | null,
-	cwd?: string | null,
-	command?: string | null,
-	/**  A terminal or a file explorer (templates saved before file explorer panes: terminals). */
-	kind?: WorkspacePaneKind,
-};
-
-/**  One pane in a workspace template. */
-export type WorkspacePane_Serialize = {
-	/**  The host to connect to (or to browse); `None` opens a local terminal (or this device). */
-	host: HostId | null,
-	title: string | null,
-	cwd: string | null,
-	command: string | null,
-	/**  A terminal or a file explorer (templates saved before file explorer panes: terminals). */
-	kind: WorkspacePaneKind,
-};
-
-/**  A saved set of sessions with their layout. */
-export type WorkspaceTemplate = WorkspaceTemplate_Serialize | WorkspaceTemplate_Deserialize;
-
-/**  A saved set of sessions with their layout. */
-export type WorkspaceTemplate_Deserialize = {
-	id: WorkspaceId,
-	label: string,
-	panes: WorkspacePane_Deserialize[],
-	/**  How the panes are arranged; `None` lays them out in a grid. */
-	layout?: PaneLayout | null,
-	createdAt?: number | null,
-	updatedAt?: number | null,
-};
-
-/**  A saved set of sessions with their layout. */
-export type WorkspaceTemplate_Serialize = {
-	id: WorkspaceId,
-	label: string,
-	panes: WorkspacePane_Serialize[],
-	/**  How the panes are arranged; `None` lays them out in a grid. */
-	layout: PaneLayout | null,
-	createdAt: number | null,
-	updatedAt: number | null,
 };

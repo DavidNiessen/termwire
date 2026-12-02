@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * New-tab launcher: search hosts, reopen recent ones, start workspaces, open file explorers on
+ * New-tab launcher: search hosts, reopen recent ones, open several as a split, open file explorers on
  * this device or a host.
  */
 import { FolderOpen, HardDrive, LayoutGrid, Search, SquareTerminal } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/overlay';
-import { newId, type WorkspaceTemplate } from '@/lib/ipc';
+import { newId } from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
 import { usePlatform } from '@/lib/platform';
-import { useHosts, useWorkspaces } from '@/lib/queries';
+import { useHosts } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
 import { parseQuickConnect } from '../hosts/quickConnect';
@@ -25,14 +24,12 @@ import { protocolFor, useSessions } from '../terminal/sessions';
 import { openLocalTerminal } from '../terminal/tabActions';
 import { newWorkspace } from '../workspaces/paneOps';
 import { gridLayout } from '../workspaces/paneTree';
-import { tabsForTemplate } from '../workspaces/templates';
 
 export function NewTabDialog() {
   const { t } = useTranslation();
   const platform = usePlatform();
   const { newTabOpen, setNewTabOpen, openTab } = useApp();
   const hosts = useHosts().data ?? EMPTY;
-  const workspaces = useWorkspaces().data ?? EMPTY;
   const sessions = useSessions();
   const profiles = visibleProfiles(useProfiles());
   const [query, setQuery] = useState('');
@@ -85,17 +82,6 @@ export function NewTabDialog() {
     if (layout) {
       openTab(newWorkspace(wsId, t('workspaces.defaultName', { count: picked.length }), layout));
     }
-    close();
-  };
-
-  const openTemplate = (w: WorkspaceTemplate) => {
-    const opened = tabsForTemplate(w, hosts, platform.localTerminal);
-    if (!opened) {
-      toast.error(t('workspaces.nothingToOpen'));
-      return;
-    }
-    useApp.setState((s) => ({ tabs: [...s.tabs, ...opened.tabs] }));
-    useApp.getState().activate(opened.active);
     close();
   };
 
@@ -181,29 +167,6 @@ export function NewTabDialog() {
               <HardDrive className="text-muted size-4" />
               {t('explorerTab.onDevice')}
             </button>
-          </div>
-        </div>
-      ) : null}
-      {workspaces.length > 0 && !query ? (
-        <div className="mb-4">
-          <h3 className="text-subtle mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
-            {t('workspaces.templates')}
-          </h3>
-          <div className="grid gap-1">
-            {workspaces.map((w) => (
-              <button
-                key={w.id}
-                type="button"
-                className="hover:bg-surface-2 flex h-10 items-center gap-3 rounded-lg px-2 text-left text-[13px]"
-                onClick={() => openTemplate(w)}
-              >
-                <LayoutGrid className="text-muted size-4" />
-                <span className="flex-1">{w.label}</span>
-                <span className="text-subtle text-xs">
-                  {t('workspaces.connections', { count: w.panes.length })}
-                </span>
-              </button>
-            ))}
           </div>
         </div>
       ) : null}

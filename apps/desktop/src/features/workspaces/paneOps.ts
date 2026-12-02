@@ -58,7 +58,6 @@ export function newWorkspace(
     zoomed: null,
     broadcast: false,
     focused: focused ?? panes[0] ?? null,
-    templateId: null,
   };
 }
 

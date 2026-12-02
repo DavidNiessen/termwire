@@ -99,7 +99,6 @@ describe('tab store', () => {
       zoomed: null,
       broadcast: false,
       focused: 'p1',
-      templateId: null,
     });
     s.closeTab('w');
     expect(useApp.getState().tabs).toEqual([]);

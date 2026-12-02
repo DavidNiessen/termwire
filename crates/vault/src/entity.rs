@@ -3,7 +3,7 @@
 
 use core_model::{
     CloudIntegration, Group, Host, Identity, KeyMeta, KnownHost, PortForwardRule, Runbook,
-    RunbookRun, Snippet, SnippetPackage, Validate, WorkspaceTemplate,
+    RunbookRun, Snippet, SnippetPackage, Validate,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -58,7 +58,8 @@ entity!(Snippet, "snippet", validate);
 entity!(PortForwardRule, "forward", validate);
 entity!(SnippetPackage, "package");
 entity!(KnownHost, "knownHost");
-entity!(WorkspaceTemplate, "workspace");
+// "workspace" was the kind of saved split layouts (removed): records of it left in a vault are
+// ignored, and the name is not reused.
 entity!(Runbook, "runbook", validate);
 
 /// Run logs stay on the device that ran them: they hold server output, and every device keeps

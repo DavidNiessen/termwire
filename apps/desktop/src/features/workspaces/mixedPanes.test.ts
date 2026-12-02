@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { Host } from '@/lib/ipc';
 import { VAULT_TAB, useApp, type ExplorerTab, type Tab, type TerminalTab } from '@/stores/app';
 
 import { setShownDir, useShownDirs } from '../sftp/store';
@@ -10,7 +9,6 @@ import { paneFor } from '../terminal/tabActions';
 import { newWorkspace } from './paneOps';
 import { splitTerminal } from './paneFocus';
 import { gridLayout, leaf } from './paneTree';
-import { tabsForTemplate, templateFor } from './templates';
 
 function term(id: string, extra: Partial<TerminalTab> = {}): TerminalTab {
   return {
@@ -112,57 +110,5 @@ describe('splitting with the other kind of pane', () => {
     const only = split([files('x'), files('y')]);
     const w = only[0];
     expect(w?.kind === 'workspace' && splitTerminal(w, only)).toBeNull();
-  });
-});
-
-describe('workspace templates with file explorers', () => {
-  const hosts = [{ id: 'h1', label: 'web-1', address: 'web-1' }] as Host[];
-
-  it('saves file explorer panes with their place and folder and opens them again', () => {
-    const tabs = split([
-      term('t', { cwd: '/srv' }),
-      files('f', {
-        place: { kind: 'remote', hostId: 'h1', path: null },
-        title: 'Logs',
-        customTitle: true,
-      }),
-      files('g', { place: { kind: 'local', path: '/tmp' } }),
-    ]);
-    const ws = tabs[0];
-    if (ws?.kind !== 'workspace') throw new Error('no split');
-    const template = templateFor(
-      ws,
-      tabs,
-      (t) => t.cwd,
-      (t) => (t.id === 'f' ? '/var/log' : t.place.path),
-    );
-    expect(template.panes).toEqual([
-      { host: null, title: null, cwd: '/srv', command: null, kind: 'terminal' },
-      { host: 'h1', title: 'Logs', cwd: '/var/log', command: null, kind: 'explorer' },
-      { host: null, title: null, cwd: '/tmp', command: null, kind: 'explorer' },
-    ]);
-
-    const opened = tabsForTemplate(template, hosts, true);
-    expect(opened?.tabs.map((t) => t.kind)).toEqual([
-      'workspace',
-      'terminal',
-      'explorer',
-      'explorer',
-    ]);
-    const [, , f, g] = opened?.tabs ?? [];
-    expect(f).toMatchObject({
-      place: { kind: 'remote', hostId: 'h1', path: '/var/log' },
-      title: 'Logs',
-      customTitle: true,
-      workspace: opened?.active,
-    });
-    expect(g).toMatchObject({ place: { kind: 'local', path: '/tmp' } });
-    expect(g?.kind === 'explorer' && g.customTitle).toBeFalsy();
-
-    // Without the host and local terminals (a phone): the file explorer on this device alone.
-    const phone = tabsForTemplate(template, [], false);
-    expect(phone?.tabs).toEqual([
-      expect.objectContaining({ kind: 'explorer', place: { kind: 'local', path: '/tmp' } }),
-    ]);
   });
 });

@@ -4,7 +4,7 @@
 use crate::config::{Credential, HostConfig};
 use crate::id::{
     GroupId, HostId, IdentityId, IntegrationId, KeyId, KnownHostId, PackageId, RuleId, RunbookId,
-    RunbookRunId, SecretRef, SnippetId, WorkspaceId,
+    RunbookRunId, SecretRef, SnippetId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -816,82 +816,6 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
-/// How a split lays out its children: side by side (`row`) or stacked (`column`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub enum SplitDirection {
-    Row,
-    Column,
-}
-
-/// The pane tree of a workspace: a split holds children with relative sizes, a leaf refers to
-/// a pane of [`WorkspaceTemplate::panes`] by index.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum PaneLayout {
-    Leaf {
-        pane: u32,
-    },
-    Split {
-        direction: SplitDirection,
-        children: Vec<PaneLayout>,
-        /// Fractions of the split's size, one per child (sum to 1.0).
-        sizes: Vec<f32>,
-    },
-}
-
-/// What a pane of a workspace template shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub enum WorkspacePaneKind {
-    /// A terminal: a session to `host`, or a local shell in `cwd`.
-    #[default]
-    Terminal,
-    /// A file explorer on `host` (`None`: this device) at folder `cwd` (`None`: home).
-    Explorer,
-}
-
-/// One pane in a workspace template.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspacePane {
-    /// The host to connect to (or to browse); `None` opens a local terminal (or this device).
-    #[serde(default)]
-    pub host: Option<HostId>,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub cwd: Option<String>,
-    #[serde(default)]
-    pub command: Option<String>,
-    /// A terminal or a file explorer (templates saved before file explorer panes: terminals).
-    #[serde(default)]
-    pub kind: WorkspacePaneKind,
-}
-
-/// A saved set of sessions with their layout.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceTemplate {
-    pub id: WorkspaceId,
-    pub label: String,
-    pub panes: Vec<WorkspacePane>,
-    /// How the panes are arranged; `None` lays them out in a grid.
-    #[serde(default)]
-    pub layout: Option<PaneLayout>,
-    #[cfg_attr(feature = "specta", specta(type = f64))]
-    #[serde(default)]
-    pub created_at: Millis,
-    #[cfg_attr(feature = "specta", specta(type = f64))]
-    #[serde(default)]
-    pub updated_at: Millis,
-}
-
 /// Supported cloud inventory providers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -1039,42 +963,6 @@ mod tests {
         assert!(glob_match("a?c", "abc"));
         assert!(!glob_match("a?c", "abbc"));
         assert!(glob_match("*", ""));
-    }
-
-    #[test]
-    fn workspace_layout_round_trip() -> Result<(), serde_json::Error> {
-        // Older templates also had `mode` and `columnSizes`; unknown fields are ignored.
-        let json = r#"{
-            "id": "6f1c1a52-8a3b-4f0e-9d55-2c1f3f6b7a10",
-            "label": "ops",
-            "mode": "split",
-            "columnSizes": [],
-            "panes": [{ "host": null }, { "title": "b" }, { "cwd": "/srv", "kind": "explorer" }],
-            "layout": {
-                "type": "split",
-                "direction": "row",
-                "sizes": [0.3, 0.7],
-                "children": [{ "type": "leaf", "pane": 0 }, { "type": "leaf", "pane": 1 }]
-            }
-        }"#;
-        let ws: WorkspaceTemplate = serde_json::from_str(json)?;
-        assert_eq!(ws.panes[0].host, None);
-        // Templates saved before file explorer panes hold terminals.
-        assert_eq!(ws.panes[1].kind, WorkspacePaneKind::Terminal);
-        assert_eq!(ws.panes[2].kind, WorkspacePaneKind::Explorer);
-        let Some(PaneLayout::Split {
-            direction,
-            children,
-            ..
-        }) = &ws.layout
-        else {
-            panic!("expected a split");
-        };
-        assert_eq!(*direction, SplitDirection::Row);
-        assert_eq!(children[1], PaneLayout::Leaf { pane: 1 });
-        let back: WorkspaceTemplate = serde_json::from_str(&serde_json::to_string(&ws)?)?;
-        assert_eq!(back, ws);
-        Ok(())
     }
 
     fn step(label: &str, script: &str) -> RunbookStep {

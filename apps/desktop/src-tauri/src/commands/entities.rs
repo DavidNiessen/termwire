@@ -8,7 +8,7 @@ use crate::error::{CmdError, CmdResult, JsonValue};
 use crate::state::AppState;
 use core_model::{
     Group, GroupId, Host, HostId, Identity, KeyMeta, KnownHost, PortForwardRule, ResolvedConfig,
-    Resolver, Runbook, SecretRef, Snippet, SnippetPackage, WorkspaceTemplate,
+    Resolver, Runbook, SecretRef, Snippet, SnippetPackage,
 };
 use serde::Serialize;
 use specta::Type;
@@ -197,20 +197,6 @@ crud!(
         if e.added_at == 0 {
             e.added_at = now_ms();
         }
-    }
-);
-crud!(
-    WorkspaceTemplate,
-    list_workspaces,
-    save_workspace,
-    delete_workspace,
-    "workspace",
-    |e| {
-        let now = now_ms();
-        if e.created_at == 0 {
-            e.created_at = now;
-        }
-        e.updated_at = now;
     }
 );
 
