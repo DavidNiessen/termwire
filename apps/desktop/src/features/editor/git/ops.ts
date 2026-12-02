@@ -18,7 +18,7 @@ import { joinRepoPath, normPath, refreshGit, type Repo } from './status';
 /** Repositories (by key) an action is running in. */
 export const useGitBusy = create<{ busy: Record<string, boolean> }>()(() => ({ busy: {} }));
 
-function setBusy(key: string, on: boolean): void {
+export function setBusy(key: string, on: boolean): void {
   useGitBusy.setState((s) => ({
     busy: on
       ? { ...s.busy, [key]: true }
@@ -67,8 +67,8 @@ export function unstageFiles(repo: Repo, files: GitFile[]): Promise<boolean> {
   );
 }
 
-/** The open documents of the repository's files `paths` (relative to its root). */
-function docsOf(repo: Repo, paths: string[]): string[] {
+/** The open documents of the repository's files `paths` (relative to its root; `''`: all). */
+export function docsOf(repo: Repo, paths: string[]): string[] {
   const sk = sourceKey(repo.source);
   const wanted = paths.map((p) => normPath(joinRepoPath(repo.status.root, p)));
   return Object.values(useEditor.getState().docs)
