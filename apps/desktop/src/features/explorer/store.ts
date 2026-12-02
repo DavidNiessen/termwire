@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The project explorer beside terminals and editors (as Warp's): whether it is open, its width
- * and view (files, search, source control, problems, outline), a folder it was pointed at
- * (`tw files DIR`, going up) instead of the terminal's working directory, and a file to reveal.
+ * and view (files, source control, problems, outline), what its search field (above the files)
+ * holds, a folder it was pointed at (`tw files DIR`, going up) instead of the terminal's working
+ * directory, and a file to reveal.
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -10,9 +11,9 @@ import { persist } from 'zustand/middleware';
 import type { FsSource } from '@/lib/ipc';
 import type { FileRef } from '@/stores/app';
 
-export type ExplorerView = 'files' | 'search' | 'git' | 'problems' | 'outline';
+export type ExplorerView = 'files' | 'git' | 'problems' | 'outline';
 
-export const EXPLORER_VIEWS: ExplorerView[] = ['files', 'search', 'git', 'problems', 'outline'];
+export const EXPLORER_VIEWS: ExplorerView[] = ['files', 'git', 'problems', 'outline'];
 
 export const EXPLORER_MIN_WIDTH = 200;
 export const EXPLORER_MAX_WIDTH = 600;
@@ -37,6 +38,10 @@ interface ExplorerState {
   reveal: FileRef | null;
   /** Bumped to move the keyboard into the panel (after it opens from a shortcut). */
   focusNonce: number;
+  /** Where the keyboard goes then: the search field (find in files) rather than the tree. */
+  focusSearch: boolean;
+  /** The search field of the files view (results replace the tree while it has text). */
+  query: string;
   setOpen: (open: boolean, focus?: boolean) => void;
   toggle: (focus?: boolean) => void;
   setWidth: (width: number) => void;
@@ -46,6 +51,9 @@ interface ExplorerState {
   /** Opens the panel on view `view` (with the keyboard in it when `focus`). */
   show: (view: ExplorerView, focus?: boolean) => void;
   setReveal: (ref: FileRef | null) => void;
+  setQuery: (query: string) => void;
+  /** Opens the panel on the files view with the keyboard in its search field. */
+  findInFiles: () => void;
 }
 
 export const useExplorer = create<ExplorerState>()(
@@ -58,8 +66,14 @@ export const useExplorer = create<ExplorerState>()(
       pinned: null,
       reveal: null,
       focusNonce: 0,
+      focusSearch: false,
+      query: '',
       setOpen: (open, focus = false) =>
-        set((s) => ({ open, focusNonce: open && focus ? s.focusNonce + 1 : s.focusNonce })),
+        set((s) =>
+          open && focus
+            ? { open, focusNonce: s.focusNonce + 1, focusSearch: false }
+            : { open, focusNonce: s.focusNonce },
+        ),
       toggle: (focus = false) => get().setOpen(!get().open, focus),
       setWidth: (width) =>
         set({
@@ -67,15 +81,28 @@ export const useExplorer = create<ExplorerState>()(
         }),
       setView: (view) => set({ view }),
       show: (view, focus = false) =>
-        set((s) => ({ open: true, view, focusNonce: focus ? s.focusNonce + 1 : s.focusNonce })),
+        set((s) =>
+          focus
+            ? { open: true, view, focusNonce: s.focusNonce + 1, focusSearch: false }
+            : { open: true, view },
+        ),
+      findInFiles: () =>
+        set((s) => ({
+          open: true,
+          view: 'files',
+          focusNonce: s.focusNonce + 1,
+          focusSearch: true,
+        })),
+      setQuery: (query) => set({ query }),
       setReveal: (reveal) => set({ reveal }),
       setShowHidden: (showHidden) => set({ showHidden }),
       pin: (pinned) => set({ pinned }),
     }),
     {
       name: 'termwire-explorer',
-      version: 2,
-      // Version 1 knew only the files and search views.
+      version: 3,
+      // Version 1 knew only the files and search views; up to version 2 search was a view of
+      // its own (now the field above the files).
       migrate: (persisted) => {
         const s = persisted as Partial<ExplorerState>;
         const view = s.view && EXPLORER_VIEWS.includes(s.view) ? s.view : 'files';

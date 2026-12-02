@@ -7,13 +7,13 @@ description: A panel beside the terminal and the editor that follows the folder 
 
 The project explorer is a panel on the left of your terminal and editor tabs, like Warp's project explorer. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal — an editor on its own — it shows the editor's folder.
 
-Its top bar switches between its views — **Files**, **Search**, **Source control**, **Problems** and **Outline** — and closes it (**✕**). Source control counts the changed files of the folder's repository, Problems the errors and warnings of the open files.
+Its top bar switches between its views — **Files**, **Source control**, **Problems** and **Outline** — and closes it (**✕**). The files view has a search field above the folder. Source control counts the changed files of the folder's repository, Problems the errors and warnings of the open files.
 
 ## Show and hide it
 
 - The **Project explorer** button at the left end of the tab bar.
 - <kbd>⌘</kbd>+<kbd>\\</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> on Windows and Linux (plain <kbd>Ctrl</kbd>+<kbd>\\</kbd> stays the terminal's quit signal). The key works from the terminal and from inside the panel; change it in **Settings → Keyboard shortcuts**.
-- In an editor: <kbd>Mod</kbd>+<kbd>B</kbd> (files), <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (search), <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> (source control) and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> (problems) open it on that view, or close it when it shows the view already.
+- In an editor: <kbd>Mod</kbd>+<kbd>B</kbd> (files), <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> (source control) and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> (problems) open it on that view, or close it when it shows the view already. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> opens it on the files with the keyboard in the [search field](#search).
 - **Toggle project explorer** in the command palette.
 - The **✕** at the top of the panel.
 
@@ -43,7 +43,14 @@ Right-click an entry for:
 
 ## Search
 
-Searches the files of the folder, with regular expressions, case and whole-word options, include and exclude patterns, and replace. Results open beside the terminal like any file. On servers it runs there (`ripgrep`, else `grep`).
+The search field above the folder (**Search in** _folder_) searches the folder as you type. Its results take the tree's place: first the **file names** that match (fuzzy, as **Go to file**: `stcss` finds `style.css`; **more files** lists up to 50), then the **contents** of the files, grouped by file with the matching lines. Click a result, or press <kbd>Enter</kbd> for the first one, to open it beside the terminal like any file (a line opens at that line).
+
+- <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> in an editor or in the panel puts the keyboard in the field (the shortcut shows in the empty field).
+- <kbd>↓</kbd> moves from the field into the results, <kbd>↑</kbd> and <kbd>↓</kbd> move through them, <kbd>Enter</kbd> opens.
+- <kbd>Esc</kbd> or **✕** clears the field and shows the tree again, with its folders expanded as they were. <kbd>Esc</kbd> in the empty field gives the keyboard back to the terminal (or the editor).
+- While it has text, the buttons under the field switch **Match case**, **Match whole word** and **Use regular expression**, **Replace** (a replace field, **Replace all**, and replace in one file when you point at it: the files change in the editor, unsaved, so you can review and undo) and **Files to include or exclude** (patterns such as `*.ts, src/` or `dist/`).
+
+The search stays while you switch views. On servers the contents are searched there (`ripgrep`, else `grep`).
 
 ## Source control
 

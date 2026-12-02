@@ -886,7 +886,7 @@ export function EditorPane({
         toggleExplorer('files');
         break;
       case 'findInFiles':
-        useExplorer.getState().show('search', true);
+        useExplorer.getState().findInFiles();
         break;
       case 'problems':
         toggleExplorer('problems');

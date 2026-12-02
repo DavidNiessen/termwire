@@ -119,7 +119,7 @@ Inside a file, the editor's own keys apply as in VS Code: <kbd>F1</kbd> for its 
 
 ## Project explorer
 
-<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal (in an editor, <kbd>Mod</kbd>+<kbd>B</kbd>). In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in an editor beside the terminal, and <kbd>Esc</kbd> returns to the terminal.
+<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal (in an editor, <kbd>Mod</kbd>+<kbd>B</kbd>). In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in an editor beside the terminal, and <kbd>Esc</kbd> returns to the terminal. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (in an editor or in the panel) puts the keyboard in the search field above the files: <kbd>↓</kbd> moves into the results, <kbd>Enter</kbd> opens the first one, <kbd>Esc</kbd> clears the field and a second <kbd>Esc</kbd> returns to the terminal.
 
 ## File explorer
 

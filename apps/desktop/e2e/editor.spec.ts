@@ -205,17 +205,37 @@ test.describe('editor', () => {
     await expect(statusBar(page)).toContainText('Ln 5');
     await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
 
-    // Find in files is the project explorer's search view.
+    // Find in files is the search field above the project explorer's files.
     await page.keyboard.press('Control+Shift+f');
     const explorer = page.getByRole('complementary', { name: 'Project explorer' });
-    await expect(explorer.getByRole('tab', { name: 'Search' })).toHaveAttribute(
+    await expect(explorer.getByRole('tab', { name: 'Files' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    await page.getByRole('textbox', { name: 'Search', exact: true }).fill('accent');
-    const results = page.getByRole('tree', { name: 'Search results' });
+    const field = explorer.getByRole('textbox', { name: 'Search files' });
+    await expect(field).toBeFocused();
+    await page.keyboard.type('accent');
+    const results = explorer.getByRole('tree', { name: 'Search results' });
     await expect(results).toContainText('style.css');
     await expect(results).toContainText('accent');
+
+    // Down moves into the results, Esc clears the field, a second Esc returns to the terminal
+    // the explorer follows.
+    await page.keyboard.press('ArrowDown');
+    await expect(explorer.locator('[data-result]').first()).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveValue('');
+    await expect(explorer.getByRole('tree', { name: 'Files' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.activeElement?.classList.contains('xterm-helper-textarea') ?? false,
+        ),
+      )
+      .toBe(true);
   });
 
   test('shows markdown, images, tables, PDFs and binary files', async ({ page }) => {
@@ -982,6 +1002,60 @@ test.describe('file explorer beside the terminal', () => {
     await expect(explorer).toBeVisible();
   });
 
+  test('searches file names and contents from the field above the files', async ({ page }) => {
+    await unlock(page);
+    await terminal(page);
+    await page.getByRole('button', { name: 'Project explorer' }).click();
+    const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+    // Search is no view of its own any more.
+    await expect(explorer.getByRole('tab', { name: 'Search' })).toHaveCount(0);
+    const tree = explorer.getByRole('tree', { name: 'Files' });
+    // A folder expanded in the tree stays expanded across a search.
+    await tree.getByText('Projects', { exact: true }).click();
+    await expect(tree).toContainText('site');
+
+    const field = explorer.getByRole('textbox', { name: 'Search files' });
+    await expect(field).toHaveAttribute('placeholder', 'Search in you');
+    await field.fill('style');
+    // File names first (fuzzy), then the contents of the files; they take the tree's place.
+    const names = explorer.getByRole('group', { name: 'File names' });
+    await expect(names.getByRole('button').first()).toContainText('style.css');
+    await expect(names).toContainText('Projects/site');
+    const contents = explorer.getByRole('tree', { name: 'Search results' });
+    await expect(contents).toContainText('index.html');
+    await expect(contents).toContainText('stylesheet');
+    await expect(tree).toBeHidden();
+
+    // A content match opens its file at the line, beside the terminal.
+    await contents
+      .getByRole('button', { name: /stylesheet/ })
+      .first()
+      .click();
+    await expect(docTab(page, 'index.html')).toHaveAttribute('aria-selected', 'true');
+    await expect(statusBar(page)).toContainText('Ln 6');
+    await expect(terminals(page)).toHaveCount(1);
+    // A file name opens the file.
+    await names.getByRole('button', { name: /style\.css/ }).click();
+    await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
+
+    // ✕ clears the field: the tree is back as it was.
+    await explorer.getByRole('button', { name: 'Clear the search' }).click();
+    await expect(field).toHaveValue('');
+    await expect(tree).toBeVisible();
+    await expect(tree.getByRole('treeitem', { name: /Projects/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await expect(names).toHaveCount(0);
+
+    // The search stays while other views show.
+    await field.fill('summary');
+    await explorer.getByRole('tab', { name: 'Problems' }).click();
+    await explorer.getByRole('tab', { name: 'Files' }).click();
+    await expect(field).toHaveValue('summary');
+    await expect(explorer.getByRole('tree', { name: 'Search results' })).toContainText('app.ts');
+  });
+
   test('shows git status and tw files', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+t');
@@ -1004,4 +1078,22 @@ test.describe('file explorer beside the terminal', () => {
     await page.keyboard.type('tw files ~/Downloads\n');
     await expect(tree).toContainText('firmware.bin');
   });
+});
+
+test('searches from the explorer sheet on phones', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'checks the phone sheet');
+  await unlock(page);
+  await terminal(page, 'Projects/site');
+  await page.getByRole('button', { name: 'Project explorer' }).click();
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  const field = explorer.getByRole('textbox', { name: 'Search files' });
+  await expect(explorer.locator('[data-explorer-root]')).toHaveAttribute(
+    'data-explorer-root',
+    `${HOME}/Projects/site`,
+  );
+  await field.fill('accent');
+  const contents = explorer.getByRole('tree', { name: 'Search results' });
+  await expect(contents).toContainText('style.css');
+  await explorer.getByRole('button', { name: 'Clear the search' }).click();
+  await expect(explorer.getByRole('tree', { name: 'Files' })).toContainText('app.ts');
 });
