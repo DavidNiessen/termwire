@@ -7,7 +7,7 @@ description: Termwire's built-in editor — code with syntax highlighting and la
 
 Termwire has a code editor built in, based on [Monaco](https://microsoft.github.io/monaco-editor/), the editor of VS Code. It opens files on this device and on any host you can reach over SSH, so you can fix a config file on a server without leaving the terminal or setting up a remote workspace.
 
-As in [Warp](https://www.warp.dev), the editor is a pane next to your terminal rather than an IDE of its own: a file you open from a terminal opens as a [split](./workspaces.md) on the terminal's right, in the same tab. The folders, search, source control, problems and the outline are views of the [project explorer](./files.md) on the left.
+As in [Warp](https://www.warp.dev), the editor is a pane next to your terminal rather than an IDE of its own: a file you open from a terminal opens as a [split](./workspaces.md) on the terminal's right, in the same tab. The folders (with a search field over them), source control, problems and the outline are views of the [project explorer](./files.md) on the left.
 
 ## Opening files
 
@@ -114,7 +114,7 @@ The editor has what you would expect from a modern IDE:
 - **Completion, hover, go to definition, rename and diagnostics** for TypeScript, JavaScript, JSON, CSS, SCSS, Less and HTML out of the box, and for many more languages with a [language server](#language-servers).
 - **File tabs** in the pane's header, with an unsaved-changes dot, the folder next to the name when two open files share a name, and preview tabs (see [Editor panes](#editor-panes)). The same file can show in several panes (**Split right**, <kbd>Mod</kbd>+<kbd>\\</kbd>): an edit in one shows in the others.
 - **Quick open** (<kbd>Mod</kbd>+<kbd>P</kbd>): fuzzy search for files in the pane's folder and recent files; add `:LINE` to jump to a line.
-- **Find in files** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) opens the project explorer's **Search** view: search the folder with case, whole word, regular expressions and include/exclude globs, and replace in the results. On this device, `.gitignore` is respected.
+- **Find in files** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) puts the keyboard in the [search field](./files.md#search) above the project explorer's files: it finds file names, and searches the contents of the folder with case, whole word, regular expressions and include/exclude globs, and replace in the results. On this device, `.gitignore` is respected.
 - **Snippets**: your [snippets](./snippets.md) are in the command palette under **Insert snippet** while a file is open; their `{{variables}}` become tab stops (<kbd>Tab</kbd> moves to the next one, the same variable fills in everywhere).
 - **Outline** (a view of the project explorer): the classes, functions and variables of the file (from its language server, or the built-in TypeScript and JavaScript support) or the headings of a Markdown file, with the one at the cursor highlighted and a filter; click to go there. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> in the editor jumps to a symbol too.
 - **Problems** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>): a view of the project explorer with the errors and warnings of every open file; its icon counts them.
