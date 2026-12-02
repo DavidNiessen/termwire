@@ -23,6 +23,7 @@ import { commands, isTauri } from '@/lib/ipc';
 import { copyText } from '../../files/actions';
 import { modelOf } from '../documents';
 import { sourceKey, type EditorDoc } from '../store';
+import { virtualBytes } from '../virtualFiles';
 import { BarText, formatBytes, Gap, ToolButton, ViewerBar } from './common';
 import {
   decodeBase64,
@@ -96,6 +97,8 @@ export function HexViewer({ doc }: { doc: EditorDoc }) {
     !imageEdits &&
     modelOf(doc.id) === null;
 
+  // A document without a file (an archive's entry) has its bytes in memory.
+  const inMemory = doc.ref ? null : virtualBytes(doc.id);
   const results = useQueries({
     queries: chunks.map((c) => ({
       queryKey: [
@@ -117,6 +120,7 @@ export function HexViewer({ doc }: { doc: EditorDoc }) {
     if (offset < 0 || offset >= size) return null;
     const edited = edits?.get(offset);
     if (edited !== undefined) return edited;
+    if (inMemory) return inMemory[offset] ?? null;
     const c = Math.floor(offset / CHUNK);
     const data = results[chunks.indexOf(c)]?.data;
     return data ? (data[offset - c * CHUNK] ?? null) : null;

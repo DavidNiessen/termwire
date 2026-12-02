@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pub mod agent;
 pub mod ai;
+pub mod archive;
+pub mod archive_read;
 pub mod complete;
 pub mod data;
 pub mod discover;

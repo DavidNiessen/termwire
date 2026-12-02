@@ -8423,6 +8423,7 @@ dependencies = [
  "core-foundation 0.10.1",
  "core-model",
  "dirs 6.0.0",
+ "flate2",
  "futures",
  "getrandom 0.3.4",
  "globset",
@@ -8448,6 +8449,7 @@ dependencies = [
  "specta-typescript",
  "ssh-engine",
  "sync",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
@@ -8474,6 +8476,7 @@ dependencies = [
  "windows-registry",
  "zbus 5.19.0",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -10293,6 +10296,7 @@ checksum = "2d8dbe089cf6b0448b78f5fc50139ab5aaa40d08ac07cdc1baf2c13add35fcce"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
+ "flate2",
  "getrandom 0.4.3",
  "indexmap 2.14.2",
  "libc",

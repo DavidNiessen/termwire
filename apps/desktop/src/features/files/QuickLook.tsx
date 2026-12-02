@@ -182,7 +182,7 @@ export function QuickLook({
               <Suspense fallback={<Spinner />}>
                 <PdfViewer key={entry.path} doc={doc} />
               </Suspense>
-            ) : viewer === 'hex' ? (
+            ) : viewer === 'hex' || viewer === 'archive' ? (
               <div className="flex h-full items-center justify-center">
                 <EntryIcon name={entry.name} kind="file" className="size-20" />
               </div>

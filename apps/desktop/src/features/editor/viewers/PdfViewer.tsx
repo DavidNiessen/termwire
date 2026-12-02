@@ -14,6 +14,7 @@ import { Spinner } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
 
 import type { EditorDoc } from '../store';
+import { virtualBytes } from '../virtualFiles';
 import { BarText, formatBytes, Gap, ToolButton, useMediaUrl, ViewerBar } from './common';
 import { ViewerError } from './ViewerError';
 
@@ -214,7 +215,13 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
     void loadPdfJs()
       .then(async (lib) => {
         // pdf.js no longer evaluates code from documents; XFA forms stay off as well.
-        const task = lib.getDocument({ url: url.data ?? '', enableXfa: false });
+        // An archive's entry: its bytes (the webview may not fetch `blob:` URLs).
+        const bytes = virtualBytes(doc.id);
+        const task = lib.getDocument(
+          bytes
+            ? { data: bytes.slice(), enableXfa: false }
+            : { url: url.data ?? '', enableXfa: false },
+        );
         loadingTask = task;
         const d = await task.promise;
         if (stopped()) return;
@@ -242,7 +249,7 @@ export function PdfViewer({ doc }: { doc: EditorDoc }) {
       run.cancelled = true;
       void loadingTask?.destroy();
     };
-  }, [url.data]);
+  }, [url.data, doc.id]);
 
   useEffect(() => {
     const el = box.current;

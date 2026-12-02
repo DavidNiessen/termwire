@@ -1,14 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * What a file is: which viewer shows it (text editor, markdown, image, video, audio, PDF,
- * table, hex, Jupyter notebook) and, for text, which language highlights it (and whether the
+ * table, archive, hex, Jupyter notebook) and, for text, which language highlights it (and whether the
  * editor offers a data tree). Decided from the file name first (extension, well-known names such
  * as `Dockerfile`), then from the first line (`#!` shebangs, editor modelines) once the content
  * is known.
  */
 
 export type ViewerKind =
-  'text' | 'markdown' | 'image' | 'video' | 'audio' | 'pdf' | 'table' | 'hex' | 'log' | 'notebook';
+  | 'text'
+  | 'markdown'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'pdf'
+  | 'table'
+  | 'archive'
+  | 'hex'
+  | 'log'
+  | 'notebook';
 
 /** Viewers that show the file's text (read into an editor model). */
 export function isTextual(viewer: ViewerKind | 'diff'): boolean {
@@ -214,6 +224,30 @@ const IMAGE = [
 const VIDEO = ['mp4', 'm4v', 'webm', 'mov', 'ogv', 'mkv'];
 const AUDIO = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac', 'weba'];
 const TABLE = ['csv', 'tsv', 'tab', 'psv'];
+/**
+ * Archives the archive viewer lists: zip and the packages built on it (Java, Android, iOS,
+ * Python wheels, NuGet, VS Code and Firefox extensions, EPUB), tar, gzip-compressed tar
+ * (also Rust's `.crate`) and single gzip files. The core checks the content, not the name.
+ */
+const ARCHIVE = [
+  'zip',
+  'jar',
+  'war',
+  'ear',
+  'aar',
+  'apk',
+  'aab',
+  'ipa',
+  'whl',
+  'nupkg',
+  'vsix',
+  'xpi',
+  'epub',
+  'tar',
+  'tgz',
+  'gz',
+  'crate',
+];
 /** Known binary formats: shown in the hex view straight away (no point reading them as text). */
 const BINARY = [
   'exe',
@@ -226,25 +260,18 @@ const BINARY = [
   'lib',
   'obj',
   'class',
-  'jar',
-  'war',
   'pyc',
   'wasm',
-  'zip',
-  'gz',
-  'tgz',
   'bz2',
   'xz',
   'zst',
   '7z',
   'rar',
-  'tar',
   'iso',
   'dmg',
   'img',
   'deb',
   'rpm',
-  'apk',
   'msi',
   'pkg',
   'sqlite',
@@ -317,6 +344,7 @@ export function viewerFor(name: string): ViewerKind {
   if (ext === 'pdf') return 'pdf';
   if (TABLE.includes(ext)) return 'table';
   if (ext === 'ipynb') return 'notebook';
+  if (ARCHIVE.includes(ext)) return 'archive';
   if (BINARY.includes(ext)) return 'hex';
   if (languageFor(name) === 'markdown' || languageFor(name) === 'mdx') return 'markdown';
   return 'text';

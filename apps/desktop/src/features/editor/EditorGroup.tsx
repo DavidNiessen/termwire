@@ -5,6 +5,7 @@
  * document itself in the viewer that fits it.
  */
 import {
+  Binary,
   Check,
   ChevronRight,
   Columns2,
@@ -558,6 +559,15 @@ export function EditorGroupView({
               {
                 label: t('log.openAsLog'),
                 onSelect: () => switchViewer(active.id, 'log'),
+              },
+            ]
+          : []),
+        ...(active.ref && active.viewer === 'archive'
+          ? [
+              {
+                label: t('archive.openAsHex'),
+                icon: <Binary />,
+                onSelect: () => switchViewer(active.id, 'hex'),
               },
             ]
           : []),

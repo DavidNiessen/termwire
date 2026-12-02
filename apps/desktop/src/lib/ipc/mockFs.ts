@@ -7,7 +7,8 @@
  */
 import { emit } from '@tauri-apps/api/event';
 
-import { LOCAL_BINARY, LOCAL_FILES, REMOTE_FILES } from './mockFiles';
+import { readMockArchive } from './mockArchive';
+import { LOCAL_BINARY, LOCAL_FILES, REMOTE_BINARY, REMOTE_FILES } from './mockFiles';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 type Kind = 'file' | 'dir';
@@ -169,7 +170,10 @@ function remoteFs(): MemFs {
     'docker-compose.yml': 2_150,
     'README.md': 4_096,
   });
-  return seed(fs, REMOTE_FILES);
+  return seed(fs, {
+    ...REMOTE_FILES,
+    ...Object.fromEntries(Object.entries(REMOTE_BINARY).map(([k, v]) => [k, fromBase64(v)])),
+  });
 }
 
 function fsOf(source: Source): MemFs {
@@ -692,8 +696,133 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
+/** The archive at `path` of `source`, read. */
+async function archiveAt(source: Source, path: string) {
+  const p = norm(path);
+  const node = fileNode(fsOf(source), p);
+  if (node.kind === 'dir') throw fail('invalid', `${p} is not a file`);
+  return readMockArchive(bytesOf(node, p), p);
+}
+
+/** Creates folder `path` and the folders above it; `false` if a file is in the way. */
+function mkdirs(fs: MemFs, path: string): boolean {
+  const missing: string[] = [];
+  for (let d: string | null = path; d; d = parent(d)) {
+    const n = fs.nodes.get(d);
+    if (n?.kind === 'file') return false;
+    if (n) break;
+    missing.push(d);
+  }
+  for (const d of missing.reverse())
+    fs.nodes.set(d, { kind: 'dir', size: 0, modified: Date.now(), mode: 0o755 });
+  return true;
+}
+
+const archiveHandlers: Record<string, Handler> = {
+  archive_list: async (a) => {
+    const source = a.source as Source;
+    const archive = await archiveAt(source, a.path as string);
+    return {
+      format: archive.format,
+      entries: archive.entries.map(({ read: _read, ...e }) => e),
+      truncated: false,
+      localTimes: archive.localTimes,
+      warning: null,
+      archiveSize: fileNode(fsOf(source), norm(a.path as string)).size,
+    };
+  },
+  archive_read_entry: async (a) => {
+    const archive = await archiveAt(a.source as Source, a.path as string);
+    const entry = archive.entries.find((e) => e.path === a.entry && e.kind === 'file');
+    if (!entry) throw fail('notFound', `${String(a.entry)} is not a file in this archive`);
+    if (entry.encrypted)
+      throw fail('unsupported', `${entry.path} is encrypted; encrypted entries are not supported`);
+    const bytes = await entry.read();
+    const max = (a.maxBytes as number | null) ?? 16 * 1024 * 1024;
+    const base = { entry: entry.path, size: bytes.length, encoding: 'utf8', tooLarge: false };
+    if (bytes.length > max)
+      return { ...base, text: null, data: null, binary: false, tooLarge: true };
+    let text: string | null = null;
+    if (!a.raw && !bytes.subarray(0, 8192).includes(0)) {
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        text = null;
+      }
+    }
+    return text === null
+      ? { ...base, text: null, data: toBase64(bytes), binary: !a.raw }
+      : { ...base, text, data: null, binary: false };
+  },
+  archive_extract: async (a) => {
+    const r = a.request as {
+      source: Source;
+      path: string;
+      entries: string[] | null;
+      destDir: string;
+      overwrite: boolean;
+    };
+    const progress = a.progress as { onmessage?: (m: unknown) => void } | undefined;
+    const fs = fsOf(r.source);
+    const archive = await archiveAt(r.source, r.path);
+    const dest = norm(r.destDir);
+    if (!mkdirs(fs, dest)) throw fail('invalid', `${dest} is not a folder`);
+    const takes = (p: string) =>
+      !r.entries || r.entries.some((s) => s === '' || p === s || p.startsWith(`${s}/`));
+    const report = {
+      files: 0,
+      dirs: 0,
+      bytes: 0,
+      existing: [] as string[],
+      skipped: [] as { path: string; reason: string }[],
+      skippedTotal: 0,
+    };
+    const skip = (path: string, reason: string) => {
+      report.skipped.push({ path, reason });
+      report.skippedTotal++;
+    };
+    const written = new Set<string>();
+    for (const e of archive.entries) {
+      if (!takes(e.path)) continue;
+      if (e.unsafePath) skip(e.path, 'unsafePath');
+      else if (e.kind === 'symlink') skip(e.path, 'link');
+      else if (e.kind === 'other') skip(e.path, 'special');
+      else if (e.encrypted) skip(e.path, 'encrypted');
+      else if (e.kind === 'dir') {
+        if (mkdirs(fs, join(dest, e.path))) report.dirs++;
+        else skip(e.path, 'blocked');
+      } else {
+        const target = join(dest, e.path);
+        const existing = fs.nodes.get(target);
+        if (!mkdirs(fs, parent(target) ?? dest) || existing?.kind === 'dir') {
+          skip(e.path, 'blocked');
+          continue;
+        }
+        if (existing && !r.overwrite && !written.has(target)) {
+          report.existing.push(e.path);
+          continue;
+        }
+        const content = await e.read();
+        fs.nodes.set(target, {
+          kind: 'file',
+          size: content.length,
+          modified: e.mtime ?? Date.now(),
+          mode: 0o644,
+          content,
+        });
+        written.add(target);
+        report.files++;
+        report.bytes += content.length;
+      }
+    }
+    progress?.onmessage?.({ files: report.files, bytes: report.bytes });
+    return report;
+  },
+};
+
 export const editorFsHandlers: Record<string, Handler> = {
   ...gitHandlers,
+  ...archiveHandlers,
   fs_stat: (a) => {
     const p = norm(a.path as string);
     return entryOf(p, fileNode(fsOf(a.source as Source), p));

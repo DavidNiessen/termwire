@@ -43,6 +43,11 @@ describe('file types', () => {
     expect(viewerFor('notes.md')).toBe('markdown');
     expect(viewerFor('README')).toBe('markdown');
     expect(viewerFor('app.wasm')).toBe('hex');
+    expect(viewerFor('src.zip')).toBe('archive');
+    expect(viewerFor('lib.JAR')).toBe('archive');
+    expect(viewerFor('release.tar.gz')).toBe('archive');
+    expect(viewerFor('syslog.2.gz')).toBe('archive');
+    expect(viewerFor('backup.tar.zst')).toBe('hex');
     expect(viewerFor('main.rs')).toBe('text');
     expect(viewerFor('unknown')).toBe('text');
   });
@@ -51,6 +56,7 @@ describe('file types', () => {
     expect(hasSource('logo.svg', 'image')).toBe(true);
     expect(hasSource('photo.png', 'image')).toBe(false);
     expect(hasSource('data.csv', 'table')).toBe(true);
+    expect(hasSource('src.zip', 'archive')).toBe(false);
   });
 
   it('maps names to languages', () => {

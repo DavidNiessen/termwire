@@ -35,8 +35,8 @@ mod sync_git;
 mod unlock;
 
 use commands::{
-    agent as agent_cmd, ai, complete, data, editor, entities, files, forwarding, git, keys,
-    launch as launch_cmd, logs, platform, runbooks, search, sessions as session_cmd,
+    agent as agent_cmd, ai, archive, complete, data, editor, entities, files, forwarding, git,
+    keys, launch as launch_cmd, logs, platform, runbooks, search, sessions as session_cmd,
     sync as sync_cmd, update, vault as vault_cmd,
 };
 use state::AppState;
@@ -167,6 +167,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             editor::fs_stage_text,
             editor::fs_write_text,
             editor::fs_read_range,
+            archive::archive_list,
+            archive::archive_read_entry,
+            archive::archive_extract,
             media::media_token,
             lsp::lsp_servers,
             lsp::lsp_start,
@@ -334,6 +337,7 @@ pub fn run() {
         app.manage(forwarding::ForwardManager::default());
         app.manage(files::FilesState::new());
         app.manage(editor::EditorState::default());
+        app.manage(archive::ArchiveState::default());
         app.manage(media::MediaState::default());
         app.manage(lsp::LspState::default());
         app.manage(search::SearchState::default());
