@@ -2059,10 +2059,12 @@ filename src/x.rs\n\tsummary text\n"
         let r = Runner::Local(git.clone());
         use GitChange::*;
         setup(&git, &dir, &["init", "-q"]);
-        // Commits below must not depend on the machine's identity or signing setup.
+        // Commits below must not depend on the machine's identity, signing setup or line
+        // endings (Windows' git converts to CRLF on checkout with `core.autocrlf`).
         setup(&git, &dir, &["config", "user.name", "Ada"]);
         setup(&git, &dir, &["config", "user.email", "ada@example.com"]);
         setup(&git, &dir, &["config", "commit.gpgsign", "false"]);
+        setup(&git, &dir, &["config", "core.autocrlf", "false"]);
 
         // Hooks, and programs the repository picks, never run.
         let marker = tmp.path().join("ran");
