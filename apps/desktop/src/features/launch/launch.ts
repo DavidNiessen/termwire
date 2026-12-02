@@ -15,6 +15,7 @@ import i18n from '@/lib/i18n';
 import { useApp } from '@/stores/app';
 
 import { openFolder, openInEditor } from '../editor/open';
+import { waitForClose } from '../editor/waiters';
 import { protocolFor } from '../terminal/sessions';
 
 export const LAUNCH_EVENT = 'launch://request';
@@ -165,9 +166,11 @@ async function openLocal(req: LocalRequest): Promise<void> {
 /** `termwire open <file>`: the file in the editor, a folder in an editor tab. */
 async function openFile(req: OpenRequest): Promise<void> {
   const source = { type: 'local' as const };
-  const entry = await commands.fsStat(source, req.path);
-  if (entry.kind === 'dir') {
-    openFolder(source, req.path);
+  const entry = await commands.fsStat(source, req.path).catch(() => null);
+  if (!entry || entry.kind === 'dir') {
+    if (entry) openFolder(source, req.path);
+    // `termwire --wait` on a folder (or a file that went away): nothing to wait for.
+    if (req.wait) waitForClose(source, req.wait, []);
     return;
   }
   openInEditor({
@@ -176,6 +179,7 @@ async function openFile(req: OpenRequest): Promise<void> {
     ...(req.line !== null ? { line: req.line } : {}),
     ...(req.column !== null ? { column: req.column } : {}),
   });
+  if (req.wait) waitForClose(source, req.wait, [req.path]);
 }
 
 /** Opens the tab for one request. */

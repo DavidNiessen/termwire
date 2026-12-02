@@ -250,6 +250,16 @@ fn configure_window(app: &tauri::App) {
 /// Runs the application.
 #[allow(clippy::missing_panics_doc)]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// `termwire --wait <file>…` (see [`launch::wait`]): `Some(exit code)` when the command line
+/// asked to wait, after waiting; `None` to start the app as usual.
+#[cfg(desktop)]
+pub fn wait_if_requested() -> Option<i32> {
+    let argv: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    launch::wait::requested(&argv).then(|| launch::wait::run(&argv))
+}
+
 pub fn run() {
     let builder = specta_builder();
 

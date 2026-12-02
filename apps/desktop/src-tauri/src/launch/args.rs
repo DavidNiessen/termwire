@@ -7,7 +7,12 @@
 //! termwire ssh://user@host:port
 //! termwire --ssh-url ssh://user@host:port   (Windows link handler: nothing else allowed)
 //! termwire <directory>
+//! termwire <file>[:line[:column]]…           (opens in the editor; never runs anything)
+//! termwire open [--wait-marker <marker>] <file>[:line[:column]]…
 //! ```
+//!
+//! `termwire --wait <file>…` is handled before the app starts (see [`super::wait`]): it starts
+//! `termwire open --wait-marker <marker> <file>…` and waits for the marker to go away.
 //!
 //! Arguments of a second launch are forwarded to the running app by another process and are
 //! untrusted: everything is length-limited, and `ssh://` URLs only ever connect.
@@ -89,13 +94,14 @@ pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError>
     }
     let base = Path::new(cwd);
     if argv.get(1).map(String::as_str) == Some("open") {
-        return Ok(open_requests(base, &argv[2..]));
+        return Ok(open_subcommand(base, &argv[2..]));
     }
     let mut out = Vec::new();
     let mut command: Option<Vec<String>> = None;
     let mut dir: Option<PathBuf> = None;
     let mut title: Option<String> = None;
     let mut wants_local = false;
+    let mut files: Vec<LaunchRequest> = Vec::new();
     let mut it = argv.iter().skip(1);
     while let Some(arg) = it.next() {
         let a = arg.as_str();
@@ -137,12 +143,17 @@ pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError>
                 s if s.starts_with("-psn_") => {}
                 s if s.starts_with('-') => log::debug!("ignoring unknown option {s}"),
                 s => {
-                    let path = resolve(base, &file_url_path(s).unwrap_or_else(|| s.to_owned()));
+                    let raw = file_url_path(s).unwrap_or_else(|| s.to_owned());
+                    let path = resolve(base, &raw);
                     if path.is_dir() {
                         dir.get_or_insert(path);
                         wants_local = true;
+                    } else if let Some(open) = open_request(base, &raw, None) {
+                        // A file opens in the editor (an "Open with" from the OS, or typed).
+                        // It is never run.
+                        files.push(open);
                     } else {
-                        log::debug!("ignoring argument {s}: not a directory");
+                        log::debug!("ignoring argument {s}: no such file or directory");
                     }
                 }
             }
@@ -174,6 +185,7 @@ pub fn parse(argv: &[String], cwd: &str) -> Result<Vec<LaunchRequest>, ArgError>
             },
         );
     }
+    out.extend(files.into_iter().take(MAX_FILES));
     Ok(out)
 }
 
@@ -321,20 +333,60 @@ pub fn split(s: &str, windows: bool) -> Result<Vec<String>, ArgError> {
 /// trailing backslash cannot escape the closing quote).
 /// `termwire open <file>[:line[:col]]…`: files and folders to open in the editor (at most 20;
 /// names that do not exist are skipped).
-fn open_requests(base: &Path, args: &[String]) -> Vec<LaunchRequest> {
-    args.iter()
-        .filter(|a| !a.starts_with('-'))
-        .take(20)
+/// Whether macOS runs `path` in a terminal when it is opened (Terminal.app's script types):
+/// `.command`, `.tool` and `.sh`. Every other file opens in the editor.
+#[cfg_attr(
+    not(any(target_os = "macos", test)),
+    expect(
+        dead_code,
+        reason = "macOS opens documents through Apple events; tested everywhere"
+    )
+)]
+pub fn is_shell_script(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["command", "tool", "sh"]
+            .iter()
+            .any(|x| e.eq_ignore_ascii_case(x))
+    })
+}
+
+/// Most files one command line opens.
+const MAX_FILES: usize = 20;
+
+/// Marks the wait marker of `termwire open` (see [`super::wait`]).
+pub const WAIT_MARKER_FLAG: &str = "--wait-marker";
+
+/// `termwire open [--wait-marker <marker>] <file>…`: files and folders for the editor.
+fn open_subcommand(base: &Path, args: &[String]) -> Vec<LaunchRequest> {
+    let mut wait = None;
+    let mut paths = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == WAIT_MARKER_FLAG {
+            wait = it.next().and_then(|m| super::wait::valid_marker(m));
+        } else if !a.starts_with('-') {
+            paths.push(a);
+        }
+    }
+    paths
+        .into_iter()
+        .take(MAX_FILES)
         .filter_map(|a| {
             let raw = file_url_path(a).unwrap_or_else(|| a.clone());
-            let (path, line, column) = split_position(base, &raw);
-            path.exists().then(|| LaunchRequest::Open {
-                path: path.to_string_lossy().into_owned(),
-                line,
-                column,
-            })
+            open_request(base, &raw, wait.clone())
         })
         .collect()
+}
+
+/// An editor request for `raw` (`path[:line[:column]]`) if that names something that exists.
+fn open_request(base: &Path, raw: &str, wait: Option<String>) -> Option<LaunchRequest> {
+    let (path, line, column) = split_position(base, raw);
+    path.exists().then(|| LaunchRequest::Open {
+        path: path.to_string_lossy().into_owned(),
+        line,
+        column,
+        wait,
+    })
 }
 
 /// A path with an optional `:line[:column]` suffix, unless a file with that very name exists.
@@ -436,20 +488,48 @@ mod tests {
                 LaunchRequest::Open {
                     path: file.clone(),
                     line: Some(12),
-                    column: Some(5)
+                    column: Some(5),
+                    wait: None,
                 },
                 LaunchRequest::Open {
                     path: d.path().join("sub").to_string_lossy().into_owned(),
                     line: None,
                     column: None,
+                    wait: None,
                 },
                 LaunchRequest::Open {
                     path: file,
                     line: Some(3),
-                    column: None
+                    column: None,
+                    wait: None,
                 },
             ]
         );
+    }
+
+    #[test]
+    fn only_terminal_script_types_run() {
+        assert!(is_shell_script(Path::new("/x/build.command")));
+        assert!(is_shell_script(Path::new("/x/deploy.SH")));
+        assert!(!is_shell_script(Path::new("/x/notes.md")));
+        assert!(!is_shell_script(Path::new("/x/Makefile")));
+    }
+
+    #[test]
+    fn open_carries_a_valid_wait_marker_only() {
+        let d = tempfile::tempdir().expect("tmp");
+        let dir = d.path().to_string_lossy().into_owned();
+        std::fs::write(d.path().join("MSG"), "x").expect("w");
+        let marker = std::env::temp_dir().join("termwire-wait-argstest0001");
+        std::fs::write(&marker, "").expect("marker");
+        let m = marker.to_string_lossy().into_owned();
+        let got = parse(&argv(&["open", "--wait-marker", &m, "MSG"]), &dir).expect("parse");
+        assert!(matches!(&got[..], [LaunchRequest::Open { wait: Some(w), .. }] if *w == m));
+        // Not a marker: the file still opens, nothing waits on it.
+        let bogus = d.path().join("MSG").to_string_lossy().into_owned();
+        let got = parse(&argv(&["open", "--wait-marker", &bogus, "MSG"]), &dir).expect("parse");
+        assert!(matches!(&got[..], [LaunchRequest::Open { wait: None, .. }]));
+        std::fs::remove_file(&marker).expect("rm");
     }
 
     fn argv(args: &[&str]) -> Vec<String> {
@@ -625,10 +705,19 @@ mod tests {
             run(&["."]),
             [local(None, &[], Some(&tmp_joined(".")), None)]
         );
-        // Files are not run.
+        // Files are not run: they open in the editor.
         let file = std::env::temp_dir().join("termwire-args-test.sh");
         std::fs::write(&file, "echo hi").expect("write test file");
-        assert!(run(&[&file.to_string_lossy()]).is_empty());
+        let path = file.to_string_lossy().into_owned();
+        assert_eq!(
+            run(&[&path]),
+            [LaunchRequest::Open {
+                path: path.clone(),
+                line: None,
+                column: None,
+                wait: None,
+            }]
+        );
         let _ = std::fs::remove_file(&file);
     }
 

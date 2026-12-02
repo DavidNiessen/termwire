@@ -17,6 +17,7 @@ import { useApp, type TerminalTab } from '@/stores/app';
 import { openDiff } from '../editor/diff';
 import { openFolder, openInEditor, parentPath } from '../editor/open';
 import { currentEditorSettings } from '../editor/settings';
+import { isMarker, waitForClose } from '../editor/waiters';
 import { useFilesStore } from '../files/store';
 import { FILES_TAB } from '@/stores/app';
 import { findPaths } from './hints';
@@ -228,12 +229,12 @@ export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
 
 /** What `tw` asked for (see the shell integration scripts). */
 export interface OpenReport {
-  cmd: 'open' | 'files' | 'diff' | 'folder';
+  cmd: 'open' | 'files' | 'diff' | 'folder' | 'wait';
   cwd: string | null;
   paths: string[];
 }
 
-const COMMANDS = new Set(['open', 'files', 'diff', 'folder']);
+const COMMANDS = new Set(['open', 'files', 'diff', 'folder', 'wait']);
 
 /**
  * Reads a `TermwireOpen` report: `<nonce>;<command>;<cwd>;<path>…`, each field escaped as in
@@ -253,6 +254,35 @@ export function parseOpenReport(raw: string, nonce: string | null): OpenReport |
   };
 }
 
+/** Opens `files` for `tw --wait` and deletes `marker` once they are closed again. */
+async function openAndWait(
+  tab: TerminalTab,
+  cwd: string | null,
+  marker: string,
+  files: string[],
+): Promise<void> {
+  let source: FsSource | null = null;
+  const opened: string[] = [];
+  for (const raw of files) {
+    const { path, line, column } = split(raw);
+    const r = await resolveFile(tab, path, cwd);
+    if (!r || r.entry.kind === 'dir') {
+      toast.error(i18n.t('editor.fileNotFound', { path }));
+      continue;
+    }
+    openResolved(r, line, column);
+    opened.push(r.entry.path);
+    source = r.source;
+  }
+  if (source) {
+    waitForClose(source, marker, opened);
+    return;
+  }
+  // Nothing to wait for: let the shell go.
+  const m = await resolveFile(tab, marker, null);
+  if (m?.entry.kind === 'file') void commands.fsRemove(m.source, m.entry.path, false);
+}
+
 /** Handles a `TermwireOpen` report of terminal `tabId` (see [`parseOpenReport`]). */
 export function handleOpenReport(tabId: string, raw: string, nonce: string | null): boolean {
   const req = parseOpenReport(raw, nonce);
@@ -270,6 +300,12 @@ export function handleOpenReport(tabId: string, raw: string, nonce: string | nul
       return true;
     case 'folder': {
       void openFromTerminal(tabId, paths[0] ?? '.', cwd);
+      return true;
+    }
+    case 'wait': {
+      // `tw --wait FILE…`: the first path is the marker the shell waits on.
+      const [marker, ...files] = paths;
+      if (marker && isMarker(marker)) void openAndWait(tab, cwd, marker, files);
       return true;
     }
     case 'files': {

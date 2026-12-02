@@ -122,13 +122,22 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     bind -m "$__sshc_km" '"\e[2425~": redraw-current-line' 2>/dev/null && __sshc_redraw=1
   done
   unset __sshc_km
-  # `tw [open] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in Termwire.
+  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in
+  # Termwire. With --wait, returns once the files are closed there (Termwire deletes the marker).
   termwire-open() {
-    local c=open f o REPLY
+    local c=open f o m= t REPLY
     case ${1-} in open | files | folder | diff) c=$1; shift ;; esac
+    if [[ $c == open && ( ${1-} == --wait || ${1-} == -w ) ]]; then
+      shift
+      t=${TMPDIR:-/tmp}
+      m=$(mktemp "${t%/}/termwire-wait-XXXXXXXXXX") || return 1
+      c=wait
+    fi
     __sshc_esc "$PWD"; o="$c;$REPLY"
-    for f; do __sshc_esc "$f"; o+=";$REPLY"; done
+    for f in ${m:+"$m"} "$@"; do __sshc_esc "$f"; o+=";$REPLY"; done
     printf '\e]633;P;TermwireOpen=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$o"
+    [[ -z $m ]] && return 0
+    while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
   }
   type -t tw >/dev/null || tw() { termwire-open "$@"; }
   PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND};__sshc_ps1"

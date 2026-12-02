@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Tabs requested from outside the app: the command line of the first launch, a second launch
 //! (forwarded by `tauri-plugin-single-instance`), `ssh://` links and, on macOS, files and
-//! folders opened with Termwire.
+//! folders opened with Termwire (scripts run in a terminal, other files open in the editor).
 //!
 //! Requests wait in a queue until the UI takes them. The UI only does so while the vault is
 //! unlocked: the lock screen covers every tab, and locking closes them, so a terminal opened
@@ -16,6 +16,8 @@ pub mod args;
 pub mod integration;
 #[cfg(desktop)]
 mod ssh_url;
+#[cfg(desktop)]
+pub mod wait;
 
 #[cfg(desktop)]
 pub use runtime::*;
@@ -130,6 +132,16 @@ mod runtime {
                 Some(path.to_string_lossy().into_owned()),
                 false,
             )));
+        }
+        // Documents other than shell scripts (Termwire set as their default app, or "Open
+        // With"): the editor.
+        if !super::args::is_shell_script(&path) {
+            return Ok(Some(LaunchRequest::Open {
+                path: path.to_string_lossy().into_owned(),
+                line: None,
+                column: None,
+                wait: None,
+            }));
         }
         let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
         let parent = path.parent().map(|p| p.to_string_lossy().into_owned());

@@ -13,6 +13,7 @@ import { resetLsp } from './lsp/manager';
 import { clearMediaUrls } from './media';
 import { collect, confirmDiscard, disposeAll, unsavedOnlyIn } from './documents';
 import { dropWorkspace, resetEditor, useEditor } from './store';
+import { releaseAll } from './waiters';
 
 /** Asks about unsaved files of editor tabs `ids` before they close. Resolves `true` to go on. */
 export async function confirmCloseEditors(ids: string[]): Promise<boolean> {
@@ -67,6 +68,8 @@ export function watchEditorTabs(): () => void {
 
 /** Forgets every document and workspace (vault lock). */
 export function resetEditorState(): void {
+  // Programs waiting for files (`termwire --wait`) carry on: the files close now.
+  releaseAll();
   resetLsp();
   disposeAll();
   resetEditor();

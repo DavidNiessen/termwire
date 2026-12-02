@@ -4,7 +4,7 @@
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
 import type { SessionEvent } from './index';
-import { mockIsDir, mockList } from './mockFs';
+import { mockCreateFile, mockIsDir, mockList } from './mockFs';
 import { MockTmux } from './mockTmux';
 
 interface MockChannel {
@@ -169,8 +169,15 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
     case 'termwire-open': {
       // As the shell integration's `tw`: a nonce-tagged report the app acts on.
       const [sub = 'open', ...rest] = args;
-      const cmd = ['open', 'files', 'diff', 'folder'].includes(sub) ? sub : 'open';
-      const paths = cmd === sub ? rest : args;
+      let cmd = ['open', 'files', 'diff', 'folder'].includes(sub) ? sub : 'open';
+      let paths = cmd === sub ? rest : args;
+      // `tw --wait FILE`: a marker the real shell would wait on (the mock does not block).
+      if (cmd === 'open' && (paths[0] === '--wait' || paths[0] === '-w')) {
+        const marker = `/tmp/termwire-wait-${Math.random().toString(36).slice(2, 12).padEnd(10, '0')}`;
+        mockCreateFile(s.files, marker);
+        cmd = 'wait';
+        paths = [marker, ...paths.slice(1)];
+      }
       const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/;/g, '\\x3b');
       const fields = [cmd, absolute(s, '.'), ...paths].map(esc).join(';');
       out(s, OSC(`633;P;TermwireOpen=${s.nonce};${fields}`));

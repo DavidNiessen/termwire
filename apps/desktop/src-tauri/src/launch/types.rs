@@ -33,6 +33,9 @@ pub enum LaunchRequest {
         path: String,
         line: Option<u32>,
         column: Option<u32>,
+        /// `termwire --wait`: a marker file in the temp folder that the app deletes once the
+        /// file is closed again; the waiting process ends then.
+        wait: Option<String>,
     },
 }
 

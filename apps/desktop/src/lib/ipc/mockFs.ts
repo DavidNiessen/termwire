@@ -581,6 +581,21 @@ export function mockIsDir(source: Source, dir: string): boolean {
   return fsOf(source).nodes.get(norm(dir))?.kind === 'dir';
 }
 
+/** Creates an empty file at `path` (and its folders), as `mktemp` would. */
+export function mockCreateFile(source: Source, path: string): void {
+  const fs = fsOf(source);
+  const p = norm(path);
+  for (let dir = parent(p); dir && !fs.nodes.has(dir); dir = parent(dir))
+    fs.nodes.set(dir, { kind: 'dir', size: 0, modified: Date.now(), mode: 0o1777 });
+  fs.nodes.set(p, {
+    kind: 'file',
+    size: 0,
+    modified: Date.now(),
+    mode: 0o600,
+    content: new Uint8Array(),
+  });
+}
+
 /** Changes a mock file as another program would (for conflict tests). */
 function mockTouch(source: Source, path: string, text: string): void {
   const node = fileNode(fsOf(source), path);

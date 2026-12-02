@@ -1,16 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Termwire shell integration for fish >= 3.1 (opt-in).
-# Emits OSC 7 (cwd), OSC 633 E (command line, with the nonce from TERMWIRE_SHELL_INTEGRATION
-# so other output cannot forge it) and, on fish 3 (fish 4 marks prompts natively), OSC 133
-# A/B/C/D. Safe to source twice.
+# OSC 7, OSC 633 (nonce-tagged) and, on fish 3, OSC 133 A/B/C/D. Safe to source twice.
 if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q __sshc_si
     set -g __sshc_si 1
     function __sshc_osc7
         printf '\e]7;file://%s%s\a' $hostname (string escape --style=url -- $PWD)
     end
-    # The working directory's names, for completing file names where the app cannot list
-    # them itself (an SSH server without SFTP): only with TERMWIRE_LIST set, after a command or
-    # a change of directory, at most 500 names (directories end in `/`).
+    # The cwd's names (TERMWIRE_LIST: no SFTP to list them), at most 500, dirs end in `/`.
     function __sshc_list
         set -q TERMWIRE_LIST; or return 0
         if test "$PWD" = "$__sshc_ld"; and not set -q __sshc_listnow
@@ -82,8 +78,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             printf '\e]133;D;%s\a' $status
         end
     end
-    # A key no keyboard sends, which the app sends to draw the prompt again under output of a
-    # background process (fish 3: fish 4 reads keys differently).
+    # A key the app sends to redraw the prompt under background output (fish 3 only).
     if not string match -qr '^[4-9]' -- $version
         for m in default insert
             bind -M $m \e\[2425~ 'commandline -f repaint'
@@ -119,12 +114,18 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             end
         end
     end
-    # `tw [open] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in Termwire.
+    # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`.
     function termwire-open
         set -l c open
         contains -- "$argv[1]" open files folder diff; and set c $argv[1]; and set -e argv[1]
-        set -l o $c (string replace -a -- '\\' '\\\\' $PWD $argv | string replace -a -- ';' '\\x3b')
+        set -l m
+        if test $c = open; and contains -- "$argv[1]" --wait -w
+            set -e argv[1]; set c wait
+            set m (mktemp (string replace -r '/$' '' -- (set -q TMPDIR; and echo $TMPDIR; or echo /tmp))/termwire-wait-XXXXXXXXXX); or return 1
+        end
+        set -l o $c (string replace -a -- '\\' '\\\\' $PWD $m $argv | string replace -a -- ';' '\\x3b')
         printf '\e]633;P;TermwireOpen=%s;%s\a' (string replace -ra -- '[^A-Za-z0-9]' '' "$TERMWIRE_SHELL_INTEGRATION") (string join ';' $o)
+        while test -n "$m" -a -e "$m"; sleep 0.2 2>/dev/null; or sleep 1; end
     end
     type -q tw; or function tw; termwire-open $argv; end
 end

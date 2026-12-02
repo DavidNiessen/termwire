@@ -105,13 +105,20 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $line
     }
   }
-  # `tw [open] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in Termwire.
+  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in
+  # Termwire. With --wait, returns once the files are closed there (Termwire deletes the marker).
   function Global:termwire-open {
-    $c = 'open'; $a = @($args)
+    $c = 'open'; $a = @($args); $m = $null
     if ($a.Count -and @('open', 'files', 'folder', 'diff') -contains $a[0]) { $c = $a[0]; $a = @($a | Select-Object -Skip 1) }
+    if ($c -eq 'open' -and $a.Count -and @('--wait', '-w') -contains $a[0]) {
+      $a = @($a | Select-Object -Skip 1); $c = 'wait'
+      $m = Join-Path ([IO.Path]::GetTempPath()) ('termwire-wait-' + [guid]::NewGuid().ToString('N'))
+      New-Item -ItemType File -Path $m | Out-Null
+    }
     $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
-    $p = @($c, (__VpEsc (Get-Location).ProviderPath)) + @($a | ForEach-Object { __VpEsc ([string]$_) })
+    $p = @($c, (__VpEsc (Get-Location).ProviderPath)) + @(@($m) + $a | Where-Object { $null -ne $_ } | ForEach-Object { __VpEsc ([string]$_) })
     [Console]::Write("$([char]27)]633;P;TermwireOpen=$n;$($p -join ';')$([char]7)")
+    if ($m) { while (Test-Path -LiteralPath $m) { Start-Sleep -Milliseconds 200 } }
   }
   if (-not (Get-Command tw -ErrorAction SilentlyContinue)) { Set-Alias -Scope Global tw termwire-open }
 }

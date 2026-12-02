@@ -108,14 +108,23 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     c=${c//$'\e'/\\x1b}
     printf '\e]633;E;%s;%s\a\e]133;C\a' "$c" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
   }
-  # `tw [open] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in Termwire.
+  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`: opened in
+  # Termwire. With --wait, returns once the files are closed there (Termwire deletes the marker).
   termwire-open() {
     emulate -L zsh
-    local c=open f o e
+    local c=open f o e m= t
     case ${1-} in open|files|folder|diff) c=$1; shift ;; esac
+    if [[ $c == open && ( ${1-} == --wait || ${1-} == -w ) ]]; then
+      shift
+      t=${TMPDIR:-/tmp}
+      m=$(mktemp "${t%/}/termwire-wait-XXXXXXXXXX") || return 1
+      c=wait
+    fi
     o=$c
-    for f in "$PWD" "$@"; do e=${f//\\/\\\\}; o+=";${e//;/\\x3b}"; done
+    for f in "$PWD" ${m:+"$m"} "$@"; do e=${f//\\/\\\\}; o+=";${e//;/\\x3b}"; done
     printf '\e]633;P;TermwireOpen=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$o"
+    [[ -z $m ]] && return 0
+    while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
   }
   (( $+commands[tw] || $+functions[tw] || $+aliases[tw] )) || tw() { termwire-open "$@" }
   typeset -ga precmd_functions preexec_functions

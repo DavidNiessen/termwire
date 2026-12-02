@@ -45,6 +45,12 @@ describe('tw reports', () => {
       },
     );
     expect(parseOpenReport(`${nonce};diff;/x;a;b`, nonce)?.paths).toEqual(['a', 'b']);
+    // `tw --wait`: the marker comes first.
+    expect(parseOpenReport(`${nonce};wait;/x;/tmp/termwire-wait-abcdefgh12;MSG`, nonce)).toEqual({
+      cmd: 'wait',
+      cwd: '/x',
+      paths: ['/tmp/termwire-wait-abcdefgh12', 'MSG'],
+    });
   });
 
   it('ignores reports without the session nonce or with unknown commands', () => {

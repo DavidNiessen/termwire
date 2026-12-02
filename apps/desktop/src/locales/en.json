@@ -1760,7 +1760,9 @@
     "fileCount_other": "{{count}} files",
     "openWithViewer": "Open as {{viewer}}",
     "noFilesHere": "Files of this terminal can't be opened: it has no file channel (Telnet, serial, or SFTP turned off).",
-    "fileNotFound": "{{path}} wasn't found."
+    "fileNotFound": "{{path}} wasn't found.",
+    "waiting": "A program is waiting for this file to be closed.",
+    "waitDone": "Done"
   },
   "markdown": {
     "mode": "Markdown view",

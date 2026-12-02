@@ -1760,7 +1760,9 @@
     "fileCount_other": "{{count}} Dateien",
     "openWithViewer": "Als {{viewer}} öffnen",
     "noFilesHere": "Dateien dieses Terminals können nicht geöffnet werden: Es hat keinen Dateikanal (Telnet, seriell oder SFTP aus).",
-    "fileNotFound": "{{path}} wurde nicht gefunden."
+    "fileNotFound": "{{path}} wurde nicht gefunden.",
+    "waiting": "Ein Programm wartet darauf, dass diese Datei geschlossen wird.",
+    "waitDone": "Fertig"
   },
   "markdown": {
     "mode": "Markdown-Ansicht",

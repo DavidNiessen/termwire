@@ -1336,7 +1336,12 @@ confirm: boolean } |
 /**  A file (or folder) on this device to open in the editor (`termwire open notes.md:12`). */
 { type: "open"; 
 /**  Absolute path; existed when the request was made. */
-path: string; line?: number | null; column?: number | null };
+path: string; line?: number | null; column?: number | null; 
+/**
+ *  `termwire --wait`: a marker file in the temp folder that the app deletes once the
+ *  file is closed again; the waiting process ends then.
+ */
+wait?: string | null };
 
 /**
  *  A tab another program asked for: from the command line (`termwire -e htop`), a second
@@ -1359,7 +1364,12 @@ confirm: boolean } |
 /**  A file (or folder) on this device to open in the editor (`termwire open notes.md:12`). */
 { type: "open"; 
 /**  Absolute path; existed when the request was made. */
-path: string; line: number | null; column: number | null };
+path: string; line: number | null; column: number | null; 
+/**
+ *  `termwire --wait`: a marker file in the temp folder that the app deletes once the
+ *  file is closed again; the waiting process ends then.
+ */
+wait: string | null };
 
 /**  A program for a local terminal to run in place of the shell. */
 export type LocalCommand = LocalCommand_Serialize | LocalCommand_Deserialize;

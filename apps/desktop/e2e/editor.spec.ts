@@ -191,6 +191,25 @@ test.describe('editor', () => {
     await expect(statusBar(page)).toContainText('Ln 9');
   });
 
+  test('tw --wait opens a file and lets the shell go once it is closed', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+t');
+    await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
+    await page.keyboard.type('tw --wait deploy.sh\n');
+    await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
+    const notice = page.getByText('A program is waiting for this file to be closed.');
+    await expect(notice).toBeVisible();
+    const markers = () =>
+      invoke<{ entries: { name: string }[] }>(page, 'fs_list', {
+        source: { type: 'local' },
+        path: '/tmp',
+      }).then((l) => l.entries.filter((e) => e.name.startsWith('termwire-wait-')).length);
+    expect(await markers()).toBe(1);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(docTab(page, 'deploy.sh')).toHaveCount(0);
+    await expect.poll(markers).toBe(0);
+  });
+
   test('lists language servers and adds one', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

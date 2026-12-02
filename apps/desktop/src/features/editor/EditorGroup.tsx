@@ -5,6 +5,7 @@
  * document itself in the viewer that fits it.
  */
 import {
+  Check,
   ChevronRight,
   Columns2,
   Copy,
@@ -50,6 +51,7 @@ import {
   type EditorGroup as Group,
 } from './store';
 import { DocViewer } from './viewers/DocViewer';
+import { useWaiting } from './waiters';
 
 const DRAG_THRESHOLD = 5;
 
@@ -283,8 +285,9 @@ function Notice({
   );
 }
 
-function DocNotices({ doc }: { doc: EditorDoc }) {
+function DocNotices({ doc, tabId, groupId }: { doc: EditorDoc; tabId: string; groupId: string }) {
   const { t } = useTranslation();
+  const waiting = useWaiting((s) => Boolean(s.waiting[doc.id]));
   if (doc.changedOnDisk)
     return (
       <Notice
@@ -333,6 +336,29 @@ function DocNotices({ doc }: { doc: EditorDoc }) {
   if (doc.tooLarge) return <Notice tone="info">{t('editor.tooLarge')}</Notice>;
   if (doc.readOnly && (doc.viewer === 'text' || doc.viewer === 'markdown'))
     return <Notice tone="info">{t('editor.readOnlyLarge')}</Notice>;
+  if (waiting)
+    return (
+      <Notice
+        tone="info"
+        actions={
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              void (async () => {
+                if (doc.dirty && !(await saveDoc(doc.id))) return;
+                await closeDoc(tabId, groupId, doc.id);
+              })()
+            }
+          >
+            <Check className="size-3.5" />
+            {t('editor.waitDone')}
+          </Button>
+        }
+      >
+        {t('editor.waiting')}
+      </Notice>
+    );
   return null;
 }
 
@@ -507,7 +533,7 @@ export function EditorGroupView({
       {active ? (
         <>
           {active.ref ? <Breadcrumbs doc={active} /> : null}
-          <DocNotices doc={active} />
+          <DocNotices doc={active} tabId={tabId} groupId={group.id} />
           <div className="relative min-h-0 flex-1">
             <DocViewer tabId={tabId} groupId={group.id} doc={active} visible={visible} />
           </div>
