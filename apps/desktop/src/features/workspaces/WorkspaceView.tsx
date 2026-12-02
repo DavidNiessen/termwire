@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { Tooltip } from '@/components/ui/controls';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
+import { beginLayoutDrag } from '@/lib/layoutDrag';
 import { useBreakpoint } from '@/lib/platform';
 import {
   isPaneTab,
@@ -339,6 +340,8 @@ function Divider({
       });
       el.setAttribute('aria-valuenow', String(dividerValue(s, index)));
     };
+    // Terminals fit their new size once, when the drag ends.
+    const endDrag = beginLayoutDrag();
     document.body.style.cursor = row ? 'col-resize' : 'row-resize';
     document.body.style.userSelect = 'none';
     el.dataset.active = 'true';
@@ -357,6 +360,7 @@ function Divider({
       document.body.style.removeProperty('user-select');
       if (next?.some((s, i) => s !== startSizes[i])) apply(next);
       else show(startSizes);
+      endDrag();
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);

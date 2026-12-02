@@ -51,6 +51,7 @@ import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import i18n from '@/lib/i18n';
 import { commands, errorMessage, isTauri, type PathSource, type SessionEvent } from '@/lib/ipc';
+import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
 import {
   formatShortcut,
   isApple,
@@ -1543,36 +1544,46 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
       cardsText: () => cardsRef.current.map(cardText).join('\n'),
     });
-    // Fitting reflows the whole buffer and resizes the renderer and the PTY: while the size
-    // keeps changing (a divider, the explorer's edge or the window dragged) the terminal
-    // follows at most every FIT_INTERVAL ms, and fits once more when it settles (in between,
-    // it is clipped or shows its background at the edge).
-    const FIT_INTERVAL = 100;
+    // Fitting reflows the whole buffer, reallocates and redraws the renderer's canvas and
+    // resizes the PTY (the shell or program redraws): far too much for every frame. A single
+    // change (a split, a panel opening) fits at once; while a divider or the explorer's edge
+    // is dragged, the terminal fits when the drag ends, and while the size keeps changing
+    // otherwise (the window resized) once it has been still for SETTLE_MS. Meanwhile it is
+    // clipped, or shows its background at the edge.
+    const SETTLE_MS = 100;
+    let lastChange = -Infinity;
     let fitFrame = 0;
     let fitTimer: ReturnType<typeof setTimeout> | undefined;
-    let lastFit = 0;
+    let fitAfterDrag = false;
     const fitNow = () => {
       fitFrame = 0;
-      if (el.offsetParent === null) return;
-      lastFit = performance.now();
-      fit.fit();
+      if (el.offsetParent !== null) fit.fit();
+    };
+    const fitLater = () => {
+      cancelAnimationFrame(fitFrame);
+      fitFrame = requestAnimationFrame(fitNow);
     };
     const ro = new ResizeObserver(() => {
-      if (fitFrame || fitTimer !== undefined) return;
-      const wait = lastFit + FIT_INTERVAL - performance.now();
-      if (wait <= 0) {
-        fitNow();
-        return;
-      }
-      fitTimer = setTimeout(() => {
-        fitTimer = undefined;
-        fitFrame = requestAnimationFrame(fitNow);
-      }, wait);
+      const now = performance.now();
+      const settled = now - lastChange > SETTLE_MS;
+      lastChange = now;
+      clearTimeout(fitTimer);
+      cancelAnimationFrame(fitFrame);
+      fitFrame = 0;
+      if (isLayoutDragging()) fitAfterDrag = true;
+      else if (settled) fitNow();
+      else fitTimer = setTimeout(fitLater, SETTLE_MS);
+    });
+    const offDragEnd = onLayoutDragEnd(() => {
+      if (!fitAfterDrag) return;
+      fitAfterDrag = false;
+      fitLater();
     });
     ro.observe(el);
     requestAnimationFrame(() => fit.fit());
     return () => {
       ro.disconnect();
+      offDragEnd();
       cancelAnimationFrame(fitFrame);
       clearTimeout(fitTimer);
       el.removeEventListener('paste', onPaste, true);

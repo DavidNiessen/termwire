@@ -43,6 +43,7 @@ import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import i18n from '@/lib/i18n';
 import { commands, type FileEntry, type FsSource } from '@/lib/ipc';
+import { beginLayoutDrag } from '@/lib/layoutDrag';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { useApp, type EditorTab, type FileRef, type TerminalTab } from '@/stores/app';
 
@@ -625,7 +626,10 @@ export function ExplorerSidebar() {
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
       if (next !== startWidth) useExplorer.getState().setWidth(next);
+      endDrag();
     };
+    // Terminals beside it fit their new size once, when the drag ends.
+    const endDrag = beginLayoutDrag();
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
     window.addEventListener('pointermove', move);
