@@ -11,7 +11,7 @@
  */
 import { useEffect } from 'react';
 
-import { VAULT_TAB, useApp } from '@/stores/app';
+import { VAULT_TAB, useApp, type Tab } from '@/stores/app';
 
 import { useExplorer } from '../explorer/store';
 import { terminalAt } from '../terminal/registry';
@@ -39,8 +39,26 @@ export function focusIsElsewhere(el: Element | null): boolean {
 export function focusIsLost(el: Element | null): boolean {
   if (!el || el === document.body || el === document.documentElement) return true;
   if (!el.isConnected) return true;
-  // A terminal of another tab: its layer box is hidden.
-  return !isShown(el);
+  // A terminal of another tab: its layer box is hidden. (Terminals and code editors take keys
+  // in a hidden input of their own: whether they are on screen is what counts.)
+  return !isShown(el.closest('.xterm, .monaco-editor') ?? el);
+}
+
+/**
+ * Whether the active tab changed only because a tab was split into panes or a split went back
+ * to a tab: the split moves the keyboard itself (WorkspaceView).
+ */
+function splitChange(
+  s: { tabs: Tab[]; activeTab: string },
+  prev: { tabs: Tab[]; activeTab: string },
+): boolean {
+  const now = s.tabs.find((t) => t.id === s.activeTab);
+  // (The split may be gone already: its last pane but one closed.)
+  const before = prev.tabs.find((t) => t.id === prev.activeTab);
+  return (
+    (now?.kind === 'workspace' && now.panes.includes(prev.activeTab)) ||
+    (before?.kind === 'workspace' && before.panes.includes(s.activeTab))
+  );
 }
 
 /** The session tab shown last before the Home tab (where closing Settings goes back to). */
@@ -150,7 +168,7 @@ export function useFocusReturn(): void {
         }, 60);
         return;
       }
-      if (s.activeTab !== prev.activeTab) {
+      if (s.activeTab !== prev.activeTab && !splitChange(s, prev)) {
         // Another tab shows: its content takes the keyboard from the tab bar (a click or Enter
         // on a tab) or from the tab that went away (whose hidden terminal would otherwise get
         // the keys). A new tab's terminal or editor may take a moment to be there.
