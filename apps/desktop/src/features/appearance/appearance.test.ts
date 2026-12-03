@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { describe, expect, it } from 'vitest';
+
+import { BUILTIN_THEMES, DEFAULT_DARK, DEFAULT_LIGHT, defaultTheme } from './builtins';
+import { contrast, ensureContrast, mix, parseHex, toHex } from './color';
+import { themeTokens } from './derive';
+import { THEME_SCHEMA } from './model';
+import { ThemeError, normalizeTheme } from './validate';
+
+const PALETTE = {
+  background: '#000000',
+  foreground: '#ffffff',
+  cursor: '#ffffff',
+  selection: '#333333',
+  ansi: Array<string>(8).fill('#808080'),
+  bright: Array<string>(8).fill('#a0a0a0'),
+};
+const normalize = (v: unknown) => normalizeTheme(v, defaultTheme, PALETTE);
+
+describe('colour helpers', () => {
+  it('parses and prints hex', () => {
+    expect(parseHex('#abc')).toEqual({ r: 170, g: 187, b: 204, a: 1 });
+    expect(toHex(parseHex('#11223380')!)).toBe('#11223380');
+    expect(parseHex('red')).toBeNull();
+  });
+  it('mixes and measures contrast', () => {
+    expect(mix('#000000', '#ffffff', 0.5)).toBe('#808080');
+    expect(contrast('#ffffff', '#000000')).toBeCloseTo(21, 0);
+    expect(contrast(ensureContrast('#777777', '#000000', 7), '#000000')).toBeGreaterThanOrEqual(7);
+  });
+});
+
+describe('theme tokens', () => {
+  it('reproduces the stylesheet values for the default dark theme', () => {
+    const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === DEFAULT_DARK)!);
+    expect(t['--bg']).toBe('#0d0c12');
+    expect(t['--accent']).toBe('#b3a6ff');
+    expect(t['--glow-1']).toBe('130 110 255');
+    expect(t['--glow-2']).toBe('90 140 230');
+    expect(t['--glow-strength']).toBe('0.32');
+    expect(t['--sidebar']).toBe('color-mix(in oklab, #0d0c12 45%, transparent)');
+    expect(t['--surface-1']).toBe('color-mix(in oklab, #0d0c12 72%, transparent)');
+    expect(t['--surface-2']).toBe('rgb(255 255 255 / 0.045)');
+    expect(t['--glass-blur']).toBe('22px');
+    expect(t['--titlebar-bg']).toBe('color-mix(in oklab, #0d0c12 35%, transparent)');
+  });
+  it('reproduces the stylesheet values for the default light theme', () => {
+    const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === DEFAULT_LIGHT)!);
+    expect(t['--bg']).toBe('#eef0f5');
+    expect(t['--accent']).toBe('#5b47e0');
+    expect(t['--sidebar']).toBe('color-mix(in oklab, #ffffff 42%, transparent)');
+    expect(t['--glow-strength']).toBe('0.3');
+  });
+  it('makes solid surfaces opaque and unblurred', () => {
+    const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === 'graphite')!);
+    expect(t['--surface-1']).toBe('#181818');
+    expect(t['--sidebar']).toBe('#181818');
+    expect(t['--glass-blur']).toBe('0px');
+  });
+});
+
+describe('built-in themes', () => {
+  const ids = BUILTIN_THEMES.map((t) => t.id);
+  it('have unique ids and valid pairs', () => {
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const t of BUILTIN_THEMES) {
+      if (!t.pair) continue;
+      const pair = BUILTIN_THEMES.find((x) => x.id === t.pair);
+      expect(pair, t.id).toBeDefined();
+      expect(pair?.scheme, t.id).not.toBe(t.scheme);
+    }
+  });
+  it('survive validation unchanged', () => {
+    for (const t of BUILTIN_THEMES) {
+      expect(normalize(JSON.parse(JSON.stringify(t)))).toEqual(JSON.parse(JSON.stringify(t)));
+    }
+  });
+  it.each(BUILTIN_THEMES.map((t) => [t.id, t] as const))('%s is readable', (_, t) => {
+    const c = t.colors;
+    for (const bg of [c.bg, c.panel]) {
+      expect(contrast(c.text, bg), 'text').toBeGreaterThanOrEqual(7);
+      expect(contrast(c.textMuted, bg), 'muted').toBeGreaterThanOrEqual(4.5);
+      expect(contrast(c.textSubtle, bg), 'subtle').toBeGreaterThanOrEqual(3.5);
+      expect(contrast(c.accentText, bg), 'accent text').toBeGreaterThanOrEqual(3);
+    }
+    expect(contrast(c.accentFg, c.accent), 'on accent').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(c.primaryFg, c.primary), 'on primary').toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('normalizeTheme', () => {
+  it('fills a minimal theme from the defaults', () => {
+    const t = normalize({ name: 'Mine', scheme: 'light', colors: { accent: '#ff0000' } });
+    expect(t.id).toBe('mine');
+    expect(t.schema).toBe(THEME_SCHEMA);
+    expect(t.colors.accent).toBe('#ff0000');
+    expect(t.colors.bg).toBe(defaultTheme('light').colors.bg);
+  });
+  it('drops hostile and invalid values', () => {
+    const t = normalize({
+      name: 'X\u0000<script>',
+      id: '../../etc',
+      colors: { bg: 'url(javascript:alert(1))', text: '#fff' },
+      fonts: { ui: 'Evil"; } body { display:none', mono: 'asset:../x' },
+      surfaces: { blur: 9999, translucency: -3 },
+      background: { kind: 'animated', effect: 'nope', colors: ['red'], speed: 100 },
+      extra: 'ignored',
+    });
+    expect(t.id).toBe('x-script');
+    expect(t.colors.bg).toBe(defaultTheme('dark').colors.bg);
+    expect(t.colors.text).toBe('#fff');
+    expect(t.fonts.ui).toBe(defaultTheme('dark').fonts.ui);
+    expect(t.fonts.mono).toBe(defaultTheme('dark').fonts.mono);
+    expect(t.surfaces.blur).toBe(60);
+    expect(t.surfaces.translucency).toBe(0);
+    expect(t.background).toMatchObject({ kind: 'animated', effect: 'glow', speed: 3 });
+    expect('extra' in t).toBe(false);
+  });
+  it('refuses what it cannot use', () => {
+    expect(() => normalize(null)).toThrow(ThemeError);
+    expect(() => normalize({ colors: {} })).toThrow(ThemeError);
+    expect(() => normalize({ name: 'Future', schema: THEME_SCHEMA + 1 })).toThrow(ThemeError);
+  });
+  it('keeps a custom terminal palette', () => {
+    const t = normalize({
+      name: 'P',
+      terminal: { palette: { background: '#101010', ansi: ['#ff0000'] }, backdrop: 'solid' },
+    });
+    expect(t.terminal.palette).toMatchObject({ background: '#101010', foreground: '#ffffff' });
+    expect(typeof t.terminal.palette === 'object' && t.terminal.palette.ansi[0]).toBe('#ff0000');
+  });
+});
