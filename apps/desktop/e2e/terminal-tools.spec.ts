@@ -1260,3 +1260,140 @@ for (const platform of ['windows', 'linux'] as const) {
     await expect.poll(settled, { timeout: 15_000 }).toEqual(prompt);
   });
 }
+
+/** The rows on the terminal's screen. */
+const screenRows = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        window as unknown as { __terminalScreen: () => { rows: string[] } | null }
+      ).__terminalScreen()?.rows ?? [],
+  );
+
+/**
+ * Where on the page the boundary before character `index` of `match` is (on the first screen
+ * row showing it), a little to its right: a click there puts the cursor before that character.
+ */
+async function cellPoint(page: Page, match: string, index: number) {
+  const point = await page.evaluate(
+    ([m, i]) => {
+      const s = (
+        window as unknown as {
+          __terminalScreen: () => { rows: string[]; cols: number } | null;
+        }
+      ).__terminalScreen();
+      const el = document.querySelector('.terminal-host .xterm-screen');
+      if (!s || !el) return null;
+      const row = s.rows.findIndex((r) => r.includes(m));
+      if (row < 0) return null;
+      const col = (s.rows[row] ?? '').indexOf(m) + i;
+      const box = el.getBoundingClientRect();
+      return {
+        x: box.left + ((col + 0.2) / s.cols) * box.width,
+        y: box.top + ((row + 0.5) / s.rows.length) * box.height,
+        cell: box.width / s.cols,
+      };
+    },
+    [match, index] as const,
+  );
+  if (!point) throw new Error(`${match} is not on the screen`);
+  return point;
+}
+
+test('Shift+Enter puts a new line into the command; it runs as one block', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('echo one');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('echo two');
+  // Two lines at the prompt, nothing run yet.
+  await expect.poll(() => screenRows(page)).toContainEqual('echo two');
+  expect(await text(page)).not.toContain('\none\n');
+  await page.keyboard.press('Enter');
+  const card = page.getByTestId('block-card').filter({ hasText: 'echo two' });
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('header .vp-card-line')).toHaveText([/echo one$/, 'echo two']);
+  await expect(card.locator('.vp-card-body')).toHaveText(/one\s*two/);
+});
+
+test('a click in the command moves the cursor there; dragging still selects', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const row = async (match: RegExp) => (await screenRows(page)).find((r) => match.test(r));
+  await page.keyboard.type('echo abcdef');
+  // Between `c` and `d`.
+  let p = await cellPoint(page, 'abcdef', 3);
+  await page.mouse.click(p.x, p.y);
+  await page.keyboard.type('X');
+  await expect.poll(() => row(/echo abc/)).toMatch(/echo abcXdef$/);
+  // Past the end of the line: at its end.
+  p = await cellPoint(page, 'abcXdef', 7);
+  await page.mouse.click(p.x + p.cell * 20, p.y);
+  await page.keyboard.type('Z');
+  await expect.poll(() => row(/echo abc/)).toMatch(/echo abcXdefZ$/);
+  // On the first of two lines.
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('echo two');
+  await expect.poll(() => screenRows(page)).toContainEqual('echo two');
+  p = await cellPoint(page, 'abcXdefZ', 0);
+  await page.mouse.click(p.x, p.y);
+  await page.keyboard.type('-');
+  await expect.poll(() => row(/echo -?abc/)).toMatch(/echo -abcXdefZ$/);
+  await page.keyboard.press('Enter');
+  const card = page.getByTestId('block-card').filter({ hasText: 'echo two' });
+  await expect(card.locator('.vp-card-body')).toHaveText(/-abcXdefZ\s*two/);
+
+  // A drag selects (typing then replaces the selection); a click after it moves the cursor.
+  await page.keyboard.type('echo selectme');
+  const from = await cellPoint(page, 'selectme', 0);
+  const to = await cellPoint(page, 'selectme', 8);
+  await page.mouse.move(from.x - from.cell * 0.1, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.type('Y');
+  await expect.poll(() => row(/echo [YQ]/)).toMatch(/echo Y\s*$/);
+  await page.keyboard.type('ok');
+  const sel = await cellPoint(page, 'Yok', 1);
+  await page.mouse.move(sel.x - sel.cell * 0.1, sel.y);
+  await page.mouse.down();
+  await page.mouse.move(sel.x + sel.cell * 1.5, sel.y, { steps: 3 });
+  await page.mouse.up();
+  p = await cellPoint(page, 'Yok', 0);
+  await page.mouse.click(p.x, p.y);
+  await page.keyboard.type('Q');
+  await expect.poll(() => row(/echo [YQ]/)).toMatch(/echo QYok\s*$/);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo QYok' })).toHaveCount(1);
+});
+
+test('Shift+Enter and clicks in the command in PowerShell (Windows)', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'local terminals are a desktop feature');
+  await page.goto('/?platform=windows');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.keyboard.press('Control+t');
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Last login');
+  await page.keyboard.type('echo one');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('echo two');
+  // PSReadLine's continuation prompt before the second line.
+  await expect.poll(() => screenRows(page)).toContainEqual('>> echo two');
+  const p = await cellPoint(page, '>> echo two', 8);
+  await page.mouse.click(p.x, p.y);
+  await page.keyboard.type('X');
+  await expect.poll(() => screenRows(page)).toContainEqual('>> echo Xtwo');
+  await page.keyboard.press('Enter');
+  const card = page.getByTestId('block-card').filter({ hasText: 'echo Xtwo' });
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('.vp-card-body')).toHaveText(/one\s*Xtwo/);
+});

@@ -166,13 +166,15 @@ import { minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
 import { broadcastTargets } from '../workspaces/broadcast';
 import {
-  cellWidth,
+  cellAt,
+  clickKeys,
   clipboardKey,
   deleteSelectionKeys,
   editorKey,
-  indexAtCell,
   macEditingKeys,
+  newlineKey,
   nextWordStart,
+  offsetAt,
   prevWordStart,
   selectionKey,
   stepGrapheme,
@@ -1313,13 +1315,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
      * text-field style selections. `null` when there is no prompt line to edit.
      */
     const promptLine = () => {
-      const input = ac.phase() === 'input' ? ac.input() : null;
-      const buf = term.buffer.active;
-      if (!input || buf.type !== 'normal') return null;
-      const cols = term.cols;
-      const cursorCell = (buf.baseY + buf.cursorY) * cols + buf.cursorX;
-      const start = cursorCell - cellWidth(input.line.slice(0, input.cursor));
-      return start < 0 ? null : { input, start, cols };
+      const input = ac.layout();
+      if (!input || term.buffer.active.type !== 'normal') return null;
+      return { input, cols: term.cols };
     };
     type PromptLine = NonNullable<ReturnType<typeof promptLine>>;
     /** A selection made with the keyboard: its fixed and moving ends, as offsets into the line. */
@@ -1330,15 +1328,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     });
     /** Shows the part of the command between offsets `a` and `b` as selected. */
     const showSelection = (p: PromptLine, a: number, b: number) => {
-      const { line } = p.input;
       const from = Math.min(a, b);
       const to = Math.max(a, b);
       selecting = true;
       if (from === to) {
         term.clearSelection();
       } else {
-        const cell = p.start + cellWidth(line.slice(0, from));
-        term.select(cell % p.cols, Math.floor(cell / p.cols), cellWidth(line.slice(from, to)));
+        const cell = cellAt(p.input, from, p.cols);
+        term.select(cell % p.cols, Math.floor(cell / p.cols), cellAt(p.input, to, p.cols) - cell);
       }
       selecting = false;
     };
@@ -1356,9 +1353,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const { line } = p.input;
       // xterm has reported these positions both 0- and 1-based: accept the one that matches.
       for (const base of [0, 1]) {
-        const cell = (pos.start.y - base) * p.cols + (pos.start.x - base) - p.start;
-        if (cell < 0) continue;
-        const start = indexAtCell(line, cell);
+        const start = offsetAt(p.input, pos.start.y - base, pos.start.x - base, p.cols);
+        if (start === null) continue;
         if (line.startsWith(text, start)) return { start, end: start + text.length };
       }
       return null;
@@ -1471,6 +1467,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         return false;
       }
+      // Shift+Enter at a prompt puts a new line into the command, as in a text editor (only
+      // where the shell's integration reported how it takes one).
+      if (editing()) {
+        const nl = newlineKey(e, {
+          fullScreen: term.buffer.active.type === 'alternate',
+          atPrompt: ac.phase() === 'input',
+          newline: ac.newline(),
+        });
+        if (nl) {
+          e.preventDefault();
+          // Over a selected part of the command, the new line replaces it.
+          const p = promptLine();
+          const sel = p ? selectionInLine(p) : null;
+          if (p && sel) deleteSelection(p, sel);
+          term.input(nl);
+          return false;
+        }
+      }
       // Only a selection with text in it counts: a click that moved a little selects a few
       // blank cells, and Ctrl+C would then copy nothing instead of interrupting.
       const selected = term.hasSelection() && /\S/.test(term.getSelection());
@@ -1569,6 +1583,39 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       return true;
     });
 
+    // A click on the command at the prompt moves the shell's cursor there, as in a text editor
+    // (with arrow keys, see `clickKeys`). Not a drag (that selects), a double click or a click
+    // with a modifier, and only where the text-editor keys apply and no program asked for the
+    // mouse.
+    let clickFrom: { x: number; y: number } | null = null;
+    const onClickDown = (e: MouseEvent) => {
+      const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+      clickFrom = e.button === 0 && e.detail <= 1 && plain ? { x: e.clientX, y: e.clientY } : null;
+    };
+    const onClickUp = (e: MouseEvent) => {
+      const from = clickFrom;
+      clickFrom = null;
+      if (!from || e.button !== 0) return;
+      if (Math.abs(e.clientX - from.x) > 3 || Math.abs(e.clientY - from.y) > 3) return;
+      if (!editing() || term.modes.mouseTrackingMode !== 'none') return;
+      const screen = term.element?.querySelector('.xterm-screen');
+      if (!screen || !term.cols || !term.rows) return;
+      const r = screen.getBoundingClientRect();
+      const row = Math.floor(((e.clientY - r.top) / r.height) * term.rows);
+      if (row < 0 || row >= term.rows) return;
+      const col = Math.max(
+        0,
+        Math.min(term.cols, Math.round(((e.clientX - r.left) / r.width) * term.cols)),
+      );
+      // A selection made since (a drag xterm took as one) is left alone.
+      if (term.hasSelection()) return;
+      const p = promptLine();
+      const keys = p ? clickKeys(p.input, term.buffer.active.viewportY + row, col, p.cols) : null;
+      if (keys) term.input(keys);
+    };
+    el.addEventListener('mousedown', onClickDown, true);
+    window.addEventListener('mouseup', onClickUp, true);
+
     termRef.current = term;
     fitRef.current = fit;
     searchRef.current = search;
@@ -1629,6 +1676,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       cancelAnimationFrame(fitFrame);
       clearTimeout(fitTimer);
       el.removeEventListener('paste', onPaste, true);
+      el.removeEventListener('mousedown', onClickDown, true);
+      window.removeEventListener('mouseup', onClickUp, true);
       cancelAnimationFrame(stickyFrame);
       cancelAnimationFrame(liveFrame);
       highlighter.dispose();
