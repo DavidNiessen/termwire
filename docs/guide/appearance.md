@@ -59,7 +59,14 @@ If your system asks for reduced transparency, or the system's web view cannot bl
 
 ### Editor
 
-The editor's font (by default the terminal's), size, line height, ligatures, **syntax colours** (from the terminal's colour scheme or the app's palette), bracket colours and cursor. The rest of the editor's settings stay in **Settings → Editor**.
+A preview shows a piece of code as the editor will, with every change.
+
+- **Syntax colours**: **Start from** the terminal's colours (code looks like code in the terminal) or the app's colours. Then give any kind of code its own colour, **bold** or _italics_: comments, keywords, strings, numbers, constants, types, functions, variables, parameters, properties, tags, attributes, regular expressions, operators, punctuation and errors. Each shows its contrast with what is behind the code; **↺** lets it follow the theme again.
+- **Background and highlights**: what is **behind the code** — **like the terminal**, **transparent**, **tinted** (with an opacity) or **solid**, each with a colour of its own — and the colours of the cursor, selection, current line, line numbers, indent guides, search matches and the matching bracket. Give a highlight eight digits (`#rrggbbaa`) to choose how see-through it is.
+- **Bracket pairs**: colour nested pairs of brackets, in the syntax colours or six of your own.
+- **Font and cursor**: the font (by default the terminal's), size, line height, ligatures, cursor style and animation.
+
+The colours belong to the theme, so they are exported and synced with it. The rest of the editor's settings stay in **Settings → Editor**.
 
 ### Fonts
 
