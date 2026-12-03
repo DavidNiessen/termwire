@@ -833,7 +833,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     /** The block whose prompt is being typed at: its chips show as chips. */
     const liveChips = new Set<number>();
     /** The chip rows `liveChips` says show as chips do, the others as text. */
-    const markLive = (m: Map<number, ChipRow>) => {
+    const markLive = (m: ReadonlyMap<number, ChipRow>): ReadonlyMap<number, ChipRow> => {
       let changed = false;
       const next = new Map(m);
       for (const [k, row] of m) {
