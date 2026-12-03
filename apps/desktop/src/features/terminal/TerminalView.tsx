@@ -117,6 +117,8 @@ import {
 } from './blocks';
 import { Composer } from './Composer';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
+import { EditBellFilter } from './bell';
+import { isZoomWheel, WheelZoom } from './wheelZoom';
 import { ContextBar, shortenHome, type TermContextView } from './ContextBar';
 import { useExplorer } from '../explorer/store';
 import { forgetTerminalCwd, setTerminalCwd } from './cwdStore';
@@ -441,7 +443,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [selectedCard, setSelectedCard] = useState<number | null>(null);
   const selectedCardRef = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  /** The card whose header is stuck to the top (it gets a background). */
+  /** The card whose header is stuck to the top (what scrolls under it is clipped away). */
   const stuckCardRef = useRef<HTMLElement | null>(null);
   /** Cards folded to their header, by key. */
   const [folded, setFolded] = useState<ReadonlySet<number>>(() => new Set());
@@ -788,6 +790,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       root: () => rootRef.current,
     });
     acRef.current = ac;
+    // The line editor beeping at a key that had nothing to do (Backspace on an empty line) is
+    // not a notification (bell.ts). Noted before the key goes to the shell (below), which can
+    // answer right away.
+    const editBell = new EditBellFilter();
+    term.onData((data) => {
+      const atPrompt = term.buffer.active.type === 'normal' && ac.phase() !== 'running';
+      editBell.noteKey(data, atPrompt, Date.now());
+    });
     // The shell, as its integration names it. A local Windows terminal without integration is
     // told apart by its prompt (`PS C:\…>` or `C:\…>`); everything else is a POSIX shell (SSH
     // sessions from Windows included).
@@ -1284,6 +1294,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     let lastBell = 0;
     term.onBell(() => {
       const now = Date.now();
+      if (editBell.fromLineEditor(now)) return;
       if (now - lastBell < 300) return;
       lastBell = now;
       const mode = settingsRef.current.bell;
@@ -2045,8 +2056,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     return live?.classList.contains('vp-live-sticky') ? live.offsetHeight : 0;
   };
 
-  /** Selects a card (`null`: none, back to the prompt) and shows it. */
-  const selectCard = (key: number | null) => {
+  /**
+   * Selects a card (`null`: none, back to the prompt) and, from the keyboard (`reveal`), shows
+   * it. A click selects the card where it is: the view does not move under the mouse.
+   */
+  const selectCard = (key: number | null, reveal = true) => {
     selectedCardRef.current = key;
     setSelectedCard(key);
     const sc = scrollRef.current;
@@ -2061,7 +2075,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const el = sc?.querySelector<HTMLElement>(
       `[data-testid="block-card"][data-key="${String(key)}"]`,
     );
-    if (!sc || !el) return;
+    if (!sc || !el || !reveal) return;
     // Into view, not under the prompt: a block taller than the view shows from its start.
     const cover = promptCover();
     const above = pinTopRef.current ? cover : 0;
@@ -2098,6 +2112,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     void writeText(text).then(() => toast.success(t('terminal.block.copied')));
   };
 
+  /**
+   * The stuck header has no background of its own: it shows the card's, so it looks the same
+   * stuck as not (a background painted over it would differ from what the card sits on, which
+   * the theme or the app's backdrop can make anything). Instead, what of the card scrolls up
+   * under the header is clipped away (`on`: false takes the clip off again).
+   */
+  const clipUnderHead = (card: HTMLElement, on: boolean) => {
+    const head = card.querySelector<HTMLElement>(':scope > .vp-card-head');
+    const edge = on && head ? head.getBoundingClientRect().bottom : null;
+    for (const child of card.children) {
+      if (child === head || !(child instanceof HTMLElement)) continue;
+      const under = edge === null ? 0 : Math.ceil(edge - child.getBoundingClientRect().top);
+      const clip = under > 0 ? `inset(${String(under)}px 0 0 0)` : '';
+      if (child.style.clipPath !== clip) child.style.clipPath = clip;
+    }
+  };
+
   /** Marks the card whose header is stuck to the top while scrolling through it. */
   const markStuck = () => {
     const sc = scrollRef.current;
@@ -2117,10 +2148,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       } else hi = mid - 1;
     }
     if (found && found.offsetTop + found.offsetHeight <= top) found = null;
-    if (stuckCardRef.current === found) return;
-    stuckCardRef.current?.removeAttribute('data-stuck');
-    found?.setAttribute('data-stuck', '');
-    stuckCardRef.current = found;
+    const prev = stuckCardRef.current;
+    if (prev !== found) {
+      if (prev) {
+        prev.removeAttribute('data-stuck');
+        clipUnderHead(prev, false);
+      }
+      found?.setAttribute('data-stuck', '');
+      stuckCardRef.current = found;
+    }
+    if (found) clipUnderHead(found, true);
   };
 
   const runAction = (action: TerminalAction): boolean => {
@@ -2582,6 +2619,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     el.addEventListener('wheel', onWheel, { capture: true, passive: false });
     return () => el.removeEventListener('wheel', onWheel, { capture: true });
   }, [cardFont.lineHeight]);
+
+  // Ctrl+wheel (⌘+wheel on macOS, a trackpad pinch) zooms the font as Ctrl+Plus/Minus do, one
+  // step a notch (wheelZoom.ts); the page itself does not zoom.
+  const apple = isApple(platform);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const zoom = new WheelZoom();
+    const onWheel = (e: WheelEvent) => {
+      if (!isZoomWheel(e, apple)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = zoom.step(e, Date.now());
+      if (step !== 0) runActionRef.current(step > 0 ? 'zoomIn' : 'zoomOut');
+    };
+    el.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => el.removeEventListener('wheel', onWheel, { capture: true });
+  }, [apple]);
 
   // Inline images (Sixel, iTerm2): loaded while the setting is on, dropped with their memory
   // when it is turned off.
@@ -3254,7 +3309,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   useEffect(() => {
     cardActionsRef.current = {
       copy: copyCard,
-      select: (key) => selectCard(key),
+      // A click: the block is where the mouse is, the view stays.
+      select: (key) => selectCard(key, false),
       filter: (key, value) =>
         setFilters((cur) => {
           const next = new Map(cur);

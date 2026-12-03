@@ -627,8 +627,12 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   );
   await page.keyboard.press('Escape');
   await expect(selected).toHaveCount(0);
-  // A click selects a block, Ctrl+C copies it, typing goes on at the prompt.
-  await long.locator('.vp-card-body').click({ position: { x: 40, y: 8 } });
+  // A click selects a block, Ctrl+C copies it, typing goes on at the prompt. On a line in view:
+  // the top of its output is scrolled out under its stuck header (and clipped away there).
+  await long
+    .locator('.vp-card-line')
+    .last()
+    .click({ position: { x: 40, y: 4 } });
   await expect(long).toHaveAttribute('data-selected', 'true');
   await page.keyboard.press('Control+c');
   await expect(page.getByText('Copied', { exact: true })).toBeVisible();
@@ -641,6 +645,356 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   await expect(cards).toHaveCount(0);
   await expect.poll(() => text(page)).toMatch(/^\s*deploy@router:~\$\s*$/);
 });
+
+/** How the stuck header of a card is drawn, against the card it belongs to. */
+const stuckHeader = (page: Page) =>
+  page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>('[data-testid="block-card"][data-stuck]');
+    const head = card?.querySelector<HTMLElement>(':scope > .vp-card-head');
+    const body = card?.querySelector<HTMLElement>(':scope > .vp-card-body');
+    if (!card || !head || !body) return null;
+    const style = getComputedStyle(head);
+    // Where the output shows from: the top of its clip.
+    const clip = /inset\((\d+(?:\.\d+)?)px/.exec(getComputedStyle(body).clipPath);
+    const shownFrom = body.getBoundingClientRect().top + (clip ? Number(clip[1]) : 0);
+    return {
+      head: style.backgroundColor,
+      backdrop: style.backdropFilter,
+      shadow: style.boxShadow,
+      card: getComputedStyle(card).backgroundColor,
+      // How much of the output shows under the header (none).
+      under: head.getBoundingClientRect().bottom - shownFrom,
+    };
+  });
+
+for (const position of ['bottom', 'top'] as const) {
+  test(`a stuck header looks like its card, the output clipped under it (input at the ${position})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'needs a hardware keyboard');
+    await openRouter(page, { inputPosition: position });
+    const scroll = page.getByTestId('terminal-scroll');
+    await expect(scroll).toHaveAttribute('data-input', position);
+    await page.keyboard.insertText(`printf '${'line\\n'.repeat(80)}'`);
+    await page.keyboard.press('Enter');
+    const cards = page.getByTestId('block-card');
+    const long = cards.filter({ hasText: "printf 'line" });
+    await expect(long).toHaveCount(1);
+    // Into the long block's output (newest first with the input at the top: down to it).
+    await scroll.hover();
+    await page.mouse.wheel(0, position === 'top' ? 600 : -600);
+    await expect
+      .poll(() => scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeGreaterThan(position === 'top' ? -1 : 300);
+    await expect(long).toHaveAttribute('data-stuck', '');
+    await page.waitForTimeout(300);
+    let h = await stuckHeader(page);
+    // No background, shadow or blur of its own: it shows the card's.
+    expect(h?.head).toBe('rgba(0, 0, 0, 0)');
+    expect(h?.backdrop).toBe('none');
+    expect(h?.shadow).toBe('none');
+    expect(h?.under).toBeLessThanOrEqual(0.5);
+    await page.screenshot({ path: `test-results/stuck-header-${position}.png` });
+
+    // Selected (a tinted card), the same.
+    const box = await scroll.boundingBox();
+    if (!box) throw new Error('no view');
+    await page.mouse.click(box.x + 60, box.y + box.height / 2);
+    await expect(long).toHaveAttribute('data-selected', 'true');
+    await expect(long).toHaveAttribute('data-stuck', '');
+    h = await stuckHeader(page);
+    expect(h?.card).not.toBe('rgba(0, 0, 0, 0)');
+    expect(h?.head).toBe('rgba(0, 0, 0, 0)');
+    expect(h?.shadow).toBe('none');
+    expect(h?.under).toBeLessThanOrEqual(0.5);
+    // Scrolled to where its header is not stuck, nothing is clipped any more.
+    await scroll.hover();
+    await page.mouse.wheel(0, -5000);
+    await expect(long).not.toHaveAttribute('data-stuck', '');
+    expect(await long.locator('.vp-card-body').evaluate((el) => el.style.clipPath)).toBe('');
+  });
+}
+
+test('the line editor beeping at Backspace on an empty line does not flash; other bells do', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  // The shell reads the keys (integration has loaded).
+  await page.keyboard.type('echo ready\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo ready' })).toHaveCount(1);
+  // Counts the visual bell's flashes (each is short-lived).
+  await page.evaluate(() => {
+    const w = window as unknown as { __flashes: number };
+    w.__flashes = 0;
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes)
+          if (n instanceof HTMLElement && n.classList.contains('vp-bell-flash')) w.__flashes++;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const flashes = () => page.evaluate(() => (window as unknown as { __flashes: number }).__flashes);
+  // readline (the mock shell too) rings the bell: there is nothing to delete.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
+  await page.waitForTimeout(700);
+  expect(await flashes()).toBe(0);
+  // A program's bell flashes the edge of the pane, softly (no fill over the output).
+  await page.keyboard.type("printf 'done\\a'\r");
+  await expect.poll(flashes).toBe(1);
+  const flash = page.locator('.vp-bell-flash');
+  if ((await flash.count()) > 0) {
+    expect(await flash.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+      'rgba(0, 0, 0, 0)',
+    );
+  }
+  // Backspace right before Enter: the command's bell still rings.
+  await page.waitForTimeout(400);
+  await page.keyboard.type("printf 'x\\a'x");
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await expect.poll(flashes).toBe(2);
+});
+
+test('Ctrl+wheel zooms the terminal font, a step a notch, not the page', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a mouse');
+  await openRouter(page);
+  await page.keyboard.type('echo hi\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo hi' })).toHaveCount(1);
+  // The blocks are drawn in the terminal's font size.
+  const fontSize = () =>
+    page
+      .getByTestId('block-list')
+      .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+  const before = await fontSize();
+  const ratio = await page.evaluate(() => window.devicePixelRatio);
+  await page.getByTestId('block-card').first().hover();
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await expect.poll(fontSize).toBe(before + 1);
+  await page.waitForTimeout(400);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(fontSize).toBe(before + 2);
+  await page.waitForTimeout(400);
+  // Over the live terminal too.
+  await page.locator('.vp-live').hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(fontSize).toBe(before + 1);
+  await page.keyboard.up('Control');
+  // The page itself did not zoom.
+  expect(await page.evaluate(() => window.devicePixelRatio)).toBe(ratio);
+  expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
+  // Ctrl+0 resets it as before.
+  await page.keyboard.press('Control+0');
+  await expect.poll(fontSize).toBe(before);
+});
+
+test('clicking or selecting in a block does not move the view', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a mouse');
+  await openRouter(page);
+  await page.keyboard.insertText(`printf '${'line\\n'.repeat(80)}'`);
+  await page.keyboard.press('Enter');
+  const cards = page.getByTestId('block-card');
+  const long = cards.filter({ hasText: "printf 'line" });
+  await expect(long).toHaveCount(1);
+  await page.keyboard.type('echo after\r');
+  await expect(cards.filter({ hasText: 'echo after' })).toHaveCount(1);
+  const scroll = page.getByTestId('terminal-scroll');
+  // The long block partly in view: its start scrolled away above.
+  await scroll.hover();
+  await page.mouse.wheel(0, -500);
+  await expect
+    .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeGreaterThan(300);
+  await page.waitForTimeout(300);
+  const scrollTop = () => scroll.evaluate((el) => el.scrollTop);
+  const at = await scrollTop();
+  const box = await scroll.boundingBox();
+  if (!box) throw new Error('no view');
+  // A click on the output selects the block where it is.
+  await page.mouse.click(box.x + 60, box.y + box.height / 2);
+  await expect(long).toHaveAttribute('data-selected', 'true');
+  await page.waitForTimeout(200);
+  expect(await scrollTop()).toBe(at);
+  // Dragging over the output selects text, and the view stays too.
+  await page.mouse.move(box.x + 30, box.y + box.height / 2 - 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + box.height / 2 + 20, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toContain('line');
+  await page.waitForTimeout(200);
+  expect(await scrollTop()).toBe(at);
+  // The keyboard still brings the selected block into view, from its start.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+Shift+ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(long).toHaveAttribute('data-selected', 'true');
+  await expect
+    .poll(async () => {
+      const card = await long.boundingBox();
+      const view = await scroll.boundingBox();
+      return card && view ? Math.round(card.y - view.y) : null;
+    })
+    .toBe(0);
+});
+
+/**
+ * Samples the live part every frame, as painted (a ResizeObserver runs after the frame's
+ * animation callbacks, where the terminal draws, and before the paint): the text it shows, where
+ * the row with `typed` is, whether the running header shows, and whether a card has `typed`.
+ */
+async function sampleLive(page: Page, typed: string) {
+  await page.evaluate((typed) => {
+    interface Sample {
+      text: string;
+      typedY: number | null;
+      header: boolean;
+      card: boolean;
+    }
+    const w = window as unknown as {
+      __samples: Sample[];
+      __sampling: boolean;
+      __terminalScreen: () => { rows: string[]; cursor: number } | null;
+    };
+    w.__samples = [];
+    w.__sampling = true;
+    const sample = () => {
+      const live = document.querySelector('.vp-live');
+      const host = live?.querySelector<HTMLElement>('.terminal-host');
+      const screenEl = host?.querySelector('.xterm-screen');
+      const screen = w.__terminalScreen();
+      if (!live || !host || !screenEl || !screen) return;
+      const part = live.getBoundingClientRect();
+      const lines: { text: string; y: number }[] = [];
+      const held = live.querySelector('[data-testid="held-prompt"]');
+      if (held) {
+        for (const el of held.querySelectorAll('.vp-card-line'))
+          lines.push({ text: el.textContent, y: el.getBoundingClientRect().top });
+      } else if (getComputedStyle(host).opacity !== '0') {
+        const box = screenEl.getBoundingClientRect();
+        const cell = box.height / screen.rows.length;
+        screen.rows.forEach((text, i) => {
+          const y = box.top + i * cell;
+          if (y >= part.top - 1 && y + cell <= part.bottom + 1) lines.push({ text, y });
+        });
+      }
+      const hit = lines.find((l) => l.text.includes(typed));
+      w.__samples.push({
+        text: lines.map((l) => l.text).join('\n'),
+        typedY: hit ? hit.y : null,
+        header: Boolean(live.querySelector('.vp-live-head')),
+        card: [...document.querySelectorAll('[data-testid="block-card"]')].some((c) =>
+          c.textContent.includes(typed),
+        ),
+      });
+    };
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:-10px;top:0;width:1px;height:1px';
+    document.body.append(probe);
+    const observer = new ResizeObserver(sample);
+    observer.observe(probe);
+    let flip = false;
+    const frame = () => {
+      if (!w.__sampling) {
+        observer.disconnect();
+        probe.remove();
+        return;
+      }
+      flip = !flip;
+      probe.style.width = flip ? '2px' : '1px';
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }, typed);
+  return async () => {
+    await page.evaluate(() => {
+      (window as unknown as { __sampling: boolean }).__sampling = false;
+    });
+    return page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __samples: { text: string; typedY: number | null; header: boolean; card: boolean }[];
+          }
+        ).__samples,
+    );
+  };
+}
+
+for (const platform of ['linux', 'windows'] as const) {
+  test(`a fast command's output goes straight to its block, the prompt kept still (${platform})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'local terminals are a desktop feature');
+    // A short window: the prompt is at the bottom of the terminal, output scrolls it.
+    const size = page.viewportSize() ?? { width: 1440, height: 900 };
+    await page.setViewportSize({ width: size.width, height: 560 });
+    if (platform === 'linux') await openRouter(page);
+    else {
+      // A local PowerShell through ConPTY, with Termwire's prompt (its chips).
+      await page.goto('/?platform=windows&prompt=termwire');
+      await page.getByLabel('Master password').fill('password');
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+      await page.keyboard.press('Control+t');
+      await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible({
+        timeout: 10_000,
+      });
+    }
+    const cards = page.getByTestId('block-card');
+    await page.keyboard.insertText(`printf '${'line\\n'.repeat(40)}'`);
+    await page.keyboard.press('Enter');
+    await expect(cards.filter({ hasText: "printf 'line" })).toHaveCount(1);
+    const error = platform === 'linux' ? 'command not found' : 'is not recognized';
+
+    // `docker` is not installed: it fails right away, the next prompt a frame later.
+    await page.keyboard.type('docker ps');
+    await page.waitForTimeout(300);
+    const stop = await sampleLive(page, 'docker ps');
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { __samples: unknown[] }).__samples.length),
+      )
+      .toBeGreaterThan(2);
+    await page.keyboard.press('Enter');
+    await expect(cards.filter({ hasText: 'docker ps' })).toHaveCount(1);
+    await expect(cards.filter({ hasText: 'docker ps' })).toContainText(error);
+    await page.waitForTimeout(200);
+    const samples = await stop();
+    const before = samples.findIndex((s) => s.card);
+    expect(before).toBeGreaterThan(2);
+    // Its output never showed in the live part, nor the running header.
+    expect(samples.filter((s) => s.text.includes(error))).toEqual([]);
+    expect(samples.slice(0, before).filter((s) => s.header)).toEqual([]);
+    // The line typed on stayed where it was until the block took it.
+    const y = samples[0]?.typedY ?? null;
+    expect(y).not.toBeNull();
+    const moved = samples
+      .slice(0, before)
+      .filter((s) => s.typedY === null || Math.abs(s.typedY - (y ?? 0)) > 1);
+    expect(moved).toEqual([]);
+
+    // A command that keeps running shows its output under the prompt as before.
+    await page.keyboard.type('tail -f /var/log/syslog\r');
+    const live = page.locator('.vp-live');
+    await expect.poll(async () => (await live.textContent()) ?? '').not.toBe('');
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window as unknown as { __terminalScreen: () => { rows: string[] } | null })
+            .__terminalScreen()
+            ?.rows.some((r) => r.includes('log line')),
+        ),
+      )
+      .toBe(true);
+    await expect(page.locator('[data-testid="held-prompt"]')).toHaveCount(0);
+    await page.keyboard.press('Control+c');
+  });
+}
 
 test('shows the header of a running command whose output fills the screen', async ({
   page,

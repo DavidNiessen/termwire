@@ -126,6 +126,66 @@ describe('block view', () => {
     expect(s.view.firstLiveRow()).toBe(s.t.buffer.active.baseY - 1);
   });
 
+  it('keeps the prompt as it was for a moment after Enter, the output not under it', async () => {
+    const s = setup(4);
+    await s.write(`${A}$ ${B}`);
+    await s.run('ls', 'a\r\n');
+    await s.write('docker ps');
+    s.t.input('\r');
+    await s.write(`\r\n${E('docker ps')}${C}error one`);
+    expect(s.shown()).toBe('$ docker ps');
+    // Scrolled out of the terminal's view by more of it: shown as it was instead.
+    await s.write('\r\nerror two\r\nerror three\r\n');
+    expect(s.view.held()?.map((l) => l.runs.map((r) => r.text).join(''))).toEqual(['$ docker ps']);
+    expect(s.view.runningOutOfView()).toBeNull();
+    // It finishes: its block, and the next prompt, with no frame of the output first.
+    await s.write(`${D(1)}${A}$ ${B}`);
+    expect(s.cards.at(-1)?.outputText).toBe('error one\nerror two\nerror three');
+    expect(s.view.held()).toBeNull();
+    expect(s.shown()).toBe('$');
+
+    // A command that keeps running shows once the moment is over.
+    await s.write('top');
+    s.t.input('\r');
+    await s.write(`\r\n${E('top')}${C}one`);
+    expect(s.shown()).toBe('$ top');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(s.shown()).toBe('$ top\none');
+  });
+
+  it('keeps the prompt as it was after Enter with the output before the start mark', async () => {
+    // Through ConPTY the marks can come a frame after the output they go with.
+    const s = setup(6);
+    await s.write(`${A}$ ${B}`);
+    await s.write('docker ps');
+    s.t.input('\r');
+    await s.write('\r\nerror one\r\nerror two\r\n');
+    expect(s.shown()).toBe('$ docker ps');
+    await s.write(`${E('docker ps')}${C}`);
+    expect(s.shown()).toBe('$ docker ps');
+    await s.write(`${D(1)}${A}$ ${B}`);
+    expect(s.view.held()).toBeNull();
+    expect(s.shown()).toBe('$');
+  });
+
+  it('shows a new line put into the command with Alt+Enter right away', async () => {
+    const s = setup(6);
+    await s.write(`${A}$ ${B}`);
+    await s.write('echo a');
+    s.t.input('\x1b\r');
+    await s.write('\r\n> ');
+    expect(s.shown()).toBe('$ echo a\n>');
+  });
+
+  it('shows a password prompt right after Enter', async () => {
+    const s = setup(6);
+    await s.write(`${A}$ ${B}`);
+    await s.write('sudo ls');
+    s.t.input('\r');
+    await s.write(`\r\n${E('sudo ls')}${C}[sudo] password for me: `);
+    expect(s.shown()).toBe('$ sudo ls\n[sudo] password for me:');
+  });
+
   it('makes a card of the prompt for Enter on an empty line or a line given up', async () => {
     const s = setup();
     await s.write(`${A}$ ${B}`);
