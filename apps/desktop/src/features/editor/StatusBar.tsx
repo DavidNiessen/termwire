@@ -148,7 +148,7 @@ export function StatusLine({
       aria-label={t('editor.statusBar')}
       data-region={region ? 'status' : undefined}
       onKeyDown={(e) => arrowFocus(e, e.currentTarget, 'button', 'horizontal')}
-      className="text-subtle flex h-6 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto border-t border-[var(--border)] px-1 text-[11px] font-medium"
+      className="text-subtle flex h-6 min-w-0 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto border-t border-[var(--border)] px-1 text-[11px] font-medium [contain:inline-size]"
     >
       {textDoc ? (
         <Item

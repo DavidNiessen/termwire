@@ -156,12 +156,12 @@ export function LspStatus({
             type="button"
             aria-label={t('lsp.status', { server: st.name, status: t(`lsp.states.${st.status}`) })}
             title={[st.root, st.message].filter(Boolean).join('\n')}
-            className="hover:bg-text/[0.08] hover:text-text flex h-5 max-w-72 shrink-0 items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap transition-colors"
+            className="hover:bg-text/[0.08] hover:text-text flex h-5 max-w-72 min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap transition-colors"
           >
             {st.progress ? (
-              <Loader2 className="size-3.5 animate-spin" />
+              <Loader2 className="size-3.5 shrink-0 animate-spin" />
             ) : (
-              <Braces className="size-3.5" />
+              <Braces className="size-3.5 shrink-0" />
             )}
             <span className="min-w-0 truncate">{label}</span>
             <span className={cn('size-1.5 shrink-0 rounded-full', dot)} aria-hidden />
