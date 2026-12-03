@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Settings → Editor: how the editor looks and behaves, and how files open. */
+/**
+ * Settings → Editor: how the editor shows and edits files, and how files open. How it looks
+ * (colours, font, cursor) is in Appearance → Editor (EditorLookCard).
+ */
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,7 +10,8 @@ import { Segmented, Select, Switch } from '@/components/ui/controls';
 import { NumberInput } from '@/components/ui/input';
 import { Card, Row } from '@/components/ui/misc';
 
-import { TERMINAL_FONTS } from '../terminal/themes';
+import { AppearanceLink } from '../appearance/settings/AppearanceLink';
+import { FontPicker } from '../appearance/settings/controls';
 import {
   MINIMAP_MAX_COLUMNS,
   MINIMAP_MIN_COLUMNS,
@@ -16,7 +20,8 @@ import {
 } from './settings';
 import { forgetViewModes } from './viewModes';
 
-export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
+/** Rows for the editor settings: switches, choices and numbers. */
+function useControls() {
   const { t } = useTranslation();
   const { settings, update } = useEditorSettings();
   const toggle = (key: keyof Settings, label: string, description?: string) => (
@@ -73,44 +78,15 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
       />
     </Row>
   );
+  return { t, settings, update, toggle, select, number };
+}
+
+export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
+  const { t, toggle, select, number, settings } = useControls();
   return (
     <>
-      <Card title={t('settings.editor.appearance')}>
-        <Row label={t('settings.editor.colors')} description={t('settings.editor.colorsHint')}>
-          <Segmented
-            ariaLabel={t('settings.editor.colors')}
-            value={settings.colors}
-            onChange={(colors) => update({ colors })}
-            options={[
-              { value: 'terminal', label: t('settings.editor.colorsTerminal') },
-              { value: 'app', label: t('settings.editor.colorsApp') },
-            ]}
-          />
-        </Row>
-        <Row label={t('settings.fontFamily')}>
-          <Select
-            aria-label={t('settings.fontFamily')}
-            value={settings.fontFamily ?? ''}
-            onChange={(e) => update({ fontFamily: e.target.value || null })}
-            className="w-48"
-          >
-            <option value="">{t('settings.editor.sameAsTerminal')}</option>
-            {TERMINAL_FONTS.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </Select>
-        </Row>
-        {number('fontSize', t('hosts.fontSize'), 8, 40)}
-        {number(
-          'lineHeight',
-          t('settings.editor.lineHeight'),
-          0,
-          80,
-          t('settings.editor.lineHeightHint'),
-        )}
-        {toggle('ligatures', t('settings.editor.ligatures'), t('settings.editor.ligaturesHint'))}
+      <Card title={t('settings.editor.display')}>
+        <AppearanceLink tab="editor" />
         {select('lineNumbers', t('settings.editor.lineNumbers'), [
           { value: 'on', label: t('settings.editor.on') },
           { value: 'relative', label: t('settings.editor.relative') },
@@ -145,7 +121,6 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
               { value: '3', label: '3×' },
             ])
           : null}
-        {toggle('bracketPairColorization', t('settings.editor.bracketColors'))}
         {toggle('guides', t('settings.editor.guides'))}
         {toggle(
           'stickyScroll',
@@ -157,25 +132,6 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
           t('settings.editor.inlineBlame'),
           t('settings.editor.inlineBlameHint'),
         )}
-        <Row label={t('settings.cursor')}>
-          <Segmented
-            ariaLabel={t('settings.cursor')}
-            value={settings.cursorStyle}
-            onChange={(cursorStyle) => update({ cursorStyle })}
-            options={[
-              { value: 'line', label: '▏' },
-              { value: 'block', label: '█' },
-              { value: 'underline', label: '▁' },
-            ]}
-          />
-        </Row>
-        {select('cursorBlinking', t('settings.editor.cursorBlinking'), [
-          { value: 'blink', label: t('settings.editor.blink') },
-          { value: 'smooth', label: t('settings.editor.smooth') },
-          { value: 'phase', label: t('settings.editor.phase') },
-          { value: 'expand', label: t('settings.editor.expand') },
-          { value: 'solid', label: t('settings.editor.solid') },
-        ])}
         {toggle('smoothScrolling', t('settings.editor.smoothScrolling'))}
       </Card>
       <Card title={t('settings.editor.editing')}>
@@ -268,5 +224,51 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
       </Card>
       {extra}
     </>
+  );
+}
+
+/** The editor's font and cursor (in Settings → Appearance → Editor). */
+export function EditorLookCard() {
+  const { t, toggle, select, number, settings, update } = useControls();
+  return (
+    <Card title={t('appearance.editor.fontCursor')} id="appearance-editor-font">
+      <Row label={t('settings.fontFamily')}>
+        <FontPicker
+          kind="mono"
+          label={t('settings.fontFamily')}
+          inherit={t('settings.editor.sameAsTerminal')}
+          value={settings.fontFamily}
+          onChange={(fontFamily) => update({ fontFamily })}
+        />
+      </Row>
+      {number('fontSize', t('hosts.fontSize'), 8, 40)}
+      {number(
+        'lineHeight',
+        t('settings.editor.lineHeight'),
+        0,
+        80,
+        t('settings.editor.lineHeightHint'),
+      )}
+      {toggle('ligatures', t('settings.editor.ligatures'), t('settings.editor.ligaturesHint'))}
+      <Row label={t('settings.cursor')}>
+        <Segmented
+          ariaLabel={t('settings.cursor')}
+          value={settings.cursorStyle}
+          onChange={(cursorStyle) => update({ cursorStyle })}
+          options={[
+            { value: 'line', label: '▏' },
+            { value: 'block', label: '█' },
+            { value: 'underline', label: '▁' },
+          ]}
+        />
+      </Row>
+      {select('cursorBlinking', t('settings.editor.cursorBlinking'), [
+        { value: 'blink', label: t('settings.editor.blink') },
+        { value: 'smooth', label: t('settings.editor.smooth') },
+        { value: 'phase', label: t('settings.editor.phase') },
+        { value: 'expand', label: t('settings.editor.expand') },
+        { value: 'solid', label: t('settings.editor.solid') },
+      ])}
+    </Card>
   );
 }

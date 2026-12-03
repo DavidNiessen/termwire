@@ -848,7 +848,8 @@ test('searches the settings of every section', async ({ page, isMobile }) => {
   await search.fill('no such setting');
   await expect(page.getByText('No settings match')).toBeVisible();
   await search.press('Escape');
-  await expect(page.getByRole('heading', { name: 'Appearance' }).first()).toBeVisible();
+  // Back to the open section: Appearance, with its tabs.
+  await expect(page.getByRole('tab', { name: 'Themes' })).toBeVisible();
 });
 
 test('selects part of the command with Shift and replaces or cuts it', async ({

@@ -6,9 +6,15 @@ import type { TriggerRule } from './triggers';
 export interface TerminalSettings {
   /** Version of the stored document (see [`migrateTerminalSettings`]). */
   version: number;
-  theme: string;
-  fontFamily: string;
+  /** A colour scheme over the app theme's own (features/terminal/themes.ts); null: the theme's. */
+  theme: string | null;
+  /** A font over the app theme's monospace font (a family or `asset:<id>`); null: the theme's. */
+  fontFamily: string | null;
   fontSize: number;
+  /** Line height, as a multiple of the font size. */
+  lineHeight: number;
+  /** Extra space between characters, in pixels. */
+  letterSpacing: number;
   cursorStyle: 'bar' | 'block' | 'underline';
   cursorBlink: boolean;
   scrollback: number;
@@ -112,13 +118,15 @@ export interface HighlightRule {
 }
 
 /** The version of the terminal settings document this build writes. */
-export const TERMINAL_SETTINGS_VERSION = 3;
+export const TERMINAL_SETTINGS_VERSION = 4;
 
 export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   version: TERMINAL_SETTINGS_VERSION,
-  theme: 'pulse',
-  fontFamily: 'JetBrains Mono',
+  theme: null,
+  fontFamily: null,
   fontSize: 14,
+  lineHeight: 1.15,
+  letterSpacing: 0,
   cursorStyle: 'bar',
   cursorBlink: true,
   scrollback: 10_000,
@@ -178,5 +186,11 @@ export function migrateTerminalSettings(
   if (version < 2 && next.cursorStyle === 'block') next.cursorStyle = 'bar';
   // Version 3: the context bar is off by default (it was on, and stored as such).
   if (version < 3 && next.contextBar === true) next.contextBar = false;
+  // Version 4: the colour scheme and font follow the app theme unless chosen. The old defaults
+  // (stored as such) mean "the theme's".
+  if (version < 4) {
+    if (next.theme === 'pulse') next.theme = null;
+    if (next.fontFamily === 'JetBrains Mono') next.fontFamily = null;
+  }
   return next;
 }

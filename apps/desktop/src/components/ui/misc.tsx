@@ -89,7 +89,7 @@ export function EmptyState({
 export function SectionHeader({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mt-7 mb-3 flex items-center justify-between first:mt-0">
-      <h2 className="text-subtle text-[11px] font-extrabold tracking-[0.1em] uppercase">
+      <h2 className="text-subtle on-backdrop text-[11px] font-extrabold tracking-[0.1em] uppercase">
         {children}
       </h2>
       {actions}
@@ -138,7 +138,7 @@ export function PageHeader({
 }) {
   return (
     <header className={cn('flex flex-wrap items-end justify-between gap-x-4 gap-y-3', className)}>
-      <div className="min-w-0">
+      <div className="on-backdrop min-w-0">
         <h1 className="font-display text-[30px] leading-tight">{title}</h1>
         {description ? <p className="text-muted mt-1 text-[13px]">{description}</p> : null}
       </div>

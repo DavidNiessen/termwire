@@ -23,7 +23,7 @@ Drag a header to move its pane, double-click it to maximize the pane, and right-
 
 ## Focus
 
-The focused pane — the one your typing goes to — has a small triangle in your accent colour in its top-left corner. **Dim inactive panes** (Settings → Appearance) also dims the panes that do not have the keyboard. Click a pane to focus it, or move with <kbd>Alt</kbd>+arrow keys (<kbd>⌘</kbd>+<kbd>⌥</kbd>+arrows on macOS) to the pane in that direction. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>←</kbd> (<kbd>⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd>) goes through the panes in order. A focused file explorer takes the keyboard in its file list (arrows, <kbd>Enter</kbd>, <kbd>Delete</kbd>…); in a split, <kbd>Backspace</kbd> rather than <kbd>Alt</kbd>+<kbd>↑</kbd> goes up a folder there.
+The focused pane — the one your typing goes to — has a small triangle in your accent colour in its top-left corner. **Dim inactive panes** (Settings → Appearance → Colours) also dims the panes that do not have the keyboard. Click a pane to focus it, or move with <kbd>Alt</kbd>+arrow keys (<kbd>⌘</kbd>+<kbd>⌥</kbd>+arrows on macOS) to the pane in that direction. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>←</kbd> (<kbd>⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd>) goes through the panes in order. A focused file explorer takes the keyboard in its file list (arrows, <kbd>Enter</kbd>, <kbd>Delete</kbd>…); in a split, <kbd>Backspace</kbd> rather than <kbd>Alt</kbd>+<kbd>↑</kbd> goes up a folder there.
 
 While a file explorer or editor pane is focused, the [project explorer](./files.md) and the side panel follow the terminal of the split you used last. Files you open go to the split's editor pane you used last.
 
@@ -67,7 +67,7 @@ Broadcast sends exactly what you type, including mistakes, to every host at once
 
 ## Restoring
 
-**Reopen tabs on start** (Settings → Terminal) also brings back your split tabs, layouts, file explorer panes and editor panes (with their files, read again from disk) included.
+**Reopen tabs on start** (Settings → General) also brings back your split tabs, layouts, file explorer panes and editor panes (with their files, read again from disk) included.
 
 ## Phones
 

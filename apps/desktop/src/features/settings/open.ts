@@ -15,6 +15,7 @@ export type SettingsSection =
   | 'sync'
   | 'ai'
   | 'agents'
+  | 'general'
   | 'shortcuts'
   | 'about';
 

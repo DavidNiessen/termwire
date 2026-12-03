@@ -82,6 +82,7 @@ import { useProfileSetup } from '../features/terminal/profiles';
 import { useTabRestore } from '../features/terminal/restore';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/terminal/settings';
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
+import { useAppearanceSync } from '../features/appearance/sync';
 import { useTabTitles } from '../features/terminal/tabTitle';
 import { toggleSettings, useFocusReturn } from '../features/focus/focusReturn';
 import { cycleRegion, flashPane, focusProjectExplorer, inOverlay } from '../features/focus/regions';
@@ -948,6 +949,7 @@ export function Shell(props: ShellProps) {
   const platform = usePlatform();
   useShortcuts(props.onLock);
   useTerminalSettingsMigration();
+  useAppearanceSync();
   useFocusReturn();
   useTabRestore();
   useTabTitles();

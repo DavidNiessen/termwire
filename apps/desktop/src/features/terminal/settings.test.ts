@@ -10,21 +10,30 @@ describe('terminal settings migration', () => {
       fontSize: 15,
       cursorStyle: 'bar',
       contextBar: false,
-      version: 3,
+      version: 4,
     });
     // Version 2: only the context bar (a block cursor chosen since stays).
     expect(migrateTerminalSettings({ version: 2, cursorStyle: 'block', contextBar: true })).toEqual(
-      { version: 3, cursorStyle: 'block', contextBar: false },
+      { version: 4, cursorStyle: 'block', contextBar: false },
     );
   });
 
   it('keeps other choices and leaves current documents alone', () => {
     expect(migrateTerminalSettings({ cursorStyle: 'underline' })).toEqual({
       cursorStyle: 'underline',
-      version: 3,
+      version: 4,
     });
-    expect(migrateTerminalSettings({ version: 3, contextBar: true })).toBeNull();
+    expect(migrateTerminalSettings({ version: 4, contextBar: true })).toBeNull();
     expect(migrateTerminalSettings({ ...DEFAULT_TERMINAL_SETTINGS })).toBeNull();
+  });
+
+  it('lets the old default colour scheme and font follow the theme', () => {
+    expect(
+      migrateTerminalSettings({ version: 3, theme: 'pulse', fontFamily: 'JetBrains Mono' }),
+    ).toEqual({ version: 4, theme: null, fontFamily: null });
+    expect(
+      migrateTerminalSettings({ version: 3, theme: 'dracula', fontFamily: 'Fira Code' }),
+    ).toEqual({ version: 4, theme: 'dracula', fontFamily: 'Fira Code' });
   });
 
   it('pins the input to the bottom by default, also for documents from before the setting', () => {

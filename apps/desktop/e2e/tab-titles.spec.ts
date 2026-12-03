@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 const text = (page: Page) =>
   page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
 
-/** Chooses what tabs show in Settings → Terminal. */
+/** Chooses what tabs show in Settings → General. */
 async function tabTitle(page: Page, option: string) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('tab title');

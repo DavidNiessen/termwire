@@ -83,6 +83,8 @@ tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 window-vibrancy = "0.8"
+# Installed font families for the appearance settings (commands/fonts.rs).
+fontdb = "0.23"
 
 # Per-user registration as a terminal / ssh:// handler (HKCU only), and the agent pipe's
 # security (agent/win_security.rs).

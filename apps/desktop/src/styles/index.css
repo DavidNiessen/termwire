@@ -10,9 +10,9 @@
 
 /*
  * Design tokens ("Pulse"), in three layers:
- *   1. Theme values: neutrals and text per light/dark theme, then a colour preset
- *      (data-preset on <html>) that sets the accent, the ambient glow and, in dark mode, a tint
- *      of the neutrals. Iris is the default preset.
+ *   1. Theme values: neutrals, text, accent and glow. The values below are those of the default
+ *      theme (Pulse · Iris) in dark and light; the active theme (features/appearance) sets its
+ *      own on <html>.
  *   2. Semantic Tailwind colors (@theme inline): bg, surface-*, text, muted, accent, primary…
  *      Components only ever use these names, never raw hex values.
  *   3. Component tokens: radii, fonts, elevation and motion.
@@ -103,117 +103,31 @@
 }
 
 /*
- * Colour presets. Each sets the accent for both themes (the light one is darker so white text
- * on it stays readable), two glow colours (as RGB triplets) and, in dark mode, tinted neutrals.
- * Keep in sync with PRESETS in src/lib/presets.ts.
+ * The accent and glow of the default theme (Pulse · Iris), until the active theme's tokens are
+ * set on <html> (features/appearance/apply.ts: inline custom properties, which win over these).
  */
-[data-preset='glacier'] {
-  --accent: #6fe3d9;
-  --accent-hover: #93ece4;
-  --accent-fg: #041312;
-  --accent-text: #6fe3d9;
-  --glow-1: 70 190 200;
-  --glow-2: 80 120 220;
-}
-[data-theme='light'][data-preset='glacier'] {
-  --accent: #0b7d74;
-  --accent-hover: #096a62;
-  --accent-fg: #ffffff;
-  --accent-text: #0b6b63;
-}
-
-/* Iris is the default, also before a preset is set (:root without data-preset). */
-:root:not([data-preset]),
-[data-preset='iris'] {
+:root {
   --accent: #b3a6ff;
   --accent-hover: #c6bcff;
   --accent-fg: #0f0b1f;
   --accent-text: #b3a6ff;
   --glow-1: 130 110 255;
   --glow-2: 90 140 230;
+  --app-font-sans:
+    'Manrope Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --app-font-display: 'Archivo Variable', var(--app-font-sans);
+  --app-font-mono:
+    'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+  --glass-pop-blur: 28px;
 }
-[data-theme='dark'][data-preset='iris'],
-:root:not([data-preset]):not([data-theme='light']) {
+:root:not([data-theme='light']) {
   --bg: #0d0c12;
 }
-[data-theme='light'][data-preset='iris'],
-[data-theme='light']:not([data-preset]) {
+[data-theme='light'] {
   --accent: #5b47e0;
   --accent-hover: #4b37cf;
   --accent-fg: #ffffff;
   --accent-text: #4a37c9;
-}
-
-[data-preset='ember'] {
-  --accent: #ff8a4c;
-  --accent-hover: #ffa06c;
-  --accent-fg: #140b06;
-  --accent-text: #ff9a63;
-  --glow-1: 255 120 60;
-  --glow-2: 190 70 90;
-}
-[data-theme='dark'][data-preset='ember'] {
-  --bg: #100d0c;
-}
-[data-theme='light'][data-preset='ember'] {
-  --accent: #c2410c;
-  --accent-hover: #a8380a;
-  --accent-fg: #ffffff;
-  --accent-text: #9a3412;
-}
-
-[data-preset='rose'] {
-  --accent: #ff8fbd;
-  --accent-hover: #ffa8cc;
-  --accent-fg: #1f0812;
-  --accent-text: #ff9ac4;
-  --glow-1: 255 100 160;
-  --glow-2: 150 80 200;
-}
-[data-theme='dark'][data-preset='rose'] {
-  --bg: #110c0f;
-}
-[data-theme='light'][data-preset='rose'] {
-  --accent: #be185d;
-  --accent-hover: #a3144f;
-  --accent-fg: #ffffff;
-  --accent-text: #9d174d;
-}
-
-[data-preset='moss'] {
-  --accent: #93d99a;
-  --accent-hover: #ade3b2;
-  --accent-fg: #07160a;
-  --accent-text: #9ddfa3;
-  --glow-1: 110 200 120;
-  --glow-2: 60 150 140;
-}
-[data-theme='dark'][data-preset='moss'] {
-  --bg: #0c100d;
-}
-[data-theme='light'][data-preset='moss'] {
-  --accent: #2f7d3a;
-  --accent-hover: #276a31;
-  --accent-fg: #ffffff;
-  --accent-text: #276a31;
-}
-
-[data-preset='mono'] {
-  --accent: #e8e8ec;
-  --accent-hover: #ffffff;
-  --accent-fg: #0e0e10;
-  --accent-text: #e8e8ec;
-  --glow-1: 160 160 175;
-  --glow-2: 110 110 130;
-}
-[data-theme='dark'][data-preset='mono'] {
-  --bg: #0e0e10;
-}
-[data-theme='light'][data-preset='mono'] {
-  --accent: #18181b;
-  --accent-hover: #2c2c30;
-  --accent-fg: #ffffff;
-  --accent-text: #18181b;
 }
 
 /* Without backdrop-filter (old webviews), floating glass falls back to the solid page colour. */
@@ -233,7 +147,7 @@
   }
 }
 
-/* Derived from the preset in every theme. */
+/* Derived from the theme. */
 :root {
   --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
   --glow-a: rgb(var(--glow-1) / var(--glow-strength));
@@ -274,9 +188,8 @@
   --color-glass-border: var(--glass-border);
   --shadow-pop: var(--shadow);
   --shadow-xs: var(--shadow-sm);
-  --font-sans: 'Manrope Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono:
-    'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+  --font-sans: var(--app-font-sans);
+  --font-mono: var(--app-font-mono);
   --radius-card: 18px;
   --radius-control: 12px;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -298,14 +211,37 @@
 @utility glass-pop {
   background-color: var(--glass-pop);
   border-color: var(--glass-border);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--glass-pop-blur)) saturate(180%);
+  backdrop-filter: blur(var(--glass-pop-blur)) saturate(180%);
   box-shadow: var(--shadow);
+}
+
+/*
+ * Text that lies straight on the window's background (page titles, section headings, the
+ * settings list): over a busy picture (an effect or an image, `data-busy`) a soft pad of the
+ * background colour lies behind it, keeping it apart from the pattern.
+ */
+@utility on-backdrop {
+  :root[data-busy] & {
+    position: relative;
+    isolation: isolate;
+    text-shadow: 0 0 8px var(--bg);
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -8px -14px;
+      z-index: -1;
+      pointer-events: none;
+      border-radius: 20px;
+      background: color-mix(in oklab, var(--bg) 80%, transparent);
+      filter: blur(12px);
+    }
+  }
 }
 
 /* Wide display face for page titles and the wordmark. */
 @utility font-display {
-  font-family: 'Archivo Variable', var(--font-sans);
+  font-family: var(--app-font-display);
   font-stretch: 125%;
   font-weight: 800;
   letter-spacing: -0.01em;
@@ -960,7 +896,24 @@
 }
 
 /*
- * The living background (components/Ambient.tsx): soft elliptical lights in the preset colours.
+ * The window's background (features/appearance/background/Backdrop.tsx): the theme's colour,
+ * gradient, image or animated effect, behind everything.
+ */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.backdrop > .ambient {
+  position: absolute;
+  z-index: 0;
+}
+
+/*
+ * The glow (components/Ambient.tsx): soft elliptical lights in the theme's glow colours.
  * The outer layer wanders, the inner one turns and stretches; both only animate `transform`.
  * Motion stops with prefers-reduced-motion or when "Animated background" is off.
  */
@@ -1105,7 +1058,7 @@
   scroll-margin-top: 1rem;
 }
 .md-preview h1 {
-  font-family: 'Archivo Variable', var(--font-sans);
+  font-family: var(--app-font-display);
   font-stretch: 115%;
   font-size: 1.9em;
   padding-bottom: 0.3em;
@@ -1409,8 +1362,8 @@
   border-radius: 12px !important;
   overflow: hidden;
   background-color: var(--glass-pop) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--glass-pop-blur)) saturate(180%);
+  backdrop-filter: blur(var(--glass-pop-blur)) saturate(180%);
   box-shadow: var(--shadow);
 }
 .monaco-editor .suggest-widget .monaco-list .monaco-list-rows {
@@ -1450,8 +1403,8 @@
   border: 1px solid var(--glass-border) !important;
   border-radius: 12px;
   background-color: var(--glass-pop) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--glass-pop-blur)) saturate(180%);
+  backdrop-filter: blur(var(--glass-pop-blur)) saturate(180%);
   box-shadow: var(--shadow);
 }
 

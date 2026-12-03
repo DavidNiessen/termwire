@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { readFile } from 'node:fs/promises';
+
+import { expect, test, type Page } from '@playwright/test';
+
+async function openAppearance(page: Page) {
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('button', { name: /api-prod-eu-1/ }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Themes' })).toBeVisible();
+}
+
+const root = (page: Page, name: string) =>
+  page.evaluate((n) => document.documentElement.getAttribute(n), name);
+
+test.use({ colorScheme: 'dark' });
+
+test.beforeEach(({ isMobile }) => {
+  test.skip(isMobile, 'the editor is checked on the desktop layout');
+});
+
+test('applies a flat theme and an animated one', async ({ page }) => {
+  await openAppearance(page);
+  // The default: Pulse · Iris, glass over the glow.
+  expect(await root(page, 'data-theme-id')).toBe('pulse-iris');
+  expect(await root(page, 'data-surfaces')).toBe('glass');
+
+  await page.getByRole('button', { name: 'Graphite', exact: true }).click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('graphite');
+  expect(await root(page, 'data-surfaces')).toBe('solid');
+  await expect(page.locator('.backdrop')).toHaveAttribute('data-background', 'solid');
+  await expect(page.locator('.backdrop canvas')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Crimson Pixel', exact: true }).click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('crimson-pixel');
+  await expect(page.locator('.backdrop')).toHaveAttribute('data-effect', 'pixel');
+
+  // Light mode shows the light theme: Graphite's partner, chosen along with it.
+  await page.getByRole('radio', { name: 'Light' }).first().click();
+  await expect.poll(() => root(page, 'data-theme')).toBe('light');
+  expect(await root(page, 'data-theme-id')).toBe('paper');
+});
+
+test('choosing a light theme in dark mode shows it, even one with a dark partner', async ({
+  page,
+}) => {
+  await openAppearance(page);
+  await page.getByRole('button', { name: 'Paper', exact: true }).click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('paper');
+  expect(await root(page, 'data-theme')).toBe('light');
+  await expect(page.getByRole('radio', { name: 'Light' }).first()).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Paper', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // The toast says why the mode changed and can undo it.
+  await expect(page.getByText('Switched to light mode to show it')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('pulse-iris');
+  expect(await root(page, 'data-theme')).toBe('dark');
+
+  // Choosing Paper again keeps Graphite, its partner, for dark mode.
+  await page.getByRole('button', { name: 'Paper', exact: true }).click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('paper');
+  await page.getByRole('radio', { name: 'Dark' }).first().click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('graphite');
+});
+
+test('changing a built-in theme saves a copy of it', async ({ page }) => {
+  await openAppearance(page);
+  await page.getByRole('tab', { name: 'Colours' }).click();
+  await page.getByRole('textbox', { name: 'Accent (hex)', exact: true }).fill('#ff5500');
+  await expect.poll(() => root(page, 'data-theme-id')).not.toBe('pulse-iris');
+  await expect(page.getByRole('textbox', { name: 'Theme name' })).toHaveValue(
+    'Pulse · Iris (custom)',
+  );
+  await page.getByRole('tab', { name: 'Themes' }).click();
+  await expect(page.getByRole('combobox', { name: 'Dark theme' })).toHaveValue(
+    (await root(page, 'data-theme-id')) ?? '',
+  );
+  // The original is untouched.
+  await expect(page.getByRole('button', { name: 'Pulse · Iris', exact: true })).toBeVisible();
+  // Reset brings back the original's colours.
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await page.getByRole('tab', { name: 'Colours' }).click();
+  await expect(page.getByRole('textbox', { name: 'Accent (hex)', exact: true })).toHaveValue(
+    '#b3a6ff',
+  );
+});
+
+test('an image background stays chosen before an image is picked', async ({ page }) => {
+  await openAppearance(page);
+  await page.getByRole('tab', { name: 'Background' }).click();
+  const image = page.getByRole('radio', { name: 'Image', exact: true });
+  await image.click();
+  await expect(image).toBeChecked();
+  await expect(page.locator('.backdrop')).toHaveAttribute('data-background', 'image');
+  // Saved to the vault and read back (debounced), and still there after a reload.
+  await page.waitForTimeout(1500);
+  await expect(image).toBeChecked();
+  await expect(page.locator('.backdrop')).toHaveAttribute('data-background', 'image');
+  await page.reload();
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.locator('.backdrop')).toHaveAttribute('data-background', 'image');
+});
+
+test('exports a theme and imports it again under a new name', async ({ page }) => {
+  await openAppearance(page);
+  await page.getByRole('button', { name: 'Actions for Graphite' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Export' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('graphite.termwire-theme.json');
+  const path = await file.path();
+  const text = await readFile(path, 'utf8');
+  expect(JSON.parse(text)).toMatchObject({ format: 'termwire-theme', theme: { id: 'graphite' } });
+
+  await page.getByLabel('Import', { exact: true }).setInputFiles(path);
+  await expect(page.getByText('Imported Graphite 2')).toBeVisible();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('graphite-2');
+  await expect(page.getByRole('button', { name: 'Graphite 2', exact: true })).toBeVisible();
+
+  // Pasted text that is not a theme is refused with a reason.
+  await page.getByRole('button', { name: 'Paste' }).click();
+  await page.getByRole('textbox', { name: 'Import a theme' }).fill('{"hello": 1}');
+  await page.getByRole('dialog').getByRole('button', { name: 'Import' }).click();
+  await expect(page.getByRole('dialog').getByText('The theme has no name.')).toBeVisible();
+});
+
+test('searching settings finds rows on every appearance tab', async ({ page }) => {
+  await openAppearance(page);
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('vignette');
+  await expect(page.getByRole('slider', { name: 'Vignette' })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('letter spacing');
+  await expect(page.getByRole('slider', { name: 'Letter spacing' })).toBeVisible();
+});
+
+test("the editor's colours, bold and backdrop come from the theme", async ({ page }) => {
+  await openAppearance(page);
+  await page.getByRole('tab', { name: 'Editor' }).click();
+  await page.getByRole('textbox', { name: 'Keywords (hex)', exact: true }).fill('#ff5500');
+  await page.getByRole('button', { name: 'Bold Keywords' }).click();
+  await expect(page.getByRole('button', { name: 'Bold Keywords' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // A built-in theme stays as it was: the change makes a copy.
+  await expect(page.getByRole('textbox', { name: 'Theme name' })).toHaveValue(
+    'Pulse · Iris (custom)',
+  );
+  await page.getByRole('radio', { name: 'Solid', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Background (hex)', exact: true }).fill('#102030');
+
+  // Open a file: its keywords are orange and bold, on the editor's own background.
+  await page.keyboard.press('Control+Shift+p');
+  await page.locator('[cmdk-input]').fill('Open file');
+  await page.keyboard.press('Enter');
+  await page.getByLabel('File path').fill('/home/you/Projects/site/app.ts');
+  await page.keyboard.press('Enter');
+  const lines = page.locator('.monaco-editor .view-lines').first();
+  await expect(lines).toBeVisible();
+  const keyword = lines.locator('span span', { hasText: /^(export|const|function|import)$/ });
+  await expect(keyword.first()).toHaveCSS('color', 'rgb(255, 85, 0)');
+  await expect(keyword.first()).toHaveCSS('font-weight', '700');
+  await expect(page.locator('.monaco-editor .monaco-editor-background').first()).toHaveCSS(
+    'background-color',
+    'rgb(16, 32, 48)',
+  );
+});
