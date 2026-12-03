@@ -16,11 +16,12 @@ import { Card } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { commands, errorMessage } from '@/lib/ipc';
-import { useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
+import { useGroups, useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
 
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { arrowFocus } from '../focus/arrowFocus';
+import { inheritedTerminal } from '../hosts/model';
 import { renderSnippet, snippetVariables } from '../snippets/SnippetsView';
 import { setProfileTheme, tabProfile, useProfiles } from './profiles';
 import { sendInput, terminalRegistry } from './registry';
@@ -203,15 +204,18 @@ function HistoryList({ tabId, hostId }: { tabId: string; hostId: string | null }
 function ThemeList({ tab, hostId }: { tab: TerminalTab | undefined; hostId: string | null }) {
   const { t } = useTranslation();
   const hosts = useHosts().data ?? EMPTY;
+  const groups = useGroups().data ?? EMPTY;
   const save = useSaveHost();
   const host = hosts.find((h) => h.id === hostId);
+  // What the host's terminal shows: its own values or those of its groups.
+  const inherited = host ? inheritedTerminal(host, groups) : null;
   const terminal = useSettings<TerminalSettings>('terminal', DEFAULT_TERMINAL_SETTINGS);
   const profiles = useProfiles();
   // A local shell takes its theme from its terminal profile (or, without one, the default).
   const local = !host && tab?.protocol === 'local';
   const profile = local ? tabProfile(profiles, tab) : undefined;
   const current = host
-    ? (host.config.terminal.theme ?? null)
+    ? (inherited?.theme ?? terminal.settings.theme)
     : local
       ? (profile?.theme ?? terminal.settings.theme)
       : null;
@@ -274,7 +278,7 @@ function ThemeList({ tab, hostId }: { tab: TerminalTab | undefined; hostId: stri
                       ...host.config.terminal,
                       fontSize: Math.min(
                         32,
-                        Math.max(8, (host.config.terminal.fontSize ?? 14) + d),
+                        Math.max(8, (inherited?.fontSize ?? terminal.settings.fontSize) + d),
                       ),
                     },
                   },
