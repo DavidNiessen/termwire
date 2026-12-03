@@ -6,7 +6,7 @@
  * settings are searched, every tab is shown so its rows can match.
  */
 import * as Tabs from '@radix-ui/react-tabs';
-import { RotateCcw } from 'lucide-react';
+import { Download, RotateCcw } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
 import { Card, useSettingsMatch } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
+import { errorMessage } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '@/features/terminal/settings';
 
@@ -25,6 +26,7 @@ import { isAnimated, isFlat } from '../model';
 import { BackgroundTab } from './BackgroundTab';
 import { ColorsTab } from './ColorsTab';
 import { EditorTab } from './EditorTab';
+import { exportTheme, useExportActions } from './Exchange';
 import { FontsTab } from './FontsTab';
 import { MiniWindow } from './MiniWindow';
 import { TerminalTab } from './TerminalTab';
@@ -110,6 +112,22 @@ function Preview({ actions }: { actions?: ReactNode }) {
   );
 }
 
+/** Saves the active theme as a file. */
+function ExportButton() {
+  const { t } = useTranslation();
+  const { theme } = useThemeEditor();
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() => void exportTheme(theme).catch((e: unknown) => toast.error(errorMessage(e)))}
+    >
+      <Download />
+      {t('appearance.export')}
+    </Button>
+  );
+}
+
 const TABS: AppearanceTab[] = ['themes', 'colors', 'background', 'terminal', 'editor', 'fonts'];
 
 function tabContent(tab: AppearanceTab, extra: Parameters<typeof ThemesTab>[0]) {
@@ -129,22 +147,12 @@ function tabContent(tab: AppearanceTab, extra: Parameters<typeof ThemesTab>[0]) 
   }
 }
 
-export function AppearanceSettings({
-  previewActions,
-  themeActions,
-  header,
-}: {
-  /** Buttons next to the theme's name (export). */
-  previewActions?: ReactNode;
-  /** More entries in each gallery card's menu (export). */
-  themeActions?: Parameters<typeof ThemesTab>[0]['extraActions'];
-  /** Shown above the gallery (import). */
-  header?: ReactNode;
-}) {
+export function AppearanceSettings() {
   const { t } = useTranslation();
   const tab = useAppearanceTab((s) => s.tab);
   const searching = !useSettingsMatch();
-  const extra = themeActions ? { extraActions: themeActions } : {};
+  const exportActions = useExportActions();
+  const extra = { extraActions: exportActions };
   if (searching) {
     return (
       <>
@@ -158,7 +166,7 @@ export function AppearanceSettings({
   }
   return (
     <>
-      <Preview actions={previewActions} />
+      <Preview actions={<ExportButton />} />
       <Tabs.Root
         value={tab}
         onValueChange={(v) => useAppearanceTab.setState({ tab: v as AppearanceTab })}
@@ -183,7 +191,6 @@ export function AppearanceSettings({
         </Tabs.List>
         {TABS.map((id) => (
           <Tabs.Content key={id} value={id} className="flex flex-col gap-3 focus:outline-none">
-            {id === 'themes' ? header : null}
             {tab === id ? tabContent(id, extra) : null}
           </Tabs.Content>
         ))}

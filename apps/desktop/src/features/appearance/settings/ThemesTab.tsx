@@ -16,6 +16,7 @@ import { blankTheme, copyTheme } from '../edit';
 import { isAnimated, isFlat, type ThemeDef } from '../model';
 import { allThemes, useScheme } from '../resolve';
 import { useAppearance, type ThemeMode } from '../store';
+import { ImportButtons } from './Exchange';
 import { MiniWindow } from './MiniWindow';
 import { useAppearanceTab } from './tab';
 
@@ -163,7 +164,8 @@ export function ThemesTab({ extraActions }: { extraActions?: (theme: ThemeDef) =
         id="appearance-gallery"
         title={t('appearance.themes')}
         actions={
-          <span className="flex flex-wrap gap-2">
+          <span className="flex flex-wrap gap-1">
+            <ImportButtons />
             <Button
               size="sm"
               variant="ghost"
