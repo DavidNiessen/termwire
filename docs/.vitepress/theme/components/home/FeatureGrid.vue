@@ -270,10 +270,10 @@ const serviceName = computed(() => SERVICES[service.value]);
             <p class="lsp-meta mono">pinned versions · checked hashes<br />no install scripts</p>
           </div>
           <div class="text">
-            <h3><Braces :size="18" /> Language servers, one click</h3>
+            <h3><Braces :size="18" /> Language servers</h3>
             <p>
-              On desktop: completion, go to definition and diagnostics. Termwire installs the server
-              into its own folder from pinned, checked downloads.
+              One click adds completion, go to definition and diagnostics on desktop. Termwire
+              installs the server into its own folder from pinned, checked downloads.
             </p>
           </div>
         </article>
@@ -716,13 +716,15 @@ const serviceName = computed(() => SERVICES[service.value]);
 
 /* Git */
 .git {
-  display: grid;
-  align-content: start;
-  gap: 3px;
-  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 14px;
   font-size: 12px;
+  line-height: 18px;
 }
 .git p {
+  flex-shrink: 0;
   margin: 0;
 }
 .git-branch {
@@ -735,8 +737,8 @@ const serviceName = computed(() => SERVICES[service.value]);
   color: var(--text-3);
 }
 .git-msg {
-  margin: 4px 0 6px !important;
-  padding: 6px 8px;
+  margin: 4px 0 5px !important;
+  padding: 4px 8px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg-elev);

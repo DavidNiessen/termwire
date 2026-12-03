@@ -125,12 +125,25 @@ const SHOT_W = 2000;
 const SHOT_H = 1250;
 /** The gap between the part and the frame drawn round it, in screenshot pixels. */
 const GAP = 10;
+/**
+ * Where a hotspot's label goes: centred under it, or, for a part near the left or right edge of
+ * the screenshot, lined up with that edge of the part, so the label stays inside the picture.
+ */
+const labelAt = (h: Hotspot) => {
+  const mid = (h.x + h.w / 2) / SHOT_W;
+  const [x, shift] =
+    mid < 0.15
+      ? [h.x - GAP, '0%']
+      : mid > 0.85
+        ? [h.x + h.w + GAP, '-100%']
+        : [mid * SHOT_W, '-50%'];
+  return {
+    left: `${(Math.min(Math.max(x, 0), SHOT_W) / SHOT_W) * 100}%`,
+    top: `${((h.y + h.h + GAP) / SHOT_H) * 100}%`,
+    '--shift': shift,
+  };
+};
 /** The frame round a hotspot, in the screenshot's own pixels (the SVG's viewBox). */
-/** Where a hotspot's label goes: centred under it, but kept inside the screenshot. */
-const labelAt = (h: Hotspot) => ({
-  left: `${Math.min(Math.max(((h.x + h.w / 2) / SHOT_W) * 100, 9), 91)}%`,
-  top: `${((h.y + h.h + GAP) / SHOT_H) * 100}%`,
-});
 const frame = (h: Hotspot) => ({
   x: h.x - GAP,
   y: h.y - GAP,
@@ -623,7 +636,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   font-weight: 700;
   white-space: nowrap;
   opacity: 0;
-  transform: translate(-50%, 4px) scale(0.85);
+  transform: translate(var(--shift, -50%), 4px) scale(0.85);
   transition:
     opacity 0.4s var(--ease-out) 0.9s,
     transform 0.6s var(--ease-spring) 0.9s;
@@ -650,7 +663,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 }
 .card.live .label {
   opacity: 1;
-  transform: translate(-50%, 10px) scale(1);
+  transform: translate(var(--shift, -50%), 10px) scale(1);
 }
 .card.live .sheen {
   transition: transform 1.3s var(--ease-in-out) 0.15s;
@@ -725,7 +738,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
     opacity: 1;
   }
   .label {
-    transform: translate(-50%, 10px);
+    transform: translate(var(--shift, -50%), 10px);
   }
 }
 </style>
