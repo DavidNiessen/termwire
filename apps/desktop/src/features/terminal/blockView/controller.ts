@@ -110,6 +110,22 @@ export function mayDrawBelow(data: string): boolean {
   return /[\x00-\x1f]/.test(data);
 }
 
+/**
+ * Enter is answered at once (the command's start mark, or the next prompt): output only a
+ * moment after it is not its answer. How long it counts, in ms (see `answeredAt`).
+ */
+const ENTER_MS = 300;
+
+/**
+ * When to take `data` as sent for `BlockViewDeps.typedAt`, so that output for the next
+ * `TYPED_MS` is its answer: `null` for text typed (see `mayDrawBelow`), and for Enter a time
+ * that leaves it only `ENTER_MS` (a dev server started with `&` writes soon after).
+ */
+export function answeredAt(data: string, now: number): number | null {
+  if (!mayDrawBelow(data)) return null;
+  return data === '\r' ? now - (TYPED_MS - ENTER_MS) : now;
+}
+
 /** The key the integration scripts bind to drawing the prompt again (an unused function key). */
 export const REDRAW_KEY = '\x1b[2425~';
 /**

@@ -6,6 +6,7 @@ import { ConPtyScreen } from '@/lib/ipc/mockConpty';
 
 import { attachBlocks } from '../blocks';
 import {
+  answeredAt,
   attachBlockView,
   mayDrawBelow,
   PROMPT_REDRAW_KEY,
@@ -663,5 +664,11 @@ describe('mayDrawBelow', () => {
     expect(mayDrawBelow('\r')).toBe(true);
     expect(mayDrawBelow('\x12')).toBe(true);
     expect(mayDrawBelow('\x1b[B')).toBe(true);
+  });
+
+  it('takes output soon after Enter only as its answer', () => {
+    expect(answeredAt('a', 5000)).toBeNull();
+    expect(answeredAt('\t', 5000)).toBe(5000);
+    expect(answeredAt('\r', 5000)).toBe(4300);
   });
 });

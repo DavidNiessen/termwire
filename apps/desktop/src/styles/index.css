@@ -801,6 +801,54 @@
   box-shadow: 0 -12px 24px -16px rgb(0 0 0 / 0.35);
 }
 /* The prompt held over the terminal while output of a background process settles. */
+/* A background job's block once it ended: its command, small, over its output. */
+.vp-card-bghead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 0.85em;
+  color: var(--text-muted);
+}
+/* Background jobs still running, pinned over the top of the terminal. */
+.vp-jobs {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: min(36rem, calc(100% - 28px));
+}
+.vp-job {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 10px;
+}
+.vp-job-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  font-size: 12px;
+}
+.vp-job[data-open] {
+  width: 36rem;
+}
+.vp-job-output {
+  max-height: min(45vh, 24rem);
+  overflow: auto;
+  padding: 6px 10px 8px;
+  border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 18%, transparent);
+  color: var(--vp-fg, var(--text));
+  -webkit-user-select: text;
+  user-select: text;
+}
 .vp-held-prompt {
   position: absolute;
   inset: 0;

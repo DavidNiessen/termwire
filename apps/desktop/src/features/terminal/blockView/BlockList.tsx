@@ -412,6 +412,15 @@ const BlockCard = memo(function BlockCard({
           </div>
         </header>
       ) : null}
+      {card.kind === 'background' && card.command ? (
+        <header className="vp-card-bghead" data-testid="job-card-head">
+          <span className="truncate">{card.command.replace(/\s*&\s*$/, '')}</span>
+          <span className="text-subtle flex-none">
+            {t('terminal.jobs.ended')}
+            {ms !== null ? ` · ${formatDuration(ms)}` : ''}
+          </span>
+        </header>
+      ) : null}
       {filter !== undefined && !folded ? (
         <div className="vp-card-filter">
           <Filter className="text-subtle size-3.5 flex-none" aria-hidden />
@@ -527,13 +536,44 @@ export function BlockList({
 }
 
 /** Seconds since `since`, updated every second. */
-function Elapsed({ since }: { since: number }) {
+export function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
   return <>{formatDuration(Math.max(0, now - since))}</>;
+}
+
+/** What a background job wrote, as its pinned block shows it when opened. */
+export function JobOutput({
+  lines,
+  font,
+  scheme,
+}: {
+  lines: StyledLine[];
+  font: BlockFont;
+  scheme: ColourScheme;
+}) {
+  return (
+    <SchemeContext.Provider value={scheme}>
+      <div
+        data-testid="job-output"
+        className="vp-job-output"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            letterSpacing: font.letterSpacing ? `${String(font.letterSpacing)}px` : undefined,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        <Lines lines={lines} offset={0} matches={[]} current={null} />
+      </div>
+    </SchemeContext.Provider>
+  );
 }
 
 /**

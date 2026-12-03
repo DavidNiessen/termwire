@@ -1454,6 +1454,17 @@
       "lines_other": "{{count}} lines",
       "background": "Background output"
     },
+    "jobs": {
+      "label": "Background jobs",
+      "running": "Running in the background",
+      "open": "Show output",
+      "close": "Hide output",
+      "interrupt": "Interrupt (Ctrl+C)",
+      "forceQuit": "Force quit",
+      "atPrompt": "Can be stopped once the prompt is back",
+      "noOutput": "No output yet",
+      "ended": "Background job"
+    },
     "blockMenu": {
       "copy": "Copy",
       "copyCommand": "Copy command",

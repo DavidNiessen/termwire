@@ -84,6 +84,15 @@ import {
 import type { Placement } from './autocomplete/placement';
 import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView/blockMenu';
 import { hideCaretWhen } from './blockView/caret';
+import { JobsBar } from './JobsBar';
+import {
+  createJobTracker,
+  nextSignal,
+  parseJobs,
+  stopSequence,
+  type Job,
+  type JobStarter,
+} from './jobs';
 import {
   BlockList,
   HeldPrompt,
@@ -93,7 +102,7 @@ import {
 } from './blockView/BlockList';
 import {
   attachBlockView,
-  mayDrawBelow,
+  answeredAt,
   type BlockView,
   type Card,
   type ViewMode,
@@ -454,6 +463,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const layoutRef = useRef<ViewMode>('classic');
   const [cards, setCards] = useState<Card[]>([]);
   const cardsRef = useRef<Card[]>([]);
+  /** Background jobs the shell reports (see `jobs.ts`), pinned while they run. */
+  const jobTrackerRef = useRef(createJobTracker());
+  const [jobs, setJobs] = useState<readonly Job[]>([]);
+  /** The command that finished last, until the next report of the jobs (it may start one). */
+  const jobStarterRef = useRef<JobStarter | null>(null);
+  /** The shell reports its jobs, so it binds the key that stops one. */
+  const jobsReportedRef = useRef(false);
+  const [jobsReported, setJobsReported] = useState(false);
+  /** Jobs ended: their output goes among the blocks (see `endJobs` below). */
+  const endJobsRef = useRef<(ended: Job[]) => void>(() => undefined);
   /** The selected card (click, or Ctrl/⌘+Shift+↑/↓), which the keyboard acts on. */
   const [selectedCard, setSelectedCard] = useState<number | null>(null);
   const selectedCardRef = useRef<number | null>(null);
@@ -1019,6 +1038,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (ctx) snapshotContext(b, ctx);
       },
       onFinished: (b) => {
+        jobStarterRef.current = { command: b.command, blockId: b.id, cwd: b.cwd };
         blockViewRef.current?.finished(b);
         blockFinishedRef.current(b);
       },
@@ -1134,7 +1154,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const context = c.blockId === null ? undefined : promptContextsRef.current.get(c.blockId);
           return context ? { ...c, context } : c;
         };
-        const added = captured.map(withContext).map((c) =>
+        let added = captured.map(withContext).map((c) =>
           c.kind === 'command' && settingsRef.current.syntaxHighlight
             ? {
                 ...c,
@@ -1145,6 +1165,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }
             : { ...c, branch },
         );
+        // Output at the prompt while background jobs run goes to the job started last: it
+        // stays in that job's block (pinned while it runs), not between the commands.
+        const tracker = jobTrackerRef.current;
+        if (tracker.running().length > 0) {
+          const taken = added.filter(
+            (c) => c.kind === 'background' && tracker.attach(c.output, c.outputText) !== null,
+          );
+          if (taken.length > 0) {
+            setJobs(tracker.running());
+            added = added.filter((c) => !taken.includes(c));
+            if (added.length === 0) return;
+          }
+        }
         let next = [...cardsRef.current];
         // Background output in a row is one block (processes may mix in it).
         const prev = next[next.length - 1];
@@ -1257,6 +1290,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         handleOpenReport(tab.id, data.slice(open.length), nonceRef.current);
         return true;
       }
+      const jobsReport = 'P;Jobs=';
+      if (data.startsWith(jobsReport)) {
+        if (!jobsReportedRef.current) {
+          jobsReportedRef.current = true;
+          setJobsReported(true);
+        }
+        const tracker = jobTrackerRef.current;
+        const { started, ended } = tracker.report(
+          parseJobs(data.slice(jobsReport.length)),
+          jobStarterRef.current,
+        );
+        jobStarterRef.current = null;
+        if (started.length > 0 || ended.length > 0) setJobs(tracker.running());
+        if (ended.length > 0) endJobsRef.current(ended);
+        return true;
+      }
       const ready = 'P;TermwireReady=';
       if (data.startsWith(ready)) {
         readyRef.current?.(data.slice(ready.length));
@@ -1342,8 +1391,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
     term.onData((data) => {
       lastTypedRef.current = Date.now();
-      // Output after a letter typed is not an answer to it (see `mayDrawBelow`).
-      if (mayDrawBelow(data)) lastSentRef.current = lastTypedRef.current;
+      // Output after a letter typed is not an answer to it, nor long after Enter (see
+      // `answeredAt`).
+      const answered = answeredAt(data, lastTypedRef.current);
+      if (answered !== null) lastSentRef.current = Math.max(lastSentRef.current, answered);
       // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
       // bottom.
       if (selectedCardRef.current !== null) {
@@ -2225,6 +2276,51 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   };
 
   /** Copies a card: its command line and output (a text card: its text). */
+  /**
+   * Ended jobs with output become blocks among the others, right after the command that
+   * started them (where their output would have been), else at the end.
+   */
+  useEffect(() => {
+    endJobsRef.current = (ended: Job[]) => {
+      let next = [...cardsRef.current];
+      const finishedAt = Date.now();
+      for (const job of ended) {
+        if (job.output.length === 0) continue;
+        const card: Card = {
+          // The block view numbers its cards from 1: these do not meet them.
+          key: -job.key,
+          blockId: null,
+          kind: 'background',
+          command: job.command,
+          cwd: job.cwd,
+          exit: null,
+          startedAt: job.startedAt,
+          finishedAt,
+          prompt: [],
+          output: job.output,
+          outputText: job.outputText,
+        };
+        const at = job.blockId === null ? -1 : next.findIndex((c) => c.blockId === job.blockId);
+        if (at < 0) next.push(card);
+        else next = [...next.slice(0, at + 1), card, ...next.slice(at + 1)];
+      }
+      if (next.length === cardsRef.current.length) return;
+      cardsRef.current = next;
+      setCards(next);
+    };
+  }, []);
+
+  /** Stops a background job: an interrupt first, then a kill (see `jobs.ts`). */
+  const stopJob = useCallback((job: Job) => {
+    const id = sessionRef.current;
+    if (!id || !jobsReportedRef.current) return;
+    const signal = nextSignal(job);
+    const powershell = dialectRef.current() === 'powerShell';
+    void commands.sessionWrite(id, stopSequence(job.id, signal, powershell)).catch(() => undefined);
+    jobTrackerRef.current.stopping(job.key, signal);
+    setJobs(jobTrackerRef.current.running());
+  }, []);
+
   const copyCard = (card: Card) => {
     const text =
       card.kind === 'command' ? blockText(card.command, card.outputText) : card.outputText;
@@ -2950,6 +3046,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (splitterRef.current.active) endTmux();
           sessionRef.current = null;
           updateTab(tab.id, { status: ev.error ? 'error' : 'disconnected', sessionId: null });
+          // Its jobs ended with it.
+          {
+            const ended = jobTrackerRef.current.endAll();
+            jobsReportedRef.current = false;
+            setJobsReported(false);
+            if (ended.length > 0) {
+              setJobs([]);
+              endJobsRef.current(ended);
+            }
+          }
           setClosedReason(ev.reason ?? null);
           {
             // Block rendering closes off what the session printed.
@@ -4115,6 +4221,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               </div>
             </div>
           </div>
+          <JobsBar
+            jobs={jobs}
+            font={cardFont}
+            scheme={cardScheme}
+            canStop={atPrompt && jobsReported}
+            onStop={stopJob}
+            offset={searchOpen ? 44 : 0}
+          />
           {tmux ? (
             <TmuxView
               client={tmux.client}
