@@ -28,7 +28,15 @@ Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as we
 - The **▾** next to the title bar's **+** opens a new tab with any terminal profile (or the connection picker); <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the first nine profiles directly, and the command palette has a **New terminal: …** entry for each.
 - **Split** a tab to the right or down (the split button in the title bar, the tab's right-click menu, a pane's header or the shortcuts above): the new pane is another connection to the same host (or a local shell with the same profile, in the same directory). Dragging another tab onto a terminal shows the two side by side. In a split, <kbd>Mod</kbd>+<kbd>W</kbd> closes only the focused pane, and when one pane is left it becomes a normal tab again. Drag dividers to resize panes, drag a pane's header to move it, and maximize a pane while you work in it — see [Split panes](/guide/workspaces).
 - **Duplicate** (tab menu or command palette) opens another connection to the same host (or another local shell in the same directory) right next to the tab.
-- **Double-click** a tab (or press <kbd>F2</kbd> on it) to rename it; a renamed tab keeps its name even when a program sets the title. Clear the name to hand the title back.
+- **Tab title** (Settings → Terminal) chooses what a terminal tab is called:
+  - **Host or profile name** (default): the saved host's label (`user@host` for a quick connection), the [terminal profile](#terminal-profiles)'s name for a local shell (_PowerShell_, _bash_, _Ubuntu (WSL)_), or the port for a serial connection.
+  - **Working directory**: the last folder of the shell's current directory (`~` at home), reported by [shell integration](#shell-integration).
+  - **Shell title**: whatever the shell or program sets as the title (often the directory, or the path of `powershell.exe`).
+  - **Running program**: the program of the command running (`vim`, `npm`), else the host or profile name.
+
+  Each falls back to the host or profile name when there is nothing to show. Pointing at a tab shows the full title the shell set or the directory. The headers of [split panes](/guide/workspaces) follow the same setting, and a split tab is called after its focused pane.
+
+- **Double-click** a tab (or press <kbd>F2</kbd> on it) to rename it; a renamed tab keeps its name whatever the shell sets or the Tab title setting says (a renamed split tab no longer follows its focused pane). Clear the name to hand the title back.
 - Closing a tab or pane in which a command is still running (known with [shell integration](#shell-integration)) asks first, so a stray <kbd>Ctrl</kbd>+<kbd>W</kbd> does not end a long job.
 - **Right-click** a tab for duplicate, rename, close, close other tabs, close tabs to the right and reopen closed tab. Up to 20 closed terminal tabs are remembered until you quit.
 - **Reopen tabs on start** (Settings → Terminal) reopens your terminal tabs and splits after you unlock. Only host references and directories are saved, encrypted in this device's vault, and never synced.
@@ -261,4 +269,4 @@ File names in the output — `ls` listings, `src/main.rs:12:5` in a compiler err
 - **Screen readers**: turn on **Screen reader support** in Settings → Terminal so NVDA, JAWS, VoiceOver and Orca can read the output and announce new lines. It is off by default because it keeps an extra copy of the screen.
 - **Zoom**: <kbd>Mod</kbd>+<kbd>=</kbd> / <kbd>Mod</kbd>+<kbd>-</kbd> / <kbd>Mod</kbd>+<kbd>0</kbd>; **clear** with <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>.
 - **macOS line editing**: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> jump to the start or end of the line, <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> move by word, <kbd>⌘</kbd>+<kbd>⌫</kbd> deletes to the start of the line and <kbd>⌥</kbd>+<kbd>⌫</kbd> deletes a word.
-- **Themes, fonts, truecolor, OSC 52 clipboard, remote titles** and more are described under [Hosts & groups](/guide/hosts-and-groups#terminal-features); the full list of shortcuts is under [Keyboard shortcuts](/guide/keyboard-shortcuts).
+- **Themes, fonts, truecolor, OSC 52 clipboard** and more are described under [Hosts & groups](/guide/hosts-and-groups#terminal-features); the full list of shortcuts is under [Keyboard shortcuts](/guide/keyboard-shortcuts).
