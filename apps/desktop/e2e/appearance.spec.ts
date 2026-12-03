@@ -43,6 +43,31 @@ test('applies a flat theme and an animated one', async ({ page }) => {
   expect(await root(page, 'data-theme-id')).toBe('paper');
 });
 
+test('choosing a light theme in dark mode shows it, even one with a dark partner', async ({
+  page,
+}) => {
+  await openAppearance(page);
+  await page.getByRole('button', { name: 'Paper', exact: true }).click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('paper');
+  expect(await root(page, 'data-theme')).toBe('light');
+  await expect(page.getByRole('radio', { name: 'Light' }).first()).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Paper', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // The toast says why the mode changed and can undo it.
+  await expect(page.getByText('Switched to light mode to show it')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('pulse-iris');
+  expect(await root(page, 'data-theme')).toBe('dark');
+
+  // Choosing Paper again keeps Graphite, its partner, for dark mode.
+  await page.getByRole('button', { name: 'Paper', exact: true }).click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('paper');
+  await page.getByRole('radio', { name: 'Dark' }).first().click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('graphite');
+});
+
 test('changing a built-in theme saves a copy of it', async ({ page }) => {
   await openAppearance(page);
   await page.getByRole('tab', { name: 'Colours' }).click();

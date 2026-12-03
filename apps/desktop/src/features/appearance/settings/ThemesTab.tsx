@@ -34,8 +34,9 @@ const FILTERS: Record<Filter, (t: ThemeDef) => boolean> = {
 };
 
 /**
- * Makes `theme` the theme of its scheme (and its partner the other's). If neither would show
- * now (a dark theme in light mode, or with the system light), switches to the theme's mode.
+ * Makes `theme` the theme of its scheme (and its partner the other's), and shows it: if its
+ * scheme is not the one showing (a light theme in dark mode, or with the system dark), switches
+ * to the theme's mode, with a toast that can undo it.
  */
 export function applyTheme(theme: ThemeDef): void {
   const { prefs, library, setPrefs } = useAppearance.getState();
@@ -44,10 +45,16 @@ export function applyTheme(theme: ThemeDef): void {
     theme.scheme === 'dark'
       ? { themeDark: theme.id, ...(pair?.scheme === 'light' ? { themeLight: pair.id } : {}) }
       : { themeLight: theme.id, ...(pair?.scheme === 'dark' ? { themeDark: pair.id } : {}) };
-  const hidden = schemeOf(prefs.mode) !== theme.scheme && !pair;
+  const hidden = schemeOf(prefs.mode) !== theme.scheme;
   setPrefs({ ...slots, ...(hidden ? { mode: theme.scheme } : {}) });
   if (hidden) {
-    toast(i18n.t(theme.scheme === 'dark' ? 'appearance.nowDark' : 'appearance.nowLight'));
+    const before = { mode: prefs.mode, themeDark: prefs.themeDark, themeLight: prefs.themeLight };
+    toast(i18n.t(theme.scheme === 'dark' ? 'appearance.nowDark' : 'appearance.nowLight'), {
+      action: {
+        label: i18n.t('appearance.undo'),
+        onClick: () => useAppearance.getState().setPrefs(before),
+      },
+    });
   }
 }
 

@@ -14,7 +14,7 @@ The default is **Pulse · Iris**: glass panels over a slowly moving glow, in lig
 **Themes** lists every theme. Filter by **Dark**, **Light**, **Animated**, **Flat** or **Custom**, and click one to use it.
 
 - **Mode**: **System** follows your computer's light or dark setting; **Dark** and **Light** keep one. Each mode has its own theme (**Dark theme**, **Light theme**). Choosing a theme that comes as a pair (Graphite and Paper, Catppuccin Mocha and Latte, …) sets both.
-- Choosing a dark theme while light mode is showing (or the other way round) switches to its mode, so you see what you picked.
+- Choosing a dark theme while light mode is showing (or the other way round) switches to its mode, so you see what you picked. The message that says so has **Undo**.
 - The light/dark toggle of the command palette (<kbd>Mod</kbd>+<kbd>K</kbd>) switches the mode too.
 
 Included themes:
