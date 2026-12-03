@@ -17,8 +17,10 @@ const shell = { apple: false, fullScreen: false, posix: true };
 
 describe('shell keys', () => {
   it('leaves a POSIX shell its editing keys', () => {
-    for (const k of ['w', 'k', 't', 'u', 'a', 'e', 'j', 'y'])
+    for (const k of ['k', 't', 'u', 'a', 'e', 'j', 'y'])
       expect(programKeeps(ctrl(k), shell), k).toBe(true);
+    // Ctrl+W closes the tab there too (Ctrl+Backspace deletes a word).
+    expect(programKeeps(ctrl('w'), shell)).toBe(false);
     expect(programKeeps(key('b', 'KeyB', { altKey: true }), shell)).toBe(true);
     expect(programKeeps(key('.', 'Period', { altKey: true }), shell)).toBe(true);
     expect(programKeeps(key('Backspace', 'Backspace', { altKey: true }), shell)).toBe(true);

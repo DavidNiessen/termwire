@@ -42,7 +42,7 @@ Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as we
 - **Reopen tabs on start** (Settings → Terminal) reopens your terminal tabs and splits after you unlock. Only host references and directories are saved, encrypted in this device's vault, and never synced.
 
 ::: tip Ctrl+W and Ctrl+T in the shell
-On Windows and Linux, bash, zsh and fish keep <kbd>Ctrl</kbd>+<kbd>W</kbd> (delete a word) and <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters) while their terminal has the focus; there <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens a tab and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> closes it. See [Keys that stay with the shell](/guide/keyboard-shortcuts#keys-that-stay-with-the-shell). Every shortcut can be changed in **Settings → Shortcuts**.
+On Windows and Linux, <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the tab in every terminal, also at a bash, zsh or fish prompt (over SSH too); <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> deletes the word before the cursor there. Full-screen programs (vim, nano, tmux…) still get <kbd>Ctrl</kbd>+<kbd>W</kbd>. bash, zsh and fish keep <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters) while their terminal has the focus; there <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens a tab. See [Keys that stay with the shell](/guide/keyboard-shortcuts#keys-that-stay-with-the-shell). Every shortcut can be changed in **Settings → Shortcuts**.
 :::
 
 ## Terminal profiles

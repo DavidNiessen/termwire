@@ -2156,7 +2156,7 @@ test('the live part hugs Termwire’s prompt on Windows', async ({ page, isMobil
     .toEqual({ rows: 4, scrolls: false });
 });
 
-test('keys the shell edits with go to the shell, the app keeps Ctrl+Shift', async ({
+test('keys the shell edits with go to the shell, the app keeps Ctrl+Shift and Ctrl+W', async ({
   page,
   isMobile,
 }) => {
@@ -2165,8 +2165,8 @@ test('keys the shell edits with go to the shell, the app keeps Ctrl+Shift', asyn
   const tabs = page.getByRole('tab');
   const count = await tabs.count();
   await page.keyboard.type('echo hello world');
-  // Ctrl+W deletes the word before the cursor (the tab stays open).
-  await page.keyboard.press('Control+w');
+  // Ctrl+Backspace deletes the word before the cursor (the tab stays open).
+  await page.keyboard.press('Control+Backspace');
   await expect.poll(() => screenRows(page)).toContainEqual(expect.stringMatching(/echo hello\s*$/));
   await expect(tabs).toHaveCount(count);
   // Ctrl+K is the shell's (kill to the end of the line), Ctrl+T too: no palette, no new tab.
@@ -2180,6 +2180,9 @@ test('keys the shell edits with go to the shell, the app keeps Ctrl+Shift', asyn
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+Shift+t');
   await expect(tabs).toHaveCount(count + 1);
+  // Ctrl+W closes the tab, as everywhere else in the app.
+  await page.keyboard.press('Control+w');
+  await expect(tabs).toHaveCount(count);
 });
 
 test('PowerShell leaves Ctrl+K and Ctrl+W to the app (Windows)', async ({ page, isMobile }) => {

@@ -11,8 +11,9 @@
  * - In a full-screen program (vim, tmux, less, htop…: the terminal's alternate screen) every
  *   control key (Ctrl with a letter or `[ \ ] /` and Space) and every Alt+letter goes to it.
  * - At a POSIX shell (bash, zsh, fish; readline's and zle's Emacs keys) the editing keys go to
- *   it. PowerShell (PSReadLine's Windows keys) and cmd leave Ctrl+W/K/T/J free, so there the
- *   app keeps them.
+ *   it, except Ctrl+W: it closes the tab, as in every other tab of the app (Ctrl+Backspace
+ *   deletes a word instead). PowerShell (PSReadLine's Windows keys) and cmd leave Ctrl+K/T/J
+ *   free too, so there the app keeps them.
  * - The terminal's own features stay on their keys (Ctrl+F finds, Ctrl+R the history, Ctrl+B
  *   the project explorer at a prompt): those work only where they make sense and step aside in
  *   full-screen programs.
@@ -29,8 +30,11 @@ export interface TerminalKeyContext {
   posix: boolean;
 }
 
-/** Ctrl+<letter> keys a POSIX shell edits with (Emacs keys of readline and zle). */
-const SHELL_CTRL = new Set('abdefhjklnprtuwy'.split(''));
+/**
+ * Ctrl+<letter> keys a POSIX shell edits with (Emacs keys of readline and zle). Not Ctrl+W
+ * (unix-word-rubout): it closes the tab, and Ctrl+Backspace sends it instead.
+ */
+const SHELL_CTRL = new Set('abdefhjklnprtuy'.split(''));
 /** Alt+<letter> keys a POSIX shell edits with (words, last argument, fzf's Alt+C). */
 const SHELL_ALT = new Set('bcdflntuy.'.split(''));
 /** Ctrl with these (not letters) sends a control character: Esc, FS, GS, NUL, US. */
