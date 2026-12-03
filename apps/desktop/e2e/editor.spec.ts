@@ -1387,6 +1387,82 @@ test.describe('editor', () => {
     await expect(page.getByText('zls --stdio')).toBeVisible();
   });
 
+  test("a language server's progress never widens the pane", async ({ page }) => {
+    // A narrow window: half of it is less than the status line's items need side by side.
+    await page.setViewportSize({ width: 900, height: 700 });
+    await unlock(page);
+    await invoke(page, 'fs_write_text', {
+      request: {
+        source: { type: 'local' },
+        path: `${HOME}/Projects/site/build.rs`,
+        text: 'fn main() {\n    println!("cargo:rerun-if-changed=build.rs");\n}\n',
+        encoding: 'utf8',
+        mode: { type: 'overwrite' },
+        staged: null,
+      },
+    });
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    await page.getByRole('button', { name: 'Install rust-analyzer' }).click();
+    await expect(page.locator('[data-lsp-server="rust-analyzer"]')).toContainText(
+      'Installed by Termwire',
+      { timeout: 10_000 },
+    );
+    await page.keyboard.press('Control+,');
+    await terminal(page, 'Projects/site');
+    await twOpen(page, 'build.rs');
+    const status = page.locator('footer[aria-label="Status bar"]:visible');
+    await status.getByRole('button', { name: /^rust-analyzer: / }).click();
+    await page.getByRole('menuitem', { name: /^Start rust-analyzer/ }).click();
+    await page
+      .getByRole('alertdialog')
+      .or(page.getByRole('dialog'))
+      .getByRole('button', { name: 'Trust and start' })
+      .click();
+    await expect(
+      status.getByRole('button', { name: /^rust-analyzer: (running|starting)/i }),
+    ).toBeVisible({
+      timeout: 10_000,
+    });
+    // As rust-analyzer reports while it builds a large project.
+    await page.evaluate(() =>
+      (
+        window as unknown as { __mockLspProgress: (t: string, m: string) => void }
+      ).__mockLspProgress(
+        'Building compile-time-deps',
+        'building proc-macros: some-crate-with-a-long-name, another-crate, and-one-more (42/317)',
+      ),
+    );
+    await expect(status).toContainText('Building compile-time-deps');
+    // The text is cut short: nothing in the window scrolls sideways, the status line stays
+    // inside its pane and the window.
+    const overflow = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('body *')]
+        .filter((el) => {
+          const style = getComputedStyle(el);
+          return (
+            /(auto|scroll)/.test(style.overflowX) &&
+            el.scrollWidth > el.clientWidth + 1 &&
+            !el.closest('.monaco-editor, .xterm, footer')
+          );
+        })
+        .map((el) => el.className.slice(0, 80)),
+    );
+    expect(overflow).toEqual([]);
+    const footer = await status.evaluate((el) => {
+      const pane = el.closest('[data-editor-pane]')?.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return {
+        right: r.right,
+        paneRight: pane?.right ?? 0,
+        scroll: el.scrollWidth - el.clientWidth,
+      };
+    });
+    expect(footer.right).toBeLessThanOrEqual(footer.paneRight + 1);
+    expect(footer.right).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+    expect(footer.scroll).toBeLessThanOrEqual(1);
+  });
+
   test('installs and removes managed servers in Settings', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+,');

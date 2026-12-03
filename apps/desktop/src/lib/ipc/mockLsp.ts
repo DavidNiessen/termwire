@@ -225,6 +225,22 @@ export function lspHandlers(prefs: () => { servers?: LspServerPref[] }): Record<
     Object.assign(window, {
       __mockLspFailNext: (id: string) => void failNext.add(id),
       __mockLspHoldNext: (id: string) => void holdNext.add(id),
+      // Every running server reports work in progress, as rust-analyzer does while it builds.
+      __mockLspProgress: (title: string, message: string) => {
+        for (const ch of sessions.values()) {
+          const send = (value: Record<string, unknown>) =>
+            ch.onmessage({
+              type: 'message',
+              data: JSON.stringify({
+                jsonrpc: '2.0',
+                method: '$/progress',
+                params: { token: 'mock', value },
+              }),
+            });
+          send({ kind: 'begin', title });
+          send({ kind: 'report', message });
+        }
+      },
     });
   return {
     lsp_servers: () => servers(prefs()),
