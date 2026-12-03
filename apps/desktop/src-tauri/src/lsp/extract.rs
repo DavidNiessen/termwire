@@ -361,6 +361,10 @@ pub(crate) mod tests {
 
         let (dir, r) = unpack_bytes(Format::Binary, b"\x7fELF", "server", Limits::DEFAULT);
         r.expect("binary");
+        assert_eq!(
+            fs::read(dir.path().join("out/server")).expect("read"),
+            b"\x7fELF"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
