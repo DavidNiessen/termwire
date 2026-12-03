@@ -230,6 +230,18 @@ function fromPrompt(el: HTMLElement, pinTop: boolean): number {
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph']);
 
+/** The live terminal's top and bottom padding (`.terminal-host .xterm`: 8px and 14px). */
+const LIVE_TOP_PADDING = 8;
+const LIVE_PADDING = 22;
+/**
+ * At the prompt the live part grows with the command (as Warp's input does) up to this many
+ * rows, or this share of the pane when that is less (but never under `LIVE_MIN_ROWS`); a
+ * taller command scrolls inside it.
+ */
+const LIVE_MAX_ROWS = 12;
+const LIVE_MAX_SHARE = 0.4;
+const LIVE_MIN_ROWS = 4;
+
 let audio: AudioContext | null = null;
 
 /** A short, soft beep for the audible bell. */
@@ -988,9 +1000,30 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // The terminal draws its rows in an animation frame: the part of it shown, and its height,
     // change in that same frame. A frame later, a command's new line or a new prompt would show
     // for a moment where the rows shown before still are (a blank row, the prompt twice).
+    /**
+     * A command taller than the live part scrolls in it (see `LIVE_MAX_ROWS`): the line typed
+     * on stays in view.
+     */
+    const revealCursor = () => {
+      const box = liveRef.current;
+      const screen = term.element?.querySelector('.xterm-screen');
+      const view = blockViewRef.current;
+      if (!box || !screen || !view || !term.rows) return;
+      if (box.scrollHeight <= box.clientHeight + 1) return;
+      const buf = term.buffer.active;
+      const cell = screen.clientHeight / term.rows;
+      const row = buf.baseY + buf.cursorY - buf.viewportY - view.window().skip;
+      const top = LIVE_TOP_PADDING + row * cell;
+      const bottom = top + cell + (LIVE_PADDING - LIVE_TOP_PADDING);
+      if (top - LIVE_TOP_PADDING < box.scrollTop) box.scrollTop = top - LIVE_TOP_PADDING;
+      else if (bottom > box.scrollTop + box.clientHeight) {
+        box.scrollTop = bottom - box.clientHeight;
+      }
+    };
     term.onRender(() => {
       if (layoutRef.current === 'classic') return;
       flushSync(measureNow);
+      revealCursor();
     });
     const blockView = attachBlockView(term, {
       // cmd reports no command lines: its output could not be told from its prompts.
@@ -2322,19 +2355,39 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, [themeId, scheme, preset]);
   const layout: ViewMode = copyMode ? 'classic' : viewMode;
   const blockMode = layout === 'blocks';
-  /** The live terminal's top and bottom padding (`.terminal-host .xterm`: 8px and 14px). */
-  const LIVE_TOP_PADDING = 8;
-  const LIVE_PADDING = 22;
   const promptChips = useMemo(() => normalizeChips(settings.promptChips), [settings.promptChips]);
   const held = blockMode ? heldPrompt : null;
-  const liveHeight =
+  /**
+   * At the prompt, the live part is as tall as the rows the prompt and the command use (its
+   * chips, its lines, a completion list the shell prints under it), as Warp's input is.
+   */
+  const inputRows = blockMode && atPrompt && !held && !running;
+  const liveContent =
     paneHeight !== null && live.cell > 0
       ? held
         ? Math.min(paneHeight, Math.ceil(Math.max(1, held.length) * live.cell) + LIVE_PADDING)
-        : live.skip + live.rows >= live.total && live.skip === 0
+        : !inputRows && live.skip + live.rows >= live.total && live.skip === 0
           ? paneHeight
-          : Math.min(paneHeight, Math.ceil(live.rows * live.cell) + LIVE_PADDING)
+          : Math.ceil(live.rows * live.cell) + LIVE_PADDING
       : null;
+  /** Up to `LIVE_MAX_ROWS` rows (or `LIVE_MAX_SHARE` of the pane); beyond, it scrolls. */
+  const liveCap =
+    inputRows && paneHeight !== null && live.cell > 0
+      ? Math.min(
+          paneHeight,
+          Math.ceil(
+            Math.max(
+              LIVE_MIN_ROWS,
+              Math.min(LIVE_MAX_ROWS, Math.floor((paneHeight * LIVE_MAX_SHARE) / live.cell)),
+            ) * live.cell,
+          ) + LIVE_PADDING,
+        )
+      : paneHeight;
+  const liveHeight =
+    liveContent === null || liveCap === null ? liveContent : Math.min(liveContent, liveCap);
+  /** The command is taller than the live part may be: it scrolls (and only then). */
+  const liveScrolls =
+    inputRows && liveContent !== null && liveHeight !== null && liveContent > liveHeight + 1;
   /**
    * Where the prompt sits in block rendering: at the bottom of the pane, at its top with the
    * newest block under it, or following the output down (see `InputPosition`).
@@ -2477,6 +2530,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const buf = term.buffer.active;
       const atPrompt = fromPrompt(sc, pinTopRef.current) <= 2;
       const up = e.deltaY < 0;
+      // A command taller than the live part scrolls in it first (not the terminal's rows).
+      if (el.scrollHeight > el.clientHeight + 1) {
+        const room = up ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+        if (room) {
+          e.stopPropagation();
+          return;
+        }
+      }
       // Not above the first row that is not a card.
       const first = blockViewRef.current?.firstLiveRow() ?? 0;
       const terminalCanScroll = up ? buf.viewportY > first : buf.viewportY < buf.baseY;
@@ -3777,7 +3838,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 blockMode && cards.length > 0 && 'vp-live-sep',
                 stickyPrompt && 'vp-live-sticky',
                 stickyPrompt && scrolledUp && 'vp-live-floating',
+                liveScrolls && 'vp-live-scrolls',
               )}
+              data-scrolls={liveScrolls || undefined}
               style={{
                 height: blockMode && liveHeight !== null ? liveHeight : '100%',
                 ...roomShift,
@@ -3798,38 +3861,41 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   }}
                 />
               ) : null}
-              <div
-                ref={containerRef}
-                data-testid="terminal-host"
-                className="terminal-host"
-                style={{
-                  height: paneHeight ?? '100%',
-                  // Under the held prompt (hidden, not removed: it keeps the keyboard).
-                  opacity: held ? 0 : undefined,
-                  // Moved up by the rows that are cards, which are cut off above its top padding.
-                  transform: liveShift ? `translateY(${String(-liveShift)}px)` : undefined,
-                  clipPath: liveShift
-                    ? `inset(${String(LIVE_TOP_PADDING + liveShift)}px 0 0 0)`
-                    : undefined,
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  if (settingsRef.current.rightClickPaste) {
-                    void readText()
-                      .then((text) => {
-                        if (text && termRef.current)
-                          void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
-                      })
-                      .catch(() => undefined);
-                    return;
-                  }
-                  setTermMenu({
-                    x: e.clientX,
-                    y: e.clientY,
-                    selection: termRef.current?.hasSelection() ?? false,
-                  });
-                }}
-              />
+              {/* The rows in use: taller than the live part (a long command), they scroll in it. */}
+              <div className="vp-live-rows" style={{ height: liveScrolls ? liveContent : '100%' }}>
+                <div
+                  ref={containerRef}
+                  data-testid="terminal-host"
+                  className="terminal-host"
+                  style={{
+                    height: paneHeight ?? '100%',
+                    // Under the held prompt (hidden, not removed: it keeps the keyboard).
+                    opacity: held ? 0 : undefined,
+                    // Moved up by the rows that are cards, which are cut off above its top padding.
+                    transform: liveShift ? `translateY(${String(-liveShift)}px)` : undefined,
+                    clipPath: liveShift
+                      ? `inset(${String(LIVE_TOP_PADDING + liveShift)}px 0 0 0)`
+                      : undefined,
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (settingsRef.current.rightClickPaste) {
+                      void readText()
+                        .then((text) => {
+                          if (text && termRef.current)
+                            void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
+                        })
+                        .catch(() => undefined);
+                      return;
+                    }
+                    setTermMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      selection: termRef.current?.hasSelection() ?? false,
+                    });
+                  }}
+                />
+              </div>
             </div>
           </div>
           {tmux ? (

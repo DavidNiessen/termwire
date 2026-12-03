@@ -1397,3 +1397,93 @@ test('Shift+Enter and clicks in the command in PowerShell (Windows)', async ({
   await expect(card).toHaveCount(1);
   await expect(card.locator('.vp-card-body')).toHaveText(/one\s*Xtwo/);
 });
+
+/**
+ * The live part at the prompt: its height in rows of the terminal (padding included), whether
+ * it scrolls (and shows a scrollbar), and whether the line typed on is in view.
+ */
+async function livePart(page: Page) {
+  return page.evaluate(() => {
+    const box = document.querySelector<HTMLElement>('.terminal-host')?.closest('.vp-live');
+    const screen = document.querySelector('.terminal-host .xterm-screen');
+    const cursor = document.querySelector('.terminal-host .xterm-helper-textarea');
+    const s = (
+      window as unknown as { __terminalScreen: () => { rows: string[] } | null }
+    ).__terminalScreen();
+    if (!(box instanceof HTMLElement) || !screen || !cursor || !s) return null;
+    const cell = screen.getBoundingClientRect().height / s.rows.length;
+    const b = box.getBoundingClientRect();
+    const c = cursor.getBoundingClientRect();
+    return {
+      rows: box.clientHeight / cell,
+      scrolls: box.scrollHeight > box.clientHeight + 1,
+      // Scrollable, so with a scrollbar (headless browsers hide scrollbars: not measured).
+      scrollbar: getComputedStyle(box).overflowY === 'auto',
+      cursorInView: c.top >= b.top - 1 && c.top + cell <= b.bottom + 1,
+    };
+  });
+}
+
+for (const position of ['bottom', 'top', 'classic'] as const) {
+  test(`the live part fits the command and scrolls past its limit (input ${position})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'needs a hardware keyboard');
+    await openRouter(page, { inputPosition: position });
+    await page.keyboard.type('echo hi\r');
+    await expect(page.getByTestId('block-card').filter({ hasText: 'echo hi' })).toHaveCount(1);
+    // Two lines: as tall as them (and the padding), nothing to scroll.
+    await page.keyboard.type('echo one');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('echo two');
+    await expect.poll(() => screenRows(page)).toContainEqual('echo two');
+    await expect
+      .poll(async () => {
+        const l = await livePart(page);
+        return l && { rows: Math.round(l.rows), scrolls: l.scrolls, scrollbar: l.scrollbar };
+      })
+      .toEqual({ rows: 3, scrolls: false, scrollbar: false });
+    // Twenty lines: at most 12 rows (and the padding); the rest scrolls, the line typed on
+    // stays in view.
+    for (let i = 3; i <= 20; i++) {
+      await page.keyboard.press('Shift+Enter');
+      await page.keyboard.type(`echo ${String(i)}`);
+    }
+    await expect.poll(() => screenRows(page)).toContainEqual('echo 20');
+    await expect
+      .poll(async () => {
+        const l = await livePart(page);
+        return l && { rows: Math.round(l.rows), scrolls: l.scrolls, inView: l.cursorInView };
+      })
+      .toEqual({ rows: 13, scrolls: true, inView: true });
+    expect((await livePart(page))?.scrollbar).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('block-card').filter({ hasText: 'echo 20' })).toHaveCount(1);
+    // At the next prompt: one row again.
+    await expect
+      .poll(async () => {
+        const l = await livePart(page);
+        return l && { rows: Math.round(l.rows), scrolls: l.scrolls };
+      })
+      .toEqual({ rows: 2, scrolls: false });
+  });
+}
+
+test('the live part hugs Termwire’s prompt on Windows', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'local terminals are a desktop feature');
+  await page.goto('/?platform=windows&prompt=termwire');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.keyboard.press('Control+t');
+  const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+  await expect(chips).toBeVisible({ timeout: 10_000 });
+  await page.keyboard.type('sss');
+  // The chips' row, the empty one under it and the line typed on (and the padding).
+  await expect
+    .poll(async () => {
+      const l = await livePart(page);
+      return l && { rows: Math.round(l.rows), scrolls: l.scrolls };
+    })
+    .toEqual({ rows: 4, scrolls: false });
+});
