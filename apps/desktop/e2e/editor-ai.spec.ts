@@ -37,6 +37,15 @@ async function enableAi(page: Page) {
   await invoke(page, 'save_settings', { name: 'ai', value: { enabled: true }, sync: false });
 }
 
+/** Turns auto save off, as if chosen in Settings → Editor (it is on by default). */
+async function autoSaveOff(page: Page) {
+  await invoke(page, 'save_settings', {
+    name: 'editor',
+    value: { autoSave: 'off', autoSaveChosen: true },
+    deviceOnly: false,
+  });
+}
+
 async function openFile(page: Page, path: string) {
   await page.keyboard.press('Control+Shift+p');
   await page.locator('[cmdk-input]').fill('Open file');
@@ -81,6 +90,8 @@ test.describe('local AI in the editor', () => {
   test('Ask AI proposes a change to accept or discard', async ({ page }) => {
     await unlock(page);
     await enableAi(page);
+    // The accepted change stays unsaved here (auto save would save it a moment later).
+    await autoSaveOff(page);
     await selectNameLine(page);
 
     // Mod+I opens the prompt at the selection; the proposal waits for review.
