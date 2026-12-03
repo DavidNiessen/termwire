@@ -817,9 +817,9 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         s.escape = false;
         const editing = s.sudo === null && !s.follow;
         // The key PowerShell's integration binds to drawing the prompt again.
-        if (s.seq === '[34;8~' && s.marks && s.screen && s.prompted) redrawPrompt(s);
+        if (s.seq === '[24;8~' && s.marks && s.screen && s.prompted) redrawPrompt(s);
         // The key that stops a background job: its id and signal follow.
-        else if (s.seq === (s.screen ? '[33;8~' : '[2428~') && s.marks && s.prompted)
+        else if (s.seq === (s.screen ? '[23;8~' : '[2428~') && s.marks && s.prompted)
           s.stopping = '';
         // The key the integration binds to drawing the line again.
         else if (s.seq === '[2425~' && s.marks)

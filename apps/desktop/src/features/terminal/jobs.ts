@@ -11,9 +11,12 @@
  */
 import type { StyledLine } from './blockView/snapshot';
 
-/** The key the scripts bind to stopping a job; PowerShell's is Ctrl+Alt+Shift+F19. */
+/**
+ * The key the scripts bind to stopping a job. PowerShell's is Ctrl+Alt+Shift+F11: ConPTY passes
+ * on only the function keys it knows (F1 to F12), and drops others.
+ */
 export const STOP_KEY = '\x1b[2428~';
-export const POWERSHELL_STOP_KEY = '\x1b[33;8~';
+export const POWERSHELL_STOP_KEY = '\x1b[23;8~';
 
 /** Signals a job is stopped with: interrupted first (as Ctrl+C), then killed. */
 export type StopSignal = 'INT' | 'KILL';

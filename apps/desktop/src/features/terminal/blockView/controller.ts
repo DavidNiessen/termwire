@@ -129,10 +129,10 @@ export function answeredAt(data: string, now: number): number | null {
 /** The key the integration scripts bind to drawing the prompt again (an unused function key). */
 export const REDRAW_KEY = '\x1b[2425~';
 /**
- * The key PowerShell's script binds to drawing its prompt again (`full`): Ctrl+Alt+Shift+F20,
- * which Windows' console and .NET read as a key (an unknown function key they would not).
+ * The key PowerShell's script binds to drawing its prompt again (`full`): Ctrl+Alt+Shift+F12.
+ * ConPTY turns only the keys it knows (F1 to F12) into keys for the console; others it drops.
  */
-export const PROMPT_REDRAW_KEY = '\x1b[34;8~';
+export const PROMPT_REDRAW_KEY = '\x1b[24;8~';
 /** Output after a key that was sent this recently answers it (a completion list). */
 const TYPED_MS = 1000;
 /** Background output is taken as a block once quiet for this long. */

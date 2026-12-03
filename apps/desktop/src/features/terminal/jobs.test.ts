@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
+import { PROMPT_REDRAW_KEY } from './blockView/controller';
 import type { StyledLine } from './blockView/snapshot';
 import {
   createJobTracker,
@@ -62,6 +63,16 @@ describe('jobs', () => {
   it('sends the job id and signal after the key the shell binds', () => {
     expect(stopSequence('4242', 'INT', false)).toBe(`${STOP_KEY}0000004242I`);
     expect(stopSequence('3', 'KILL', true)).toBe(`${POWERSHELL_STOP_KEY}0000000003K`);
+  });
+
+  it('sends PowerShell keys that ConPTY turns into keys (it drops function keys after F12)', () => {
+    // `CSI n ; m ~` codes conhost knows: Home, Insert, Delete, End, PgUp, PgDn, F5 to F12.
+    const known = [1, 2, 3, 4, 5, 6, 15, 17, 18, 19, 20, 21, 23, 24];
+    for (const key of [POWERSHELL_STOP_KEY, PROMPT_REDRAW_KEY]) {
+      const code = /^\[(\d+);\d+~$/.exec(key.slice(1))?.[1];
+      expect(key[0]).toBe('\x1b');
+      expect(known).toContain(Number(code));
+    }
   });
 
   it('shows the command without its &', () => {

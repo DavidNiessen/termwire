@@ -76,11 +76,11 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     elseif ($k.Function -eq 'AddLine') { $Global:__VpNewline = $true }
   } catch {}
   # A key Termwire sends to draw the prompt again under output of a background process
-  # (Ctrl+Alt+Shift+F20, which no keyboard sends): all of it, marks included, on a line of its
-  # own under the output, where the console's cursor is.
+  # (Ctrl+Alt+Shift+F12; ConPTY drops function keys after F12): all of it, marks included, on a
+  # line of its own under the output, where the console's cursor is.
   $Global:__VpRedraw = $false
   try {
-    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F20' -ErrorAction Stop -ScriptBlock {
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F12' -ErrorAction Stop -ScriptBlock {
       if ([Console]::CursorLeft -gt 0) { [Console]::Write("`r`n") }
       [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, [Console]::CursorTop)
     }
@@ -91,15 +91,23 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $ids = try { @(Get-Job -State Running -ErrorAction Ignore | ForEach-Object Id) -join ',' } catch { '' }
     "$([char]27)]633;P;Jobs=$ids$([char]7)"
   }
-  # A key Termwire sends to stop a background job (Ctrl+Alt+Shift+F19), followed by its id
-  # (10 digits) and a signal letter (I, T or K: all stop the job). The line typed stays.
+  # A key Termwire sends to stop a background job (Ctrl+Alt+Shift+F11), followed by its id
+  # (10 digits) and a signal letter (I, T or K: all stop the job). The line typed stays. Keys
+  # that are not such an id (the key pressed by hand) go into the line.
   $Global:__VpStops = $false
   try {
-    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F19' -ErrorAction Stop -ScriptBlock {
-      $s = -join (1..11 | ForEach-Object { [Console]::ReadKey($true).KeyChar })
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F11' -ErrorAction Stop -ScriptBlock {
+      $s = ''
+      $t = [Diagnostics.Stopwatch]::StartNew()
+      while ($s.Length -lt 11 -and $t.ElapsedMilliseconds -lt 300) {
+        if ([Console]::KeyAvailable) { $s += [Console]::ReadKey($true).KeyChar } else { Start-Sleep -Milliseconds 5 }
+      }
       if ($s -match '^(\d{10})[ITK]$') {
         $j = Get-Job -Id ([int]$Matches[1]) -ErrorAction Ignore
         if ($j) { try { Stop-Job -Job $j -ErrorAction Stop } catch {} }
+      } else {
+        $s = $s.Replace([string][char]0, '')
+        if ($s) { [Microsoft.PowerShell.PSConsoleReadLine]::Insert($s) }
       }
       [Console]::Write((__VpJobs))
     }
