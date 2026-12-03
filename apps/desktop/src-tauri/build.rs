@@ -77,5 +77,12 @@ fn link_clang_runtime() {
         "cargo:rustc-link-search=native={}",
         dir.join("lib").join("darwin").display()
     );
-    println!("cargo:rustc-link-lib=static={runtime}");
+    // On iOS the app is a static library that Xcode links: rustc would copy the runtime into
+    // it and cannot read Xcode's archive of it ("Unsupported archive identifier"). Not bundled,
+    // it is handed to the linker, which reads it (and Xcode's clang links it anyway).
+    if os == "ios" {
+        println!("cargo:rustc-link-lib=static:-bundle={runtime}");
+    } else {
+        println!("cargo:rustc-link-lib=static={runtime}");
+    }
 }
