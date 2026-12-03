@@ -8,54 +8,95 @@ export interface DocSection {
 
 export const sections: DocSection[] = [
   {
-    text: 'Getting started',
+    text: 'Get started',
     items: [
       { text: 'Introduction', link: '/guide/' },
       { text: 'Installation', link: '/guide/installation' },
       { text: 'Quick start', link: '/guide/quick-start' },
+      { text: 'Moving from another app', link: '/guide/importing' },
+      { text: 'Phones & tablets', link: '/guide/mobile' },
     ],
   },
   {
-    text: 'Terminal & editor',
+    text: 'The basics',
+    items: [
+      { text: 'Overview', link: '/basics/' },
+      { text: 'Your vault', link: '/basics/vault' },
+      { text: 'Connecting to a server', link: '/basics/connect' },
+      { text: 'Using several devices', link: '/basics/devices' },
+      { text: 'Working in the terminal', link: '/basics/terminal' },
+      { text: 'Tips & shortcuts', link: '/basics/tips' },
+      { text: 'Glossary', link: '/basics/glossary' },
+    ],
+  },
+  {
+    text: 'Terminal',
     items: [
       { text: 'The terminal', link: '/guide/terminal' },
-      { text: 'The editor', link: '/guide/editor' },
-      { text: 'Project explorer', link: '/guide/files' },
+      { text: 'Command blocks', link: '/guide/command-blocks' },
+      { text: 'Background jobs', link: '/guide/background-jobs' },
+      { text: 'Prompt & history', link: '/guide/prompt-and-history' },
+      { text: 'Autocomplete & suggestions', link: '/guide/autocomplete' },
+      { text: 'Shell integration', link: '/guide/shell-integration' },
       { text: 'Split panes', link: '/guide/workspaces' },
-      { text: 'Snippets & autocomplete', link: '/guide/snippets' },
+      { text: 'Snippets', link: '/guide/snippets' },
       { text: 'Runbooks', link: '/guide/runbooks' },
       { text: 'Default terminal', link: '/guide/default-terminal' },
-      { text: 'Themes & appearance', link: '/guide/appearance' },
     ],
   },
   {
-    text: 'Concepts',
+    text: 'Files & editor',
     items: [
-      { text: 'The vault', link: '/concepts/vault' },
-      { text: 'Groups & inheritance', link: '/concepts/groups-and-inheritance' },
-      { text: 'Identities & keychain', link: '/concepts/identities-and-keychain' },
+      { text: 'Opening files & tw', link: '/guide/opening-files' },
+      { text: 'The editor', link: '/guide/editor' },
+      { text: 'Project explorer', link: '/guide/files' },
+      { text: 'File explorer & SFTP', link: '/guide/sftp' },
     ],
   },
   {
-    text: 'Guides',
+    text: 'Connections',
     items: [
       { text: 'Hosts & groups', link: '/guide/hosts-and-groups' },
+      { text: 'Groups & inheritance', link: '/concepts/groups-and-inheritance' },
       { text: 'SSH keys & hardware keys', link: '/guide/keys' },
+      { text: 'Identities & keychain', link: '/concepts/identities-and-keychain' },
       { text: 'Known hosts', link: '/guide/known-hosts' },
       { text: 'Jump hosts & proxies', link: '/guide/jump-hosts-and-proxies' },
       { text: 'Port forwarding', link: '/guide/port-forwarding' },
-      { text: 'File explorer & SFTP', link: '/guide/sftp' },
       { text: 'Mosh', link: '/guide/mosh' },
       { text: 'Telnet', link: '/guide/telnet' },
       { text: 'Serial consoles', link: '/guide/serial' },
-      { text: 'Importing', link: '/guide/importing' },
       { text: 'Cloud inventory', link: '/guide/cloud-inventory' },
+    ],
+  },
+  {
+    text: 'Your data',
+    items: [
+      { text: 'The vault', link: '/concepts/vault' },
       { text: 'Sync, backup & pairing', link: '/guide/sync' },
       { text: 'Session logs', link: '/guide/session-logs' },
+    ],
+  },
+  {
+    text: 'Customize',
+    items: [
+      { text: 'Settings', link: '/guide/settings' },
+      { text: 'Themes & appearance', link: '/guide/appearance' },
+      { text: 'Keyboard shortcuts', link: '/guide/keyboard-shortcuts' },
+    ],
+  },
+  {
+    text: 'AI (optional)',
+    items: [
       { text: 'Local AI', link: '/guide/local-ai' },
       { text: 'AI agents (MCP)', link: '/guide/ai-agents' },
-      { text: 'Keyboard shortcuts', link: '/guide/keyboard-shortcuts' },
-      { text: 'Phones & tablets', link: '/guide/mobile' },
+    ],
+  },
+  {
+    text: 'Help',
+    items: [
+      { text: 'FAQ', link: '/faq' },
+      { text: 'Troubleshooting', link: '/guide/troubleshooting' },
     ],
   },
   {
@@ -79,10 +120,6 @@ export const sections: DocSection[] = [
       { text: 'Release process', link: '/development/releasing' },
     ],
   },
-  {
-    text: 'Help',
-    items: [{ text: 'FAQ', link: '/faq' }],
-  },
 ];
 
 export interface NavLink {
@@ -93,7 +130,7 @@ export interface NavLink {
 }
 
 export const navLinks: NavLink[] = [
-  { text: 'Docs', link: '/guide/', match: /^\/(guide|concepts|faq)/ },
+  { text: 'Docs', link: '/guide/', match: /^\/(guide|basics|concepts|faq)/ },
   { text: 'Security', link: '/security/', match: /^\/security\// },
   { text: 'Develop', link: '/development/building', match: /^\/(development|architecture)/ },
   { text: 'Download', link: '/download', match: /^\/download/ },
