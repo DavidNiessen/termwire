@@ -288,6 +288,134 @@ test('uploads files and folders dropped from the file manager', async ({ page })
   await expect(row(remote, 'readme.md')).toBeVisible();
 });
 
+test('fits a file explorer into a narrow split', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  // Beside a terminal, from the title bar's split menu.
+  await page.keyboard.press('Control+Shift+t');
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Split right with file explorer' }).click();
+  const p = local(page);
+  await expect(row(p, 'Documents')).toBeVisible();
+  const divider = page.getByRole('separator', { name: 'Resize panes' });
+  const header = p.locator('header');
+  const column = (name: string) => p.getByRole('button', { name: new RegExp(`^${name}`) });
+
+  /** Drags the divider until the file explorer is `width` pixels wide. */
+  async function resize(width: number) {
+    const box = await divider.boundingBox();
+    const view = page.viewportSize();
+    if (!box || !view) throw new Error('divider not visible');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(view.width - width, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => Math.round((await p.boundingBox())?.width ?? 0))
+      .toBeLessThanOrEqual(width);
+  }
+  /** The rows' heights, whether each name shows on one line, and what overflows sideways. */
+  const layout = () =>
+    p.evaluate((section) => {
+      const list = section.querySelector<HTMLElement>('[role="listbox"]');
+      const rows = [...(list?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
+      const right = section.getBoundingClientRect().right;
+      return {
+        heights: [...new Set(rows.map((r) => r.getBoundingClientRect().height))],
+        names: rows.map((r) => {
+          const name = r.querySelector('span[title]');
+          const box = name?.getBoundingClientRect();
+          return {
+            width: Math.round(box?.width ?? 0),
+            // What the whole name would take.
+            full: name?.scrollWidth ?? 0,
+            height: Math.round(box?.height ?? 0),
+          };
+        }),
+        overflow: [section, list, section.querySelector('header'), section.querySelector('nav')]
+          .filter((el): el is HTMLElement => el !== null)
+          .some((el) => el.scrollWidth > el.clientWidth + 1),
+        outside: [...section.querySelectorAll<HTMLElement>('header button, header input')]
+          .filter((el) => el.getClientRects().length > 0)
+          .some((el) => el.getBoundingClientRect().right > right + 0.5),
+      };
+    });
+
+  // Wide: every column; this is the row height at every width.
+  await resize(720);
+  await expect(p.getByText('Permissions', { exact: true })).toBeVisible();
+  const wide = await layout();
+  expect(wide.heights).toHaveLength(1);
+  const rowHeight = wide.heights[0];
+  await page.screenshot({ path: info.outputPath('explorer-720.png') });
+
+  // Narrower: permissions go first, then the date, then the size; the names stay readable.
+  const steps = [
+    { width: 400, shown: ['Modified', 'Size'], hidden: ['Permissions'] },
+    { width: 250, shown: ['Size'], hidden: ['Permissions', 'Modified'] },
+    { width: 160, shown: [], hidden: ['Permissions', 'Modified', 'Size'] },
+  ];
+  for (const { width, shown, hidden } of steps) {
+    await resize(width);
+    for (const name of shown) await expect(column(name)).toBeVisible();
+    for (const name of hidden)
+      await expect(
+        name === 'Permissions' ? p.getByText('Permissions', { exact: true }) : column(name),
+      ).toBeHidden();
+    const l = await layout();
+    expect(l.heights).toEqual([rowHeight]);
+    for (const n of l.names) {
+      // All of it, or at least the first few letters.
+      expect(n.width).toBeGreaterThanOrEqual(Math.min(n.full, 60));
+      expect(n.height).toBeLessThanOrEqual(20);
+    }
+    expect(l.overflow).toBe(false);
+    expect(l.outside).toBe(false);
+    await expect(column('Name')).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`explorer-${String(width)}.png`) });
+  }
+
+  // At the narrowest: the filter is a button that opens over the header.
+  await expect(header.getByRole('textbox', { name: 'Filter' })).toBeHidden();
+  await header.getByRole('button', { name: 'Filter', exact: true }).click();
+  const filter = header.getByRole('textbox', { name: 'Filter' });
+  await expect(filter).toBeFocused();
+  await page.keyboard.type('doc');
+  await expect(p.getByRole('option')).toHaveCount(1);
+  expect((await layout()).outside).toBe(false);
+  // Leaving it keeps the filter, marked on the button; Escape in it clears it.
+  await row(p, 'Documents').click();
+  await expect(filter).toBeHidden();
+  await header.getByRole('button', { name: 'Filter: doc' }).click();
+  await expect(filter).toHaveValue('doc');
+  await page.keyboard.press('Escape');
+  await expect(p.getByRole('option')).toHaveCount(10);
+
+  // Sorting by a column the pane leaves out, from the actions.
+  await header.getByRole('button', { name: 'Actions', exact: true }).click();
+  // (From the keyboard: the submenu opens to the left, over the pointer's way.)
+  await page.getByRole('menuitem', { name: 'Sort by' }).press('Enter');
+  await page.getByRole('menuitem', { name: 'Size', exact: true }).press('Enter');
+  await expect(p.getByRole('option').last()).toHaveAccessibleName(/^photo\.jpg/);
+  await header.getByRole('button', { name: 'Actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sort by' }).press('Enter');
+  await page.getByRole('menuitem', { name: 'Descending' }).press('Enter');
+  await expect(p.getByRole('option').last()).toHaveAccessibleName(/^\.bashrc/);
+
+  // The path keeps its last folder; the ones above are in the "…" menu, from the keyboard too.
+  const path = p.getByRole('navigation', { name: 'Path' });
+  await row(p, 'Projects').dblclick();
+  await row(p, 'kit').dblclick();
+  await expect(path.getByRole('button', { name: 'kit', exact: true })).toBeVisible();
+  await expect(path.getByRole('button', { name: 'home', exact: true })).toHaveCount(0);
+  await path.getByRole('button', { name: 'Folders above' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Projects' }).click();
+  await expect(row(p, 'kit')).toBeVisible();
+  await expect(path.getByRole('button', { name: 'Projects', exact: true })).toBeVisible();
+  expect((await layout()).overflow).toBe(false);
+  await page.screenshot({ path: info.outputPath('explorer-160-path.png') });
+});
+
 test('shows hidden files until the setting is turned off', async ({ page }) => {
   // On by default: the file explorer and the project explorer list `~/.bashrc`, and no
   // toggle is left in either.
