@@ -52,6 +52,11 @@ interface FakeSession {
    * in a frame of their own, as through ConPTY); 0: right away.
    */
   late: number;
+  /**
+   * Through ConPTY: what the shell writes is collected here and passed on as one frame (see
+   * `framed`); `null` otherwise.
+   */
+  frame: string | null;
   /** Where the cursor is in `line`, and on which of its lines on screen (as readline keeps it). */
   cursor: number;
   row: number;
@@ -73,7 +78,32 @@ function b64(s: string): string {
 /** What the shell writes (through ConPTY's buffer on Windows). */
 function out(s: FakeSession, text: string) {
   s.screen?.write(text);
-  send(s, text);
+  if (s.frame !== null) s.frame += text;
+  else send(s, text);
+}
+
+/**
+ * Runs `f`; through ConPTY (Windows), what it writes comes as one frame, as ConPTY's renderer
+ * passes on what the console drew: the cursor hidden while it paints, then put where the
+ * console has it (`CSI row;col H`) and shown again. As after PSReadLine accepts a line: it
+ * writes a line break, and ConPTY passes on `CSI ?25l`, CR LF, `CSI row;1H` and `CSI ?25h`.
+ */
+function framed(s: FakeSession, f: () => void) {
+  if (!s.screen || s.frame !== null) {
+    f();
+    return;
+  }
+  s.frame = '';
+  try {
+    f();
+  } finally {
+    const text = s.frame;
+    s.frame = null;
+    if (text) {
+      const { x, y } = s.screen.cursor();
+      send(s, `\x1b[?25l${text}\x1b[${String(y + 1)};${String(x + 1)}H\x1b[?25h`);
+    }
+  }
 }
 
 function send(s: FakeSession, text: string) {
@@ -428,7 +458,13 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       exit = 1;
       break;
     case 'sleep':
+    case 'Start-Sleep': {
+      // Ends that much later (`sleep 1`, `Start-Sleep -Milliseconds 300`).
+      const ms = args.some((a) => /^-m/i.test(a)) ? 1 : 1000;
+      const n = Number.parseFloat(args.find((a) => !a.startsWith('-')) ?? '0');
+      if (n > 0) s.late = Math.round(n * ms);
       break;
+    }
     case 'echo':
       out(s, `${args.join(' ')}\r\n`);
       break;
@@ -521,6 +557,7 @@ export function mockSessionOpen(
     screen: local && windows() ? new ConPtyScreen(req.cols ?? 80, req.rows ?? 24) : null,
     prompted: false,
     late: 0,
+    frame: null,
     cursor: 0,
     row: 0,
   };
@@ -599,8 +636,11 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.line = '';
     } else if (ch === '\r') {
       s.prompted = false;
-      if (s.cursor < s.line.length) moveTo(s, s.line.length);
-      out(s, '\r\n');
+      // As PSReadLine accepts a line: the cursor to its end, then a line break.
+      framed(s, () => {
+        if (s.cursor < s.line.length) moveTo(s, s.line.length);
+        out(s, '\r\n');
+      });
       const line = s.line;
       s.cursor = 0;
       s.row = 0;
@@ -627,11 +667,13 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         return null;
       }
       let result = { alive: true, exit: 0 };
-      for (const [i, part] of parts.entries()) {
-        if (i > 0 && marked && !s.screen && reported(i)) report(part);
-        result = run(s, part);
-        if (!result.alive || s.sudo !== null || s.follow) break;
-      }
+      framed(s, () => {
+        for (const [i, part] of parts.entries()) {
+          if (i > 0 && marked && !s.screen && reported(i)) report(part);
+          result = run(s, part);
+          if (!result.alive || s.sudo !== null || s.follow) break;
+        }
+      });
       const { alive, exit } = result;
       s.line = '';
       // `sudo` waits for its password, `tail -f` runs: the command is still running.
@@ -641,18 +683,23 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         s.late = 0;
         setTimeout(() => {
           if (![...sessions.values()].includes(s)) return;
-          if (marked) out(s, OSC(`133;D;${String(exit)}`));
-          prompt(s);
+          framed(s, () => {
+            if (marked) out(s, OSC(`133;D;${String(exit)}`));
+            prompt(s);
+          });
         }, ms);
         continue;
       }
-      if (marked) out(s, OSC(`133;D;${String(exit)}`));
       if (!alive) {
+        if (marked) out(s, OSC(`133;D;${String(exit)}`));
         sessions.delete(args.id as string);
         s.channel.onmessage({ type: 'closed', reason: null, error: false });
         return null;
       }
-      prompt(s);
+      framed(s, () => {
+        if (marked) out(s, OSC(`133;D;${String(exit)}`));
+        prompt(s);
+      });
     } else if (s.escape) {
       // The rest of an escape sequence (arrow keys, Delete, …).
       s.seq += ch;

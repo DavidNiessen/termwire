@@ -121,6 +121,7 @@ export class ConPtyScreen {
       if (ch === '\r') this.x = 0;
       else if (ch === '\n') this.lineFeed();
       else if (ch === '\b') this.x = Math.max(0, Math.min(this.x, this.cols) - 1);
+      else if (ch === '\t') this.x = Math.min(this.cols - 1, (Math.floor(this.x / 8) + 1) * 8);
       else if (ch >= ' ') {
         if (this.x >= this.cols) {
           this.lineFeed();
