@@ -742,6 +742,33 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
     el.addEventListener('paste', onPaste, true);
 
+    // xterm leaves what was typed in its hidden textarea (only Enter and Ctrl+C empty it), and
+    // after a key an input method took (keyCode 229: a dead key such as ~ on a German Mac, an
+    // accent) it compares the whole textarea with what was there before and can send earlier
+    // text again (xtermjs/xterm.js#6078). It is emptied once nothing is being composed and
+    // xterm has read it; with a screen reader it stays, which reads it.
+    const ta = term.textarea;
+    if (ta) {
+      let composing = false;
+      let sweep: ReturnType<typeof setTimeout> | undefined;
+      const later = () => {
+        clearTimeout(sweep);
+        sweep = setTimeout(() => {
+          if (!composing && ta.value && !term.options.screenReaderMode) ta.value = '';
+        }, 50);
+      };
+      ta.addEventListener('compositionstart', () => {
+        composing = true;
+        clearTimeout(sweep);
+      });
+      ta.addEventListener('compositionend', () => {
+        composing = false;
+        later();
+      });
+      // A key going down cancels it: xterm may be about to compare the textarea (see above).
+      ta.addEventListener('keydown', () => clearTimeout(sweep), true);
+      ta.addEventListener('keyup', later);
+    }
     // A pane of a workspace becomes the focused pane when its terminal gets focus.
     term.textarea?.addEventListener('focus', () => {
       const { tabs } = useApp.getState();

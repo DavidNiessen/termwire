@@ -667,6 +667,75 @@ test('Ctrl+A selects the typed command and typing replaces it', async ({ page, i
   expect(await text()).not.toContain('Linux router');
 });
 
+test('an accent key on macOS sends its character once, and typing leaves nothing behind', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=macos');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  const textarea = page.locator('.xterm-helper-textarea').first();
+  // Capitals and spaces stay in xterm's hidden textarea (xtermjs/xterm.js#6078): emptied after.
+  await page.keyboard.type('echo HI ');
+  await expect.poll(() => textarea.inputValue()).toBe('');
+  // ~ on a German Mac (⌥N, a dead key) and then 7, in the order Safari sends the events.
+  const sent = await page.evaluate(async () => {
+    const w = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (cmd: string, args: { data?: string }) => Promise<unknown> };
+    };
+    const writes: string[] = [];
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = (cmd, args) => {
+      if (cmd === 'session_write') writes.push(args.data ?? '');
+      return invoke(cmd, args);
+    };
+    const ta = document.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')!;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const key = (type: string, k: string, code: string, keyCode: number, altKey = false) => {
+      const e = new KeyboardEvent(type, { key: k, code, altKey, bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'keyCode', { get: () => keyCode });
+      ta.dispatchEvent(e);
+    };
+    const composition = (type: string, data: string) =>
+      ta.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
+    for (let i = 0; i < 2; i++) {
+      key('keydown', 'Dead', 'KeyN', 229, true);
+      composition('compositionstart', '');
+      ta.value += '~';
+      composition('compositionupdate', '~');
+      await sleep(20);
+      key('keyup', 'Dead', 'KeyN', 78, true);
+      composition('compositionend', '~');
+      key('keydown', '7', 'Digit7', 229);
+      ta.value += '7';
+      ta.dispatchEvent(
+        new InputEvent('input', {
+          inputType: 'insertText',
+          data: '7',
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      await sleep(20);
+      key('keyup', '7', 'Digit7', 55);
+      await sleep(150);
+    }
+    w.__TAURI_INTERNALS__.invoke = invoke;
+    return writes;
+  });
+  expect(sent).toEqual(['~7', '~7']);
+  await expect.poll(() => textarea.inputValue()).toBe('');
+  await expect.poll(text).toContain('echo HI ~7~7');
+});
+
 test('Shift with the arrows selects in the typed command on macOS', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await page.goto('/?platform=macos');
