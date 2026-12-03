@@ -31,7 +31,6 @@ import type {
   CreateVaultRequest,
   MethodsInfo,
   UnlockRequest,
-  LspServerPref,
 } from './index';
 import type {
   DefaultTerminalStatus_Serialize as DefaultTerminalStatus,
@@ -1296,7 +1295,7 @@ const handlers: Record<string, Handler> = {
   },
   get_settings: (a) => db.settings.get(a.name as string) ?? null,
   // Language servers: see mockLsp.ts.
-  ...lspHandlers(() => (db.settings.get('editor-lsp') ?? {}) as { servers?: LspServerPref[] }),
+  ...lspHandlers(() => db.settings.get('editor-lsp') ?? {}),
   save_settings: (a) => {
     db.settings.set(a.name as string, a.value);
     emit('settings');

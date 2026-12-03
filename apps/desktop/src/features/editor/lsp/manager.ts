@@ -78,6 +78,8 @@ export const useLsp = create<LspStore>()(() => ({ servers: null, states: {}, byU
 const clients = new Map<string, LanguageClient>();
 const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const offered = new Set<string>();
+/** Documents (by URI) whose server was just installed for them: start it without the toast. */
+const startAfterInstall = new Set<string>();
 let monacoRef: MonacoApi | null = null;
 const watching: IDisposable[] = [];
 let tsOff = false;
@@ -118,7 +120,16 @@ export async function refreshServers(): Promise<void> {
   }
   const m = monacoRef;
   if (!m) return;
-  for (const model of m.editor.getModels()) void consider(model);
+  await Promise.all(m.editor.getModels().map((model) => consider(model)));
+}
+
+/**
+ * Once a server for document `uri` is installed (Termwire's own install, from its status line):
+ * start it there, asking to trust the folder first if needed. `false` forgets the request.
+ */
+export function startWhenInstalled(uri: string, on = true): void {
+  if (on) startAfterInstall.add(uri);
+  else startAfterInstall.delete(uri);
 }
 
 function serverFor(languageId: string): LspServerInfo | undefined {
@@ -186,9 +197,14 @@ async function consider(model: editor.ITextModel): Promise<void> {
     return;
   }
   const prefs = await loadPrefs();
+  const justInstalled = startAfterInstall.delete(uriKey);
   if (!trustedIn(prefs, root)) {
     setState(key, { serverId: server.id, name: server.name, root, status: 'untrusted' });
-    offer(key, server, root);
+    if (justInstalled) {
+      // The user asked for this server a moment ago: ask about the folder right away.
+      offered.add(key);
+      void trustAndStart(key);
+    } else offer(key, server, root);
     return;
   }
   await startClient(key, server, root);
@@ -442,33 +458,30 @@ interface Defaults {
 /** Starts watching models (once Monaco is loaded). */
 export function startLsp(monaco: MonacoApi): void {
   if (monacoRef) return;
-  // The mock core runs no servers: only their list (for the install hint).
-  if (isMockIpc()) {
-    if (useLsp.getState().servers === null) void refreshServers();
-    return;
-  }
   monacoRef = monaco;
   initKinds(monaco);
-  // Definitions in files that are not open: open them in the editor.
-  watching.push(
-    monaco.editor.registerEditorOpener({
-      openCodeEditor: (_source, resource, selection) => {
-        if (resource.scheme !== 'file') return false;
-        const pos =
-          selection && 'startLineNumber' in selection
-            ? { line: selection.startLineNumber, column: selection.startColumn }
-            : selection && 'lineNumber' in selection
-              ? { line: selection.lineNumber, column: selection.column }
-              : undefined;
-        openInEditor({
-          source: { type: 'local' },
-          path: resource.fsPath,
-          ...(pos ? { line: pos.line, column: pos.column } : {}),
-        });
-        return true;
-      },
-    }),
-  );
+  // Definitions in files that are not open: open them in the editor (the mock core's servers
+  // answer nothing that leads there).
+  if (!isMockIpc())
+    watching.push(
+      monaco.editor.registerEditorOpener({
+        openCodeEditor: (_source, resource, selection) => {
+          if (resource.scheme !== 'file') return false;
+          const pos =
+            selection && 'startLineNumber' in selection
+              ? { line: selection.startLineNumber, column: selection.startColumn }
+              : selection && 'lineNumber' in selection
+                ? { line: selection.lineNumber, column: selection.column }
+                : undefined;
+          openInEditor({
+            source: { type: 'local' },
+            path: resource.fsPath,
+            ...(pos ? { line: pos.line, column: pos.column } : {}),
+          });
+          return true;
+        },
+      }),
+    );
   const watch = (model: editor.ITextModel) => {
     void consider(model);
     watching.push(model.onDidChangeLanguage(() => void consider(model)));

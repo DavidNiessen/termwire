@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Settings → Editor → Language servers (this device only): which servers are installed and
- * on, the command of each, servers of your own, and the folders they may run in.
+ * Settings → Editor → Language servers (this device only): which servers are installed (by
+ * Termwire, on the PATH or with your own command) and on; installing, updating and removing the
+ * ones Termwire manages, and its Node.js runtime; the command of each, servers of your own, and
+ * the folders they may run in.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderX, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Download, FolderX, Loader2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -14,10 +16,109 @@ import { Badge, Switch } from '@/components/ui/controls';
 import { Field, Input } from '@/components/ui/input';
 import { Card, useSettingsMatch } from '@/components/ui/misc';
 import { Dialog } from '@/components/ui/overlay';
+import { askConfirm } from '@/components/ask';
 import { commands, errorMessage, type LspServerInfo, type LspServerPref } from '@/lib/ipc';
 
 import { LSP_SETTINGS_CARD } from './install';
+import {
+  cancelInstall,
+  formatBytes,
+  installServer,
+  percent,
+  serverStatus,
+  uninstallAll,
+  uninstallServer,
+  useLspInstalls,
+  type ServerStatus,
+} from './installs';
+import { LspInstallDialog } from './LspInstall';
 import { LSP_DOC, loadPrefs, savePrefs, type LspPrefs } from './manager';
+
+const BADGE: Record<ServerStatus, 'success' | 'warning' | 'info' | 'neutral'> = {
+  managed: 'success',
+  update: 'warning',
+  path: 'success',
+  custom: 'info',
+  needs: 'neutral',
+  unsupported: 'neutral',
+  available: 'neutral',
+  missing: 'neutral',
+};
+
+/** Install, update or remove Termwire's install of `s`, or its progress. */
+function ManagedActions({ server: s, status }: { server: LspServerInfo; status: ServerStatus }) {
+  const { t } = useTranslation();
+  const progress = useLspInstalls((st) => st[s.id]);
+  const m = s.managed;
+  if (!m) return null;
+  if (progress || m.installing) {
+    const pct = percent(progress);
+    return (
+      <span className="text-muted flex items-center gap-1.5 text-xs" data-lsp-installing>
+        <Loader2 className="size-3.5 animate-spin" />
+        <span
+          role="progressbar"
+          aria-label={t('lsp.installing', { name: s.name })}
+          aria-valuenow={pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          {`${String(pct)}%`}
+        </span>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={t('lsp.cancelInstall', { name: s.name })}
+          title={t('lsp.cancelInstall', { name: s.name })}
+          onClick={() => cancelInstall(s.id)}
+        >
+          <X className="size-3.5" />
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <>
+      {m.available && !m.installed ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={t('lsp.installServer', { server: s.name })}
+          title={t('lsp.enableHint', {
+            server: s.name,
+            size: m.needsNode ? '' : ` (${formatBytes(m.downloadSize)})`,
+          })}
+          onClick={() => void installServer(s)}
+        >
+          <Download className="size-3.5" />
+          {t('lsp.installButton')}
+        </Button>
+      ) : null}
+      {status === 'update' && m.available ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={t('lsp.updateServer', { server: s.name, version: m.version })}
+          onClick={() => void installServer(s)}
+        >
+          <RefreshCw className="size-3.5" />
+          {t('lsp.updateButton')}
+        </Button>
+      ) : null}
+      {m.installed ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-danger"
+          aria-label={t('lsp.uninstallServer', { server: s.name })}
+          onClick={() => void uninstallServer(s.id)}
+        >
+          {t('lsp.uninstallButton')}
+        </Button>
+      ) : null}
+    </>
+  );
+}
 
 /** Splits a command line into words (double quotes group words). */
 export function splitCommand(line: string): string[] {
@@ -107,22 +208,53 @@ function ServerRow({
   const { t } = useTranslation();
   const match = useSettingsMatch(s.name, s.languages.join(' '), s.command, t('lsp.title'));
   const removeLabel = s.builtin ? t('lsp.resetServer') : t('lsp.removeServer');
+  const status = serverStatus(s);
+  const [own, setOwn] = useState(false);
+  const m = s.managed;
+  const managedLine = m?.installed
+    ? [
+        t('lsp.managedVersion', { version: m.installed }),
+        formatBytes(m.disk),
+        status === 'update' ? t('lsp.updateTo', { version: m.version }) : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
   return (
-    <div data-setting hidden={!match} className="flex min-h-12 items-center gap-3 py-2">
+    <div
+      data-setting
+      data-lsp-server={s.id}
+      data-lsp-status={status}
+      hidden={!match}
+      className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-2"
+    >
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-[13.5px] font-bold">
           <span className="truncate">{s.name}</span>
-          {s.path ? (
-            <Badge tone="success">{t('lsp.installed')}</Badge>
-          ) : (
-            <Badge tone="neutral">{t('lsp.notInstalled')}</Badge>
-          )}
+          <Badge tone={BADGE[status]}>
+            {status === 'needs'
+              ? t('lsp.badge.needs', { toolchain: s.needs })
+              : t(`lsp.badge.${status}`)}
+          </Badge>
         </div>
         <div className="text-muted mt-0.5 truncate text-xs" title={s.path ?? undefined}>
           {s.languages.join(', ')} ·{' '}
-          <span className="font-mono">{[s.command, ...s.args].join(' ')}</span>
+          {status === 'managed' || status === 'update' ? (
+            <span>{managedLine}</span>
+          ) : (
+            <span className="font-mono">{[s.command, ...s.args].join(' ')}</span>
+          )}
+          {status !== 'managed' && status !== 'update' && managedLine ? (
+            <span> · {managedLine}</span>
+          ) : null}
         </div>
       </div>
+      <ManagedActions server={s} status={status} />
+      {!s.path && status !== 'available' ? (
+        <Button size="sm" variant="ghost" onClick={() => setOwn(true)}>
+          {t('lsp.useOwn')}
+        </Button>
+      ) : null}
       <Button
         size="icon-sm"
         variant="ghost"
@@ -144,6 +276,74 @@ function ServerRow({
         </Button>
       ) : null}
       <Switch label={s.name} checked={s.enabled} onCheckedChange={onToggle} />
+      {own ? <LspInstallDialog server={s} onClose={() => setOwn(false)} /> : null}
+    </div>
+  );
+}
+
+/** Termwire's folder: the Node.js runtime, the space used, removing everything. */
+function ManagedFolder() {
+  const { t } = useTranslation();
+  const status = useQuery({
+    queryKey: ['lspManaged'],
+    queryFn: () => commands.lspManagedStatus(),
+  }).data;
+  const match = useSettingsMatch('Node.js', t('lsp.runtime'), t('lsp.removeAll'));
+  if (!status?.supported) return null;
+  const node = status.node;
+  return (
+    <div data-setting hidden={!match} className="border-border mt-2 grid gap-2 border-t pt-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-lsp-runtime>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-[13.5px] font-bold">
+            <span>{t('lsp.runtime')}</span>
+            <Badge tone={node.installed ? 'success' : 'neutral'}>
+              {node.installed
+                ? t('lsp.managedVersion', { version: node.installed })
+                : t('lsp.badge.available')}
+            </Badge>
+          </div>
+          <div className="text-muted mt-0.5 text-xs">
+            {node.installed
+              ? `${t('lsp.runtimeHint', { version: node.version })} · ${formatBytes(node.disk)}`
+              : t('lsp.runtimeHint', { version: node.version })}
+          </div>
+        </div>
+        {node.installed ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-danger"
+            aria-label={t('lsp.uninstallServer', { server: 'Node.js' })}
+            onClick={() => void uninstallServer('node')}
+          >
+            {t('lsp.uninstallButton')}
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="text-subtle min-w-0 flex-1 truncate text-xs" title={status.folder}>
+          {t('lsp.diskUsed', { size: formatBytes(status.disk) })} ·{' '}
+          <span className="font-mono">{status.folder}</span>
+        </p>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-danger"
+          disabled={status.disk === 0}
+          onClick={() =>
+            void askConfirm({
+              title: t('lsp.removeAllTitle'),
+              description: t('lsp.removeAllBody', { size: formatBytes(status.disk) }),
+              confirm: t('lsp.removeAll'),
+              danger: true,
+            }).then((ok) => (ok ? uninstallAll() : undefined))
+          }
+        >
+          <Trash2 className="size-3.5" />
+          {t('lsp.removeAll')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -214,6 +414,7 @@ export function LspSettingsCard() {
             />
           ))}
         </div>
+        <ManagedFolder />
       </Card>
       <Card title={t('lsp.trustedTitle')}>
         <p className="text-muted mb-2 text-[12.5px]">{t('lsp.trustedIntro')}</p>

@@ -161,9 +161,9 @@ async function install(a: Record<string, unknown>): Promise<string> {
   if (!k || !version) throw { code: 'notFound', message: `Termwire does not install ${id}` };
   if (installing.has(id))
     throw { code: 'conflict', message: 'this language server is already being installed' };
-  let cancelled = false;
+  const run = { cancelled: false };
   installing.set(id, () => {
-    cancelled = true;
+    run.cancelled = true;
   });
   try {
     const node = id === 'typescript' || id === 'pyright';
@@ -178,7 +178,7 @@ async function install(a: Record<string, unknown>): Promise<string> {
       });
     for (const p of steps) {
       await sleep(120);
-      if (cancelled) throw { code: 'cancelled', message: 'cancelled' };
+      if (run.cancelled) throw { code: 'cancelled', message: 'cancelled' };
       if (p.step === 'packages' && runtime) installed.set('node', NODE.version);
       if (failNext.has(id) && (p.fraction ?? 0) > 0.5) {
         failNext.delete(id);
@@ -239,7 +239,10 @@ export function lspHandlers(prefs: () => { servers?: LspServerPref[] }): Record<
     lsp_start: (a) => {
       const server = servers(prefs()).find((s) => s.id === a.serverId && s.enabled);
       if (!server?.path)
-        throw { code: 'notFound', message: `${server?.command ?? a.serverId} is not installed` };
+        throw {
+          code: 'notFound',
+          message: `${server?.command ?? String(a.serverId)} is not installed`,
+        };
       const id = `mock-lsp-${nextSession++}`;
       sessions.set(id, a.channel as MockChannel<unknown>);
       return id;
