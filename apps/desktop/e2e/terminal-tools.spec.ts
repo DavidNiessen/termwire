@@ -11,8 +11,12 @@ const text = (page: Page) =>
   page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
 
 /** Unlocks the mock vault and opens a terminal on the router host. */
-async function openRouter(page: Page, settings?: Record<string, unknown>) {
-  await page.goto('/?platform=linux');
+async function openRouter(
+  page: Page,
+  settings?: Record<string, unknown>,
+  url = '/?platform=linux',
+) {
+  await page.goto(url);
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   if (settings) {
@@ -173,10 +177,7 @@ const promptLine = (page: Page) =>
     return (scr.rows[scr.cursor] ?? '').replace(/^.*?\$ ?/, '').trimEnd();
   });
 
-test('↑ at an empty prompt opens the command history above it, as in Warp', async ({
-  page,
-  isMobile,
-}) => {
+test('↑ at an empty prompt opens the command history above it', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   // The suggestion list only on Tab: ↑ is not the list's while typing.
   await openRouter(page, { suggestMode: 'tab' });
@@ -282,6 +283,90 @@ test('↑ at an empty prompt opens the command history above it, as in Warp', as
   await expect(popup).toBeHidden();
 });
 
+test('the command history stays small and scrolls through all of it', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  // A long history: more than is loaded at first.
+  await openRouter(page, { suggestMode: 'tab' }, '/?platform=linux&history=2500');
+  const popup = page.getByTestId('history-popup');
+  const list = popup.getByRole('listbox');
+  const options = popup.getByRole('option');
+  const selected = popup.locator('[role="option"][aria-selected="true"]');
+  /** Whether `el` is in view in the list (not cut off). */
+  const inView = (el: typeof selected) =>
+    el.evaluate((row) => {
+      const box = row.getBoundingClientRect();
+      const view = row.parentElement?.getBoundingClientRect();
+      return Boolean(view && box.top >= view.top - 1 && box.bottom <= view.bottom + 1);
+    });
+  /** The popup's height, its list's and the pane's. */
+  const sizes = () =>
+    popup.evaluate((el) => ({
+      popup: el.getBoundingClientRect().height,
+      list: el.querySelector('[role="listbox"]')?.clientHeight ?? 0,
+      pane: el.parentElement?.clientHeight ?? 0,
+    }));
+  const capped = async () => {
+    const s = await sizes();
+    // Eight rows at most (30 px each and the list's padding), at most 40% of the pane.
+    expect(s.list).toBeLessThanOrEqual(8 * 30 + 8);
+    expect(s.popup).toBeLessThanOrEqual(s.pane * 0.4 + 1);
+  };
+
+  await page.keyboard.press('ArrowUp');
+  await expect(popup).toBeVisible();
+  await expect(popup).toHaveAttribute('data-placement', 'above');
+  await capped();
+  // The most recent next to the prompt, chosen and in view; only the rows in view are drawn.
+  await expect(selected).toContainText('systemctl status nginx');
+  expect(await inView(selected)).toBe(true);
+  expect(await options.count()).toBeLessThan(40);
+  await expect(options.first()).toHaveAttribute('aria-setsize', /^\d{4}$/);
+
+  // ↑ goes through older commands, the chosen one kept in view.
+  for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowUp');
+  await expect(selected).toContainText('echo older 27');
+  expect(await inView(selected)).toBe(true);
+  await capped();
+  // Esc and ↑ again: back at the most recent.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ArrowUp');
+  await expect(selected).toContainText('systemctl status nginx');
+  expect(await inView(selected)).toBe(true);
+
+  // The wheel scrolls back to the oldest command, loading the rest of the history on the way.
+  const box = await list.boundingBox();
+  if (!box) throw new Error('no list');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // The pointer on a row chooses it.
+  const chosen = () => popup.getByRole('combobox').getAttribute('aria-activedescendant');
+  const hovered = await chosen();
+  const oldest = options.filter({
+    has: page.locator('.font-mono', { hasText: /^echo older 2500$/ }),
+  });
+  await expect
+    .poll(
+      async () => {
+        await page.mouse.wheel(0, -20_000);
+        return (await oldest.count()) > 0 && (await inView(oldest));
+      },
+      { timeout: 20_000, intervals: [200] },
+    )
+    .toBe(true);
+  await expect(options.first()).toHaveAttribute('aria-setsize', '2504');
+  expect(await options.count()).toBeLessThan(40);
+  await capped();
+  // The chosen command (scrolled out of view) stayed chosen: ↑ chooses the one before it,
+  // scrolled back into view.
+  expect(await chosen()).toBe(hovered);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(chosen).not.toBe(hovered);
+  await expect(selected).toBeVisible();
+  expect(await inView(selected)).toBe(true);
+});
+
 test('shows a notification a program sends with OSC 9', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
@@ -336,10 +421,7 @@ test('screen reader support exposes the output to assistive technology', async (
   await expect(page.locator('.xterm-accessibility-tree')).toContainText('deploy@router');
 });
 
-test('a block menu copies, filters, finds, bookmarks and splits, as in Warp', async ({
-  page,
-  isMobile,
-}) => {
+test('a block menu copies, filters, finds, bookmarks and splits', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
   await page.keyboard.type('ls\r');
@@ -1232,7 +1314,7 @@ test('a saved host keeps the answer about shell integration', async ({ page, isM
   await expect(dialog).toHaveCount(0);
 });
 
-test('output of a background job is a block of its own, as in Warp', async ({ page, isMobile }) => {
+test('output of a background job is a block of its own', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
   const cards = page.getByTestId('block-card');
@@ -1292,7 +1374,7 @@ test('the prompt stays at the bottom while scrolling back through the blocks', a
   expect(await fromBottom()).toBeGreaterThan(300);
   await expect.poll(gap).toBeLessThan(2);
   await expect(live).toHaveClass(/vp-live-floating/);
-  // …and Enter runs the command and goes back down to the prompt, as in Warp.
+  // …and Enter runs the command and goes back down to the prompt.
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('block-card').filter({ hasText: 'echo still here' })).toHaveCount(
     1,
@@ -1602,7 +1684,7 @@ test('input position: classic follows the output down from the top', async ({ pa
   await page.screenshot({ path: 'test-results/input-classic.png' });
 });
 
-test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isMobile }) => {
+test('draws Termwire’s prompt with context chips', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await page.goto('/?platform=linux&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
@@ -1647,7 +1729,7 @@ test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isM
   // The line typed on starts at the left edge, under the chips.
   await page.keyboard.type('echo hi\r');
   const card = page.getByTestId('block-card').filter({ hasText: 'echo hi' });
-  // Earlier prompts show the values as text, with how long the command ran (as Warp).
+  // Earlier prompts show the values as text, with how long the command ran.
   await expect(card.locator('[data-variant="text"] [data-chip]')).toHaveText([
     '~',
     'git:(main)',

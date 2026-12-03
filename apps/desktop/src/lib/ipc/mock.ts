@@ -1162,13 +1162,26 @@ const handlers: Record<string, Handler> = {
     if (target) target.lastSyncAt = Date.now();
     return { uploaded: 0, applied: 0, issues: [] };
   },
-  history_list: () =>
-    MOCK_HISTORY.map((command, i) => ({
-      command,
-      count: 12 - i * 3,
-      // Two hours, a day, three days and two weeks ago.
-      lastUsed: Math.floor(Date.now() / 1000) - ([2, 24, 72, 336][i] ?? 1) * 3600,
-    })).filter((h) => !removedHistory.has(h.command)),
+  history_list: (a) => {
+    const now = Math.floor(Date.now() / 1000);
+    // `?history=N`: as many older commands besides (a long history).
+    const older = Number(new URLSearchParams(window.location.search).get('history') ?? 0);
+    return [
+      ...MOCK_HISTORY.map((command, i) => ({
+        command,
+        count: 12 - i * 3,
+        // Two hours, a day, three days and two weeks ago.
+        lastUsed: now - ([2, 24, 72, 336][i] ?? 1) * 3600,
+      })),
+      ...Array.from({ length: older }, (_, i) => ({
+        command: `echo older ${String(i + 1)}`,
+        count: 1,
+        lastUsed: now - (400 + i) * 3600,
+      })),
+    ]
+      .filter((h) => !removedHistory.has(h.command))
+      .slice(0, a.limit as number);
+  },
   history_remove: (a) => {
     removedHistory.add(a.command as string);
     return null;
