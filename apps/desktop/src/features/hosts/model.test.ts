@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { allTags, groupPath, hostCounts, hostsInView, isWithin, newGroup, newHost } from './model';
+import {
+  allTags,
+  groupPath,
+  hostCounts,
+  hostsInView,
+  inheritedTerminal,
+  isWithin,
+  newGroup,
+  newHost,
+} from './model';
 
 function fixture() {
   const prod = { ...newGroup(null), label: 'Prod' };
@@ -19,6 +28,26 @@ describe('host model', () => {
     expect(groupPath(groups, eu.id).map((g) => g.label)).toEqual(['Prod', 'EU']);
     expect(isWithin(groups, eu.id, prod.id)).toBe(true);
     expect(isWithin(groups, prod.id, eu.id)).toBe(false);
+  });
+
+  it('inherits terminal theme and font size per field from the closest group', () => {
+    const { groups, hosts, prod, eu } = fixture();
+    const [web, db, pi] = hosts;
+    if (!web || !db || !pi) throw new Error('fixture');
+    prod.config.terminal = { ...prod.config.terminal, theme: 'ember', fontSize: 16 };
+    eu.config.terminal = { ...eu.config.terminal, fontSize: 18 };
+    // The closest group wins for each field on its own.
+    expect(inheritedTerminal(web, groups)).toEqual({ theme: 'ember', fontSize: 18 });
+    expect(inheritedTerminal(db, groups)).toEqual({ theme: 'ember', fontSize: 16 });
+    // The host's own value wins over its groups'.
+    web.config.terminal = { ...web.config.terminal, theme: 'glacier' };
+    expect(inheritedTerminal(web, groups)).toEqual({ theme: 'glacier', fontSize: 18 });
+    // Nothing set anywhere: null, so the app setting applies.
+    expect(inheritedTerminal(pi, groups)).toEqual({ theme: null, fontSize: null });
+    expect(inheritedTerminal({ ...pi, group: null }, groups)).toEqual({
+      theme: null,
+      fontSize: null,
+    });
   });
 
   it('tolerates cycles', () => {
