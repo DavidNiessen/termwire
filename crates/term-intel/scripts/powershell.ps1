@@ -113,6 +113,25 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     $Global:__VpStops = $true
   } catch {}
+  # `command &` runs it as a job in PowerShell 7. Windows PowerShell 5.1 does not know it: there
+  # it runs as `Start-Job` in the current folder (history keeps the line as typed).
+  function Global:__VpBackground([string]$line) {
+    if ($PSVersionTable.PSVersion.Major -ge 6) { return $line }
+    $tokens = $null
+    $errors = $null
+    $null = [Management.Automation.Language.Parser]::ParseInput($line, [ref]$tokens, [ref]$errors)
+    $cmd = $line.TrimEnd()
+    if ($errors.Count -ne 1 -or $errors[0].ErrorId -ne 'AmpersandNotAllowed' -or
+        $errors[0].Extent.StartOffset -ne $cmd.Length - 1) { return $line }
+    $cmd = $cmd.Substring(0, $cmd.Length - 1)
+    $loc = $executionContext.SessionState.Path.CurrentLocation
+    if ($loc.Provider.Name -eq 'FileSystem') {
+      $dir = $loc.ProviderPath.Replace("'", "''")
+      $cmd = "Set-Location -LiteralPath '$dir'; $cmd"
+    }
+    $cmd = $cmd.Replace("'", "''")
+    "Start-Job -ScriptBlock ([scriptblock]::Create('$cmd'))"
+  }
   function Global:prompt {
     $ok = $global:?
     $code = $global:LASTEXITCODE
@@ -176,7 +195,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $Global:__VpExit = $global:LASTEXITCODE
       $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
       [Console]::Write("$([char]27)]633;E;$(__VpEsc $line);$n$([char]7)$([char]27)]633;C$([char]7)")
-      $line
+      __VpBackground $line
     }
   }
   # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log FILE`: opened in
