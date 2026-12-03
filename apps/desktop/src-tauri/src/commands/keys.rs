@@ -338,6 +338,12 @@ pub fn key_discard_picked() {
     *PICKED_KEY.lock() = None;
 }
 
+/// Forgets a chosen key file when the vault locks: its private key must not stay in memory
+/// once everything else secret is gone.
+pub(crate) fn forget_picked_on_lock() {
+    *PICKED_KEY.lock() = None;
+}
+
 /// Maps a security key error to a command error the UI can act on.
 #[cfg_attr(mobile, allow(dead_code))]
 fn map_hw(e: hw_keys::Error) -> CmdError {

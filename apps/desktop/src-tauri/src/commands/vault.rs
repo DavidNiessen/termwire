@@ -982,6 +982,7 @@ async fn lock_inner(app: &tauri::AppHandle) {
     app.state::<crate::lsp::LspState>().stop_all();
     app.state::<crate::commands::complete::CompletionState>()
         .clear();
+    crate::commands::keys::forget_picked_on_lock();
     {
         let state = app.state::<AppState>();
         let mut slot = state.vault.lock();
