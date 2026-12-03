@@ -11,8 +11,12 @@ const text = (page: Page) =>
   page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
 
 /** Unlocks the mock vault and opens a terminal on the router host. */
-async function openRouter(page: Page, settings?: Record<string, unknown>) {
-  await page.goto('/?platform=linux');
+async function openRouter(
+  page: Page,
+  settings?: Record<string, unknown>,
+  url = '/?platform=linux',
+) {
+  await page.goto(url);
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   if (settings) {
@@ -277,6 +281,90 @@ test('↑ at an empty prompt opens the command history above it', async ({ page,
   await page.locator('.xterm-helper-textarea').first().focus();
   await page.keyboard.press('ArrowUp');
   await expect(popup).toBeHidden();
+});
+
+test('the command history stays small and scrolls through all of it', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  // A long history: more than is loaded at first.
+  await openRouter(page, { suggestMode: 'tab' }, '/?platform=linux&history=2500');
+  const popup = page.getByTestId('history-popup');
+  const list = popup.getByRole('listbox');
+  const options = popup.getByRole('option');
+  const selected = popup.locator('[role="option"][aria-selected="true"]');
+  /** Whether `el` is in view in the list (not cut off). */
+  const inView = (el: typeof selected) =>
+    el.evaluate((row) => {
+      const box = row.getBoundingClientRect();
+      const view = row.parentElement?.getBoundingClientRect();
+      return Boolean(view && box.top >= view.top - 1 && box.bottom <= view.bottom + 1);
+    });
+  /** The popup's height, its list's and the pane's. */
+  const sizes = () =>
+    popup.evaluate((el) => ({
+      popup: el.getBoundingClientRect().height,
+      list: el.querySelector('[role="listbox"]')?.clientHeight ?? 0,
+      pane: el.parentElement?.clientHeight ?? 0,
+    }));
+  const capped = async () => {
+    const s = await sizes();
+    // Eight rows at most (30 px each and the list's padding), at most 40% of the pane.
+    expect(s.list).toBeLessThanOrEqual(8 * 30 + 8);
+    expect(s.popup).toBeLessThanOrEqual(s.pane * 0.4 + 1);
+  };
+
+  await page.keyboard.press('ArrowUp');
+  await expect(popup).toBeVisible();
+  await expect(popup).toHaveAttribute('data-placement', 'above');
+  await capped();
+  // The most recent next to the prompt, chosen and in view; only the rows in view are drawn.
+  await expect(selected).toContainText('systemctl status nginx');
+  expect(await inView(selected)).toBe(true);
+  expect(await options.count()).toBeLessThan(40);
+  await expect(options.first()).toHaveAttribute('aria-setsize', /^\d{4}$/);
+
+  // ↑ goes through older commands, the chosen one kept in view.
+  for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowUp');
+  await expect(selected).toContainText('echo older 27');
+  expect(await inView(selected)).toBe(true);
+  await capped();
+  // Esc and ↑ again: back at the most recent.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ArrowUp');
+  await expect(selected).toContainText('systemctl status nginx');
+  expect(await inView(selected)).toBe(true);
+
+  // The wheel scrolls back to the oldest command, loading the rest of the history on the way.
+  const box = await list.boundingBox();
+  if (!box) throw new Error('no list');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // The pointer on a row chooses it.
+  const chosen = () => popup.getByRole('combobox').getAttribute('aria-activedescendant');
+  const hovered = await chosen();
+  const oldest = options.filter({
+    has: page.locator('.font-mono', { hasText: /^echo older 2500$/ }),
+  });
+  await expect
+    .poll(
+      async () => {
+        await page.mouse.wheel(0, -20_000);
+        return (await oldest.count()) > 0 && (await inView(oldest));
+      },
+      { timeout: 20_000, intervals: [200] },
+    )
+    .toBe(true);
+  await expect(options.first()).toHaveAttribute('aria-setsize', '2504');
+  expect(await options.count()).toBeLessThan(40);
+  await capped();
+  // The chosen command (scrolled out of view) stayed chosen: ↑ chooses the one before it,
+  // scrolled back into view.
+  expect(await chosen()).toBe(hovered);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(chosen).not.toBe(hovered);
+  await expect(selected).toBeVisible();
+  expect(await inView(selected)).toBe(true);
 });
 
 test('shows a notification a program sends with OSC 9', async ({ page, isMobile }) => {
@@ -841,18 +929,35 @@ test('clicking or selecting in a block does not move the view', async ({ page, i
  * animation callbacks, where the terminal draws, and before the paint): the text it shows, where
  * the row with `typed` is, whether the running header shows, and whether a card has `typed`.
  */
+interface LiveSample {
+  text: string;
+  typedY: number | null;
+  header: boolean;
+  card: boolean;
+  /** Cards shown. */
+  cards: number;
+  /** The live part's top and bottom edges. */
+  live: [number, number];
+  /** Where the caret is drawn (its cell's top left), `null` where it is not to be seen. */
+  caret: { x: number; y: number } | null;
+}
+
+/**
+ * Samples the live part every frame (after layout, before paint): its lines, where the line
+ * with `typed` and the caret are, and whether a card with `typed` exists yet.
+ */
 async function sampleLive(page: Page, typed: string) {
   await page.evaluate((typed) => {
-    interface Sample {
-      text: string;
-      typedY: number | null;
-      header: boolean;
-      card: boolean;
-    }
     const w = window as unknown as {
-      __samples: Sample[];
+      __samples: LiveSample[];
       __sampling: boolean;
-      __terminalScreen: () => { rows: string[]; cursor: number } | null;
+      __terminalScreen: () => {
+        rows: string[];
+        cursor: number;
+        cursorX: number;
+        cols: number;
+        caretHidden: boolean;
+      } | null;
     };
     w.__samples = [];
     w.__sampling = true;
@@ -865,25 +970,40 @@ async function sampleLive(page: Page, typed: string) {
       const part = live.getBoundingClientRect();
       const lines: { text: string; y: number }[] = [];
       const held = live.querySelector('[data-testid="held-prompt"]');
+      const box = screenEl.getBoundingClientRect();
+      const cell = box.height / screen.rows.length;
+      const shown = !held && getComputedStyle(host).opacity !== '0';
       if (held) {
         for (const el of held.querySelectorAll('.vp-card-line'))
           lines.push({ text: el.textContent, y: el.getBoundingClientRect().top });
-      } else if (getComputedStyle(host).opacity !== '0') {
-        const box = screenEl.getBoundingClientRect();
-        const cell = box.height / screen.rows.length;
+      } else if (shown) {
         screen.rows.forEach((text, i) => {
           const y = box.top + i * cell;
           if (y >= part.top - 1 && y + cell <= part.bottom + 1) lines.push({ text, y });
         });
       }
-      const hit = lines.find((l) => l.text.includes(typed));
+      // The caret as drawn: not hidden, and (part of) its cell inside the live part, which
+      // cuts off what is outside it.
+      const caretY = box.top + screen.cursor * cell;
+      const caretX =
+        box.left + (Math.min(screen.cursorX, screen.cols - 1) * box.width) / screen.cols;
+      const seen =
+        shown &&
+        !screen.caretHidden &&
+        caretY + cell > part.top + 1 &&
+        caretY < part.bottom - 1 &&
+        screen.cursor >= 0 &&
+        screen.cursor < screen.rows.length;
+      const hit = typed ? lines.find((l) => l.text.includes(typed)) : undefined;
+      const cards = [...document.querySelectorAll('[data-testid="block-card"]')];
       w.__samples.push({
         text: lines.map((l) => l.text).join('\n'),
         typedY: hit ? hit.y : null,
         header: Boolean(live.querySelector('.vp-live-head')),
-        card: [...document.querySelectorAll('[data-testid="block-card"]')].some((c) =>
-          c.textContent.includes(typed),
-        ),
+        card: typed ? cards.some((c) => c.textContent.includes(typed)) : false,
+        cards: cards.length,
+        live: [part.top, part.bottom],
+        caret: seen ? { x: Math.round(caretX), y: Math.round(caretY) } : null,
       });
     };
     const probe = document.createElement('div');
@@ -904,19 +1024,54 @@ async function sampleLive(page: Page, typed: string) {
     };
     requestAnimationFrame(frame);
   }, typed);
-  return async () => {
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __samples: unknown[] }).__samples.length),
+    )
+    .toBeGreaterThan(2);
+  return async (): Promise<LiveSample[]> => {
     await page.evaluate(() => {
       (window as unknown as { __sampling: boolean }).__sampling = false;
     });
-    return page.evaluate(
-      () =>
-        (
-          window as unknown as {
-            __samples: { text: string; typedY: number | null; header: boolean; card: boolean }[];
-          }
-        ).__samples,
-    );
+    return page.evaluate(() => (window as unknown as { __samples: LiveSample[] }).__samples);
   };
+}
+
+/**
+ * The caret from Enter (`samples[0]` is before it) until the command's card is there: not
+ * drawn, or where it was; then it shows once, where it stays.
+ */
+function expectCaretStill(samples: LiveSample[], done: (s: LiveSample) => boolean) {
+  const before = samples[0]?.caret ?? null;
+  expect(before).not.toBeNull();
+  const at = samples.findIndex(done);
+  expect(at).toBeGreaterThan(0);
+  const moved = samples
+    .slice(0, at)
+    .filter(
+      (s) => s.caret && (Math.abs(s.caret.y - (before?.y ?? 0)) > 1 || s.caret.x !== before?.x),
+    );
+  expect(moved).toEqual([]);
+  // Afterwards: hidden until it shows at its place, then there.
+  const after = samples.slice(at);
+  const last = after[after.length - 1]?.caret ?? null;
+  expect(last).not.toBeNull();
+  const first = after.findIndex((s) => s.caret);
+  const elsewhere = after
+    .slice(first)
+    .filter((s) => !s.caret || s.caret.y !== last?.y || s.caret.x !== last.x);
+  expect(elsewhere).toEqual([]);
+}
+
+/** Opens a local PowerShell through ConPTY with Termwire's prompt (its chips). */
+async function openPowerShell(page: Page) {
+  await page.goto('/?platform=windows&prompt=termwire');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.keyboard.press('Control+Shift+t');
+  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible({
+    timeout: 10_000,
+  });
 }
 
 for (const platform of ['linux', 'windows'] as const) {
@@ -929,16 +1084,7 @@ for (const platform of ['linux', 'windows'] as const) {
     const size = page.viewportSize() ?? { width: 1440, height: 900 };
     await page.setViewportSize({ width: size.width, height: 560 });
     if (platform === 'linux') await openRouter(page);
-    else {
-      // A local PowerShell through ConPTY, with Termwire's prompt (its chips).
-      await page.goto('/?platform=windows&prompt=termwire');
-      await page.getByLabel('Master password').fill('password');
-      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-      await page.keyboard.press('Control+Shift+t');
-      await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible({
-        timeout: 10_000,
-      });
-    }
+    else await openPowerShell(page);
     const cards = page.getByTestId('block-card');
     await page.keyboard.insertText(`printf '${'line\\n'.repeat(40)}'`);
     await page.keyboard.press('Enter');
@@ -949,11 +1095,6 @@ for (const platform of ['linux', 'windows'] as const) {
     await page.keyboard.type('docker ps');
     await page.waitForTimeout(300);
     const stop = await sampleLive(page, 'docker ps');
-    await expect
-      .poll(() =>
-        page.evaluate(() => (window as unknown as { __samples: unknown[] }).__samples.length),
-      )
-      .toBeGreaterThan(2);
     await page.keyboard.press('Enter');
     await expect(cards.filter({ hasText: 'docker ps' })).toHaveCount(1);
     await expect(cards.filter({ hasText: 'docker ps' })).toContainText(error);
@@ -971,6 +1112,9 @@ for (const platform of ['linux', 'windows'] as const) {
       .slice(0, before)
       .filter((s) => s.typedY === null || Math.abs(s.typedY - (y ?? 0)) > 1);
     expect(moved).toEqual([]);
+    // Nor did the caret go down a row with the shell's line break: it shows again once, at
+    // the next prompt.
+    expectCaretStill(samples, (s) => s.card);
 
     // A command that keeps running shows its output under the prompt as before.
     await page.keyboard.type('tail -f /var/log/syslog\r');
@@ -987,6 +1131,64 @@ for (const platform of ['linux', 'windows'] as const) {
       .toBe(true);
     await expect(page.locator('[data-testid="held-prompt"]')).toHaveCount(0);
     await page.keyboard.press('Control+c');
+  });
+}
+
+for (const platform of ['linux', 'windows'] as const) {
+  test(`the caret stays put from Enter until the block is there: a slow command, an empty line (${platform})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'local terminals are a desktop feature');
+    if (platform === 'linux') await openRouter(page);
+    else await openPowerShell(page);
+    const cards = page.getByTestId('block-card');
+
+    // A command that runs for a second, without output: the prompt stays as it was all along,
+    // no empty line with the caret on it under it once the Enter hold is over.
+    const sleep = platform === 'linux' ? 'sleep 1' : 'Start-Sleep 1';
+    await page.keyboard.type(sleep);
+    await page.waitForTimeout(300);
+    let stop = await sampleLive(page, sleep);
+    const enter = Date.now();
+    await page.keyboard.press('Enter');
+    await expect(cards.filter({ hasText: sleep })).toHaveCount(1);
+    expect(Date.now() - enter).toBeGreaterThan(900);
+    await page.waitForTimeout(200);
+    let samples = await stop();
+    const at = samples.findIndex((s) => s.card);
+    const first = samples[0];
+    expect(first.typedY).not.toBeNull();
+    const moved = samples
+      .slice(0, at)
+      .filter(
+        (s) =>
+          s.typedY === null ||
+          Math.abs(s.typedY - (first.typedY ?? 0)) > 1 ||
+          Math.abs(s.live[0] - first.live[0]) > 1,
+      );
+    expect(moved).toEqual([]);
+    expectCaretStill(samples, (s) => s.card);
+
+    // Enter on an empty line (PowerShell's integration marks it as a command): the caret is
+    // back where it was, the live part as it was.
+    const count = await cards.count();
+    stop = await sampleLive(page, '');
+    await page.keyboard.press('Enter');
+    // bash keeps the prompt as a card of its own.
+    if (platform === 'linux') await expect(cards).toHaveCount(count + 1);
+    await page.waitForTimeout(400);
+    samples = await stop();
+    const before = samples[0];
+    expect(before.caret).not.toBeNull();
+    expect(samples[samples.length - 1].caret).toEqual(before.caret);
+    const elsewhere = samples.filter(
+      (s) =>
+        (s.caret !== null && (s.caret.y !== before.caret?.y || s.caret.x !== before.caret.x)) ||
+        Math.abs(s.live[0] - before.live[0]) > 1 ||
+        Math.abs(s.live[1] - before.live[1]) > 1,
+    );
+    expect(elsewhere).toEqual([]);
   });
 }
 

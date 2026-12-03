@@ -2,6 +2,8 @@
 /** Live terminal instances by tab id, used by snippets, broadcast input and workspaces. */
 import type { Terminal } from '@xterm/xterm';
 
+import { caretHidden } from './blockView/caret';
+
 export interface TerminalHandle {
   term: Terminal;
   write: (data: string) => void;
@@ -68,9 +70,14 @@ export function terminalText(tabId?: string): string {
 }
 
 /** The rows on a terminal's screen and where its cursor is on it (end-to-end tests). */
-export function terminalScreen(
-  tabId?: string,
-): { rows: string[]; cursor: number; cols: number } | null {
+export function terminalScreen(tabId?: string): {
+  rows: string[];
+  cursor: number;
+  cursorX: number;
+  cols: number;
+  /** The caret is not drawn (hidden by the program or by block rendering). */
+  caretHidden: boolean;
+} | null {
   const h = tabId ? terminalRegistry.get(tabId) : [...terminalRegistry.values()][0];
   if (!h) return null;
   const { term } = h;
@@ -78,7 +85,13 @@ export function terminalScreen(
   const rows: string[] = [];
   for (let y = 0; y < term.rows; y++)
     rows.push(buf.getLine(buf.viewportY + y)?.translateToString(true) ?? '');
-  return { rows, cursor: buf.baseY + buf.cursorY - buf.viewportY, cols: term.cols };
+  return {
+    rows,
+    cursor: buf.baseY + buf.cursorY - buf.viewportY,
+    cursorX: buf.cursorX,
+    cols: term.cols,
+    caretHidden: caretHidden(term),
+  };
 }
 
 if (import.meta.env.DEV || import.meta.env.VITE_MOCK_IPC === '1') {
