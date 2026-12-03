@@ -5,7 +5,8 @@
  * with marks of its own. While integration loads, the session's output is held back here
  * instead of shown; the shell's "ready" mark is reported, and output is shown again from the
  * first prompt the integration draws, which takes the place of the prompt the loader was
- * typed at.
+ * typed at. What the integration reports just before that prompt (the cwd, the prompt's chips,
+ * the title) is kept: without it the prompt and the file tree would wait for the next command.
  */
 
 const READY = '\x1b]633;P;TermwireReady=';
@@ -14,6 +15,21 @@ const PROMPTS = ['\x1b]133;A', '\x1b]633;A'];
 const CARRY = 64;
 /** Output held back at most; beyond it everything is shown (something else is going on). */
 const MAX_HELD = 256 * 1024;
+/** OSC sequences (`ESC ] … BEL` or `ESC ] … ESC \`). */
+const OSC = /\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+
+/**
+ * The reports in `text` that hold state and print nothing: the cwd (OSC 7), the title and the
+ * integration's properties (`633;P`). Command marks are left out (the loader is no command).
+ */
+function reports(text: string): string {
+  let out = '';
+  for (const m of text.matchAll(OSC)) {
+    const body = m[1] ?? '';
+    if (/^(?:[0127];|633;P;)/.test(body)) out += m[0];
+  }
+  return out;
+}
 
 /** Erases the line the cursor is on (the prompt the loader was typed at). */
 export const ERASE_LINE = '\r\x1b[2K';
@@ -42,6 +58,8 @@ export class BootstrapMute {
   private heldBytes = 0;
   /** The end of the output seen so far, for marks split across chunks. */
   private tail = '';
+  /** Output since the ready mark (before the prompt), for the reports in it. */
+  private sinceReady = '';
 
   /** `expectReady`: the loader reports the shell first (not cmd, which only marks prompts). */
   constructor(expectReady: boolean) {
@@ -76,12 +94,17 @@ export class BootstrapMute {
     if (this.phase === 'prompt') {
       const hits = PROMPTS.map((p) => text.indexOf(p, from)).filter((i) => i >= 0);
       if (hits.length > 0) {
-        // Shown from the integration's first prompt on, in place of the old prompt line.
-        const at = Math.max(0, Math.min(...hits) - offset);
+        // Shown from the integration's first prompt on, in place of the old prompt line, after
+        // what the integration reported before it.
+        const hit = Math.min(...hits);
+        const before = reports(this.sinceReady + text.slice(Math.max(from, offset), hit));
+        const at = Math.max(0, hit - offset);
         this.phase = 'done';
         this.held = [];
-        return { ...result, show: joinShow(bytes.subarray(at)), done: true };
+        this.sinceReady = '';
+        return { ...result, show: joinShow(before, bytes.subarray(at)), done: true };
       }
+      this.sinceReady += text.slice(Math.max(from, offset));
     }
     this.tail = text.slice(-CARRY);
     this.held.push(bytes);
@@ -101,15 +124,17 @@ export class BootstrapMute {
       n += b.length;
     }
     this.held = [];
+    this.sinceReady = '';
     return { show: out, done: true };
   }
 }
 
-function joinShow(rest: Uint8Array): Uint8Array {
-  const erase = new TextEncoder().encode(ERASE_LINE);
-  const out = new Uint8Array(erase.length + rest.length);
-  out.set(erase);
-  out.set(rest, erase.length);
+/** The old prompt line erased, the reports (byte-for-byte text) and the rest of the output. */
+function joinShow(reports: string, rest: Uint8Array): Uint8Array {
+  const head = ERASE_LINE + reports;
+  const out = new Uint8Array(head.length + rest.length);
+  for (let i = 0; i < head.length; i++) out[i] = head.charCodeAt(i);
+  out.set(rest, head.length);
   return out;
 }
 

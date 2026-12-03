@@ -20,6 +20,22 @@ describe('hiding the shell integration loader', () => {
     expect(dec(m.feed(enc('ls\r\n')).show)).toBe('ls\r\n');
   });
 
+  it('keeps the cwd, title and prompt chips reported before the first prompt', () => {
+    const m = new BootstrapMute(true);
+    m.feed(enc(' test ... \r\n\x1b]633;P;TermwireReady=bash\x07'));
+    // Split across chunks, with a mark of its own and plain text between.
+    expect(
+      m.feed(enc('\x1b]7;file://srv/home/me\x07\x1b]633;P;User=me\x07noise\x1b]0;srv')),
+    ).toEqual({
+      done: false,
+    });
+    const r = m.feed(enc('\x07\x1b]133;D;0\x07\x1b]133;A\x07\r\n\x1b]133;B\x07'));
+    expect(dec(r.show)).toBe(
+      `${ERASE_LINE}\x1b]7;file://srv/home/me\x07\x1b]633;P;User=me\x07\x1b]0;srv\x07` +
+        '\x1b]133;A\x07\r\n\x1b]133;B\x07',
+    );
+  });
+
   it('waits for a prompt only, for cmd', () => {
     const m = new BootstrapMute(false);
     expect(m.feed(enc('prompt $e]133;A...\r\n'))).toEqual({ done: false });
