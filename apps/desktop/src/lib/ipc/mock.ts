@@ -1169,6 +1169,20 @@ const handlers: Record<string, Handler> = {
     return null;
   },
   sync_accept_pairing: mockAcceptPairing,
+  // Like the core: a backup becomes a new vault with the file's passphrase, and only while no
+  // vault is unlocked (the UI locks the open one first).
+  sync_import_file: (a) => {
+    if (!vault.locked) throw { code: 'invalid', message: 'lock the open vault first' };
+    const name = a.name as string;
+    if (vault.vaults.includes(name))
+      throw { code: 'invalid', message: 'a vault with this name already exists' };
+    db = seed();
+    methodsByVault.set(name, { ...NO_METHODS, password: true });
+    lastOpened.set(name, Date.now());
+    unlockedOnce.add(name);
+    vaultState({ vaults: [...vault.vaults, name].sort(), active: name, locked: false });
+    return 1342;
+  },
   sync_now: (a): SyncSummary => {
     const target = db.syncTargets.get(a.id as string);
     if (target) target.lastSyncAt = Date.now();
@@ -1456,7 +1470,7 @@ function mockAgentRequest(details = 'systemctl restart nginx'): string {
 }
 
 const UNLOCKED_ONLY =
-  /^(list_|save_|delete_|resolve_|store_|get_settings|sync_(?!accept_pairing)|history_)/;
+  /^(list_|save_|delete_|resolve_|store_|get_settings|sync_(?!accept_pairing|import_file)|history_)/;
 
 /** Registers an additional mock handler (used by feature modules, e.g. terminal sessions). */
 export function registerMockHandler(cmd: string, handler: Handler): void {
@@ -1487,6 +1501,10 @@ export function installMockIpc(): void {
         return null;
       }
       if (cmd === 'plugin:clipboard-manager|read_text') return mockClipboard;
+      // The native open dialog picks `window.__mockOpenPath` (set by a test), else nothing.
+      if (cmd === 'plugin:dialog|open') {
+        return (window as unknown as { __mockOpenPath?: string }).__mockOpenPath ?? null;
+      }
       if (cmd.startsWith('plugin:')) return null;
       const h = handlers[cmd];
       if (!h) throw { code: 'unsupported', message: `mock: ${cmd} is not implemented` };
