@@ -5,6 +5,7 @@ import { BUILTIN_THEMES, DEFAULT_DARK, DEFAULT_LIGHT, defaultTheme } from './bui
 import { contrast, ensureContrast, mix, parseHex, toHex } from './color';
 import { themeTokens } from './derive';
 import { THEME_SCHEMA } from './model';
+import { DEFAULT_PREFS, cleanLibrary, cleanPrefs, legacyPrefs } from './prefs';
 import { ThemeError, normalizeTheme } from './validate';
 
 const PALETTE = {
@@ -128,5 +129,36 @@ describe('normalizeTheme', () => {
     });
     expect(t.terminal.palette).toMatchObject({ background: '#101010', foreground: '#ffffff' });
     expect(typeof t.terminal.palette === 'object' && t.terminal.palette.ansi[0]).toBe('#ff0000');
+  });
+});
+
+describe('appearance preferences', () => {
+  it('carry over the settings from before themes', () => {
+    const raw = JSON.stringify({
+      state: { theme: 'light', preset: 'ember', animatedBackground: false, dimInactivePanes: true },
+      version: 2,
+    });
+    expect(legacyPrefs(raw)).toEqual({
+      ...DEFAULT_PREFS,
+      mode: 'light',
+      themeDark: 'pulse-ember',
+      themeLight: 'pulse-ember-light',
+      animate: false,
+      dimInactivePanes: true,
+    });
+    expect(legacyPrefs(JSON.stringify({ state: { hostView: 'grid' } }))).toBeNull();
+    expect(legacyPrefs('not json')).toBeNull();
+  });
+  it('are cleaned when read', () => {
+    expect(cleanPrefs({ mode: 'neon', frameRate: 'fast', animate: 'yes' })).toEqual(DEFAULT_PREFS);
+    const lib = cleanLibrary({
+      themes: [{ name: 'Ok' }, { nope: true }, 'x'],
+      assets: [
+        { id: '../x', name: 'a', kind: 'font' },
+        { id: 'abc', name: 'b', kind: 'image' },
+      ],
+    });
+    expect(lib.themes.map((t) => t.id)).toEqual(['ok']);
+    expect(lib.assets.map((a) => a.id)).toEqual(['abc']);
   });
 });
