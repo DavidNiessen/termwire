@@ -17,14 +17,14 @@ fuzzing = []
 vault = { path = "../vault" }
 cloud-inventory = { path = "../cloud-inventory" }
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 # Pairing channel: per-direction AEAD frames after the SPAKE2 handshake.
-chacha20poly1305 = "0.10"
-gix = { version = "0.90", default-features = false, features = ["sha1"] }
+chacha20poly1305 = "0.11"
+gix = { version = "0.91", default-features = false, features = ["sha1"] }
 # Indexing received packs (the same version gix uses; `streaming-input` adds the writer).
-gix-pack = { version = "0.77", default-features = false, features = ["sha1", "streaming-input"] }
+gix-pack = { version = "0.78", default-features = false, features = ["sha1", "streaming-input"] }
 hex = "0.4"
-hkdf = "0.12"
+hkdf = "0.13"
 # Local-network addresses offered for pairing.
 if-addrs = "0.15"
 percent-encoding = "2"
@@ -32,7 +32,7 @@ quick-xml = { version = "0.42", features = ["serialize"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 # PAKE keyed by the pairing code (RustCrypto PAKEs).
 spake2 = "0.4"
 subtle = "2"
