@@ -19,6 +19,8 @@ Termwire can turn a plain-language request such as _"find the 10 largest files i
 
 **Remove model** deletes every file the feature created.
 
+On desktop, Termwire also **offers** the local AI once, shortly after you unlock (after the [guide's tour](/guide/settings#the-in-app-guide), on a new vault): **Set up** turns it on and downloads the model, **No thanks** or closing the offer is remembered and it does not come back. You can still turn it on in **Settings → Local AI** at any time.
+
 ::: info Android
 Android builds include the inference engine on 64-bit devices (`arm64-v8a`, and `x86_64` for emulators and Chromebooks) and use the smaller model, like iPhone and iPad. On 32-bit Android devices (`armeabi-v7a`, `x86`) the engine is not built in and Local AI reports itself as unavailable: those devices rarely have the memory for a language model.
 :::

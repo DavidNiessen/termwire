@@ -203,3 +203,4 @@ Everything in the window can be reached without the mouse.
 - **Click** a command's exit-status badge for its actions.
 - **Double-click** a port-forwarding rule to start or stop it.
 - <kbd>Mod</kbd>+click a link in the terminal to open it (you are asked first).
+- <kbd>Ctrl</kbd>+scroll (also <kbd>⌘</kbd>+scroll on macOS) or a trackpad **pinch** makes the terminal's text larger or smaller, like <kbd>Mod</kbd>+<kbd>=</kbd> and <kbd>Mod</kbd>+<kbd>-</kbd>.

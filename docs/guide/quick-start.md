@@ -21,7 +21,11 @@ You need at least one of the two: a master password, or device unlock. Later, in
 Nobody, including the Termwire developers, can recover a forgotten master password. Keep a second unlock method (Windows Hello / Touch ID, a security key, another synced device) or an [encrypted backup](/guide/sync#encrypted-backups).
 :::
 
-Already use Termwire on another device? Choose **I already have a vault** to [pair this device](/guide/sync#pair-a-new-device) or restore a `.termwire` backup.
+::: tip Already use Termwire on another device?
+Don't create a vault: choose **Pair this device instead** (or **Pair with another device**) to [copy your vault over](/basics/devices), or **Restore from backup** for a `.termwire` file. A newly created vault starts empty and never merges with your other one.
+:::
+
+Once the vault is open, Termwire shows a short tour of the basics. You can take it again any time from **Settings → Guide**.
 
 ## 2. Add a host
 
@@ -69,7 +73,8 @@ Prefer hardware? Create a **FIDO2 security key** or a **device key** instead —
 ## 5. Keep going
 
 - Press <kbd>Mod</kbd>+<kbd>K</kbd> for the command palette (<kbd>Mod</kbd> is <kbd>⌘</kbd> on Apple devices and <kbd>Ctrl</kbd> elsewhere). All shortcuts are listed in [Keyboard shortcuts](/guide/keyboard-shortcuts).
-- <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the terminal, or run `tw open FILE`, to open it in the [editor](/guide/editor) beside the terminal — on this device or on the server you are connected to.
+- <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the terminal, or run [`tw FILE`](/guide/opening-files), to open it in the [editor](/guide/editor) beside the terminal — on this device or on the server you are connected to.
+- End a long command with `&` to keep it running while you work: it is [pinned at the top right](/guide/background-jobs) of the terminal with a stop button.
 - Show the [project explorer](/guide/files) with the **Project explorer** button at the left of the tab bar: it follows the folder the terminal is in, with search, git changes you can stage and commit, problems and an outline.
 - Organize hosts in [groups](/concepts/groups-and-inheritance) so they share settings such as the username or a jump host.
 - Open a **file explorer** tab (the **▾** next to **+**) to [transfer files](/guide/sftp).

@@ -79,4 +79,6 @@ iPhone and iPad cannot use USB serial adapters: iOS lets apps talk only to acces
 
 ## Getting your vault onto the phone
 
+There is no account to sign in to: the phone needs a copy of the vault you already have. Don't create a new vault on the phone — it would start empty and never merge with your other one. [Using several devices](/basics/devices) explains the options in plain words.
+
 The quickest way is [pairing](/guide/sync#pair-a-new-device): on your computer open **Settings → Sync & backup → Pair a device**, then on the phone choose **I already have a vault → Pair with another device** and scan the QR code. Both devices must be on the same Wi-Fi; the vault is copied directly between them. On iOS, allow Termwire to find devices on the local network when asked.

@@ -36,6 +36,18 @@ If none of these is available, the data cannot be recovered. Unlock methods are 
 
 Your vault is a CRDT: every change is a small encrypted operation, and devices exchange these through storage you own. Because operations merge deterministically, there are no conflicts and no central server is needed. See [Sync, backup & pairing](/guide/sync) and the [sync protocol](/security/sync).
 
+## I installed Termwire on a second device. Where are my hosts?
+
+On the new device, choose **Pair with another device** on the start screen instead of creating a vault, and pair it with a device that has your vault. A newly created vault starts empty and never merges with your other vault, even when both sync to the same storage. See [Using several devices](/basics/devices).
+
+## Does sync run automatically?
+
+Changes are exchanged when you press **Sync now** next to a sync target in **Settings → Sync & backup**: Termwire downloads your other devices' changes and uploads this device's. Press it on each device you want to bring up to date. See [Sync, backup & pairing](/guide/sync).
+
+## Is there a guide for beginners?
+
+Yes. Termwire shows a short tour the first time you unlock a new vault, and you can open it again in **Settings → Guide**. In these docs, [The basics](/basics/) explains Termwire in plain language.
+
 ## Do I need sync storage to set up a second device?
 
 No. [Pairing](/guide/sync#pair-a-new-device) copies the vault directly from one device to the other over your local network, end-to-end encrypted and authenticated with a one-time code. Without sync storage this is a one-time copy; to keep both devices up to date afterwards, add the same sync storage on both. Devices on different networks can use sync storage or an [encrypted backup](/guide/sync#encrypted-backups) instead.
