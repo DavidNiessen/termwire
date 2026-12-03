@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * A split tab: terminals, file explorers and editors in a pane tree, edge to edge with hairline
- * dividers, as in Warp. Each pane has a header (drag it to move the pane; buttons and a menu to
+ * dividers. Each pane has a header (drag it to move the pane; buttons and a menu to
  * split, maximize, move to a new tab or close), the focused pane has a small accent triangle in
  * its corner, and broadcast sends keystrokes to all terminal panes. Phones show one pane at a
  * time with a switcher.
@@ -133,7 +133,7 @@ function paneMenu(
 }
 
 /**
- * A pane header as in Warp: the pane's kind and title in the middle, its actions at the right;
+ * A pane header: the pane's kind and title in the middle, its actions at the right;
  * the header moves the pane when dragged and maximizes it when double-clicked.
  */
 function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | ExplorerTab }) {
@@ -287,7 +287,7 @@ function Pane({
           )}
         />
       ) : null}
-      {/* Which pane has the keyboard: a small triangle in its corner, as in Warp. */}
+      {/* Which pane has the keyboard: a small triangle in its corner. */}
       {focused && many ? (
         <div
           aria-hidden

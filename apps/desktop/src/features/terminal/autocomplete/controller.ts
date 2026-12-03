@@ -5,7 +5,7 @@
  *
  * Two things are shown: the suggestion list at the cursor, and "ghost text" — the rest of the
  * line with the first suggestion that continues it (a subcommand, a path, a command from
- * history, …), drawn dimmed after the cursor like fish and Warp do (→ or End accepts it). In `auto` mode the list opens while typing; in `tab` mode it opens only
+ * history, …), drawn dimmed after the cursor like fish does (→ or End accepts it). In `auto` mode the list opens while typing; in `tab` mode it opens only
  * on Tab (or Ctrl+Space), and Tab goes to the shell when there is nothing to suggest.
  */
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';

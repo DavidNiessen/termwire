@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Colours the command line while it is typed, the way Warp's input editor does (see
+ * Colours the command line while it is typed (see
  * [`TOKEN_STYLE`]), using xterm decorations over the cells: the shell's own echo is never
  * changed, so line editing, history and the shell's completion keep working. A command that
  * does not exist gets a dashed red underline, but only once its word is finished: the cursor

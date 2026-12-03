@@ -5,7 +5,7 @@ description: Split a tab into panes of terminals, file explorers and editors, re
 
 # Split panes
 
-A tab can hold several terminals, [file explorers](./sftp.md) and [editors](./editor.md) side by side or stacked — **panes**, as in Warp. They split the same way and mix freely: a shell next to the file it works on, two servers' files above their terminals, and so on. A file you open from a terminal opens as an editor pane on its right (see [Where a file opens](./editor.md#where-a-file-opens)). A split has no toolbar of its own: everything lives in the pane headers, their menus, the tab's right-click menu, the title bar and the command palette.
+A tab can hold several terminals, [file explorers](./sftp.md) and [editors](./editor.md) side by side or stacked — **panes**. They split the same way and mix freely: a shell next to the file it works on, two servers' files above their terminals, and so on. A file you open from a terminal opens as an editor pane on its right (see [Where a file opens](./editor.md#where-a-file-opens)). A split has no toolbar of its own: everything lives in the pane headers, their menus, the tab's right-click menu, the title bar and the command palette.
 
 ## Splitting
 

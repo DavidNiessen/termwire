@@ -356,9 +356,8 @@ function SessionTab({
 }
 
 /**
- * Shows or hides the project explorer on the left of terminal and editor tabs (as Warp's left
- * panel toggle,
- * at the start of the tab bar).
+ * Shows or hides the project explorer on the left of terminal and editor tabs (the
+ * panel toggle at the start of the tab bar).
  */
 function ExplorerToggle() {
   const { t } = useTranslation();

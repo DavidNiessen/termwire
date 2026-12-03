@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The project explorer beside terminals and editors (as Warp's): whether it is open, its width
+ * The project explorer beside terminals and editors: whether it is open, its width
  * and view (files, source control, problems, outline), what its search field (above the files)
  * holds, a folder it was pointed at (`tw files DIR`, going up) instead of the terminal's working
  * directory, and a file to reveal.

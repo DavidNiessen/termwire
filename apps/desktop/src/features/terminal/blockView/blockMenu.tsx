@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The menu of a command block, after Warp's: opened by right-clicking a block, its `⋮`
+ * The menu of a command block: opened by right-clicking a block, its `⋮`
  * button, or (classic rendering) its exit-status badge.
  */
 import {

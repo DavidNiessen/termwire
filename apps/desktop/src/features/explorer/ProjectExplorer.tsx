@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The project explorer, as Warp's: a panel on the left of terminal and editor tabs (toggled
+ * The project explorer: a panel on the left of terminal and editor tabs (toggled
  * from the tab bar or with Mod+\) that shows the folder the active terminal is in, on this
  * device or on the terminal's host, and follows it as it changes directory; in a tab without a
  * terminal, the folder of its editor. Its top bar switches between the files (with a search
  * field above them: file names and find in files), source control (changes of the repository),
  * problems (of the open files) and outline (of the file the editor shows). Files open beside
- * the terminal, as a split, as in Warp; folders expand.
+ * the terminal, as a split; folders expand.
  *
  * Right-click adds what a terminal needs: change to a folder, insert a path at the prompt,
  * copy a path relative to the working directory. Entries can be dragged onto a terminal to

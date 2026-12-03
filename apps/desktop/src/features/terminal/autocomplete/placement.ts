@@ -43,8 +43,8 @@ export interface Placement {
 
 /**
  * Below the cursor line when the popup fits there or there is at least as much room as
- * above, above only when it does not fit below and there is more room above (as VS Code and
- * Warp do). So a prompt near the top of an empty pane opens it below, and a prompt at the
+ * above, above only when it does not fit below and there is more room above (as VS Code
+ * does). So a prompt near the top of an empty pane opens it below, and a prompt at the
  * bottom of the pane (a full screen, or the block view's input pinned there) above.
  */
 export function placePopup({

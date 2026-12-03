@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The editor, its viewers, the project explorer and opening files from the terminal (as a split
- * beside it, as in Warp), against the mock core and its file system (`src/lib/ipc/mockFs.ts`,
+ * beside it), against the mock core and its file system (`src/lib/ipc/mockFs.ts`,
  * home `/home/you`).
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -86,7 +86,7 @@ async function twOpen(page: Page, file: string) {
   await inTerminal(page, `tw open ${file}`);
   const name = file.split('/').pop()?.replace(/:\d+$/, '') ?? file;
   await expect(docTab(page, name)).toHaveAttribute('aria-selected', 'true');
-  // As in Warp, the file takes the keyboard: wait for it before typing elsewhere.
+  // The file takes the keyboard: wait for it before typing elsewhere.
   await expect
     .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.monaco-editor'))))
     .toBe(true);
@@ -446,7 +446,7 @@ test.describe('editor', () => {
     await expect(link).toBeVisible();
     await link.click({ modifiers: ['Control'] });
     await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
-    // As in Warp: a split of the terminal and an editor on its right, in the same tab.
+    // A split of the terminal and an editor on its right, in the same tab.
     await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
     await expect(editorPanes(page)).toHaveCount(1);
     await expect(terminals(page)).toHaveCount(1);

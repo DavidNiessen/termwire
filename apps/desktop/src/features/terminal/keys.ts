@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * macOS line-editing keys, as in Terminal.app, iTerm2 and Warp: ⌘←/⌘→ jump to the start or end
+ * macOS line-editing keys, as in Terminal.app and iTerm2: ⌘←/⌘→ jump to the start or end
  * of the line, ⌥←/⌥→ move by word, ⌘⌫ deletes to the start of the line and ⌥⌫ deletes a
  * word. The sequences are the emacs-mode bindings that bash, zsh and fish understand.
  */
@@ -359,7 +359,7 @@ export function clickKeys(
 }
 
 /**
- * Whether ↑ opens the command history (as in Warp): a plain ↑ at an empty, single-line
+ * Whether ↑ opens the command history: a plain ↑ at an empty, single-line
  * command. With a command typed, or in one of several lines, ↑ keeps its meaning.
  */
 export function historyOnArrowUp(

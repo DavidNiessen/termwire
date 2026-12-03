@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * An editor pane, as in Warp: a pane of a split (or a tab of its own) showing one file at a
+ * An editor pane: a pane of a split (or a tab of its own) showing one file at a
  * time. Its header shows the file's name in the middle, or — with several files — their tabs
  * (drag one onto the tab bar for a tab of its own, onto another pane to move it there); at the
  * right the pane's menu (⋮) and close. Below: notices (changed on disk…), the file in the viewer

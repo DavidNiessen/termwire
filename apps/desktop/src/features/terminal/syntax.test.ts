@@ -176,7 +176,7 @@ describe('AI prompts', () => {
 });
 
 describe('styles', () => {
-  it('colours only what gives the command its meaning, like Warp', () => {
+  it('colours only what gives the command its meaning', () => {
     const coloured = (Object.keys(TOKEN_STYLE) as TokenKind[]).filter(
       (k) => TOKEN_STYLE[k].color !== null,
     );

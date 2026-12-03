@@ -495,7 +495,7 @@ export interface TokenStyle {
 }
 
 /**
- * How each kind is drawn, after Warp's input editor: only the parts that give a command its
+ * How each kind is drawn: only the parts that give a command its
  * meaning are coloured (the command, its subcommands and options, and variables), everything
  * else keeps the normal text colour, and a command that does not exist is underlined in red
  * instead of recoloured. All colours come from the terminal theme's ANSI palette.

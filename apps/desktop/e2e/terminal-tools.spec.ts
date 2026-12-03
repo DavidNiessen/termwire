@@ -173,10 +173,7 @@ const promptLine = (page: Page) =>
     return (scr.rows[scr.cursor] ?? '').replace(/^.*?\$ ?/, '').trimEnd();
   });
 
-test('↑ at an empty prompt opens the command history above it, as in Warp', async ({
-  page,
-  isMobile,
-}) => {
+test('↑ at an empty prompt opens the command history above it', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   // The suggestion list only on Tab: ↑ is not the list's while typing.
   await openRouter(page, { suggestMode: 'tab' });
@@ -336,10 +333,7 @@ test('screen reader support exposes the output to assistive technology', async (
   await expect(page.locator('.xterm-accessibility-tree')).toContainText('deploy@router');
 });
 
-test('a block menu copies, filters, finds, bookmarks and splits, as in Warp', async ({
-  page,
-  isMobile,
-}) => {
+test('a block menu copies, filters, finds, bookmarks and splits', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
   await page.keyboard.type('ls\r');
@@ -1118,7 +1112,7 @@ test('a saved host keeps the answer about shell integration', async ({ page, isM
   await expect(dialog).toHaveCount(0);
 });
 
-test('output of a background job is a block of its own, as in Warp', async ({ page, isMobile }) => {
+test('output of a background job is a block of its own', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
   const cards = page.getByTestId('block-card');
@@ -1178,7 +1172,7 @@ test('the prompt stays at the bottom while scrolling back through the blocks', a
   expect(await fromBottom()).toBeGreaterThan(300);
   await expect.poll(gap).toBeLessThan(2);
   await expect(live).toHaveClass(/vp-live-floating/);
-  // …and Enter runs the command and goes back down to the prompt, as in Warp.
+  // …and Enter runs the command and goes back down to the prompt.
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('block-card').filter({ hasText: 'echo still here' })).toHaveCount(
     1,
@@ -1488,7 +1482,7 @@ test('input position: classic follows the output down from the top', async ({ pa
   await page.screenshot({ path: 'test-results/input-classic.png' });
 });
 
-test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isMobile }) => {
+test('draws Termwire’s prompt with context chips', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await page.goto('/?platform=linux&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
@@ -1533,7 +1527,7 @@ test('draws Termwire’s prompt with context chips, as Warp', async ({ page, isM
   // The line typed on starts at the left edge, under the chips.
   await page.keyboard.type('echo hi\r');
   const card = page.getByTestId('block-card').filter({ hasText: 'echo hi' });
-  // Earlier prompts show the values as text, with how long the command ran (as Warp).
+  // Earlier prompts show the values as text, with how long the command ran.
   await expect(card.locator('[data-variant="text"] [data-chip]')).toHaveText([
     '~',
     'git:(main)',

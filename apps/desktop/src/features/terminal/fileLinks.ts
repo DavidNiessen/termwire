@@ -134,8 +134,8 @@ function tabOf(id: string): TerminalTab | null {
 }
 
 /**
- * Opens a resolved entry for terminal `near`: a file in an editor split beside it (as Warp
- * does), a folder in the project explorer beside it.
+ * Opens a resolved entry for terminal `near`: a file in an editor split beside it, a
+ * folder in the project explorer beside it.
  */
 function openResolved(r: Resolved, near: string, line?: number, column?: number): void {
   if (r.entry.kind === 'dir') {

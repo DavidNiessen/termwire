@@ -13,7 +13,7 @@
  * A program that clears the scrollback (`clear`, `Clear-Host`, `tput reset`) clears the cards
  * as well. Full-screen programs (the alternate screen) take the whole view meanwhile.
  *
- * Background blocks (as in Warp): output that arrives at the prompt while nothing runs and
+ * Background blocks: output that arrives at the prompt while nothing runs and
  * nothing was typed, most likely from a process left running in the background, becomes a
  * card of its own between the commands. Once it is quiet, the shell is asked to draw its
  * prompt again under it (a key the integration scripts bind, see `REDRAW_KEY`), and the

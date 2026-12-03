@@ -71,7 +71,7 @@ describe('command blocks', () => {
     expect(finished(blocks).map((b) => b.decorations.length)).toEqual([1, 2]);
   });
 
-  describe('dividers, as in Warp', () => {
+  describe('dividers', () => {
     const dividers = (b: BlockTracker) => b.blocks().map((x) => x.divider !== null);
 
     it('separates a new prompt from the block before as soon as it appears', async () => {

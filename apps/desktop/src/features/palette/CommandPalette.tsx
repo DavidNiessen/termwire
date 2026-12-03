@@ -370,7 +370,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
                       h?.focus();
                       setTimeout(() => h?.action('installIntegration'), 0);
                     },
-                    ['shell integration', 'blocks', 'warpify'],
+                    ['shell integration', 'blocks'],
                   )
                 : null}
               {termAction('zoomIn', <ZoomIn />, ['font', 'bigger'])}

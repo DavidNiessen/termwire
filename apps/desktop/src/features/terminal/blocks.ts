@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Command blocks in the terminal, Warp-style: with shell integration (OSC 133 / 633) every
+ * Command blocks in the terminal: with shell integration (OSC 133 / 633) every
  * command and its output form a block. Blocks get a thin separator above their prompt and a
  * badge with the exit status and duration at the right edge; failed commands are marked in
  * the overview ruler. The tracker lets the UI jump between blocks, copy a block's command or
@@ -207,7 +207,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
   };
 
   /**
-   * The divider between blocks, as in Warp: a neutral hairline along the top of a prompt row,
+   * The divider between blocks: a neutral hairline along the top of a prompt row,
    * drawn as soon as the prompt appears, so it also separates the line being typed (and the
    * command while it runs) from the block before. A prompt on the top row of the screen (after
    * `clear`) has nothing above it to separate from.
@@ -301,8 +301,8 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         }
         const prompt = term.registerMarker(0);
         dropFrom(prompt.line, null);
-        // Pressing Enter on an empty line (or Ctrl+C before running anything) makes no block in
-        // Warp: such prompts share the divider of the first one, instead of one line each.
+        // Pressing Enter on an empty line (or Ctrl+C before running anything) makes no block:
+        // such prompts share the divider of the first one, instead of one line each.
         const prev = blocks[blocks.length - 1];
         const after = !prev || (prev.output !== null && prev.command !== '');
         const b: Block = {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Zooming the terminal's font with Ctrl+wheel (also ⌘+wheel on macOS, and a trackpad pinch,
- * which Chromium sends as Ctrl+wheel), as Warp and VS Code do. One notch of a wheel is one step,
+ * which Chromium sends as Ctrl+wheel), as VS Code does. One notch of a wheel is one step,
  * as Ctrl+Plus / Ctrl+Minus; the many small events of a trackpad or a high-resolution wheel add
  * up to a step.
  */

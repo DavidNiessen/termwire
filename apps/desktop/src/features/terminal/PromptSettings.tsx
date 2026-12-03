@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Settings → Terminal → Prompt: who draws the prompt (Termwire's context chips, as Warp, or
+ * Settings → Terminal → Prompt: who draws the prompt (Termwire's context chips, or
  * the shell's own `PS1`), and which chips in which order, edited in a preview of the prompt:
  * chips are added with a click, removed with their ×, and moved by dragging (or with
  * Alt+←/→ on a focused chip).

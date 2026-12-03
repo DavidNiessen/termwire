@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Opening files in the built-in editor, as in Warp: from a terminal (a clicked file name, the
+ * Opening files in the built-in editor: from a terminal (a clicked file name, the
  * `tw open` command), the project explorer, a file explorer, the command palette or a restored
  * session. A file opens in the editor pane you are in (or the one your split has), else as a
  * new editor pane split to the right of the terminal or file explorer you are in, else in an

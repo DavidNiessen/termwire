@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Termwire's prompt, as Warp's: context chips on a line of their own above the line typed on
+ * Termwire's prompt: context chips on a line of their own above the line typed on
  * (Settings → Terminal → Prompt). With the setting on, the integration scripts replace the
  * shell's prompt with an empty line and report what the chips show before each prompt
  * (`OSC 633;P;User=…`, `Host`, `Venv`, `Conda`, `Kube`, `Git`, `GitChanges`); the working
@@ -56,7 +56,7 @@ export const CHIP_IDS = [
 ] as const;
 export type ChipId = (typeof CHIP_IDS)[number];
 
-/** Warp's default prompt: the working directory, the git branch and its changes. */
+/** The default prompt: the working directory, the git branch and its changes. */
 export const DEFAULT_CHIPS: ChipId[] = ['cwd', 'git', 'gitChanges'];
 
 /** The chips of a stored setting: known ones, once each, in order. */

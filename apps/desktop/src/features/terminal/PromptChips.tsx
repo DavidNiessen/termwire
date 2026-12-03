@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Context chips of Termwire's prompt (see `promptContext.ts`), as Warp draws them. */
+/** Context chips of Termwire's prompt (see `promptContext.ts`). */
 import {
   AtSign,
   Boxes,
@@ -78,7 +78,7 @@ export function Chip({
       className={cn('vp-chip', className)}
       style={{ '--vp-chip': colour } as CSSProperties}
     >
-      {/* Git changes read `± 3`, as in Warp: the sign is their icon. */}
+      {/* Git changes read `± 3`: the sign is their icon. */}
       {id === 'gitChanges' ? null : <Icon className="vp-chip-icon" aria-hidden />}
       <span className="truncate">{text}</span>
     </span>
@@ -86,7 +86,7 @@ export function Chip({
 }
 
 /**
- * The chips `chips` for `ctx`, leaving out those with nothing to show. As in Warp, the prompt
+ * The chips `chips` for `ctx`, leaving out those with nothing to show. The prompt
  * being typed at shows them as chips (`pill`); earlier prompts as a line of muted text
  * (`text`), with `suffix` (how long the command ran) at its end.
  */

@@ -5,7 +5,7 @@ description: A panel beside the terminal and the editor that follows the folder 
 
 # Project explorer
 
-The project explorer is a panel on the left of your terminal and editor tabs, like Warp's project explorer. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal — an editor on its own — it shows the editor's folder.
+The project explorer is a panel on the left of your terminal and editor tabs. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal — an editor on its own — it shows the editor's folder.
 
 Its top bar switches between its views — **Files**, **Source control**, **Problems** and **Outline** — and closes it (**✕**). The files view has a search field above the folder. Source control counts the changed files of the folder's repository, Problems the errors and warnings of the open files.
 
@@ -23,7 +23,7 @@ It stays open (with its width and view) across tabs and restarts. Drag its right
 
 The top node is the terminal's folder; its contents are listed below it.
 
-- **Click** a file to look at it in the [editor](./editor.md): as in Warp, it opens in an editor pane beside the terminal (a split of the tab), or in the split's editor pane if it has one, as a preview replaced by the next file you click. **Double-click** it (or edit it) to keep it open. **Click** a folder to expand it. Arrow keys move and expand, <kbd>Enter</kbd> opens.
+- **Click** a file to look at it in the [editor](./editor.md): it opens in an editor pane beside the terminal (a split of the tab), or in the split's editor pane if it has one, as a preview replaced by the next file you click. **Double-click** it (or edit it) to keep it open. **Click** a folder to expand it. Arrow keys move and expand, <kbd>Enter</kbd> opens.
 - The file the editor shows is selected in the tree. **Reveal in project explorer** in an editor pane's menu opens the panel on a file.
 - **Up one folder** shows the parent instead; **Follow the terminal's folder** goes back. The terminal's next `cd` also follows it again. `tw files [DIR]` in a terminal with [shell integration](./terminal.md#shell-integration), and **Open folder…** in the command palette, open the panel at a folder.
 - In a git repository, changed files show their status as in the [editor](./editor.md#git): **M** modified, **A** added, **U** untracked, **D** deleted; folders with changes are coloured.

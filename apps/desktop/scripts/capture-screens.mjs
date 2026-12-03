@@ -217,7 +217,7 @@ async function terminalProScene(page) {
 
 /**
  * A local terminal in a git project, two of its files opened with `tw open` as an editor pane
- * beside it (as in Warp), and the project explorer on the left.
+ * beside it, and the project explorer on the left.
  */
 async function editorSplitScene(page) {
   await page.keyboard.press('Meta+t');

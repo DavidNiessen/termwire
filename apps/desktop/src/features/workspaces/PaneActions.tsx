@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The buttons at the right of a pane header, as in Warp: split right, split down and maximize
+ * The buttons at the right of a pane header: split right, split down and maximize
  * (shown while the header is hovered or has the keyboard), then the pane menu (⋮) and close.
  * Terminal, file explorer and editor panes share them; editor tabs on their own too.
  */

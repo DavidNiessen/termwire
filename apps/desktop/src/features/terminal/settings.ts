@@ -36,7 +36,7 @@ export interface TerminalSettings {
   suggestMode: 'auto' | 'tab';
   /** The rest of the best history match, dimmed after the cursor. */
   ghostText: boolean;
-  /** ↑ at an empty prompt opens the command history (as in Warp) instead of the shell's. */
+  /** ↑ at an empty prompt opens the command history instead of the shell's. */
   historyOnArrowUp: boolean;
   /** Colour the command line while typing. */
   syntaxHighlight: boolean;
@@ -78,7 +78,7 @@ export interface TerminalSettings {
   /** Draw `tmux -CC` windows and panes natively. */
   tmuxIntegration: boolean;
   /**
-   * Who draws the prompt: Termwire, with context chips above the line typed on (as Warp), or
+   * Who draws the prompt: Termwire, with context chips above the line typed on, or
    * the shell (`PS1`). Read by the core when a session starts (needs shell integration).
    */
   prompt: 'termwire' | 'shell';
@@ -95,7 +95,7 @@ export interface TerminalSettings {
 export type TabTitleMode = 'name' | 'cwd' | 'shell' | 'program';
 
 /**
- * Where the prompt sits in block rendering, as Warp's "Input position": `classic` starts at the
+ * Where the prompt sits in block rendering ("Input position"): `classic` starts at the
  * top and follows the output down, as a plain terminal does; `bottom` keeps it at the bottom of
  * the pane with the blocks above it (newest right above it); `top` keeps it at the top with the
  * blocks under it, newest first. Full-screen programs take the whole pane in every one.

@@ -270,7 +270,7 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'terminal',
     ...both('Mod+Shift+E'),
   },
-  // As Warp's left panel (⌘\). Elsewhere Ctrl+\ is the terminal's quit signal, so with Shift.
+  // ⌘\ on macOS. Elsewhere Ctrl+\ is the terminal's quit signal, so with Shift.
   {
     id: 'fileExplorer',
     label: 'shortcuts.fileExplorer',

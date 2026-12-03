@@ -122,7 +122,7 @@ const CONTEXT: MenuKit = {
   Portal: ContextPrimitive.Portal,
 };
 
-/** Long menus (a block's actions) use smaller rows, as Warp's do. */
+/** Long menus (a block's actions) use smaller rows. */
 const denseItem = 'h-7 rounded-[7px] text-[13px] font-medium pointer-coarse:h-10 [&>svg]:size-3.5';
 
 function renderEntries(items: MenuItemDef[], kit: MenuKit, dense = false): ReactNode {

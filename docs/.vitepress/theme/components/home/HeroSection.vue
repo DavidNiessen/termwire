@@ -150,7 +150,7 @@ const chips = [
   {
     icon: Rows3,
     title: 'Command blocks',
-    sub: 'as in Warp · failures in red',
+    sub: 'per command · failures in red',
     x: 82,
     y: 65,
     dx: 16,

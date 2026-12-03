@@ -572,7 +572,7 @@
 .vp-card:first-child {
   border-top: 0;
 }
-/* A failed command: a red tint and a red bar on its left, as in Warp. */
+/* A failed command: a red tint and a red bar on its left. */
 .vp-card-failed {
   background: color-mix(in oklab, var(--vp-fail, #e05561) 8%, transparent);
   box-shadow: inset 3px 0 0 var(--vp-fail, #e05561);
@@ -675,7 +675,7 @@
   background: var(--surface-3);
   color: var(--text);
 }
-/* The prompt under the blocks, set off from them as Warp's input is. */
+/* The prompt under the blocks, set off from them. */
 .vp-live-sep {
   border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 18%, transparent);
 }
@@ -734,7 +734,7 @@
     background-color: color-mix(in oklab, var(--primary) 18%, transparent);
   }
 }
-/* Termwire's prompt: context chips, as Warp's (PromptChips.tsx). */
+/* Termwire's prompt: context chips (PromptChips.tsx). */
 .vp-chips {
   display: flex;
   align-items: center;
@@ -776,7 +776,7 @@
   /* A whole pixel size: fractional ones render soft. */
   font-size: round(0.86em, 1px);
 }
-/* Earlier prompts: the chips' values as a line of muted text, as Warp's block headers. */
+/* Earlier prompts: the chips' values as a line of muted text. */
 .vp-chips-text {
   display: flex;
   flex-wrap: wrap;
@@ -882,14 +882,14 @@
   top: var(--vp-cover, 0px);
 }
 
-/* A command that does not exist: a dashed red underline, as in Warp (inputHighlight.ts). */
+/* A command that does not exist: a dashed red underline (inputHighlight.ts). */
 .terminal-host .tw-input-error {
   pointer-events: none;
   box-sizing: border-box;
   border-bottom: 1px dashed var(--tw-input-error, #e05561);
 }
-/* A block whose command failed: a red tint over the whole block and a red bar on its left, as
-   in Warp (the divider above it stays neutral). */
+/* A block whose command failed: a red tint over the whole block and a red bar on its left
+   (the divider above it stays neutral). */
 .terminal-host .vp-block-fail {
   pointer-events: none;
   box-sizing: border-box;

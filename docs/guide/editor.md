@@ -7,7 +7,7 @@ description: Termwire's built-in editor — code with syntax highlighting and la
 
 Termwire has a code editor built in, based on [Monaco](https://microsoft.github.io/monaco-editor/), the editor of VS Code. It opens files on this device and on any host you can reach over SSH, so you can fix a config file on a server without leaving the terminal or setting up a remote workspace.
 
-As in [Warp](https://www.warp.dev), the editor is a pane next to your terminal rather than an IDE of its own: a file you open from a terminal opens as a [split](./workspaces.md) on the terminal's right, in the same tab. The folders (with a search field over them), source control, problems and the outline are views of the [project explorer](./files.md) on the left.
+The editor is a pane next to your terminal rather than an IDE of its own: a file you open from a terminal opens as a [split](./workspaces.md) on the terminal's right, in the same tab. The folders (with a search field over them), source control, problems and the outline are views of the [project explorer](./files.md) on the left.
 
 ## Opening files
 
@@ -20,7 +20,7 @@ As in [Warp](https://www.warp.dev), the editor is a pane next to your terminal r
 
 ### Where a file opens
 
-A file opens where you are, the way Warp does it:
+A file opens where you are:
 
 1. In the **editor pane you are in**, or the editor pane of the split you are in (the one you used last).
 2. Otherwise **beside the terminal or file explorer you are in**: the pane is split and an editor pane opens on its right, in the same tab. Its folder is the terminal's working directory (or the folder the file explorer shows) when the file is inside it, else the file's folder.

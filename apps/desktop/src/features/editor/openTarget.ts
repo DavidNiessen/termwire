@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Where a file opens, as in Warp: in the editor pane you are in or that the split you are in
+ * Where a file opens: in the editor pane you are in or that the split you are in
  * already has, else as a split to the right of the terminal or file explorer you are in, else
  * as an editor tab of its own. Pure, so the rules can be tested.
  */

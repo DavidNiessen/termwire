@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The command history at the prompt, as in Warp: ↑ at an empty prompt (or Ctrl+R) opens the
+ * The command history at the prompt: ↑ at an empty prompt (or Ctrl+R) opens the
  * commands run before, the most recent nearest the prompt. Typing filters them, ↑/↓ choose,
  * Enter or Tab puts the chosen one on the prompt (a second Enter runs it), Mod+Enter runs it
  * at once, Shift+Delete removes it from the history and Esc leaves the prompt as it was.
