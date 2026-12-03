@@ -692,6 +692,8 @@
     "recordSessions": "Sitzungen aufzeichnen",
     "recordSessionsHint": "Verschlüsselte Aufzeichnung der Terminalausgabe. Tastatureingaben werden nicht aufgezeichnet.",
     "shortcutsHint": "Klicke auf + und drücke eine Tastenkombination, um ein Kürzel hinzuzufügen; fahre über ein Kürzel, um es zu entfernen. Terminal-Kürzel nehmen der Shell die Taste weg – entferne also die, die du dort brauchst (etwa Strg+R für die Verlaufssuche der Shell).",
+    "shortcutsShellHint": "In einem Terminal gehen die Tasten, mit denen die Shell bearbeitet (Strg+W, Strg+K, Strg+T, Strg+J … in bash, zsh und fish), und in Vollbildprogrammen wie vim oder tmux alle Strg- und Alt-Tasten an das Terminal, nicht an die App; die abgeblendeten Tasten wirken überall sonst, und jede Aktion hat auch eine Strg+Umschalt-Taste.",
+    "shortcutShellKey": "In einem Terminal geht diese Taste an die Shell oder das Programm darin",
     "shortcutGroup": {
       "tabs": "Tabs",
       "app": "App",

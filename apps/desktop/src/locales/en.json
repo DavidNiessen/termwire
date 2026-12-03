@@ -692,6 +692,8 @@
     "recordSessions": "Record session logs",
     "recordSessionsHint": "Encrypted recordings of terminal output. Keyboard input is not recorded.",
     "shortcutsHint": "Click + and press a key combination to add a shortcut; hover a shortcut to remove it. Terminal shortcuts take the key away from the shell, so remove any you need there (for example Ctrl+R for the shell's own history search).",
+    "shortcutsShellHint": "In a terminal, keys the shell edits with (Ctrl+W, Ctrl+K, Ctrl+T, Ctrl+J… in bash, zsh and fish) and every Ctrl and Alt key in full-screen programs such as vim or tmux go to the terminal, not to the app; the dimmed keys work everywhere else, and every action also has a Ctrl+Shift key.",
+    "shortcutShellKey": "In a terminal this key goes to the shell or program running there",
     "shortcutGroup": {
       "tabs": "Tabs",
       "app": "App",

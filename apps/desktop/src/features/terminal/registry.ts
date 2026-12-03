@@ -13,6 +13,8 @@ export interface TerminalHandle {
   action: (action: TerminalAction) => void;
   /** Text of the finished commands shown as cards (block rendering), above the terminal's. */
   cardsText?: () => string;
+  /** Whether key `e` goes to the shell or program in the terminal, not to an app shortcut. */
+  keepsKey?: (e: KeyboardEvent) => boolean;
 }
 
 /** Actions a terminal pane performs itself. */
@@ -37,6 +39,12 @@ export type TerminalAction =
   | 'bookmarkBlock';
 
 export const terminalRegistry = new Map<string, TerminalHandle>();
+
+/** The terminal element `el` is in, if any. */
+export function terminalAt(el: Element): TerminalHandle | undefined {
+  for (const h of terminalRegistry.values()) if (h.term.element?.contains(el)) return h;
+  return undefined;
+}
 
 /** Sends input to one or many terminals (broadcast). */
 export function sendInput(tabIds: string[], data: string): void {

@@ -105,8 +105,17 @@ export type ShortcutId =
 const both = (...keys: string[]) => ({ apple: keys, other: keys });
 
 export const SHORTCUTS: Shortcut[] = [
-  // Tabs
-  { id: 'newTab', label: 'shortcuts.newTab', group: 'tabs', scope: 'global', ...both('Mod+T') },
+  // Tabs. Outside Apple platforms, a key a shell edits with (Ctrl+T, Ctrl+W, Ctrl+K, Ctrl+J…)
+  // goes to the terminal when one has focus (see `terminal/shellKeys.ts`), so every action
+  // bound to one also has a Ctrl+Shift key, as in other terminal apps.
+  {
+    id: 'newTab',
+    label: 'shortcuts.newTab',
+    group: 'tabs',
+    scope: 'global',
+    apple: ['Mod+T'],
+    other: ['Ctrl+T', 'Ctrl+Shift+T'],
+  },
   // A file explorer tab on this device (as ⌘⇧H opens the home folder in Finder).
   {
     id: 'newExplorer',
@@ -131,12 +140,14 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+W', 'Mod+Shift+W'),
   },
+  // Ctrl+Shift+T opens a new tab in terminals outside Apple platforms.
   {
     id: 'reopenTab',
     label: 'shortcuts.reopenTab',
     group: 'tabs',
     scope: 'global',
-    ...both('Mod+Shift+T'),
+    apple: ['Mod+Shift+T'],
+    other: ['Ctrl+Alt+Shift+T'],
   },
   // In the tab menu and the command palette; Mod+Shift+D is a common split shortcut.
   {
@@ -194,7 +205,14 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+K', 'Mod+Shift+P'),
   },
-  { id: 'jump', label: 'shortcuts.jump', group: 'app', scope: 'global', ...both('Mod+J') },
+  {
+    id: 'jump',
+    label: 'shortcuts.jump',
+    group: 'app',
+    scope: 'global',
+    apple: ['Mod+J'],
+    other: ['Ctrl+J', 'Ctrl+Shift+J'],
+  },
   // Mod+T opens a local terminal already, and Ctrl+L is "clear screen" in shells.
   { id: 'local', label: 'shortcuts.local', group: 'app', scope: 'global', ...both() },
   {

@@ -135,6 +135,7 @@ import {
   unescape633,
   type ShellDialect,
 } from './shellDialect';
+import { programKeeps } from './shellKeys';
 import { HistoryPopup, placeHistory } from './HistoryPopup';
 import type { SessionCommand } from './historyRank';
 import { cellGeometry, HintOverlay, type CellGeometry } from './HintOverlay';
@@ -1524,7 +1525,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       const { keymap, apple, recording } = useKeymap.getState();
       if (recording) return true;
-      const action = actionFor(e, keymap, apple, 'terminal');
+      // A full-screen program (vim, tmux, less…) keeps its control keys: Ctrl+F pages there.
+      const fullScreen = term.buffer.active.type === 'alternate';
+      const action =
+        fullScreen && programKeeps(e, { apple, fullScreen, posix: true })
+          ? null
+          : actionFor(e, keymap, apple, 'terminal');
       if (action && runActionRef.current(action as TerminalAction, e)) {
         e.preventDefault();
         return false;
@@ -1694,6 +1700,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         runActionRef.current(a);
       },
       cardsText: () => cardsRef.current.map(cardText).join('\n'),
+      keepsKey: (e) =>
+        programKeeps(e, {
+          apple: useKeymap.getState().apple,
+          fullScreen: term.buffer.active.type === 'alternate',
+          posix: !isWindowsDialect(dialectRef.current()),
+        }),
     });
     // Fitting reflows the whole buffer, reallocates and redraws the renderer's canvas and
     // resizes the PTY (the shell or program redraws): far too much for every frame. A single
@@ -2195,10 +2207,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setSearchOpen(true);
         return true;
       case 'bookmarkBlock': {
-        // The selected block (block rendering); without one, Ctrl/⌘+B shows or hides the
-        // project explorer, as in the editor.
+        // The selected block (block rendering); without one, at a prompt, Ctrl/⌘+B shows or
+        // hides the project explorer, as in the editor. While a command runs the key is its
+        // (tmux's prefix, for one).
         const key = selectedCardRef.current;
         if (key === null) {
+          if (!atPrompt) return false;
           useExplorer.getState().toggle(true);
           return true;
         }

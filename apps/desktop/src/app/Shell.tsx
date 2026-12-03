@@ -60,7 +60,7 @@ import { SnippetsView } from '../features/snippets/SnippetsView';
 import { ExplorerSidebar, ProjectExplorer } from '../features/explorer/ProjectExplorer';
 import { useExplorer } from '../features/explorer/store';
 import { TerminalSidePanel } from '../features/terminal/SidePanel';
-import { terminalRegistry } from '../features/terminal/registry';
+import { terminalAt, terminalRegistry } from '../features/terminal/registry';
 import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
 import { AgentApprovals } from '../features/agents/AgentApprovals';
 import { AiOffer } from '../features/ai/AiOffer';
@@ -174,6 +174,9 @@ function useShortcuts(onLock: () => void) {
           return;
         }
       }
+      // In a terminal, the keys its shell or full-screen program edits with (Ctrl+W, Ctrl+K…
+      // outside Apple platforms) are theirs; the app's actions have Ctrl+Shift keys too.
+      if (target?.closest('.xterm') && terminalAt(target)?.keepsKey?.(e)) return;
       const s = useApp.getState();
       const action = actionFor(e, keymap, apple, 'global');
       let handled = true;

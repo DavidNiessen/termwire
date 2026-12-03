@@ -48,6 +48,7 @@ import {
   type ShortcutId,
   type ShortcutOverrides,
 } from '../palette/shortcuts';
+import { bindingIsShellKey } from '../terminal/shellKeys';
 import { SyncSettings } from '../sync/SyncSettings';
 import { ProofDialog } from '../vault-lock/Proof';
 import { isValidPattern } from '../terminal/highlight';
@@ -869,6 +870,9 @@ function Shortcuts() {
   return (
     <>
       <p className="text-muted mb-4 text-[13px]">{t('settings.shortcutsHint')}</p>
+      {apple ? null : (
+        <p className="text-muted -mt-2 mb-4 text-[13px]">{t('settings.shortcutsShellHint')}</p>
+      )}
       {SHORTCUT_GROUPS.map((group) => (
         <Card key={group} title={t(`settings.shortcutGroup.${group}`)}>
           {SHORTCUTS.filter((s) => s.group === group).map((s) => {
@@ -881,40 +885,49 @@ function Shortcuts() {
                   {keys.length === 0 && recording !== s.id ? (
                     <span className="text-subtle text-[12px]">{t('settings.shortcutNone')}</span>
                   ) : null}
-                  {keys.map((k) => (
-                    <span
-                      key={k}
-                      className={cn(
-                        'group/key flex items-center gap-0.5 rounded-md',
-                        clashes.has(k.toLowerCase()) && 'ring-warning ring-1',
-                      )}
-                      title={
-                        clashes.has(k.toLowerCase())
-                          ? t('settings.shortcutConflict', {
-                              actions: (clashes.get(k.toLowerCase()) ?? [])
-                                .filter((id) => id !== s.id)
-                                .map((id) => t(`shortcuts.${id}`))
-                                .join(', '),
-                            })
-                          : undefined
-                      }
-                    >
-                      <KeyCaps binding={k} />
-                      <button
-                        type="button"
-                        aria-label={t('settings.shortcutRemove', { keys: k })}
-                        onClick={() =>
-                          set(
-                            s.id,
-                            keys.filter((x) => x !== k),
-                          )
+                  {keys.map((k) => {
+                    // A key the shell takes in a terminal (Ctrl+W…): the app gets it elsewhere.
+                    const shellKey = s.scope === 'global' && bindingIsShellKey(k, apple);
+                    return (
+                      <span
+                        key={k}
+                        data-shell-key={shellKey || undefined}
+                        className={cn(
+                          'group/key flex items-center gap-0.5 rounded-md',
+                          clashes.has(k.toLowerCase())
+                            ? 'ring-warning ring-1'
+                            : shellKey && 'opacity-70',
+                        )}
+                        title={
+                          clashes.has(k.toLowerCase())
+                            ? t('settings.shortcutConflict', {
+                                actions: (clashes.get(k.toLowerCase()) ?? [])
+                                  .filter((id) => id !== s.id)
+                                  .map((id) => t(`shortcuts.${id}`))
+                                  .join(', '),
+                              })
+                            : shellKey
+                              ? t('settings.shortcutShellKey')
+                              : undefined
                         }
-                        className="text-subtle hover:text-text flex size-4 items-center justify-center rounded opacity-0 group-hover/key:opacity-100 focus:opacity-100"
                       >
-                        <X className="size-3" />
-                      </button>
-                    </span>
-                  ))}
+                        <KeyCaps binding={k} />
+                        <button
+                          type="button"
+                          aria-label={t('settings.shortcutRemove', { keys: k })}
+                          onClick={() =>
+                            set(
+                              s.id,
+                              keys.filter((x) => x !== k),
+                            )
+                          }
+                          className="text-subtle hover:text-text flex size-4 items-center justify-center rounded opacity-0 group-hover/key:opacity-100 focus:opacity-100"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
                   {recording === s.id ? (
                     <ShortcutRecorder
                       onCancel={() => setRecording(null)}

@@ -90,10 +90,14 @@ describe('shortcuts', () => {
       const mod = apple ? { metaKey: true } : { ctrlKey: true };
       expect(actionFor(key('t', 'KeyT', mod), keymap, apple, 'global')).toBe('newTab');
       expect(actionFor(key('w', 'KeyW', mod), keymap, apple, 'global')).toBe('closeTab');
+      // As in other terminal apps, Ctrl+Shift+T opens a tab outside Apple platforms (Ctrl+T
+      // goes to the shell in a terminal); there Ctrl+Alt+Shift+T reopens one.
       expect(actionFor(key('T', 'KeyT', { ...mod, shiftKey: true }), keymap, apple, 'global')).toBe(
-        'reopenTab',
+        apple ? 'reopenTab' : 'newTab',
       );
     }
+    const reopen = key('T', 'KeyT', { ctrlKey: true, altKey: true, shiftKey: true });
+    expect(actionFor(reopen, buildKeymap(false), false, 'global')).toBe('reopenTab');
   });
 
   it('finds with Ctrl+F, with or without the text editor shortcuts', () => {

@@ -11,17 +11,28 @@ description: Default keyboard shortcuts for tabs, the command palette, the termi
 
 **Settings → Shortcuts** lists every action with its shortcuts. Click **+** and press a key combination to add one, hover a shortcut and click **×** to remove it, or reset an action (or all of them) to the defaults. Shortcuts used by two actions are marked. Your shortcuts are stored in the vault and sync with it.
 
-Terminal shortcuts take the key away from the shell. If you need a key in the shell — say <kbd>Ctrl</kbd>+<kbd>R</kbd> for its own history search, or <kbd>Ctrl</kbd>+<kbd>W</kbd> to delete a word on Linux — remove that shortcut.
+Terminal shortcuts (search, the command history, suggestions…) take the key away from the shell where they apply. If you need one in the shell — say <kbd>Ctrl</kbd>+<kbd>R</kbd> for its own history search (or fzf's) — remove that shortcut.
+
+## Keys that stay with the shell
+
+On Windows and Linux the app and the shell both use <kbd>Ctrl</kbd>, so while a terminal has focus Termwire leaves the shell the keys it edits with, and every app action also has a <kbd>Ctrl</kbd>+<kbd>Shift</kbd> key that works there (as in Windows Terminal and other terminal apps):
+
+- **bash, zsh, fish** (and other shells over SSH): <kbd>Ctrl</kbd>+<kbd>W</kbd> (delete a word), <kbd>Ctrl</kbd>+<kbd>K</kbd> and <kbd>Ctrl</kbd>+<kbd>U</kbd> (delete to the end / start of the line), <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters, fzf's file picker), <kbd>Ctrl</kbd>+<kbd>J</kbd>, <kbd>Ctrl</kbd>+<kbd>A</kbd>/<kbd>E</kbd>/<kbd>P</kbd>/<kbd>N</kbd>/<kbd>Y</kbd>… and <kbd>Alt</kbd>+<kbd>B</kbd>/<kbd>F</kbd>/<kbd>D</kbd>/<kbd>.</kbd>/<kbd>⌫</kbd> go to the shell. So in a terminal, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens a tab, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> closes it, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> opens the command palette and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> jumps; everywhere else <kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>W</kbd>, <kbd>K</kbd> and <kbd>J</kbd> work too.
+- **PowerShell and cmd** do not use those keys, so there <kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>W</kbd>, <kbd>K</kbd> and <kbd>J</kbd> stay the app's (Termwire knows the shell from [shell integration](/guide/terminal#shell-integration), or from its prompt in a local Windows terminal).
+- **Full-screen programs** (vim, tmux, less, htop, nano…) get every <kbd>Ctrl</kbd> and <kbd>Alt</kbd> key with a letter, terminal shortcuts included: <kbd>Ctrl</kbd>+<kbd>F</kbd> pages down in vim and <kbd>Ctrl</kbd>+<kbd>B</kbd> is tmux's prefix there. Keys with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>, function keys, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> and <kbd>Ctrl</kbd>+<kbd>PgUp</kbd>/<kbd>PgDn</kbd> stay the app's.
+- At a prompt, the terminal's own features keep their keys: <kbd>Ctrl</kbd>+<kbd>F</kbd> searches, <kbd>Ctrl</kbd>+<kbd>R</kbd> opens the command history, <kbd>Ctrl</kbd>+<kbd>Space</kbd> the suggestions and <kbd>Ctrl</kbd>+<kbd>B</kbd> shows or hides the project explorer. While a command runs, <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>R</kbd> and <kbd>Ctrl</kbd>+<kbd>Space</kbd> go to it.
+
+**Settings → Shortcuts** dims the keys a terminal keeps. On macOS the app's shortcuts use <kbd>⌘</kbd>, which never reaches the shell, so nothing changes there.
 
 ## Tabs
 
 | Action                   | Windows / Linux                                                                  | macOS                                                                            |
 | ------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| New terminal tab         | <kbd>Ctrl</kbd>+<kbd>T</kbd>                                                     | <kbd>⌘</kbd>+<kbd>T</kbd>                                                        |
+| New terminal tab         | <kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>      | <kbd>⌘</kbd>+<kbd>T</kbd>                                                        |
 | Connect to a host…       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>                                    | <kbd>⌘</kbd>+<kbd>O</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>N</kbd>                |
 | New file explorer tab    | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>                                    | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>H</kbd>                                           |
 | Close tab                | <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>      | <kbd>⌘</kbd>+<kbd>W</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>W</kbd>                |
-| Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                                    | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
+| Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                     | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
 | Rename tab               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>, or double-click it                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>R</kbd>, or double-click it                       |
 | Next tab                 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgDn</kbd>                  | <kbd>⌃</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>]</kbd>              |
 | Previous tab             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgUp</kbd> | <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>[</kbd> |
@@ -33,32 +44,33 @@ The pinned Home tab counts as tab 1. **New terminal tab** opens a local shell (i
 
 ## App
 
-| Action              | Shortcut                                                                  |
-| ------------------- | ------------------------------------------------------------------------- |
-| Command palette     | <kbd>Mod</kbd>+<kbd>K</kbd>, <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> |
-| Jump to tab or host | <kbd>Mod</kbd>+<kbd>J</kbd>                                               |
-| Toggle side panel   | <kbd>Mod</kbd>+<kbd>.</kbd>                                               |
-| Settings            | <kbd>Mod</kbd>+<kbd>,</kbd>                                               |
-| Lock vault          | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                              |
+| Action              | Shortcut                                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| Command palette     | <kbd>Mod</kbd>+<kbd>K</kbd>, <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>                      |
+| Jump to tab or host | <kbd>Mod</kbd>+<kbd>J</kbd> (also <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> outside macOS) |
+| Toggle side panel   | <kbd>Mod</kbd>+<kbd>.</kbd>                                                                    |
+| Settings            | <kbd>Mod</kbd>+<kbd>,</kbd>                                                                    |
+| Lock vault          | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                                                   |
 
 ## Terminal
 
-| Action                        | Windows / Linux                                                             | macOS                                                   |
-| ----------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Command history               | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
-| Show suggestions              | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                                            | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
-| Ask AI for a command          | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                            | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
-| Command editor                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
-| Previous / next command       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
-| Copy last output              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
-| Select text by hint           | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>                           | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd>              |
-| Copy mode                     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd>                  |
-| Search in terminal            | <kbd>Ctrl</kbd>+<kbd>F</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
-| Bookmark the selected block   | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                | <kbd>⌘</kbd>+<kbd>B</kbd>                               |
-| Clear terminal                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
-| Larger / smaller / reset text | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                  | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
-| Copy selection                | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
-| Paste                         | <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
+| Action                         | Windows / Linux                                                             | macOS                                                   |
+| ------------------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Command history                | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
+| Show suggestions               | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                                            | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
+| Ask AI for a command           | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                            | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
+| Command editor                 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
+| Previous / next command        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
+| Copy last output               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
+| Select text by hint            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>                           | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd>              |
+| Copy mode                      | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd>                  |
+| Search in terminal             | <kbd>Ctrl</kbd>+<kbd>F</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
+| Bookmark the selected block    | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                | <kbd>⌘</kbd>+<kbd>B</kbd>                               |
+| Project explorer (at a prompt) | <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\</kbd> | <kbd>⌘</kbd>+<kbd>B</kbd>, <kbd>⌘</kbd>+<kbd>\</kbd>    |
+| Clear terminal                 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
+| Larger / smaller / reset text  | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                  | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
+| Copy selection                 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
+| Paste                          | <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
 
 While typing a command:
 
