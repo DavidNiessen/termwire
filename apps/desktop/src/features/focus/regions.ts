@@ -2,7 +2,8 @@
 /**
  * The window's regions, which F6 and Shift+F6 move the keyboard between (as in VS Code and
  * browsers): the title bar with the tabs, the project explorer, the panes of the tab, the
- * terminal side panel; on the Home tab its navigation, the section and the inspector.
+ * focused editor's status line, the terminal side panel; on the Home tab its navigation, the
+ * section and the inspector.
  *
  * A region is an element with `data-region`. The keyboard goes back to where it was in a
  * region (remembered per region element), else to the first element `data-region-target`
@@ -17,7 +18,7 @@ import { focusPaneElement, focusedPane } from '../workspaces/paneFocus';
 import { isShown } from './arrowFocus';
 import { stepRegion } from './keyNav';
 
-export type RegionId = 'tabs' | 'nav' | 'explorer' | 'main' | 'sidePanel' | 'inspector';
+export type RegionId = 'tabs' | 'nav' | 'explorer' | 'main' | 'status' | 'sidePanel' | 'inspector';
 
 const TABBABLE =
   'button:not([disabled]), a[href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -107,6 +108,9 @@ export function focusRegion(region: HTMLElement, flash = true): boolean {
   if (tabId) {
     const pane = focusedPane(useApp.getState().tabs, tabId);
     if (!pane) return false;
+    // From a region inside the pane (an editor's status line): to the pane's own text.
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && region.contains(el) && regionOf(el) !== region) el.blur();
     focusPaneElement(pane.id);
     if (flash) flashFocus(paneElement(tabId) ?? region);
     return true;
@@ -137,8 +141,8 @@ export function inOverlay(el: Element | null): boolean {
 /** Moves the keyboard to the next (`delta` 1) or previous (-1) region. */
 export function cycleRegion(delta: 1 | -1): boolean {
   const regions = regionsOnScreen();
+  // An editor's status line is a region inside the panes region: the innermost one counts.
   let current = regionOf(document.activeElement);
-  // Several regions can nest (none do today): the outermost one counts.
   if (current && !regions.includes(current)) current = null;
   const start = current;
   let next = stepRegion(regions, current, delta);

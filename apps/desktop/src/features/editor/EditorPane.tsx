@@ -965,7 +965,7 @@ export function EditorPane({
           <div className="relative min-h-0 flex-1">
             <DocViewer paneId={tab.id} doc={doc} visible={active} />
           </div>
-          <StatusLine paneId={tab.id} doc={doc} />
+          <StatusLine paneId={tab.id} doc={doc} region={focused} />
         </>
       ) : null}
     </section>

@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 
+import { arrowFocus } from '../focus/arrowFocus';
 import { editorOfPane, useCursor } from './CodeEditor';
 import { modelOf } from './documents';
 import { languageName } from './languageNames';
@@ -124,15 +125,29 @@ function Indentation({ doc }: { doc: EditorDoc }) {
   );
 }
 
-/** The status line of editor pane `paneId`, for document `doc`. */
-export function StatusLine({ paneId, doc }: { paneId: string; doc: EditorDoc }) {
+/**
+ * The status line of editor pane `paneId`, for document `doc`. That of the pane with the
+ * keyboard (`region`) is a region of the window F6 comes to; ←/→ move between its items.
+ */
+export function StatusLine({
+  paneId,
+  doc,
+  region = false,
+}: {
+  paneId: string;
+  doc: EditorDoc;
+  region?: boolean;
+}) {
   const { t } = useTranslation();
   const cursor = useCursor((s) => (s.info?.paneId === paneId ? s.info : null));
   const textDoc =
     (doc.viewer === 'text' || doc.viewer === 'markdown') && modelOf(doc.id) ? doc : null;
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- arrow keys
     <footer
       aria-label={t('editor.statusBar')}
+      data-region={region ? 'status' : undefined}
+      onKeyDown={(e) => arrowFocus(e, e.currentTarget, 'button', 'horizontal')}
       className="text-subtle flex h-6 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto border-t border-[var(--border)] px-1 text-[11px] font-medium"
     >
       {textDoc ? (
