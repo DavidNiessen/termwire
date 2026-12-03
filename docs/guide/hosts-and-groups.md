@@ -85,7 +85,7 @@ With **Shell integration** on, local bash, zsh, fish, PowerShell and cmd shells 
 - **Themes**: the original Midnight, Daylight, Ember (production) and Glacier, plus Dracula, Nord, Gruvbox, Catppuccin, Tokyo Night, Solarized, One Dark and more; per host, per group, or globally.
 - **Output highlighting** for errors, warnings, IP and MAC addresses, dates, UUIDs and hashes, plus your own patterns (optional).
 - **OSC 52** clipboard writes from tmux or vim: _Ask_ (default), _Allow_ or _Deny_.
-- **Remote titles**: let programs set the tab title.
+- **Tab title**: tabs show the host's label by default; the working directory, the title programs set or the program running instead — see [Tabs](/guide/terminal#tabs).
 - Copy on select, right-click to paste, Option as Meta key (macOS), cursor style (a bar by default; block and underline too) and blink, scrollback size (10 000 lines by default).
 - **Shell integration**: if the shell emits the common shell-integration escape sequences (OSC 133 or OSC 633 prompt and command marks, OSC 7 working directory), Termwire records each command in the host's [history](/guide/snippets#command-history). Password prompts are detected so that what you type there is never recorded.
 

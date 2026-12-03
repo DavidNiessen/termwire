@@ -920,7 +920,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         drawChips(b, b.prompt);
       },
       onStarted: (b) => {
-        updateTab(tab.id, { activity: 'running' });
+        updateTab(tab.id, { activity: 'running', running: b.command || undefined });
         setLiveChips(null);
         // As it was when the command ran (PowerShell reports its directory after the prompt).
         const ctx = promptContextsRef.current.get(b.id);
@@ -1338,11 +1338,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onWriteParsed(() => {
       if (!passwordFrame) passwordFrame = requestAnimationFrame(checkPassword);
     });
-    term.onTitleChange((title) => {
-      const current = useApp.getState().tabs.find((x) => x.id === tab.id);
-      if (current?.kind === 'terminal' && current.customTitle) return;
-      if (title && settingsRef.current.remoteTitles) updateTab(tab.id, { title });
-    });
+    // The tab's title follows it with the "Shell title" setting (see `useTabTitles`).
+    term.onTitleChange((title) => updateTab(tab.id, { shellTitle: title || undefined }));
     /**
      * The command at the prompt with where it starts on screen (absolute cell index), for
      * text-field style selections. `null` when there is no prompt line to edit.
@@ -1938,7 +1935,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const onBlockFinished = (b: Block) => {
     const away = !document.hasFocus() || !isVisible();
     const failedRun = b.exit !== null && b.exit !== 0;
-    updateTab(tab.id, { activity: away ? (failedRun ? 'failed' : 'done') : undefined });
+    updateTab(tab.id, {
+      activity: away ? (failedRun ? 'failed' : 'done') : undefined,
+      running: undefined,
+    });
     void refreshContext({
       exit: b.exit,
       ms: b.startedAt !== null && b.finishedAt !== null ? b.finishedAt - b.startedAt : null,

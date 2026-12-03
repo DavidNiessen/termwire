@@ -23,7 +23,8 @@ export interface TerminalSettings {
   editorShortcuts: boolean;
   highlightKeywords: boolean;
   autoReconnect: boolean;
-  remoteTitles: boolean;
+  /** What a terminal tab is called (see [`TabTitleMode`]); a renamed tab keeps its name. */
+  tabTitle: TabTitleMode;
   bell: 'none' | 'visual' | 'sound';
   osc52: 'allow' | 'ask' | 'deny';
   termType: string;
@@ -84,6 +85,14 @@ export interface TerminalSettings {
 }
 
 /**
+ * What a terminal tab shows as its title: `name` the saved host's label (`user@host` for a quick
+ * connection), the terminal profile's name for a local shell or the port for serial; `cwd` the
+ * working directory's last segment; `shell` the title the shell or program sets (OSC 0/2);
+ * `program` the program running (shell integration). Each falls back to `name`.
+ */
+export type TabTitleMode = 'name' | 'cwd' | 'shell' | 'program';
+
+/**
  * Where the prompt sits in block rendering, as Warp's "Input position": `classic` starts at the
  * top and follows the output down, as a plain terminal does; `bottom` keeps it at the bottom of
  * the pane with the blocks above it (newest right above it); `top` keeps it at the top with the
@@ -118,7 +127,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   editorShortcuts: true,
   highlightKeywords: true,
   autoReconnect: true,
-  remoteTitles: true,
+  tabTitle: 'name',
   bell: 'visual',
   osc52: 'ask',
   termType: 'xterm-256color',

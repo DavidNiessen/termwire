@@ -82,6 +82,7 @@ import { useProfileSetup } from '../features/terminal/profiles';
 import { useTabRestore } from '../features/terminal/restore';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/terminal/settings';
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
+import { useTabTitles } from '../features/terminal/tabTitle';
 import { useTerminalFocusReturn } from '../features/terminal/focusReturn';
 import { setBroadcast } from '../features/workspaces/broadcast';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
@@ -927,6 +928,7 @@ export function Shell(props: ShellProps) {
   useTerminalSettingsMigration();
   useTerminalFocusReturn();
   useTabRestore();
+  useTabTitles();
   useProfileSetup(platform.localTerminal);
   useLaunchRequests();
   useEffect(() => watchEditorTabs(), []);
