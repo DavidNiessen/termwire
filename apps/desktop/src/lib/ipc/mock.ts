@@ -168,12 +168,16 @@ function seed(): MockDb {
     runbookRuns: new Map(),
     forwards: new Map(),
     knownHosts: new Map(),
-    // The offer to install the local AI is answered, except with `?aiOffer` (its own test).
-    settings: new Map(
-      new URLSearchParams(window.location.search).has('aiOffer')
+    // The offer to install the local AI is answered, except with `?aiOffer` (its own test), and
+    // the guide's tour was seen, except with `?guide`.
+    settings: new Map([
+      ...(new URLSearchParams(window.location.search).has('aiOffer')
         ? []
-        : [['ai', { enabled: false, useSelection: true, offerDismissed: true }]],
-    ),
+        : [['ai', { enabled: false, useSelection: true, offerDismissed: true }] as const]),
+      ...(new URLSearchParams(window.location.search).has('guide')
+        ? []
+        : [['guide', { seenVersion: 1 }] as const]),
+    ]),
     secrets: new Map(),
     syncTargets: new Map(),
   };
@@ -732,6 +736,8 @@ const handlers: Record<string, Handler> = {
     if (vault.vaults.includes(req.name))
       throw { code: 'invalid', message: 'a vault with this name already exists' };
     db = seed();
+    // `?guide=new`: a new vault starts empty, as a real one does (the guide's tour test).
+    if (new URLSearchParams(window.location.search).get('guide') === 'new') db.hosts.clear();
     methodsByVault.set(req.name, {
       ...NO_METHODS,
       password: Boolean(req.password),

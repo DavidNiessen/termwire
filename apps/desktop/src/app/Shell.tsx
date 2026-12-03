@@ -34,6 +34,7 @@ import { useGroups, useHosts, useSettings } from '@/lib/queries';
 import { VAULT_TAB, isHiddenPane, isPinnedTab, useApp, type Tab } from '@/stores/app';
 
 import { ForwardingView } from '../features/forwarding/ForwardingView';
+import { GuideHost } from '../features/guide/GuideHost';
 import { GroupInspector } from '../features/hosts/GroupInspector';
 import { HostInspector } from '../features/hosts/HostInspector';
 import { HostsView } from '../features/hosts/HostsView';
@@ -957,5 +958,11 @@ export function Shell(props: ShellProps) {
   useLaunchRequests();
   useEffect(() => watchEditorTabs(), []);
   useEditorRestore();
-  return bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />;
+  return (
+    <>
+      {bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />}
+      {/* Per vault: another vault decides about the tour again. */}
+      <GuideHost key={props.status.active ?? ''} />
+    </>
+  );
 }

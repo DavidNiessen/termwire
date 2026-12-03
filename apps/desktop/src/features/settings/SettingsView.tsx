@@ -5,6 +5,7 @@
  * in its own file (sections/, and the appearance editor in features/appearance/settings/).
  */
 import {
+  BookOpen,
   Bot,
   Brain,
   Code2,
@@ -35,6 +36,7 @@ import { FileAssociationsCard } from '../editor/FileAssociationsCard';
 import { LspSettingsCard } from '../editor/lsp/LspSettings';
 import { arrowFocus } from '../focus/arrowFocus';
 import { DefaultTerminalCard } from '../launch/DefaultTerminalCard';
+import { GuideSection } from '../guide/GuideSection';
 import { SyncSettings } from '../sync/SyncSettings';
 import { useSettingsTarget, type SettingsSection } from './open';
 import { AboutSection } from './sections/AboutSection';
@@ -96,6 +98,7 @@ export function SettingsView({
     { id: 'agents', group: 'intelligence', icon: <Bot />, label: t('settings.agents') },
     { id: 'security', group: 'data', icon: <Shield />, label: t('settings.security') },
     { id: 'sync', group: 'data', icon: <Cloud />, label: t('settings.sync') },
+    { id: 'guide', group: 'about', icon: <BookOpen />, label: t('guide.settingsLabel') },
     { id: 'about', group: 'about', icon: <Info />, label: t('settings.about') },
   ];
   const groupLabel: Record<Group, string | null> = {
@@ -142,6 +145,8 @@ export function SettingsView({
         return <GeneralSection />;
       case 'shortcuts':
         return <ShortcutsSection />;
+      case 'guide':
+        return <GuideSection />;
       case 'about':
         return <AboutSection />;
     }

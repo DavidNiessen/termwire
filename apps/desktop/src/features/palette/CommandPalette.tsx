@@ -2,6 +2,7 @@
 /** ⌘K / Ctrl+K command palette: hosts, open tabs, snippets and app actions. */
 import { Command } from 'cmdk';
 import {
+  BookOpen,
   ArrowDown,
   ArrowUp,
   Code2,
@@ -58,6 +59,7 @@ import { useAppearance, type ThemeMode } from '@/features/appearance/store';
 import { VAULT_TAB, isHiddenPane, useApp } from '@/stores/app';
 
 import { editorOfPane } from '../editor/CodeEditor';
+import { openGuide } from '../guide/store';
 import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../editor/dataCommands';
 import { dataFlavour } from '../editor/fileTypes';
 import { setDataMode } from '../editor/viewers/DataView';
@@ -738,6 +740,13 @@ function Palette({ onLock, onImport }: PaletteProps) {
             {action(t('nav.runbooks'), <ListChecks />, () => setSection('runbooks'))}
             {action(t('hosts.import'), <Upload />, onImport)}
             {action(t('nav.settings'), <Settings />, () => setSection('settings'))}
+            {action(
+              t('guide.paletteOpen'),
+              <BookOpen />,
+              // Once the palette has closed.
+              () => setTimeout(() => openGuide(), 100),
+              ['guide', 'tour', 'help', 'tutorial', 'introduction', 'basics', 'how'],
+            )}
             {action(
               scheme === 'light' ? t('palette.darkTheme') : t('palette.lightTheme'),
               scheme === 'light' ? <Moon /> : <Sun />,
