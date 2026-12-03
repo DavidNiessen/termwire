@@ -47,6 +47,7 @@ import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../dataCom
 import { modelOf } from '../documents';
 import type { DataFlavour } from '../fileTypes';
 import type { EditorDoc } from '../store';
+import { rememberViewMode, useRememberedViewMode } from '../viewModes';
 import { BarText, Gap, ToolButton } from './common';
 import { parseData } from './data';
 import {
@@ -67,12 +68,15 @@ import {
 
 export type DataMode = 'editor' | 'split' | 'tree';
 
+const DATA_MODES: readonly DataMode[] = ['editor', 'split', 'tree'];
+
 /** The mode of each data document (until it is closed). */
 const useModes = create<{ byDoc: Record<string, DataMode> }>()(() => ({ byDoc: {} }));
 
-/** Shows document `docId` as source, split or tree. */
-export function setDataMode(docId: string, mode: DataMode): void {
-  useModes.setState((s) => ({ byDoc: { ...s.byDoc, [docId]: mode } }));
+/** Shows `doc` as source, split or tree; files of its type open that way from now on. */
+export function setDataMode(doc: Pick<EditorDoc, 'id' | 'name'>, mode: DataMode): void {
+  useModes.setState((s) => ({ byDoc: { ...s.byDoc, [doc.id]: mode } }));
+  void rememberViewMode('data', doc.name, mode);
 }
 
 const ROW = 24;
@@ -453,8 +457,11 @@ export function DataView({
   const { t } = useTranslation();
   const compact = useBreakpoint() === 'phone';
   const stored = useModes((s) => s.byDoc[doc.id]);
-  const mode = stored === 'split' && compact ? 'tree' : (stored ?? 'editor');
-  const setMode = useCallback((m: DataMode) => setDataMode(doc.id, m), [doc.id]);
+  const remembered = useRememberedViewMode('data', doc.name, DATA_MODES);
+  const chosen = stored ?? remembered ?? 'editor';
+  const mode = chosen === 'split' && compact ? 'tree' : chosen;
+  const { id, name } = doc;
+  const setMode = useCallback((m: DataMode) => setDataMode({ id, name }, m), [id, name]);
   const [ed, setEd] = useState<Ed | null>(null);
   const onEditor = useCallback((e: Ed | null) => setEd(e), []);
   const [filter, setFilter] = useState('');

@@ -21,6 +21,7 @@ import { modelOf } from '../documents';
 import { loadMonaco } from '../monaco/loader';
 import { openInEditor } from '../open';
 import type { EditorDoc } from '../store';
+import { rememberViewMode, useRememberedViewMode } from '../viewModes';
 import { ansiToSegments, type AnsiSegment } from './ansi';
 import { BarText, Gap } from './common';
 import { DataView } from './DataView';
@@ -38,6 +39,8 @@ import {
 import { resolvePath } from './paths';
 
 type NotebookMode = 'notebook' | 'json';
+
+const NOTEBOOK_MODES: readonly NotebookMode[] = ['notebook', 'json'];
 
 /** The mode of each notebook (until it is closed). */
 const useModes = create<{ byDoc: Record<string, NotebookMode> }>()(() => ({ byDoc: {} }));
@@ -339,9 +342,13 @@ export function NotebookView({
   visible: boolean;
 }) {
   const { t } = useTranslation();
-  const mode = useModes((s) => s.byDoc[doc.id] ?? 'notebook');
-  const setMode = (m: NotebookMode) =>
+  const stored = useModes((s) => s.byDoc[doc.id]);
+  const remembered = useRememberedViewMode('notebook', doc.name, NOTEBOOK_MODES);
+  const mode = stored ?? remembered ?? 'notebook';
+  const setMode = (m: NotebookMode) => {
     useModes.setState((s) => ({ byDoc: { ...s.byDoc, [doc.id]: m } }));
+    void rememberViewMode('notebook', doc.name, m);
+  };
   const { nb, error } = useNotebook(doc, mode === 'notebook');
 
   if (mode === 'json')
