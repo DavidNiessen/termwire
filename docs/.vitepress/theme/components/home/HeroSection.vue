@@ -510,7 +510,8 @@ function render() {
   const s = c01((a - 0.72) * 5);
   if (fade(P.act, s * 1.5)) {
     put(P.act, 'transform', `translate3d(-50%, ${f((1 - s) * 20, 2)}px, 0)`);
-    if (!tabletMq?.matches) put(P.actText, 'transform', `translate3d(0, ${f((1 - s) * 16, 2)}px, 0)`);
+    if (!tabletMq?.matches)
+      put(P.actText, 'transform', `translate3d(0, ${f((1 - s) * 16, 2)}px, 0)`);
   }
   [s, b, v].forEach((fill, i) => put(P.bars[i], '--f', f(fill)));
   fade(P.cue, 1 - p * 14);
