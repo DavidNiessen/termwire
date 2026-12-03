@@ -79,9 +79,11 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
   const points = t(`guide.${chapter}.points`, { returnObjects: true, ...keys }) as unknown;
   const list = Array.isArray(points) ? (points as string[]) : [];
 
-  // A new chapter starts at its top.
+  // A new chapter starts at its top (the dialog's body scrolls, the page does not).
   useEffect(() => {
-    top.current?.scrollIntoView({ block: 'start' });
+    let el = top.current?.parentElement ?? null;
+    while (el && el.scrollHeight <= el.clientHeight) el = el.parentElement;
+    el?.scrollTo({ top: 0 });
   }, [chapter]);
 
   // ← and → step through the chapters (unless a text field has the keys).
@@ -111,7 +113,9 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
       onOpenChange={(o) => (o ? undefined : onClose())}
       title={t('guide.title')}
       description={t('guide.progress', { current: index + 1, total: GUIDE_CHAPTERS.length })}
-      className="sm:w-[min(94vw,820px)]"
+      // A fixed height: chapters of different lengths would otherwise resize and re-centre the
+      // dialog at every step, which makes it jump.
+      className="h-[min(88dvh,760px)] sm:h-[min(88dvh,720px)] sm:w-[min(94vw,820px)]"
       footer={
         <>
           <div className="mr-auto flex items-center gap-1.5" aria-hidden>
@@ -150,7 +154,7 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
       <div className="grid gap-5 md:grid-cols-[180px_1fr]">
         <ChapterNav chapter={chapter} />
         <div className="flex min-w-0 flex-col gap-4" data-guide-chapter={chapter}>
-          <div ref={top} className="scroll-mt-4">
+          <div ref={top}>
             <GuideIllustration chapter={chapter} />
           </div>
           <div aria-live="polite">
