@@ -13,8 +13,8 @@ import type { FsSource, PlatformInfo } from '@/lib/ipc';
 import { useApp } from '@/stores/app';
 
 import { sendInput, terminalRegistry } from '../terminal/registry';
-import { saveDoc } from './documents';
-import type { EditorDoc } from './store';
+import { autoSaveAll, saveDoc } from './documents';
+import { useEditor, type EditorDoc } from './store';
 import { editorTerminal } from './terminal';
 
 /** How a file of a language runs (`%f`: its quoted path). */
@@ -87,7 +87,9 @@ export async function runFile(paneId: string, doc: EditorDoc): Promise<void> {
     toast.info(i18n.t('editor.noRunner', { language: doc.language }));
     return;
   }
-  if (doc.dirty && !(await saveDoc(doc.id, { quiet: true }))) return;
+  // Auto save saves the other open files too (the file may use them).
+  await autoSaveAll();
+  if (useEditor.getState().docs[doc.id]?.dirty && !(await saveDoc(doc.id, { quiet: true }))) return;
   toTerminal(paneId, command);
 }
 

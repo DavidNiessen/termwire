@@ -23,7 +23,7 @@ import { Dialog } from '@/components/ui/overlay';
 import { commands, errorMessage, isCmdError, type GitBranch as Branch } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 
-import { checkOnDisk } from '../documents';
+import { autoSaveDocs, checkOnDisk } from '../documents';
 import { fuzzyFilter } from '../fuzzy';
 import { Highlight } from '../QuickOpen';
 import { branchNameProblem, overwrittenFiles, switchTargetOf, type SwitchTarget } from './branches';
@@ -45,6 +45,8 @@ export async function switchBranch(repo: Repo, target: SwitchTarget): Promise<bo
   setBusy(repo.key, true);
   let stash: string | null = null;
   try {
+    // Auto save first: git carries your edits over (or stashes them), as files on disk.
+    await autoSaveDocs(docsOf(repo, ['']));
     try {
       await run();
     } catch (e) {

@@ -60,13 +60,14 @@ import { askAi } from './ai/session';
 import { editorOfPane } from './CodeEditor';
 import { compareWithFile, openDiffWithClipboard, openDiffWithDisk } from './diff';
 import {
+  autoSaveAll,
+  autoSaveDoc,
   checkOnDisk,
   closeDoc,
   closeDocs,
   modelOf,
   reloadDoc,
   saveAll,
-  saveAllQuietly,
   saveDoc,
   switchViewer,
 } from './documents';
@@ -814,17 +815,17 @@ export function EditorPane({
   useGitWatch(pane?.root ?? tab.root, visibleDocs, active);
   useGitGutters(visibleDocs, active);
 
-  // Auto save "on focus change" also covers leaving the window or the pane's tab.
-  const { settings } = useEditorSettings();
+  // Auto save: leaving the pane's tab, or the file for another one in the pane, saves (the
+  // window losing focus: see `watchEditorTabs`).
   useEffect(() => {
-    if (!focused || settings.autoSave !== 'onFocusChange') return;
-    const onBlur = () => saveAllQuietly();
-    window.addEventListener('blur', onBlur);
-    return () => window.removeEventListener('blur', onBlur);
-  }, [focused, settings.autoSave]);
+    if (!active) void autoSaveAll();
+  }, [active]);
+  const lastDoc = useRef(docId);
   useEffect(() => {
-    if (!active && settings.autoSave === 'onFocusChange') saveAllQuietly();
-  }, [active, settings.autoSave]);
+    const left = lastDoc.current;
+    lastDoc.current = docId;
+    if (left && left !== docId) void autoSaveDoc(left, 'focus');
+  }, [docId]);
 
   // Nothing has the keyboard (a dialog just closed): the editor's keys still work, handed to
   // the focused pane's own key handling.

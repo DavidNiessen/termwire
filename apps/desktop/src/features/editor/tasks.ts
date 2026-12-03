@@ -10,6 +10,7 @@ import { commands, type FsSource } from '@/lib/ipc';
 import type { FileRef } from '@/stores/app';
 
 import { joinPath } from '../sftp/paths';
+import { autoSaveAll } from './documents';
 import { quotePath, toTerminal, windowsShell } from './run';
 
 export interface Task {
@@ -217,8 +218,13 @@ export function lastTask(tabId: string, dir: string): Task | null {
   return l?.dir === dir ? l.task : null;
 }
 
-/** Runs `task` of folder `dir` in the terminal beside editor pane `tabId`. */
+/**
+ * Runs `task` of folder `dir` in the terminal beside editor pane `tabId`, once auto save has
+ * saved the open files (it should build what you see).
+ */
 export function runTask(tabId: string, dir: FileRef, task: Task): void {
   lastTasks.set(tabId, { dir: dir.path, task });
-  toTerminal(tabId, taskCommandLine(task, dir.path, windowsShell(dir.source)));
+  void autoSaveAll().then(() =>
+    toTerminal(tabId, taskCommandLine(task, dir.path, windowsShell(dir.source))),
+  );
 }

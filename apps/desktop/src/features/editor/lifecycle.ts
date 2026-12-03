@@ -13,7 +13,14 @@ import { useExplorer } from '../explorer/store';
 import { resetGit } from './git/status';
 import { resetLsp } from './lsp/manager';
 import { clearMediaUrls } from './media';
-import { collect, confirmDiscard, disposeAll, ensureDoc, forgetClosedFiles } from './documents';
+import {
+  autoSaveAll,
+  collect,
+  confirmDiscard,
+  disposeAll,
+  ensureDoc,
+  forgetClosedFiles,
+} from './documents';
 import { dropPane, ensurePane, resetEditor, showDoc, useEditor } from './store';
 import { releaseAll } from './waiters';
 
@@ -110,7 +117,7 @@ let watching = false;
 /**
  * Keeps editor panes and the tab list in step: frees the documents of panes that are gone
  * (however they were closed), closes panes whose last file closed, and names each pane after
- * the file it shows.
+ * the file it shows. Auto saves when the window loses focus.
  */
 export function watchEditorTabs(): () => void {
   if (watching) return () => undefined;
@@ -154,10 +161,19 @@ export function watchEditorTabs(): () => void {
       }
     }
   });
+  // Auto save: the window lost focus (another app), or was hidden (minimized, mobile).
+  const onBlur = () => void autoSaveAll();
+  const onHidden = () => {
+    if (document.hidden) void autoSaveAll();
+  };
+  window.addEventListener('blur', onBlur);
+  document.addEventListener('visibilitychange', onHidden);
   return () => {
     watching = false;
     offApp();
     offEditor();
+    window.removeEventListener('blur', onBlur);
+    document.removeEventListener('visibilitychange', onHidden);
   };
 }
 

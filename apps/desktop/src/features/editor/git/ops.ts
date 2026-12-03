@@ -11,7 +11,7 @@ import { askConfirm } from '@/components/ask';
 import { commands, errorMessage, type GitFile } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 
-import { checkOnDisk } from '../documents';
+import { autoSaveDocs, checkOnDisk } from '../documents';
 import { sourceKey, useEditor } from '../store';
 import { joinRepoPath, normPath, refreshGit, type Repo } from './status';
 
@@ -39,11 +39,15 @@ export function changePaths(files: GitFile[], staged: boolean): string[] {
   return [...out];
 }
 
-/** Runs `action` in `repo` (unless one is running); `false` when it failed or did not run. */
+/**
+ * Runs `action` in `repo` (unless one is running), after auto save has saved the repository's
+ * open files (git should see what you see); `false` when it failed or did not run.
+ */
 async function run(repo: Repo, action: () => Promise<unknown>): Promise<boolean> {
   if (useGitBusy.getState().busy[repo.key]) return false;
   setBusy(repo.key, true);
   try {
+    await autoSaveDocs(docsOf(repo, ['']));
     await action();
     return true;
   } catch (e) {
