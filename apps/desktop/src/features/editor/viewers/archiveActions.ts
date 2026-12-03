@@ -153,7 +153,7 @@ export async function extractArchive(archive: FileRef, entries: string[] | null)
   const name = fileName(archive.path);
   const dest = await askDestination(archive);
   if (!dest) return;
-  const toastId = toast.loading(t('archive.extracting', { name }));
+  let toastId: string | number = toast.loading(t('archive.extracting', { name }));
   const run = (only: string[] | null, overwrite: boolean) => {
     const progress = new Channel<ArchiveProgress>();
     progress.onmessage = (p) =>
@@ -170,6 +170,9 @@ export async function extractArchive(archive: FileRef, entries: string[] | null)
     let report = await run(entries, false);
     if (report.existing.length > 0) {
       toast.dismiss(toastId);
+      // The result gets a toast of its own: one with the dismissed toast's id would be removed
+      // with it if it is still leaving when the user answers.
+      toastId = `archive-${crypto.randomUUID()}`;
       const shown = report.existing.slice(0, 5).join(', ');
       const more = report.existing.length > 5 ? ' …' : '';
       const replace = await askConfirm({
