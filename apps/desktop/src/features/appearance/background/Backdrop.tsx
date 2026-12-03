@@ -19,7 +19,13 @@ import { dataUrl, loadAsset } from '../assets';
 import { assetId, type AnimatedBackground, type ThemeDef } from '../model';
 import { FRAME_INTERVAL, useAppearance, type FrameRate } from '../store';
 import { backgroundCss, overlayStyles } from './css';
-import { createRenderer, effectParams, resolution } from './renderer';
+import {
+  createRenderer,
+  effectParams,
+  resolution,
+  type EffectParams,
+  type Renderer,
+} from './renderer';
 import { heldStill } from './still';
 
 /** How often the glow moves (it has always moved in steps of 100 ms). */
@@ -50,27 +56,39 @@ export function EffectCanvas({
   const params = JSON.stringify(
     effectParams(background, theme.colors.bg, theme.scheme === 'light'),
   );
+  // The renderer and the time drawn, shared with the effect below that only passes on new
+  // colours: moving a colour picker must not build the effect again at every step.
+  const live = useRef<{ renderer: Renderer; t: number } | null>(null);
+  const latest = useRef({ params, speed: background.speed });
+  useEffect(() => {
+    latest.current = { params, speed: background.speed };
+    const current = live.current;
+    if (!current) return;
+    current.renderer.update(JSON.parse(params) as EffectParams);
+    current.renderer.draw(current.t);
+  }, [params, background.speed]);
+  const effect = background.effect;
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const p = JSON.parse(params) as ReturnType<typeof effectParams>;
-    const renderer = createRenderer(canvas, p);
+    const renderer = createRenderer(canvas, JSON.parse(latest.current.params) as EffectParams);
     if (!renderer) {
       setFailed(true);
       return;
     }
     setFailed(false);
-    let t = STILL_TIME;
+    const state = { renderer, t: STILL_TIME };
+    live.current = state;
     let last = performance.now();
     let frame = 0;
     let timer = 0;
     const size = () => renderer.resize(canvas.clientWidth, canvas.clientHeight);
     size();
-    renderer.draw(t);
+    renderer.draw(state.t);
     setReady(true);
     const ro = new ResizeObserver(() => {
       size();
-      renderer.draw(t);
+      renderer.draw(state.t);
     });
     ro.observe(canvas);
     const tick = () => {
@@ -78,8 +96,8 @@ export function EffectCanvas({
       const dt = Math.min(0.5, (now - last) / 1000);
       last = now;
       if (!heldStill(pauseUnfocused)) {
-        t += dt * background.speed;
-        renderer.draw(t);
+        state.t += dt * latest.current.speed;
+        renderer.draw(state.t);
       }
     };
     if (moving) {
@@ -98,10 +116,11 @@ export function EffectCanvas({
       cancelAnimationFrame(frame);
       ro.disconnect();
       canvas.removeEventListener('webglcontextlost', lost);
+      if (live.current === state) live.current = null;
       renderer.dispose();
       setReady(false);
     };
-  }, [params, moving, interval, pauseUnfocused, background.speed]);
+  }, [effect, moving, interval, pauseUnfocused]);
   if (failed) return null;
   return (
     <canvas

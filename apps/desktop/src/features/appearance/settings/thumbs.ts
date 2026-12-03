@@ -4,7 +4,7 @@
  * only a handful of WebGL contexts at once, so instead of a canvas per card one offscreen
  * canvas (per kind of context) draws each picture in turn, which is then shown as an image.
  */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useId, useSyncExternalStore } from 'react';
 
 import { STILL_TIME } from '../background/Backdrop';
 import {
@@ -19,7 +19,13 @@ import type { AnimatedBackground } from '../model';
 const WIDTH = 960;
 const HEIGHT = 600;
 
+/** Pictures drawn, by their parameters (the oldest go past `KEEP`). */
 const pictures = new Map<string, string | null>();
+const KEEP = 160;
+/** The picture each card last showed (see `useEffectPicture`). */
+const shown = new Map<string, string | null>();
+/** How long colours must stay put before a new picture is drawn. */
+const SETTLE_MS = 250;
 const listeners = new Set<() => void>();
 const queue: { key: string; params: EffectParams }[] = [];
 let canvases: { gl: HTMLCanvasElement; flat: HTMLCanvasElement } | null = null;
@@ -66,6 +72,10 @@ function pump() {
         url = null;
       }
       pictures.set(job.key, url);
+      for (const old of pictures.keys()) {
+        if (pictures.size <= KEEP) break;
+        pictures.delete(old);
+      }
       for (const l of listeners) l();
     }
     idle(next);
@@ -90,15 +100,31 @@ export function useEffectPicture(
   const params =
     background && usesCanvas(background.effect) ? effectParams(background, bg, light) : null;
   const key = params ? JSON.stringify(params) : '';
+  // While a colour is changing (a picker being dragged), the card keeps its last picture.
+  const slot = useId();
   const url = useSyncExternalStore(
     subscribe,
-    () => (key ? pictures.get(key) : null),
+    () => {
+      if (!key) return null;
+      const drawn = pictures.get(key);
+      if (drawn === undefined) return shown.get(slot);
+      shown.set(slot, drawn);
+      return drawn;
+    },
     () => null,
   );
+  useEffect(() => () => void shown.delete(slot), [slot]);
   useEffect(() => {
     if (!key || pictures.has(key) || queue.some((j) => j.key === key)) return;
-    queue.push({ key, params: JSON.parse(key) as EffectParams });
-    pump();
-  }, [key]);
+    // Drawn once the colours stay put: not at every step of a picker.
+    const timer = setTimeout(
+      () => {
+        queue.push({ key, params: JSON.parse(key) as EffectParams });
+        pump();
+      },
+      shown.has(slot) ? SETTLE_MS : 0,
+    );
+    return () => clearTimeout(timer);
+  }, [key, slot]);
   return url;
 }

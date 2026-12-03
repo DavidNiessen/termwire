@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Controls of the appearance editor: colours, sliders and fonts. */
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Badge, Select } from '@/components/ui/controls';
@@ -28,18 +28,32 @@ export function ColorInput({
   swatchOnly?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  // A dragged picker sends a colour per mouse move: the theme takes at most one a frame (each
+  // one restyles the whole window), the swatch shows every one at once.
+  const [picked, setPicked] = useState<string | null>(null);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const shown = picked ?? value;
   return (
     <span className={cn('flex items-center gap-1.5', className)}>
       <span
         className="border-border-strong relative size-8 shrink-0 overflow-hidden rounded-lg border"
-        style={{ background: value }}
-        title={swatchOnly ? value : undefined}
+        style={{ background: shown }}
+        title={swatchOnly ? shown : undefined}
       >
         <input
           type="color"
           aria-label={label}
-          value={opaqueHex(value).slice(0, 7)}
-          onChange={(e) => onChange(e.target.value)}
+          value={opaqueHex(shown).slice(0, 7)}
+          onChange={(e) => {
+            const hex = e.target.value;
+            setPicked(hex);
+            cancelAnimationFrame(frame.current);
+            frame.current = requestAnimationFrame(() => {
+              onChange(hex);
+              setPicked(null);
+            });
+          }}
           className="absolute inset-0 size-full cursor-pointer opacity-0"
         />
       </span>

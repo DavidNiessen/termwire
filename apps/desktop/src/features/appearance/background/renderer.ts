@@ -36,6 +36,8 @@ export interface Renderer {
   resize: (w: number, h: number) => void;
   /** Draws the picture at `t` seconds (already scaled by the speed). */
   draw: (t: number) => void;
+  /** Takes new colours, intensity, scale… of the same effect (cheap: nothing is rebuilt). */
+  update: (p: EffectParams) => void;
   dispose: () => void;
 }
 
@@ -100,36 +102,46 @@ function webgl(canvas: HTMLCanvasElement, p: EffectParams): Renderer | null {
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const u = (n: string) => gl.getUniformLocation(prog, n);
-  const [c0, c1, c2, c3] = p.colors;
-  const bg = rgb(p.bg) ?? [0.05, 0.05, 0.07];
-  const first = rgb(c0) ?? [0.51, 0.43, 1];
-  const second = rgb(c1) ?? [0.35, 0.55, 0.9];
-  const third = rgb(c2) ?? first;
-  const fourth = rgb(c3) ?? second;
-  gl.uniform3fv(u('uC0'), first);
-  gl.uniform3fv(u('uC1'), second);
-  gl.uniform3fv(u('uC2'), third);
-  gl.uniform3fv(u('uC3'), fourth);
-  gl.uniform3fv(u('uBg'), bg);
-  gl.uniform1f(u('uIntensity'), p.intensity);
-  gl.uniform1f(u('uScale'), p.scale);
-  gl.uniform1f(u('uDensity'), p.density);
-  gl.uniform1f(u('uLight'), p.light ? 1 : 0);
+  const uniforms = (q: EffectParams) => {
+    const [c0, c1, c2, c3] = q.colors;
+    const first = rgb(c0) ?? [0.51, 0.43, 1];
+    const second = rgb(c1) ?? [0.35, 0.55, 0.9];
+    gl.uniform3fv(u('uC0'), first);
+    gl.uniform3fv(u('uC1'), second);
+    gl.uniform3fv(u('uC2'), rgb(c2) ?? first);
+    gl.uniform3fv(u('uC3'), rgb(c3) ?? second);
+    gl.uniform3fv(u('uBg'), rgb(q.bg) ?? [0.05, 0.05, 0.07]);
+    gl.uniform1f(u('uIntensity'), q.intensity);
+    gl.uniform1f(u('uScale'), q.scale);
+    gl.uniform1f(u('uDensity'), q.density);
+    gl.uniform1f(u('uLight'), q.light ? 1 : 0);
+  };
+  uniforms(p);
   const res = u('uRes');
   const time = u('uTime');
   const px = u('uPx');
+  let params = p;
+  let size: [number, number] = [1, 1];
+  const resize = (w: number, h: number) => {
+    size = [w, h];
+    const r = resolution(params.effect, params.scale);
+    canvas.width = Math.max(1, Math.round(w * r));
+    canvas.height = Math.max(1, Math.round(h * r));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(res, canvas.width, canvas.height);
+    gl.uniform1f(px, r);
+  };
   return {
-    resize: (w, h) => {
-      const r = resolution(p.effect, p.scale);
-      canvas.width = Math.max(1, Math.round(w * r));
-      canvas.height = Math.max(1, Math.round(h * r));
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform2f(res, canvas.width, canvas.height);
-      gl.uniform1f(px, r);
-    },
+    resize,
     draw: (t) => {
       gl.uniform1f(time, t);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+    update: (q) => {
+      const rescale = resolution(q.effect, q.scale) !== resolution(params.effect, params.scale);
+      params = q;
+      uniforms(q);
+      if (rescale) resize(...size);
     },
     // The context stays (React may set the same canvas up again); its objects go.
     dispose: () => {
@@ -288,7 +300,8 @@ function canvas2d(canvas: HTMLCanvasElement, p: EffectParams): Renderer | null {
   const make = CANVAS_2D[p.effect];
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!make || !ctx) return null;
-  const draw = make(p);
+  let params = p;
+  let draw = make(p);
   let w = 1;
   let h = 1;
   return {
@@ -299,11 +312,15 @@ function canvas2d(canvas: HTMLCanvasElement, p: EffectParams): Renderer | null {
       canvas.height = Math.round(h);
     },
     draw: (t) => {
-      ctx.fillStyle = p.bg.slice(0, 7);
+      ctx.fillStyle = params.bg.slice(0, 7);
       ctx.fillRect(0, 0, w, h);
-      if (p.light) ctx.globalAlpha = 0.65;
+      if (params.light) ctx.globalAlpha = 0.65;
       draw(ctx, w, h, t);
       ctx.globalAlpha = 1;
+    },
+    update: (q) => {
+      params = q;
+      draw = make(q);
     },
     dispose: () => undefined,
   };
