@@ -40,7 +40,7 @@
       "deny": "Ablehnen",
       "once": "Einmal erlauben",
       "session": "Für diese Sitzung erlauben",
-      "sessionHint": "„Für diese Sitzung erlauben“ erlaubt diese Aktion auf diesem Host, bis der Agent sich trennt oder der Tresor gesperrt wird.",
+      "sessionHint": "„Für diese Sitzung erlauben“ lässt den Agenten dieses Werkzeug auf diesem Host ohne Nachfrage nutzen, mit jedem Befehl, Pfad oder Inhalt (ein Snippet: nur mit denselben Variablen), bis der Agent sich trennt oder der Tresor gesperrt wird.",
       "more": "{{count}} weitere warten",
       "policy": "Nachfragen bei",
       "policyHint": "Aktionen, die etwas ändern, brauchen immer deine Bestätigung",

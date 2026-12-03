@@ -40,7 +40,7 @@
       "deny": "Deny",
       "once": "Allow once",
       "session": "Allow for this session",
-      "sessionHint": "\"Allow for this session\" allows this action on this host until the agent disconnects or the vault locks.",
+      "sessionHint": "\"Allow for this session\" lets the agent use this tool on this host without asking, with any command, path or content (a snippet: only with the same variables), until the agent disconnects or the vault locks.",
       "more": "{{count}} more waiting",
       "policy": "Ask before",
       "policyHint": "Actions that change something always need your approval",

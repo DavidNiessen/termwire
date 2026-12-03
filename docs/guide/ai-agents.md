@@ -155,7 +155,7 @@ The agent's name is shown as the agent reports it ("It calls itself …"). Any p
 
 - **Deny** — the agent is told that you declined and not to retry unchanged.
 - **Allow once** — only this call.
-- **Allow for this session** — this tool on this host is allowed until the agent disconnects or the vault locks.
+- **Allow for this session** — this tool on this host is allowed until the agent disconnects or the vault locks, with any command, path or content, not only the one you are looking at. A snippet run is the exception: the grant covers that snippet with the same variables only, because variables are inserted into the script as they are and could make it any command.
 
 If you do not answer within **5 minutes**, the request is denied. Locking the vault denies every open request, and an agent can have at most 4 requests waiting at once.
 
