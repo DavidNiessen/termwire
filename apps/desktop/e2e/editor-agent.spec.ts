@@ -30,6 +30,15 @@ function invoke<T>(page: Page, cmd: string, args: Record<string, unknown>): Prom
   ) as Promise<T>;
 }
 
+/** Turns auto save off, as if chosen in Settings → Editor (it is on by default). */
+async function autoSaveOff(page: Page) {
+  await invoke(page, 'save_settings', {
+    name: 'editor',
+    value: { autoSave: 'off', autoSaveChosen: true },
+    deviceOnly: false,
+  });
+}
+
 async function readText(page: Page, path: string): Promise<string> {
   const f = await invoke<{ text: string }>(page, 'fs_read_text', {
     source: { type: 'local' },
@@ -159,6 +168,8 @@ test.describe('editor and AI agents', () => {
 
   test('applies an accepted proposal as one unsaved, undoable edit', async ({ page }) => {
     await unlock(page);
+    // Auto save would save the accepted change a moment later.
+    await autoSaveOff(page);
     await paletteOpen(page, APP);
     await expect(editorLines(page)).toContainText('interface Check');
 
