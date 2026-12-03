@@ -48,12 +48,16 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   }
   # Termwire draws the prompt: a line for its chips and one of space, then the line typed on;
   # the lines after the first of a command start at the left edge, as in a text editor.
+  # PSReadLine before 2.2 (Windows PowerShell 5.1 has 2.0) counts an empty line of a command as
+  # no row at all when nothing goes before it, and then types and redraws rows too high: there
+  # the lines start after a space.
   if ($env:TERMWIRE_PROMPT -eq '1') {
     try {
       if ((Get-Command Set-PSReadLineOption -ErrorAction Ignore).Parameters.ContainsKey('ExtraPromptLineCount')) {
         Set-PSReadLineOption -ExtraPromptLineCount 2
       }
-      Set-PSReadLineOption -ContinuationPrompt ''
+      $v = (Get-Module PSReadLine).Version
+      Set-PSReadLineOption -ContinuationPrompt $(if ($v -and $v -lt [version]'2.2') { ' ' } else { '' })
     } catch {}
   }
   # Termwire's Shift+Enter puts a new line into the command: it sends Alt+Enter (ESC CR, which
