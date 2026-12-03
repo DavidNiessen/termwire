@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * How the known language servers (`KNOWN` in `src-tauri/src/lsp.rs`) are installed: the usual
- * command for this platform, when there is one, and the server's install page. Termwire only
- * shows the command (and types it in a terminal for the user to run); it never runs it.
+ * How to install the known language servers (`KNOWN` in `src-tauri/src/lsp/mod.rs`) yourself,
+ * for servers Termwire does not install (`installs.ts`) or to use your own installation: the
+ * usual command for this platform, when there is one, and the server's install page. Termwire
+ * only shows the command (and types it in a terminal for the user to run); it never runs it.
  */
 import type { PlatformKind } from '@/lib/ipc';
 

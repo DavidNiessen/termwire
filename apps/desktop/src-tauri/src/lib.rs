@@ -139,6 +139,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             logs::log_read,
             logs::log_export,
             logs::history_list,
+            logs::history_remove,
             complete::term_complete,
             complete::term_commands,
             complete::term_command_shapes,
@@ -172,6 +173,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             lsp::lsp_start,
             lsp::lsp_send,
             lsp::lsp_stop,
+            lsp::lsp_managed_status,
+            lsp::lsp_install,
+            lsp::lsp_install_cancel,
+            lsp::lsp_uninstall,
+            lsp::lsp_uninstall_all,
             search::fs_find,
             search::fs_search,
             search::fs_search_cancel,
@@ -344,6 +350,7 @@ pub fn run() {
         app.manage(archive::ArchiveState::default());
         app.manage(media::MediaState::default());
         app.manage(lsp::LspState::default());
+        app.manage(lsp::LspInstalls::new(&app.path().app_data_dir()?));
         app.manage(search::SearchState::default());
         app.manage(complete::CompletionState::default());
         app.manage(runbooks::RunbookManager::default());

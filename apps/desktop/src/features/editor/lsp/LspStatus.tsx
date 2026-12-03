@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The status line's language server item: its state, and starting, restarting or its log; or,
- * when the language has a known server that is not installed, a button that shows how to
- * install it (`LspInstall`).
+ * when the language has a known server that is not installed, "Enable <Language> support"
+ * (Termwire installs it into its own folder, with inline progress, and starts it for the pane),
+ * or, for servers Termwire does not install, how to install one yourself (`LspInstall`).
  */
-import { Braces, Loader2 } from 'lucide-react';
+import { Braces, Loader2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -12,7 +13,19 @@ import { Dialog, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay'
 import { cn } from '@/lib/cn';
 
 import { LspInstallDialog, useRecheckOnFocus } from './LspInstall';
+import {
+  cancelInstall,
+  formatBytes,
+  installServer,
+  languageName,
+  percent,
+  serverStatus,
+  useLspInstalls,
+} from './installs';
 import { restartServer, serverLog, stopServer, trustAndStart, useLsp } from './manager';
+
+const ITEM =
+  'hover:bg-text/[0.08] hover:text-text flex h-5 min-w-0 shrink items-center gap-1.5 truncate rounded-md px-1.5 transition-colors';
 
 export function LspStatus({
   uri,
@@ -32,22 +45,73 @@ export function LspStatus({
       ? undefined
       : s.servers?.find((x) => x.enabled && x.path === null && x.languages.includes(language)),
   );
+  const progress = useLspInstalls((s) => (missing ? s[missing.id] : undefined));
   const [log, setLog] = useState<string[] | null>(null);
   const [install, setInstall] = useState(false);
-  useRecheckOnFocus(Boolean(missing));
+  useRecheckOnFocus(Boolean(missing) && !progress);
   if (missing) {
+    const name = languageName(language);
+    const status = serverStatus(missing);
+    if (progress || missing.managed?.installing) {
+      const pct = percent(progress);
+      return (
+        <span className="flex h-5 min-w-0 shrink items-center gap-1.5 px-1.5" data-lsp-installing>
+          <Loader2 className="size-3.5 shrink-0 animate-spin" />
+          <span
+            className="truncate"
+            role="progressbar"
+            aria-label={t('lsp.installing', { name })}
+            aria-valuenow={pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            title={t(`lsp.steps.${progress?.step ?? 'download'}`)}
+          >
+            {t('lsp.installingPct', { name, pct })}
+          </span>
+          <button
+            type="button"
+            className="hover:bg-text/[0.08] hover:text-text flex size-4 shrink-0 items-center justify-center rounded"
+            aria-label={t('lsp.cancelInstall', { name })}
+            title={t('lsp.cancelInstall', { name })}
+            onClick={() => cancelInstall(missing.id)}
+          >
+            <X className="size-3" />
+          </button>
+        </span>
+      );
+    }
+    if (status === 'available' && missing.managed) {
+      const size = missing.managed.needsNode
+        ? ''
+        : ` (${formatBytes(missing.managed.downloadSize)})`;
+      return (
+        <button
+          type="button"
+          className={ITEM}
+          title={t('lsp.enableHint', { server: missing.name, size })}
+          data-lsp-missing={missing.command}
+          onClick={() => void installServer(missing, { label: name, uri })}
+        >
+          <span className="text-accent-text truncate font-semibold">
+            {t('lsp.enable', { name })}
+          </span>
+        </button>
+      );
+    }
     return (
       <>
         <button
           type="button"
-          className="hover:bg-text/[0.08] hover:text-text flex h-5 min-w-0 shrink items-center gap-1.5 truncate rounded-md px-1.5 transition-colors"
+          className={ITEM}
           title={t('lsp.installHint', { command: missing.command })}
           data-lsp-missing={missing.command}
           onClick={() => setInstall(true)}
         >
           <span className="truncate">{t('lsp.notEnabled')}</span>
           <span className="text-accent-text shrink-0 font-semibold">
-            {t('lsp.install', { command: missing.command })}
+            {status === 'needs' && missing.needs
+              ? t('lsp.needsToolchain', { toolchain: missing.needs })
+              : t('lsp.install', { command: missing.command })}
           </span>
         </button>
         {install ? (

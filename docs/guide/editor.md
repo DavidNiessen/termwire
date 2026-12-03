@@ -48,7 +48,7 @@ and then **×**, which closes the pane, asking about unsaved files first. As wit
 - onto **another editor pane** (its header or its middle): it moves there;
 - onto the **edge of any pane**: a new editor pane opens on that side with the file.
 
-A slim **status line** at the foot of each editor pane shows the language (click to change it), the line and column, the selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252) and line endings (LF/CRLF); click any of them to change it. It also shows the file's [language server](#language-servers), or — when a server for the language is known but not installed — **Language support is not enabled · Install …** with the program to install; click it to [install the server](#installing-a-language-server).
+A slim **status line** at the foot of each editor pane shows the language (click to change it), the line and column, the selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252) and line endings (LF/CRLF); click any of them to change it. It also shows the file's [language server](#language-servers), or — when a server for the language is known but not installed — **Enable** _Language_ **support**, which [installs it](#enabling-language-support) with one click.
 
 ## Opening files from the terminal
 
@@ -248,39 +248,66 @@ Binary files open in the hex editor: offsets, bytes in hex and the same bytes as
 
 ## Language servers
 
-On desktop, a **language server** installed on your computer adds completion, hover, signature help, go to definition, declaration, type definition and implementation, references, highlights, outline, rename, formatting, quick fixes, inlay hints and diagnostics for its language. Termwire knows these, and finds them on your `PATH`:
+On desktop, a **language server** adds completion, hover, signature help, go to definition, declaration, type definition and implementation, references, highlights, outline, rename, formatting, quick fixes, inlay hints and diagnostics for its language. Termwire knows these servers. Most of them it can install for you, into its own folder; the others come with a toolchain you install yourself, and Termwire finds them on your `PATH`:
 
-| Language                                                | Server (command)                                                                                                                             |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rust                                                    | `rust-analyzer`                                                                                                                              |
-| TypeScript, JavaScript                                  | `typescript-language-server --stdio`                                                                                                         |
-| Python                                                  | `pyright-langserver --stdio`, or `pylsp`                                                                                                     |
-| Go                                                      | `gopls`                                                                                                                                      |
-| C, C++                                                  | `clangd`                                                                                                                                     |
-| Shell                                                   | `bash-language-server start`                                                                                                                 |
-| YAML                                                    | `yaml-language-server --stdio`                                                                                                               |
-| Lua                                                     | `lua-language-server`                                                                                                                        |
-| Markdown                                                | `marksman server`                                                                                                                            |
-| TOML                                                    | `taplo lsp stdio`                                                                                                                            |
-| Java, C#, PHP, Ruby, Kotlin, Terraform, Zig, Dockerfile | `jdtls`, `csharp-ls`, `intelephense --stdio`, `ruby-lsp`, `kotlin-language-server`, `terraform-ls serve`, `zls`, `docker-langserver --stdio` |
+| Language               | Server (command)                                         | Installed by                             |
+| ---------------------- | -------------------------------------------------------- | ---------------------------------------- |
+| Rust                   | rust-analyzer (`rust-analyzer`)                          | Termwire, or yours                       |
+| TypeScript, JavaScript | typescript-language-server (`--stdio`) with TypeScript   | Termwire (on its Node.js), or yours      |
+| Python                 | Pyright (`pyright-langserver --stdio`)                   | Termwire (on its Node.js), or yours      |
+| Python                 | python-lsp-server (`pylsp`)                              | you (needs Python)                       |
+| Go                     | gopls (`gopls`)                                          | you (needs Go)                           |
+| C, C++, Objective-C    | clangd (`clangd`)                                        | Termwire (not on Linux on Arm), or yours |
+| Shell                  | bash-language-server (`start`)                           | Termwire (on its Node.js), or yours      |
+| YAML                   | yaml-language-server (`--stdio`)                         | Termwire (on its Node.js), or yours      |
+| Lua                    | lua-language-server                                      | Termwire, or yours                       |
+| Markdown               | Marksman (`marksman server`)                             | Termwire, or yours                       |
+| TOML                   | Taplo (`taplo lsp stdio`)                                | Termwire, or yours                       |
+| PHP                    | Intelephense (`--stdio`)                                 | Termwire (on its Node.js), or yours      |
+| Terraform              | terraform-ls (`serve`)                                   | Termwire, or yours                       |
+| Dockerfile             | dockerfile-language-server (`docker-langserver --stdio`) | Termwire (on its Node.js), or yours      |
+| Java, Kotlin           | jdtls, kotlin-language-server                            | you (needs Java)                         |
+| C#                     | csharp-ls                                                | you (needs .NET)                         |
+| Ruby                   | Ruby LSP (`ruby-lsp`)                                    | you (needs Ruby)                         |
+| Zig                    | zls                                                      | you (needs Zig)                          |
 
 A server starts for the project around a file: the closest folder with a marker such as `Cargo.toml`, `package.json`, `go.mod` or `pyproject.toml`. Language servers can run code from the project (build scripts, plugins), so the first time one could start in a folder, Termwire asks; after you **Trust and start**, it starts by itself in that folder and its subfolders. A server without open files stops after a minute.
 
-The editor pane's status line shows the server of the current file and what it is doing; click it to **Restart**, **Stop** or **Show log**. **Settings → Editor → Language servers** turns servers on and off, changes their commands, adds servers of your own (any program that speaks LSP over standard input and output) and lists the trusted folders. These settings stay on the device and are never synced, because they name programs on this computer. Termwire only starts commands from this list, never one sent by the UI.
+The editor pane's status line shows the server of the current file and what it is doing; click it to **Restart**, **Stop** or **Show log**. **Settings → Editor → Language servers** shows where each server comes from, installs, updates and removes Termwire's copies, turns servers on and off, changes their commands, adds servers of your own (any program that speaks LSP over standard input and output) and lists the trusted folders. These settings stay on the device and are never synced, because they name programs on this computer. Termwire only starts commands from this list, never one sent by the UI.
 
 Language servers work on files on this device. Files on servers get the editor's built-in language features.
 
-### Installing a language server
+### Enabling language support
 
-When the language of a file has a known server that is not installed, the status line shows **Language support is not enabled · Install** _program_. Click it for the server's install dialog:
+When a file's language has a server Termwire can install, the status line shows **Enable** _Language_ **support** (for example **Enable TypeScript support**). Nothing is downloaded until you click it. Then:
 
-- The usual **install command** for your system (for TypeScript and JavaScript `npm install -g typescript typescript-language-server`, for Rust `rustup component add rust-analyzer`), with a button to copy it. Termwire never runs it for you.
+1. The status line shows the progress (**Installing TypeScript support… 42%**); **×** stops it, and what was already downloaded is kept for the next try.
+2. Termwire installs the server into its own folder — never system-wide, and it never touches your own Node.js, npm or `PATH`.
+3. The server starts for the file. If its folder is not trusted yet, Termwire asks first.
+
+If the install fails, a message says why, with **Retry**. **Settings → Editor → Language servers** does the same with **Install**, shows **Update** when a newer version comes with Termwire, and **Remove**; it shows the space each server uses, and **Remove all managed servers** deletes everything Termwire installed.
+
+How Termwire installs a server:
+
+- **Single programs** (rust-analyzer, clangd, lua-language-server, Marksman, Taplo, terraform-ls) are downloaded from the project's GitHub releases (terraform-ls from `releases.hashicorp.com`). Each download is pinned in Termwire to an exact version, size and SHA-256 for your system; anything else is refused. Archives are unpacked without links and without paths that would leave the folder.
+- **Node-based servers** (TypeScript, Pyright, bash-language-server, yaml-language-server, Intelephense, dockerfile-language-server) run on a **Node.js** that Termwire installs for them: an LTS version pinned with the SHA-256 from `nodejs.org`, installed once, with the first of these servers. The server's npm packages are installed with that Node's npm from a **lockfile that ships with Termwire**, which pins every package to an exact version and its integrity hash: `npm ci --ignore-scripts` from `registry.npmjs.org` only, with an empty npm configuration (your `.npmrc` is not read), and no install scripts.
+- An install is unpacked into a temporary folder, checked, and only then moved into place, so a server is either fully installed or not at all; an update replaces the old version only once the new one is complete.
+
+Everything lives in Termwire's data folder, under `lsp/` (`lsp/<server>/<version>/`, and the Node.js runtime in `lsp/node/<version>/`).
+
+### Your own installation
+
+A server installed by Termwire is started first. Otherwise Termwire looks for the server's command on the `PATH` it started with; if you changed a server's command in **Settings → Editor → Language servers** (the pencil), that command is always used. The settings show which one runs: **Installed by Termwire**, **On PATH** or **Your command**.
+
+For servers Termwire does not install, the status line shows **Language support is not enabled · Needs** _toolchain_ (for example **Needs Go**). Click it, or **Use your own** in the settings, for:
+
+- The usual **install command** for your system (for Go `go install golang.org/x/tools/gopls@latest`), with a button to copy it. Termwire never runs it for you.
 - **Run in terminal** types the command in a terminal below the editor pane (the split's terminal, if it has one) and gives it the keyboard; press <kbd>Enter</kbd> to run it.
 - **Install page** opens the server's install instructions, for servers without a command for your system.
 - **Language server settings** opens **Settings → Editor → Language servers**, to point Termwire at a server installed elsewhere.
 - **Check again** looks for the server now.
 
-Termwire also looks for the server again when the window gets the focus back, and every few seconds for a while after **Run in terminal**; once it is found, the server starts for your file (in a folder you trust, after asking). The server must be on the `PATH` Termwire started with.
+Termwire also looks for the server again when the window gets the focus back, and every few seconds for a while after **Run in terminal**; once it is found, the server starts for your file (in a folder you trust, after asking).
 
 ## Git
 

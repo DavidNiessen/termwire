@@ -1,0 +1,9 @@
+{
+  "name": "termwire-lsp-dockerfile",
+  "private": true,
+  "description": "The dockerfile language server as Termwire installs it (npm ci with the lockfile next to this file).",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "dockerfile-language-server-nodejs": "0.15.0"
+  }
+}

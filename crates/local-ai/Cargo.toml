@@ -19,8 +19,7 @@ metal = ["llama", "llama-cpp-2/metal"]
 vulkan = ["llama", "llama-cpp-2/vulkan"]
 
 [dependencies]
-fs4 = { version = "1", default-features = false, features = ["sync"] }
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+verified-download = { path = "../verified-download" }
 hex = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "stream"] }
 serde = { version = "1", features = ["derive"] }
@@ -45,6 +44,7 @@ llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true }
 llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true, features = ["android-shared-stdcxx"] }
 
 [dev-dependencies]
+verified-download = { path = "../verified-download", features = ["test-util"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 wiremock = "0.6"

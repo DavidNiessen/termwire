@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Installing a known language server that is missing (from the editor pane's status line): the
+ * Using your own installation of a language server (for servers Termwire does not install, such
+ * as those that come with a toolchain, from the status line; for any server, from Settings): the
  * usual command for this platform, typed in a terminal below the editor for the user to run
  * (never run by Termwire), or copied; the server's install page; its settings. Termwire looks
  * for the server again when the window gets the focus back, or on "Check again".
@@ -87,8 +88,8 @@ export function LspInstallDialog({
   onClose,
 }: {
   server: LspServerInfo;
-  /** The editor pane whose status line asked (the terminal opens below it). */
-  paneId: string;
+  /** The editor pane whose status line asked (the terminal opens below it); none: no terminal. */
+  paneId?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -122,23 +123,25 @@ export function LspInstallDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('lsp.installTitle', { server: server.name })}
-      description={t('lsp.installIntro', {
+      title={t('lsp.ownTitle', { server: server.name })}
+      description={t(server.managed ? 'lsp.ownIntroManaged' : 'lsp.installIntro', {
         command: server.command,
         languages: server.languages.join(', '),
       })}
       footer={
         <>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              onClose();
-              openSettings('editor', LSP_SETTINGS_CARD);
-            }}
-          >
-            <Settings className="size-4" />
-            {t('lsp.openSettings')}
-          </Button>
+          {paneId ? (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                onClose();
+                openSettings('editor', LSP_SETTINGS_CARD);
+              }}
+            >
+              <Settings className="size-4" />
+              {t('lsp.openSettings')}
+            </Button>
+          ) : null}
           <Button variant="secondary" loading={checking} onClick={() => void checkAgain()}>
             {checking ? null : <RefreshCw className="size-4" />}
             {t('lsp.checkAgain')}
@@ -147,9 +150,16 @@ export function LspInstallDialog({
       }
     >
       <div className="grid gap-3">
+        {server.needs ? (
+          <p className="text-[13px]" data-lsp-needs>
+            {t('lsp.needsBody', { server: server.name, toolchain: server.needs })}
+          </p>
+        ) : null}
         {command ? (
           <>
-            <p className="text-muted text-[13px]">{t('lsp.installRun')}</p>
+            <p className="text-muted text-[13px]">
+              {t(paneId ? 'lsp.installRun' : 'lsp.installRunCopy')}
+            </p>
             <div className="bg-surface-2 border-border flex items-center gap-2 rounded-xl border py-1.5 pr-1.5 pl-3">
               <code
                 data-lsp-install-command
@@ -168,18 +178,20 @@ export function LspInstallDialog({
               </Button>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="accent"
-                onClick={() => {
-                  if (!typeInTerminal(paneId, command)) return;
-                  watchInstall(server.id, server.name);
-                  onClose();
-                }}
-              >
-                <SquareTerminal className="size-4" />
-                {t('lsp.runInTerminal')}
-              </Button>
+              {paneId ? (
+                <Button
+                  size="sm"
+                  variant="accent"
+                  onClick={() => {
+                    if (!typeInTerminal(paneId, command)) return;
+                    watchInstall(server.id, server.name);
+                    onClose();
+                  }}
+                >
+                  <SquareTerminal className="size-4" />
+                  {t('lsp.runInTerminal')}
+                </Button>
+              ) : null}
               {url ? (
                 <Button size="sm" variant="ghost" onClick={() => void openUrl(url)}>
                   <ExternalLink className="size-4" />

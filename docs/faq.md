@@ -15,7 +15,7 @@ No. There is nothing to sign up for. Install the app, create a vault, connect.
 
 ## Does Termwire collect any data?
 
-No. There is no telemetry, analytics or crash reporting, and no server operated by the project. The app only connects to the hosts you configure, the sync storage and cloud APIs you set up, GitHub Releases when you click _Check for updates_, and Hugging Face if you choose to download the local AI model.
+No. There is no telemetry, analytics or crash reporting, and no server operated by the project. The app only connects to the hosts you configure, the sync storage and cloud APIs you set up, GitHub Releases when you click _Check for updates_, Hugging Face if you choose to download the local AI model, and — when you enable language support in the editor — GitHub releases, `releases.hashicorp.com`, `nodejs.org` and `registry.npmjs.org` for the language servers Termwire installs.
 
 ## Where is my data stored?
 

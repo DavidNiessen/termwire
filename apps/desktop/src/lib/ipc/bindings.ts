@@ -279,8 +279,16 @@ export const commands = {
 	 *  `redact`, secrets the core recognises (tokens, keys, passwords) are masked in it.
 	 */
 	logExport: (id: string, redact: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("log_export", { id, redact }, options),
-	/**  Recently used commands for a host (from shell integration), most frequent first. */
+	/**
+	 *  Recently used commands for a host (from shell integration), most frequent first. Commands
+	 *  its open sessions ran are included (they are stored when the session ends).
+	 */
 	historyList: (hostId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryItem[]>("history_list", { hostId, limit }, options),
+	/**
+	 *  Removes a command from the history of a host (or of sessions without a saved host): it is
+	 *  no longer listed or suggested.
+	 */
+	historyRemove: (hostId: string | null, command: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("history_remove", { hostId, command }, options),
 	/**  Suggestions for the input line at the prompt. */
 	termComplete: (req: CompleteRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CompletionList_Serialize>("term_complete", { req }, options),
 	/**  The commands found on the machine of a terminal. */
@@ -378,7 +386,7 @@ export const commands = {
 	archiveExtract: (request: ArchiveExtractRequest_Deserialize, progress: Channel<ArchiveProgress>, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveExtractReport>("archive_extract", { request, progress }, options),
 	/**  A token the webview can load `path` with through the `twfile:` scheme. */
 	mediaToken: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("media_token", { source, path }, options),
-	/**  The language servers the editor can use, and whether each is installed. */
+	/**  The language servers the editor can use, and whether (and from where) each is installed. */
 	lspServers: (options?: InvokeOptions) => __TAURI_INVOKE<LspServerInfo_Serialize[]>("lsp_servers", undefined, options),
 	/**
 	 *  Starts server `server_id` for folder `root`; its messages and its end arrive on `channel`.
@@ -389,6 +397,23 @@ export const commands = {
 	lspSend: (session: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("lsp_send", { session, message }, options),
 	/**  Stops server session `session`. */
 	lspStop: (session: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("lsp_stop", { session }, options),
+	/**  Termwire's language server folder: the Node.js runtime and the space used. */
+	lspManagedStatus: (options?: InvokeOptions) => __TAURI_INVOKE<LspManagedStatus_Serialize>("lsp_managed_status", undefined, options),
+	/**
+	 *  Installs (or updates) known server `server_id` into Termwire's folder, with the Node.js
+	 *  runtime if it needs it and that is not installed yet. Progress arrives on `channel`; returns
+	 *  the installed version once the server can start.
+	 */
+	lspInstall: (serverId: string, channel: Channel<LspInstallProgress>, options?: InvokeOptions) => __TAURI_INVOKE<string>("lsp_install", { serverId, channel }, options),
+	/**  Cancels the install of `server_id` (the partial download is kept and resumed next time). */
+	lspInstallCancel: (serverId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("lsp_install_cancel", { serverId }, options),
+	/**
+	 *  Removes Termwire's install of `server_id` (or, with `node`, the Node.js runtime), stopping
+	 *  its running sessions first.
+	 */
+	lspUninstall: (serverId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("lsp_uninstall", { serverId }, options),
+	/**  Removes every server Termwire installed, the Node.js runtime and partial downloads. */
+	lspUninstallAll: (options?: InvokeOptions) => __TAURI_INVOKE<null>("lsp_uninstall_all", undefined, options),
 	/**  Lists the files under `root` (for "Go to file"). */
 	fsFind: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundFiles>("fs_find", { source, root }, options),
 	/**
@@ -1636,6 +1661,8 @@ export type Group_Serialize = {
 export type HistoryItem = {
 	command: string,
 	count: number,
+	/**  Most recent use (unix seconds), or 0 when unknown (imported without a time). */
+	lastUsed: number | null,
 };
 
 /**  A remote machine reachable through one or more protocols. */
@@ -2143,6 +2170,89 @@ export type LspEvent_Serialize =
 /**  The server stopped. */
 { type: "exit"; code: number | null };
 
+/**  Progress of an install: the step and how far the whole install is (`0..=1`). */
+export type LspInstallProgress = {
+	step: LspInstallStep,
+	fraction: number | null,
+};
+
+/**  What an install is doing. */
+export type LspInstallStep = 
+/**  Downloading the Node.js runtime. */
+"runtime" | 
+/**  Downloading the server. */
+"download" | 
+/**  Unpacking. */
+"unpack" | 
+/**  `npm ci`. */
+"packages";
+
+/**  A server Termwire can install, and what is installed of it. */
+export type LspManagedInfo = LspManagedInfo_Serialize | LspManagedInfo_Deserialize;
+
+/**  A server Termwire can install, and what is installed of it. */
+export type LspManagedInfo_Deserialize = {
+	/**  The version Termwire installs (an update when it differs from [`Self::installed`]). */
+	version: string,
+	/**  The installed version, if any. */
+	installed?: string | null,
+	/**  Whether there is a verified download for this system (no: unsupported platform). */
+	available: boolean,
+	/**  Runs on the managed Node.js runtime (installed with the first such server). */
+	needsNode: boolean,
+	/**  Bytes downloaded to install it (0 for Node-based servers: npm fetches them). */
+	downloadSize: number | null,
+	/**  Bytes its folder uses. */
+	disk: number | null,
+	/**  Being installed right now. */
+	installing: boolean,
+	license: string,
+};
+
+/**  A server Termwire can install, and what is installed of it. */
+export type LspManagedInfo_Serialize = {
+	/**  The version Termwire installs (an update when it differs from [`Self::installed`]). */
+	version: string,
+	/**  The installed version, if any. */
+	installed: string | null,
+	/**  Whether there is a verified download for this system (no: unsupported platform). */
+	available: boolean,
+	/**  Runs on the managed Node.js runtime (installed with the first such server). */
+	needsNode: boolean,
+	/**  Bytes downloaded to install it (0 for Node-based servers: npm fetches them). */
+	downloadSize: number | null,
+	/**  Bytes its folder uses. */
+	disk: number | null,
+	/**  Being installed right now. */
+	installing: boolean,
+	license: string,
+};
+
+/**  Termwire's language server folder. */
+export type LspManagedStatus = LspManagedStatus_Serialize | LspManagedStatus_Deserialize;
+
+/**  Termwire's language server folder. */
+export type LspManagedStatus_Deserialize = {
+	/**  Whether Termwire can install servers on this system at all. */
+	supported: boolean,
+	node: LspRuntimeStatus_Deserialize,
+	/**  Bytes used by everything Termwire installed (servers, runtime, partial downloads). */
+	disk: number | null,
+	/**  The folder they are installed in. */
+	folder: string,
+};
+
+/**  Termwire's language server folder. */
+export type LspManagedStatus_Serialize = {
+	/**  Whether Termwire can install servers on this system at all. */
+	supported: boolean,
+	node: LspRuntimeStatus_Serialize,
+	/**  Bytes used by everything Termwire installed (servers, runtime, partial downloads). */
+	disk: number | null,
+	/**  The folder they are installed in. */
+	folder: string,
+};
+
 /**  The settings document `editor-lsp`. */
 export type LspPrefs = LspPrefs_Serialize | LspPrefs_Deserialize;
 
@@ -2160,6 +2270,29 @@ export type LspPrefs_Serialize = {
 	trusted: string[],
 };
 
+/**  The managed Node.js runtime of the Node-based servers. */
+export type LspRuntimeStatus = LspRuntimeStatus_Serialize | LspRuntimeStatus_Deserialize;
+
+/**  The managed Node.js runtime of the Node-based servers. */
+export type LspRuntimeStatus_Deserialize = {
+	/**  The version Termwire installs. */
+	version: string,
+	installed?: string | null,
+	available: boolean,
+	downloadSize: number | null,
+	disk: number | null,
+};
+
+/**  The managed Node.js runtime of the Node-based servers. */
+export type LspRuntimeStatus_Serialize = {
+	/**  The version Termwire installs. */
+	version: string,
+	installed: string | null,
+	available: boolean,
+	downloadSize: number | null,
+	disk: number | null,
+};
+
 /**  A server as the editor sees it. */
 export type LspServerInfo = LspServerInfo_Serialize | LspServerInfo_Deserialize;
 
@@ -2171,10 +2304,22 @@ export type LspServerInfo_Deserialize = {
 	command: string,
 	args: string[],
 	enabled: boolean,
-	/**  Where the command was found; `None` when it is not installed. */
+	/**
+	 *  The program that starts it ([`Self::source`] says where it is); `None` when it is not
+	 *  installed.
+	 */
 	path?: string | null,
+	/**  Where the program comes from; `None` when it is not installed. */
+	source?: LspSource | null,
 	/**  One of the built-in servers (removing the user's entry restores it). */
 	builtin: boolean,
+	/**  What Termwire can install for it (`None`: Termwire does not install this server). */
+	managed?: LspManagedInfo_Deserialize | null,
+	/**
+	 *  What it needs that Termwire does not install (a toolchain such as Go), for servers that
+	 *  come with one.
+	 */
+	needs?: string | null,
 };
 
 /**  A server as the editor sees it. */
@@ -2185,10 +2330,22 @@ export type LspServerInfo_Serialize = {
 	command: string,
 	args: string[],
 	enabled: boolean,
-	/**  Where the command was found; `None` when it is not installed. */
+	/**
+	 *  The program that starts it ([`Self::source`] says where it is); `None` when it is not
+	 *  installed.
+	 */
 	path: string | null,
+	/**  Where the program comes from; `None` when it is not installed. */
+	source: LspSource | null,
 	/**  One of the built-in servers (removing the user's entry restores it). */
 	builtin: boolean,
+	/**  What Termwire can install for it (`None`: Termwire does not install this server). */
+	managed: LspManagedInfo_Serialize | null,
+	/**
+	 *  What it needs that Termwire does not install (a toolchain such as Go), for servers that
+	 *  come with one.
+	 */
+	needs: string | null,
 };
 
 /**  The user's settings for one server (overrides a known one with the same id, or adds one). */
@@ -2213,6 +2370,18 @@ export type LspServerPref_Serialize = {
 	args: string[] | null,
 	enabled: boolean | null,
 };
+
+/**
+ *  Where a server's program comes from, in the order they are tried: the user's own command
+ *  (always, when set), Termwire's managed install, then the `PATH`.
+ */
+export type LspSource = 
+/**  The command the user set in the server's settings. */
+"custom" | 
+/**  Installed by Termwire. */
+"managed" | 
+/**  Found on the `PATH`. */
+"path";
 
 /**  The unlock methods of a vault on this device. */
 export type MethodsInfo = {

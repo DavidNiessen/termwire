@@ -357,3 +357,16 @@ export function clickKeys(
   const n = charsBetween(input.line, input.cursor, to);
   return to >= input.cursor ? RIGHT.repeat(n) : LEFT.repeat(n);
 }
+
+/**
+ * Whether ↑ opens the command history (as in Warp): a plain ↑ at an empty, single-line
+ * command. With a command typed, or in one of several lines, ↑ keeps its meaning.
+ */
+export function historyOnArrowUp(
+  e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  line: string | null | undefined,
+): boolean {
+  if (e.type !== 'keydown' || e.key !== 'ArrowUp') return false;
+  if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+  return typeof line === 'string' && !line.includes('\n') && line.trim() === '';
+}

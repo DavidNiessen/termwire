@@ -31,8 +31,6 @@ import type {
   CreateVaultRequest,
   MethodsInfo,
   UnlockRequest,
-  LspServerPref,
-  LspServerInfo,
 } from './index';
 import type {
   DefaultTerminalStatus_Serialize as DefaultTerminalStatus,
@@ -55,6 +53,7 @@ import {
 } from './mockShell';
 import { fsHandlers, installMockFs } from './mockFs';
 import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
+import { lspHandlers } from './mockLsp';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -713,6 +712,9 @@ async function playRun(run: RunbookRun, rb: Runbook, values: Record<string, stri
   }
 }
 
+/** Commands removed from the mock history (`history_remove`). */
+const removedHistory = new Set<string>();
+
 const handlers: Record<string, Handler> = {
   ...fsHandlers,
   platform_info: () => platform(),
@@ -1160,7 +1162,17 @@ const handlers: Record<string, Handler> = {
     if (target) target.lastSyncAt = Date.now();
     return { uploaded: 0, applied: 0, issues: [] };
   },
-  history_list: () => MOCK_HISTORY.map((command, i) => ({ command, count: 12 - i * 3 })),
+  history_list: () =>
+    MOCK_HISTORY.map((command, i) => ({
+      command,
+      count: 12 - i * 3,
+      // Two hours, a day, three days and two weeks ago.
+      lastUsed: Math.floor(Date.now() / 1000) - ([2, 24, 72, 336][i] ?? 1) * 3600,
+    })).filter((h) => !removedHistory.has(h.command)),
+  history_remove: (a) => {
+    removedHistory.add(a.command as string);
+    return null;
+  },
   term_complete: mockTermComplete,
   term_context: () => ({ gitHead: 'main' }),
   term_assess_risk: (a) => mockRisk(a.command as string),
@@ -1295,56 +1307,8 @@ const handlers: Record<string, Handler> = {
     return fileAssociationsStatus();
   },
   get_settings: (a) => db.settings.get(a.name as string) ?? null,
-  // Language servers: the built-in list with the user's entries; none is installed.
-  lsp_servers: () => {
-    const prefs = (db.settings.get('editor-lsp') ?? {}) as { servers?: LspServerPref[] };
-    const known = [
-      ['rust-analyzer', 'rust-analyzer', ['rust'], 'rust-analyzer', []],
-      [
-        'typescript',
-        'TypeScript',
-        ['typescript', 'javascript'],
-        'typescript-language-server',
-        ['--stdio'],
-      ],
-      ['pyright', 'Pyright', ['python'], 'pyright-langserver', ['--stdio']],
-      ['gopls', 'gopls', ['go'], 'gopls', []],
-    ] as const;
-    const list: LspServerInfo[] = known.map(([id, name, languages, command, args]) => ({
-      id,
-      name,
-      languages: [...languages],
-      command,
-      args: [...args],
-      enabled: true,
-      path: null,
-      builtin: true,
-    }));
-    for (const p of prefs.servers ?? []) {
-      const id = p.id ?? '';
-      let s = list.find((x) => x.id === id);
-      if (!s && id && p.command) {
-        s = {
-          id,
-          name: id,
-          languages: [],
-          command: '',
-          args: [],
-          enabled: true,
-          path: null,
-          builtin: false,
-        };
-        list.push(s);
-      }
-      if (!s) continue;
-      s.name = p.name ?? s.name;
-      s.languages = p.languages ?? s.languages;
-      s.command = p.command ?? s.command;
-      s.args = p.args ?? s.args;
-      s.enabled = p.enabled ?? s.enabled;
-    }
-    return list;
-  },
+  // Language servers: see mockLsp.ts.
+  ...lspHandlers(() => db.settings.get('editor-lsp') ?? {}),
   save_settings: (a) => {
     db.settings.set(a.name as string, a.value);
     emit('settings');

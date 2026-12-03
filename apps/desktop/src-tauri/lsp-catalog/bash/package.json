@@ -1,0 +1,9 @@
+{
+  "name": "termwire-lsp-bash",
+  "private": true,
+  "description": "The bash language server as Termwire installs it (npm ci with the lockfile next to this file).",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "bash-language-server": "5.8.1"
+  }
+}
