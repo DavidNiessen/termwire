@@ -2673,9 +2673,9 @@
       "title": "Dein Tresor",
       "summary": "Wo deine Server, Passwörter und Schlüssel liegen und wie du sie schützt.",
       "action": "Sicherheitseinstellungen öffnen",
-      "lead": "Alles, was du in Termwire speicherst – Server, Passwörter, Schlüssel, Snippets und Einstellungen –, liegt in deinem Tresor. Er ist verschlüsselt und liegt auf diesem Gerät, nicht in einer Cloud.",
+      "lead": "Alles, was du in Termwire speicherst, liegt in deinem Tresor: Server, Passwörter, Schlüssel, Snippets und Einstellungen. Er ist verschlüsselt und liegt auf diesem Gerät, nicht in einer Cloud.",
       "points": [
-        "Es gibt kein Konto zum Anmelden. Dein Master-Passwort – oder dein Fingerabdruck, dein Gesicht oder die Geräte-PIN – öffnet den Tresor.",
+        "Es gibt kein Konto zum Anmelden. Dein Master-Passwort öffnet den Tresor, ebenso dein Fingerabdruck, dein Gesicht oder die Geräte-PIN.",
         "Der Tresor sperrt sich nach 15 Minuten ohne Benutzung selbst. Sperren kannst du ihn jederzeit mit {{lock}}.",
         "Ein vergessenes Master-Passwort kann niemand zurücksetzen, auch nicht die Entwickler von Termwire. Richte unter **Einstellungen → Sicherheit** eine zweite Entsperrmethode ein und bewahre ein verschlüsseltes Backup auf."
       ]
@@ -2685,7 +2685,7 @@
       "title": "Mit einem Server verbinden",
       "summary": "Speichere einen Server einmal oder tippe einfach, wohin du willst.",
       "action": "Zu den Hosts",
-      "lead": "Speichere einen Server einmal und verbinde dich per Doppelklick – oder tippe einfach, wohin du willst.",
+      "lead": "Speichere einen Server einmal und verbinde dich per Doppelklick, oder tippe einfach, wohin du willst.",
       "points": [
         "Wähle unter **Hosts** **Neuer Host** und gib die Adresse des Servers, deinen Benutzernamen und, falls du eines nutzt, das Passwort ein.",
         "Eilig? Tippe `ssh`, gefolgt von Benutzername und Server, etwa `ssh alice@example.com`, in das Suchfeld oben in den Hosts und drücke Enter.",
@@ -2715,7 +2715,7 @@
         "Füge unter **Einstellungen → Sync & Backup** ein Sync-Ziel hinzu: einen Ordner, den eine andere App synchronisiert (iCloud Drive, Dropbox, Syncthing…), einen WebDAV-Server wie Nextcloud, S3-Speicher oder ein Git-Repository.",
         "Richtest du es vor dem Koppeln ein, bekommt das neue Gerät es automatisch. Sonst füge auf jedem Gerät denselben Speicher hinzu.",
         "Änderungen werden ausgetauscht, wenn du auf **Jetzt synchronisieren** drückst: Termwire holt, was deine anderen Geräte geändert haben, und sendet, was dieses geändert hat.",
-        "Alles wird verschlüsselt, bevor es das Gerät verlässt. Änderungen auf mehreren Geräten – auch offline – werden von selbst zusammengeführt, ohne dass du etwas auflösen musst."
+        "Alles wird verschlüsselt, bevor es das Gerät verlässt. Änderungen auf mehreren Geräten, auch offline, werden von selbst zusammengeführt, ohne dass du etwas auflösen musst."
       ]
     },
     "files": {
@@ -2725,10 +2725,10 @@
       "lead": "Tippe `tw`, gefolgt von einem Dateinamen, um die Datei in einem Editor neben dem Terminal zu öffnen. Das funktioniert auf diesem Computer genauso wie auf deinen Servern.",
       "points": [
         "`tw notizen.txt` öffnet eine Datei. `tw app.py:42` springt direkt in Zeile 42.",
-        "Auf einem Server wird die Datei direkt auf dem Server geöffnet und gespeichert – nichts herunter- oder hochzuladen. Speichern mit {{save}}.",
+        "Auf einem Server wird die Datei direkt auf dem Server geöffnet und gespeichert, ohne Herunter- oder Hochladen. Speichern mit {{save}}.",
         "`tw folder` zeigt den Ordner, in dem du bist, und `tw diff alt.txt neu.txt` vergleicht zwei Dateien nebeneinander.",
         "Dateinamen in der Ausgabe des Terminals sind Links: {{click}} öffnet sie.",
-        "`tw` braucht die Shell-Integration. Auf diesem Computer ist sie an; bei einem Server fragt Termwire einmal nach dem Verbinden – wähle **Aktivieren**."
+        "`tw` braucht die Shell-Integration. Auf diesem Computer ist sie an; bei einem Server fragt Termwire einmal nach dem Verbinden. Wähle **Aktivieren**."
       ]
     },
     "background": {
@@ -2740,7 +2740,7 @@
         "Zum Beispiel `./backup.sh &` oder `npm run build &`.",
         "Laufende Jobs werden oben rechts im Terminal angeheftet, mit ihrer bisherigen Laufzeit. Klicke einen an, um zu sehen, was er ausgibt.",
         "Die Stopp-Schaltfläche beendet einen Job. Hält er nicht an, wird daraus **Beenden erzwingen**.",
-        "Ist ein Job fertig, wird seine Ausgabe zu einem Block zwischen deinen anderen Befehlen – so gerät nichts in das, was du gerade tippst."
+        "Ist ein Job fertig, wird seine Ausgabe zu einem Block zwischen deinen anderen Befehlen. So gerät nichts in das, was du gerade tippst."
       ]
     },
     "blocks": {
