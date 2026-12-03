@@ -481,6 +481,7 @@ pub fn connect_options(
 
 /// Connects according to `plan`, asking the user through `asker`.
 pub async fn connect(app: &AppHandle, plan: &SshPlan, asker: Asker) -> CmdResult<Connection> {
+    crate::password_routes::ensure(app, plan).await?;
     let opts = connect_options(app, plan, &asker)?;
     connect_with(app, opts, asker).await.map_err(map_ssh)
 }

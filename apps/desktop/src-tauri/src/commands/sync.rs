@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, State};
 use vault::{CreateOptions, KdfParams, Vault};
 use zeroize::Zeroizing;
 
-const TARGETS: &str = "syncTargets";
+pub(crate) const TARGETS: &str = "syncTargets";
 /// Field of a pairing offer's backend configuration carrying the Git server's host keys.
 const PAIRED_KNOWN_HOSTS: &str = "knownHosts";
 

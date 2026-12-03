@@ -17,6 +17,7 @@
 
 pub mod agent;
 mod commands;
+mod confirm;
 mod error;
 mod keystore;
 mod launch;
@@ -24,6 +25,7 @@ mod lsp;
 mod media;
 mod mobile;
 mod net;
+mod password_routes;
 mod prefs;
 #[cfg(desktop)]
 mod screen_lock;
