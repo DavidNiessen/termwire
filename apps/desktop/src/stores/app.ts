@@ -21,7 +21,6 @@ import {
 } from '@/features/workspaces/paneTree';
 import type { PaneSource } from '@/features/sftp/store';
 import type { FsSource } from '@/lib/ipc';
-import { DEFAULT_PRESET, isPreset, type PresetId } from '@/lib/presets';
 
 export type VaultSection =
   | 'hosts'
@@ -32,8 +31,6 @@ export type VaultSection =
   | 'knownHosts'
   | 'logs'
   | 'settings';
-
-export type ThemePref = 'system' | 'dark' | 'light';
 
 export type SessionStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
 
@@ -163,6 +160,12 @@ export interface EditorTab {
 
 export type Tab = TerminalTab | ExplorerTab | WorkspaceTab | LogTab | EditorTab;
 
+/** Where the appearance preferences of before themes are kept for features/appearance. */
+export const LEGACY_KEY = 'termwire:ui-legacy';
+
+/** What version 2 stored about the look of the app (see `migrate`). */
+const THEME_KEYS = ['theme', 'preset', 'animatedBackground', 'dimInactivePanes'];
+
 export const VAULT_TAB = 'vault';
 
 /** The pinned tabs left of the session tabs, in order. */
@@ -215,12 +218,6 @@ export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): Termi
 }
 
 interface AppState {
-  theme: ThemePref;
-  preset: PresetId;
-  /** Slowly moving glow behind the UI (also off with prefers-reduced-motion). */
-  animatedBackground: boolean;
-  /** Unfocused panes of a split are drawn slightly dimmed. */
-  dimInactivePanes: boolean;
   section: VaultSection;
   selected: { kind: 'host' | 'group'; id: string } | null;
   currentGroup: string | null;
@@ -238,10 +235,6 @@ interface AppState {
   /** Tab whose title is being edited in the tab bar. */
   renaming: string | null;
 
-  setTheme: (t: ThemePref) => void;
-  setPreset: (p: PresetId) => void;
-  setAnimatedBackground: (on: boolean) => void;
-  setDimInactivePanes: (on: boolean) => void;
   setSection: (s: VaultSection) => void;
   select: (s: AppState['selected']) => void;
   setCurrentGroup: (g: string | null) => void;
@@ -298,10 +291,6 @@ interface AppState {
 export const useApp = create<AppState>()(
   persist(
     (set, get) => ({
-      theme: 'system',
-      preset: DEFAULT_PRESET,
-      animatedBackground: true,
-      dimInactivePanes: false,
       section: 'hosts',
       selected: null,
       currentGroup: null,
@@ -316,10 +305,6 @@ export const useApp = create<AppState>()(
       closedTabs: [],
       renaming: null,
 
-      setTheme: (theme) => set({ theme }),
-      setPreset: (preset) => set({ preset }),
-      setAnimatedBackground: (animatedBackground) => set({ animatedBackground }),
-      setDimInactivePanes: (dimInactivePanes) => set({ dimInactivePanes }),
       setSection: (section) => set({ section, selected: null, activeTab: VAULT_TAB }),
       select: (selected) => set({ selected }),
       setCurrentGroup: (currentGroup) => set({ currentGroup, selected: null }),
@@ -517,22 +502,27 @@ export const useApp = create<AppState>()(
     }),
     {
       name: 'termwire:ui',
-      version: 2,
-      // Version 1 stored a free accent colour; colour presets replaced it.
-      migrate: (persisted) => {
-        const state = { ...(persisted as Partial<AppState> & { accent?: string }) };
-        delete state.accent;
-        return {
-          ...state,
-          preset: isPreset(state.preset) ? state.preset : DEFAULT_PRESET,
-        } as AppState;
+      version: 3,
+      // Version 1 stored a free accent colour, version 2 a colour preset, the app theme, the
+      // animated background and pane dimming: themes replaced them (features/appearance), which
+      // take them over (see `legacyPrefs`) under a key of their own.
+      migrate: (persisted, version) => {
+        const state = (persisted ?? {}) as Record<string, unknown>;
+        const gone = ['accent', ...THEME_KEYS];
+        if (version < 3 && typeof localStorage !== 'undefined') {
+          const legacy = Object.fromEntries(
+            THEME_KEYS.filter((k) => k in state).map((k) => [k, state[k]]),
+          );
+          if (Object.keys(legacy).length > 0 && !localStorage.getItem(LEGACY_KEY)) {
+            localStorage.setItem(LEGACY_KEY, JSON.stringify({ state: legacy }));
+          }
+        }
+        return Object.fromEntries(
+          Object.entries(state).filter(([k]) => !gone.includes(k)),
+        ) as unknown as AppState;
       },
       // Only persist harmless view preferences; never tabs/sessions.
       partialize: (s) => ({
-        theme: s.theme,
-        preset: s.preset,
-        animatedBackground: s.animatedBackground,
-        dimInactivePanes: s.dimInactivePanes,
         hostView: s.hostView,
         section: s.section,
         navCollapsed: s.navCollapsed,

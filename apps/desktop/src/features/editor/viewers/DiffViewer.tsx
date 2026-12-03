@@ -10,9 +10,8 @@ import { useTranslation } from 'react-i18next';
 
 import { Spinner } from '@/components/ui/controls';
 import { useBreakpoint } from '@/lib/platform';
-import { useSettings } from '@/lib/queries';
+import { useTerminalFont } from '@/features/appearance/fonts';
 
-import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../../terminal/settings';
 import { AgentProposalBar } from '../AgentProposalBar';
 import { editorOptions } from '../CodeEditor';
 import { followSize } from '../followSize';
@@ -29,10 +28,7 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
   const host = useRef<HTMLDivElement>(null);
   const [ed, setEd] = useState<MonacoEditor.IStandaloneDiffEditor | null>(null);
   const { settings } = useEditorSettings();
-  const { settings: terminal } = useSettings<TerminalSettings>(
-    'terminal',
-    DEFAULT_TERMINAL_SETTINGS,
-  );
+  const terminalFont = useTerminalFont();
   const compact = useBreakpoint() === 'phone';
   const [inline, setInline] = useState(false);
   const [ignoreSpace, setIgnoreSpace] = useState(false);
@@ -55,7 +51,7 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
     void loadMonaco().then((m) => {
       if (disposed || !host.current) return;
       instance = m.editor.createDiffEditor(host.current, {
-        ...editorOptions(settings, terminal.fontFamily, compact),
+        ...editorOptions(settings, terminalFont, compact),
         theme: THEME_NAME,
         renderSideBySide: !compact,
         originalEditable: false,
@@ -81,12 +77,12 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
   const readOnly = right?.readOnly ?? false;
   useEffect(() => {
     ed?.updateOptions({
-      ...editorOptions(settings, terminal.fontFamily, compact),
+      ...editorOptions(settings, terminalFont, compact),
       renderSideBySide: sideBySide,
       ignoreTrimWhitespace: ignoreSpace,
       readOnly,
     });
-  }, [ed, settings, terminal.fontFamily, compact, sideBySide, ignoreSpace, readOnly]);
+  }, [ed, settings, terminalFont, compact, sideBySide, ignoreSpace, readOnly]);
 
   // How many changes there are (after each new comparison).
   useEffect(() => {

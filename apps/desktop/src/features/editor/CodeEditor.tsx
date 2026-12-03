@@ -11,9 +11,9 @@ import { create } from 'zustand';
 import { Spinner } from '@/components/ui/controls';
 import { cn } from '@/lib/cn';
 import { useBreakpoint } from '@/lib/platform';
-import { useSettings } from '@/lib/queries';
+import { fontFamily } from '@/features/appearance/derive';
+import { useTerminalFont } from '@/features/appearance/fonts';
 
-import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
 import i18n from '@/lib/i18n';
 
 import { addAiActions } from './ai/actions';
@@ -68,14 +68,17 @@ export const useCursor = create<{ info: CursorInfo | null }>()(() => ({ info: nu
 const MONO_FALLBACK =
   "'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace";
 
+/**
+ * Monaco options from the editor settings. `terminalFont` is the terminal's font stack (CSS),
+ * used unless the editor names a font of its own.
+ */
 export function editorOptions(
   s: EditorSettings,
   terminalFont: string,
   compact: boolean,
 ): MonacoEditor.IEditorOptions {
-  const family = s.fontFamily ?? terminalFont;
   return {
-    fontFamily: family ? `'${family}', ${MONO_FALLBACK}` : MONO_FALLBACK,
+    fontFamily: s.fontFamily ? fontFamily(s.fontFamily, 'mono') : terminalFont || MONO_FALLBACK,
     fontSize: s.fontSize,
     lineHeight: s.lineHeight,
     fontLigatures: s.ligatures,
@@ -282,10 +285,7 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
   const [ed, setEd] = useState<MonacoEditor.IStandaloneCodeEditor | null>(null);
   const [monaco, setMonaco] = useState<MonacoApi | null>(null);
   const { settings } = useEditorSettings();
-  const { settings: terminal } = useSettings<TerminalSettings>(
-    'terminal',
-    DEFAULT_TERMINAL_SETTINGS,
-  );
+  const terminalFont = useTerminalFont();
   const bp = useBreakpoint();
   const compact = bp === 'phone';
   const doc = useEditor((s) => s.docs[docId]);
@@ -304,7 +304,7 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
     void loadMonaco().then((m) => {
       if (disposed || !host.current) return;
       instance = m.editor.create(host.current, {
-        ...editorOptions(currentEditorSettings(), terminal.fontFamily, compact),
+        ...editorOptions(currentEditorSettings(), terminalFont, compact),
         model: null,
         theme: THEME_NAME,
       });
@@ -362,8 +362,8 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
 
   // Options follow the settings.
   useEffect(() => {
-    ed?.updateOptions({ ...editorOptions(settings, terminal.fontFamily, compact), readOnly });
-  }, [ed, settings, terminal.fontFamily, compact, readOnly]);
+    ed?.updateOptions({ ...editorOptions(settings, terminalFont, compact), readOnly });
+  }, [ed, settings, terminalFont, compact, readOnly]);
 
   // Show the document's model (once it is loaded).
   useEffect(() => {

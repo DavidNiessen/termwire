@@ -311,7 +311,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
             }}
             className={cn(
               'bg-surface-2 border-border flex w-full items-center gap-3 border text-left transition-[background-color,border-color,box-shadow] duration-150',
-              // Hover: a soft wash of the preset colour with an accent edge.
+              // Hover: a soft wash of the accent colour with an accent edge.
               'hover:border-border-strong hover:bg-[linear-gradient(90deg,var(--accent-soft),transparent_85%)] hover:shadow-[inset_3px_0_0_var(--accent)]',
               grid
                 ? 'rounded-[var(--radius-card)] p-3.5 pr-12'

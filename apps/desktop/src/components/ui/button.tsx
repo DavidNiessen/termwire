@@ -9,7 +9,7 @@ type Variant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger' | 'outlin
 type Size = 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
 
 // Pill buttons. `primary` is the inverse of the page (white on dark, ink on light); `accent`
-// uses the colour preset and is kept for the one action a screen is about.
+// uses the theme's accent and is kept for the one action a screen is about.
 const variants: Record<Variant, string> = {
   primary: 'bg-primary text-primary-fg hover:bg-primary-hover shadow-xs',
   accent: 'bg-accent text-accent-fg hover:bg-accent-hover shadow-xs',

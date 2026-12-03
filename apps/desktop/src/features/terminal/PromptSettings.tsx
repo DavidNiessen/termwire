@@ -13,8 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/controls';
 import { Card, Row } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
-import { useColorScheme } from '@/lib/platform';
-import { useApp } from '@/stores/app';
+import { useTerminalFont } from '@/features/appearance/fonts';
+import { useActiveTheme } from '@/features/appearance/resolve';
 
 import { palette } from './blockView/snapshot';
 import { Chip, chipColour } from './PromptChips';
@@ -34,24 +34,21 @@ export function PromptSettings({
   prompt,
   chips,
   theme,
-  fontFamily,
   onPrompt,
   onChips,
 }: {
   prompt: 'termwire' | 'shell';
   chips: ChipId[];
   /** The terminal theme, for the preview. */
-  theme: string;
-  fontFamily: string;
+  theme: string | null;
   onPrompt: (prompt: 'termwire' | 'shell') => void;
   onChips: (chips: ChipId[]) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const appTheme = useApp((s) => s.theme);
-  const scheme = useColorScheme(appTheme);
-  const preset = useApp((s) => s.preset);
-  const colours = palette(themeColors(theme, scheme, preset));
-  const background = terminalBackdrop(theme, scheme, preset);
+  const appTheme = useActiveTheme();
+  const terminalFont = useTerminalFont();
+  const colours = palette(themeColors(theme, appTheme));
+  const background = terminalBackdrop(theme, appTheme);
   /** The chip being dragged, and the order shown meanwhile (saved on release). */
   const [drag, setDrag] = useState<{
     id: ChipId;
@@ -77,7 +74,7 @@ export function PromptSettings({
     return next.join() === order.join() ? order : next;
   };
   const available = CHIP_IDS.filter((id) => !chips.includes(id));
-  const font = { fontFamily: `'${fontFamily}', 'JetBrains Mono', monospace` } as CSSProperties;
+  const font = { fontFamily: terminalFont } as CSSProperties;
   return (
     <Card title={t('settings.prompt')}>
       <Row label={t('settings.promptStyle')} description={t('settings.promptStyleHint')}>

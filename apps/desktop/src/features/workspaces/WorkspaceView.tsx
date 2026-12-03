@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
+import { useAppearance } from '@/features/appearance/store';
 import { cn } from '@/lib/cn';
 import { beginLayoutDrag } from '@/lib/layoutDrag';
 import { useBreakpoint } from '@/lib/platform';
@@ -229,7 +230,7 @@ function Pane({
   header: boolean;
 }) {
   const focusPane = useApp((s) => s.focusPane);
-  const dim = useApp((s) => s.dimInactivePanes);
+  const dim = useAppearance((s) => s.prefs.dimInactivePanes);
   const focused = ws.focused === pane.id;
   const zoomed = ws.zoomed === pane.id;
   const shown = !ws.zoomed || zoomed;

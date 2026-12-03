@@ -54,8 +54,6 @@ export interface EditorSettings {
   formatOnSave: boolean;
   trimTrailingWhitespace: boolean;
   insertFinalNewline: boolean;
-  /** Syntax colours from the terminal theme (`terminal`) or the app's own palette (`app`). */
-  colors: 'terminal' | 'app';
   /** Single-clicked files open in a preview tab that the next single-click replaces. */
   previewTabs: boolean;
   markdownMode: MarkdownMode;
@@ -106,7 +104,6 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   formatOnSave: false,
   trimTrailingWhitespace: false,
   insertFinalNewline: false,
-  colors: 'terminal',
   previewTabs: true,
   markdownMode: 'split',
   openWith: 'termwire',

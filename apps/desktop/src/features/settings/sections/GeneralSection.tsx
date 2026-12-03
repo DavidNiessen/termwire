@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/** Settings → General: language, tabs and notifications. */
+import { useTranslation } from 'react-i18next';
+
+import { Select, Switch } from '@/components/ui/controls';
+import { NumberInput } from '@/components/ui/input';
+import { Card, Row } from '@/components/ui/misc';
+import { useSettings } from '@/lib/queries';
+import {
+  DEFAULT_TERMINAL_SETTINGS,
+  type TabTitleMode,
+  type TerminalSettings,
+} from '@/features/terminal/settings';
+
+export function GeneralSection() {
+  const { t, i18n } = useTranslation();
+  const { settings, update } = useSettings<TerminalSettings>('terminal', DEFAULT_TERMINAL_SETTINGS);
+  return (
+    <>
+      <Card title={t('settings.general')}>
+        <Row label={t('settings.language')}>
+          <Select
+            aria-label={t('settings.language')}
+            value={i18n.resolvedLanguage}
+            onChange={(e) => void i18n.changeLanguage(e.target.value)}
+            className="w-40"
+          >
+            <option value="en">English</option>
+            <option value="de">Deutsch</option>
+          </Select>
+        </Row>
+        <Row label={t('settings.restoreTabs')} description={t('settings.restoreTabsHint')}>
+          <Switch
+            label={t('settings.restoreTabs')}
+            checked={settings.restoreTabs}
+            onCheckedChange={(restoreTabs) => update({ restoreTabs })}
+          />
+        </Row>
+        {settings.restoreTabs ? (
+          <Row label={t('settings.restoreOutput')} description={t('settings.restoreOutputHint')}>
+            <Switch
+              label={t('settings.restoreOutput')}
+              checked={settings.restoreOutput}
+              onCheckedChange={(restoreOutput) => update({ restoreOutput })}
+            />
+          </Row>
+        ) : null}
+        <Row label={t('settings.tabTitle')} description={t('settings.tabTitleHint')}>
+          <Select
+            aria-label={t('settings.tabTitle')}
+            className="w-48"
+            value={settings.tabTitle}
+            onChange={(e) => update({ tabTitle: e.target.value as TabTitleMode })}
+          >
+            <option value="name">{t('settings.tabTitleName')}</option>
+            <option value="cwd">{t('settings.tabTitleCwd')}</option>
+            <option value="shell">{t('settings.tabTitleShell')}</option>
+            <option value="program">{t('settings.tabTitleProgram')}</option>
+          </Select>
+        </Row>
+      </Card>
+      <Card title={t('settings.notifications')}>
+        <Row
+          label={t('settings.programNotifications')}
+          description={t('settings.programNotificationsHint')}
+        >
+          <Switch
+            label={t('settings.programNotifications')}
+            checked={settings.programNotifications}
+            onCheckedChange={(programNotifications) => update({ programNotifications })}
+          />
+        </Row>
+        <Row label={t('settings.notifyAfter')} description={t('settings.notifyAfterHint')}>
+          <span className="flex items-center gap-2">
+            <NumberInput
+              aria-label={t('settings.notifyAfter')}
+              className="w-20"
+              min={0}
+              max={86_400}
+              value={settings.notifyAfterSeconds}
+              onValue={(notifyAfterSeconds) => update({ notifyAfterSeconds })}
+            />
+            <span className="text-subtle text-[13px]">{t('settings.seconds')}</span>
+          </span>
+        </Row>
+        <Row label={t('settings.bell')}>
+          <Select
+            aria-label={t('settings.bell')}
+            className="w-32"
+            value={settings.bell}
+            onChange={(e) => update({ bell: e.target.value as TerminalSettings['bell'] })}
+          >
+            <option value="visual">{t('settings.bellVisual')}</option>
+            <option value="sound">{t('settings.bellSound')}</option>
+            <option value="none">{t('settings.bellNone')}</option>
+          </Select>
+        </Row>
+      </Card>
+    </>
+  );
+}

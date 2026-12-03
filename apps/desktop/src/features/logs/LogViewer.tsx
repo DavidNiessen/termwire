@@ -11,8 +11,8 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { commands, errorMessage } from '@/lib/ipc';
-import { useColorScheme } from '@/lib/platform';
-import { useApp, type LogTab } from '@/stores/app';
+import { useScheme } from '@/features/appearance/resolve';
+import type { LogTab } from '@/stores/app';
 
 import { linkHandler } from '../terminal/links';
 import { findTheme } from '../terminal/themes';
@@ -22,7 +22,7 @@ export function LogViewer({ tab }: { tab: LogTab }) {
   const ref = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
-  const scheme = useColorScheme(useApp((s) => s.theme));
+  const scheme = useScheme();
   const [playing, setPlaying] = useState(false);
   const [query, setQuery] = useState('');
   const log = useQuery({
