@@ -983,9 +983,15 @@ test('scrolls the tab bar with the mouse wheel, with or without Shift', async ({
   test.skip(isMobile, 'phones list tabs instead of a tab bar');
   await unlock(page);
   await page.setViewportSize({ width: 900, height: 700 });
-  for (let i = 0; i < 12; i++) await page.keyboard.press('Control+t');
   const strip = page.locator('[data-tab-strip]');
-  await expect(strip.getByRole('tab')).toHaveCount(12);
+  // A few tabs show their titles; more shrink to their icons before the bar scrolls.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+t');
+  await expect(strip.getByRole('tab')).toHaveCount(3);
+  await expect(strip.getByRole('tab').first().locator('span').first()).toBeVisible();
+  for (let i = 0; i < 27; i++) await page.keyboard.press('Control+t');
+  await expect(strip.getByRole('tab')).toHaveCount(30);
+  // The active (newest) tab is in view.
+  await expect(strip.getByRole('tab', { selected: true })).toBeInViewport();
   const scrollLeft = () => strip.evaluate((el) => el.scrollLeft);
   await strip.evaluate((el) => {
     el.scrollLeft = 0;
