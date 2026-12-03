@@ -16,7 +16,7 @@ jobs:
       - name: Install
         shell: bash
         run: |
-          mkdir -p /c/d && cd /c/d && npm init -y >/dev/null && npm i node-pty@1.0.0 @xterm/headless@5.5.0
+          mkdir -p /c/d && cd /c/d && npm init -y >/dev/null && npm i node-pty@1.1.0 @xterm/headless@5.5.0
       - name: Replay
         shell: bash
         run: |

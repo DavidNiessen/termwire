@@ -21,12 +21,12 @@ function screen(t, label, raw) {
   if (raw !== undefined) console.log('raw: ' + JSON.stringify(raw));
 }
 
-async function run(name, fill, steps) {
+async function run(name, fill, steps, extra = '') {
   console.log(`\n########## ${name}`);
   const t = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
   const p = pty.spawn(
     'powershell.exe',
-    ['-NoLogo', '-NoProfile', '-NoExit', '-Command', `. '${script}'`],
+    ['-NoLogo', '-NoProfile', '-NoExit', '-Command', `. '${script}'; ${extra}`],
     { cols: 80, rows: 24, useConpty: true, env: { ...process.env } },
   );
   let raw = '';
@@ -63,8 +63,14 @@ await run('version', false, [
   '$PSVersionTable.PSVersion.ToString(); (Get-Module PSReadLine).Version.ToString(); (Get-PSReadLineOption).ContinuationPrompt.Length\r',
   '#v',
 ]);
-await run('top of screen', false, steps);
-await run('bottom of screen', true, steps);
-// The same with the empty line typed on by a click right after the lines were typed.
-await run('bottom, line 3 start', true, [...typeAll, LEFT.repeat(text.length - 8), '#at-line-3', 's', '#s3']);
+const variants = {
+  empty: "Set-PSReadLineOption -ContinuationPrompt ''",
+  space: '',
+  color: "Set-PSReadLineOption -ContinuationPrompt ''; Set-PSReadLineOption -Colors @{ ContinuationPrompt = \"$([char]27)7$([char]27)8\" }",
+};
+for (const [v, extra] of Object.entries(variants)) {
+  await run(`${v}: top of screen`, false, steps, extra);
+  await run(`${v}: bottom of screen`, true, steps, extra);
+  await run(`${v}: bottom, line 3 start`, true, [...typeAll, LEFT.repeat(text.length - 8), '#at-line-3', 's', '#s3'], extra);
+}
 process.exit(0);
