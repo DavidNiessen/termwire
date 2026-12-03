@@ -972,12 +972,19 @@ async fn lock_inner(app: &tauri::AppHandle) {
     {
         let state = app.state::<AppState>();
         let mut slot = state.vault.lock();
-        match slot.as_mut() {
-            Some(open) => open.vault.lock(),
-            // Sync has borrowed the vault: it is locked when it comes back.
-            None => state
+        if let Some(open) = slot.as_mut() {
+            open.vault.lock();
+        }
+        // Sync has borrowed the vault (the slot may be empty, or hold a locked handle the lock
+        // screen opened meanwhile): it is locked when it comes back.
+        if slot.is_none()
+            || state
+                .sync_borrowed
+                .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            state
                 .lock_pending
-                .store(true, std::sync::atomic::Ordering::SeqCst),
+                .store(true, std::sync::atomic::Ordering::SeqCst);
         }
     }
     // Until a new password is set, the next unlock needs a recovery code again anyway.

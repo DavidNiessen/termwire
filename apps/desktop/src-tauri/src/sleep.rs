@@ -76,14 +76,16 @@ fn on_screen_lock(app: &tauri::AppHandle) {
 
 /// Locks the open, unlocked vault automatically if `enabled` says so in the settings.
 fn auto_lock(app: &tauri::AppHandle, enabled: impl Fn(&SecurityPrefs) -> bool, why: &str) {
-    // An empty slot may mean that sync has borrowed the unlocked vault: lock it anyway (it is
-    // locked when it comes back).
-    let locked = app
-        .state::<AppState>()
-        .vault
-        .lock()
-        .as_ref()
-        .is_some_and(|open| open.vault.is_locked());
+    // An empty slot, or one holding a locked handle, may mean that sync has borrowed the
+    // unlocked vault: lock it anyway (it is locked when it comes back).
+    let state = app.state::<AppState>();
+    let locked = {
+        let slot = state.vault.lock();
+        slot.as_ref().is_some_and(|open| open.vault.is_locked())
+            && !state
+                .sync_borrowed
+                .load(std::sync::atomic::Ordering::SeqCst)
+    };
     if locked {
         return;
     }
