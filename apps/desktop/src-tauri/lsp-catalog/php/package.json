@@ -5,5 +5,9 @@
   "license": "GPL-3.0-or-later",
   "dependencies": {
     "intelephense": "1.18.5"
+  },
+  "overrides": {
+    "basic-ftp": "6.2.6",
+    "protobufjs": "8.8.1"
   }
 }
