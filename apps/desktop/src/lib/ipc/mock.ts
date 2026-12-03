@@ -46,6 +46,7 @@ import {
   mockConptyPaints,
   mockSessionClose,
   mockSessionOpen,
+  slowOpen,
   mockSessionResize,
   mockSessionWrite,
   mockFillPassword,
@@ -1101,8 +1102,8 @@ const handlers: Record<string, Handler> = {
     return id;
   },
   delete_secret: (a) => db.secrets.delete(a.id as string),
-  session_open: (a) =>
-    mockSessionOpen(
+  session_open: (a) => {
+    const id = mockSessionOpen(
       a,
       (id) => db.hosts.get(id)?.label,
       (id) => db.hosts.get(id)?.config.ssh.shellIntegration,
@@ -1112,7 +1113,10 @@ const handlers: Record<string, Handler> = {
         new URLSearchParams(window.location.search).get('prompt') === 'termwire' &&
         (db.settings.get('terminal') as { prompt?: string } | undefined)?.prompt !== 'shell',
       () => platform().kind === 'windows',
-    ),
+    );
+    // `?slowOpen=1`: the id comes only after the shell started (see `slowOpen`).
+    return slowOpen() ? new Promise<string>((done) => setTimeout(() => done(id), 1200)) : id;
+  },
   session_write: mockSessionWrite,
   session_has_password: () => true,
   session_fill_password: mockFillPassword,
