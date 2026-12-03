@@ -384,6 +384,9 @@ function Terminal() {
       </Card>
       <Card title={t('settings.behaviour')}>
         {toggle('restoreTabs', t('settings.restoreTabs'), t('settings.restoreTabsHint'))}
+        {settings.restoreTabs
+          ? toggle('restoreOutput', t('settings.restoreOutput'), t('settings.restoreOutputHint'))
+          : null}
         <Row label={t('settings.tabTitle')} description={t('settings.tabTitleHint')}>
           <Select
             aria-label={t('settings.tabTitle')}

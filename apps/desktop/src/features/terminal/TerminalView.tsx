@@ -85,6 +85,7 @@ import type { Placement } from './autocomplete/placement';
 import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView/blockMenu';
 import { hideCaretWhen } from './blockView/caret';
 import { JobsBar } from './JobsBar';
+import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
 import {
   createJobTracker,
   nextSignal,
@@ -617,7 +618,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     snippetsRef.current = snippets;
   }, [snippets]);
   const host = hosts.find((h) => h.id === tab.hostId);
-  const { settings } = useSettings<TerminalSettings>('terminal', DEFAULT_TERMINAL_SETTINGS);
+  const { settings, loading: loadingSettings } = useSettings<TerminalSettings>(
+    'terminal',
+    DEFAULT_TERMINAL_SETTINGS,
+  );
   const settingsRef = useRef(settings);
   /** Triggers that apply to this terminal, compiled (see `triggers.ts`). */
   const triggersRef = useRef<CompiledTrigger[]>([]);
@@ -2309,6 +2313,92 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       setCards(next);
     };
   }, []);
+
+  /**
+   * The output of the session this tab was restored from: its blocks above the new session,
+   * under a line telling when it was (see `savedLog.ts`).
+   */
+  const restoredLogRef = useRef<string | null>(null);
+  useEffect(() => {
+    const from = tab.log;
+    if (!from || loadingSettings || !settings.restoreOutput || restoredLogRef.current !== null)
+      return;
+    restoredLogRef.current = from;
+    void commands
+      .getSettings(logDoc(from))
+      .then((v) => {
+        const restored = restoredCards(v);
+        if (!restored || restored.length === 0) return;
+        const at = savedAt(v);
+        const marker: Card = {
+          key: -2_000_000,
+          blockId: null,
+          kind: 'text',
+          command: '',
+          cwd: null,
+          exit: null,
+          startedAt: null,
+          finishedAt: null,
+          prompt: [],
+          output: [
+            {
+              runs: [
+                {
+                  text: t('terminal.restoredLog', {
+                    when: at ? new Date(at).toLocaleString() : '',
+                  }),
+                  style: { dim: true, italic: true },
+                },
+              ],
+            },
+          ],
+          outputText: '',
+        };
+        const next = [...restored, marker, ...cardsRef.current];
+        cardsRef.current = next;
+        setCards(next);
+      })
+      .catch(() => undefined);
+  }, [tab.log, loadingSettings, settings.restoreOutput, t]);
+
+  // The blocks are kept for the next start (see `savedLog.ts`), shortly after they change; a
+  // closed tab's go with it.
+  useEffect(() => {
+    if (loadingSettings) return;
+    const doc = logDoc(tab.id);
+    if (!settings.restoreTabs || !settings.restoreOutput) {
+      void commands.saveSettings(doc, null, true).catch(() => undefined);
+      return;
+    }
+    const save = () => {
+      void commands
+        .saveSettings(doc, logOf(cardsRef.current, Date.now()), true)
+        .then(() => {
+          // Saved under this tab's id now: the restored session's document is not needed.
+          const from = restoredLogRef.current;
+          if (from && from !== tab.id) {
+            restoredLogRef.current = tab.id;
+            void commands.saveSettings(logDoc(from), null, true).catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+    };
+    const timer = setTimeout(save, 1500);
+    return () => clearTimeout(timer);
+  }, [cards, tab.id, loadingSettings, settings.restoreTabs, settings.restoreOutput]);
+  useEffect(
+    () => () => {
+      if (useApp.getState().tabs.some((x) => x.id === tab.id)) return;
+      // Closed, not taken away by locking the vault (it reopens from the saved tabs then).
+      void commands
+        .vaultStatus()
+        .then((v) => {
+          if (!v.locked) return commands.saveSettings(logDoc(tab.id), null, true);
+        })
+        .catch(() => undefined);
+    },
+    [tab.id],
+  );
 
   /** Stops a background job: an interrupt first, then a kill (see `jobs.ts`). */
   const stopJob = useCallback((job: Job) => {

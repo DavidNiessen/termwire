@@ -57,6 +57,8 @@ export interface TerminalSettings {
   aiHashPrompt: boolean;
   /** Reopen the terminal tabs that were open, after unlocking. */
   restoreTabs: boolean;
+  /** Reopened terminals show the blocks of their last session (see `savedLog.ts`). */
+  restoreOutput: boolean;
   /** Working directory, git branch and last exit status under the terminal. */
   contextBar: boolean;
   /** Extra output highlighting rules. */
@@ -149,6 +151,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   aiHashPrompt: true,
   contextBar: false,
   restoreTabs: false,
+  restoreOutput: true,
   highlightRules: [],
   pasteGuard: true,
   programNotifications: true,

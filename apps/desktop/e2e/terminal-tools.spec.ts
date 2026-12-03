@@ -1409,6 +1409,38 @@ for (const platform of ['linux', 'windows'] as const) {
   });
 }
 
+test('a reopened terminal shows the blocks of its last session', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page, { restoreTabs: true });
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('echo from the last session\r');
+  await expect(cards.filter({ hasText: 'echo from the last session' })).toHaveCount(1);
+  // Saving is debounced.
+  await page.waitForTimeout(2000);
+  await page.getByRole('tab', { name: 'Home' }).click();
+  await page.getByRole('button', { name: 'Lock vault' }).first().click();
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page
+    .getByRole('tablist', { name: 'Tabs' })
+    .getByRole('tab', { name: /router/ })
+    .click();
+  // The old blocks, a line telling when they were, then the new session.
+  await expect(cards.filter({ hasText: 'echo from the last session' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'Restored from the session of' })).toHaveCount(1);
+  await expect.poll(() => text(page)).toMatch(/deploy@router:~\$\s*$/);
+  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await page.keyboard.type('echo new\r');
+  await expect(cards.filter({ hasText: 'echo new' })).toHaveCount(1);
+  const texts = await cards.allTextContents();
+  const old = texts.findIndex((t) => t.includes('echo from the last session'));
+  const marker = texts.findIndex((t) => t.includes('Restored from the session of'));
+  const now = texts.findIndex((t) => t.includes('echo new'));
+  expect(old).toBeLessThan(marker);
+  expect(marker).toBeLessThan(now);
+  await page.screenshot({ path: 'test-results/restored-log.png' });
+});
+
 test('the prompt stays at the bottom while scrolling back through the blocks', async ({
   page,
   isMobile,
