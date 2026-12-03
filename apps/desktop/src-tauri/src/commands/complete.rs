@@ -1501,11 +1501,17 @@ mod tests {
             assert!(!start.contains('\n'));
             assert!(start.len() < 1024, "fits a terminal line");
         }
+        let typed = |shell, list| {
+            let options = term_intel::scripts::ScriptOptions { list, prompt: true };
+            let script = term_intel::scripts::script_for(shell, nonce, options);
+            script.split_once('\n').unwrap_or_default().1.to_owned()
+        };
+        use term_intel::scripts::Shell;
         for (lines, script) in [
-            (&b.bash, term_intel::scripts::BASH),
-            (&b.zsh, term_intel::scripts::ZSH),
-            (&b.fish, term_intel::scripts::FISH),
-            (&b.powershell, term_intel::scripts::POWERSHELL),
+            (&b.bash, typed(Shell::Bash, false)),
+            (&b.zsh, typed(Shell::Zsh, false)),
+            (&b.fish, typed(Shell::Fish, false)),
+            (&b.powershell, typed(Shell::PowerShell, false)),
         ] {
             assert!(lines.iter().all(|l| l.len() <= BOOTSTRAP_CHUNK && l != "."));
             let decoded = base64::engine::general_purpose::STANDARD
