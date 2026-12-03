@@ -67,9 +67,12 @@ Every secret is optional: without it the corresponding signing step is skipped a
 The build jobs run in a deployment environment named `release`. Store the signing secrets there, not as repository secrets, so no other workflow or branch can read them:
 
 1. Under **Settings → Environments**, create `release`.
-2. Under **Deployment branches and tags**, allow only the tag pattern `v*` (and `main`, which release-please runs from).
-3. Optionally add yourself as a required reviewer, so every signed build waits for approval.
+2. Under **Deployment branches and tags**, allow only `main` (release-please runs from it, and a manual run must be started from it). Do not allow tag patterns such as `v*`: a run started from a tag uses the workflow file of that tag, which anyone who can push a tag can change to print the secrets.
+3. Add yourself as a required reviewer, so every signed build waits for approval.
 4. Add the secrets below as **environment secrets** of `release` and delete any repository-level copies.
+5. Under **Settings → Rules → Rulesets**, add a tag ruleset for `v*` that only administrators may bypass, with **Restrict creations**, **Restrict updates** and **Restrict deletions**.
+
+The `verify` job also refuses runs that do not start from `main`, and tags whose commit is not on `main`.
 
 | Secret                                                                                       | Used by             | Purpose                                                                                                                                                                                                          |
 | -------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
