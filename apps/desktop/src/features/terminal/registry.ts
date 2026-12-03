@@ -60,7 +60,9 @@ export function terminalText(tabId?: string): string {
 }
 
 /** The rows on a terminal's screen and where its cursor is on it (end-to-end tests). */
-export function terminalScreen(tabId?: string): { rows: string[]; cursor: number } | null {
+export function terminalScreen(
+  tabId?: string,
+): { rows: string[]; cursor: number; cols: number } | null {
   const h = tabId ? terminalRegistry.get(tabId) : [...terminalRegistry.values()][0];
   if (!h) return null;
   const { term } = h;
@@ -68,7 +70,7 @@ export function terminalScreen(tabId?: string): { rows: string[]; cursor: number
   const rows: string[] = [];
   for (let y = 0; y < term.rows; y++)
     rows.push(buf.getLine(buf.viewportY + y)?.translateToString(true) ?? '');
-  return { rows, cursor: buf.baseY + buf.cursorY - buf.viewportY };
+  return { rows, cursor: buf.baseY + buf.cursorY - buf.viewportY, cols: term.cols };
 }
 
 if (import.meta.env.DEV || import.meta.env.VITE_MOCK_IPC === '1') {

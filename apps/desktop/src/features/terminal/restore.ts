@@ -72,7 +72,13 @@ interface LegacyExplorer {
 
 export type SavedTab =
   | { kind: 'terminal'; tab: SavedTerminal }
-  | { kind: 'workspace'; title: string; panes: SavedPane[]; layout?: SavedLayout | null }
+  | {
+      kind: 'workspace';
+      title: string;
+      customTitle?: boolean | undefined;
+      panes: SavedPane[];
+      layout?: SavedLayout | null;
+    }
   | SavedExplorer
   | LegacyExplorer;
 
@@ -153,6 +159,7 @@ export function snapshot(
       out.push({
         kind: 'workspace',
         title: t.title,
+        customTitle: t.customTitle,
         panes: saved.map((x) => x.pane),
         layout: serializeLayout(
           t.layout,
@@ -195,11 +202,18 @@ function explorer(
 }
 
 /** A split tab `id` of `panes` laid out as `layout`, or the pane on its own if only one is left. */
-function workspace(id: string, title: string, layout: PaneNode | null, panes: PaneTab[]): Tab[] {
+function workspace(
+  id: string,
+  title: string,
+  layout: PaneNode | null,
+  panes: PaneTab[],
+  customTitle?: boolean,
+): Tab[] {
   if (!layout || panes.length === 0) return [];
   const [only] = panes;
   if (panes.length === 1 && only) return [{ ...only, workspace: undefined }];
-  return [newWorkspace(id, title, layout), ...panes];
+  const ws = newWorkspace(id, title, layout);
+  return [customTitle ? { ...ws, customTitle } : ws, ...panes];
 }
 
 /**
@@ -255,7 +269,7 @@ export function restoreTabs(saved: SavedTabs): {
         if (pane) panes.push({ ...pane, id: paneId });
         else if (layout) layout = removeLeaf(layout, paneId);
       });
-      opened = workspace(id, s.title, layout, panes);
+      opened = workspace(id, s.title, layout, panes, s.customTitle === true);
     }
     if (opened.length === 0) return;
     tabs.push(...opened);

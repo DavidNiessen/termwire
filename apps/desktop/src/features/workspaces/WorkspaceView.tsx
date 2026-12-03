@@ -36,6 +36,7 @@ import {
 import { EditorPane } from '../editor/EditorPane';
 import type { ShortcutId } from '../palette/shortcuts';
 import { ExplorerPane } from '../sftp/ExplorerView';
+import { useTabTooltip } from '../terminal/tabTitle';
 import { MIN_PANE, requestClose, splitPane } from '../terminal/tabActions';
 import { TerminalSlot } from '../terminal/TerminalLayer';
 import { canBroadcast, setBroadcast, terminalPanes } from './broadcast';
@@ -140,6 +141,7 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
   const shortcut = useShortcutLabel();
   const toggleZoom = useApp((s) => s.toggleZoom);
   const items = paneMenu(t, ws, pane, shortcut);
+  const tooltip = useTabTooltip(pane);
   const Icon = pane.kind === 'terminal' ? SquareTerminal : FolderOpen;
   return (
     <ContextMenu items={items}>
@@ -165,7 +167,9 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
         </span>
         <span className="flex min-w-0 items-center justify-center gap-1.5">
           <Icon className="size-3.5 shrink-0" />
-          <span className="text-text min-w-0 truncate font-medium">{pane.title}</span>
+          <span className="text-text min-w-0 truncate font-medium" title={tooltip}>
+            {pane.title}
+          </span>
           {pane.kind === 'terminal' && (pane.unread || pane.status !== 'connected') ? (
             <span
               className={cn(

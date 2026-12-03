@@ -28,7 +28,15 @@ Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as we
 - The **▾** next to the title bar's **+** opens a new tab with any terminal profile (or the connection picker); <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the first nine profiles directly, and the command palette has a **New terminal: …** entry for each.
 - **Split** a tab to the right or down (the split button in the title bar, the tab's right-click menu, a pane's header or the shortcuts above): the new pane is another connection to the same host (or a local shell with the same profile, in the same directory). Dragging another tab onto a terminal shows the two side by side. In a split, <kbd>Mod</kbd>+<kbd>W</kbd> closes only the focused pane, and when one pane is left it becomes a normal tab again. Drag dividers to resize panes, drag a pane's header to move it, and maximize a pane while you work in it — see [Split panes](/guide/workspaces).
 - **Duplicate** (tab menu or command palette) opens another connection to the same host (or another local shell in the same directory) right next to the tab.
-- **Double-click** a tab (or press <kbd>F2</kbd> on it) to rename it; a renamed tab keeps its name even when a program sets the title. Clear the name to hand the title back.
+- **Tab title** (Settings → Terminal) chooses what a terminal tab is called:
+  - **Host or profile name** (default): the saved host's label (`user@host` for a quick connection), the [terminal profile](#terminal-profiles)'s name for a local shell (_PowerShell_, _bash_, _Ubuntu (WSL)_), or the port for a serial connection.
+  - **Working directory**: the last folder of the shell's current directory (`~` at home), reported by [shell integration](#shell-integration).
+  - **Shell title**: whatever the shell or program sets as the title (often the directory, or the path of `powershell.exe`).
+  - **Running program**: the program of the command running (`vim`, `npm`), else the host or profile name.
+
+  Each falls back to the host or profile name when there is nothing to show. Pointing at a tab shows the full title the shell set or the directory. The headers of [split panes](/guide/workspaces) follow the same setting, and a split tab is called after its focused terminal (or its first one while a file explorer or editor pane has the focus).
+
+- **Double-click** a tab (or press <kbd>F2</kbd> on it) to rename it; a renamed tab keeps its name whatever the shell sets or the Tab title setting says (a renamed split tab no longer follows its terminals). Clear the name to hand the title back.
 - Closing a tab or pane in which a command is still running (known with [shell integration](#shell-integration)) asks first, so a stray <kbd>Ctrl</kbd>+<kbd>W</kbd> does not end a long job.
 - **Right-click** a tab for duplicate, rename, close, close other tabs, close tabs to the right and reopen closed tab. Up to 20 closed terminal tabs are remembered until you quit.
 - **Reopen tabs on start** (Settings → Terminal) reopens your terminal tabs and splits after you unlock. Only host references and directories are saved, encrypted in this device's vault, and never synced.
@@ -117,6 +125,7 @@ With **block rendering** (on by default, **Settings → Terminal → Command blo
   - **Classic**: as in a plain terminal, the cards start at the top and the prompt follows the output down, under the newest card.
   - **Pinned to bottom** (the default): the prompt always sits at the bottom of the pane, with the cards above it (the newest right above the prompt) and empty room above them while they do not fill the pane.
   - **Pinned to top**: the prompt sits at the top of the pane and the cards are listed under it, newest first; scrolling down goes back in time, and the prompt stays on top, floating over the cards. A running command's output shows right under the prompt and grows downward. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd> (<kbd>⌘</kbd>+<kbd>↓</kbd>) selects the newest card, <kbd>↓</kbd>/<kbd>↑</kbd> move down (back in time) and up, and <kbd>Esc</kbd>, running a command or going past the newest card take you back up to the prompt.
+- At the prompt, the input area is as tall as what it shows (the chips, the lines of your command, a list of completions the shell prints), up to 12 rows (or 40% of the pane, if less); a longer command scrolls inside it, with a scrollbar only then, and the line you type on stays in view. While a command runs, its output gets the room it needs, as before.
 - Enter on an empty line makes a block of its own (just the prompt), to set off what comes next.
 - Outputs longer than 2,000 lines show their first and last 500 lines, with a button for the rest. The cards keep as many lines as the terminal's scrollback setting; the oldest go first.
 - Inline images go along into their card.
@@ -187,6 +196,21 @@ On Linux hosts (and local shells on Linux) it also shows **host vitals**: the lo
 | <kbd>Esc</kbd>, <kbd>q</kbd>                                                                                                | Drop the selection, or leave                                |
 
 Nothing you press in copy mode reaches the shell.
+
+## Editing the command like text
+
+With the **text-editor shortcuts** (always on macOS; elsewhere **Settings → Terminal → Text-editor shortcuts**, on by default) and [shell integration](#shell-integration), the command at the prompt also edits like a text editor, as in Warp:
+
+- <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line in the command instead of running it; <kbd>Enter</kbd> runs all of its lines. The command's card shows every line. How the shell takes the new line:
+  - **bash**: a key the integration binds puts a line feed into the line (readline's quoted insert). bash runs the lines one after the other, as if typed one by one, and keeps each in its history; Termwire keeps them in one block.
+  - **zsh**: a key the integration binds (a zle widget) adds the line; the lines run and are kept in the history as one command.
+  - **fish**: <kbd>Alt</kbd>+<kbd>Enter</kbd>, fish's own key for a new line.
+  - **PowerShell**: <kbd>Alt</kbd>+<kbd>Enter</kbd>, which the integration binds to PSReadLine's `AddLine` unless you bound it to something else.
+  - **cmd** and shells without integration: <kbd>Shift</kbd>+<kbd>Enter</kbd> runs the command, as <kbd>Enter</kbd> does.
+- **A click** in the command moves the cursor there (Termwire presses the arrow keys for you, also across lines). A click past the end of a line goes to its end, a click under the command to the end of the command; clicks on the prompt or its chips do nothing. Dragging still selects, and a double click still selects a word.
+- With Termwire's prompt, the lines after the first start at the left edge (the integration hides bash's and zsh's `PS2` and PowerShell's `>>`), as in a text editor.
+
+Neither applies in full-screen programs (vim, tmux, less, …), while a command runs, or to a program that asked for the mouse: there <kbd>Shift</kbd>+<kbd>Enter</kbd> and clicks reach the program as before. A command of more than 12 lines (wrapped lines count too) scrolls inside the input area with block rendering, which keeps the line you type on in view (see [block rendering](#block-rendering)).
 
 ## Command editor
 
@@ -261,4 +285,4 @@ File names in the output — `ls` listings, `src/main.rs:12:5` in a compiler err
 - **Screen readers**: turn on **Screen reader support** in Settings → Terminal so NVDA, JAWS, VoiceOver and Orca can read the output and announce new lines. It is off by default because it keeps an extra copy of the screen.
 - **Zoom**: <kbd>Mod</kbd>+<kbd>=</kbd> / <kbd>Mod</kbd>+<kbd>-</kbd> / <kbd>Mod</kbd>+<kbd>0</kbd>; **clear** with <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>.
 - **macOS line editing**: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> jump to the start or end of the line, <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> move by word, <kbd>⌘</kbd>+<kbd>⌫</kbd> deletes to the start of the line and <kbd>⌥</kbd>+<kbd>⌫</kbd> deletes a word.
-- **Themes, fonts, truecolor, OSC 52 clipboard, remote titles** and more are described under [Hosts & groups](/guide/hosts-and-groups#terminal-features); the full list of shortcuts is under [Keyboard shortcuts](/guide/keyboard-shortcuts).
+- **Themes, fonts, truecolor, OSC 52 clipboard** and more are described under [Hosts & groups](/guide/hosts-and-groups#terminal-features); the full list of shortcuts is under [Keyboard shortcuts](/guide/keyboard-shortcuts).
