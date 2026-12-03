@@ -103,13 +103,13 @@ pub const fn is_available() -> bool {
     feature = "llama",
     not(all(target_os = "android", target_pointer_width = "32"))
 ))]
-pub use llama::Engine;
+pub use llama::{Engine, shutdown};
 
 #[cfg(not(all(
     feature = "llama",
     not(all(target_os = "android", target_pointer_width = "32"))
 )))]
-pub use stub::Engine;
+pub use stub::{Engine, shutdown};
 
 #[cfg(not(all(
     feature = "llama",
@@ -121,6 +121,11 @@ mod stub {
         ExplainRequest, GenerateRequest, Path, PathBuf, Result, Snippet, SnippetRequest,
         Suggestion,
     };
+
+    /// Nothing to free in this build (see the `llama` build's `shutdown`).
+    pub fn shutdown(_timeout: std::time::Duration) -> bool {
+        true
+    }
 
     /// A loaded model (unavailable in this build: the `llama` feature is disabled).
     #[derive(Debug)]
@@ -190,8 +195,9 @@ mod stub {
 ))]
 mod llama {
     use std::num::NonZeroU32;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{OnceLock, mpsc};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use llama_cpp_2::context::LlamaContext;
     use llama_cpp_2::context::params::LlamaContextParams;
@@ -233,6 +239,46 @@ mod llama {
             })
             .as_ref()
             .map_err(|e| Error::Inference(format!("backend initialization failed: {e}")))
+    }
+
+    /// Inference threads that hold a model (see [`shutdown`]).
+    static LIVE: AtomicUsize = AtomicUsize::new(0);
+    /// Set by [`shutdown`]: every inference thread stops and frees its model.
+    static STOPPING: AtomicBool = AtomicBool::new(false);
+
+    /// Counts an inference thread as live until it is dropped, after its model and context
+    /// (declared before them, so dropped after them).
+    struct Live;
+
+    impl Live {
+        fn new() -> Self {
+            LIVE.fetch_add(1, Ordering::AcqRel);
+            Self
+        }
+    }
+
+    impl Drop for Live {
+        fn drop(&mut self) {
+            LIVE.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
+    /// Stops every inference thread (a running generation is cancelled) and waits up to
+    /// `timeout` for them to free their models. `true` when none is left.
+    ///
+    /// Call it before the process exits: on macOS, llama.cpp's Metal device is torn down by a
+    /// static destructor at exit, which aborts the process if a model's GPU buffers are still
+    /// registered with it.
+    pub fn shutdown(timeout: Duration) -> bool {
+        STOPPING.store(true, Ordering::Release);
+        let deadline = Instant::now() + timeout;
+        while LIVE.load(Ordering::Acquire) > 0 {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
     }
 
     struct Job {
@@ -374,6 +420,7 @@ mod llama {
             path: path.to_owned(),
             message,
         };
+        let _live = Live::new();
         let backend = match backend() {
             Ok(b) => b,
             Err(e) => {
@@ -423,7 +470,16 @@ mod llama {
         // Tokens currently held in the KV cache. The system prompt and few-shot examples are the
         // same for every request, so their KV entries are reused instead of being recomputed.
         let mut cached: Vec<LlamaToken> = Vec::new();
-        while let Ok(job) = jobs.recv() {
+        loop {
+            if STOPPING.load(Ordering::Acquire) {
+                break;
+            }
+            // Waits in short steps to notice `shutdown`; the senders live as long as the engine.
+            let job = match jobs.recv_timeout(Duration::from_millis(100)) {
+                Ok(job) => job,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            };
             if job.reply.is_closed() {
                 continue;
             }
@@ -446,7 +502,7 @@ mod llama {
     }
 
     fn check(job: &Job) -> Result<()> {
-        if job.cancel.is_cancelled() || job.reply.is_closed() {
+        if job.cancel.is_cancelled() || job.reply.is_closed() || STOPPING.load(Ordering::Acquire) {
             Err(Error::Cancelled)
         } else if Instant::now() >= job.deadline {
             Err(Error::Timeout)

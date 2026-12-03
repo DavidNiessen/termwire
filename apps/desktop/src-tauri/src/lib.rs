@@ -387,6 +387,11 @@ pub fn run() {
         if let tauri::RunEvent::Exit = &event {
             app.state::<lsp::LspState>()
                 .stop_all_and_wait(std::time::Duration::from_millis(500));
+            // A local model still loaded when the process exits makes llama.cpp abort on macOS
+            // (its Metal device is torn down by a static destructor): free it first.
+            if !local_ai::shutdown(std::time::Duration::from_secs(3)) {
+                tracing::warn!("local AI model still loaded at exit");
+            }
             #[cfg(desktop)]
             if let Some(pending) = app.try_state::<launch::wait::PendingMarkers>() {
                 pending.release_all();
