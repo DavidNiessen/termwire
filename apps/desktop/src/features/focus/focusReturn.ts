@@ -177,6 +177,8 @@ export function useFocusReturn(): void {
           if (useApp.getState().activeTab !== tab || overlayOpen()) return;
           const el = document.activeElement;
           if (!focusIsLost(el) && regionOf(el)?.dataset.region !== 'tabs') return;
+          // A field took the keyboard meanwhile (a double-click renames the tab): keep it there.
+          if (focusIsElsewhere(el)) return;
           focusMain();
           if (focusIsLost(document.activeElement) && tries > 0) later(() => settle(tries - 1), 50);
         };
