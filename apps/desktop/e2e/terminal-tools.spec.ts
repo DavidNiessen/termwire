@@ -1341,6 +1341,106 @@ test('output of a background job is a block of its own', async ({ page, isMobile
   expect(kinds[2]).toMatch(/^command:.*git status/);
 });
 
+test('output of a background job is a block of its own in PowerShell', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openPowerShell(page);
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('(sleep 1; echo build finished) &\r');
+  await expect(cards.filter({ hasText: 'echo build finished' })).toHaveCount(1);
+  await page.keyboard.type('git st');
+  const background = page.locator('[data-kind="background"]');
+  await expect(background).toHaveText('build finished');
+  // PowerShell drew its prompt again under the job's output, with the line typed.
+  await expect.poll(() => text(page)).toMatch(/build finished\n[\s\S]*git st\s*$/);
+  await page.keyboard.type('atus\r');
+  const command = cards.filter({ hasText: 'git status' });
+  await expect(command).toHaveCount(1);
+  await expect(command).not.toContainText('build finished');
+  const kinds = await cards.evaluateAll((els) =>
+    els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
+  );
+  expect(kinds[0]).toMatch(/^command:.*echo build finished/);
+  expect(kinds[1]).toBe('background:build finished');
+  expect(kinds[2]).toMatch(/^command:.*git status/);
+});
+
+for (const platform of ['linux', 'windows'] as const) {
+  test(`a running background job is pinned with its output and can be stopped (${platform})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'needs a hardware keyboard');
+    if (platform === 'windows') await openPowerShell(page);
+    else await openRouter(page);
+    const cards = page.getByTestId('block-card');
+    await page.keyboard.type('dev-server &\r');
+    const job = page.getByTestId('job');
+    await expect(job).toHaveCount(1);
+    await expect(job).toContainText('dev-server');
+    await page.waitForTimeout(1200);
+    // Its output stays in its block: none between the commands.
+    await page.keyboard.type('echo hi\r');
+    await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
+    await page.waitForTimeout(2500);
+    await expect(page.locator('[data-kind="background"]')).toHaveCount(0);
+    await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('GET /page');
+    // Opened, it shows what the job wrote.
+    await job.getByTestId('job-toggle').click();
+    await expect(job.getByTestId('job-output')).toContainText('dev server ready on :5173');
+    await expect(job.getByTestId('job-output')).toContainText('GET /page/4 200');
+    await page.screenshot({ path: `test-results/background-job-${platform}.png` });
+    // Stopped: no longer pinned, and its block follows the command that started it.
+    await job.getByTestId('job-stop').click();
+    await expect(job).toHaveCount(0);
+    const kinds = await cards.evaluateAll((els) =>
+      els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
+    );
+    const at = kinds.findIndex((k) => /^command:.*dev-server &/.test(k));
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(kinds[at + 1]).toMatch(/^background:dev-server.*dev server ready on :5173/);
+    expect(kinds[at + 2]).toMatch(/^command:.*echo hi/);
+    expect(kinds.filter((k) => k.includes('GET /page'))).toHaveLength(1);
+    // The line typed meanwhile is kept.
+    await page.keyboard.type('echo done\r');
+    await expect(cards.filter({ hasText: 'echo done' })).toHaveCount(1);
+  });
+}
+
+test('a reopened terminal shows the blocks of its last session', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page, { restoreTabs: true });
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('echo from the last session\r');
+  await expect(cards.filter({ hasText: 'echo from the last session' })).toHaveCount(1);
+  // Saving is debounced.
+  await page.waitForTimeout(2000);
+  await page.getByRole('tab', { name: 'Home' }).click();
+  await page.getByRole('button', { name: 'Lock vault' }).first().click();
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page
+    .getByRole('tablist', { name: 'Tabs' })
+    .getByRole('tab', { name: /router/ })
+    .click();
+  // The old blocks, a line telling when they were, then the new session.
+  await expect(cards.filter({ hasText: 'echo from the last session' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'Restored from the session of' })).toHaveCount(1);
+  await expect.poll(() => text(page)).toMatch(/deploy@router:~\$\s*$/);
+  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await page.keyboard.type('echo new\r');
+  await expect(cards.filter({ hasText: 'echo new' })).toHaveCount(1);
+  const texts = await cards.allTextContents();
+  const old = texts.findIndex((t) => t.includes('echo from the last session'));
+  const marker = texts.findIndex((t) => t.includes('Restored from the session of'));
+  const now = texts.findIndex((t) => t.includes('echo new'));
+  expect(old).toBeLessThan(marker);
+  expect(marker).toBeLessThan(now);
+  await page.screenshot({ path: 'test-results/restored-log.png' });
+});
+
 test('the prompt stays at the bottom while scrolling back through the blocks', async ({
   page,
   isMobile,

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Termwire shell integration for Windows PowerShell 5.1 and PowerShell 7 (opt-in).
 # Emits OSC 633 A/B/C/D (prompt and command marks), E (command line, with the nonce from
-# TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell and, once, the aliases and functions the
-# session knows). Safe to load twice.
+# TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell, Redraw, Jobs and, once, the aliases and
+# functions the session knows). Safe to load twice.
 if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
   $Global:__VpSi = $true
   $Global:__VpHist = -1
@@ -75,6 +75,63 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     if (-not $k) { Set-PSReadLineKeyHandler -Chord 'Alt+Enter' -Function AddLine -ErrorAction Stop; $Global:__VpNewline = $true }
     elseif ($k.Function -eq 'AddLine') { $Global:__VpNewline = $true }
   } catch {}
+  # A key Termwire sends to draw the prompt again under output of a background process
+  # (Ctrl+Alt+Shift+F12; ConPTY drops function keys after F12): all of it, marks included, on a
+  # line of its own under the output, where the console's cursor is.
+  $Global:__VpRedraw = $false
+  try {
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F12' -ErrorAction Stop -ScriptBlock {
+      if ([Console]::CursorLeft -gt 0) { [Console]::Write("`r`n") }
+      [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, [Console]::CursorTop)
+    }
+    $Global:__VpRedraw = $true
+  } catch {}
+  # The background jobs still running (PowerShell's jobs, by id), for Termwire to pin.
+  function Global:__VpJobs {
+    $ids = try { @(Get-Job -State Running -ErrorAction Ignore | ForEach-Object Id) -join ',' } catch { '' }
+    "$([char]27)]633;P;Jobs=$ids$([char]7)"
+  }
+  # A key Termwire sends to stop a background job (Ctrl+Alt+Shift+F11), followed by its id
+  # (10 digits) and a signal letter (I, T or K: all stop the job). The line typed stays. Keys
+  # that are not such an id (the key pressed by hand) go into the line.
+  $Global:__VpStops = $false
+  try {
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F11' -ErrorAction Stop -ScriptBlock {
+      $s = ''
+      $t = [Diagnostics.Stopwatch]::StartNew()
+      while ($s.Length -lt 11 -and $t.ElapsedMilliseconds -lt 300) {
+        if ([Console]::KeyAvailable) { $s += [Console]::ReadKey($true).KeyChar } else { Start-Sleep -Milliseconds 5 }
+      }
+      if ($s -match '^(\d{10})[ITK]$') {
+        $j = Get-Job -Id ([int]$Matches[1]) -ErrorAction Ignore
+        if ($j) { try { Stop-Job -Job $j -ErrorAction Stop } catch {} }
+      } else {
+        $s = $s.Replace([string][char]0, '')
+        if ($s) { [Microsoft.PowerShell.PSConsoleReadLine]::Insert($s) }
+      }
+      [Console]::Write((__VpJobs))
+    }
+    $Global:__VpStops = $true
+  } catch {}
+  # `command &` runs it as a job in PowerShell 7. Windows PowerShell 5.1 does not know it: there
+  # it runs as `Start-Job` in the current folder (history keeps the line as typed).
+  function Global:__VpBackground([string]$line) {
+    if ($PSVersionTable.PSVersion.Major -ge 6) { return $line }
+    $tokens = $null
+    $errors = $null
+    $null = [Management.Automation.Language.Parser]::ParseInput($line, [ref]$tokens, [ref]$errors)
+    $cmd = $line.TrimEnd()
+    if ($errors.Count -ne 1 -or $errors[0].ErrorId -ne 'AmpersandNotAllowed' -or
+        $errors[0].Extent.StartOffset -ne $cmd.Length - 1) { return $line }
+    $cmd = $cmd.Substring(0, $cmd.Length - 1)
+    $loc = $executionContext.SessionState.Path.CurrentLocation
+    if ($loc.Provider.Name -eq 'FileSystem') {
+      $dir = $loc.ProviderPath.Replace("'", "''")
+      $cmd = "Set-Location -LiteralPath '$dir'; $cmd"
+    }
+    $cmd = $cmd.Replace("'", "''")
+    "Start-Job -ScriptBlock ([scriptblock]::Create('$cmd'))"
+  }
   function Global:prompt {
     $ok = $global:?
     $code = $global:LASTEXITCODE
@@ -103,6 +160,8 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $global:LASTEXITCODE = $code
     $out += "$e]633;A$a$e]633;P;Shell=powershell$a"
     if ($Global:__VpNewline) { $out += "$e]633;P;Newline=alt$a" }
+    if ($Global:__VpRedraw) { $out += "$e]633;P;Redraw=full$a" }
+    if ($Global:__VpStops) { $out += __VpJobs }
     # Where the lines after the first of a command start (PSReadLine's continuation prompt).
     try { $out += "$e]633;P;Continuation=$(__VpEsc (Get-PSReadLineOption).ContinuationPrompt)$a" } catch {}
     $loc = $executionContext.SessionState.Path.CurrentLocation
@@ -136,7 +195,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $Global:__VpExit = $global:LASTEXITCODE
       $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
       [Console]::Write("$([char]27)]633;E;$(__VpEsc $line);$n$([char]7)$([char]27)]633;C$([char]7)")
-      $line
+      __VpBackground $line
     }
   }
   # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log FILE`: opened in

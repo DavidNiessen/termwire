@@ -102,6 +102,27 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     [[ $PS2 == *'\e]133;B'* ]] || PS2+='\[\e]133;B\a\]'
     return 0
   }
+  # The background jobs still running (their process group ids), for Termwire to pin.
+  __sshc_jobs() {
+    local p q=
+    for p in $(jobs -p); do kill -0 "$p" 2>/dev/null && q+=${q:+,}$p; done
+    printf '\e]633;P;Jobs=%s\a' "$q"
+  }
+  # A key the app sends to stop a background job, followed by its process group id (10 digits)
+  # and the signal (I: INT, T: TERM, K: KILL). Only a job of this shell, and the line typed stays.
+  __sshc_stop() {
+    local s p j sig ok= i
+    IFS= read -r -s -N 11 -t 1 s || return 0
+    [[ $s =~ ^([0-9]{10})([ITK])$ ]] || return 0
+    p=$((10#${BASH_REMATCH[1]}))
+    case ${BASH_REMATCH[2]} in I) sig=INT ;; T) sig=TERM ;; K) sig=KILL ;; esac
+    for j in $(jobs -p); do [[ $j == "$p" ]] && ok=1; done
+    if [[ -n $ok ]]; then
+      kill -s "$sig" -- "-$p" 2>/dev/null || kill -s "$sig" "$p" 2>/dev/null
+      for i in 1 2 3 4 5; do kill -0 "$p" 2>/dev/null || break; sleep 0.1 2>/dev/null || break; done
+    fi
+    __sshc_jobs
+  }
   __sshc_prompt() {
     local ec=$?
     [[ -z $__sshc_first ]] && printf '\e]133;D;%s\a' "$ec"
@@ -110,6 +131,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     printf '\e]133;A\a'
     # The prompt's line can be drawn again under output of a background process.
     [[ -n ${__sshc_redraw-} ]] && printf '\e]633;P;Redraw=line\a'
+    [[ -n ${__sshc_stops-} ]] && __sshc_jobs
     [[ -n ${__sshc_nl-} ]] && printf '\e]633;P;Newline=key\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
     # Slow (git): after the prompt mark, not holding up the card of the command.
@@ -119,9 +141,16 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     return "$ec"
   }
   # Keys no keyboard sends, which the app sends to draw the line again (background output),
-  # and on Shift+Enter to put a line feed into the line (quoted-insert).
+  # on Shift+Enter to put a line feed into the line (quoted-insert), and to stop a background
+  # job. From bash 5.1, a command bound to a key draws just the line again after it ran (not
+  # the prompt on a new line): drawing the line again also reports the jobs.
   for __sshc_km in emacs vi-insert vi-command; do
-    bind -m "$__sshc_km" '"\e[2425~": redraw-current-line' 2>/dev/null && __sshc_redraw=1
+    if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501)); then
+      bind -m "$__sshc_km" -x '"\e[2425~": __sshc_jobs' 2>/dev/null && __sshc_redraw=1
+      bind -m "$__sshc_km" -x '"\e[2428~": __sshc_stop' 2>/dev/null && __sshc_stops=1
+    else
+      bind -m "$__sshc_km" '"\e[2425~": redraw-current-line' 2>/dev/null && __sshc_redraw=1
+    fi
     bind -m "$__sshc_km" '"\e[2427~": quoted-insert' 2>/dev/null &&
       bind -m "$__sshc_km" '"\e[2426~": "\e[2427~\C-j"' 2>/dev/null && __sshc_nl=1
   done

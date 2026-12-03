@@ -750,7 +750,9 @@
     "contextBar": "Kontextleiste",
     "contextBarHint": "Zeigt Arbeitsverzeichnis, Git-Branch und den Status des letzten Befehls unter dem Terminal.",
     "restoreTabs": "Tabs beim Start wiederherstellen",
-    "restoreTabsHint": "Öffnet die zuletzt offenen Terminal-Tabs und Teilungen nach dem Entsperren wieder. Gespeichert werden nur Host-Verweise und Verzeichnisse, verschlüsselt im Tresor dieses Geräts.",
+    "restoreTabsHint": "Öffnet die zuletzt offenen Terminal-Tabs und Teilungen nach dem Entsperren wieder. Gespeichert werden Host-Verweise und Verzeichnisse, verschlüsselt im Tresor dieses Geräts.",
+    "restoreOutput": "Ihre Ausgabe behalten",
+    "restoreOutputHint": "Wieder geöffnete Terminals zeigen die Blöcke ihrer letzten Sitzung über der neuen (die neuesten 5000 Zeilen, verschlüsselt im Tresor dieses Geräts).",
     "tabTitle": "Tab-Titel",
     "tabTitleHint": "Wie ein Terminal-Tab heißt. Umbenannte Tabs behalten ihren Namen; der volle Titel und das Verzeichnis erscheinen, wenn du auf einen Tab zeigst.",
     "tabTitleName": "Host- oder Profilname",
@@ -1302,6 +1304,7 @@
     "reconnect": "Neu verbinden",
     "search": "Ausgabe durchsuchen",
     "sessionClosed": "Sitzung beendet",
+    "restoredLog": "Wiederhergestellt aus der Sitzung vom {{when}}",
     "sidePanel": "Seitenleiste",
     "themeQuickOnly": "Speichere diese Verbindung als Host, um ihr Farbschema anzupassen.",
     "themeForProfile": "Farbschema für Tabs mit {{name}}.",
@@ -1455,6 +1458,17 @@
       "lines_one": "{{count}} Zeile",
       "lines_other": "{{count}} Zeilen",
       "background": "Ausgabe im Hintergrund"
+    },
+    "jobs": {
+      "label": "Hintergrundjobs",
+      "running": "Läuft im Hintergrund",
+      "open": "Ausgabe zeigen",
+      "close": "Ausgabe ausblenden",
+      "interrupt": "Unterbrechen (Strg+C)",
+      "forceQuit": "Beenden erzwingen",
+      "atPrompt": "Lässt sich anhalten, sobald der Prompt wieder da ist",
+      "noOutput": "Noch keine Ausgabe",
+      "ended": "Hintergrundjob"
     },
     "blockMenu": {
       "copy": "Kopieren",

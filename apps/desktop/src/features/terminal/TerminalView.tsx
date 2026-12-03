@@ -80,6 +80,16 @@ import {
 import type { Placement } from './autocomplete/placement';
 import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView/blockMenu';
 import { hideCaretWhen } from './blockView/caret';
+import { JobsBar } from './JobsBar';
+import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
+import {
+  createJobTracker,
+  nextSignal,
+  parseJobs,
+  stopSequence,
+  type Job,
+  type JobStarter,
+} from './jobs';
 import {
   BlockList,
   HeldPrompt,
@@ -89,7 +99,7 @@ import {
 } from './blockView/BlockList';
 import {
   attachBlockView,
-  REDRAW_KEY,
+  answeredAt,
   type BlockView,
   type Card,
   type ViewMode,
@@ -450,6 +460,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const layoutRef = useRef<ViewMode>('classic');
   const [cards, setCards] = useState<Card[]>([]);
   const cardsRef = useRef<Card[]>([]);
+  /** Background jobs the shell reports (see `jobs.ts`), pinned while they run. */
+  const jobTrackerRef = useRef(createJobTracker());
+  const [jobs, setJobs] = useState<readonly Job[]>([]);
+  /** The command that finished last, until the next report of the jobs (it may start one). */
+  const jobStarterRef = useRef<JobStarter | null>(null);
+  /** The shell reports its jobs, so it binds the key that stops one. */
+  const jobsReportedRef = useRef(false);
+  const [jobsReported, setJobsReported] = useState(false);
+  /** Jobs ended: their output goes among the blocks (see `endJobs` below). */
+  const endJobsRef = useRef<(ended: Job[]) => void>(() => undefined);
   /** The selected card (click, or Ctrl/⌘+Shift+↑/↓), which the keyboard acts on. */
   const [selectedCard, setSelectedCard] = useState<number | null>(null);
   const selectedCardRef = useRef<number | null>(null);
@@ -565,7 +585,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const bootRef = useRef<{ mute: BootstrapMute; queue: string[] } | null>(null);
   /** When the user last typed and output last arrived, to load integration only when idle. */
   const lastTypedRef = useRef(0);
-  /** When anything was last sent to the shell (keys, a placed command), in ms. */
+  /**
+   * When something the shell may answer below the line was last sent to it (keys other than
+   * text typed, a placed command, a resize), in ms.
+   */
   const lastSentRef = useRef(0);
   const lastOutputRef = useRef(0);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
@@ -591,7 +614,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     snippetsRef.current = snippets;
   }, [snippets]);
   const host = hosts.find((h) => h.id === tab.hostId);
-  const { settings } = useSettings<TerminalSettings>('terminal', DEFAULT_TERMINAL_SETTINGS);
+  const { settings, loading: loadingSettings } = useSettings<TerminalSettings>(
+    'terminal',
+    DEFAULT_TERMINAL_SETTINGS,
+  );
   const settingsRef = useRef(settings);
   /** Triggers that apply to this terminal, compiled (see `triggers.ts`). */
   const triggersRef = useRef<CompiledTrigger[]>([]);
@@ -1012,6 +1038,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (ctx) snapshotContext(b, ctx);
       },
       onFinished: (b) => {
+        jobStarterRef.current = { command: b.command, blockId: b.id, cwd: b.cwd };
         blockViewRef.current?.finished(b);
         blockFinishedRef.current(b);
       },
@@ -1127,7 +1154,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const context = c.blockId === null ? undefined : promptContextsRef.current.get(c.blockId);
           return context ? { ...c, context } : c;
         };
-        const added = captured.map(withContext).map((c) =>
+        let added = captured.map(withContext).map((c) =>
           c.kind === 'command' && settingsRef.current.syntaxHighlight
             ? {
                 ...c,
@@ -1138,6 +1165,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }
             : { ...c, branch },
         );
+        // Output at the prompt while background jobs run goes to the job started last: it
+        // stays in that job's block (pinned while it runs), not between the commands.
+        const tracker = jobTrackerRef.current;
+        if (tracker.running().length > 0) {
+          const taken = added.filter(
+            (c) => c.kind === 'background' && tracker.attach(c.output, c.outputText) !== null,
+          );
+          if (taken.length > 0) {
+            setJobs(tracker.running());
+            added = added.filter((c) => !taken.includes(c));
+            if (added.length === 0) return;
+          }
+        }
         let next = [...cardsRef.current];
         // Background output in a row is one block (processes may mix in it).
         const prev = next[next.length - 1];
@@ -1188,12 +1228,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
       typedAt: () => lastSentRef.current,
       inputEnd: () => ac.lastRow(),
-      redraw: () => {
+      redraw: (key) => {
         const id = sessionRef.current;
         if (!id) return false;
-        // What the shell draws now answers the key.
-        lastSentRef.current = Date.now();
-        void commands.sessionWrite(id, REDRAW_KEY).catch(() => undefined);
+        // What the shell draws for it is told from output by the block view, not as typing:
+        // output a moment later is a block of its own.
+        void commands.sessionWrite(id, key).catch(() => undefined);
         return true;
       },
       // A local terminal on Windows (see `conPty`).
@@ -1248,6 +1288,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const open = 'P;TermwireOpen=';
       if (data.startsWith(open)) {
         handleOpenReport(tab.id, data.slice(open.length), nonceRef.current);
+        return true;
+      }
+      const jobsReport = 'P;Jobs=';
+      if (data.startsWith(jobsReport)) {
+        if (!jobsReportedRef.current) {
+          jobsReportedRef.current = true;
+          setJobsReported(true);
+        }
+        const tracker = jobTrackerRef.current;
+        const { started, ended } = tracker.report(
+          parseJobs(data.slice(jobsReport.length)),
+          jobStarterRef.current,
+        );
+        jobStarterRef.current = null;
+        if (started.length > 0 || ended.length > 0) setJobs(tracker.running());
+        if (ended.length > 0) endJobsRef.current(ended);
         return true;
       }
       const ready = 'P;TermwireReady=';
@@ -1335,7 +1391,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
     term.onData((data) => {
       lastTypedRef.current = Date.now();
-      lastSentRef.current = lastTypedRef.current;
+      // Output after a letter typed is not an answer to it, nor long after Enter (see
+      // `answeredAt`).
+      const answered = answeredAt(data, lastTypedRef.current);
+      if (answered !== null) lastSentRef.current = Math.max(lastSentRef.current, answered);
       // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
       // bottom.
       if (selectedCardRef.current !== null) {
@@ -2217,6 +2276,137 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   };
 
   /** Copies a card: its command line and output (a text card: its text). */
+  /**
+   * Ended jobs with output become blocks among the others, right after the command that
+   * started them (where their output would have been), else at the end.
+   */
+  useEffect(() => {
+    endJobsRef.current = (ended: Job[]) => {
+      let next = [...cardsRef.current];
+      const finishedAt = Date.now();
+      for (const job of ended) {
+        if (job.output.length === 0) continue;
+        const card: Card = {
+          // The block view numbers its cards from 1: these do not meet them.
+          key: -job.key,
+          blockId: null,
+          kind: 'background',
+          command: job.command,
+          cwd: job.cwd,
+          exit: null,
+          startedAt: job.startedAt,
+          finishedAt,
+          prompt: [],
+          output: job.output,
+          outputText: job.outputText,
+        };
+        const at = job.blockId === null ? -1 : next.findIndex((c) => c.blockId === job.blockId);
+        if (at < 0) next.push(card);
+        else next = [...next.slice(0, at + 1), card, ...next.slice(at + 1)];
+      }
+      if (next.length === cardsRef.current.length) return;
+      cardsRef.current = next;
+      setCards(next);
+    };
+  }, []);
+
+  /**
+   * The output of the session this tab was restored from: its blocks above the new session,
+   * under a line telling when it was (see `savedLog.ts`).
+   */
+  const restoredLogRef = useRef<string | null>(null);
+  useEffect(() => {
+    const from = tab.log;
+    if (!from || loadingSettings || !settings.restoreOutput || restoredLogRef.current !== null)
+      return;
+    restoredLogRef.current = from;
+    void commands
+      .getSettings(logDoc(from))
+      .then((v) => {
+        const restored = restoredCards(v);
+        if (!restored || restored.length === 0) return;
+        const at = savedAt(v);
+        const marker: Card = {
+          key: -2_000_000,
+          blockId: null,
+          kind: 'text',
+          command: '',
+          cwd: null,
+          exit: null,
+          startedAt: null,
+          finishedAt: null,
+          prompt: [],
+          output: [
+            {
+              runs: [
+                {
+                  text: t('terminal.restoredLog', {
+                    when: at ? new Date(at).toLocaleString() : '',
+                  }),
+                  style: { dim: true, italic: true },
+                },
+              ],
+            },
+          ],
+          outputText: '',
+        };
+        const next = [...restored, marker, ...cardsRef.current];
+        cardsRef.current = next;
+        setCards(next);
+      })
+      .catch(() => undefined);
+  }, [tab.log, loadingSettings, settings.restoreOutput, t]);
+
+  // The blocks are kept for the next start (see `savedLog.ts`), shortly after they change; a
+  // closed tab's go with it.
+  useEffect(() => {
+    if (loadingSettings) return;
+    const doc = logDoc(tab.id);
+    if (!settings.restoreTabs || !settings.restoreOutput) {
+      void commands.saveSettings(doc, null, true).catch(() => undefined);
+      return;
+    }
+    const save = () => {
+      void commands
+        .saveSettings(doc, logOf(cardsRef.current, Date.now()), true)
+        .then(() => {
+          // Saved under this tab's id now: the restored session's document is not needed.
+          const from = restoredLogRef.current;
+          if (from && from !== tab.id) {
+            restoredLogRef.current = tab.id;
+            void commands.saveSettings(logDoc(from), null, true).catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+    };
+    const timer = setTimeout(save, 1500);
+    return () => clearTimeout(timer);
+  }, [cards, tab.id, loadingSettings, settings.restoreTabs, settings.restoreOutput]);
+  useEffect(
+    () => () => {
+      if (useApp.getState().tabs.some((x) => x.id === tab.id)) return;
+      // Closed, not taken away by locking the vault (it reopens from the saved tabs then).
+      void commands
+        .vaultStatus()
+        .then((v) => {
+          if (!v.locked) return commands.saveSettings(logDoc(tab.id), null, true);
+        })
+        .catch(() => undefined);
+    },
+    [tab.id],
+  );
+
+  /** Stops a background job: an interrupt first, then a kill (see `jobs.ts`). */
+  const stopJob = useCallback((job: Job) => {
+    const id = sessionRef.current;
+    if (!id || !jobsReportedRef.current) return;
+    const signal = nextSignal(job);
+    const powershell = dialectRef.current() === 'powerShell';
+    void commands.sessionWrite(id, stopSequence(job.id, signal, powershell)).catch(() => undefined);
+    jobTrackerRef.current.stopping(job.key, signal);
+    setJobs(jobTrackerRef.current.running());
+  }, []);
+
   const copyCard = (card: Card) => {
     const text =
       card.kind === 'command' ? blockText(card.command, card.outputText) : card.outputText;
@@ -2966,6 +3156,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (splitterRef.current.active) endTmux();
           sessionRef.current = null;
           updateTab(tab.id, { status: ev.error ? 'error' : 'disconnected', sessionId: null });
+          // Its jobs ended with it.
+          {
+            const ended = jobTrackerRef.current.endAll();
+            jobsReportedRef.current = false;
+            setJobsReported(false);
+            if (ended.length > 0) {
+              setJobs([]);
+              endJobsRef.current(ended);
+            }
+          }
           setClosedReason(ev.reason ?? null);
           {
             // Block rendering closes off what the session printed.
@@ -4131,6 +4331,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               </div>
             </div>
           </div>
+          <JobsBar
+            jobs={jobs}
+            font={cardFont}
+            scheme={cardScheme}
+            canStop={atPrompt && jobsReported}
+            onStop={stopJob}
+            offset={searchOpen ? 44 : 0}
+          />
           {tmux ? (
             <TmuxView
               client={tmux.client}

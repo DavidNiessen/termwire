@@ -36,6 +36,15 @@ export function GeneralSection() {
             onCheckedChange={(restoreTabs) => update({ restoreTabs })}
           />
         </Row>
+        {settings.restoreTabs ? (
+          <Row label={t('settings.restoreOutput')} description={t('settings.restoreOutputHint')}>
+            <Switch
+              label={t('settings.restoreOutput')}
+              checked={settings.restoreOutput}
+              onCheckedChange={(restoreOutput) => update({ restoreOutput })}
+            />
+          </Row>
+        ) : null}
         <Row label={t('settings.tabTitle')} description={t('settings.tabTitleHint')}>
           <Select
             aria-label={t('settings.tabTitle')}

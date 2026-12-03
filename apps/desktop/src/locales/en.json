@@ -750,7 +750,9 @@
     "contextBar": "Context bar",
     "contextBarHint": "Shows the working directory, git branch and the last command's status under the terminal.",
     "restoreTabs": "Reopen tabs on start",
-    "restoreTabsHint": "Reopens the terminal tabs and splits that were open, after you unlock. Only host references and directories are kept, encrypted in this device's vault.",
+    "restoreTabsHint": "Reopens the terminal tabs and splits that were open, after you unlock. Host references and directories are kept, encrypted in this device's vault.",
+    "restoreOutput": "Keep their output",
+    "restoreOutputHint": "Reopened terminals show the blocks of their last session above the new one (the newest 5000 lines, encrypted in this device's vault).",
     "tabTitle": "Tab title",
     "tabTitleHint": "What a terminal tab is called. Renamed tabs keep their name; the full title and directory show when you point at a tab.",
     "tabTitleName": "Host or profile name",
@@ -1302,6 +1304,7 @@
     "reconnect": "Reconnect",
     "search": "Search output",
     "sessionClosed": "Session closed",
+    "restoredLog": "Restored from the session of {{when}}",
     "sidePanel": "Side panel",
     "themeQuickOnly": "Save this connection as a host to customize its theme.",
     "themeForProfile": "Theme for {{name}} tabs.",
@@ -1455,6 +1458,17 @@
       "lines_one": "{{count}} line",
       "lines_other": "{{count}} lines",
       "background": "Background output"
+    },
+    "jobs": {
+      "label": "Background jobs",
+      "running": "Running in the background",
+      "open": "Show output",
+      "close": "Hide output",
+      "interrupt": "Interrupt (Ctrl+C)",
+      "forceQuit": "Force quit",
+      "atPrompt": "Can be stopped once the prompt is back",
+      "noOutput": "No output yet",
+      "ended": "Background job"
     },
     "blockMenu": {
       "copy": "Copy",

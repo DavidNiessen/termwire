@@ -5,8 +5,9 @@
  * device-only vault settings document `openTabs` (encrypted like the rest of the vault, not
  * synced) and reopened, as new connections, after the next unlock. Only references are saved —
  * host ids, titles, working directories, the folders a file explorer shows and the files an
- * editor pane has open — never credentials, output or file contents. Editor tabs on their own
- * are restored by the editor (see `features/editor/restore.ts`).
+ * editor pane has open — never credentials or file contents. A terminal's output is kept in a
+ * document of its own, if "Keep their output" is on (see `savedLog.ts`). Editor tabs on their
+ * own are restored by the editor (see `features/editor/restore.ts`).
  */
 import { useEffect, useRef } from 'react';
 
@@ -35,13 +36,14 @@ import {
   type SavedLayout,
 } from '../workspaces/paneTree';
 import { terminalRegistry } from './registry';
+import { logDoc } from './savedLog';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 
 export const OPEN_TABS_DOC = 'openTabs';
 
 type SavedTerminal = Pick<
   TerminalTab,
-  'title' | 'hostId' | 'protocol' | 'quick' | 'serial' | 'cwd' | 'profileId' | 'customTitle'
+  'title' | 'hostId' | 'protocol' | 'quick' | 'serial' | 'cwd' | 'profileId' | 'customTitle' | 'log'
 >;
 
 /** A file explorer: a tab, or a pane of a split. */
@@ -98,6 +100,8 @@ function saveTerminal(t: TerminalTab): SavedTerminal {
     cwd: t.protocol === 'local' ? (terminalRegistry.get(t.id)?.cwd() ?? t.cwd) : undefined,
     profileId: t.protocol === 'local' ? t.profileId : undefined,
     customTitle: t.customTitle,
+    // Its output, if kept, is saved under its id (see `savedLog.ts`).
+    log: t.id,
   };
 }
 
@@ -278,6 +282,15 @@ export function restoreTabs(saved: SavedTabs): {
   return { tabs, active, editors };
 }
 
+/** The ids the output of the saved terminals is kept under (see `savedLog.ts`). */
+export function savedLogs(saved: SavedTabs | null): string[] {
+  if (!saved || !Array.isArray(saved.tabs)) return [];
+  const terminals = saved.tabs.flatMap((t) =>
+    t.kind === 'terminal' ? [t.tab] : t.kind === 'workspace' ? t.panes : [],
+  );
+  return terminals.flatMap((p) => (!('kind' in p) && typeof p.log === 'string' ? [p.log] : []));
+}
+
 /** Saves the open tabs while "Restore tabs" is on, and reopens them once after unlocking. */
 export function useTabRestore(): void {
   const { settings, loading } = useSettings<TerminalSettings>(
@@ -311,7 +324,18 @@ export function useTabRestore(): void {
   useEffect(() => {
     if (loading) return;
     if (!enabled) {
-      void commands.saveSettings(OPEN_TABS_DOC, null, true).catch(() => undefined);
+      // The output kept for the tabs goes with them.
+      void commands
+        .getSettings(OPEN_TABS_DOC)
+        .then((v) => {
+          for (const id of savedLogs(v as SavedTabs | null)) {
+            void commands.saveSettings(logDoc(id), null, true).catch(() => undefined);
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          void commands.saveSettings(OPEN_TABS_DOC, null, true).catch(() => undefined);
+        });
       return;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;

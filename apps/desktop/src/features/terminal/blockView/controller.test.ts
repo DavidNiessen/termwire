@@ -5,7 +5,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ConPtyScreen } from '@/lib/ipc/mockConpty';
 
 import { attachBlocks } from '../blocks';
-import { attachBlockView, REDRAW_KEY, type Card, type ViewMode } from './controller';
+import {
+  answeredAt,
+  attachBlockView,
+  mayDrawBelow,
+  PROMPT_REDRAW_KEY,
+  REDRAW_KEY,
+  type Card,
+  type ViewMode,
+} from './controller';
 
 const NONCE = 'abcdefghijklmnop0123';
 const A = '\x1b]133;A\x07';
@@ -59,8 +67,8 @@ function setup(
     onMode: (m) => modes.push(m),
     onChange: () => undefined,
     typedAt: extra.typedAt ?? (() => 0),
-    redraw: () => {
-      extra.redraws?.push(REDRAW_KEY);
+    redraw: (key) => {
+      extra.redraws?.push(key);
       return true;
     },
     repaints: () => Boolean(extra.conpty),
@@ -410,6 +418,37 @@ describe('background blocks', () => {
     expect(s.shown()).toBe('user$');
   });
 
+  it('keeps output that comes again soon after the line was drawn again in a block of its own', async () => {
+    const redraws: string[] = [];
+    const s = setup(12, { redraws });
+    await s.write(`${A}${LINE}user$ ${B}`);
+    await s.write('BG1\r\n');
+    await settled();
+    await s.write(`\r\x1b[K\ruser$ ${B}`);
+    expect(s.cards.map((c) => c.outputText)).toEqual(['BG1']);
+    // A dev server writes again a moment later: not an answer to the key asking for the line.
+    await s.write('BG2\r\n');
+    await settled();
+    expect(redraws).toHaveLength(2);
+    await s.write(`\r\x1b[K\ruser$ ${B}`);
+    expect(s.cards.map((c) => c.outputText)).toEqual(['BG1', 'BG2']);
+    expect(s.shown()).toBe('user$');
+  });
+
+  it('does not take what zsh draws for the key as output', async () => {
+    const redraws: string[] = [];
+    const s = setup(12, { redraws });
+    await s.write(`${A}${PROMPT}~/src\r\nuser$ ${B}`);
+    await s.write('BG1\r\n');
+    await settled();
+    expect(redraws).toHaveLength(1);
+    await s.write(`\r\x1b[A~/src\x1b[K\r\nuser$ ${B}\x1b[K`);
+    await settled();
+    expect(redraws).toHaveLength(1);
+    expect(s.cards.map((c) => c.outputText)).toEqual(['BG1']);
+    expect(s.shown()).toBe('~/src\nuser$');
+  });
+
   it('leaves room for all of a prompt that zsh draws again from its first row', async () => {
     const redraws: string[] = [];
     const s = setup(12, { redraws });
@@ -461,6 +500,42 @@ describe('background blocks', () => {
     await s.write('ls\r\na.txt  b.txt\r\nuser$ ls');
     await settled();
     expect(redraws).toEqual([]);
+    expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
+  });
+
+  it('waits for PowerShell to draw all of its prompt again under the output', async () => {
+    const FULL = '\x1b]633;P;Redraw=full\x07';
+    const redraws: string[] = [];
+    const s = setup(12, { redraws });
+    await s.write(`${A}${FULL}PS> ${B}`);
+    await s.write('git st');
+    await s.write('BG1\r\nBG2\r\n');
+    await settled();
+    // Asked once, and the terminal's cursor is not moved: PowerShell's console keeps its own.
+    expect(redraws).toEqual([PROMPT_REDRAW_KEY]);
+    expect(text(s.view.held() ?? [])).toEqual(['PS> git st']);
+    await settled();
+    expect(redraws).toHaveLength(1);
+    expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
+    // PSReadLine draws the prompt with its marks where the cursor is, then the line.
+    await s.write(`\x1b]633;D\x07${A}${FULL}PS> ${B}git st`);
+    expect(s.view.held()).toBeNull();
+    expect(s.cards.map((c) => `${c.kind}:${c.outputText}`)).toEqual(['background:BG1\nBG2']);
+    expect(s.shown()).toBe('PS> git st');
+    await s.write(`atus\r\n${E('git status')}${C}fatal\r\n${D(1)}${A}${FULL}PS> ${B}`);
+    const cmd = s.cards[s.cards.length - 1];
+    expect(text(cmd?.prompt ?? [])).toEqual(['PS> git status']);
+    expect(cmd?.outputText).toBe('fatal');
+  });
+
+  it('leaves the output where it is when PowerShell does not draw its prompt again', async () => {
+    const redraws: string[] = [];
+    const s = setup(12, { redraws });
+    await s.write(`${A}\x1b]633;P;Redraw=full\x07PS> ${B}`);
+    await s.write('BG1\r\n');
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+    expect(redraws).toHaveLength(1);
+    expect(s.view.held()).toBeNull();
     expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
   });
 
@@ -577,5 +652,23 @@ describe('block view through ConPTY', () => {
     await s.write(`\x1b[H\x1b[2J${PROMPT}`);
     expect(s.lastBlock().prompt.line).toBe(s.t.buffer.active.baseY);
     expect(s.shown()).toBe('\n\n');
+  });
+});
+
+describe('mayDrawBelow', () => {
+  it('tells keys a shell may answer under the line from text typed', () => {
+    expect(mayDrawBelow('a')).toBe(false);
+    expect(mayDrawBelow('git status')).toBe(false);
+    expect(mayDrawBelow('\x7f')).toBe(false);
+    expect(mayDrawBelow('\t')).toBe(true);
+    expect(mayDrawBelow('\r')).toBe(true);
+    expect(mayDrawBelow('\x12')).toBe(true);
+    expect(mayDrawBelow('\x1b[B')).toBe(true);
+  });
+
+  it('takes output soon after Enter only as its answer', () => {
+    expect(answeredAt('a', 5000)).toBeNull();
+    expect(answeredAt('\t', 5000)).toBe(5000);
+    expect(answeredAt('\r', 5000)).toBe(4300);
   });
 });

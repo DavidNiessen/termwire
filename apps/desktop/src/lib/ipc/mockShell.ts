@@ -32,6 +32,10 @@ interface FakeSession {
   tmux: MockTmux | null;
   /** `tail -f` printing a line now and then until Ctrl+C. */
   follow: ReturnType<typeof setInterval> | null;
+  /** Background jobs still running, by process group id (their timer). */
+  jobs: Map<number, ReturnType<typeof setTimeout>>;
+  /** After the key that stops a job: the id and signal read so far (`null`: not reading). */
+  stopping: string | null;
   /**
    * Whether the shell emits integration marks. [`PLAIN_SHELLS`] start without them until the
    * loader is typed: its start line, then script lines up to a lone `.`.
@@ -227,9 +231,9 @@ function prompt(s: FakeSession) {
       .join('');
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
-    // PowerShell's script binds no key to drawing the line again.
-    // PowerShell's script names the shell again after the prompt mark (which forgets it).
-    const marks = `${OSC('133;A')}${s.screen ? OSC('633;P;Shell=powershell') : OSC('633;P;Redraw=line')}${lineMarks(s)}`;
+    // PowerShell's script names the shell again after the prompt mark (which forgets it), and
+    // draws all of its prompt again on its key.
+    const marks = `${OSC('133;A')}${s.screen ? `${OSC('633;P;Shell=powershell')}${OSC('633;P;Redraw=full')}` : OSC('633;P;Redraw=line')}${jobsMark(s)}${lineMarks(s)}`;
     // What the chips show comes after the prompt mark (git takes a while): in PowerShell once
     // reading the line starts.
     const bash = s.screen ? '' : report;
@@ -243,8 +247,41 @@ function prompt(s: FakeSession) {
   // As bash's script: its line can be drawn again (readline's redraw-current-line).
   out(
     s,
-    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${OSC('633;P;Redraw=line')}${lineMarks(s)}${promptText(s)}`,
+    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${OSC('633;P;Redraw=line')}${jobsMark(s)}${lineMarks(s)}${promptText(s)}`,
   );
+}
+
+/** The scripts' report of the background jobs still running. */
+function jobsMark(s: FakeSession): string {
+  return OSC(`633;P;Jobs=${[...s.jobs.keys()].join(',')}`);
+}
+
+/** The key that stops a background job, with its id and signal: the job ends, reported. */
+function stopJob(s: FakeSession, payload: string) {
+  const m = /^(\d{10})[ITK]$/.exec(payload);
+  const pid = m ? Number(m[1]) : NaN;
+  const timer = s.jobs.get(pid);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    s.jobs.delete(pid);
+  }
+  framed(s, () => out(s, jobsMark(s)));
+}
+
+/**
+ * PowerShell's script on its key (`PROMPT_REDRAW_KEY`): PSReadLine's `InvokePrompt` draws all of
+ * the prompt, marks included, on a line of its own where the console's cursor is, then the line.
+ */
+function redrawPrompt(s: FakeSession) {
+  framed(s, () => {
+    if ((s.screen?.cursor().x ?? 0) > 0) out(s, '\r\n');
+    const at = s.cursor;
+    out(s, OSC('633;D'));
+    prompt(s);
+    s.cursor = s.line.length;
+    if (s.line) redrawLine(s);
+    if (at < s.line.length) moveTo(s, at);
+  });
 }
 
 /** Hosts whose shell has no integration of its own (a quick connection and a saved host). */
@@ -330,17 +367,41 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
   const bg = /^(.*?)\s*&$/.exec(cmd.trim());
   if (bg) {
     // A job in the background: its output comes later, at the prompt.
-    out(s, '[1] 4242\r\n');
+    const pid = 4242 + s.jobs.size;
+    out(s, `[${String(s.jobs.size + 1)}] ${String(pid)}\r\n`);
+    const live = () => [...sessions.values()].includes(s) && s.jobs.has(pid);
+    // Through ConPTY, as a frame of its own.
+    const write = (text: string) => framed(s, () => out(s, text));
+    if (bg[1]?.trim() === 'dev-server') {
+      // A dev server: a line now and then until it is stopped.
+      let n = 0;
+      const tick = () => {
+        if (!live()) return;
+        n += 1;
+        write(n === 1 ? 'dev server ready on :5173\r\n' : `GET /page/${String(n)} 200\r\n`);
+        s.jobs.set(pid, setTimeout(tick, 900));
+      };
+      s.jobs.set(pid, setTimeout(tick, 600));
+      return { alive: true, exit: 0 };
+    }
     // `(sleep 1; echo done) &`: the commands after the sleep.
     const parts = (bg[1] ?? '')
       .replace(/^\(|\)$/g, '')
       .split(';')
       .map((p) => p.trim())
       .filter((p) => p && !p.startsWith('sleep'));
-    setTimeout(() => {
-      if (![...sessions.values()].includes(s)) return;
-      for (const p of parts) run(s, p, user);
-    }, 1500);
+    s.jobs.set(
+      pid,
+      setTimeout(() => {
+        if (!live()) return;
+        framed(s, () => {
+          for (const p of parts) run(s, p, user);
+        });
+        // As zsh and fish: the jobs are reported as soon as one ended.
+        s.jobs.delete(pid);
+        write(jobsMark(s));
+      }, 1500),
+    );
     return { alive: true, exit: 0 };
   }
   const c = cmd.trim();
@@ -560,6 +621,8 @@ export function mockSessionOpen(
     sudo: null,
     tmux: null,
     follow: null,
+    jobs: new Map(),
+    stopping: null,
     marks: !PLAIN_SHELLS.includes(host),
     loading: null,
     chips: termwirePrompt(),
@@ -628,6 +691,15 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     return null;
   }
   for (const ch of args.data as string) {
+    if (s.stopping !== null) {
+      // The id and signal after the key that stops a job.
+      s.stopping += ch;
+      if (s.stopping.length === 11) {
+        stopJob(s, s.stopping);
+        s.stopping = null;
+      }
+      continue;
+    }
     // The line was emptied elsewhere (a command ran, Ctrl+C): the cursor is at its start.
     if (s.line === '') {
       s.cursor = 0;
@@ -744,9 +816,14 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (/[A-Za-z~]/.test(ch) && ch !== '[') {
         s.escape = false;
         const editing = s.sudo === null && !s.follow;
+        // The key PowerShell's integration binds to drawing the prompt again.
+        if (s.seq === '[24;8~' && s.marks && s.screen && s.prompted) redrawPrompt(s);
+        // The key that stops a background job: its id and signal follow.
+        else if (s.seq === (s.screen ? '[23;8~' : '[2428~') && s.marks && s.prompted)
+          s.stopping = '';
         // The key the integration binds to drawing the line again.
-        if (s.seq === '[2425~' && s.marks)
-          out(s, `\r\x1b[K\r${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
+        else if (s.seq === '[2425~' && s.marks)
+          out(s, `\r\x1b[K\r${jobsMark(s)}${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
         // The key bash's integration binds to a new line in the command (quoted-insert).
         else if (s.seq === '[2426~' && s.marks && !s.screen && editing) insert(s, '\n');
         else if (s.seq === '[D' && editing && s.cursor > 0) moveTo(s, s.cursor - 1);

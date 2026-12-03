@@ -64,6 +64,11 @@ export interface TerminalTab {
   cwd?: string | undefined;
   /** Terminal profile of a local shell (missing: the default profile). */
   profileId?: string | undefined;
+  /**
+   * The saved output of the session this tab was restored from (its id, see `savedLog.ts`):
+   * shown above the new session.
+   */
+  log?: string | undefined;
   /** Program a local terminal runs instead of the shell (`termwire -e …`). */
   command?: { program: string; args: string[] } | undefined;
   /** The user renamed the tab: it keeps its name whatever the "Tab title" setting says. */
