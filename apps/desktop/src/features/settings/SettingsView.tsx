@@ -26,6 +26,8 @@ import { PageHeader, SettingsQueryProvider } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import type { VaultStatus } from '@/lib/ipc';
 import { useBreakpoint, usePlatform } from '@/lib/platform';
+import { isBusy } from '@/features/appearance/model';
+import { useActiveTheme } from '@/features/appearance/resolve';
 import { AppearanceSettings } from '@/features/appearance/settings/AppearanceSettings';
 
 import { AgentSettingsCard } from '../agents/AgentSettings';
@@ -62,6 +64,8 @@ export function SettingsView({
   const { t } = useTranslation();
   const bp = useBreakpoint();
   const platform = usePlatform();
+  // Over an effect or a picture the list sits on a panel, like the cards beside it.
+  const busy = isBusy(useActiveTheme());
   const [section, setSection] = useState<Section>(
     () => useSettingsTarget.getState().target?.section ?? 'appearance',
   );
@@ -169,7 +173,9 @@ export function SettingsView({
             'on-backdrop',
             bp === 'phone'
               ? 'flex gap-1 overflow-x-auto px-4 pt-4'
-              : 'flex w-56 shrink-0 flex-col gap-1 pt-6 pr-2 pl-4 sm:pl-6',
+              : busy
+                ? 'bg-surface-2 border-border glass glass-edge mt-6 ml-4 flex max-h-[calc(100%-3rem)] w-56 shrink-0 flex-col gap-1 self-start overflow-y-auto rounded-[var(--radius-card)] border p-2 pt-3 sm:ml-6'
+                : 'flex w-56 shrink-0 flex-col gap-1 pt-6 pr-2 pl-4 sm:pl-6',
           )}
         >
           <div className={cn('relative', bp === 'phone' ? 'w-44 shrink-0' : 'mb-2')}>
