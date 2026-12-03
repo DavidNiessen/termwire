@@ -27,7 +27,7 @@ import {
   Radio,
   Settings,
 } from 'lucide-react';
-import { type MouseEvent } from 'react';
+import { useEffect, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
@@ -281,51 +281,61 @@ function SessionTab({
         onAuxClick={onAuxClick}
         title={tab.title}
         className={cn(
-          'no-drag group relative flex h-8 max-w-56 min-w-28 shrink items-center gap-2 rounded-full pr-1.5 pl-3 text-[13px] font-bold transition-colors duration-150',
+          // As browser tabs: they share the bar (up to 14rem each) and shrink to their icon
+          // before it scrolls.
+          'no-drag group @container relative flex h-8 w-56 min-w-10 shrink rounded-full text-[13px] font-bold transition-colors duration-150',
           active
             ? 'bg-text/[0.1] text-text glass-edge'
             : 'text-muted hover:bg-text/[0.06] hover:text-text',
           dragging && 'opacity-50',
         )}
       >
-        <TabIcon tab={tab} />
-        {editing ? (
-          <input
-            autoFocus
-            aria-label={t('tabs.rename')}
-            defaultValue={tab.title}
-            onFocus={(e) => e.currentTarget.select()}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'Enter') renameTab(tab.id, e.currentTarget.value);
-              if (e.key === 'Escape') setRenaming(null);
-            }}
-            onBlur={(e) => renameTab(tab.id, e.currentTarget.value)}
-            className="bg-surface-3 text-text focus:border-accent min-w-0 flex-1 rounded border border-transparent px-1 text-[13px] font-semibold outline-none"
-          />
-        ) : (
-          <span className="min-w-0 flex-1 truncate">{tab.title}</span>
-        )}
-        {activity && !(active && activity !== 'running') ? (
-          <ActivityIcon activity={activity} />
-        ) : dot ? (
-          <span className={cn('size-1.5 shrink-0 rounded-full', dot)} aria-hidden />
-        ) : null}
-        <button
-          type="button"
-          aria-label={t('tabs.close', { title: tab.title })}
-          onClick={(e) => {
-            e.stopPropagation();
-            requestClose(tab.id);
-          }}
-          className={cn(
-            'text-subtle hover:bg-text/[0.12] hover:text-text flex size-5 shrink-0 items-center justify-center rounded-full transition-opacity focus:opacity-100',
-            active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+        <div className="flex min-w-0 flex-1 items-center gap-2 pr-1.5 pl-3 @max-[5.5rem]:justify-center @max-[5.5rem]:px-0">
+          <TabIcon tab={tab} />
+          {editing ? (
+            <input
+              autoFocus
+              aria-label={t('tabs.rename')}
+              defaultValue={tab.title}
+              onFocus={(e) => e.currentTarget.select()}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') renameTab(tab.id, e.currentTarget.value);
+                if (e.key === 'Escape') setRenaming(null);
+              }}
+              onBlur={(e) => renameTab(tab.id, e.currentTarget.value)}
+              className="bg-surface-3 text-text focus:border-accent min-w-0 flex-1 rounded border border-transparent px-1 text-[13px] font-semibold outline-none"
+            />
+          ) : (
+            <span className="min-w-0 flex-1 truncate @max-[5.5rem]:hidden">{tab.title}</span>
           )}
-        >
-          <X className="size-3.5" />
-        </button>
+          {activity && !(active && activity !== 'running') ? (
+            <span className="contents @max-[5.5rem]:hidden">
+              <ActivityIcon activity={activity} />
+            </span>
+          ) : dot ? (
+            <span
+              className={cn('size-1.5 shrink-0 rounded-full @max-[5.5rem]:hidden', dot)}
+              aria-hidden
+            />
+          ) : null}
+          <button
+            type="button"
+            aria-label={t('tabs.close', { title: tab.title })}
+            onClick={(e) => {
+              e.stopPropagation();
+              requestClose(tab.id);
+            }}
+            className={cn(
+              // (A tab shrunk to its icon closes from its menu or with a middle click.)
+              'text-subtle hover:bg-text/[0.12] hover:text-text flex size-5 shrink-0 items-center justify-center rounded-full transition-opacity focus:opacity-100 @max-[5.5rem]:hidden',
+              active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+            )}
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
       </div>
     </ContextMenu>
   );
@@ -410,6 +420,14 @@ export function TitleBar() {
     useApp();
   const mac = platform.kind === 'macos';
   const settingsOpen = useApp((s) => s.activeTab === VAULT_TAB && s.section === 'settings');
+  // The active tab stays in view when the bar scrolls (a new tab, Ctrl+Tab…).
+  const tabCount = tabs.length;
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>(
+      `[data-tab-strip] [data-tab-id="${CSS.escape(activeTab)}"]`,
+    );
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeTab, tabCount]);
   const keymap = useKeymap((s) => s.keymap);
   const fmt = (id: ShortcutId) => {
     const k = primaryBinding(keymap, id);
