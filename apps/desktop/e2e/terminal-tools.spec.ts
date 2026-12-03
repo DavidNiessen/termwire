@@ -2183,6 +2183,12 @@ test('Ctrl+A and Delete take away all of a command, its empty lines too', async 
   await page.keyboard.press('Delete');
   await expect.poll(rows).toBe(2);
   await expect.poll(() => screenRows(page)).not.toContainEqual('echo two');
+  // Many empty lines, more than the live part shows at once.
+  for (let i = 0; i < 15; i++) await page.keyboard.press('Shift+Enter');
+  await expect.poll(rows).toBeGreaterThan(12);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  await expect.poll(rows).toBe(2);
 });
 
 for (const position of ['bottom', 'top', 'classic'] as const) {

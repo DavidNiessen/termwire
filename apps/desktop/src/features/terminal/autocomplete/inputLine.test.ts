@@ -97,6 +97,15 @@ describe('readInput', () => {
     });
   });
 
+  it('reads all of a long command at a marked prompt, empty lines too', () => {
+    // Twenty empty lines typed with Shift+Enter, the cursor on the last.
+    const buf = screen(['$ ', ...Array<string>(20).fill('')], [0, 20]);
+    const layout = readLayout(buf, { line: 0, col: 2 });
+    expect(layout?.line).toBe('\n'.repeat(20));
+    expect(layout?.cursor).toBe(20);
+    expect(layout?.starts).toHaveLength(21);
+  });
+
   it('finds the prompt without shell integration', () => {
     expect(readInput(screen(['root@box:/etc# ls -l'], [20, 0]), null)).toEqual({
       line: 'ls -l',

@@ -53,6 +53,11 @@ export interface ReadOptions {
 
 /** Rows a single command line may span before it is not worth completing. */
 const MAX_ROWS = 12;
+/**
+ * Rows a command at a marked prompt may span: the mark says where it starts, so a long one
+ * (many lines typed with Shift+Enter) is still all of it.
+ */
+const MAX_MARKED_ROWS = 500;
 const PROMPT_ENDS = ['$ ', '# ', '% ', '> ', '❯ ', '» '];
 /** A prompt is expected near the start of its row. */
 const PROMPT_WINDOW = 120;
@@ -116,9 +121,9 @@ export function readLayout(
   if (buf.type === 'alternate') return null;
   const row = buf.baseY + buf.cursorY;
   if (!buf.getLine(row)) return null;
-  if (mark.line > row || row - mark.line > MAX_ROWS) return null;
-  let last = Math.max(row, mark.line + Math.min(opts.rows ?? 0, MAX_ROWS));
-  while (last - mark.line < MAX_ROWS && buf.getLine(last + 1)?.isWrapped) last++;
+  if (mark.line > row || row - mark.line > MAX_MARKED_ROWS) return null;
+  let last = Math.max(row, mark.line + Math.min(opts.rows ?? 0, MAX_MARKED_ROWS));
+  while (last - mark.line < MAX_MARKED_ROWS && buf.getLine(last + 1)?.isWrapped) last++;
   const cont = opts.continuation ?? '';
 
   let line = '';
