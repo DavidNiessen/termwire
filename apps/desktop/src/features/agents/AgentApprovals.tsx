@@ -3,10 +3,14 @@
  * Approval dialog for actions requested by AI agents over MCP, and the "open a terminal for
  * this host" hand-over. Requests queue up; closing the dialog denies the current one. Requests
  * to the editor (`features/editor/agentBridge.ts`) are answered while this is mounted.
+ *
+ * The dialog opens while the user may be typing in a terminal, so a keystroke meant for the
+ * terminal must never approve: focus starts on Deny, and the Allow buttons only work after
+ * the request has been on screen for a moment (again for each queued request).
  */
 import { listen } from '@tauri-apps/api/event';
 import { Bot, TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -24,6 +28,9 @@ import {
   OPEN_TERMINAL_EVENT,
   SHOW_SESSION_EVENT,
 } from './events';
+
+/** How long a request is on screen before it can be allowed. */
+const ARM_DELAY_MS = 1000;
 
 export function AgentApprovals() {
   const { t } = useTranslation();
@@ -69,7 +76,18 @@ export function AgentApprovals() {
   }, [sessions]);
 
   const current = queue[0];
+  const currentId = current?.id;
+  const denyRef = useRef<HTMLButtonElement>(null);
+  const [armedId, setArmedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!currentId) return;
+    denyRef.current?.focus();
+    const timer = window.setTimeout(() => setArmedId(currentId), ARM_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [currentId]);
+
   if (!current) return null;
+  const armed = armedId === current.id;
 
   const answer = (decision: AgentDecision) => {
     setQueue((q) => q.filter((r) => r.id !== current.id));
@@ -87,14 +105,16 @@ export function AgentApprovals() {
       description={t('agents.approval.description', { client: current.client })}
       footer={
         <>
-          <Button variant="ghost" onClick={() => answer('deny')}>
+          <Button ref={denyRef} variant="ghost" onClick={() => answer('deny')} autoFocus>
             {t('agents.approval.deny')}
           </Button>
-          <Button onClick={() => answer('allowSession')}>{t('agents.approval.session')}</Button>
+          <Button disabled={!armed} onClick={() => answer('allowSession')}>
+            {t('agents.approval.session')}
+          </Button>
           <Button
             variant={current.destructive ? 'danger' : 'primary'}
+            disabled={!armed}
             onClick={() => answer('allowOnce')}
-            autoFocus
           >
             {t('agents.approval.once')}
           </Button>

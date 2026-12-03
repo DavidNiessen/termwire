@@ -483,6 +483,8 @@ test('configures AI agent access and approves an agent action', async ({ page, i
   await expect(dialog).toContainText('An AI agent wants to act');
   await expect(dialog).toContainText('“Claude Code 2.1”');
   await expect(dialog.getByTestId('agent-approval')).toContainText('systemctl restart nginx');
+  // A keystroke meant for a terminal must not approve: focus is on Deny.
+  await expect(dialog.getByRole('button', { name: 'Deny' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Allow once' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('run_command').first()).toBeVisible();
