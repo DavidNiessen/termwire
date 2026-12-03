@@ -509,8 +509,12 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   );
   await page.keyboard.press('Escape');
   await expect(selected).toHaveCount(0);
-  // A click selects a block, Ctrl+C copies it, typing goes on at the prompt.
-  await long.locator('.vp-card-body').click({ position: { x: 40, y: 8 } });
+  // A click selects a block, Ctrl+C copies it, typing goes on at the prompt. On a line in view:
+  // the top of its output is scrolled out under its stuck header (and clipped away there).
+  await long
+    .locator('.vp-card-line')
+    .last()
+    .click({ position: { x: 40, y: 4 } });
   await expect(long).toHaveAttribute('data-selected', 'true');
   await page.keyboard.press('Control+c');
   await expect(page.getByText('Copied', { exact: true })).toBeVisible();
