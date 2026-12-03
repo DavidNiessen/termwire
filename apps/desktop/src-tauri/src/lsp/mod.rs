@@ -377,6 +377,98 @@ impl LspState {
     }
 }
 
+/// Commands rustup puts into `~/.cargo/bin` as proxies. The proxy is there whether or not the
+/// toolchain has the component, and without it exits at once ("Unknown binary
+/// 'rust-analyzer.exe' in official toolchain…"), which would look like a broken server.
+const RUSTUP_PROXIES: &[&str] = &["rust-analyzer"];
+
+/// Finds the language server `command`: on `PATH` (see `find_command`), and for a rustup proxy
+/// the program behind it (`None` when the toolchain lacks the component, so Termwire's own
+/// install is offered instead).
+fn find_server(command: &str) -> Option<PathBuf> {
+    let program = find_command(command)?;
+    if !RUSTUP_PROXIES.contains(&command) {
+        return Some(program);
+    }
+    let dir = program.parent()?;
+    let Some(rustup) = ["rustup", "rustup.exe"]
+        .iter()
+        .map(|n| dir.join(n))
+        .find(|p| p.is_file())
+    else {
+        // A program of its own (a download, a package), not a proxy.
+        return Some(program);
+    };
+    static CACHE: Mutex<Option<(PathBuf, std::time::Instant, Option<PathBuf>)>> = Mutex::new(None);
+    if let Some((p, at, found)) = CACHE.lock().as_ref()
+        && *p == program
+        && at.elapsed() < std::time::Duration::from_secs(30)
+    {
+        return found.clone();
+    }
+    let found = match rustup_which(&rustup, command) {
+        Which::Found(p) => Some(p),
+        Which::Missing => None,
+        Which::NoAnswer => Some(program.clone()),
+    };
+    *CACHE.lock() = Some((program, std::time::Instant::now(), found.clone()));
+    found
+}
+
+/// What rustup says about a program of the default toolchain.
+#[derive(Debug, PartialEq, Eq)]
+enum Which {
+    Found(PathBuf),
+    /// The toolchain lacks the component.
+    Missing,
+    /// rustup did not answer (in time).
+    NoAnswer,
+}
+
+/// Asks rustup where `command` of the default toolchain is.
+fn rustup_which(rustup: &Path, command: &str) -> Which {
+    rustup_answer(rustup, command).unwrap_or(Which::NoAnswer)
+}
+
+fn rustup_answer(rustup: &Path, command: &str) -> Option<Which> {
+    let mut cmd = std::process::Command::new(rustup);
+    cmd.args(["which", command])
+        // Never installs a toolchain to answer.
+        .env("RUSTUP_AUTO_INSTALL", "0")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd.spawn().ok()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = child.try_wait().ok()? {
+            break status;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    };
+    if !status.success() {
+        return Some(Which::Missing);
+    }
+    let mut out = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
+    let path = PathBuf::from(out.trim());
+    Some(if path.is_file() {
+        Which::Found(path)
+    } else {
+        Which::Missing
+    })
+}
+
 /// Finds `command` on `PATH` (with `PATHEXT` on Windows); absolute paths are taken as they are.
 fn find_command(command: &str) -> Option<PathBuf> {
     let p = Path::new(command);
@@ -597,7 +689,7 @@ pub async fn lsp_servers(
                 if s.builtin {
                     s.managed = managed_info(installer, &s.id);
                 }
-                let resolved = resolve(&s, managed_command(installer, &s.id), find_command);
+                let resolved = resolve(&s, managed_command(installer, &s.id), find_server);
                 s.path = resolved
                     .as_ref()
                     .map(|r| r.program.to_string_lossy().into_owned());
@@ -812,7 +904,7 @@ pub async fn lsp_start(
     }
     let managed = managed_command(installs.0.as_deref(), &server.id);
     let Resolved { program, args, .. } =
-        resolve(&server, managed, find_command).ok_or_else(|| {
+        resolve(&server, managed, find_server).ok_or_else(|| {
             CmdError::not_found(format!(
                 "{} is not installed (not found on PATH)",
                 server.command
@@ -871,7 +963,7 @@ pub async fn lsp_start(
         }
     });
     let log = channel.clone();
-    tauri::async_runtime::spawn(async move {
+    let errors = tauri::async_runtime::spawn(async move {
         let mut lines = BufReader::new(stderr).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             let line: String = line.chars().take(2000).collect();
@@ -893,6 +985,9 @@ pub async fn lsp_start(
         }
         let _ = child.start_kill();
         let code = child.wait().await.ok().and_then(|s| s.code());
+        // What the server said last goes out before its exit, so a server that stops at once
+        // can say why ("Unknown binary…").
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(500), errors).await;
         alive.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         running.lock().remove(&session);
         let _ = channel.send(LspEvent::Exit { code });
@@ -1124,6 +1219,34 @@ mod tests {
                 k.id
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rustup_says_where_the_real_program_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tmp");
+        let real = dir.path().join("toolchain-rust-analyzer");
+        std::fs::write(&real, b"").expect("write");
+        let script = |name: &str, body: &str| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).expect("write");
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("mode");
+            p
+        };
+        let with = script("rustup-with", &format!("echo {}", real.display()));
+        assert_eq!(rustup_which(&with, "rust-analyzer"), Which::Found(real));
+        // The toolchain lacks the component: the proxy would only say "Unknown binary".
+        let without = script(
+            "rustup-without",
+            "echo \"error: 'rust-analyzer' is not installed\" >&2; exit 1",
+        );
+        assert_eq!(rustup_which(&without, "rust-analyzer"), Which::Missing);
+        // No answer: the proxy is used as it is.
+        assert_eq!(
+            rustup_which(&dir.path().join("missing"), "rust-analyzer"),
+            Which::NoAnswer
+        );
     }
 
     #[test]
