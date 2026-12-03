@@ -151,7 +151,13 @@ App shortcuts such as <kbd>Mod</kbd>+<kbd>K</kbd> (command palette) and <kbd>Mod
 
 If another program changed the file since you opened it, Termwire notices (when the window gets focus and every few seconds while the file is visible): a file without unsaved changes reloads, and one with changes shows a warning where you can **Compare**, **Reload** or **Overwrite**. Saving over a file that changed is never silent.
 
-**Settings → Editor** has **Auto save** (after a pause or when leaving the file), **Format on save**, **Trim trailing whitespace** and **End files with a newline**. Closing a pane, a tab or the window, switching vaults or locking the vault by hand with unsaved files asks first. An automatic lock (after inactivity or when the computer sleeps) does not wait: save before you step away.
+**Auto save** is on, as in IntelliJ: a file is saved a moment after you stop typing (1 second; 3 seconds or more for files on servers, so typing does not send a write per pause), and whenever you leave it: for another file or pane, a terminal, another tab or another app. Open files are also saved before **Run File** (<kbd>F5</kbd>) or a task runs, before git stages, commits, discards or switches branches, before a file or pane closes and before the vault locks (a lock after inactivity waits up to 3 seconds for it; one when the computer sleeps cannot wait). So the dot of unsaved changes on a tab only shows for a moment, and undo still goes back past saves.
+
+Auto save never saves new files that have no path yet, read-only files, the hex and image editors, files that changed on disk (the **Compare** / **Reload** / **Overwrite** warning decides), deleted files and files that need **Save with sudo**. If an auto save fails (a server went away, no permission), it says so once and that file waits for you to save it with <kbd>Mod</kbd>+<kbd>S</kbd>; then auto save picks it up again. For these, closing a pane, a tab or the window, switching vaults or locking the vault by hand still asks about unsaved changes.
+
+Auto saves never format the file, so code does not move under the cursor; **Format on save** runs when you save yourself (<kbd>Mod</kbd>+<kbd>S</kbd>, **Save all**, **Run File**). **Trim trailing whitespace** and **End files with a newline** apply when you leave a file, but not to the lines with a cursor, and not while you only pause typing.
+
+**Settings → Editor → Auto save** chooses **After a pause** (the default), **When leaving the file** (no saves while you pause typing) or **Off** (nothing saves itself; unsaved files are asked about, and an automatic lock does not wait for them). **Pause (milliseconds)** sets the pause. The same card has **Format on save**, **Trim trailing whitespace** and **End files with a newline**.
 
 **EditorConfig**: `.editorconfig` files in a file's folder and the folders above it (up to one with `root = true`) set its `indent_style`, `indent_size`, `tab_width`, `trim_trailing_whitespace` and `insert_final_newline`, and `end_of_line` for new, empty files; they win over the settings. They are read on the file's machine, so projects on servers follow theirs too.
 
@@ -353,7 +359,7 @@ Git runs without anything the repository could run on its own: no hooks, file sy
 
 ## AI agents
 
-With [agent access](/guide/ai-agents) turned on, AI tools such as Claude Code can work with the editor over MCP: list the files you have open, read their current text including unsaved changes, open a file for you at a line, and read the errors and warnings of open files. An agent never changes a file itself: it **proposes** a change, which opens as a comparison (your file on the left, the proposal on the right) with **Proposed by …** and **Reject**, **Accept and save** and **Accept**. Accepting changes the document as one step you can undo and leaves it unsaved until you save; closing the comparison rejects it. See [AI agents → Editor](/guide/ai-agents#editor) for the rules.
+With [agent access](/guide/ai-agents) turned on, AI tools such as Claude Code can work with the editor over MCP: list the files you have open, read their current text including unsaved changes, open a file for you at a line, and read the errors and warnings of open files. An agent never changes a file itself: it **proposes** a change, which opens as a comparison (your file on the left, the proposal on the right) with **Proposed by …** and **Reject**, **Accept and save** and **Accept**. Accepting changes the document as one step you can undo and leaves it unsaved until you save or [auto save](#saving) does; closing the comparison rejects it. See [AI agents → Editor](/guide/ai-agents#editor) for the rules.
 
 ## Termwire as the default app for files
 
