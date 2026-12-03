@@ -44,7 +44,7 @@ In **Settings → Terminal → Suggestions**:
 
 ## Where suggestions come from
 
-- **Commands installed on the machine.** Termwire lists the directories on `PATH` — plus the usual places such as `/usr/local/bin`, Homebrew, `~/.local/bin`, `~/.cargo/bin` — and knows the shell builtins. On a server it does this over an SFTP channel of your SSH connection, in the background, once every few minutes.
+- **Commands installed on the machine.** Termwire lists the directories on `PATH`, plus the usual places such as `/usr/local/bin`, Homebrew, `~/.local/bin`, `~/.cargo/bin`, and knows the shell builtins. On a server it does this over an SFTP channel of your SSH connection, in the background, once every few minutes.
 - **Subcommands, options and values** of about 600 tools: `git`, `docker` and `docker compose`, `kubectl`, `systemctl`, `npm`/`pnpm`/`yarn`/`bun`, `cargo`, `go`, `gh`, `aws`, `terraform`, `brew`, macOS tools such as `defaults`, `launchctl` and `diskutil`, front-end and mobile tools such as `eslint`, `prettier`, `vite`, `ng`, `nx`, `flutter` and `react-native`, version managers such as `nvm`, `pyenv` and `rbenv`, and many more. About 280 of them come from the open-source [Fig autocomplete specs](https://github.com/withfig/autocomplete) (MIT). They are matched by prefix or fuzzily, so typos are forgiven: `git chkout` finds `checkout`, `--fwl` finds `--force-with-lease`.
 - **Files and folders** in the shell's working directory, on your computer in local terminals or on the server (over SFTP; where the server has none, such as behind some SSH gateways, the shell integration reports the working directory's names at each prompt, up to 500).
 - **Values from the machine**: git branches, tags and remotes of the repository you are in; `npm run` scripts, `make` and `just` targets; users and groups; SSH hosts from `~/.ssh/config`, `known_hosts`, `/etc/hosts` and your saved hosts; systemd units, init scripts and launchd jobs; network interfaces; signals; installed versions of `pyenv`, `rbenv`, `nvm`, `fnm`, `n`, `tfenv` and `fvm`; tmuxinator projects and the projects of an Angular or Nx workspace; environment variables after `$`. Values that only a tool itself can list, such as `flutter` devices or remote versions to install, are not offered.
@@ -52,7 +52,7 @@ In **Settings → Terminal → Suggestions**:
 
 ### Suggestions follow your shell
 
-- Command Prompt is offered cmd's own commands and builtins and what is installed on `PATH` — not `pwd`, `ls` or `grep` unless they really are installed — and PowerShell its aliases and cmdlets.
+- Command Prompt is offered cmd's own commands and builtins and what is installed on `PATH` (not `pwd`, `ls` or `grep` unless they really are installed), and PowerShell its aliases and cmdlets.
 - Local terminals share one history, so a command typed in another shell (`pwd` from PowerShell or WSL, `Get-ChildItem` from PowerShell) is not suggested in a shell that does not have it; your own aliases and functions always are.
 - Tools of another operating system (`pbcopy` on Linux, `winget` on macOS) are left out where they are not installed.
 - In Git Bash and WSL, whose `PATH` differs from Windows', Termwire does not guess which commands exist.

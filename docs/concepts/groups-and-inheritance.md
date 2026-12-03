@@ -5,15 +5,15 @@ description: Nestable groups whose settings are inherited per setting by every h
 
 # Groups & inheritance
 
-Termwire organizes hosts in **groups**. Groups can be nested (for example `Production › EU › Web`), and — unlike plain folders — they carry **settings** that apply to every host and subgroup below them. Set the user name, key or jump host once on a group, and every host in it uses them.
+Termwire organizes hosts in **groups**. Groups can be nested (for example `Production › EU › Web`), and, unlike plain folders, they carry **settings** that apply to every host and subgroup below them. Set the user name, key or jump host once on a group, and every host in it uses them.
 
 ## Put a setting on a group
 
 1. In **Hosts**, click a group once to open its settings (double-click opens the group).
-2. Fill in the settings all its hosts should share — for example a **Username**, an identity, **Jump hosts** or **Keepalive interval**.
+2. Fill in the settings all its hosts should share, for example a **Username**, an identity, **Jump hosts** or **Keepalive interval**.
 3. The group's details say how many hosts the settings apply to: "Settings below apply to N hosts in this group and its subgroups unless they override them."
 
-To move hosts into the group, drag them onto it or set their **Parent group** — see [Hosts & groups](/guide/hosts-and-groups#organize-with-groups).
+To move hosts into the group, drag them onto it or set their **Parent group**; see [Hosts & groups](/guide/hosts-and-groups#organize-with-groups).
 
 ## Override a setting on one host
 

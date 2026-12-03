@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: What Termwire is (an SSH client, terminal and code editor), what it does, and the principles behind it — serverless, private and open source.
+description: 'What Termwire is (an SSH client, terminal and code editor), what it does, and the principles behind it: serverless, private and open source.'
 ---
 
 # Introduction
@@ -23,7 +23,7 @@ It is built around three promises:
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Connections     | SSH with jump hosts, HTTP CONNECT and SOCKS5 proxies, agent forwarding and environment variables; Mosh; Telnet; serial consoles; a local terminal on desktop                                                                                                                                                                                                                                                   |
 | Terminal        | A full [terminal](/guide/terminal) for SSH and local shells: tabs with Ctrl/⌘+T and W, [autocomplete](/guide/autocomplete) from the commands installed on the machine, inline suggestions, syntax highlighting, [command blocks](/guide/command-blocks), [background jobs](/guide/background-jobs) pinned with a stop button, your [history at the prompt](/guide/prompt-and-history) and rebindable shortcuts |
-| Editor          | A [code editor](/guide/editor) (Monaco) that opens beside the terminal, for local and remote files — type [`tw FILE`](/guide/opening-files) to open one: language servers installed with one click, git (changes in the gutter, inline blame, staging, commits, branches), Markdown with live preview, and viewers for images, video, audio, PDF, tables, archives and binary files                            |
+| Editor          | A [code editor](/guide/editor) (Monaco) that opens beside the terminal, for local and remote files. Type [`tw FILE`](/guide/opening-files) to open one: language servers installed with one click, git (changes in the gutter, inline blame, staging, commits, branches), Markdown with live preview, and viewers for images, video, audio, PDF, tables, archives and binary files                             |
 | Files           | A [project explorer](/guide/files) beside the terminal that follows its folder, with search and replace, source control, problems and an outline; [file explorer](/guide/sftp) tabs for this device and your hosts (over SFTP), with drag and drop, resumable transfers and edit-and-upload                                                                                                                    |
 | Security        | Strict host-key verification, `@cert-authority` and `@revoked` support, post-quantum `mlkem768x25519-sha256` key exchange, FIDO2 and biometric hardware keys                                                                                                                                                                                                                                                   |
 | Productivity    | Groups with inherited settings, tags and favorites, split panes with broadcast input, snippets with variables, runbooks with checks and confirmations, deterministic autocomplete, a command palette                                                                                                                                                                                                           |
@@ -47,12 +47,12 @@ Secrets never cross into the web UI: it handles opaque identifiers and asks the 
 
 ## A native feel on every platform
 
-Termwire draws its own title bar with tabs, but follows the conventions of each system: macOS keeps its traffic-light buttons, Windows gets Fluent-style caption buttons, and Linux honours your GNOME `button-layout` setting (order and side). On phones and tablets the layout switches to a touch-first design with a terminal key bar — see [Phones & tablets](/guide/mobile).
+Termwire draws its own title bar with tabs, but follows the conventions of each system: macOS keeps its traffic-light buttons, Windows gets Fluent-style caption buttons, and Linux honours your GNOME `button-layout` setting (order and side). On phones and tablets the layout switches to a touch-first design with a terminal key bar. See [Phones & tablets](/guide/mobile).
 
 ## Next steps
 
 1. [Install Termwire](/guide/installation) for your platform.
-2. Follow the [quick start](/guide/quick-start) to create your vault and connect to your first server — or read [The basics](/basics/) first if terminals are new to you.
+2. Follow the [quick start](/guide/quick-start) to create your vault and connect to your first server, or read [The basics](/basics/) first if terminals are new to you.
 3. Using several devices? [Pair them](/basics/devices) instead of creating a vault on each.
 4. Open a file from the terminal with [`tw`](/guide/opening-files), and see what the [project explorer](/guide/files) shows.
 5. Learn how the [vault](/concepts/vault) and [groups & inheritance](/concepts/groups-and-inheritance) work.

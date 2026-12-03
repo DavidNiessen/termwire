@@ -1,6 +1,6 @@
 ---
 title: Command blocks
-description: Every command and its output as a block — see at a glance what failed and how long it took, jump between commands, and copy, search, filter, fold, bookmark or rerun a command from its block menu.
+description: 'Every command and its output as a block: see at a glance what failed and how long it took, jump between commands, and copy, search, filter, fold, bookmark or rerun a command from its block menu.'
 ---
 
 # Command blocks

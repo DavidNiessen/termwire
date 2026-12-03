@@ -142,7 +142,7 @@ Releases built without these secrets have no `latest.json`, and **Check for upda
 
 ## Publishing the website
 
-`docs.yml` deploys this site to GitHub Pages on pushes to `main` that touch `docs/`, on manual runs and on `release: published`. Releases created by release-please with the default `GITHUB_TOKEN` do not trigger other workflows, so the workflow can also be called from another workflow (`workflow_call`) — for example as a job after `release` in `release-please.yml`. The download page fetches release data live in the browser, so it is current even without a redeploy.
+`docs.yml` deploys this site to GitHub Pages on pushes to `main` that touch `docs/`, on manual runs and on `release: published`. Releases created by release-please with the default `GITHUB_TOKEN` do not trigger other workflows, so the workflow can also be called from another workflow (`workflow_call`), for example as a job after `release` in `release-please.yml`. The download page fetches release data live in the browser, so it is current even without a redeploy.
 
 Enable Pages once under **Settings → Pages → Source: GitHub Actions**.
 

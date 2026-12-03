@@ -13,10 +13,10 @@ A file you open from a terminal opens as an editor pane on its right (see [Where
 
 ## Splitting
 
-- **Split right** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, <kbd>⌘</kbd>+<kbd>D</kbd> on macOS) or **split down** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>D</kbd>) splits the focused pane in two — a terminal, a file explorer or an editor, in a tab of its own or already in a split. The buttons are also in the title bar (the split icon), in a pane's header, in the tab's right-click menu, in a file explorer's **Split** menu and in the command palette.
+- **Split right** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, <kbd>⌘</kbd>+<kbd>D</kbd> on macOS) or **split down** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>D</kbd>) splits the focused pane in two: a terminal, a file explorer or an editor, in a tab of its own or already in a split. The buttons are also in the title bar (the split icon), in a pane's header, in the tab's right-click menu, in a file explorer's **Split** menu and in the command palette.
 - A terminal's [block menu](/guide/command-blocks#block-menu) (right-click a finished command) can also split to the left or upwards: **Split pane left**, **Split pane up**.
 - The new pane is like the pane you split: another connection to the same host, or a local shell with the same profile in the same directory; beside a file explorer, another file explorer (on this device next to a host, so you can copy between them, otherwise the home folder of the same place); beside an editor, another editor pane with the same file (an edit in one shows in the other).
-- **Split right/down with file explorer** (in a terminal pane's menu, the title bar's split menu and the command palette) opens a file explorer at the terminal's machine and working directory instead; **Split right/down with terminal** (in the menus of file explorers and editors) opens a terminal in the folder the file explorer or editor shows — a local shell, or a new SSH connection that changes to that folder.
+- **Split right/down with file explorer** (in a terminal pane's menu, the title bar's split menu and the command palette) opens a file explorer at the terminal's machine and working directory instead; **Split right/down with terminal** (in the menus of file explorers and editors) opens a terminal in the folder the file explorer or editor shows: a local shell, or a new SSH connection that changes to that folder.
 - Splitting in the same direction again divides that pane's space, so you can build any layout: three columns, a large pane with two stacked ones beside it, and so on. A tab holds up to 16 panes; a pane that is too small to split says so.
 - In the **new-tab dialog** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>, <kbd>⌘</kbd>+<kbd>O</kbd>), tick several hosts and choose **Create workspace** to open them as panes of one tab, in a grid.
 
@@ -28,7 +28,7 @@ Drag a header to move its pane, double-click it to maximize the pane, and right-
 
 ## Focus
 
-The focused pane — the one your typing goes to — has a small triangle in your accent colour in its top-left corner. **Dim inactive panes** (Settings → Appearance → Colours) also dims the panes that do not have the keyboard. Click a pane to focus it, or move with <kbd>Alt</kbd>+arrow keys (<kbd>⌘</kbd>+<kbd>⌥</kbd>+arrows on macOS) to the pane in that direction. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>←</kbd> (<kbd>⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd>) goes through the panes in order. A focused file explorer takes the keyboard in its file list (arrows, <kbd>Enter</kbd>, <kbd>Delete</kbd>…); in a split, <kbd>Backspace</kbd> rather than <kbd>Alt</kbd>+<kbd>↑</kbd> goes up a folder there.
+The focused pane (the one your typing goes to) has a small triangle in your accent colour in its top-left corner. **Dim inactive panes** (Settings → Appearance → Colours) also dims the panes that do not have the keyboard. Click a pane to focus it, or move with <kbd>Alt</kbd>+arrow keys (<kbd>⌘</kbd>+<kbd>⌥</kbd>+arrows on macOS) to the pane in that direction. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>←</kbd> (<kbd>⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd>) goes through the panes in order. A focused file explorer takes the keyboard in its file list (arrows, <kbd>Enter</kbd>, <kbd>Delete</kbd>…); in a split, <kbd>Backspace</kbd> rather than <kbd>Alt</kbd>+<kbd>↑</kbd> goes up a folder there.
 
 While a file explorer or editor pane is focused, the [project explorer](/guide/files) and the side panel follow the terminal of the split you used last. Files you open go to the split's editor pane you used last.
 
@@ -44,7 +44,7 @@ While a file explorer or editor pane is focused, the [project explorer](/guide/f
 
 ## Moving panes
 
-Drag a pane by its **header**, or a **tab** from the tab bar — a terminal, a file explorer, an editor or a whole split — while the target tab is showing. A file's tab in an editor pane's header can be dragged too: onto the tab bar it becomes an editor tab of its own, onto a pane's edge a new editor pane (see [Editor panes](/guide/editor#editor-panes)). A highlight shows where it will land:
+Drag a pane by its **header**, or a **tab** from the tab bar (a terminal, a file explorer, an editor or a whole split) while the target tab is showing. A file's tab in an editor pane's header can be dragged too: onto the tab bar it becomes an editor tab of its own, onto a pane's edge a new editor pane (see [Editor panes](/guide/editor#editor-panes)). A highlight shows where it will land:
 
 - an **edge** of a pane puts it on that side of the pane,
 - the **centre** of a pane swaps the two (a tab you drop there takes the pane's place, and the pane becomes a tab where the dragged tab was),
@@ -54,11 +54,11 @@ Hover over another tab while dragging to switch to it, then drop into one of its
 
 ## Closing
 
-<kbd>Mod</kbd>+<kbd>W</kbd> or a pane's **×** closes the focused pane (in an editor, <kbd>Mod</kbd>+<kbd>W</kbd> closes its file, and the pane goes with its last file); when one pane is left, it becomes a normal tab again — a terminal, a file explorer or an editor. As with tabs, closing a pane in which a command is still running, or an editor with unsaved files, asks first, and **Reopen closed tab** brings a closed pane back as a tab (an editor with its files).
+<kbd>Mod</kbd>+<kbd>W</kbd> or a pane's **×** closes the focused pane (in an editor, <kbd>Mod</kbd>+<kbd>W</kbd> closes its file, and the pane goes with its last file); when one pane is left, it becomes a normal tab again: a terminal, a file explorer or an editor. As with tabs, closing a pane in which a command is still running, or an editor with unsaved files, asks first, and **Reopen closed tab** brings a closed pane back as a tab (an editor with its files).
 
 ## Broadcast
 
-**Broadcast** sends every keystroke typed into one terminal of a split to all of its terminals — handy for running the same update on a fleet, or comparing output side by side. Only terminals take part: file explorer and editor panes are left out, and broadcast is offered once a split has two terminals or more. Turn it on or off with:
+**Broadcast** sends every keystroke typed into one terminal of a split to all of its terminals, handy for running the same update on a fleet, or comparing output side by side. Only terminals take part: file explorer and editor panes are left out, and broadcast is offered once a split has two terminals or more. Turn it on or off with:
 
 - the **broadcast button** (the antenna) in the title bar, shown while such a split is the active tab,
 - **Broadcast input to all terminals** in a terminal pane's menu (⋮ or right-click its header) or the split's tab menu,

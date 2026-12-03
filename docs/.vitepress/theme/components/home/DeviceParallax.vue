@@ -34,7 +34,7 @@ const tags = [
       </h2>
       <p class="lede" v-reveal="160">
         A touch-first layout with a terminal key bar on iOS, iPadOS and Android. Pair a phone with a
-        QR code and it syncs through storage you own — the same hosts, keys and snippets, sealed the
+        QR code and it syncs through storage you own: the same hosts, keys and snippets, sealed the
         whole way.
       </p>
       <a :href="withBase('/guide/mobile')" class="more" v-reveal="220">

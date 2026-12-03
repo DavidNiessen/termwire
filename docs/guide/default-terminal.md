@@ -1,6 +1,6 @@
 ---
 title: Default terminal
-description: Make Termwire the terminal other apps open — the command line, ssh:// links, "Open in Termwire" for folders on Windows, xdg-terminal-exec on Linux and shell scripts on macOS — and what each OS does not allow.
+description: 'Make Termwire the terminal other apps open: the command line, ssh:// links, "Open in Termwire" for folders on Windows, xdg-terminal-exec on Linux and shell scripts on macOS, and what each OS does not allow.'
 ---
 
 # Default terminal
@@ -44,7 +44,7 @@ Options Termwire does not know are ignored, and so are paths that do not exist.
 If Termwire is already running, a second `termwire …` hands its arguments to the running app, which opens the tabs and comes to the front. Requests made while the vault is locked wait until you unlock it: the lock screen covers every tab, so nothing opens behind it. That includes local terminals, although they need no secrets.
 
 ::: info What a link can do
-An `ssh://` link only ever connects: the user name, host and port are used, and everything else in the link — a password, a path, a query — is ignored. Host keys are checked as usual, and nothing is run on the server. Only `-e`, which you type yourself or which a program on your computer passes, runs a command, and only in a local terminal. Arguments handed over by a second launch are length-limited and checked before anything opens.
+An `ssh://` link only ever connects: the user name, host and port are used, and everything else in the link (a password, a path, a query) is ignored. Host keys are checked as usual, and nothing is run on the server. Only `-e`, which you type yourself or which a program on your computer passes, runs a command, and only in a local terminal. Arguments handed over by a second launch are length-limited and checked before anything opens.
 :::
 
 ## Windows

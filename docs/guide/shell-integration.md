@@ -1,6 +1,6 @@
 ---
 title: Shell integration
-description: The few lines of shell script that let Termwire tell prompts, commands and output apart — what it enables, how it loads into local shells and SSH sessions without changing your dotfiles, how to see exactly what runs, and how to turn it off.
+description: 'The few lines of shell script that let Termwire tell prompts, commands and output apart: what it enables, how it loads into local shells and SSH sessions without changing your dotfiles, how to see exactly what runs, and how to turn it off.'
 ---
 
 # Shell integration

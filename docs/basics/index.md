@@ -1,6 +1,6 @@
 ---
 title: The basics
-description: Termwire explained in plain language for people who are new to terminals and SSH — what it does, how your vault works, and the handy features that are easy to miss.
+description: 'Termwire explained in plain language for people who are new to terminals and SSH: what it does, how your vault works, and the handy features that are easy to miss.'
 ---
 
 # The basics
@@ -13,7 +13,7 @@ Termwire shows a short tour the first time you open it. To see it again, open **
 
 ## What Termwire does
 
-Termwire is an app for **working on computers by typing commands**. That computer can be the one in front of you, or a **server** somewhere else — a web server, a Raspberry Pi at home, a machine at work. You type a command, it runs there, and you see the result.
+Termwire is an app for **working on computers by typing commands**. That computer can be the one in front of you, or a **server** somewhere else: a web server, a Raspberry Pi at home, a machine at work. You type a command, it runs there, and you see the result.
 
 Around that, Termwire keeps everything you need in one place:
 
@@ -24,7 +24,7 @@ Around that, Termwire keeps everything you need in one place:
 
 ## Three things to know first
 
-1. **Your data lives in a vault on your device.** Everything you save is encrypted and stored on this device — not in a cloud, and not with the people who make Termwire. → [Your vault](/basics/vault)
+1. **Your data lives in a vault on your device.** Everything you save is encrypted and stored on this device, not in a cloud, and not with the people who make Termwire. → [Your vault](/basics/vault)
 2. **There is no account.** That is good for privacy, but it means you don't "sign in" on a second device. You bring your vault over by pairing the devices. → [Using several devices](/basics/devices)
 3. **Some of the best features are invisible until you know them**, like opening a file with `tw notes.txt` or running something in the background with `&`. → [Working in the terminal](/basics/terminal)
 

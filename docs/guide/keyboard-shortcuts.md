@@ -11,7 +11,7 @@ description: Default keyboard shortcuts for tabs, the command palette, the termi
 
 **Settings → Shortcuts** lists every action with its shortcuts. Click **+** and press a key combination to add one, hover a shortcut and click **×** to remove it, or reset an action (or all of them) to the defaults. Shortcuts used by two actions are marked. Your shortcuts are stored in the vault and sync with it.
 
-Terminal shortcuts (search, the command history, suggestions…) take the key away from the shell where they apply. If you need one in the shell — say <kbd>Ctrl</kbd>+<kbd>R</kbd> for its own history search (or fzf's) — remove that shortcut.
+Terminal shortcuts (search, the command history, suggestions…) take the key away from the shell where they apply. If you need one in the shell (say <kbd>Ctrl</kbd>+<kbd>R</kbd> for its own history search, or fzf's), remove that shortcut.
 
 ## Keys that stay with the shell
 
@@ -108,7 +108,7 @@ On macOS the command at the prompt always selects like a text field: <kbd>⇧</k
 
 ## Editor
 
-In an [editor](./editor.md) pane (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file there — the pane closes with its last file — and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens the file closed last):
+In an [editor](./editor.md) pane (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file there, and the pane closes with its last file, and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens the file closed last):
 
 | Action                               | Windows / Linux                                                                                                            | macOS                                                                                                       |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |

@@ -5,23 +5,23 @@ description: How Termwire verifies host keys, what the trust prompts mean, stric
 
 # Known hosts & host-key verification
 
-A server proves its identity with its **host key**. Checking that key is what protects you from someone intercepting the connection (a man-in-the-middle attack). Termwire verifies the host key of **every hop** of every connection — the target and each jump host — against the **Known Hosts** list in your vault. Usually you only see this the first time you connect to a server, when Termwire asks whether to trust it.
+A server proves its identity with its **host key**. Checking that key is what protects you from someone intercepting the connection (a man-in-the-middle attack). Termwire verifies the host key of **every hop** of every connection (the target and each jump host) against the **Known Hosts** list in your vault. Usually you only see this the first time you connect to a server, when Termwire asks whether to trust it.
 
 ## Common tasks
 
 - **First connection to a server:** compare the fingerprint in **Verify host key** with the server's (see [The prompts](#the-prompts)), then choose **Trust and connect**.
-- **Bring over the servers you already trust:** **Import known_hosts** in **Known Hosts** — see [Managing known hosts](#managing-known-hosts).
+- **Bring over the servers you already trust:** **Import known_hosts** in **Known Hosts**. See [Managing known hosts](#managing-known-hosts).
 - **Stop trusting a key:** remove its entry in **Known Hosts**.
-- **Never connect to unknown servers:** turn on **Strict host key checking** for a host or group (**SSH** card → **Show more**) — see [Policies](#policies).
+- **Never connect to unknown servers:** turn on **Strict host key checking** for a host or group (**SSH** card → **Show more**). See [Policies](#policies).
 
 ## The prompts
 
 | Situation                       | What you see                                                                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | First connection to a server    | **Verify host key** with the key type and SHA-256 fingerprint: **Trust and connect**, **Connect once** or **Disconnect**                  |
-| The key matches a trusted entry | Nothing — you are connected                                                                                                               |
+| The key matches a trusted entry | Nothing, you are connected                                                                                                                |
 | The server presents another key | **Host key changed!** with the previous and the new fingerprint: **Replace and connect** or **Disconnect** (there is no **Connect once**) |
-| The key is marked `@revoked`    | **Revoked host key** — the connection is blocked without asking                                                                           |
+| The key is marked `@revoked`    | **Revoked host key**: the connection is blocked without asking                                                                            |
 
 To check a fingerprint, ask the administrator or run on the server:
 
@@ -69,7 +69,7 @@ No per-host prompt is needed for servers with valid certificates.
 
 ## Revoked keys
 
-Entries marked `@revoked` block a key everywhere — including a certificate's signing CA. Use them to retire a compromised key without waiting for every server to be fixed.
+Entries marked `@revoked` block a key everywhere, including a certificate's signing CA. Use them to retire a compromised key without waiting for every server to be fixed.
 
 ## Algorithm preferences and key changes
 

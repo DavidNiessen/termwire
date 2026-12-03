@@ -1,11 +1,11 @@
 ---
 title: The terminal
-description: Termwire's terminal for SSH, Mosh, Telnet, serial and local shells — tabs, terminal profiles, search, zoom, links, highlighted output, paste guard, password prompts, triggers, tmux, notifications, inline images and more.
+description: "Termwire's terminal for SSH, Mosh, Telnet, serial and local shells: tabs, terminal profiles, search, zoom, links, highlighted output, paste guard, password prompts, triggers, tmux, notifications, inline images and more."
 ---
 
 # The terminal
 
-Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as well as local shells. You can open as many tabs as you like, split them into panes, and work in each the way you would in any terminal — with extras such as command blocks, autocomplete and a history list right at the prompt.
+Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as well as local shells. You can open as many tabs as you like, split them into panes, and work in each the way you would in any terminal, with extras such as command blocks, autocomplete and a history list right at the prompt.
 
 The features work the same over SSH and on your own computer: what they need from the remote machine is read over the session's own connection, and nothing is ever run on the server for them. This page covers the basics; the bigger features have pages of their own (see [Learn more](#learn-more)).
 
@@ -30,10 +30,10 @@ The features work the same over SSH and on your own computer: what they need fro
 
 ### Open tabs
 
-- **New terminal tab** opens a local shell on desktop — the default [terminal profile](#terminal-profiles) — in the directory of the local tab you are in. On phones and tablets, where there is no local shell, it opens the connection picker.
+- **New terminal tab** opens a local shell on desktop (the default [terminal profile](#terminal-profiles)) in the directory of the local tab you are in. On phones and tablets, where there is no local shell, it opens the connection picker.
 - The **▾** next to the title bar's **+** opens a new tab with any terminal profile (or the connection picker); <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the first nine profiles directly, and the command palette has a **New terminal: …** entry for each.
 - **Duplicate** (tab menu or command palette) opens another connection to the same host (or another local shell in the same directory) right next to the tab.
-- **Split** a tab to the right or down (the split button in the title bar, the tab's right-click menu, a pane's header or the shortcuts above): the new pane is another connection to the same host (or a local shell with the same profile, in the same directory). Dragging another tab onto a terminal shows the two side by side. In a split, <kbd>Mod</kbd>+<kbd>W</kbd> closes only the focused pane, and when one pane is left it becomes a normal tab again. Drag dividers to resize panes, drag a pane's header to move it, and maximize a pane while you work in it — see [Split panes](/guide/workspaces).
+- **Split** a tab to the right or down (the split button in the title bar, the tab's right-click menu, a pane's header or the shortcuts above): the new pane is another connection to the same host (or a local shell with the same profile, in the same directory). Dragging another tab onto a terminal shows the two side by side. In a split, <kbd>Mod</kbd>+<kbd>W</kbd> closes only the focused pane, and when one pane is left it becomes a normal tab again. Drag dividers to resize panes, drag a pane's header to move it, and maximize a pane while you work in it; see [Split panes](/guide/workspaces).
 
 ### Name tabs
 
@@ -100,7 +100,7 @@ Profiles name programs on this computer, so they are stored in this device's vau
 
 Only `http`, `https` and `mailto` links open; links of any other kind are ignored. [Hint mode](#hint-mode) can open links from the keyboard.
 
-File names in the output — `src/main.rs:12:5` in a compiler error, a Python traceback — open in Termwire's editor the same way; see [Opening files](#opening-files).
+File names in the output (`src/main.rs:12:5` in a compiler error, a Python traceback) open in Termwire's editor the same way; see [Opening files](#opening-files).
 
 ## Select and copy text
 
@@ -110,7 +110,7 @@ File names in the output — `src/main.rs:12:5` in a compiler error, a Python tr
 
 ### Hint mode
 
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd> on macOS) labels everything worth grabbing on screen — links, IP addresses (with ports), file paths (with `:line:column`), UUIDs, git commits and other hex ids — with a letter or two, home row first.
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd> on macOS) labels everything worth grabbing on screen: links, IP addresses (with ports), file paths (with `:line:column`), UUIDs, git commits and other hex ids, with a letter or two, home row first.
 
 - Type a label to **copy** that text.
 - Hold <kbd>Shift</kbd> on the last letter to **type it at the prompt** instead, or, for a link, to open it.
@@ -152,17 +152,17 @@ The command line you type is coloured too; see [Syntax highlighting](/guide/auto
 
 ## Paste guard
 
-Pasting a command Termwire rates as high or critical risk at a shell prompt — `curl … | sh`, `rm -rf /`, `mkfs`, a force push — first shows what it does and asks. Several lines pasted into a program without bracketed paste are shown before they run, too.
+Pasting a command Termwire rates as high or critical risk at a shell prompt (`curl … | sh`, `rm -rf /`, `mkfs`, a force push) first shows what it does and asks. Several lines pasted into a program without bracketed paste are shown before they run, too.
 
 Turn the risk check off with **Check risky pastes** in **Settings → Terminal → Behaviour**.
 
 ### Risk ratings
 
-Pasted commands, and commands the [local AI](/guide/local-ai) suggests, are rated by a deterministic risk checker that recognizes destructive patterns — recursive deletes, disk writes and formatting, permission changes, firewall flushes, SQL drops, force pushes, `curl … | sh`, fork bombs and more — including inside `sudo`, `sh -c '…'` and `ssh host '…'`. The rating is a hint for you, not a security boundary.
+Pasted commands, and commands the [local AI](/guide/local-ai) suggests, are rated by a deterministic risk checker that recognizes destructive patterns (recursive deletes, disk writes and formatting, permission changes, firewall flushes, SQL drops, force pushes, `curl … | sh`, fork bombs and more) including inside `sudo`, `sh -c '…'` and `ssh host '…'`. The rating is a hint for you, not a security boundary.
 
 ## Password prompts
 
-When a command on a saved host asks for a password — `[sudo] password for me:`, `Password:`, `doas (me@host) password:` — and the host has a saved password (its own or its identity's), Termwire offers it right under the prompt.
+When a command on a saved host asks for a password (`[sudo] password for me:`, `Password:`, `doas (me@host) password:`) and the host has a saved password (its own or its identity's), Termwire offers it right under the prompt.
 
 - <kbd>Mod</kbd>+<kbd>Enter</kbd> (or **Fill**) types it, followed by Enter.
 - <kbd>Esc</kbd> dismisses the offer, and typing answers the prompt yourself as usual.
@@ -177,11 +177,11 @@ A trigger watches the output of your terminals for a regular expression and acts
 
 - **Notify** shows the line, with a link back to the tab;
 - **Ring the bell** rings the tab's bell (a flash or a tone, as set under **Bell**);
-- **Offer a snippet** shows the line with a button that puts the snippet on the prompt — for example, offer a restart snippet when `Connection refused` appears. It is never run on its own.
+- **Offer a snippet** shows the line with a button that puts the snippet on the prompt, for example, offer a restart snippet when `Connection refused` appears. It is never run on its own.
 
 **Hosts** limits a trigger to hosts whose name or a tag contains the text (`prod`); leaving it empty applies it everywhere, local shells included.
 
-Only complete lines of output are checked — with [shell integration](/guide/shell-integration), never the prompt or the command you typed — and not inside full-screen programs. A trigger fires at most once every five seconds per terminal, so a log scrolling past cannot flood the screen. A tab you are not looking at gets a bell when one fires.
+Only complete lines of output are checked (with [shell integration](/guide/shell-integration), never the prompt or the command you typed) and not inside full-screen programs. A trigger fires at most once every five seconds per terminal, so a log scrolling past cannot flood the screen. A tab you are not looking at gets a bell when one fires.
 
 ## Notifications and the bell
 
@@ -194,7 +194,7 @@ Only complete lines of output are checked — with [shell integration](/guide/sh
 
 Run `tmux -CC` (or `tmux -CC attach` to get back to a running session) and Termwire draws tmux natively: its **windows become tabs** in a strip above the terminal and the **panes of a window become terminals of their own**, laid out exactly as tmux lays them out, each with its own scrollback and selection. Everything you type goes to the pane you are in.
 
-- Click a tab to switch windows, **+** for a new window, × to close one; the buttons on the right split the current pane to the right or downwards. tmux's own key bindings and commands work too — Termwire follows what tmux reports.
+- Click a tab to switch windows, **+** for a new window, × to close one; the buttons on the right split the current pane to the right or downwards. tmux's own key bindings and commands work too; Termwire follows what tmux reports.
 - The panes' size follows the terminal's: resize the window or the split and tmux re-lays them out.
 - **Detach** leaves tmux running on the server; so does a dropped connection. `tmux -CC attach` brings everything back, with each pane's recent history.
 
@@ -202,7 +202,7 @@ This needs tmux 3.2 or newer on the server. Turn it off with **tmux integration*
 
 ## Inline images
 
-Programs can draw images with Sixel or the iTerm2 image protocol — `imgcat`, `chafa`, `timg`, `img2sixel`, plots from Python and Jupyter console. Images use up to 64 MB per terminal; when that is used up the oldest are dropped. Turn them off with **Inline images** in **Settings → Terminal → Behaviour**.
+Programs can draw images with Sixel or the iTerm2 image protocol: `imgcat`, `chafa`, `timg`, `img2sixel`, plots from Python and Jupyter console. Images use up to 64 MB per terminal; when that is used up the oldest are dropped. Turn them off with **Inline images** in **Settings → Terminal → Behaviour**.
 
 ## Screen readers
 
@@ -210,13 +210,13 @@ Turn on **Screen reader support** in **Settings → Terminal → Behaviour** so 
 
 ## Drop files to upload
 
-Drag files or folders from your file manager onto an SSH terminal to upload them into the shell's working directory (known with [shell integration](/guide/shell-integration); otherwise the home directory). They go over the session's own connection — no second login — through the same transfers as [file explorer tabs](/guide/sftp), and a file with the same name is kept next to it, not overwritten.
+Drag files or folders from your file manager onto an SSH terminal to upload them into the shell's working directory (known with [shell integration](/guide/shell-integration); otherwise the home directory). They go over the session's own connection (no second login) through the same transfers as [file explorer tabs](/guide/sftp), and a file with the same name is kept next to it, not overwritten.
 
 ## AI in the terminal
 
 With [Local AI](/guide/local-ai) turned on:
 
-- type `# what you want` at the prompt and press <kbd>Enter</kbd> (with [shell integration](/guide/shell-integration), so that `#` lines elsewhere — in a heredoc or a REPL — are left alone). <kbd>Ctrl</kbd>+<kbd>&#96;</kbd> puts the `# ` in front of the line for you, and selected terminal text goes to the model as context;
+- type `# what you want` at the prompt and press <kbd>Enter</kbd> (with [shell integration](/guide/shell-integration), so that `#` lines elsewhere (in a heredoc or a REPL) are left alone). <kbd>Ctrl</kbd>+<kbd>&#96;</kbd> puts the `# ` in front of the line for you, and selected terminal text goes to the model as context;
 - after a command fails, **Fix with AI** in its [block menu](/guide/command-blocks#block-menu) suggests a corrected command from the command and its output.
 
 Everything happens right in the terminal:
@@ -232,11 +232,11 @@ To have `#` lines run as ordinary comments, turn off **Ask AI with #** in **Sett
 
 ## Shell integration
 
-Many features on this page and the next ones — command blocks, background jobs, the history list, the best suggestions — need **shell integration**: a few lines of script that tell Termwire where prompts, commands and output start. It is on by default, loads by itself into local shells, and is offered once per host over SSH. See [Shell integration](/guide/shell-integration).
+Many features on this page and the next ones (command blocks, background jobs, the history list, the best suggestions) need **shell integration**: a few lines of script that tell Termwire where prompts, commands and output start. It is on by default, loads by itself into local shells, and is offered once per host over SSH. See [Shell integration](/guide/shell-integration).
 
 ## Opening files
 
-File names in the output — `ls` listings, `src/main.rs:12:5` in a compiler error, a Python traceback — open in Termwire's [editor](/guide/editor) with <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS), at the line they name. With [shell integration](/guide/shell-integration), `tw open FILE[:LINE]`, `tw folder`, `tw files` and `tw diff A B` do the same from the prompt, also over SSH: the files are opened on the server. See [Opening files](/guide/opening-files).
+File names in the output (`ls` listings, `src/main.rs:12:5` in a compiler error, a Python traceback) open in Termwire's [editor](/guide/editor) with <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS), at the line they name. With [shell integration](/guide/shell-integration), `tw open FILE[:LINE]`, `tw folder`, `tw files` and `tw diff A B` do the same from the prompt, also over SSH: the files are opened on the server. See [Opening files](/guide/opening-files).
 
 ## Default terminal
 

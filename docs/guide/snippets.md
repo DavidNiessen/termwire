@@ -5,7 +5,7 @@ description: Save commands and scripts you use often, with variables, organize t
 
 # Snippets
 
-A **snippet** is a saved command or multi-line script with a description, for example _Restart the web server_. Save the commands you type again and again, or the ones you can never remember, and run them with a click — in the tab you are in, or on many hosts at once.
+A **snippet** is a saved command or multi-line script with a description, for example _Restart the web server_. Save the commands you type again and again, or the ones you can never remember, and run them with a click: in the tab you are in, or on many hosts at once.
 
 Snippets live in the vault (and therefore [sync](/guide/sync)), and can be grouped into **packages**. <kbd>Mod</kbd> is <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.
 
@@ -60,7 +60,7 @@ For interactive work across many machines, see also [broadcast in split panes](/
 
 ## Run a snippet after login
 
-Set a **startup snippet** on a host or group (SSH options) to run it automatically after login — for example `tmux new -A -s main`.
+Set a **startup snippet** on a host or group (SSH options) to run it automatically after login, for example `tmux new -A -s main`.
 
 ## Related
 

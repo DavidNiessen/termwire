@@ -19,7 +19,7 @@ Identity "deploy (prod)" = deploy + key "prod-ed25519" + key "YubiKey"
    web-01           web-02         Production group (inherited by all its hosts)
 ```
 
-Change the identity once — for example to rotate the key — and every host that uses it picks up the change. Put the identity on a group and all hosts in the group use it.
+Change the identity once (for example to rotate the key) and every host that uses it picks up the change. Put the identity on a group and all hosts in the group use it.
 
 ## Identities
 

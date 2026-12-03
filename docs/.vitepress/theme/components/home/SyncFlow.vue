@@ -95,7 +95,7 @@ const DEVICES = [
         <p class="lede" v-reveal="160">
           Changes are sealed on the device before they leave it. Your storage only ever holds
           ciphertext, and hash chains catch rollbacks and missing pieces. There is no Termwire cloud
-          to breach — or to shut down.
+          to breach, or to shut down.
         </p>
       </div>
 

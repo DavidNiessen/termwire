@@ -8,7 +8,7 @@ description: Connect to network equipment and legacy systems over Telnet (RFC 85
 Some switches, routers, embedded devices and legacy systems still only speak Telnet. Termwire includes a Telnet client for them.
 
 ::: danger Telnet is unencrypted
-Everything — including your username and password — travels in clear text. Only use Telnet on trusted networks, for example a dedicated management VLAN, or through an SSH tunnel.
+Everything (including your username and password) travels in clear text. Only use Telnet on trusted networks, for example a dedicated management VLAN, or through an SSH tunnel.
 :::
 
 ## Add a Telnet host
@@ -27,7 +27,7 @@ switch-core,10.0.0.2,23,admin,telnet
 The **Telnet** card in the host (or group) editor has:
 
 - **Enable Telnet**, with a warning that Telnet is unencrypted,
-- **Port** — 23 by default.
+- **Port**: 23 by default.
 
 A host connects over Telnet only when SSH is turned off for it, which is what an import as a Telnet host does; the editor has no switch for that. Turning on **Enable Telnet** for a host that was created in Termwire does not change how it connects.
 

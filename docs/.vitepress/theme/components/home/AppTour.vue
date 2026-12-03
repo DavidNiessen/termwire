@@ -74,7 +74,7 @@ const CHAPTERS: Chapter[] = [
     id: 'vault',
     kicker: 'Vault',
     title: 'Every host, in one encrypted vault.',
-    text: 'Groups pass settings down to their hosts, tags and favourites keep things findable, and the omnibox connects to anything you type — ssh user@host included.',
+    text: 'Groups pass settings down to their hosts, tags and favourites keep things findable, and the omnibox connects to anything you type, ssh user@host included.',
     points: [
       'Per-setting inheritance',
       'Import from ~/.ssh/config, PuTTY, MobaXterm, SecureCRT',
@@ -106,7 +106,7 @@ const CHAPTERS: Chapter[] = [
     id: 'agents',
     kicker: 'AI agents',
     title: 'AI agents, on a short leash.',
-    text: 'Termwire speaks MCP. Claude Code, Cursor, VS Code or Codex can work on your hosts — but every action waits for your approval, and they never see a credential.',
+    text: 'Termwire speaks MCP. Claude Code, Cursor, VS Code or Codex can work on your hosts, but every action waits for your approval, and they never see a credential.',
     points: [
       'Off by default',
       'Per-action approval, read-only mode',

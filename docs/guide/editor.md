@@ -1,11 +1,11 @@
 ---
 title: The editor
-description: Termwire's built-in editor — code with syntax highlighting and language servers, git, Markdown with live preview, JSON and YAML as a tree, and viewers for images, media, PDF, tables, archives and hex, for files on this device and on your servers.
+description: "Termwire's built-in editor: code with syntax highlighting and language servers, git, Markdown with live preview, JSON and YAML as a tree, and viewers for images, media, PDF, tables, archives and hex, for files on this device and on your servers."
 ---
 
 # The editor
 
-Termwire has a code editor built in, so you can fix a file without leaving the terminal — on this device or on any server you reach over SSH. Type `tw notes.txt` in a terminal and the file opens right beside it; on a server, it is read from and saved to the server, with no remote workspace to set up.
+Termwire has a code editor built in, so you can fix a file without leaving the terminal, on this device or on any server you reach over SSH. Type `tw notes.txt` in a terminal and the file opens right beside it; on a server, it is read from and saved to the server, with no remote workspace to set up.
 
 The editor is based on [Monaco](https://microsoft.github.io/monaco-editor/), the editor of VS Code. It is a pane next to your terminal rather than an IDE of its own: a file you open from a terminal opens as a [split](/guide/workspaces) on the terminal's right, in the same tab. The folders (with a search field over them), source control, problems and the outline are views of the [project explorer](/guide/files) on the left.
 
@@ -73,7 +73,7 @@ and then **×**, which closes the pane, asking about unsaved files first. As wit
 - onto **another editor pane** (its header or its middle): it moves there;
 - onto the **edge of any pane**: a new editor pane opens on that side with the file.
 
-A slim **status line** at the foot of each editor pane shows the language (click to change it), the line and column, the selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252) and line endings (LF/CRLF); click any of them to change it. It also shows the file's [language server](#language-servers), or — when a server for the language is known but not installed — **Enable** _Language_ **support**, which [installs it](#enabling-language-support) with one click.
+A slim **status line** at the foot of each editor pane shows the language (click to change it), the line and column, the selection, indentation, encoding (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, Windows 1252) and line endings (LF/CRLF); click any of them to change it. It also shows the file's [language server](#language-servers) or, when a server for the language is known but not installed, **Enable** _Language_ **support**, which [installs it](#enabling-language-support) with one click.
 
 ## Editing
 
@@ -94,7 +94,7 @@ The [project explorer](/guide/files) creates, renames, moves (drag and drop) and
 
 ### Run code in the terminal
 
-- **A terminal beside the editor** (<kbd>Ctrl</kbd>+<kbd>&#96;</kbd>): moves to the terminal of the editor's split, or, if it has none, splits the editor pane and opens a terminal below it in the editor's folder — a local shell, or a new connection to the host for a folder on a server. It is a pane like any other: resize, maximize, move or close it.
+- **A terminal beside the editor** (<kbd>Ctrl</kbd>+<kbd>&#96;</kbd>): moves to the terminal of the editor's split or, if it has none, splits the editor pane and opens a terminal below it in the editor's folder (a local shell, or a new connection to the host for a folder on a server). It is a pane like any other: resize, maximize, move or close it.
 - **Run in the terminal**: <kbd>F5</kbd> (or **Run File in Terminal** in the editor's right-click menu) saves the file and runs it in that terminal with its interpreter: `bash`, `python3`, `node`, `ruby`, `perl`, `php`, `lua`, `Rscript`, `go run`, `pwsh` and more. <kbd>Shift</kbd>+<kbd>F5</kbd> (**Run Selection in Terminal**) types the selected lines, or the cursor's line, into it. Files on a server run on that server.
 - **Run task** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd>, or in the command palette) lists the tasks of the pane's folder and runs the one you pick in the terminal beside the editor: `package.json` scripts (with `npm`, `pnpm`, `yarn` or `bun`, from the lock file), `deno.json` tasks, `composer.json` scripts, `Makefile` targets, `justfile` recipes, and the usual commands of Cargo, Go, Gradle, Maven, CMake and Docker Compose projects. The task run last comes first. Folders on a server get their tasks run on that server.
 
@@ -161,7 +161,7 @@ Language servers work on files on this device. Files on servers get the editor's
 When a file's language has a server Termwire can install, the status line shows **Enable** _Language_ **support** (for example **Enable TypeScript support**). Nothing is downloaded until you click it. Then:
 
 1. The status line shows the progress (**Installing TypeScript support… 42%**); **×** stops it, and what was already downloaded is kept for the next try.
-2. Termwire installs the server into its own folder — never system-wide, and it never touches your own Node.js, npm or `PATH`.
+2. Termwire installs the server into its own folder, never system-wide, and it never touches your own Node.js, npm or `PATH`.
 3. The server starts for the file. If its folder is not trusted yet, Termwire asks first.
 
 If the install fails, a message says why, with **Retry**. **Settings → Editor → Language servers** does the same with **Install**, shows **Update** when a newer version comes with Termwire, and **Remove**; it shows the space each server uses, and **Remove all managed servers** deletes everything Termwire installed.
@@ -234,7 +234,7 @@ Git runs without anything the repository could run on its own: no hooks, file sy
 
 ## Markdown
 
-Markdown files open with a **live preview**: side by side with the source, the preview alone, or the source alone (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> switches; **Settings → Editor → Markdown opens as** chooses the start). The preview follows GitHub-flavoured Markdown — tables, task lists, strikethrough — highlights code blocks, shows images next to the file, and scrolls with the source. Links open in your browser after asking.
+Markdown files open with a **live preview**: side by side with the source, the preview alone, or the source alone (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> switches; **Settings → Editor → Markdown opens as** chooses the start). The preview follows GitHub-flavoured Markdown (tables, task lists, strikethrough), highlights code blocks, shows images next to the file, and scrolls with the source. Links open in your browser after asking.
 
 The toolbar formats the selection: headings, bold, italic, strikethrough, inline code, lists, task lists, quotes, links, images, code blocks, tables and rules.
 

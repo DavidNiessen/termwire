@@ -27,7 +27,7 @@ The sync runs once, when you add the integration. There is no button to sync an 
 
 ## What a sync changes
 
-Hosts are matched to instances by their cloud id. Only a few fields are **provider-managed**: the label, the address, the operating system and the provider's tags. Everything else — credentials, jump hosts, notes, favorites, terminal settings — belongs to you and is never touched.
+Hosts are matched to instances by their cloud id. Only a few fields are **provider-managed**: the label, the address, the operating system and the provider's tags. Everything else (credentials, jump hosts, notes, favorites, terminal settings) belongs to you and is never touched.
 
 - If you have not edited a provider-managed field, it follows the provider.
 - If you edited it (for example renamed a host), your value wins on every later sync.
@@ -36,7 +36,7 @@ Hosts are matched to instances by their cloud id. Only a few fields are **provid
 - Hosts you added to the group by hand are never modified or removed.
 - Any API error aborts the sync without changing anything, so a partial listing can never delete hosts.
 
-Because the integration owns a normal group, you can put shared settings on it — a username, a key, a jump host — and every discovered host [inherits](/concepts/groups-and-inheritance) them.
+Because the integration owns a normal group, you can put shared settings on it (a username, a key, a jump host), and every discovered host [inherits](/concepts/groups-and-inheritance) them.
 
 ## Network behaviour
 

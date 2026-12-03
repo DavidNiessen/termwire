@@ -184,7 +184,7 @@ export const vTilt: Directive<HTMLElement, number | undefined> = {
 
 /**
  * Progress of an element through the viewport: 0 when its top meets the bottom of the viewport,
- * 1 when its bottom meets the top (or, with `mode: 'pin'`, across its own scrollable height —
+ * 1 when its bottom meets the top (or, with `mode: 'pin'`, across its own scrollable height,
  * for sticky sections taller than the viewport).
  */
 export function useScrollProgress(

@@ -5,7 +5,7 @@ description: Encrypted, tamper-evident recordings of SSH, Telnet, serial and loc
 
 # Session logs
 
-Termwire records the output of your terminal sessions — SSH, Telnet, serial and local — into **encrypted session logs**, so you can look up what a command printed yesterday or keep a record of maintenance work.
+Termwire records the output of your terminal sessions (SSH, Telnet, serial and local) into **encrypted session logs**, so you can look up what a command printed yesterday or keep a record of maintenance work.
 
 Session logging is on by default. Open **Logs** in the vault to browse them.
 
@@ -13,8 +13,8 @@ Session logging is on by default. Open **Logs** in the vault to browse them.
 
 - **Find something a command printed:** **Search logs** searches all sessions; open a log and use **Search in log** to search inside it.
 - **Watch a session again:** open the log and choose **Replay**; **Pause** stops it at any point.
-- **Keep a log for good:** **Keep this log** (bookmark it), optionally with a comment. Otherwise only the most recent session per host is kept — see [Retention](#retention).
-- **Share a log:** **Export as .cast (secrets masked)** — see [Export](#export).
+- **Keep a log for good:** **Keep this log** (bookmark it), optionally with a comment. Otherwise only the most recent session per host is kept; see [Retention](#retention).
+- **Share a log:** **Export as .cast (secrets masked)**; see [Export](#export).
 - **Turn logging off or on:** **Settings → Security → Record session logs**. The switch applies to sessions you open afterwards.
 
 ## What is recorded
@@ -32,7 +32,7 @@ Log metadata (host, time, size, device, bookmark) is stored in the vault. The lo
 
 ## Search and replay
 
-- **Search logs** across sessions, or **Search in log** inside one — matching ignores colour and other escape sequences.
+- **Search logs** across sessions, or **Search in log** inside one; matching ignores colour and other escape sequences.
 - **Replay** a session with its original timing, and **Pause** it at any point.
 
 ## Export

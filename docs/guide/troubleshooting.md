@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Fixes for the problems people run into most — tw or command blocks not working, a second device without your hosts, pairing that cannot connect, host-key warnings, shortcuts that go to the terminal, and more.
+description: 'Fixes for the problems people run into most: tw or command blocks not working, a second device without your hosts, pairing that cannot connect, host-key warnings, shortcuts that go to the terminal, and more.'
 ---
 
 # Troubleshooting
@@ -25,7 +25,7 @@ You probably created a **new vault** on it. A new vault starts empty and never m
 - Pairing and backups copy the vault **once**. To keep devices in step you need a [sync target](/guide/sync#sync-targets) on both.
 - Changes are exchanged when you press **Sync now** in **Settings → Sync & backup**. Press it on the device where you made the change, then on the other one.
 - A synced folder (iCloud Drive, Dropbox…) needs its own app to have finished copying the files before the other device can see them.
-- If the target shows a problem (a missing segment, a rollback, a tampered file), Termwire stops applying that device's changes on purpose — see [What the storage sees](/guide/sync#what-the-storage-sees).
+- If the target shows a problem (a missing segment, a rollback, a tampered file), Termwire stops applying that device's changes on purpose; see [What the storage sees](/guide/sync#what-the-storage-sees).
 
 ## Pairing can't reach the other device
 
@@ -39,7 +39,7 @@ Not on the same network at all? Use an [encrypted backup](/guide/sync#encrypted-
 
 ## "Host key changed!"
 
-The server presents a different fingerprint than the one you trusted. Usually the server was reinstalled or its keys were replaced — but it can also mean someone is intercepting the connection. Ask whoever runs the server for the new fingerprint, compare it, and only then choose **Replace and connect**. See [Known hosts](/guide/known-hosts).
+The server presents a different fingerprint than the one you trusted. Usually the server was reinstalled or its keys were replaced, but it can also mean someone is intercepting the connection. Ask whoever runs the server for the new fingerprint, compare it, and only then choose **Replace and connect**. See [Known hosts](/guide/known-hosts).
 
 ## I forgot my master password
 
@@ -47,7 +47,7 @@ Nobody can reset it, but you may still get in with a recovery code, another unlo
 
 ## <kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>Ctrl</kbd>+<kbd>W</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> do something in the terminal instead
 
-On Windows and Linux these keys also mean something to shells and programs, so they go to the terminal while it has focus. Add <kbd>Shift</kbd> — <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> — or change them in **Settings → Shortcuts**. See [Keyboard shortcuts](/guide/keyboard-shortcuts).
+On Windows and Linux these keys also mean something to shells and programs, so they go to the terminal while it has focus. Add <kbd>Shift</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) or change them in **Settings → Shortcuts**. See [Keyboard shortcuts](/guide/keyboard-shortcuts).
 
 ## A background job isn't pinned, or stays pinned after it ended
 

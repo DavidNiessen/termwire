@@ -1,14 +1,14 @@
 ---
 title: Working in the terminal
-description: The terminal features that help most and are easy to miss — command blocks, your command history, editing files with tw, running things in the background with &, split screens and saved commands.
+description: 'The terminal features that help most and are easy to miss: command blocks, your command history, editing files with tw, running things in the background with &, split screens and saved commands.'
 ---
 
 # Working in the terminal
 
-The terminal is where you type commands. Termwire adds a few things on top of a plain terminal that make it much easier to use — but you only find them if you know they are there. This page walks through the ones that help most.
+The terminal is where you type commands. Termwire adds a few things on top of a plain terminal that make it much easier to use, but you only find them if you know they are there. This page walks through the ones that help most.
 
 ::: info Shell integration
-Most of what's on this page needs **shell integration**: a small script Termwire loads into your terminal session. It is always on for terminals on your own computer. For a server, Termwire asks once after you connect — choose **Enable**. [More about it](/guide/shell-integration).
+Most of what's on this page needs **shell integration**: a small script Termwire loads into your terminal session. It is always on for terminals on your own computer. For a server, Termwire asks once after you connect: choose **Enable**. [More about it](/guide/shell-integration).
 :::
 
 ## Commands become blocks
@@ -25,7 +25,7 @@ Each command you run, together with what it printed, becomes a **block**. Long s
 
 Press <kbd>↑</kbd> at an empty prompt: a list of the commands you ran before opens right at the prompt. Keep pressing <kbd>↑</kbd> to go further back, and <kbd>Enter</kbd> to pick one. It includes commands from earlier sessions on the same host.
 
-While you type, Termwire also **suggests** how to finish the command — from your history and from the programs installed on the machine. Press <kbd>→</kbd> to accept a suggestion, or pick one from the list.
+While you type, Termwire also **suggests** how to finish the command: from your history and from the programs installed on the machine. Press <kbd>→</kbd> to accept a suggestion, or pick one from the list.
 
 [Prompt & history](/guide/prompt-and-history) · [Autocomplete](/guide/autocomplete)
 
@@ -37,7 +37,7 @@ Want to change a file? Type `tw` and the file name:
 tw notes.txt
 ```
 
-The file opens in an **editor beside the terminal**. Edit it, save with <kbd>Mod</kbd>+<kbd>S</kbd>, close it — done.
+The file opens in an **editor beside the terminal**. Edit it, save with <kbd>Mod</kbd>+<kbd>S</kbd>, close it, and you are done.
 
 - It works **on servers too**: the file is opened and saved right on the server. No downloading and uploading.
 - `tw app.py:42` jumps straight to line 42.
@@ -57,7 +57,7 @@ Some commands take a while: a backup, a build, a download. Put `&` at the end, a
 
 - Running jobs are **pinned at the top right** of the terminal, with how long they've been running. Click one to see what it prints.
 - The **stop** button ends a job. If it doesn't stop, the button turns into **Force quit**.
-- When a job finishes, what it printed becomes a block among the others — it never gets mixed into what you're typing.
+- When a job finishes, what it printed becomes a block among the others; it never gets mixed into what you're typing.
 
 [Background jobs](/guide/background-jobs)
 
@@ -74,7 +74,7 @@ Commands you type again and again can be saved as **snippets**, with blanks to f
 ## When something goes wrong
 
 - **Typo?** If you type a command that doesn't exist, such as `gti status`, Termwire suggests the right one (`git status`) under the next prompt.
-- **Risky paste?** Pasting something dangerous — like a command that deletes everything — shows what it does and asks first.
+- **Risky paste?** Pasting something dangerous, like a command that deletes everything, shows what it does and asks first.
 - **A program hangs?** <kbd>Ctrl</kbd>+<kbd>C</kbd> stops what's running in the terminal (on a Mac too: it's <kbd>Ctrl</kbd>, not <kbd>⌘</kbd>).
 
 ## Learn more

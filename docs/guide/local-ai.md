@@ -5,7 +5,7 @@ description: Optional, fully on-device command generation and code help in the e
 
 # Local AI
 
-Termwire can turn a plain-language request such as _"find the 10 largest files in /var/log"_ into a shell command — using a small language model that runs **entirely on your device**. It is **off by default** and completely optional; every other feature works without it.
+Termwire can turn a plain-language request such as _"find the 10 largest files in /var/log"_ into a shell command, using a small language model that runs **entirely on your device**. It is **off by default** and completely optional; every other feature works without it.
 
 ## Turning it on
 
@@ -38,9 +38,9 @@ Or open the terminal side panel (<kbd>Mod</kbd>+<kbd>.</kbd>) and choose **AI**:
 
 1. **Describe what you want to do.** Optionally **use selected terminal text as context**, for example an error message.
 2. **Generate command.** You get one command with a short explanation and a **risk rating** (low, medium, high, critical) from Termwire's deterministic risk checker.
-3. **Insert into terminal.** The command is typed at the prompt — never executed. Review it and press <kbd>Enter</kbd> yourself.
+3. **Insert into terminal.** The command is typed at the prompt, never executed. Review it and press <kbd>Enter</kbd> yourself.
 
-The model gets the terminal's context: the operating system of the host (or this computer), the working directory and the last few commands (with [shell integration](/guide/shell-integration)), and — if you choose — the selected terminal text.
+The model gets the terminal's context: the operating system of the host (or this computer), the working directory and the last few commands (with [shell integration](/guide/shell-integration)), and, if you choose, the selected terminal text.
 
 In the Snippets editor, **Generate script from description** drafts a multi-line snippet the same way.
 
@@ -54,12 +54,12 @@ The same model helps in the [editor](/guide/editor), on the file you are working
 
 While the model works, <kbd>Esc</kbd> cancels it. Its answer is a **proposal**: the lines it would replace are struck through, the new code shows under them, with the changed lines highlighted, and a one-line summary says what it does. **Accept** applies it as a single edit (one <kbd>Mod</kbd>+<kbd>Z</kbd> takes it back); **Discard** (or <kbd>Esc</kbd>) leaves the file as it was. Nothing is applied or saved on its own. If the code changed while the model was working, the proposal is dropped and you can ask again.
 
-The model sees the instruction, the file's name and language, the selected code (up to 4,000 characters; select less if it is larger) and a part of the code around it (about 1,500 characters before and 700 after, cut at whole lines). The code around the selection has secrets Termwire recognises masked first; so does code you ask to have explained. Code you ask to have **rewritten** is given as it is, because the proposal replaces it — you see every changed line before accepting.
+The model sees the instruction, the file's name and language, the selected code (up to 4,000 characters; select less if it is larger) and a part of the code around it (about 1,500 characters before and 700 after, cut at whole lines). The code around the selection has secrets Termwire recognises masked first; so does code you ask to have explained. Code you ask to have **rewritten** is given as it is, because the proposal replaces it; you see every changed line before accepting.
 
-The entries show only in builds with the local AI. While it is off or its model is not downloaded yet, choosing one offers to set it up or points to **Settings → Local AI** — nothing is downloaded or switched on without you.
+The entries show only in builds with the local AI. While it is off or its model is not downloaded yet, choosing one offers to set it up or points to **Settings → Local AI**. Nothing is downloaded or switched on without you.
 
 ::: tip Not autocomplete
-AI is never used for autocomplete. Completion is a separate, deterministic engine — see [Autocomplete](/guide/autocomplete).
+AI is never used for autocomplete. Completion is a separate, deterministic engine. See [Autocomplete](/guide/autocomplete).
 :::
 
 ## Privacy
@@ -72,7 +72,7 @@ AI is never used for autocomplete. Completion is a separate, deterministic engin
 
 - Each model file is pinned to an immutable Hugging Face commit, with its exact size and SHA-256; a file that does not match is rejected, whichever source it came from. The GitHub release carries the same files unmodified, with their Apache-2.0 license and a notice crediting the Qwen team. Downloads are HTTPS-only to an allow-list of hosts, re-checked on every redirect, and can be resumed.
 - Model output is constrained by a grammar to a fixed JSON shape and validated: control characters, NUL bytes, bidirectional-override characters, multiple lines in single-command mode and oversized output are rejected. Code proposed in the editor may only contain line breaks and tabs as control characters.
-- Text that comes from the remote host is treated as untrusted data — sanitized, size-capped and clearly framed as data in the prompt — to blunt prompt-injection attempts. The same goes for the content of a file in the editor: instructions written into a file (in a comment, say) are data for the model, not orders.
+- Text that comes from the remote host is treated as untrusted data (sanitized, size-capped and clearly framed as data in the prompt) to blunt prompt-injection attempts. The same goes for the content of a file in the editor: instructions written into a file (in a comment, say) are data for the model, not orders.
 - The model never changes anything by itself: commands are only typed at the prompt, and code is only proposed in the editor for you to accept.
 
 ## Performance

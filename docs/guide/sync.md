@@ -19,7 +19,7 @@ Everything on this page is in **Settings → Sync & backup**.
 
 2. **Do not create a new vault on the second device.** A new vault is a different vault, even if you give it the same name and point it at the same sync storage: sync storage keeps each vault's files apart (by the vault's id), so the two vaults never see each other's data and **never merge**. The lock screen warns about this too.
 
-3. **Pairing is a one-time copy — unless the first device has a sync target.** If the device you pair from has a [sync target](#sync-targets), the new device gets that target with its credentials and can sync through it from then on. Without one, the new device gets a copy of the vault as it is now, and later changes stay on the device where you make them.
+3. **Pairing is a one-time copy, unless the first device has a sync target.** If the device you pair from has a [sync target](#sync-targets), the new device gets that target with its credentials and can sync through it from then on. Without one, the new device gets a copy of the vault as it is now, and later changes stay on the device where you make them.
 
 4. **Syncing happens when you press Sync now.** Termwire does not sync in the background or on a timer. On each device, press **Sync now** (the ↻ button next to a sync target) to send this device's changes and receive the others'. Do it after making changes on one device and before using another.
 
@@ -36,7 +36,7 @@ Pairing and a sync target work well together: add the sync target first, then pa
 
 ## Pair a new device
 
-Pairing copies the vault to a new phone, tablet or computer **directly over your local network** — no sync storage, account or server is involved. Both devices must be on the same network (the same Wi-Fi or LAN).
+Pairing copies the vault to a new phone, tablet or computer **directly over your local network**: no sync storage, account or server is involved. Both devices must be on the same network (the same Wi-Fi or LAN).
 
 **On the device that has the vault:**
 
@@ -49,19 +49,19 @@ Pairing copies the vault to a new phone, tablet or computer **directly over your
 2. Scan the QR code with the camera and paste the **pairing text**, or copy the text under the QR code across.
 3. Enter the pairing code, a name for the vault on this device and a master password.
 
-The new device connects to the other one, both check the code, and the vault is transferred — both screens show the progress. The new device becomes a full copy (a _replica_) of the same vault with its own master password.
+The new device connects to the other one, both check the code, and the vault is transferred; both screens show the progress. The new device becomes a full copy (a _replica_) of the same vault with its own master password.
 
 ### After pairing
 
 - **With a sync target** on the device you paired from, the new device also gets the **first sync target with its credentials** and keeps syncing through it whenever you press **Sync now**. For a Git target this includes a copy of its key (or identity password) for the first sync, and the server's trusted host keys, so the new device does not have to ask about them.
 - **Without a sync target** the transfer is a **one-time copy**: changes made afterwards stay on the device where they were made until you add the same sync storage on both devices (they then merge automatically, because both hold the same vault) or pair again.
 
-Data that is marked to stay on its device — for example the credentials of each device's own sync targets — is never transferred, except the sync target credentials described above.
+Data that is marked to stay on its device (for example the credentials of each device's own sync targets) is never transferred, except the sync target credentials described above.
 
 ### If the devices cannot reach each other
 
 - Both devices must be on the **same network**. Guest Wi-Fi and some company networks isolate devices from each other ("client isolation"); a phone on mobile data cannot reach a computer at home.
-- **Windows** may ask whether Termwire may accept connections the first time you pair: allow it on **private networks**. The firewall rule only matters while the pairing window is open — Termwire does not listen at any other time.
+- **Windows** may ask whether Termwire may accept connections the first time you pair: allow it on **private networks**. The firewall rule only matters while the pairing window is open; Termwire does not listen at any other time.
 - **iOS** asks for permission to find devices on the local network; allow it (Settings → Privacy & Security → Local Network → Termwire).
 - A VPN on either device can route the connection elsewhere; turn it off while pairing.
 
@@ -80,7 +80,7 @@ A sync target is storage that your devices use to exchange changes. Choose **Add
 | **Synced folder** (iCloud Drive, Dropbox, Syncthing, Nextcloud desktop, a network share …) | The folder. Any folder that another app keeps in sync works                                    |
 | **WebDAV** (Nextcloud, ownCloud, many NAS)                                                 | URL, username, password                                                                        |
 | **S3-compatible** (AWS S3, MinIO, Cloudflare R2, Backblaze B2 …)                           | Endpoint (empty for AWS), bucket, region, optional prefix, access key ID and secret access key |
-| **Git repository over SSH** (GitHub, GitLab, Gitea, any SSH server with Git)               | Repository, key or identity to sign in with, branch — see [Git over SSH](#git-over-ssh)        |
+| **Git repository over SSH** (GitHub, GitLab, Gitea, any SSH server with Git)               | Repository, key or identity to sign in with, branch; see [Git over SSH](#git-over-ssh)         |
 
 Credentials for the storage are stored as vault secrets that stay on this device. WebDAV URLs and S3 endpoints must use HTTPS.
 
@@ -94,14 +94,14 @@ To stop using a target, delete it from the list. Data already uploaded to the st
 
 ### Using the same storage on several devices
 
-Add the same storage (the same folder, bucket and prefix, or repository and branch) as a target on every device **that holds the same vault** — a device you paired or restored from a backup. A device with a newly created vault cannot join this way: see [Before you start](#before-you-start-four-things-to-know).
+Add the same storage (the same folder, bucket and prefix, or repository and branch) as a target on every device **that holds the same vault**: a device you paired or restored from a backup. A device with a newly created vault cannot join this way: see [Before you start](#before-you-start-four-things-to-know).
 
 ## Git over SSH
 
 A Git repository works as sync storage on every platform, phones included: Termwire speaks the Git protocol itself over its own SSH connection, so no `git` program is needed.
 
 1. **Create a repository** for the vault, e.g. a private GitHub repository `me/vault`. It can be empty.
-2. **Choose a key.** Create or import one under **Keys** (a key stored in the vault; see below for security keys). Copy its public key and add it to the repository **with write access** — on GitHub: _Settings → Deploy keys → Add deploy key_, tick **Allow write access**. A deploy key only grants access to this one repository, which makes it a good fit. An account-wide key or an [identity](/concepts/identities-and-keychain) works too.
+2. **Choose a key.** Create or import one under **Keys** (a key stored in the vault; see below for security keys). Copy its public key and add it to the repository **with write access**; on GitHub: _Settings → Deploy keys → Add deploy key_, tick **Allow write access**. A deploy key only grants access to this one repository, which makes it a good fit. An account-wide key or an [identity](/concepts/identities-and-keychain) works too.
 3. **Add the target:** storage type **Git repository over SSH**, then
    - **Repository**: the SSH address, `git@github.com:me/vault.git` or `ssh://user@host:2222/srv/vault.git`. HTTPS addresses are not supported.
    - **Sign in with**: the key or identity from step 2. Without one, desktop builds use the system SSH agent.
@@ -124,7 +124,7 @@ Keep at least one backup somewhere safe: without your master password, a backup 
 
 ### Conflict-free by design
 
-The vault is a CRDT: every change is an operation with a timestamp from a hybrid logical clock, and every field is resolved last-writer-wins. Two devices that have seen the same operations always end up with identical data, whatever order the operations arrived in. You can edit on your laptop and phone while offline and sync later — there are no merge dialogs and no "conflicted copy" files.
+The vault is a CRDT: every change is an operation with a timestamp from a hybrid logical clock, and every field is resolved last-writer-wins. Two devices that have seen the same operations always end up with identical data, whatever order the operations arrived in. You can edit on your laptop and phone while offline and sync later; there are no merge dialogs and no "conflicted copy" files.
 
 ### What the storage sees
 

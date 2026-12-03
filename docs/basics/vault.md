@@ -5,7 +5,7 @@ description: What the vault is, how you open and lock it, why nobody can reset a
 
 # Your vault
 
-Everything you save in Termwire — your servers, passwords, keys, saved commands and settings — is kept in your **vault**. Think of it as a locked safe that lives on this device.
+Everything you save in Termwire (your servers, passwords, keys, saved commands and settings) is kept in your **vault**. Think of it as a locked safe that lives on this device.
 
 - It is **encrypted**: without your master password (or another way to unlock it), the file is unreadable.
 - It is **on your device**, not in a cloud. Termwire has no servers, and nobody else has a copy.
@@ -20,7 +20,7 @@ The first time you start Termwire it asks you to **Create your vault**:
 3. If your device offers it, turn on **Unlock with Windows Hello**, **Touch ID** or **this device**, so you can open the vault with your face, fingerprint or device PIN instead of typing the password.
 
 ::: warning Already using Termwire on another device?
-Don't create a new vault — choose **Pair this device instead**. A new vault starts empty and never merges with the one you already have. See [Using several devices](/basics/devices).
+Don't create a new vault; choose **Pair this device instead**. A new vault starts empty and never merges with the one you already have. See [Using several devices](/basics/devices).
 :::
 
 ## Opening and locking
@@ -32,7 +32,7 @@ The vault **locks itself** after 15 minutes without use, when your computer goes
 ## Never lose access
 
 ::: danger Nobody can reset your master password
-Not the Termwire developers, not anyone. That is what keeps your data private — but it also means a forgotten password can't be "recovered" by email.
+Not the Termwire developers, not anyone. That is what keeps your data private, but it also means a forgotten password can't be "recovered" by email.
 :::
 
 Do at least one of these, today:
@@ -44,7 +44,7 @@ Do at least one of these, today:
 
 ## Several vaults
 
-You can keep more than one vault — for example one for work and one for home. Click the vault card at the top of the sidebar to switch between them or create another. Vaults are completely separate: nothing in one is visible from the other.
+You can keep more than one vault, for example one for work and one for home. Click the vault card at the top of the sidebar to switch between them or create another. Vaults are completely separate: nothing in one is visible from the other.
 
 ## Learn more
 

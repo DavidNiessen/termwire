@@ -9,7 +9,7 @@ A handful of habits get you around Termwire much faster. <kbd>Mod</kbd> below me
 
 ## The command palette
 
-Press <kbd>Mod</kbd>+<kbd>K</kbd> and start typing. The **command palette** finds hosts, open tabs, snippets and almost every action in the app — "lock", "split", "theme", "guide"… If you remember one shortcut, make it this one.
+Press <kbd>Mod</kbd>+<kbd>K</kbd> and start typing. The **command palette** finds hosts, open tabs, snippets and almost every action in the app: "lock", "split", "theme", "guide"… If you remember one shortcut, make it this one.
 
 ## Shortcuts worth learning
 
@@ -25,16 +25,16 @@ Press <kbd>Mod</kbd>+<kbd>K</kbd> and start typing. The **command palette** find
 | <kbd>Mod</kbd>+<kbd>,</kbd>                                               | Settings                                      |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                              | Lock the vault                                |
 
-Outside a Mac, keys like <kbd>Ctrl</kbd>+<kbd>T</kbd> or <kbd>Ctrl</kbd>+<kbd>W</kbd> also mean something to programs in the terminal, so they go to the terminal while it has focus; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> always work. Every shortcut can be changed in **Settings → Shortcuts** — see [Keyboard shortcuts](/guide/keyboard-shortcuts) for the full list.
+Outside a Mac, keys like <kbd>Ctrl</kbd>+<kbd>T</kbd> or <kbd>Ctrl</kbd>+<kbd>W</kbd> also mean something to programs in the terminal, so they go to the terminal while it has focus; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> always work. Every shortcut can be changed in **Settings → Shortcuts**; see [Keyboard shortcuts](/guide/keyboard-shortcuts) for the full list.
 
 ## Find a setting
 
-**Settings** has a search field at the top: type what you're looking for — "font", "lock", "bell" — and it shows only the settings that match, across all sections.
+**Settings** has a search field at the top: type what you're looking for ("font", "lock", "bell") and it shows only the settings that match, across all sections.
 
 ## Make it yours
 
 - **Look**: **Settings → Appearance** has themes, fonts, colours and animated or picture backgrounds. [Themes & appearance](/guide/appearance)
-- **Language**: Termwire speaks English and German — **Settings → General → Language**.
+- **Language**: Termwire speaks English and German; change it in **Settings → General → Language**.
 - **Text size**: <kbd>Mod</kbd>+<kbd>=</kbd> and <kbd>Mod</kbd>+<kbd>-</kbd> make the terminal text bigger or smaller (or hold <kbd>Mod</kbd> and scroll); <kbd>Mod</kbd>+<kbd>0</kbd> resets it.
 
 ## On a phone or tablet

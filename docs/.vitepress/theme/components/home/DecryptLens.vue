@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 /**
- * "Ciphertext until you unlock it": a vault table drawn twice — sealed records underneath and
+ * "Ciphertext until you unlock it": a vault table drawn twice: sealed records underneath and
  * the plaintext on top, visible only inside a lens that follows the pointer (or drifts on its own
  * when nobody is pointing). Touching or clicking unlocks the whole vault for a moment.
  */
@@ -118,7 +118,7 @@ onBeforeUnmount(() => {
         <h2 class="h-section" v-reveal="80">Ciphertext, until you say so.</h2>
         <p class="lede" v-reveal="160">
           Hosts, keys, passwords and snippets are sealed record by record with XChaCha20-Poly1305.
-          The vault key is wrapped by Argon2id and your OS key store — and it never reaches the
+          The vault key is wrapped by Argon2id and your OS key store, and it never reaches the
           interface you are looking at.
         </p>
         <dl class="specs" v-reveal="240">

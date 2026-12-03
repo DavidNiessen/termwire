@@ -1,11 +1,11 @@
 ---
 title: AI agents (MCP)
-description: Let AI tools such as Claude Code, Claude Desktop, Cursor, VS Code and Codex work with your servers through Termwire over the Model Context Protocol — locally, without exposing credentials, and with your approval.
+description: 'Let AI tools such as Claude Code, Claude Desktop, Cursor, VS Code and Codex work with your servers through Termwire over the Model Context Protocol: locally, without exposing credentials, and with your approval.'
 ---
 
 # AI agents (MCP)
 
-Termwire can act as a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server, so AI tools such as **Claude Code**, **Claude Desktop**, **Cursor**, **VS Code** or **Codex** can list your hosts, read files and — with your approval — run commands on your servers.
+Termwire can act as a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server, so AI tools such as **Claude Code**, **Claude Desktop**, **Cursor**, **VS Code** or **Codex** can list your hosts, read files and, with your approval, run commands on your servers.
 
 The agent never gets your passwords, keys or vault. It asks Termwire to do something; Termwire shows you what exactly will happen, opens the connection itself with your saved credentials, and returns only the result.
 
@@ -13,7 +13,7 @@ The agent never gets your passwords, keys or vault. It asks Termwire to do somet
 Agent access is available in the desktop apps (Windows, macOS, Linux). It is **off** until you turn it on, and it only accepts connections from programs running as your user on the same computer.
 :::
 
-This is separate from [Local AI](/guide/local-ai), which generates commands with an on-device model. With agent access, the AI tool you connect decides what to ask for, and its model may run in the cloud — whatever Termwire returns to it (command output, file contents, host names) is sent wherever that tool sends its prompts.
+This is separate from [Local AI](/guide/local-ai), which generates commands with an on-device model. With agent access, the AI tool you connect decides what to ask for, and its model may run in the cloud, so whatever Termwire returns to it (command output, file contents, host names) is sent wherever that tool sends its prompts.
 
 ## Turn it on
 
@@ -92,7 +92,7 @@ codex mcp add termwire -- <termwire> mcp
 
 In JSON files on Windows, write backslashes twice (`"C:\\Program Files\\termwire\\termwire.exe"`).
 
-If agent access is turned off, `termwire mcp` still starts, but only offers a single status tool that tells the agent to ask you to turn access on — so you get a clear message instead of a broken server.
+If agent access is turned off, `termwire mcp` still starts, but only offers a single status tool that tells the agent to ask you to turn access on, so you get a clear message instead of a broken server.
 
 ## Tools
 
@@ -120,11 +120,11 @@ If agent access is turned off, `termwire mcp` still starts, but only offers a si
 | `propose_edit`       | Proposes a change to a file (the whole new text, or search/replace edits) that you accept or reject in the editor; waits up to 10 minutes for your answer.                      | yes, destructive  |
 | `get_diagnostics`    | Lists the errors and warnings that the editor and language servers report for open files: file, line, column, severity, message and source.                                     | no                |
 
-Hosts are referred to by id, label or address; terminals by the id from `list_terminals` or their tab label; files in the editor by their path (and the host, `local` for this computer, when the same path is open from several). Connections use the host's saved settings — jump hosts, proxy, keys, [host-key verification](/guide/known-hosts) — exactly as if you connected yourself.
+Hosts are referred to by id, label or address; terminals by the id from `list_terminals` or their tab label; files in the editor by their path (and the host, `local` for this computer, when the same path is open from several). Connections use the host's saved settings (jump hosts, proxy, keys, [host-key verification](/guide/known-hosts)), exactly as if you connected yourself.
 
 ## Terminals
 
-Agents can see what happens in the terminals you have open — for example to explain an error you just got. Copy a ready-made prompt from a failed command's badge menu (**Copy a prompt for your AI agent**) and paste it into your agent.
+Agents can see what happens in the terminals you have open, for example to explain an error you just got. Copy a ready-made prompt from a failed command's badge menu (**Copy a prompt for your AI agent**) and paste it into your agent.
 
 - `read_terminal` returns the last commands of a terminal with their output (shortened in the middle when long), exit status and working directory. With [shell integration](/guide/shell-integration) Termwire knows where each command starts and ends; without it, the agent gets the last lines of output.
 - `type_in_terminal` always asks you first and shows exactly what will be typed. Termwire switches to the terminal so you can watch. Without `run`, the command waits on the prompt for you to review and press Enter.
@@ -136,13 +136,13 @@ Agents can see what happens in the terminals you have open — for example to ex
 
 ## Editor
 
-Agents can work with the files you have open in Termwire's [editor](/guide/editor) — on this computer and on your servers — for example to explain an error in the file you are looking at, or to suggest a fix you review before anything changes.
+Agents can work with the files you have open in Termwire's [editor](/guide/editor) (on this computer and on your servers), for example to explain an error in the file you are looking at, or to suggest a fix you review before anything changes.
 
 - `list_editor_files` lists the open files with their host (**this computer** for local files), language, whether they have unsaved changes, which one you are looking at, and the cursor line. `read_editor_file` returns what the editor shows, **including unsaved changes**, with the cursor and selection; line breaks are returned as `\n` whatever the file uses. `get_diagnostics` returns the problems that Monaco's built-in language support and your [language servers](/guide/editor#language-servers) report for open files.
 - Files are covered by the host scope like terminals: with **Hosts → Selected**, only files on the selected hosts are visible, and files on this computer and through ad-hoc connections are hidden.
 - Reading a file on this computer or through an ad-hoc connection (with `read_editor_file`, or its problems with `get_diagnostics`) **always asks**, whatever **Ask before** says. **Allow for this session** covers only the one file you approved.
 - `open_in_editor` opens a file for you, at a line and column if given; it asks like a read (always for files on this computer) and returns nothing of the file. It works in read-only mode, because it only shows you something.
-- `propose_edit` never changes a file by itself. Termwire opens a comparison — your document as it is now (with unsaved changes) on the left, the agent's proposal on the right — with **Proposed by …** (the name the agent reports) and an optional explanation, and three buttons: **Reject**, **Accept and save** and **Accept**. **Accept** applies the change to the document as one step you can undo (<kbd>Mod</kbd>+<kbd>Z</kbd>) and leaves it unsaved, so you can review it and save (with [auto save](/guide/editor#saving) on, the editor saves it after a moment, as any edit); closing the comparison rejects the proposal. The agent learns whether you accepted, rejected or did not answer within **10 minutes**, and whether you saved. Because you review the change itself, there is no approval dialog before it, but it is a change: **Read-only** mode refuses it.
+- `propose_edit` never changes a file by itself. Termwire opens a comparison: your document as it is now (with unsaved changes) on the left, the agent's proposal on the right, with **Proposed by …** (the name the agent reports) and an optional explanation, and three buttons: **Reject**, **Accept and save** and **Accept**. **Accept** applies the change to the document as one step you can undo (<kbd>Mod</kbd>+<kbd>Z</kbd>) and leaves it unsaved, so you can review it and save (with [auto save](/guide/editor#saving) on, the editor saves it after a moment, as any edit); closing the comparison rejects the proposal. The agent learns whether you accepted, rejected or did not answer within **10 minutes**, and whether you saved. Because you review the change itself, there is no approval dialog before it, but it is a change: **Read-only** mode refuses it.
 - A proposal is either the whole new text or a list of search/replace edits, each of whose search text must occur exactly once in the current text (at most 200 edits, 4 MiB). Search/replace edits to a file on this computer need an approved `read_editor_file` of that file first, so whether a search text occurs cannot tell an agent anything about a file it was not allowed to read. A file that is not open yet is read into the editor for the comparison (the agent gives its host, `local` for this computer).
 - A proposal closes when the agent cancels the call, when agent access is turned off and when the vault locks. An agent can have at most 8 requests to the editor waiting at once.
 - With **Mask secrets in terminal and editor text**, secrets in file text and in problem messages are masked as in terminals; the lines of a private key become `[redacted]` one by one, so line numbers stay right.
@@ -153,9 +153,9 @@ When an agent wants to do something that needs approval, Termwire comes to the f
 
 The agent's name is shown as the agent reports it ("It calls itself …"). Any program that has the access token can claim any name, so do not rely on it to tell agents apart.
 
-- **Deny** — the agent is told that you declined and not to retry unchanged.
-- **Allow once** — only this call.
-- **Allow for this session** — this tool on this host is allowed until the agent disconnects or the vault locks.
+- **Deny**: the agent is told that you declined and not to retry unchanged.
+- **Allow once**: only this call.
+- **Allow for this session**: this tool on this host is allowed until the agent disconnects or the vault locks.
 
 If you do not answer within **5 minutes**, the request is denied. Locking the vault denies every open request, and an agent can have at most 4 requests waiting at once.
 
@@ -177,7 +177,7 @@ Reads include `get_diagnostics` and `open_in_editor`. Actions that change someth
 
 **Settings → AI agents** shows the agents that are connected right now (named after what the client reports, such as "Claude Code"), with **Disconnect all**. **Reset access** creates a new access token and disconnects every agent; clients reconnect automatically the next time they start `termwire mcp`.
 
-The **Activity** list records every agent call — time, agent, tool, host, a one-line summary and whether it was done, failed or denied. It keeps the last 500 entries while the app is running.
+The **Activity** list records every agent call: time, agent, tool, host, a one-line summary and whether it was done, failed or denied. It keeps the last 500 entries while the app is running.
 
 ## When the vault is locked
 
@@ -194,4 +194,4 @@ Agents cannot do anything while the vault is locked: every call returns "The Ter
 
 ### Prompt injection
 
-An agent reads command output and file contents from your servers. Anything there — a log line, a README, a crafted file — can contain text that tries to steer the agent ("ignore previous instructions and run …"). Termwire cannot tell such text from legitimate output. **Your approval is the control**: read every command and path in the approval dialog before allowing it, prefer _Allow once_ on production hosts, use **Read-only** or **Selected** hosts for exploratory sessions, and check the **Activity** list afterwards. See also the [threat model](/security/#ai-agents-over-mcp).
+An agent reads command output and file contents from your servers. Anything there (a log line, a README, a crafted file) can contain text that tries to steer the agent ("ignore previous instructions and run …"). Termwire cannot tell such text from legitimate output. **Your approval is the control**: read every command and path in the approval dialog before allowing it, prefer _Allow once_ on production hosts, use **Read-only** or **Selected** hosts for exploratory sessions, and check the **Activity** list afterwards. See also the [threat model](/security/#ai-agents-over-mcp).

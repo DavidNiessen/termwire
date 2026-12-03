@@ -1,11 +1,11 @@
 ---
 title: Viewers
-description: How Termwire shows files that are not code — images (with simple edits), video, audio, PDF, tables, logs that follow as they grow, Jupyter notebooks, ZIP and TAR archives, and a hex editor for everything else — on this device and on your servers.
+description: 'How Termwire shows files that are not code: images (with simple edits), video, audio, PDF, tables, logs that follow as they grow, Jupyter notebooks, ZIP and TAR archives, and a hex editor for everything else, on this device and on your servers.'
 ---
 
 # Viewers
 
-Not every file is text. When you open an image, a PDF, a spreadsheet-like CSV, a log, a ZIP file or a program, Termwire's [editor](/guide/editor) shows it in a **viewer** made for it, so you can look at it without leaving the terminal — also when the file is on a server. **Open as text** or **Show as hex** is always one click away, in the file's ⋯ menu. On this page <kbd>Mod</kbd> means <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.
+Not every file is text. When you open an image, a PDF, a spreadsheet-like CSV, a log, a ZIP file or a program, Termwire's [editor](/guide/editor) shows it in a **viewer** made for it, so you can look at it without leaving the terminal, also when the file is on a server. **Open as text** or **Show as hex** is always one click away, in the file's ⋯ menu. On this page <kbd>Mod</kbd> means <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.
 
 You open these files like any other: with `tw` in a terminal, by <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+clicking a name, or from the project explorer (see [Opening files](/guide/opening-files)).
 
@@ -27,7 +27,7 @@ Markdown, JSON and YAML open in the editor with a preview or a tree beside the t
 
 ## Follow a log file
 
-Run `tw log server.log` in a terminal with [shell integration](/guide/shell-integration), or choose **Follow as log** in a text file's ⋯ menu. The log viewer opens at the end of the file and keeps adding new lines as they are written, like `tail -f` — on this device or on a server. Type in the filter to show only the lines you care about; errors and warnings are coloured.
+Run `tw log server.log` in a terminal with [shell integration](/guide/shell-integration), or choose **Follow as log** in a text file's ⋯ menu. The log viewer opens at the end of the file and keeps adding new lines as they are written, like `tail -f`, on this device or on a server. Type in the filter to show only the lines you care about; errors and warnings are coloured.
 
 Text files over 64 MB always open in the log viewer, read-only.
 
@@ -52,7 +52,7 @@ Save with **Save** or <kbd>Mod</kbd>+<kbd>S</kbd>, like any file: the edited ima
 Notebooks (`.ipynb`) open read-only in the **notebook viewer**: Markdown cells rendered like the [Markdown preview](/guide/editor#markdown) (with their attached images), code cells highlighted in the notebook's language with their execution counts (`In [3]:`), and their outputs:
 
 - streams and plain text (standard error tinted), with terminal colours shown and other escape codes removed;
-- images (PNG, JPEG, GIF, WebP, SVG — SVG as an image, so scripts in it never run);
+- images (PNG, JPEG, GIF, WebP, SVG, shown as an image so scripts in it never run);
 - HTML outputs, such as pandas tables, sanitised: scripts, styles, frames, forms and event handlers are removed, and images load only when they are embedded in the notebook;
 - Markdown and JSON outputs;
 - errors with their tracebacks in colour.

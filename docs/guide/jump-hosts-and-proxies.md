@@ -21,7 +21,7 @@ you ──▶ bastion-eu ──▶ bastion-internal ──▶ 10.0.0.5
 
 How it works:
 
-- Termwire connects to the first hop, then opens a `direct-tcpip` channel through it to the next hop, and so on — the same mechanism as OpenSSH's `ProxyJump`. No agent or port forward is needed on the bastion.
+- Termwire connects to the first hop, then opens a `direct-tcpip` channel through it to the next hop, and so on, the same mechanism as OpenSSH's `ProxyJump`. No agent or port forward is needed on the bastion.
 - **Every hop** gets its own host-key verification and authentication with that hop's own credentials, so each bastion can use a different user and key.
 - The connect timeout (15 seconds, or `ConnectTimeout` from an imported `~/.ssh/config`) applies per hop and pauses while a prompt (for example a host-key confirmation or a security-key touch) waits for you.
 
@@ -48,6 +48,6 @@ Host names are always sent to the proxy **unresolved**, so DNS resolution happen
 
 ## Combining both
 
-Proxy and jump hosts combine: the proxy is used to reach the first hop, then the chain continues through SSH. Every host-key check and every authentication still happens end-to-end between Termwire and each SSH server — the proxy only sees encrypted SSH traffic.
+Proxy and jump hosts combine: the proxy is used to reach the first hop, then the chain continues through SSH. Every host-key check and every authentication still happens end-to-end between Termwire and each SSH server; the proxy only sees encrypted SSH traffic.
 
 **See also:** [Known hosts](/guide/known-hosts) · [Groups & inheritance](/concepts/groups-and-inheritance) · [Port forwarding](/guide/port-forwarding)

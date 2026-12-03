@@ -1,11 +1,11 @@
 ---
 title: Project explorer
-description: A panel beside the terminal and the editor that follows the folder you are in, on this device or over SSH — open files beside the terminal, search the folder, see and commit git changes, the problems of open files and the outline of a file, cd and insert paths.
+description: 'A panel beside the terminal and the editor that follows the folder you are in, on this device or over SSH: open files beside the terminal, search the folder, see and commit git changes, the problems of open files and the outline of a file, cd and insert paths.'
 ---
 
 # Project explorer
 
-The project explorer is a folder tree on the left of your terminal, like the sidebar of a code editor. It shows the folder the terminal is in and follows it as you `cd` around, so the files you are working on are always one click away — on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal — an editor on its own — it shows the editor's folder.
+The project explorer is a folder tree on the left of your terminal, like the sidebar of a code editor. It shows the folder the terminal is in and follows it as you `cd` around, so the files you are working on are always one click away, on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal (an editor on its own) it shows the editor's folder.
 
 Click a file to open it in the [editor](/guide/editor) beside the terminal. Its top bar switches between four views: **Files** (with a search field above the folder), **Source control** (which counts the changed files of the folder's repository), **Problems** (which counts the errors and warnings of the open files) and **Outline**; the **✕** closes it.
 

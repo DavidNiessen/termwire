@@ -11,13 +11,13 @@ A **server** is simply another computer you work on from a distance: a web serve
 
 1. Open **Hosts** in the sidebar and choose **New host**.
 2. Fill in:
-   - **Address** — the server's name or IP address, such as `example.com` or `192.168.1.10`;
-   - **Port** — leave it at `22` unless you were told otherwise;
-   - **Username** — the account on the server;
+   - **Address**: the server's name or IP address, such as `example.com` or `192.168.1.10`;
+   - **Port**: leave it at `22` unless you were told otherwise;
+   - **Username**: the account on the server;
    - **Password**, if you log in with one. It is stored encrypted in your [vault](/basics/vault).
-3. That's it — changes are saved as you type. **Double-click** the host to connect (on a phone, tap it).
+3. That's it: changes are saved as you type. **Double-click** the host to connect (on a phone, tap it).
 
-Have a lot of servers already set up in another app? **Import** brings them in — see [Importing](/guide/importing).
+Have a lot of servers already set up in another app? **Import** brings them in; see [Importing](/guide/importing).
 
 ## Or just type where you want to go
 
@@ -33,11 +33,11 @@ The new-tab dialog also lists your **recent connections**: press <kbd>Enter</kbd
 
 Every server has a unique **fingerprint**. The first time you connect, Termwire shows it and asks **Verify host key**:
 
-- **Trust and connect** — remember this server and connect. Choose this when you trust the server (ideally after comparing the fingerprint with the one your server provider or administrator shows you).
-- **Connect once** — connect without remembering it.
-- **Disconnect** — stop.
+- **Trust and connect**: remember this server and connect. Choose this when you trust the server (ideally after comparing the fingerprint with the one your server provider or administrator shows you).
+- **Connect once**: connect without remembering it.
+- **Disconnect**: stop.
 
-If a server you trusted ever shows a **different** fingerprint, Termwire stops with **Host key changed!**. That can mean the server was reinstalled — or that someone is intercepting your connection. Ask whoever runs the server before you continue.
+If a server you trusted ever shows a **different** fingerprint, Termwire stops with **Host key changed!**. That can mean the server was reinstalled, or that someone is intercepting your connection. Ask whoever runs the server before you continue.
 
 ## "Enable shell integration?"
 

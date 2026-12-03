@@ -1,6 +1,6 @@
 ---
 title: Opening files
-description: Open a file from the terminal in Termwire's editor — type tw and a file name, or Ctrl/⌘+click a file name in the output — on this device and on your servers, use Termwire as $EDITOR with --wait, and open files from any program with the termwire command.
+description: Open a file from the terminal in Termwire's editor (type tw and a file name, or Ctrl/⌘+click a file name in the output) on this device and on your servers, use Termwire as $EDITOR with --wait, and open files from any program with the termwire command.
 ---
 
 # Opening files
@@ -11,7 +11,7 @@ Type `tw` and a file name in a terminal, and the file opens in Termwire's [edito
 tw notes.txt
 ```
 
-You can also <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) any file name the terminal prints — in the output of `ls`, a compiler error or `git status` — to open it. On this page <kbd>Mod</kbd> means <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.
+You can also <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) any file name the terminal prints (in the output of `ls`, a compiler error or `git status`) to open it. On this page <kbd>Mod</kbd> means <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.
 
 ## Open a file with `tw`
 
@@ -82,7 +82,7 @@ If another command named `tw` already exists in your shell, Termwire leaves it a
 
 ### Why other programs can't open files
 
-`tw` only prints a terminal escape sequence that carries the session's secret shell-integration token. Other output that passes through the terminal — a `cat` of a file, a page fetched with `curl` — does not have the token, so it cannot open files in Termwire.
+`tw` only prints a terminal escape sequence that carries the session's secret shell-integration token. Other output that passes through the terminal (a `cat` of a file, a page fetched with `curl`) does not have the token, so it cannot open files in Termwire.
 
 ## Waiting for the file: Termwire as your `$EDITOR`
 

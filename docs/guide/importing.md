@@ -10,8 +10,8 @@ Already have your servers set up in another SSH client or in `~/.ssh/config`? Im
 ## Import a file
 
 1. **Hosts → Import → File.** (With no hosts yet, the empty **Hosts** view offers **Import** too.)
-2. Choose a file — `~/.ssh/config` is offered automatically when it exists. Termwire **detects the format** (UTF-8 or UTF-16 with BOM).
-3. Read the summary — hosts, groups, keys and known hosts imported, plus any warnings — and you are done.
+2. Choose a file: `~/.ssh/config` is offered automatically when it exists. Termwire **detects the format** (UTF-8 or UTF-16 with BOM).
+3. Read the summary (hosts, groups, keys and known hosts imported, plus any warnings) and you are done.
 
 Imports add to your vault; within one import, hosts are de-duplicated by address, port and username. To import both your hosts and the keys you trust, import `~/.ssh/config` and then `~/.ssh/known_hosts`.
 
@@ -52,7 +52,7 @@ reg export HKCU\Software\SimonTatham\PuTTY putty.reg
 
 ### MobaXterm and SecureCRT
 
-Folders become nested groups. Passwords stored by these programs are encrypted with their own master passwords and **cannot** be imported — the summary tells you how many were skipped. MobaXterm's SSH gateway (jump host) settings are not imported; add jump hosts afterwards.
+Folders become nested groups. Passwords stored by these programs are encrypted with their own master passwords and **cannot** be imported; the summary tells you how many were skipped. MobaXterm's SSH gateway (jump host) settings are not imported; add jump hosts afterwards.
 
 ### CSV
 

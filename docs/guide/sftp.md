@@ -1,13 +1,13 @@
 ---
 title: File explorer & SFTP
-description: File explorer tabs for this device and your hosts over SFTP — open as many as you like, split them like terminals (also next to terminals) to copy between places, multi-select, drag and drop (also from your file manager), transfers with resume, permissions and edit-and-upload.
+description: 'File explorer tabs for this device and your hosts over SFTP: open as many as you like, split them like terminals (also next to terminals) to copy between places, multi-select, drag and drop (also from your file manager), transfers with resume, permissions and edit-and-upload.'
 ---
 
 # File explorer & SFTP
 
-A **file explorer tab** shows the files of **this device** or of any saved host, like Explorer or Finder inside Termwire. Use it to browse a server, and to copy files between your computer and a server — or between two servers — by dragging them from one pane to the other. Files on a host are read and written over **SFTP**, through the host's saved connection settings (jump hosts, proxy, credentials), so there is nothing extra to set up.
+A **file explorer tab** shows the files of **this device** or of any saved host, like Explorer or Finder inside Termwire. Use it to browse a server, and to copy files between your computer and a server (or between two servers) by dragging them from one pane to the other. Files on a host are read and written over **SFTP**, through the host's saved connection settings (jump hosts, proxy, credentials), so there is nothing extra to set up.
 
-File explorers are tabs like terminals: open as many as you like, rename them, drag them to reorder, close them with the middle mouse button and bring them back with **Reopen closed tab**. A file explorer shows one place; **split** it like a terminal to show another place beside it — your computer next to a server, or two servers — or put a terminal next to it.
+File explorers are tabs like terminals: open as many as you like, rename them, drag them to reorder, close them with the middle mouse button and bring them back with **Reopen closed tab**. A file explorer shows one place; **split** it like a terminal to show another place beside it (your computer next to a server, or two servers) or put a terminal next to it.
 
 On this page <kbd>Mod</kbd> means <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.
 
@@ -99,7 +99,7 @@ If entries with the same names already exist in the target folder, Termwire list
 
 ## Transfers
 
-Drag files between the panes — or select them and choose **Upload to …** / **Download to this device** — to queue a transfer. Its progress is drawn as a ring around the file's icon: on the file you are copying, and on a placeholder row in the folder it goes to until it arrives, in every file explorer tab that shows those folders. Click the ring to cancel. A finished transfer shows a tick for a moment and the listings refresh; if one fails, a notification says why. Transfers keep running when you switch or close tabs.
+Drag files between the panes (or select them and choose **Upload to …** / **Download to this device**) to queue a transfer. Its progress is drawn as a ring around the file's icon: on the file you are copying, and on a placeholder row in the folder it goes to until it arrives, in every file explorer tab that shows those folders. Click the ring to cancel. A finished transfer shows a tick for a moment and the listings refresh; if one fails, a notification says why. Transfers keep running when you switch or close tabs.
 
 - Transfers run in parallel (with a concurrency limit) and pipeline SFTP requests for speed.
 - Data is written to a temporary `<name>.sshc-part` file and renamed when complete, so an interrupted transfer never leaves a truncated file under the real name.
@@ -119,7 +119,7 @@ Change detection is available in the desktop apps.
 
 ## Connections
 
-File explorer panes on a host and transfers reuse a pooled SSH connection per host — including its jump hosts, proxy and credentials — instead of logging in again for every operation, however many tabs show that host.
+File explorer panes on a host and transfers reuse a pooled SSH connection per host (including its jump hosts, proxy and credentials) instead of logging in again for every operation, however many tabs show that host.
 
 ## Project explorer or file explorer?
 
