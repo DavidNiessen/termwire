@@ -58,6 +58,8 @@ const installed = new Map<string, string>();
 const installing = new Map<string, () => void>();
 /** The next install of these ids fails (tests: `window.__mockLspFailNext(id)`). */
 const failNext = new Set<string>();
+/** The next install of these ids waits at its first step until cancelled (`__mockLspHoldNext`). */
+const holdNext = new Set<string>();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -176,8 +178,10 @@ async function install(a: Record<string, unknown>): Promise<string> {
         step: node ? 'packages' : i < 7 ? 'download' : 'unpack',
         fraction: from + ((1 - from) * i) / 8,
       });
+    const hold = holdNext.delete(id);
     for (const p of steps) {
       await sleep(120);
+      while (hold && !run.cancelled) await sleep(50);
       if (run.cancelled) throw { code: 'cancelled', message: 'cancelled' };
       if (p.step === 'packages' && runtime) installed.set('node', NODE.version);
       if (failNext.has(id) && (p.fraction ?? 0) > 0.5) {
@@ -218,8 +222,10 @@ function answer(session: string, message: string): void {
 
 export function lspHandlers(prefs: () => { servers?: LspServerPref[] }): Record<string, Handler> {
   if (typeof window !== 'undefined')
-    (window as unknown as { __mockLspFailNext: (id: string) => void }).__mockLspFailNext = (id) =>
-      void failNext.add(id);
+    Object.assign(window, {
+      __mockLspFailNext: (id: string) => void failNext.add(id),
+      __mockLspHoldNext: (id: string) => void holdNext.add(id),
+    });
   return {
     lsp_servers: () => servers(prefs()),
     lsp_managed_status: () => managedStatus(),

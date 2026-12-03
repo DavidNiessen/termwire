@@ -598,6 +598,11 @@ test.describe('editor', () => {
       statusBar(page).getByRole('button', { name: 'Enable TypeScript support' }),
     ).toBeVisible();
     // Cancel from the status line: nothing is installed, no error.
+    await page.evaluate(() =>
+      (window as unknown as { __mockLspHoldNext: (id: string) => void }).__mockLspHoldNext(
+        'typescript',
+      ),
+    );
     await statusBar(page).getByRole('button', { name: 'Enable TypeScript support' }).click();
     await statusBar(page).getByRole('button', { name: 'Stop installing TypeScript' }).click();
     await expect(
