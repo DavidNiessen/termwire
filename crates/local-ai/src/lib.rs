@@ -63,7 +63,7 @@ pub mod prompt;
 pub use catalog::{MODELS, ModelEntry, Tier, default_model};
 pub use code::{CodeEdit, CodeEditRequest, CodeExplanation, ExplainRequest};
 pub use download::{DownloadSpec, Downloader, Progress, UrlPolicy};
-pub use engine::{Engine, EngineOptions, is_available};
+pub use engine::{Engine, EngineOptions, is_available, shutdown};
 pub use error::{Error, Result};
 pub use manager::{ModelManager, ModelStatus};
 pub use prompt::{CommandContext, GenerateRequest, Snippet, SnippetRequest, Suggestion};
