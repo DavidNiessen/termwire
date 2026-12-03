@@ -116,7 +116,10 @@ fn remove_if_exists(path: &Path) -> io::Result<()> {
 impl ModelManager {
     /// A manager storing models below `app_data_dir/local-ai/models`.
     pub fn new(app_data_dir: impl AsRef<Path>) -> Result<Self> {
-        Ok(Self::with_downloader(app_data_dir, Downloader::new()?))
+        Ok(Self::with_downloader(
+            app_data_dir,
+            crate::download::catalog_downloader()?,
+        ))
     }
 
     /// Like [`Self::new`] with a custom downloader (e.g. a different host policy).
@@ -251,7 +254,8 @@ impl ModelManager {
                     },
                     cancel,
                 )
-                .await;
+                .await
+                .map_err(Error::from);
             if result.is_ok() || matches!(result, Err(Error::Cancelled)) {
                 break;
             }
@@ -278,7 +282,7 @@ impl ModelManager {
         if !path.is_file() {
             return Ok(false);
         }
-        verify_file(&path, &DownloadSpec::from(model), cancel).await
+        Ok(verify_file(&path, &DownloadSpec::from(model), cancel).await?)
     }
 
     /// Deletes the model file and any partial download. Unloads it first if loaded.

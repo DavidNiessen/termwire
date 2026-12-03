@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Language servers for the editor: completion, diagnostics, go to definition and the rest
-//! for files on this device, from servers installed on it (rust-analyzer, gopls, pyright…).
+//! for files on this device (rust-analyzer, gopls, pyright…).
 //!
+//! * Termwire installs most known servers itself, on request, into its own folder
+//!   ([`install`], from the pinned [`catalog`]); the others (those that need a toolchain such
+//!   as Go) and the user's own come from the `PATH`. A managed install is used when there is
+//!   one; otherwise the server is looked for on the `PATH`. A server whose command the user set
+//!   is always started with that command.
 //! * Only servers of the known list (or the user's own entries in the device-only settings
 //!   document `editor-lsp`) can be started, by id: the UI never passes a command line.
 //! * A server starts only for a folder the user trusted (`trusted` in the same document):
@@ -21,6 +26,12 @@ use tauri::{AppHandle, State};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+pub mod catalog;
+pub mod extract;
+pub mod install;
+
+use install::{InstallError, Installer, LspInstallProgress, ManagedCommand, NODE_ID};
+
 /// The settings document with the user's servers and trusted folders (device-only).
 pub const LSP_DOC: &str = "editor-lsp";
 /// Largest message accepted from a server.
@@ -35,6 +46,13 @@ struct Known {
     languages: &'static [&'static str],
     command: &'static str,
     args: &'static [&'static str],
+    /// What it needs that Termwire does not install (servers that come with a toolchain).
+    needs: Option<&'static str>,
+}
+
+/// The known server `id`.
+fn known(id: &str) -> Option<&'static Known> {
+    KNOWN.iter().find(|k| k.id == id)
 }
 
 const KNOWN: &[Known] = &[
@@ -44,6 +62,7 @@ const KNOWN: &[Known] = &[
         languages: &["rust"],
         command: "rust-analyzer",
         args: &[],
+        needs: None,
     },
     Known {
         id: "typescript",
@@ -51,6 +70,7 @@ const KNOWN: &[Known] = &[
         languages: &["typescript", "javascript"],
         command: "typescript-language-server",
         args: &["--stdio"],
+        needs: None,
     },
     Known {
         id: "pyright",
@@ -58,6 +78,7 @@ const KNOWN: &[Known] = &[
         languages: &["python"],
         command: "pyright-langserver",
         args: &["--stdio"],
+        needs: None,
     },
     Known {
         id: "pylsp",
@@ -65,6 +86,7 @@ const KNOWN: &[Known] = &[
         languages: &["python"],
         command: "pylsp",
         args: &[],
+        needs: Some("Python"),
     },
     Known {
         id: "gopls",
@@ -72,6 +94,7 @@ const KNOWN: &[Known] = &[
         languages: &["go"],
         command: "gopls",
         args: &[],
+        needs: Some("Go"),
     },
     Known {
         id: "clangd",
@@ -79,6 +102,7 @@ const KNOWN: &[Known] = &[
         languages: &["c", "cpp", "objective-c"],
         command: "clangd",
         args: &[],
+        needs: None,
     },
     Known {
         id: "bash",
@@ -86,6 +110,7 @@ const KNOWN: &[Known] = &[
         languages: &["shell"],
         command: "bash-language-server",
         args: &["start"],
+        needs: None,
     },
     Known {
         id: "yaml",
@@ -93,6 +118,7 @@ const KNOWN: &[Known] = &[
         languages: &["yaml"],
         command: "yaml-language-server",
         args: &["--stdio"],
+        needs: None,
     },
     Known {
         id: "lua",
@@ -100,6 +126,7 @@ const KNOWN: &[Known] = &[
         languages: &["lua"],
         command: "lua-language-server",
         args: &[],
+        needs: None,
     },
     Known {
         id: "marksman",
@@ -107,6 +134,7 @@ const KNOWN: &[Known] = &[
         languages: &["markdown"],
         command: "marksman",
         args: &["server"],
+        needs: None,
     },
     Known {
         id: "taplo",
@@ -114,6 +142,7 @@ const KNOWN: &[Known] = &[
         languages: &["toml"],
         command: "taplo",
         args: &["lsp", "stdio"],
+        needs: None,
     },
     Known {
         id: "jdtls",
@@ -121,6 +150,7 @@ const KNOWN: &[Known] = &[
         languages: &["java"],
         command: "jdtls",
         args: &[],
+        needs: Some("Java"),
     },
     Known {
         id: "csharp",
@@ -128,6 +158,7 @@ const KNOWN: &[Known] = &[
         languages: &["csharp"],
         command: "csharp-ls",
         args: &[],
+        needs: Some(".NET"),
     },
     Known {
         id: "php",
@@ -135,6 +166,7 @@ const KNOWN: &[Known] = &[
         languages: &["php"],
         command: "intelephense",
         args: &["--stdio"],
+        needs: None,
     },
     Known {
         id: "ruby",
@@ -142,6 +174,7 @@ const KNOWN: &[Known] = &[
         languages: &["ruby"],
         command: "ruby-lsp",
         args: &[],
+        needs: Some("Ruby"),
     },
     Known {
         id: "kotlin",
@@ -149,6 +182,7 @@ const KNOWN: &[Known] = &[
         languages: &["kotlin"],
         command: "kotlin-language-server",
         args: &[],
+        needs: Some("Java"),
     },
     Known {
         id: "terraform",
@@ -156,6 +190,7 @@ const KNOWN: &[Known] = &[
         languages: &["hcl"],
         command: "terraform-ls",
         args: &["serve"],
+        needs: None,
     },
     Known {
         id: "zls",
@@ -163,6 +198,7 @@ const KNOWN: &[Known] = &[
         languages: &["zig"],
         command: "zls",
         args: &[],
+        needs: Some("Zig"),
     },
     Known {
         id: "dockerfile",
@@ -170,6 +206,7 @@ const KNOWN: &[Known] = &[
         languages: &["dockerfile"],
         command: "docker-langserver",
         args: &["--stdio"],
+        needs: None,
     },
 ];
 
@@ -204,10 +241,77 @@ pub struct LspServerInfo {
     pub command: String,
     pub args: Vec<String>,
     pub enabled: bool,
-    /// Where the command was found; `None` when it is not installed.
+    /// The program that starts it ([`Self::source`] says where it is); `None` when it is not
+    /// installed.
     pub path: Option<String>,
+    /// Where the program comes from; `None` when it is not installed.
+    pub source: Option<LspSource>,
     /// One of the built-in servers (removing the user's entry restores it).
     pub builtin: bool,
+    /// What Termwire can install for it (`None`: Termwire does not install this server).
+    pub managed: Option<LspManagedInfo>,
+    /// What it needs that Termwire does not install (a toolchain such as Go), for servers that
+    /// come with one.
+    pub needs: Option<String>,
+}
+
+/// Where a server's program comes from, in the order they are tried: the user's own command
+/// (always, when set), Termwire's managed install, then the `PATH`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LspSource {
+    /// The command the user set in the server's settings.
+    Custom,
+    /// Installed by Termwire.
+    Managed,
+    /// Found on the `PATH`.
+    Path,
+}
+
+/// A server Termwire can install, and what is installed of it.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LspManagedInfo {
+    /// The version Termwire installs (an update when it differs from [`Self::installed`]).
+    pub version: String,
+    /// The installed version, if any.
+    pub installed: Option<String>,
+    /// Whether there is a verified download for this system (no: unsupported platform).
+    pub available: bool,
+    /// Runs on the managed Node.js runtime (installed with the first such server).
+    pub needs_node: bool,
+    /// Bytes downloaded to install it (0 for Node-based servers: npm fetches them).
+    pub download_size: f64,
+    /// Bytes its folder uses.
+    pub disk: f64,
+    /// Being installed right now.
+    pub installing: bool,
+    pub license: String,
+}
+
+/// The managed Node.js runtime of the Node-based servers.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LspRuntimeStatus {
+    /// The version Termwire installs.
+    pub version: String,
+    pub installed: Option<String>,
+    pub available: bool,
+    pub download_size: f64,
+    pub disk: f64,
+}
+
+/// Termwire's language server folder.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LspManagedStatus {
+    /// Whether Termwire can install servers on this system at all.
+    pub supported: bool,
+    pub node: LspRuntimeStatus,
+    /// Bytes used by everything Termwire installed (servers, runtime, partial downloads).
+    pub disk: f64,
+    /// The folder they are installed in.
+    pub folder: String,
 }
 
 /// What a running server sends the UI.
@@ -223,6 +327,8 @@ pub enum LspEvent {
 }
 
 struct Running {
+    /// The server's id.
+    server: String,
     input: mpsc::Sender<String>,
     kill: Option<tokio::sync::oneshot::Sender<()>>,
 }
@@ -236,6 +342,20 @@ pub struct LspState {
 }
 
 impl LspState {
+    /// Stops the running sessions of servers `ids` (before their files are removed).
+    fn stop_servers(&self, ids: &[&str]) {
+        self.running.lock().retain(|_, r| {
+            if ids.contains(&r.server.as_str()) {
+                if let Some(k) = r.kill.take() {
+                    let _ = k.send(());
+                }
+                false
+            } else {
+                true
+            }
+        });
+    }
+
     /// Stops every server (vault lock, app exit).
     pub fn stop_all(&self) {
         for (_, mut r) in self.running.lock().drain() {
@@ -299,7 +419,10 @@ fn effective(prefs: &LspPrefs) -> Vec<LspServerInfo> {
             args: k.args.iter().map(|s| (*s).to_owned()).collect(),
             enabled: true,
             path: None,
+            source: None,
             builtin: true,
+            managed: None,
+            needs: k.needs.map(str::to_owned),
         })
         .collect();
     for p in &prefs.servers {
@@ -315,7 +438,10 @@ fn effective(prefs: &LspPrefs) -> Vec<LspServerInfo> {
                 args: Vec::new(),
                 enabled: true,
                 path: None,
+                source: None,
                 builtin: false,
+                managed: None,
+                needs: None,
             });
             out.len() - 1
         });
@@ -365,21 +491,241 @@ fn comparable(path: &Path) -> PathBuf {
     }
 }
 
-/// The language servers the editor can use, and whether each is installed.
+/// Managed language servers (`None` where Termwire cannot keep a folder for them).
+pub struct LspInstalls(Option<Arc<Installer>>);
+
+impl LspInstalls {
+    pub fn new(app_data: &Path) -> Self {
+        Self(
+            Installer::new(app_data)
+                .inspect_err(|e| tracing::warn!(error = %e, "managed language servers are off"))
+                .ok()
+                .map(Arc::new),
+        )
+    }
+
+    fn get(&self) -> CmdResult<Arc<Installer>> {
+        self.0.clone().ok_or_else(|| {
+            CmdError::new(
+                ErrorCode::Unsupported,
+                "Termwire cannot install language servers here.",
+            )
+        })
+    }
+}
+
+/// How a server starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Resolved {
+    program: PathBuf,
+    args: Vec<String>,
+    source: LspSource,
+}
+
+/// Whether `server` runs a command the user set (rather than the known server's).
+fn custom_command(server: &LspServerInfo) -> bool {
+    known(&server.id).is_none_or(|k| k.command != server.command)
+}
+
+/// How `server` starts: the user's own command when they set one; otherwise the managed
+/// install (`managed`) when there is one; otherwise the known command from the `PATH`.
+fn resolve(
+    server: &LspServerInfo,
+    managed: Option<ManagedCommand>,
+    find: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<Resolved> {
+    let from_path = |source| {
+        find(&server.command).map(|program| Resolved {
+            program,
+            args: server.args.clone(),
+            source,
+        })
+    };
+    if custom_command(server) {
+        return from_path(LspSource::Custom);
+    }
+    if let Some(m) = managed {
+        return Some(Resolved {
+            program: m.program,
+            args: m.args,
+            source: LspSource::Managed,
+        });
+    }
+    from_path(LspSource::Path)
+}
+
+/// The managed command of `id`, if it is installed.
+fn managed_command(installer: Option<&Installer>, id: &str) -> Option<ManagedCommand> {
+    installer
+        .zip(catalog::managed(id))
+        .and_then(|(i, m)| i.command(m))
+}
+
+/// What Termwire can install of server `id`.
+fn managed_info(installer: Option<&Installer>, id: &str) -> Option<LspManagedInfo> {
+    let installer = installer?;
+    let m = catalog::managed(id)?;
+    let state = installer.state(m.id, m.version);
+    let available = installer
+        .platform()
+        .is_some_and(|p| m.supports(p) && m.is_verified(p));
+    Some(LspManagedInfo {
+        version: m.version.to_owned(),
+        installed: state.version,
+        available,
+        needs_node: m.needs_node(),
+        download_size: installer.platform().map_or(0, |p| m.download_size(p)) as f64,
+        disk: state.disk as f64,
+        installing: installer.installing(m.id),
+        license: m.license.to_owned(),
+    })
+}
+
+/// The language servers the editor can use, and whether (and from where) each is installed.
 #[tauri::command]
 #[specta::specta]
-pub async fn lsp_servers(app: AppHandle) -> CmdResult<Vec<LspServerInfo>> {
+pub async fn lsp_servers(
+    app: AppHandle,
+    installs: State<'_, LspInstalls>,
+) -> CmdResult<Vec<LspServerInfo>> {
     let list = effective(&prefs(&app));
+    let installer = installs.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let installer = installer.as_deref();
         list.into_iter()
             .map(|mut s| {
-                s.path = find_command(&s.command).map(|p| p.to_string_lossy().into_owned());
+                if s.builtin {
+                    s.managed = managed_info(installer, &s.id);
+                }
+                let resolved = resolve(&s, managed_command(installer, &s.id), find_command);
+                s.path = resolved
+                    .as_ref()
+                    .map(|r| r.program.to_string_lossy().into_owned());
+                s.source = resolved.map(|r| r.source);
                 s
             })
             .collect()
     })
     .await
     .map_err(|e| CmdError::internal(e.to_string()))
+}
+
+/// Termwire's language server folder: the Node.js runtime and the space used.
+#[tauri::command]
+#[specta::specta]
+pub async fn lsp_managed_status(installs: State<'_, LspInstalls>) -> CmdResult<LspManagedStatus> {
+    let installer = installs.get()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let node = installer.node_runtime();
+        let state = installer.state(NODE_ID, node.version);
+        let platform = installer.platform();
+        let asset = platform.and_then(|p| node.asset(p));
+        LspManagedStatus {
+            supported: platform.is_some() && !cfg!(mobile),
+            node: LspRuntimeStatus {
+                version: node.version.to_owned(),
+                installed: state.version,
+                available: asset.is_some_and(catalog::Asset::is_verified),
+                download_size: asset.map_or(0, |a| a.size) as f64,
+                disk: state.disk as f64,
+            },
+            disk: install::disk_usage(installer.root()) as f64,
+            folder: installer.root().to_string_lossy().into_owned(),
+        }
+    })
+    .await
+    .map_err(|e| CmdError::internal(e.to_string()))
+}
+
+fn install_error(e: InstallError) -> CmdError {
+    match e {
+        InstallError::Cancelled => CmdError::new(ErrorCode::Cancelled, "cancelled"),
+        InstallError::Unsupported(m) => CmdError::new(ErrorCode::Unsupported, m),
+        InstallError::Busy => CmdError::new(ErrorCode::Conflict, e.to_string()),
+        InstallError::Failed(m) => CmdError::internal(m),
+    }
+}
+
+/// Installs (or updates) known server `server_id` into Termwire's folder, with the Node.js
+/// runtime if it needs it and that is not installed yet. Progress arrives on `channel`; returns
+/// the installed version once the server can start.
+#[tauri::command]
+#[specta::specta]
+pub async fn lsp_install(
+    installs: State<'_, LspInstalls>,
+    server_id: String,
+    channel: Channel<LspInstallProgress>,
+) -> CmdResult<String> {
+    if cfg!(mobile) {
+        return Err(CmdError::new(
+            ErrorCode::Unsupported,
+            "Language servers run on desktops only.",
+        ));
+    }
+    let installer = installs.get()?;
+    let m = catalog::managed(&server_id)
+        .ok_or_else(|| CmdError::not_found(format!("Termwire does not install {server_id}")))?;
+    let result = installer
+        .install(m, move |p| {
+            let _ = channel.send(p);
+        })
+        .await;
+    result.map_err(install_error)
+}
+
+/// Cancels the install of `server_id` (the partial download is kept and resumed next time).
+#[tauri::command]
+#[specta::specta]
+pub fn lsp_install_cancel(installs: State<'_, LspInstalls>, server_id: String) {
+    if let Some(i) = &installs.0 {
+        i.cancel(&server_id);
+    }
+}
+
+/// Removes Termwire's install of `server_id` (or, with `node`, the Node.js runtime), stopping
+/// its running sessions first.
+#[tauri::command]
+#[specta::specta]
+pub async fn lsp_uninstall(
+    lsp: State<'_, LspState>,
+    installs: State<'_, LspInstalls>,
+    server_id: String,
+) -> CmdResult<()> {
+    let installer = installs.get()?;
+    if server_id == NODE_ID {
+        let node_servers: Vec<&str> = catalog::MANAGED
+            .iter()
+            .filter(|m| m.needs_node())
+            .map(|m| m.id)
+            .collect();
+        lsp.stop_servers(&node_servers);
+    } else if catalog::managed(&server_id).is_none() {
+        return Err(CmdError::not_found(format!(
+            "Termwire does not install {server_id}"
+        )));
+    } else {
+        lsp.stop_servers(&[server_id.as_str()]);
+    }
+    tauri::async_runtime::spawn_blocking(move || installer.uninstall(&server_id))
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))?
+        .map_err(install_error)
+}
+
+/// Removes every server Termwire installed, the Node.js runtime and partial downloads.
+#[tauri::command]
+#[specta::specta]
+pub async fn lsp_uninstall_all(
+    lsp: State<'_, LspState>,
+    installs: State<'_, LspInstalls>,
+) -> CmdResult<()> {
+    let installer = installs.get()?;
+    let ids: Vec<&str> = catalog::MANAGED.iter().map(|m| m.id).collect();
+    lsp.stop_servers(&ids);
+    tauri::async_runtime::spawn_blocking(move || installer.uninstall_all())
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))?
+        .map_err(install_error)
 }
 
 /// Reads `Content-Length`-framed messages from `out` and passes them on.
@@ -431,6 +777,7 @@ fn frame(message: &str) -> Vec<u8> {
 pub async fn lsp_start(
     app: AppHandle,
     lsp: State<'_, LspState>,
+    installs: State<'_, LspInstalls>,
     server_id: String,
     root: String,
     channel: Channel<LspEvent>,
@@ -463,12 +810,14 @@ pub async fn lsp_start(
     if lsp.running.lock().len() >= MAX_RUNNING {
         return Err(CmdError::invalid("too many language servers are running"));
     }
-    let program = find_command(&server.command).ok_or_else(|| {
-        CmdError::not_found(format!(
-            "{} is not installed (not found on PATH)",
-            server.command
-        ))
-    })?;
+    let managed = managed_command(installs.0.as_deref(), &server.id);
+    let Resolved { program, args, .. } =
+        resolve(&server, managed, find_command).ok_or_else(|| {
+            CmdError::not_found(format!(
+                "{} is not installed (not found on PATH)",
+                server.command
+            ))
+        })?;
     let mut cmd = if cfg!(windows)
         && program
             .extension()
@@ -481,7 +830,7 @@ pub async fn lsp_start(
     } else {
         tokio::process::Command::new(&program)
     };
-    cmd.args(&server.args)
+    cmd.args(&args)
         .current_dir(&root)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -508,6 +857,7 @@ pub async fn lsp_start(
     lsp.running.lock().insert(
         id.clone(),
         Running {
+            server: server.id.clone(),
             input,
             kill: Some(kill),
         },
@@ -693,6 +1043,87 @@ mod tests {
         let got = got.lock();
         assert_eq!(got.len(), 2);
         assert!(got[0].contains("{\\\"a\\\":1}"));
+    }
+
+    #[test]
+    fn resolution_prefers_the_users_command_then_managed_then_path() {
+        let list = effective(&LspPrefs::default());
+        let ts = list
+            .iter()
+            .find(|s| s.id == "typescript")
+            .expect("typescript");
+        let managed = ManagedCommand {
+            program: PathBuf::from("/lsp/node/24/bin/node"),
+            args: vec!["/lsp/typescript/6/cli.mjs".into(), "--stdio".into()],
+            version: "6".into(),
+        };
+        let on_path = |c: &str| {
+            Some(if c.starts_with('/') {
+                PathBuf::from(c)
+            } else {
+                PathBuf::from(format!("/usr/bin/{c}"))
+            })
+        };
+        let nowhere = |_: &str| None;
+
+        // Managed first, even when the server is also on the PATH.
+        let r = resolve(ts, Some(managed.clone()), on_path).expect("managed");
+        assert_eq!(r.source, LspSource::Managed);
+        assert_eq!(r.program, managed.program);
+        assert_eq!(r.args, managed.args);
+        // Then the PATH, with the known arguments.
+        let r = resolve(ts, None, on_path).expect("path");
+        assert_eq!(r.source, LspSource::Path);
+        assert_eq!(
+            r.program,
+            PathBuf::from("/usr/bin/typescript-language-server")
+        );
+        assert_eq!(r.args, vec!["--stdio"]);
+        assert!(resolve(ts, None, nowhere).is_none());
+
+        // A command the user set always wins, and is never replaced by the managed one.
+        let prefs = LspPrefs {
+            servers: vec![LspServerPref {
+                id: "typescript".into(),
+                command: Some("/opt/my-ts-ls".into()),
+                args: Some(vec!["--stdio".into(), "--log-level=4".into()]),
+                ..LspServerPref::default()
+            }],
+            trusted: Vec::new(),
+        };
+        let list = effective(&prefs);
+        let mine = list
+            .iter()
+            .find(|s| s.id == "typescript")
+            .expect("typescript");
+        let r = resolve(mine, Some(managed.clone()), on_path).expect("custom");
+        assert_eq!(r.source, LspSource::Custom);
+        assert_eq!(r.program, PathBuf::from("/opt/my-ts-ls"));
+        assert_eq!(r.args, vec!["--stdio", "--log-level=4"]);
+        assert!(resolve(mine, Some(managed), nowhere).is_none());
+    }
+
+    #[test]
+    fn toolchain_servers_say_what_they_need() {
+        let list = effective(&LspPrefs::default());
+        let need = |id: &str| {
+            list.iter()
+                .find(|s| s.id == id)
+                .and_then(|s| s.needs.clone())
+        };
+        assert_eq!(need("gopls").as_deref(), Some("Go"));
+        assert_eq!(need("ruby").as_deref(), Some("Ruby"));
+        assert_eq!(need("jdtls").as_deref(), Some("Java"));
+        assert_eq!(need("typescript"), None);
+        // Every known server is either managed or needs a toolchain (none is left to the PATH
+        // without a hint), and no server needing a toolchain is managed.
+        for k in KNOWN {
+            assert!(
+                catalog::managed(k.id).is_some() != k.needs.is_some(),
+                "{}",
+                k.id
+            );
+        }
     }
 
     #[test]

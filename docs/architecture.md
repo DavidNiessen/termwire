@@ -27,6 +27,7 @@ crates/
 ├── cloud-inventory      AWS, DigitalOcean, Azure inventory
 ├── hw-keys              FIDO2 and platform-bound keys
 ├── local-ai             optional on-device command generation
+├── verified-download    pinned, resumable, SHA-256-verified HTTPS downloads
 └── mcp-server           minimal Model Context Protocol server (tools over JSON-RPC)
 plugins/mobile/          native Android (Kotlin) and iOS (Swift) services
 docs/                    this website (VitePress)
@@ -108,7 +109,11 @@ FIDO2 `sk-*` keys over CTAP2/USB HID and platform-bound keys (Secure Enclave, Wi
 
 ### `local-ai`
 
-A pinned model catalog, a verifying resumable downloader, a llama.cpp engine behind the `llama` feature, grammar-constrained prompting and output validation. See [Local AI](/guide/local-ai).
+A pinned model catalog, a llama.cpp engine behind the `llama` feature, grammar-constrained prompting and output validation. See [Local AI](/guide/local-ai).
+
+### `verified-download`
+
+The downloader shared by the local AI model and the editor's [managed language servers](/guide/editor#language-servers): HTTPS only, to an allow-list of hosts that is checked again on every redirect, resumable, and verified against a pinned size and SHA-256 before a file gets its final name.
 
 ### `mcp-server`
 

@@ -547,18 +547,80 @@ test.describe('editor', () => {
     await expect(terminals(page)).toHaveCount(1);
   });
 
-  test('installs a missing language server from the status line', async ({ page }) => {
+  test('enables TypeScript support from the status line', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
     await expect(editorLines(page)).toContainText('interface Check');
-    // No server for TypeScript is installed (in the mock core): the status line offers one.
-    const hint = statusBar(page).getByRole('button', {
-      name: /Install typescript-language-server/,
+    // No server for TypeScript is installed (in the mock core): one click installs one.
+    const enable = statusBar(page).getByRole('button', { name: 'Enable TypeScript support' });
+    await expect(enable).toBeVisible();
+    await enable.click();
+    // Inline progress (the Node.js runtime comes with the first Node-based server).
+    const progress = statusBar(page).getByRole('progressbar', {
+      name: 'Installing TypeScript support',
     });
+    await expect(progress).toBeVisible();
+    await expect(progress).toContainText(/Installing TypeScript support… \d+%/);
+    await expect
+      .poll(async () => Number(await progress.getAttribute('aria-valuenow')), { timeout: 10_000 })
+      .toBeGreaterThan(0);
+    // The folder is not trusted yet: Termwire asks right away, then the server runs.
+    const trust = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(trust).toContainText('Start TypeScript?', { timeout: 10_000 });
+    await trust.getByRole('button', { name: 'Trust and start' }).click();
+    await expect(statusBar(page).getByRole('button', { name: 'TypeScript: running' })).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(enable).toHaveCount(0);
+    // Settings: installed by Termwire, with the Node.js runtime.
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    const row = page.locator('[data-lsp-server="typescript"]');
+    await expect(row).toContainText('Installed by Termwire');
+    await expect(page.locator('[data-lsp-runtime]')).toContainText('Version 24.23.0');
+  });
+
+  test('a failed install says why and retries', async ({ page }) => {
+    await unlock(page);
+    await page.evaluate(() =>
+      (window as unknown as { __mockLspFailNext: (id: string) => void }).__mockLspFailNext(
+        'typescript',
+      ),
+    );
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await statusBar(page).getByRole('button', { name: 'Enable TypeScript support' }).click();
+    const toast = page.locator('[data-sonner-toast]', {
+      hasText: 'TypeScript support could not be installed',
+    });
+    await expect(toast).toContainText('connection reset', { timeout: 10_000 });
+    await expect(
+      statusBar(page).getByRole('button', { name: 'Enable TypeScript support' }),
+    ).toBeVisible();
+    // Cancel from the status line: nothing is installed, no error.
+    await statusBar(page).getByRole('button', { name: 'Enable TypeScript support' }).click();
+    await statusBar(page).getByRole('button', { name: 'Stop installing TypeScript' }).click();
+    await expect(
+      statusBar(page).getByRole('button', { name: 'Enable TypeScript support' }),
+    ).toBeVisible();
+    // Retry from the toast.
+    await toast.getByRole('button', { name: 'Retry' }).click();
+    const trust = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(trust).toContainText('Start TypeScript?', { timeout: 10_000 });
+  });
+
+  test('a server that needs a toolchain shows how to install it yourself', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/kit/src/worker.go`);
+    await expect(editorLines(page)).toContainText('package');
+    // gopls comes with Go, which Termwire does not install.
+    const hint = statusBar(page).getByRole('button', { name: /Needs Go/ });
     await expect(hint).toContainText('Language support is not enabled');
+    await expect(hint).toContainText('Needs Go');
     await hint.click();
-    const dialog = page.getByRole('dialog', { name: 'Install TypeScript' });
-    const command = 'npm install -g typescript typescript-language-server';
+    const dialog = page.getByRole('dialog', { name: 'Use your own gopls' });
+    await expect(dialog).toContainText('gopls comes with Go');
+    const command = 'go install golang.org/x/tools/gopls@latest';
     await expect(dialog.locator('[data-lsp-install-command]')).toHaveText(command);
     // Copy.
     await dialog.getByRole('button', { name: 'Copy command' }).click();
@@ -567,7 +629,7 @@ test.describe('editor', () => {
       .toBe(command);
     // Check again: still not there.
     await dialog.getByRole('button', { name: 'Check again' }).click();
-    await expect(page.getByText('typescript-language-server is still not found')).toBeVisible();
+    await expect(page.getByText('gopls is still not found')).toBeVisible();
 
     // Run in terminal: a terminal opens below the editor with the command typed, not run.
     await expect(terminals(page)).toHaveCount(0);
@@ -589,7 +651,7 @@ test.describe('editor', () => {
     await hint.click();
     await dialog.getByRole('button', { name: 'Language server settings' }).click();
     await expect(page.locator('#settings-language-servers')).toBeInViewport();
-    await expect(page.locator('#settings-language-servers')).toContainText('TypeScript');
+    await expect(page.locator('#settings-language-servers')).toContainText('gopls');
   });
 
   test('opens files dropped from the system file manager', async ({ page }) => {
@@ -1149,6 +1211,43 @@ test.describe('editor', () => {
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Zig', { exact: true })).toBeVisible();
     await expect(page.getByText('zls --stdio')).toBeVisible();
+  });
+
+  test('installs and removes managed servers in Settings', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    const row = (id: string) => page.locator(`[data-lsp-server="${id}"]`);
+    await expect(row('rust-analyzer')).toContainText('Not installed');
+    await expect(row('gopls')).toContainText('Needs Go');
+    await expect(page.locator('[data-lsp-runtime]')).toContainText('Not installed');
+
+    // A single-binary server: progress, then installed with its version and size.
+    await page.getByRole('button', { name: 'Install rust-analyzer' }).click();
+    await expect(row('rust-analyzer').getByRole('progressbar')).toBeVisible();
+    await expect(row('rust-analyzer')).toContainText('Installed by Termwire', { timeout: 10_000 });
+    await expect(row('rust-analyzer')).toContainText('Version 2026-11-30');
+    await expect(page.locator('[data-lsp-runtime]')).toContainText('Not installed');
+
+    // A Node-based server brings the Node.js runtime.
+    await page.getByRole('button', { name: 'Install Pyright' }).click();
+    await expect(row('pyright')).toContainText('Installed by Termwire', { timeout: 10_000 });
+    await expect(page.locator('[data-lsp-runtime]')).toContainText('Version 24.23.0');
+
+    // Remove one, then everything.
+    await page.getByRole('button', { name: 'Remove rust-analyzer' }).click();
+    await expect(row('rust-analyzer')).toContainText('Not installed');
+    await page.getByRole('button', { name: 'Remove all managed servers' }).click();
+    const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await confirm.getByRole('button', { name: 'Remove all managed servers' }).click();
+    await expect(row('pyright')).toContainText('Not installed');
+    await expect(page.locator('[data-lsp-runtime]')).toContainText('Not installed');
+
+    // Your own installation: how to install it yourself.
+    await row('gopls').getByRole('button', { name: 'Use your own' }).click();
+    await expect(page.getByRole('dialog', { name: 'Use your own gopls' })).toContainText(
+      'go install golang.org/x/tools/gopls@latest',
+    );
   });
 });
 

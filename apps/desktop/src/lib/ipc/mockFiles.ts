@@ -176,6 +176,19 @@ body {
   color: var(--accent);
 }
 `,
+  'Projects/kit/src/worker.go': `package main
+
+import "fmt"
+
+// Worker handles one job at a time.
+type Worker struct {
+	Name string
+}
+
+func (w Worker) Run(job string) {
+	fmt.Println(w.Name, "runs", job)
+}
+`,
   'Projects/site/app.ts': `interface Check {
   name: string;
   ok: boolean;

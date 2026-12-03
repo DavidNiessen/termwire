@@ -4488,8 +4488,6 @@ dependencies = [
 name = "local-ai"
 version = "0.2.0"
 dependencies = [
- "fs4",
- "futures-util",
  "hex",
  "llama-cpp-2",
  "reqwest 0.12.28",
@@ -4502,6 +4500,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "verified-download",
  "wiremock",
 ]
 
@@ -8428,6 +8427,7 @@ dependencies = [
  "futures",
  "getrandom 0.3.4",
  "globset",
+ "hex",
  "hw-keys",
  "ignore",
  "importers",
@@ -8446,6 +8446,7 @@ dependencies = [
  "serial-io",
  "session-log",
  "sftp-engine",
+ "sha2 0.10.9",
  "specta",
  "specta-typescript",
  "ssh-engine",
@@ -8470,11 +8471,14 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
  "uuid",
  "vault",
+ "verified-download",
  "window-vibrancy",
  "windows",
  "windows-registry",
+ "wiremock",
  "zbus 5.19.0",
  "zeroize",
  "zip",
@@ -9037,6 +9041,25 @@ name = "vcpkg"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
+
+[[package]]
+name = "verified-download"
+version = "0.2.0"
+dependencies = [
+ "fs4",
+ "futures-util",
+ "hex",
+ "reqwest 0.12.28",
+ "serde",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "wiremock",
+]
 
 [[package]]
 name = "version-compare"

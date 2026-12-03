@@ -167,10 +167,7 @@ pub fn find(id: &str) -> Option<&'static ModelEntry> {
     MODELS.iter().find(|m| m.id == id)
 }
 
-/// `true` for exactly 64 lowercase hex characters.
-pub(crate) fn is_sha256_hex(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
+pub(crate) use verified_download::is_sha256_hex;
 
 /// `true` for a full 40 character lowercase hex Git commit id.
 pub(crate) fn is_revision_hex(s: &str) -> bool {
@@ -180,7 +177,7 @@ pub(crate) fn is_revision_hex(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::download::UrlPolicy;
+
     use std::collections::HashSet;
 
     #[test]
@@ -214,7 +211,7 @@ mod tests {
 
     #[test]
     fn urls_are_https_allow_listed_and_pinned() {
-        let policy = UrlPolicy::hugging_face();
+        let policy = crate::download::hugging_face_policy();
         for m in MODELS {
             let url = m.url();
             assert!(url.starts_with("https://huggingface.co/"), "{url}");
@@ -233,7 +230,7 @@ mod tests {
 
     #[test]
     fn the_mirror_is_github_and_publishes_the_pinned_files() {
-        let policy = crate::download::UrlPolicy::catalog();
+        let policy = crate::download::catalog_policy();
         // The workflow that fills the release must download exactly the pinned files.
         let workflow = include_str!("../../../.github/workflows/models.yml");
         assert!(workflow.contains(MIRROR_TAG));
