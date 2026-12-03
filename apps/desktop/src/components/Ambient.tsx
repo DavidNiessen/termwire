@@ -6,7 +6,7 @@
  * merging and changing instead of visibly looping. Only `transform` is animated, which keeps
  * the work on the compositor. Styles live in styles/index.css (`.ambient`).
  */
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -106,10 +106,41 @@ const FULL: Blob[] = [
   },
 ];
 
+/**
+ * How often the lights move. Each move frosts every glass pane above them again, the whole
+ * window drawn anew: at every frame that kept the GPU busy all the time (slow machines
+ * stuttered, typing and output included). They move a few pixels a second, which looks the
+ * same in steps of this.
+ */
+const STEP_MS = 100;
+
 export function Ambient({ variant }: { variant: 'app' | 'full' }) {
   const blobs = variant === 'full' ? FULL : APP;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof el.getAnimations !== 'function') return;
+    let last = performance.now();
+    // The CSS animations, paused and moved on in steps (also ones started again when motion is
+    // turned back on). Not while the window is hidden.
+    const step = () => {
+      const now = performance.now();
+      const dt = now - last;
+      last = now;
+      if (document.hidden) return;
+      for (const a of el.getAnimations({ subtree: true })) {
+        if (a.playState === 'running') a.pause();
+        a.currentTime = (Number(a.currentTime) || 0) + dt;
+      }
+    };
+    step();
+    const timer = setInterval(step, STEP_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
   return (
-    <div className={cn('ambient', variant === 'full' && 'ambient-full')} aria-hidden>
+    <div ref={ref} className={cn('ambient', variant === 'full' && 'ambient-full')} aria-hidden>
       {blobs.map((b, i) => (
         <div
           key={i}
