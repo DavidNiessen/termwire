@@ -114,6 +114,11 @@ export interface Autocomplete {
   newline: () => 'key' | 'alt' | null;
   /** Where input started (OSC 133;B), if known. */
   inputMark: () => { line: number; col: number } | null;
+  /**
+   * The last row (absolute) of the command being typed: the lowest the cursor went since its
+   * prompt, empty lines under the cursor included (see `readLayout`).
+   */
+  lastRow: () => number | null;
   dispose: () => void;
 }
 
@@ -229,6 +234,16 @@ export function ghostWord(ghost: string): string {
   return m ? m[0] : ghost;
 }
 
+/**
+ * Keys that delete text in a shell's line editor: Backspace (also with Ctrl or Alt), Delete,
+ * Ctrl+W, Ctrl+U, Ctrl+K, and Escape (PowerShell's RevertLine).
+ */
+const DELETE_KEYS = new Set(['\x7f', '\b', '\x1b\x7f', '\x1b\b', '\x17', '\x15', '\x0b', '\x1b']);
+export function deletesText(data: string): boolean {
+  // Delete, also with modifiers (`ESC [3;5~`).
+  return DELETE_KEYS.has(data) || (data.startsWith('\x1b[3') && data.endsWith('~'));
+}
+
 /** Whether `data` from `onData` is typing that may change the word being completed. */
 function isTyping(data: string): boolean {
   if (data === '\x7f' || data === '\b') return true;
@@ -249,6 +264,11 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   let continuation = '';
   /** Rows below the input mark the command was seen to reach (see `readLayout`). */
   let reach = 0;
+  /**
+   * A key deleted text with the cursor on the command's last row: nothing is under it, so the
+   * command ends where the cursor is once the shell answered (lines it joined are gone).
+   */
+  let shrink = false;
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let seq = 0;
@@ -557,8 +577,10 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       // How far down the command reaches: rows the cursor was on (see `readLayout`).
       if (phase === 'input' && marker && !marker.isDisposed) {
         const buf = term.buffer.active;
-        reach = Math.max(reach, buf.baseY + buf.cursorY - marker.line);
+        const row = buf.baseY + buf.cursorY - marker.line;
+        reach = shrink ? Math.max(0, row) : Math.max(reach, row);
       }
+      shrink = false;
       trackEcho();
       if (ghostLine !== null) syncGhost();
       if (!pending && Date.now() - typedAt > ECHO_WINDOW_MS) return;
@@ -618,6 +640,10 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
 
   return {
     noteInput: (data) => {
+      if (phase === 'input' && marker && !marker.isDisposed && deletesText(data)) {
+        const buf = term.buffer.active;
+        if (buf.baseY + buf.cursorY - marker.line >= reach) shrink = true;
+      }
       if (!deps.enabled()) return;
       if (isTyping(data)) {
         pending = true;
@@ -718,6 +744,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     layout: () => (phase === 'input' ? layoutNow() : null),
     newline: () => newline,
     inputMark: mark,
+    lastRow: () => (phase === 'input' && marker && !marker.isDisposed ? marker.line + reach : null),
     dispose: () => {
       close();
       marker?.dispose();

@@ -336,3 +336,29 @@ describe('where the list opens', () => {
     expect(view?.maxHeight).toBeLessThanOrEqual(19 * CH);
   });
 });
+
+describe('the last row of the command', () => {
+  it('stays under the cursor gone up, and follows a line deleted at the bottom', async () => {
+    const { t, ac } = setup([]);
+    await write(t, PROMPT);
+    expect(ac.lastRow()).toBe(0);
+    // Two empty lines (Shift+Enter), then the cursor back up to the first.
+    await write(t, '\r\n\r\n');
+    expect(ac.lastRow()).toBe(2);
+    await write(t, '\x1b[2A');
+    expect(ac.lastRow()).toBe(2);
+    expect(ac.layout()?.line).toBe('\n\n');
+    // Backspace in the middle: what it joined is not known, the rows stay.
+    ac.noteInput('\x7f');
+    await write(t, '');
+    expect(ac.lastRow()).toBe(2);
+    // On the last row, Backspace joins it to the line above: the command ends there.
+    await write(t, '\x1b[2B');
+    ac.noteInput('\x7f');
+    await write(t, '\x1b[A');
+    expect(ac.lastRow()).toBe(1);
+    // The next prompt starts again.
+    await write(t, `\r\n${PROMPT}`);
+    expect(ac.lastRow()).toBe(2);
+  });
+});

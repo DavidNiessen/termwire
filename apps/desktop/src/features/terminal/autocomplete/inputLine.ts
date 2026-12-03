@@ -150,9 +150,8 @@ export function readLayout(
     }
   }
   if (cursor < 0) return null;
-  // Lines left empty under the cursor are not part of it (the shell cleared them).
-  const kept = line.slice(0, cursor) + line.slice(cursor).replace(/\s+$/, '');
-  return { line: kept, cursor, starts: starts.slice(0, kept.split('\n').length) };
+  // Empty lines under the cursor are part of it as far as it was seen to reach (`opts.rows`).
+  return { line, cursor, starts };
 }
 
 /** The line of a multi-line command the cursor is on, and where it starts in `input`. */

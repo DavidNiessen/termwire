@@ -82,6 +82,11 @@ export interface BlockViewDeps {
   onChange: () => void;
   /** When a key was last sent to the shell (ms), so output answering it is not background. */
   typedAt?: () => number;
+  /**
+   * The last row (absolute) of the command being typed, empty lines under the cursor
+   * included (they show though only the cursor went there).
+   */
+  inputEnd?: () => number | null;
   /** Sends `REDRAW_KEY` to the shell; `false` when it cannot be sent. */
   redraw?: () => boolean;
   /** The PTY paints the whole screen again after a resize (Windows' ConPTY). */
@@ -828,6 +833,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
           break;
         }
       }
+      // At the prompt: down to the command's last line, also empty lines under the cursor.
+      const end = shown && !shown.output ? (deps.inputEnd?.() ?? null) : null;
+      if (end !== null) last = Math.max(last, end - buf.viewportY);
       last = Math.min(term.rows - 1, last);
       const blocks = deps.tracker.blocks();
       const b = blocks[blocks.length - 1];

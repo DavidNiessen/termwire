@@ -1125,6 +1125,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         followBottomRef.current();
       },
       typedAt: () => lastSentRef.current,
+      inputEnd: () => ac.lastRow(),
       redraw: () => {
         const id = sessionRef.current;
         if (!id) return false;

@@ -75,13 +75,24 @@ describe('readInput', () => {
 
   it('keeps wrapped rows and empty lines inside a command', () => {
     const buf = screen(['$ echo aaaa', '↪bbbb', '', 'echo c', ''], [6, 3]);
-    expect(readLayout(buf, { line: 0, col: 2 }, { rows: 4 })).toEqual({
+    expect(readLayout(buf, { line: 0, col: 2 }, { rows: 3 })).toEqual({
       line: 'echo aaaabbbb\n\necho c',
       cursor: 21,
       starts: [
         { row: 0, col: 2 },
         { row: 2, col: 0 },
         { row: 3, col: 0 },
+      ],
+    });
+    // An empty line under the cursor the command reached is one of its lines.
+    expect(readLayout(buf, { line: 0, col: 2 }, { rows: 4 })).toEqual({
+      line: 'echo aaaabbbb\n\necho c\n',
+      cursor: 21,
+      starts: [
+        { row: 0, col: 2 },
+        { row: 2, col: 0 },
+        { row: 3, col: 0 },
+        { row: 4, col: 0 },
       ],
     });
   });
@@ -115,6 +126,13 @@ describe('click on a command with empty lines', () => {
   it('reads every line, the empty ones included', () => {
     expect(layout.line).toBe('dddddd\n\nffff\nffff\n\neeee');
     expect(layout.cursor).toBe(23);
+  });
+
+  it('reaches the empty lines under the cursor once the cursor went up', () => {
+    const up = screen(['', '', 'dddddd', '', 'ffff', 'ffff', '', 'eeee', '', ''], [0, 2]);
+    const l = readLayout(up, { line: 2, col: 0 }, { rows: 7 })!;
+    expect(l.line).toBe('dddddd\n\nffff\nffff\n\neeee\n\n');
+    expect(clickKeys(l, 9, 0, 80)).toBe('\x1b[C'.repeat(25));
   });
 
   it('moves to the empty line clicked, not to the line under it', () => {

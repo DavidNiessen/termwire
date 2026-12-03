@@ -28,6 +28,8 @@ function setup(
     /** A local terminal on Windows: through ConPTY, which paints the screen again on a resize. */
     conpty?: boolean;
     moved?: number[];
+    /** The last row of the command being typed (see `BlockViewDeps.inputEnd`). */
+    inputEnd?: () => number | null;
   } = {},
 ) {
   const t = new Terminal({
@@ -63,6 +65,7 @@ function setup(
     },
     repaints: () => Boolean(extra.conpty),
     onPromptMoved: (_, input) => extra.moved?.push(input),
+    inputEnd: extra.inputEnd,
   });
   const write = (d: string) =>
     new Promise<void>((resolve) => {
@@ -110,6 +113,20 @@ describe('block view', () => {
     expect(s.shown()).toBe('$');
     // The terminal itself is not changed: the rows are hidden, not removed.
     expect(s.t.buffer.active.getLine(0)?.translateToString(true)).toBe('Welcome');
+  });
+
+  it('shows the empty lines of the command under the cursor gone up', async () => {
+    let end: number | null = null;
+    const s = setup(8, { inputEnd: () => end });
+    await s.write(`${A}$ ${B}echo a\r\nb\r\n\r\n`);
+    end = 3;
+    expect(s.shown()).toBe('$ echo a\nb\n\n');
+    // The cursor back on the first line: the lines under it still show.
+    await s.write('\x1b[3A');
+    expect(s.shown()).toBe('$ echo a\nb\n\n');
+    // Without knowing where the command ends, only down to the cursor or what is written.
+    end = null;
+    expect(s.shown()).toBe('$ echo a\nb');
   });
 
   it('shows a running command with its output, and all of the screen once it is full', async () => {
