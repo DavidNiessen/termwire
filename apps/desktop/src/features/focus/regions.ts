@@ -5,8 +5,8 @@
  * terminal side panel; on the Home tab its navigation, the section and the inspector.
  *
  * A region is an element with `data-region`. The keyboard goes back to where it was in a
- * region (remembered per region element), else to the element `data-region-target` names
- * (e.g. the active tab), else to the region itself if it can take focus, else to its first
+ * region (remembered per region element), else to the first element `data-region-target`
+ * names (selectors in order of preference, e.g. the active tab), else to the region itself if it can take focus, else to its first
  * control. The panes region of a session tab (`data-region-tab`) gives the keyboard to the
  * tab's focused pane: its terminal, editor or file list.
  */
@@ -114,9 +114,11 @@ export function focusRegion(region: HTMLElement, flash = true): boolean {
   const remembered = lastFocus.get(region);
   const ok =
     (remembered !== undefined && region.contains(remembered) && focusIn(remembered)) ||
-    (region.dataset.regionTarget
-      ? [...region.querySelectorAll<HTMLElement>(region.dataset.regionTarget)].some(focusIn)
-      : false) ||
+    // The selectors in their order of preference (not the elements in document order).
+    (region.dataset.regionTarget ?? '')
+      .split(',')
+      .filter((sel) => sel.trim())
+      .some((sel) => [...region.querySelectorAll<HTMLElement>(sel)].some(focusIn)) ||
     (region.hasAttribute('tabindex') && focusIn(region)) ||
     [...region.querySelectorAll<HTMLElement>(TABBABLE)].some(focusIn);
   if (ok && flash) flashFocus(region);
