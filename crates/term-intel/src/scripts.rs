@@ -88,7 +88,22 @@ pub fn script_for(shell: Shell, nonce: &str, options: ScriptOptions) -> String {
         }
         Shell::Cmd => return String::new(),
     };
-    format!("{set}\n{script}")
+    format!("{set}\n{}", compact(script))
+}
+
+/// `script` as it is typed into a running shell: without comment lines, blank lines and
+/// indentation, so loading it over SSH takes fewer keys. No line of the scripts starts inside a
+/// string, and a line continued with `\` has a space before it (see the tests).
+fn compact(script: &str) -> String {
+    let mut out = String::with_capacity(script.len());
+    for line in script.lines().map(str::trim_start) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 /// Integration script for bash 4.4+ (uses `PROMPT_COMMAND`, `PS0` and `PS1`).
@@ -462,6 +477,40 @@ mod tests {
         assert_eq!(cmd_prompt(Some(&wrapped)), wrapped);
     }
 
+    /// What [`compact`] relies on: no line starts inside a string (it would lose its
+    /// indentation, or be taken for a comment), and a continued line has a space before `\`.
+    #[test]
+    fn scripts_compact_safely() {
+        for sh in [Shell::Bash, Shell::Zsh, Shell::Fish, Shell::PowerShell] {
+            let mut quote: Option<char> = None;
+            for (n, line) in sh.script().lines().enumerate() {
+                assert!(quote.is_none(), "{sh:?} line {}: starts in a string", n + 1);
+                if line.ends_with('\\') {
+                    assert!(line.ends_with(" \\"), "{sh:?} line {}", n + 1);
+                }
+                let escape = if sh == Shell::PowerShell { '`' } else { '\\' };
+                let mut chars = line.chars().peekable();
+                let mut prev = ' ';
+                while let Some(c) = chars.next() {
+                    match quote {
+                        None if c == '#' && prev.is_whitespace() => break,
+                        None if c == escape => {
+                            chars.next();
+                        }
+                        None if c == '\'' || c == '"' => quote = Some(c),
+                        Some(q) if c == escape && (q == '"' || sh == Shell::Fish) => {
+                            chars.next();
+                        }
+                        Some(q) if c == q => quote = None,
+                        _ => {}
+                    }
+                    prev = c;
+                }
+            }
+            assert!(!compact(sh.script()).lines().any(|l| l.starts_with('#')));
+        }
+    }
+
     #[test]
     fn scripts_are_guarded_and_licensed() {
         for sh in [Shell::Bash, Shell::Zsh, Shell::Fish] {
@@ -472,7 +521,15 @@ mod tests {
             assert!(s.contains("]7;file://"));
             assert!(s.contains("]133;A"));
             // Typed into the shell (base64) when loaded over SSH: kept small.
-            assert!(s.len() < 6144, "keep scripts small");
+            let typed = script_for(
+                sh,
+                crate::test_nonce(),
+                ScriptOptions {
+                    list: true,
+                    prompt: true,
+                },
+            );
+            assert!(typed.len() < 6144, "keep scripts small");
         }
     }
 
@@ -492,7 +549,11 @@ mod tests {
         }
         assert_eq!(
             script_with_nonce(Shell::Bash, crate::test_nonce()),
-            format!("export {ENABLE_VAR}={}\n{BASH}", crate::test_nonce())
+            format!(
+                "export {ENABLE_VAR}={}\n{}",
+                crate::test_nonce(),
+                compact(BASH)
+            )
         );
         assert!(script_with_nonce(Shell::Fish, crate::test_nonce()).starts_with("set -gx "));
         assert!(
@@ -515,7 +576,10 @@ mod tests {
         let n = crate::test_nonce();
         assert_eq!(
             script_for(Shell::Bash, n, both),
-            format!("export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1\n{BASH}")
+            format!(
+                "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1\n{}",
+                compact(BASH)
+            )
         );
         assert!(script_for(Shell::Fish, n, both).starts_with(&format!(
             "set -gx {ENABLE_VAR} {n}; set -gx {LIST_VAR} 1; set -gx {PROMPT_VAR} 1\n"
