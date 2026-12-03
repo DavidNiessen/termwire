@@ -8,6 +8,8 @@
 import { isHex } from './color';
 import {
   ASSET_PREFIX,
+  EDITOR_COLORS,
+  SYNTAX_TOKENS,
   assetId,
   EFFECTS,
   THEME_SCHEMA,
@@ -18,6 +20,7 @@ import {
   type TerminalPalette,
   type ThemeColors,
   type ThemeDef,
+  type ThemeEditor,
   type ThemeFonts,
   type ThemeOverlay,
   type ThemeSurfaces,
@@ -207,6 +210,47 @@ function terminal(v: unknown, d: ThemeTerminal, fallbackPalette: TerminalPalette
   };
 }
 
+function editor(v: unknown, d: ThemeEditor): ThemeEditor {
+  const o = isObj(v) ? v : {};
+  const tokens = isObj(o.tokens) ? o.tokens : {};
+  const colorsIn = isObj(o.colors) ? o.colors : {};
+  const optional = (x: unknown, fallback: string | null) =>
+    x === null ? null : isHex(x) ? x.toLowerCase() : fallback;
+  const brackets = Array.isArray(o.brackets) ? o.brackets.filter(isHex).slice(0, 6) : null;
+  return {
+    syntax: oneOf(o.syntax, ['terminal', 'app'] as const, d.syntax),
+    tokens: Object.fromEntries(
+      SYNTAX_TOKENS.map((k) => {
+        const t = isObj(tokens[k]) ? tokens[k] : {};
+        const def = d.tokens[k];
+        return [
+          k,
+          {
+            color: optional(t.color, def.color),
+            bold: typeof t.bold === 'boolean' ? t.bold : def.bold,
+            italic: typeof t.italic === 'boolean' ? t.italic : def.italic,
+          },
+        ];
+      }),
+    ) as ThemeEditor['tokens'],
+    backdrop: oneOf(
+      o.backdrop,
+      ['terminal', 'transparent', 'tinted', 'solid'] as const,
+      d.backdrop,
+    ),
+    opacity: num(o.opacity, d.opacity, 0, 1),
+    colors: Object.fromEntries(
+      EDITOR_COLORS.map((k) => [k, optional(colorsIn[k], d.colors[k])]),
+    ) as ThemeEditor['colors'],
+    brackets:
+      o.brackets === null
+        ? null
+        : brackets?.length === 6
+          ? brackets.map((x) => x.toLowerCase())
+          : d.brackets,
+  };
+}
+
 /**
  * A valid theme from `input`, or a ThemeError. `defaults` gives the default theme of a
  * scheme: missing values come from it.
@@ -241,5 +285,6 @@ export function normalizeTheme(
     overlay: overlay(input.overlay, d.overlay),
     fonts: fonts(input.fonts, d.fonts),
     terminal: terminal(input.terminal, d.terminal, fallbackPalette),
+    editor: editor(input.editor, d.editor),
   };
 }

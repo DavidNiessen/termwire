@@ -98,7 +98,7 @@ function PaletteEditor({
             {t(`appearance.ansi.${name}`)}
           </span>
           <ColorInput
-            className="[&_input[type=text]]:hidden"
+            swatchOnly
             label={`${t(key === 'ansi' ? 'appearance.normal' : 'appearance.bright')} ${t(`appearance.ansi.${name}`)}`}
             value={palette[key][i] ?? '#000000'}
             onChange={(hex) => set({ [key]: palette[key].map((c, j) => (j === i ? hex : c)) })}

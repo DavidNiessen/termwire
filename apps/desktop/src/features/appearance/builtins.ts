@@ -13,7 +13,9 @@ import {
   type Scheme,
   type ThemeColors,
   type ThemeDef,
+  type ThemeEditor,
   type ThemeTerminal,
+  defaultEditor,
 } from './model';
 
 export const DEFAULT_DARK = 'pulse-iris';
@@ -93,6 +95,7 @@ function base(scheme: Scheme): ThemeDef {
     overlay: { vignette: 0, grain: 0 },
     fonts: { ...BUNDLED_FONTS },
     terminal: dark ? { ...PULSE_TERMINAL } : { ...PULSE_TERMINAL, backdrop: 'solid' },
+    editor: defaultEditor(),
   };
 }
 
@@ -113,6 +116,7 @@ interface Spec {
   overlay?: Partial<ThemeDef['overlay']>;
   fonts?: Partial<ThemeDef['fonts']>;
   terminal?: Partial<ThemeTerminal>;
+  editor?: ThemeEditor;
 }
 
 function make(s: Spec): ThemeDef {
@@ -134,6 +138,7 @@ function make(s: Spec): ThemeDef {
     overlay: { ...b.overlay, ...s.overlay },
     fonts: { ...b.fonts, ...s.fonts },
     terminal: { ...b.terminal, ...s.terminal },
+    editor: s.editor ?? b.editor,
   };
 }
 

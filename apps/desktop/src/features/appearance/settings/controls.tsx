@@ -18,11 +18,14 @@ export function ColorInput({
   onChange,
   label,
   className,
+  swatchOnly = false,
 }: {
   value: string;
   onChange: (hex: string) => void;
   label: string;
   className?: string;
+  /** Only the swatch, without the hex field (rows of many colours). */
+  swatchOnly?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -30,6 +33,7 @@ export function ColorInput({
       <span
         className="border-border-strong relative size-8 shrink-0 overflow-hidden rounded-lg border"
         style={{ background: value }}
+        title={swatchOnly ? value : undefined}
       >
         <input
           type="color"
@@ -39,18 +43,20 @@ export function ColorInput({
           className="absolute inset-0 size-full cursor-pointer opacity-0"
         />
       </span>
-      <Input
-        aria-label={`${label} (hex)`}
-        className="h-8 w-[5.5rem] rounded-lg px-2 font-mono text-[12px]"
-        value={draft ?? value}
-        onChange={(e) => {
-          const v = e.target.value.trim();
-          setDraft(v);
-          const hex = v.startsWith('#') ? v : `#${v}`;
-          if (isHex(hex) && (hex.length === 7 || hex.length === 9)) onChange(hex.toLowerCase());
-        }}
-        onBlur={() => setDraft(null)}
-      />
+      {swatchOnly ? null : (
+        <Input
+          aria-label={`${label} (hex)`}
+          className="h-8 w-[5.5rem] rounded-lg px-2 font-mono text-[12px]"
+          value={draft ?? value}
+          onChange={(e) => {
+            const v = e.target.value.trim();
+            setDraft(v);
+            const hex = v.startsWith('#') ? v : `#${v}`;
+            if (isHex(hex) && (hex.length === 7 || hex.length === 9)) onChange(hex.toLowerCase());
+          }}
+          onBlur={() => setDraft(null)}
+        />
+      )}
     </span>
   );
 }

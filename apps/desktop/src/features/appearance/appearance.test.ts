@@ -133,6 +133,30 @@ describe('normalizeTheme', () => {
       );
     }
   });
+  it('keeps the editor colours and drops invalid ones', () => {
+    const t = normalize({
+      name: 'E',
+      editor: {
+        syntax: 'app',
+        tokens: { keyword: { color: '#FF0000', bold: true }, string: { color: 'red' } },
+        backdrop: 'solid',
+        opacity: 9,
+        colors: { cursor: '#00ff00', selection: 'url(x)', background: null },
+        brackets: ['#111111', '#222222'],
+      },
+    });
+    expect(t.editor.syntax).toBe('app');
+    expect(t.editor.tokens.keyword).toEqual({ color: '#ff0000', bold: true, italic: false });
+    expect(t.editor.tokens.string.color).toBeNull();
+    expect(t.editor.tokens.comment.italic).toBe(true);
+    expect(t.editor.backdrop).toBe('solid');
+    expect(t.editor.opacity).toBe(1);
+    expect(t.editor.colors.cursor).toBe('#00ff00');
+    expect(t.editor.colors.selection).toBeNull();
+    // Bracket colours come as a set of six or not at all.
+    expect(t.editor.brackets).toBeNull();
+    expect(normalize({ name: 'E' }).editor).toEqual(defaultTheme('dark').editor);
+  });
   it('refuses what it cannot use', () => {
     expect(() => normalize(null)).toThrow(ThemeError);
     expect(() => normalize({ colors: {} })).toThrow(ThemeError);

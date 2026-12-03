@@ -172,6 +172,87 @@ export interface ThemeTerminal {
   minimumContrast: number;
 }
 
+/** The kinds of code the editor colours: each can have its own colour, bold and italic. */
+export const SYNTAX_TOKENS = [
+  'comment',
+  'keyword',
+  'string',
+  'number',
+  'constant',
+  'type',
+  'function',
+  'variable',
+  'parameter',
+  'property',
+  'tag',
+  'attribute',
+  'regexp',
+  'operator',
+  'punctuation',
+  'invalid',
+] as const;
+
+export type SyntaxToken = (typeof SYNTAX_TOKENS)[number];
+
+export interface SyntaxStyle {
+  /** The colour; from the syntax base (`ThemeEditor.syntax`) when not set. */
+  color: string | null;
+  bold: boolean;
+  italic: boolean;
+}
+
+/** The editor's own colours: derived from the theme when not set. */
+export const EDITOR_COLORS = [
+  'background',
+  'cursor',
+  'selection',
+  'lineHighlight',
+  'lineNumber',
+  'activeLineNumber',
+  'indentGuide',
+  'findMatch',
+  'bracketMatch',
+] as const;
+
+export type EditorColor = (typeof EDITOR_COLORS)[number];
+
+export interface ThemeEditor {
+  /** Where syntax colours come from: the terminal's colour scheme, or the app's colours. */
+  syntax: 'terminal' | 'app';
+  tokens: Record<SyntaxToken, SyntaxStyle>;
+  /** What is behind the code: as behind the terminal's text, or the editor's own. */
+  backdrop: 'terminal' | TerminalBackdrop;
+  /** Opacity of a tinted backdrop, 0–1. */
+  opacity: number;
+  /** Colours of `#rrggbb` (see-through ones get a fitting alpha) or `#rrggbbaa`. */
+  colors: Record<EditorColor, string | null>;
+  /** The six colours of nested bracket pairs; from the syntax base when not set. */
+  brackets: string[] | null;
+}
+
+/** Comments and parameters in italics, everything else in the syntax base's colours. */
+export const DEFAULT_EDITOR: ThemeEditor = {
+  syntax: 'terminal',
+  tokens: Object.fromEntries(
+    SYNTAX_TOKENS.map((k) => [
+      k,
+      { color: null, bold: false, italic: k === 'comment' || k === 'parameter' },
+    ]),
+  ) as Record<SyntaxToken, SyntaxStyle>,
+  backdrop: 'terminal',
+  opacity: 0.5,
+  colors: Object.fromEntries(EDITOR_COLORS.map((k) => [k, null])) as Record<
+    EditorColor,
+    string | null
+  >,
+  brackets: null,
+};
+
+/** A fresh copy of the default editor colours (themes must not share the object). */
+export function defaultEditor(): ThemeEditor {
+  return structuredClone(DEFAULT_EDITOR);
+}
+
 export interface ThemeDef {
   schema: typeof THEME_SCHEMA;
   id: string;
@@ -189,6 +270,7 @@ export interface ThemeDef {
   overlay: ThemeOverlay;
   fonts: ThemeFonts;
   terminal: ThemeTerminal;
+  editor: ThemeEditor;
 }
 
 /** Fonts bundled with the app (always available, before unlock too). */

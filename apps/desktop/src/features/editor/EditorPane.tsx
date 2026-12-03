@@ -86,7 +86,6 @@ import { listenEditorDrops, useEditorDrop } from './osDrop';
 import { pickFile } from './pickers';
 import { watchProblems } from './problems';
 import { runFile, runSelection } from './run';
-import { useEditorSettings } from './settings';
 import { StatusLine } from './StatusBar';
 import {
   ensurePane,
@@ -110,15 +109,13 @@ export function useThemeInput(): ThemeInput {
     'terminal',
     DEFAULT_TERMINAL_SETTINGS,
   );
-  const { settings } = useEditorSettings();
   return useMemo(
     () => ({
       scheme: theme.scheme,
       theme,
       terminalTheme: terminal.theme,
-      colors: settings.colors,
     }),
-    [theme, terminal.theme, settings.colors],
+    [theme, terminal.theme],
   );
 }
 

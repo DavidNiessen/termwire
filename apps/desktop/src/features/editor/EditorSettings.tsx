@@ -219,22 +219,11 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
   );
 }
 
-/** How the editor looks: colours, font and cursor (in Settings → Appearance → Editor). */
+/** The editor's font and cursor (in Settings → Appearance → Editor). */
 export function EditorLookCard() {
   const { t, toggle, select, number, settings, update } = useControls();
   return (
-    <Card title={t('settings.editor.appearance')}>
-      <Row label={t('settings.editor.colors')} description={t('settings.editor.colorsHint')}>
-        <Segmented
-          ariaLabel={t('settings.editor.colors')}
-          value={settings.colors}
-          onChange={(colors) => update({ colors })}
-          options={[
-            { value: 'terminal', label: t('settings.editor.colorsTerminal') },
-            { value: 'app', label: t('settings.editor.colorsApp') },
-          ]}
-        />
-      </Row>
+    <Card title={t('appearance.editor.fontCursor')} id="appearance-editor-font">
       <Row label={t('settings.fontFamily')}>
         <FontPicker
           kind="mono"
@@ -253,7 +242,6 @@ export function EditorLookCard() {
         t('settings.editor.lineHeightHint'),
       )}
       {toggle('ligatures', t('settings.editor.ligatures'), t('settings.editor.ligaturesHint'))}
-      {toggle('bracketPairColorization', t('settings.editor.bracketColors'))}
       <Row label={t('settings.cursor')}>
         <Segmented
           ariaLabel={t('settings.cursor')}

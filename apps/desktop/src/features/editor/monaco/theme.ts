@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The editor's colours. The chrome (widgets, lists, borders, line numbers) comes from the app's
- * design tokens; syntax colours come from the terminal theme (so code in the editor looks like
- * code in the terminal) or from the app's own palette. Re-applied when the app theme or the
- * terminal colour scheme changes.
+ * The editor's colours. Widgets, lists and borders come from the app's design tokens; the code,
+ * cursor, selection, line numbers, guides and brackets from the theme's editor colours
+ * (palette.ts). Re-applied when the app theme or the terminal colour scheme changes.
  */
 import type { editor } from 'monaco-editor';
 
-import type { ThemeDef } from '@/features/appearance/model';
+import { SYNTAX_TOKENS, type SyntaxToken, type ThemeDef } from '@/features/appearance/model';
 
-import { terminalBackdrop, themeColors } from '../../terminal/themes';
 import type { MonacoApi } from './loader';
+import { editorPalette } from './palette';
 
 export const THEME_NAME = 'termwire';
 
@@ -72,23 +71,56 @@ function over(top: string, base: string): string {
 
 export interface ThemeInput {
   scheme: 'dark' | 'light';
-  /** The app theme. */
+  /** The app theme (its `editor` part: the editor's colours). */
   theme: ThemeDef;
   /** Terminal colour scheme chosen in the terminal settings (null: the theme's). */
   terminalTheme: string | null;
-  colors: 'terminal' | 'app';
 }
 
-/** What to paint behind the editor (CSS; may be see-through over the app's glow). */
+/** What to paint behind the editor (CSS; may be see-through over the app's background). */
 export function editorBackdrop(input: ThemeInput): string {
-  return terminalBackdrop(input.terminalTheme, input.theme);
+  return editorPalette(input.theme, input.terminalTheme).backdrop;
 }
+
+/** Monaco's font style of a token: `italic bold`, or '' for none. */
+function styleOf(s: { bold: boolean; italic: boolean }): string {
+  return [s.italic ? 'italic' : '', s.bold ? 'bold' : ''].filter(Boolean).join(' ');
+}
+
+/** Monaco token rules of each kind of code (`token` prefixes Monaco and language servers use). */
+const TOKEN_RULES: Record<SyntaxToken, string[]> = {
+  comment: ['comment', 'comment.doc'],
+  keyword: ['keyword', 'keyword.flow', 'storage'],
+  string: ['string', 'string.value', 'attribute.value', 'variable.source'],
+  number: ['number', 'number.hex'],
+  constant: ['constant', 'variable.predefined', 'macro', 'enumMember'],
+  type: [
+    'type',
+    'type.identifier',
+    'namespace',
+    'class',
+    'interface',
+    'enum',
+    'struct',
+    'typeParameter',
+  ],
+  function: ['function', 'predefined', 'method'],
+  variable: ['identifier'],
+  parameter: ['parameter'],
+  property: ['variable', 'string.key', 'key', 'property'],
+  tag: ['tag', 'metatag'],
+  attribute: ['attribute.name', 'annotation'],
+  regexp: ['regexp', 'string.escape'],
+  operator: ['operator', 'operators'],
+  punctuation: ['delimiter', 'delimiter.bracket'],
+  invalid: ['invalid'],
+};
 
 /** Builds the Monaco theme for `input`. */
 export function buildTheme(input: ThemeInput): editor.IStandaloneThemeData {
   const dark = input.scheme === 'dark';
-  const term = themeColors(input.terminalTheme, input.theme);
-  const c = (v: string | undefined, f: string) => toHex(v ?? f, f);
+  const p = editorPalette(input.theme, input.terminalTheme);
+  const c = (v: string, f: string) => toHex(v, f);
   const page = token('--bg', dark ? '#0d0c12ff' : '#eef0f5ff');
   const text = token('--text', dark ? '#f5f7faff' : '#0b0f12ff');
   const muted = token('--text-muted', dark ? '#aeb5bfff' : '#4a5260ff');
@@ -101,103 +133,34 @@ export function buildTheme(input: ThemeInput): editor.IStandaloneThemeData {
   const border = token('--border-strong', dark ? '#ffffff21' : '#0b0f1221');
   const pop = over(token('--glass-pop', dark ? '#1a1a22ee' : '#ffffffdd'), page);
 
-  // The editor background: the terminal's, or see-through where the terminal is (Pulse, dark).
-  const termBg = c(term.background, page);
-  const seeThrough = termBg.endsWith('00');
-  const background = seeThrough ? '#00000000' : termBg;
-  const solid = seeThrough ? over(alpha(page, 0.92), '#000000ff') : termBg;
-  const foreground = c(term.foreground, text);
-
-  const syntax =
-    input.colors === 'terminal'
-      ? {
-          comment: c(term.brightBlack, subtle),
-          keyword: c(term.magenta, accent),
-          string: c(term.green, success),
-          number: c(term.yellow, warning),
-          type: c(term.cyan, info),
-          func: c(term.blue, info),
-          tag: c(term.red, danger),
-          attr: c(term.yellow, warning),
-          regexp: c(term.brightCyan, info),
-          constant: c(term.brightRed, warning),
-          invalid: c(term.red, danger),
-          variable: foreground,
-          key: c(term.blue, info),
-          operator: c(term.cyan, muted),
-        }
-      : {
-          comment: subtle,
-          keyword: accent,
-          string: success,
-          number: warning,
-          type: info,
-          func: info,
-          tag: accent,
-          attr: warning,
-          regexp: info,
-          constant: warning,
-          invalid: danger,
-          variable: text,
-          key: info,
-          operator: muted,
-        };
+  // The editor background: its own, or see-through to the backdrop behind it.
+  const background = c(p.background, '#00000000');
+  const seeThrough = background.endsWith('00');
+  const solid = seeThrough ? over(alpha(page, 0.92), '#000000ff') : background;
+  const foreground = c(p.foreground, text);
 
   const rules: editor.ITokenThemeRule[] = [
     { token: '', foreground: fg(foreground) },
-    { token: 'comment', foreground: fg(syntax.comment), fontStyle: 'italic' },
-    { token: 'comment.doc', foreground: fg(syntax.comment), fontStyle: 'italic' },
-    { token: 'keyword', foreground: fg(syntax.keyword) },
-    { token: 'keyword.flow', foreground: fg(syntax.keyword) },
-    { token: 'storage', foreground: fg(syntax.keyword) },
-    { token: 'string', foreground: fg(syntax.string) },
-    { token: 'string.escape', foreground: fg(syntax.regexp) },
-    { token: 'string.key', foreground: fg(syntax.key) },
-    { token: 'string.value', foreground: fg(syntax.string) },
-    { token: 'number', foreground: fg(syntax.number) },
-    { token: 'number.hex', foreground: fg(syntax.number) },
-    { token: 'constant', foreground: fg(syntax.constant) },
-    { token: 'regexp', foreground: fg(syntax.regexp) },
-    { token: 'type', foreground: fg(syntax.type) },
-    { token: 'type.identifier', foreground: fg(syntax.type) },
-    { token: 'identifier', foreground: fg(syntax.variable) },
-    { token: 'variable', foreground: fg(syntax.key) },
-    { token: 'variable.predefined', foreground: fg(syntax.constant) },
-    { token: 'predefined', foreground: fg(syntax.func) },
-    { token: 'function', foreground: fg(syntax.func) },
-    { token: 'tag', foreground: fg(syntax.tag) },
-    { token: 'metatag', foreground: fg(syntax.tag) },
-    { token: 'attribute.name', foreground: fg(syntax.attr) },
-    { token: 'attribute.value', foreground: fg(syntax.string) },
-    { token: 'key', foreground: fg(syntax.key) },
-    { token: 'delimiter', foreground: fg(muted) },
-    { token: 'delimiter.bracket', foreground: fg(muted) },
-    { token: 'operator', foreground: fg(syntax.operator) },
-    { token: 'operators', foreground: fg(syntax.operator) },
-    { token: 'annotation', foreground: fg(syntax.attr) },
-    { token: 'invalid', foreground: fg(syntax.invalid) },
+    ...SYNTAX_TOKENS.flatMap((kind) => {
+      const s = p.tokens[kind];
+      const color = fg(c(s.color, foreground));
+      return TOKEN_RULES[kind].map((t) => ({ token: t, foreground: color, fontStyle: styleOf(s) }));
+    }),
     { token: 'emphasis', fontStyle: 'italic' },
     { token: 'strong', fontStyle: 'bold' },
-    { token: 'keyword.md', foreground: fg(syntax.keyword), fontStyle: 'bold' },
-    { token: 'string.link.md', foreground: fg(syntax.func), fontStyle: 'underline' },
-    { token: 'variable.source', foreground: fg(syntax.string) },
-    // Semantic tokens from language servers.
-    { token: 'namespace', foreground: fg(syntax.type) },
-    { token: 'class', foreground: fg(syntax.type) },
-    { token: 'interface', foreground: fg(syntax.type) },
-    { token: 'enum', foreground: fg(syntax.type) },
-    { token: 'struct', foreground: fg(syntax.type) },
-    { token: 'typeParameter', foreground: fg(syntax.type) },
-    { token: 'method', foreground: fg(syntax.func) },
-    { token: 'macro', foreground: fg(syntax.constant) },
-    { token: 'parameter', foreground: fg(syntax.variable), fontStyle: 'italic' },
-    { token: 'property', foreground: fg(syntax.key) },
-    { token: 'enumMember', foreground: fg(syntax.constant) },
+    { token: 'keyword.md', foreground: fg(c(p.tokens.keyword.color, accent)), fontStyle: 'bold' },
+    {
+      token: 'string.link.md',
+      foreground: fg(c(p.tokens.function.color, info)),
+      fontStyle: 'underline',
+    },
   ];
 
   const hover = alpha(text, dark ? 0.07 : 0.05);
   const selected = alpha(accent, dark ? 0.22 : 0.18);
-  const selection = c(term.selectionBackground, alpha(accent, 0.3));
+  const selection = c(p.selection, alpha(accent, 0.3));
+  const bracketMatch = c(p.bracketMatch, accent);
+  const findMatch = c(p.findMatch, alpha(warning, 0.45));
 
   return {
     base: dark ? 'vs-dark' : 'vs',
@@ -212,30 +175,30 @@ export function buildTheme(input: ThemeInput): editor.IStandaloneThemeData {
       'editorStickyScroll.background': solid,
       'editorStickyScrollHover.background': over(hover, solid),
       'editorStickyScroll.shadow': alpha('#000000', dark ? 0.4 : 0.12),
-      'editorCursor.foreground': c(term.cursor, accent),
+      'editorCursor.foreground': c(p.cursor, accent),
       'editor.selectionBackground': selection,
       'editor.inactiveSelectionBackground': alpha(selection, 0.5),
       'editor.selectionHighlightBackground': alpha(accent, 0.16),
       'editor.wordHighlightBackground': alpha(accent, 0.14),
       'editor.wordHighlightStrongBackground': alpha(accent, 0.22),
-      'editor.findMatchBackground': alpha(warning, 0.45),
-      'editor.findMatchHighlightBackground': alpha(warning, 0.22),
-      'editor.lineHighlightBackground': alpha(text, dark ? 0.045 : 0.04),
+      'editor.findMatchBackground': findMatch,
+      'editor.findMatchHighlightBackground': c(p.findMatchHighlight, alpha(warning, 0.22)),
+      'editor.lineHighlightBackground': c(p.lineHighlight, alpha(text, 0.04)),
       'editor.lineHighlightBorder': '#00000000',
-      'editorLineNumber.foreground': alpha(subtle, 0.75),
-      'editorLineNumber.activeForeground': text,
-      'editorIndentGuide.background1': alpha(text, 0.08),
-      'editorIndentGuide.activeBackground1': alpha(text, 0.22),
+      'editorLineNumber.foreground': c(p.lineNumber, alpha(subtle, 0.75)),
+      'editorLineNumber.activeForeground': c(p.activeLineNumber, text),
+      'editorIndentGuide.background1': c(p.indentGuide, alpha(text, 0.08)),
+      'editorIndentGuide.activeBackground1': c(p.indentGuideActive, alpha(text, 0.22)),
       'editorWhitespace.foreground': alpha(text, 0.18),
       'editorRuler.foreground': alpha(text, 0.08),
-      'editorBracketMatch.background': alpha(accent, 0.18),
-      'editorBracketMatch.border': alpha(accent, 0.6),
-      'editorBracketHighlight.foreground1': c(term.yellow, warning),
-      'editorBracketHighlight.foreground2': c(term.magenta, accent),
-      'editorBracketHighlight.foreground3': c(term.cyan, info),
-      'editorBracketHighlight.foreground4': c(term.green, success),
-      'editorBracketHighlight.foreground5': c(term.blue, info),
-      'editorBracketHighlight.foreground6': c(term.red, danger),
+      'editorBracketMatch.background': alpha(bracketMatch, 0.18),
+      'editorBracketMatch.border': alpha(bracketMatch, 0.6),
+      'editorBracketHighlight.foreground1': c(p.brackets[0] ?? accent, accent),
+      'editorBracketHighlight.foreground2': c(p.brackets[1] ?? accent, accent),
+      'editorBracketHighlight.foreground3': c(p.brackets[2] ?? accent, accent),
+      'editorBracketHighlight.foreground4': c(p.brackets[3] ?? accent, accent),
+      'editorBracketHighlight.foreground5': c(p.brackets[4] ?? accent, accent),
+      'editorBracketHighlight.foreground6': c(p.brackets[5] ?? accent, accent),
       'editorError.foreground': danger,
       'editorWarning.foreground': warning,
       'editorInfo.foreground': info,

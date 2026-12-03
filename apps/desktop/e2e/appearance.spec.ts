@@ -137,3 +137,36 @@ test('searching settings finds rows on every appearance tab', async ({ page }) =
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('letter spacing');
   await expect(page.getByRole('slider', { name: 'Letter spacing' })).toBeVisible();
 });
+
+test("the editor's colours, bold and backdrop come from the theme", async ({ page }) => {
+  await openAppearance(page);
+  await page.getByRole('tab', { name: 'Editor' }).click();
+  await page.getByRole('textbox', { name: 'Keywords (hex)', exact: true }).fill('#ff5500');
+  await page.getByRole('button', { name: 'Bold Keywords' }).click();
+  await expect(page.getByRole('button', { name: 'Bold Keywords' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // A built-in theme stays as it was: the change makes a copy.
+  await expect(page.getByRole('textbox', { name: 'Theme name' })).toHaveValue(
+    'Pulse · Iris (custom)',
+  );
+  await page.getByRole('radio', { name: 'Solid', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Background (hex)', exact: true }).fill('#102030');
+
+  // Open a file: its keywords are orange and bold, on the editor's own background.
+  await page.keyboard.press('Control+Shift+p');
+  await page.locator('[cmdk-input]').fill('Open file');
+  await page.keyboard.press('Enter');
+  await page.getByLabel('File path').fill('/home/you/Projects/site/app.ts');
+  await page.keyboard.press('Enter');
+  const lines = page.locator('.monaco-editor .view-lines').first();
+  await expect(lines).toBeVisible();
+  const keyword = lines.locator('span span', { hasText: /^(export|const|function|import)$/ });
+  await expect(keyword.first()).toHaveCSS('color', 'rgb(255, 85, 0)');
+  await expect(keyword.first()).toHaveCSS('font-weight', '700');
+  await expect(page.locator('.monaco-editor .monaco-editor-background').first()).toHaveCSS(
+    'background-color',
+    'rgb(16, 32, 48)',
+  );
+});
