@@ -52,7 +52,9 @@ export function fitCrumbs(
   return { hidden: n - 1, tailOnly: true };
 }
 
-const crumbClass = 'hover:bg-surface-3 shrink-0 rounded px-1.5 py-0.5 whitespace-nowrap';
+// (The focus ring is drawn inside: the bar clips what sticks out.)
+const crumbClass =
+  'hover:bg-surface-3 shrink-0 rounded px-1.5 py-0.5 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset';
 const sepIcon = <ChevronRight aria-hidden className="text-subtle size-3.5 shrink-0" />;
 
 export function Breadcrumbs({
@@ -119,7 +121,7 @@ export function Breadcrumbs({
         crumbClass,
         c.i === last ? 'text-text font-medium' : 'text-muted',
         // Cut short only when nothing else is left to fold away.
-        c.i === last && 'min-w-0 truncate',
+        c.i === last && 'min-w-0 shrink truncate',
         !measuring && isDrop(c.path) && 'bg-accent-soft text-accent-text ring-accent ring-1',
       )}
       onClick={measuring ? undefined : () => (c.i === last ? onRefresh() : onNavigate(c.path))}
@@ -159,19 +161,21 @@ export function Breadcrumbs({
       className="relative flex min-w-0 flex-1 cursor-text items-center overflow-hidden text-[13px]"
       onDoubleClick={onEdit}
     >
-      {/* What each crumb would take, for fitCrumbs (never seen, never hit by a drag). */}
+      {/* What each crumb would take, for fitCrumbs (never seen, never hit by a drag; in a box
+          of no size, so that the bar does not overflow). */}
       <div
-        ref={measureRef}
         aria-hidden
-        className="pointer-events-none invisible absolute top-0 left-0 flex w-max items-center"
+        className="pointer-events-none invisible absolute top-0 left-0 size-0 overflow-hidden"
       >
-        {crumbs.map((c, i) => (
-          <span key={c.path} className="flex shrink-0 items-center">
-            {i > 0 ? sepIcon : null}
-            {crumbButton({ ...c, i }, true)}
-          </span>
-        ))}
-        <span className={crumbClass}>…</span>
+        <div ref={measureRef} className="flex w-max items-center">
+          {crumbs.map((c, i) => (
+            <span key={c.path} className="flex shrink-0 items-center">
+              {i > 0 ? sepIcon : null}
+              {crumbButton({ ...c, i }, true)}
+            </span>
+          ))}
+          <span className={crumbClass}>…</span>
+        </div>
       </div>
       {fit.tailOnly && hiddenCrumbs.length > 0 ? moreMenu : null}
       {shown.map((c, n) => (

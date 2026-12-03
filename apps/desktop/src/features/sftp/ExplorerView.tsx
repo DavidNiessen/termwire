@@ -909,6 +909,8 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
         <Button
           size="icon-sm"
           variant="ghost"
+          // A narrow pane leaves it out while there is nowhere to go.
+          className={cn(forward.length === 0 && '@max-3xs:hidden')}
           aria-label={t('sftp.forward')}
           disabled={forward.length === 0}
           onClick={() => {
