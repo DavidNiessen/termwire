@@ -34,16 +34,15 @@
     }
   },
   "theme": {
-    "preset": "tokyo",
-    "accent": "#6366F1",
+    "preset": "ultraviolet",
     "overrides": {},
-    "font": "inter",
-    "headingFont": "space-grotesk",
-    "radius": 14,
+    "font": "jetbrains-mono",
+    "headingFont": "jetbrains-mono",
+    "radius": 10,
     "border": 1,
     "texture": "dots",
     "motion": "full",
-    "surface": true
+    "surface": false
   },
   "layout": [
     {
@@ -56,14 +55,14 @@
           "options": {
             "title": "Termwire",
             "tagline": "Secure, serverless SSH for every device. Your keys stay yours.",
-            "align": "center",
+            "align": "left",
             "version": true,
             "stats": true,
             "third": "contributors",
             "install": "",
             "emblem": "vault",
             "emblemStyle": "orbit",
-            "scanline": false,
+            "scanline": true,
             "glow": true
           }
         }
