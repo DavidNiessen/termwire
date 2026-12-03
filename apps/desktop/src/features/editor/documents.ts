@@ -720,6 +720,8 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
   if (doc && encode && !doc.saving) return saveBinary(doc, encode, opts);
   const model = models.get(id);
   if (!doc || !model || doc.saving) return false;
+  // This save covers the pause auto save was waiting for.
+  clearAutoSaveTimer(id);
   let ref = doc.ref;
   let mode: SaveMode =
     opts.force || !doc.version
@@ -783,8 +785,8 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
   } catch (e) {
     updateDoc(id, { saving: false });
     const code = (e as { code?: string } | null)?.code;
-    // A failed auto save says so once; auto save then waits for an explicit save.
-    if (opts.auto) autoSavePaused.add(id);
+    // A failed save says so once: auto save then waits for an explicit save that works.
+    autoSavePaused.add(id);
     const paused = opts.auto ? { description: i18n.t('editor.autoSavePaused') } : {};
     if (code === 'conflict' && mode.type === 'unchanged') {
       updateDoc(id, { changedOnDisk: true });
