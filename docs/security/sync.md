@@ -112,7 +112,7 @@ A → B  DONE
 B → A  ACK
 ```
 
-The ops are the vault's own sealed operations — the same format as sync segments and `.termwire` exports, still encrypted with the vault key — so B becomes a replica of the same vault (same vault id, its own device id) that can sync with A through any target later. Only syncable operations are sent: data marked device-local (device-local secrets and settings, such as each device's sync targets and their credentials) never leaves A, except the sync target secret the app includes explicitly.
+The ops are the vault's own sealed operations — the same format as sync segments and `.termwire` exports, still encrypted with the vault key — so B becomes a replica of the same vault (same vault id, its own device id) that can sync with A through any target later. Only syncable operations are sent: data marked device-local (device-local secrets and settings, such as each device's sync targets and their credentials) never leaves A, except the sync target secret the app includes explicitly. The other way round, a device ignores any operation another device sends for one of its own device-local records, so a paired device (or an older app on one) cannot rewrite its sync targets, sync state, local secrets or the list of servers its saved passwords may go to.
 
 B treats everything as untrusted, also after authentication: frames are at most 1 MiB, the manifest at most 256 KiB and the transfer at most 256 MiB (10 million ops), checked before allocating; the vault id must match the QR payload; byte and op counts must match the manifest exactly; duplicate ops are refused; the data counts only after `DONE`. Building the replica authenticates every op with the vault key, and nothing is stored if any check fails.
 

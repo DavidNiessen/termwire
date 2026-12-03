@@ -86,7 +86,7 @@ impl SyncState {
     /// Loads the state for `backend_id` from the vault's device-local settings.
     pub fn load(vault: &Vault, backend_id: &str) -> Result<Self, SyncError> {
         let name = format!("{STATE_SETTINGS_PREFIX}{backend_id}");
-        match vault.get_settings(&name)? {
+        match vault.get_device_settings(&name)? {
             Some(v) => serde_json::from_value(v).map_err(|e| SyncError::Format(e.to_string())),
             None => Ok(Self::new(vault.vault_id())),
         }

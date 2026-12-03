@@ -119,7 +119,7 @@ pub fn target_ids(v: &Vault) -> Vec<String> {
 }
 
 fn load_targets(v: &Vault) -> CmdResult<TargetList> {
-    let Some(mut raw) = v.get_settings(TARGETS)? else {
+    let Some(mut raw) = v.get_device_settings(TARGETS)? else {
         return Ok(TargetList::default());
     };
     if let Some(targets) = raw.get_mut("targets").and_then(|t| t.as_array_mut()) {

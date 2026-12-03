@@ -110,7 +110,7 @@ async fn import_history(app: &AppHandle, conn: &Connection, host_id: HostId) {
     let state = app.state::<AppState>();
     let key = host_id.to_string();
     let done = state
-        .with_vault(|v| Ok(v.get_settings(HISTORY_IMPORTED)?))
+        .with_vault(|v| Ok(v.get_device_settings(HISTORY_IMPORTED)?))
         .ok()
         .flatten()
         .is_some_and(|doc| doc.get(&key).is_some());
@@ -134,7 +134,7 @@ async fn import_history(app: &AppHandle, conn: &Connection, host_id: HostId) {
             update_history(v, Some(host_id), |index| index.import(&entries))?;
         }
         let mut doc = v
-            .get_settings(HISTORY_IMPORTED)?
+            .get_device_settings(HISTORY_IMPORTED)?
             .filter(serde_json::Value::is_object)
             .unwrap_or_else(|| serde_json::json!({}));
         doc[key.as_str()] = serde_json::json!(now_ms());

@@ -124,7 +124,7 @@ pub fn plan_routes(plan: &SshPlan) -> BTreeSet<Route> {
 
 /// The consented pairings; the first time, every pairing in use now.
 fn consented(v: &mut Vault) -> CmdResult<BTreeSet<Route>> {
-    if let Some(doc) = v.get_settings(SETTINGS)? {
+    if let Some(doc) = v.get_device_settings(SETTINGS)? {
         return Ok(serde_json::from_value(doc).unwrap_or_default());
     }
     let all = routes(&v.list()?, &v.list()?, &v.list()?);

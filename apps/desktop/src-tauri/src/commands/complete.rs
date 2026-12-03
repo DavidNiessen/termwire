@@ -275,7 +275,7 @@ impl CompletionState {
         }
         let (history, snippets) = state.with_vault(|v| {
             let history: term_intel::HistoryIndex = v
-                .get_settings(&history_doc(host_id))?
+                .get_device_settings(&history_doc(host_id))?
                 .and_then(|j| serde_json::from_value(j).ok())
                 .unwrap_or_default();
             let snippets = v.list::<core_model::Snippet>()?;

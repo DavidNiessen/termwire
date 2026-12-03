@@ -48,6 +48,18 @@ pub struct Doc {
     pub fields: BTreeMap<String, Register>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<Hlc>,
+    /// Whether the record stays on this device: its operations are not synced, and those that
+    /// other devices send for it are ignored.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub local: bool,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if signature"
+)]
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl Doc {
@@ -57,6 +69,7 @@ impl Doc {
             kind: kind.into(),
             fields: BTreeMap::new(),
             deleted: None,
+            local: false,
         }
     }
 
