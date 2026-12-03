@@ -201,6 +201,11 @@ jobs:
         with:
           fail-on-severity: high
           comment-summary-in-pr: on-failure
+          # zod 3.25.76 in the one-click bash language server (lsp-catalog/bash): memory
+          # exhaustion when validating oversized collections. bash-language-server 5.8.1 (the
+          # latest) pins it and zod 4 breaks it; there it only validates the settings Termwire
+          # sends it, so no untrusted input reaches zod. Drop this once it ships a fixed zod.
+          allow-ghsas: GHSA-mrhx-c7xc-m3w5
 
   commitlint:
     name: Conventional commits
