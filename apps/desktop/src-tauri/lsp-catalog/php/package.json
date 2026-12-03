@@ -1,0 +1,13 @@
+{
+  "name": "termwire-lsp-php",
+  "private": true,
+  "description": "The php language server as Termwire installs it (npm ci with the lockfile next to this file).",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "intelephense": "1.18.5"
+  },
+  "overrides": {
+    "basic-ftp": "6.2.6",
+    "protobufjs": "8.8.1"
+  }
+}

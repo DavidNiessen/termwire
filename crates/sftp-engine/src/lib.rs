@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! File management for termwire: one async [`FileSystem`] trait over the local disk
 //! ([`Local`], `tokio::fs`) and SFTP ([`Remote`], `russh-sftp`), a [`TransferQueue`] and
-//! edit-and-upload support ([`edit`]).
+//! edit-and-upload support ([`edit`]), and whole-file reads/writes for an editor ([`content`],
+//! [`text`]).
 //!
 //! # Example
 //!
@@ -41,6 +42,8 @@
 //! * Transfers write to `*.sshc-part` files and rename on completion, so an interrupted
 //!   transfer never leaves a truncated file under the real name (and can be resumed).
 //! * Edit-and-upload copies live in a `0700` temporary directory.
+//! * Saves from an editor ([`write_atomic`]) go through a part file and a rename as well, keep
+//!   the permissions and refuse to overwrite a file that changed since it was read.
 //!
 //! # Features
 //!
@@ -49,6 +52,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod content;
 pub mod edit;
 mod error;
 mod fs;
@@ -56,8 +60,10 @@ mod local;
 pub mod ops;
 pub mod path;
 mod remote;
+pub mod text;
 pub mod transfer;
 
+pub use content::{Expect, FileContent, Stamp, read_file, read_range, write_atomic};
 pub use edit::EditSession;
 #[cfg(feature = "watch")]
 pub use edit::EditWatcher;
@@ -69,6 +75,7 @@ pub use fs::{
 pub use local::Local;
 pub use ops::{MoveConflict, MoveReport, is_same_or_inside, move_into};
 pub use remote::Remote;
+pub use text::TextEncoding;
 pub use transfer::{
     Conflict, ConflictDecision, ConflictPolicy, ConflictResolver, TransferEvent, TransferId,
     TransferOptions, TransferProgress, TransferQueue, TransferRequest, TransferState,

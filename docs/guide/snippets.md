@@ -41,7 +41,7 @@ The command palette (<kbd>Mod</kbd>+<kbd>K</kbd>) can also run a snippet in the 
 
 ### Running on several hosts
 
-Choose several target hosts in the **Run** dialog to execute the same snippet everywhere, each in its own tab, or use **All tabs** for sessions that are already open. For interactive work across many machines, see also [broadcast in workspaces](/guide/workspaces#broadcast); for checked, multi-step procedures, use [runbooks](/guide/runbooks).
+Choose several target hosts in the **Run** dialog to execute the same snippet everywhere, each in its own tab, or use **All tabs** for sessions that are already open. For interactive work across many machines, see also [broadcast in split panes](/guide/workspaces#broadcast); for checked, multi-step procedures, use [runbooks](/guide/runbooks).
 
 ### Startup snippets
 
@@ -49,7 +49,7 @@ Set a **startup snippet** on a host or group (SSH options) to run it automatical
 
 ## Command history
 
-When the remote shell reports its commands through [shell-integration sequences](/guide/hosts-and-groups#terminal-features), Termwire recognizes each command you run and keeps a per-host, frecency-ranked **history** in the encrypted vault. Browse it in the terminal side panel under **History**: click a command to insert it, double-click to run it. To start with the commands you already ran on a server, turn on [Import remote shell history](/guide/hosts-and-groups#shell-integration-os-detection-and-history-import).
+When the remote shell reports its commands through [shell-integration sequences](/guide/hosts-and-groups#terminal-features), Termwire recognizes each command you run and keeps a per-host, frecency-ranked **history** in the encrypted vault. Press <kbd>↑</kbd> at an empty prompt or <kbd>Ctrl</kbd>+<kbd>R</kbd> to pick a command from it at the prompt (see [Command history](/guide/terminal#command-history)), or browse it in the terminal side panel under **History**: click a command to insert it, double-click to run it. To start with the commands you already ran on a server, turn on [Import remote shell history](/guide/hosts-and-groups#shell-integration-os-detection-and-history-import).
 
 ## Autocomplete: deterministic, no AI
 
@@ -81,7 +81,7 @@ Suggestions appear below the cursor as you type at the prompt:
 
 While the list is closed, <kbd>Tab</kbd> and the arrow keys go to the shell as usual. Inserting a directory keeps the list open for the next level.
 
-Suggestions work best with [shell integration](/guide/terminal#shell-integration) (on by default for local shells): Termwire then knows exactly where your input starts, which directory you are in, and when a command is running. Without it, the prompt is recognized by its usual ending (`$`, `#`, `%`, `>` or `❯`), and paths only complete from absolute or `~/` paths. Nothing is suggested while a command runs, in full-screen programs such as `vim` or `htop`, or while a workspace broadcasts input to several terminals.
+Suggestions work best with [shell integration](/guide/terminal#shell-integration) (on by default for local shells): Termwire then knows exactly where your input starts, which directory you are in, and when a command is running. Without it, the prompt is recognized by its usual ending (`$`, `#`, `%`, `>` or `❯`), and paths only complete from absolute or `~/` paths. Nothing is suggested while a command runs, in full-screen programs such as `vim` or `htop`, or while a split broadcasts input to several terminals.
 
 ## Risk hints
 

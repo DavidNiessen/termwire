@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The menu of a command block, after Warp's: opened by right-clicking a block, its `⋮`
+ * The menu of a command block: opened by right-clicking a block, its `⋮`
  * button, or (classic rendering) its exit-status badge.
  */
 import {
@@ -15,6 +15,7 @@ import {
   Columns2,
   Copy,
   Eraser,
+  FileText,
   Filter,
   FolderOpen,
   GitBranch,
@@ -71,6 +72,8 @@ export interface BlockMenuEnv {
   copyMarkdown: () => void;
   paste: () => void;
   saveSnippet: () => void;
+  /** Opens `text` in a new editor document. */
+  openInEditor: (text: string) => void;
   fix: () => void;
   agentPrompt: () => void;
   find: () => void;
@@ -144,6 +147,12 @@ export function blockMenuItems(m: BlockMenuState, env: BlockMenuEnv): MenuItemDe
       icon: <Save />,
       disabled: !b.command,
       onSelect: env.saveSnippet,
+    },
+    {
+      label: t('terminal.blockMenu.openInEditor'),
+      icon: <FileText />,
+      // The selected text, else the block's output.
+      onSelect: () => env.openInEditor(m.selection || m.output()),
     },
   ];
   if ((env.aiEnabled && failed) || env.agentsEnabled) items.push({ separator: true });

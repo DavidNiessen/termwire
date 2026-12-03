@@ -46,14 +46,24 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     ($props.GetEnumerator() | ForEach-Object { "$e]633;P;$($_.Key)=$(__VpEsc ([string]$_.Value))$a" }) -join ''
   }
-  # Termwire draws the prompt: a line for its chips and one of space, then the line typed on.
+  # Termwire draws the prompt: a line for its chips and one of space, then the line typed on;
+  # the lines after the first of a command start at the left edge, as in a text editor.
   if ($env:TERMWIRE_PROMPT -eq '1') {
     try {
       if ((Get-Command Set-PSReadLineOption -ErrorAction Ignore).Parameters.ContainsKey('ExtraPromptLineCount')) {
         Set-PSReadLineOption -ExtraPromptLineCount 2
       }
+      Set-PSReadLineOption -ContinuationPrompt ''
     } catch {}
   }
+  # Termwire's Shift+Enter puts a new line into the command: it sends Alt+Enter (ESC CR, which
+  # ConPTY and .NET read as Alt+Enter), bound to AddLine unless the user bound it to something.
+  $Global:__VpNewline = $false
+  try {
+    $k = Get-PSReadLineKeyHandler -Bound -ErrorAction Stop | Where-Object { $_.Key -eq 'Alt+Enter' } | Select-Object -First 1
+    if (-not $k) { Set-PSReadLineKeyHandler -Chord 'Alt+Enter' -Function AddLine -ErrorAction Stop; $Global:__VpNewline = $true }
+    elseif ($k.Function -eq 'AddLine') { $Global:__VpNewline = $true }
+  } catch {}
   function Global:prompt {
     $ok = $global:?
     $code = $global:LASTEXITCODE
@@ -78,6 +88,9 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     if ($last) { $Global:__VpHist = $last.Id }
     $global:LASTEXITCODE = $code
     $out += "$e]633;A$a$e]633;P;Shell=powershell$a"
+    if ($Global:__VpNewline) { $out += "$e]633;P;Newline=alt$a" }
+    # Where the lines after the first of a command start (PSReadLine's continuation prompt).
+    try { $out += "$e]633;P;Continuation=$(__VpEsc (Get-PSReadLineOption).ContinuationPrompt)$a" } catch {}
     $loc = $executionContext.SessionState.Path.CurrentLocation
     if ($loc.Provider.Name -eq 'FileSystem') {
       $out += "$e]633;P;Cwd=$(__VpEsc $loc.ProviderPath)$a"
@@ -105,4 +118,20 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $line
     }
   }
+  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log FILE`: opened in
+  # Termwire. With --wait, returns once the files are closed there (Termwire deletes the marker).
+  function Global:termwire-open {
+    $c = 'open'; $a = @($args); $m = $null
+    if ($a.Count -and @('open', 'files', 'folder', 'diff', 'log') -contains $a[0]) { $c = $a[0]; $a = @($a | Select-Object -Skip 1) }
+    if ($c -eq 'open' -and $a.Count -and @('--wait', '-w') -contains $a[0]) {
+      $a = @($a | Select-Object -Skip 1); $c = 'wait'
+      $m = Join-Path ([IO.Path]::GetTempPath()) ('termwire-wait-' + [guid]::NewGuid().ToString('N'))
+      New-Item -ItemType File -Path $m | Out-Null
+    }
+    $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+    $p = @($c, (__VpEsc (Get-Location).ProviderPath)) + @(@($m) + $a | Where-Object { $null -ne $_ } | ForEach-Object { __VpEsc ([string]$_) })
+    [Console]::Write("$([char]27)]633;P;TermwireOpen=$n;$($p -join ';')$([char]7)")
+    if ($m) { while (Test-Path -LiteralPath $m) { Start-Sleep -Milliseconds 200 } }
+  }
+  if (-not (Get-Command tw -ErrorAction SilentlyContinue)) { Set-Alias -Scope Global tw termwire-open }
 }

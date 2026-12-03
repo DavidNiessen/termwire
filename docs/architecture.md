@@ -27,6 +27,7 @@ crates/
 ├── cloud-inventory      AWS, DigitalOcean, Azure inventory
 ├── hw-keys              FIDO2 and platform-bound keys
 ├── local-ai             optional on-device command generation
+├── verified-download    pinned, resumable, SHA-256-verified HTTPS downloads
 └── mcp-server           minimal Model Context Protocol server (tools over JSON-RPC)
 plugins/mobile/          native Android (Kotlin) and iOS (Swift) services
 docs/                    this website (VitePress)
@@ -108,7 +109,11 @@ FIDO2 `sk-*` keys over CTAP2/USB HID and platform-bound keys (Secure Enclave, Wi
 
 ### `local-ai`
 
-A pinned model catalog, a verifying resumable downloader, a llama.cpp engine behind the `llama` feature, grammar-constrained prompting and output validation. See [Local AI](/guide/local-ai).
+A pinned model catalog, a llama.cpp engine behind the `llama` feature, grammar-constrained prompting and output validation. See [Local AI](/guide/local-ai).
+
+### `verified-download`
+
+The downloader shared by the local AI model and the editor's [managed language servers](/guide/editor#language-servers): HTTPS only, to an allow-list of hosts that is checked again on every redirect, resumable, and verified against a pinned size and SHA-256 before a file gets its final name.
 
 ### `mcp-server`
 
@@ -118,7 +123,7 @@ A small, dependency-light [Model Context Protocol](https://modelcontextprotocol.
 
 - **Commands** for vault lifecycle, entities, sessions, files, forwarding, keys, logs, import, cloud, sync, AI and updates. TypeScript bindings are generated with `tauri-specta`.
 - A **session manager** runs SSH, Mosh, Telnet, serial and local PTY sessions and streams their events to the UI.
-- A **connection pool** shares SSH connections between SFTP panes and port forwards.
+- A **connection pool** shares SSH connections between file explorer panes and port forwards.
 - The **unlock** module turns Windows Hello, Touch ID, PINs, security keys (hmac-secret) and the OS key store into vault key slots, and keeps the registry of vaults on the device; the **key store** module keeps PIN device secrets, auto-unlock keys and (Linux, mobile) device unlock keys in Keychain, Credential Manager or Secret Service, and on Android through the mobile plugin.
 - The **mobile plugin** (`plugins/mobile`, Kotlin and Swift) provides the Android Keystore secure store and hardware keys, the Android keep-alive foreground service and screen privacy. It exposes no commands to the web UI.
 - The **agent** module serves AI agents over the Model Context Protocol (see [AI agents](/guide/ai-agents)); `termwire mcp` is the stdio relay that MCP clients start.

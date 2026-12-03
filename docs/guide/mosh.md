@@ -36,4 +36,4 @@ mosh-server new -s -l LANG=en_US.UTF-8
 
 ## Limitations
 
-Mosh carries an interactive terminal only. Port forwarding, agent forwarding and SFTP need an SSH connection — use a regular SSH tab or the SFTP tab for those. Scrollback is what Termwire's terminal has received; Mosh itself does not resend history.
+Mosh carries an interactive terminal only. Port forwarding, agent forwarding and SFTP need an SSH connection — use a regular SSH tab or a [file explorer tab](/guide/sftp) for those. Scrollback is what Termwire's terminal has received; Mosh itself does not resend history.

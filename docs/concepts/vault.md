@@ -5,7 +5,7 @@ description: How the encrypted vault stores hosts, keys and secrets, how it is u
 
 # The vault
 
-Everything you configure in Termwire — hosts, groups, identities, keys, passwords, known hosts, snippets, port-forwarding rules, workspaces, cloud integrations and settings — is stored in a **vault**: a single encrypted SQLite file in the app's data directory. You can have several vaults on one device (for example _work_ and _personal_) and switch between them with the vault switcher or on the lock screen.
+Everything you configure in Termwire — hosts, groups, identities, keys, passwords, known hosts, snippets, port-forwarding rules, runbooks, cloud integrations and settings — is stored in a **vault**: a single encrypted SQLite file in the app's data directory. You can have several vaults on one device (for example _work_ and _personal_) and switch between them with the vault switcher or on the lock screen.
 
 ## Encryption at a glance
 

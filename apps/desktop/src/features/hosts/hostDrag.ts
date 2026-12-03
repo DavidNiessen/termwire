@@ -3,7 +3,7 @@
  * Dragging host cards onto groups to move them.
  *
  * This uses pointer events, not HTML5 drag and drop: with Tauri's native drag-drop handling
- * enabled (needed for files dropped into the SFTP browser), WebView2 on Windows never delivers
+ * enabled (needed for files dropped into file explorer tabs), WebView2 on Windows never delivers
  * HTML5 `dragover`/`drop` events to the page. A mouse or pen press on a card becomes a drag once
  * the pointer has moved a few pixels; touch presses never do, so the list still scrolls.
  *

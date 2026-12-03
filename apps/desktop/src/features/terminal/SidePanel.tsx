@@ -20,6 +20,7 @@ import { useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
 
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
+import { arrowFocus } from '../focus/arrowFocus';
 import { renderSnippet, snippetVariables } from '../snippets/SnippetsView';
 import { setProfileTheme, tabProfile, useProfiles } from './profiles';
 import { sendInput, terminalRegistry } from './registry';
@@ -76,10 +77,13 @@ export function TerminalSidePanel({
         </Button>
       </div>
       <div className="px-4 pb-3">
+        {/* ←/→ move between the panel's views (Enter or Space shows one). */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <div
           className="bg-surface-2 border-border flex gap-1 rounded-xl border p-1"
           role="group"
           aria-label={t('terminal.sidePanel')}
+          onKeyDown={(e) => arrowFocus(e, e.currentTarget, 'button', 'horizontal')}
         >
           {tabs.map((x) => (
             <button

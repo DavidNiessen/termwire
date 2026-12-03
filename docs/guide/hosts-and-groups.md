@@ -68,7 +68,7 @@ Create a group with **New group**, nest it under another group, and move hosts i
 
 ## Connecting
 
-Double-click a host, press <kbd>Enter</kbd> on it, or use **Connect**. Select several hosts and choose **Connect all**, or tick several hosts in the new-tab dialog to open them as [panes of one tab](/guide/workspaces#splitting). Use **Open in SFTP** to browse its files instead.
+Double-click a host, press <kbd>Enter</kbd> on it, or use **Connect**. Select several hosts and choose **Connect all**, or tick several hosts in the new-tab dialog to open them as [panes of one tab](/guide/workspaces#splitting). Use **Open in file explorer** to browse its files in a [file explorer tab](/guide/sftp) instead.
 
 While connected, the tab's status dot shows the state: connecting, connected (with an indicator for unread output in background tabs), error or disconnected. If the network drops, Termwire reconnects automatically (Settings → Terminal → _Reconnect automatically after network loss_), and **Reconnect** is always one click away.
 
@@ -80,12 +80,12 @@ With **Shell integration** on, local bash, zsh, fish, PowerShell and cmd shells 
 
 ## Terminal features
 
-- **Tabs, autocomplete, syntax highlighting, command blocks, history search and AI**: see [The terminal](/guide/terminal).
+- **Tabs, autocomplete, syntax highlighting, command blocks, command history and AI**: see [The terminal](/guide/terminal).
 - **Search** the output with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (<kbd>⌘</kbd>+<kbd>F</kbd> on macOS).
 - **Themes**: the original Midnight, Daylight, Ember (production) and Glacier, plus Dracula, Nord, Gruvbox, Catppuccin, Tokyo Night, Solarized, One Dark and more; per host, per group, or globally.
 - **Output highlighting** for errors, warnings, IP and MAC addresses, dates, UUIDs and hashes, plus your own patterns (optional).
 - **OSC 52** clipboard writes from tmux or vim: _Ask_ (default), _Allow_ or _Deny_.
-- **Remote titles**: let programs set the tab title.
+- **Tab title**: tabs show the host's label by default; the working directory, the title programs set or the program running instead — see [Tabs](/guide/terminal#tabs).
 - Copy on select, right-click to paste, Option as Meta key (macOS), cursor style (a bar by default; block and underline too) and blink, scrollback size (10 000 lines by default).
 - **Shell integration**: if the shell emits the common shell-integration escape sequences (OSC 133 or OSC 633 prompt and command marks, OSC 7 working directory), Termwire records each command in the host's [history](/guide/snippets#command-history). Password prompts are detected so that what you type there is never recorded.
 

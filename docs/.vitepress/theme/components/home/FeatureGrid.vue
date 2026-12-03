@@ -7,9 +7,12 @@
  */
 import {
   ArrowRight,
+  Braces,
   Cpu,
+  FileCode,
   FileInput,
   Fingerprint,
+  GitBranch,
   History,
   KeyRound,
   Laptop,
@@ -39,6 +42,57 @@ const COMMANDS = [
 ];
 const typed = ref(COMMANDS[0]!);
 const history = ref<string[]>([]);
+
+/*
+ * The editor card: a file with its git changes in the gutter (add: added lines, chg: changed
+ * ones) and the blame of the cursor's line after it. Each line is a list of [class, text].
+ */
+const EDITOR_LINES: { mark?: 'add' | 'chg'; parts: [string, string][]; blame?: string }[] = [
+  {
+    parts: [
+      ['kw', 'interface '],
+      ['ty', 'Check'],
+      ['', ' {'],
+    ],
+    blame: 'Grace Hopper, last month • Start the status page',
+  },
+  {
+    parts: [
+      ['', '  name: '],
+      ['ty', 'string'],
+      ['', ';'],
+    ],
+  },
+  {
+    mark: 'chg',
+    parts: [
+      ['', '  latencyMs: '],
+      ['ty', 'number'],
+      ['', ';'],
+    ],
+  },
+  { parts: [['', '}']] },
+  { parts: [] },
+  {
+    mark: 'add',
+    parts: [
+      ['kw', 'export function '],
+      ['fn', 'summary'],
+      ['', '(checks: '],
+      ['ty', 'Check'],
+      ['', '[]) {'],
+    ],
+  },
+  {
+    mark: 'add',
+    parts: [
+      ['kw', '  return '],
+      ['', 'checks.'],
+      ['fn', 'filter'],
+      ['', '((c) => !c.ok).length;'],
+    ],
+  },
+];
 
 /* Snippet variable cycling */
 const SERVICES = ['nginx', 'postgresql', 'redis', 'caddy'];
@@ -149,6 +203,77 @@ const serviceName = computed(() => SERVICES[service.value]);
             <p>
               SSH, SFTP, Mosh, Telnet, serial consoles and a local shell. Mosh is built in — no
               external binary.
+            </p>
+          </div>
+        </article>
+
+        <!-- Editor -->
+        <article v-parallax="0.05" v-spotlight v-reveal class="card span-2">
+          <div class="visual editor mono" aria-hidden="true">
+            <div class="ed-tabs">
+              <span>style.css <b class="st-m">M</b></span>
+              <span class="on">app.ts <b class="st-m">M</b></span>
+            </div>
+            <div class="ed-code">
+              <p v-for="(l, i) in EDITOR_LINES" :key="i" class="ed-line" :class="l.mark">
+                <span class="ln">{{ i + 1 }}</span><span
+                  v-for="(p, j) in l.parts"
+                  :key="j"
+                  :class="p[0]"
+                  >{{ p[1] }}</span
+                ><span v-if="l.blame" class="caret" /><span v-if="l.blame" class="blame">{{
+                  l.blame
+                }}</span>
+              </p>
+            </div>
+          </div>
+          <div class="text">
+            <h3><FileCode :size="18" /> A code editor beside the terminal</h3>
+            <p>
+              Open a file from the terminal and it opens next to it, on this device or the server,
+              with the project explorer on the left. Monaco, the editor of VS Code, plus Markdown
+              preview, viewers and a hex editor.
+            </p>
+          </div>
+        </article>
+
+        <!-- Git -->
+        <article v-parallax="-0.03" v-spotlight v-reveal="80" class="card">
+          <div class="visual git" aria-hidden="true">
+            <p class="git-branch mono"><GitBranch :size="13" /> main <span>↑1</span></p>
+            <p class="git-msg">Show the latency of each check<span class="caret" /></p>
+            <p class="git-group">Staged Changes</p>
+            <p class="git-file mono">style.css <b class="st-m">M</b></p>
+            <p class="git-group">Changes</p>
+            <p class="git-file mono">app.ts <b class="st-m">M</b></p>
+            <p class="git-file mono">TODO.md <b class="st-u">U</b></p>
+          </div>
+          <div class="text">
+            <h3><GitBranch :size="18" /> Git, built in</h3>
+            <p>
+              Changes in the gutter, inline blame, staging, commits and branches, on this device and
+              over SSH.
+            </p>
+          </div>
+        </article>
+
+        <!-- Language servers -->
+        <article v-parallax="0.04" v-spotlight v-reveal="160" class="card">
+          <div class="visual lsp" aria-hidden="true">
+            <div class="lsp-pill mono">
+              <span class="lsp-a">Enable TypeScript support</span>
+              <span class="lsp-b"
+                >Installing…<i class="lsp-track"><i class="lsp-fill" /></i
+              ></span>
+              <span class="lsp-c"><i>✓</i> typescript-language-server</span>
+            </div>
+            <p class="lsp-meta mono">pinned versions · checked hashes<br />no install scripts</p>
+          </div>
+          <div class="text">
+            <h3><Braces :size="18" /> Language servers</h3>
+            <p>
+              One click adds completion, go to definition and diagnostics on desktop. Termwire
+              installs the server into its own folder from pinned, checked downloads.
             </p>
           </div>
         </article>
@@ -283,8 +408,8 @@ const serviceName = computed(() => SERVICES[service.value]);
           <div class="text">
             <h3><Cpu :size="18" /> Local AI, off by default</h3>
             <p>
-              Describe what you want and get a shell command from a small model running entirely on
-              your device.
+              Describe what you want and get a shell command, or a change to the code in the editor,
+              from a small model running entirely on your device.
             </p>
           </div>
         </article>
@@ -499,6 +624,258 @@ const serviceName = computed(() => SERVICES[service.value]);
     opacity: 0;
     transform: translateY(6px);
   }
+}
+
+/* Editor */
+.editor {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+}
+.ed-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+.ed-tabs span {
+  padding: 8px 14px;
+  color: var(--text-3);
+  border-right: 1px solid var(--border);
+}
+.ed-tabs span.on {
+  color: var(--text);
+  background: var(--bg-elev);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.ed-tabs b,
+.git-file b {
+  margin-left: 4px;
+  font-weight: 600;
+}
+.st-m {
+  color: var(--warn);
+}
+.st-u {
+  color: var(--ok);
+}
+.ed-code {
+  padding: 10px 0;
+}
+.ed-line {
+  position: relative;
+  height: 19px;
+  margin: 0;
+  padding-left: 44px;
+  line-height: 19px;
+  white-space: pre;
+  overflow: hidden;
+  color: var(--text-2);
+}
+.ed-line:first-child {
+  background: var(--surface-2);
+}
+/* The git gutter: a bar beside added (green) and changed (blue) lines. */
+.ed-line.add::before,
+.ed-line.chg::before {
+  content: '';
+  position: absolute;
+  left: 34px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--ok);
+}
+.ed-line.chg::before {
+  background: var(--accent-2);
+}
+.ln {
+  position: absolute;
+  left: 0;
+  width: 26px;
+  text-align: right;
+  color: var(--text-3);
+}
+.kw {
+  color: var(--accent);
+}
+.ty {
+  color: var(--accent-2);
+}
+.fn {
+  color: var(--warn);
+}
+.blame {
+  margin-left: 2.5em;
+  font-style: italic;
+  color: var(--text-3);
+  opacity: 0.8;
+}
+.ed-line .caret {
+  width: 2px;
+  margin-left: 0;
+}
+
+/* Git */
+.git {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 14px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.git p {
+  flex-shrink: 0;
+  margin: 0;
+}
+.git-branch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+.git-branch span {
+  color: var(--text-3);
+}
+.git-msg {
+  margin: 4px 0 5px !important;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elev);
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--text);
+}
+.git-msg .caret {
+  width: 2px;
+}
+.git-group {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.git-file {
+  display: flex;
+  justify-content: space-between;
+  padding-left: 14px;
+  color: var(--text-2);
+}
+
+/* Language servers: Enable, the download, then the server running. */
+.lsp {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 16px;
+  padding: 16px;
+}
+.lsp-pill {
+  display: grid;
+  width: min(100%, 240px);
+  font-size: 12px;
+}
+.lsp-pill > span {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elev);
+  white-space: nowrap;
+}
+.lsp-a {
+  color: var(--accent);
+  opacity: 0;
+}
+.lsp-b {
+  color: var(--text-2);
+  opacity: 0;
+}
+.lsp-c {
+  color: var(--text);
+}
+.lsp-c i {
+  font-style: normal;
+  color: var(--ok);
+}
+.lsp-track {
+  position: relative;
+  width: 70px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.lsp-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform-origin: left;
+}
+.live .lsp-a {
+  animation: lsp-a 7s infinite;
+}
+.live .lsp-b {
+  animation: lsp-b 7s infinite;
+}
+.live .lsp-c {
+  animation: lsp-c 7s infinite;
+}
+.live .lsp-fill {
+  animation: lsp-fill 7s infinite;
+}
+@keyframes lsp-a {
+  0%,
+  28% {
+    opacity: 1;
+  }
+  32%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lsp-b {
+  0%,
+  28% {
+    opacity: 0;
+  }
+  32%,
+  60% {
+    opacity: 1;
+  }
+  64%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lsp-c {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  64%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes lsp-fill {
+  0%,
+  30% {
+    transform: scaleX(0);
+  }
+  60%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+.lsp-meta {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--text-3);
 }
 
 /* Route */

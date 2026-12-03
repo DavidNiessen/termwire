@@ -79,23 +79,30 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     __sshc_ran=
     __sshc_osc7
     __sshc_ctx
-    printf '\e]133;A\a\e]633;P;Redraw=prompt\a'
+    printf '\e]133;A\a\e]633;P;Redraw=prompt\a\e]633;P;Newline=key\a'
   }
-  # A key no keyboard sends, which the app sends to draw the prompt again under output of a
-  # background process.
+  # Keys no keyboard sends, which the app sends to draw the prompt again under output of a
+  # background process, and on Shift+Enter to put a new line into the command.
   __sshc_redraw() { zle reset-prompt; }
+  __sshc_newline() { LBUFFER+=$'\n'; }
   zle -N __sshc_redraw
+  zle -N __sshc_newline
   () {
     local km
-    for km in emacs viins vicmd; do bindkey -M $km '\e[2425~' __sshc_redraw; done
+    for km in emacs viins vicmd; do
+      bindkey -M $km '\e[2425~' __sshc_redraw
+      bindkey -M $km '\e[2426~' __sshc_newline
+    done
   }
   __sshc_mark_b() {
     # Termwire draws the prompt: a line for its chips and one of space, then the line typed on.
+    # PS2 (a command left open) marks its input too; Termwire's prompt shows none.
     if [[ ${TERMWIRE_PROMPT-} == 1 ]]; then
-      PS1=$'\n\n%{\e]133;B\a%}' RPS1=
+      PS1=$'\n\n%{\e]133;B\a%}' PS2=$'%{\e]133;B\a%}' RPS1=
       return
     fi
     [[ $PS1 == *$'\e]133;B'* ]] || PS1+=$'%{\e]133;B\a%}'
+    [[ $PS2 == *$'\e]133;B'* ]] || PS2+=$'%{\e]133;B\a%}'
   }
   __sshc_preexec() {
     emulate -L zsh
@@ -108,6 +115,25 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     c=${c//$'\e'/\\x1b}
     printf '\e]633;E;%s;%s\a\e]133;C\a' "$c" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
   }
+  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log FILE`: opened in
+  # Termwire. With --wait, returns once the files are closed there (Termwire deletes the marker).
+  termwire-open() {
+    emulate -L zsh
+    local c=open f o e m= t
+    case ${1-} in open|files|folder|diff|log) c=$1; shift ;; esac
+    if [[ $c == open && ( ${1-} == --wait || ${1-} == -w ) ]]; then
+      shift
+      t=${TMPDIR:-/tmp}
+      m=$(mktemp "${t%/}/termwire-wait-XXXXXXXXXX") || return 1
+      c=wait
+    fi
+    o=$c
+    for f in "$PWD" ${m:+"$m"} "$@"; do e=${f//\\/\\\\}; o+=";${e//;/\\x3b}"; done
+    printf '\e]633;P;TermwireOpen=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$o"
+    [[ -z $m ]] && return 0
+    while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
+  }
+  (( $+commands[tw] || $+functions[tw] || $+aliases[tw] )) || tw() { termwire-open "$@" }
   typeset -ga precmd_functions preexec_functions
   # Capture $? first, add the B mark last (after themes that rebuild PS1).
   precmd_functions=(__sshc_precmd ${precmd_functions:#__sshc_*} __sshc_mark_b)

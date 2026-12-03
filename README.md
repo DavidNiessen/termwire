@@ -17,7 +17,7 @@
 <a href="https://github.com/DavidNiessen/termwire/pulls"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-light.svg"><img alt="pull requests: 13 open" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg" height="28"></picture></a>
 </p>
 
-**A secure, serverless SSH, SFTP, Mosh, Telnet and serial client for Windows, macOS, Linux, Android and iOS.** Your hosts, keys and snippets live in an end-to-end encrypted vault on your devices and sync only through storage you control. There are no accounts, no telemetry and no servers run by this project.
+**A secure, serverless SSH client, terminal and code editor for Windows, macOS, Linux, Android and iOS, with SFTP, Mosh, Telnet and serial.** Your hosts, keys and snippets live in an end-to-end encrypted vault on your devices and sync only through storage you control. There are no accounts, no telemetry and no servers run by this project.
 
 [Website & docs](https://termwire.niessen.dev/) · [Download](https://termwire.niessen.dev/download) · [llms.txt](https://termwire.niessen.dev/llms.txt) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
@@ -30,21 +30,27 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/screenshots/hosts.png" alt="The hosts view with groups, tags and the omnibox" />
-      <p align="center"><sub><b>Vault</b> · hosts, groups and tags in an encrypted vault</sub></p>
+      <img src=".github/screenshots/editor.png" alt="A terminal with a file open in an editor pane beside it, and the project explorer showing the git changes" />
+      <p align="center"><sub><b>Editor</b> · files open beside the terminal, with git and language servers</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src=".github/screenshots/workspace.png" alt="A workspace with four terminals and broadcast input" />
-      <p align="center"><sub><b>Workspaces</b> · split terminals with broadcast input</sub></p>
+      <img src=".github/screenshots/hosts.png" alt="The hosts view with groups, tags and the omnibox" />
+      <p align="center"><sub><b>Vault</b> · hosts, groups and tags in an encrypted vault</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <img src=".github/screenshots/workspace.png" alt="A split tab with four terminals and broadcast input" />
+      <p align="center"><sub><b>Split panes</b> · terminals, file explorers and editors, with broadcast input</sub></p>
+    </td>
+    <td width="50%" valign="top">
       <img src=".github/screenshots/agent-approval.png" alt="Approving a command an AI agent wants to run" />
       <p align="center"><sub><b>AI agents</b> · every action waits for your approval</sub></p>
     </td>
-    <td width="50%" valign="top">
-      <img src=".github/screenshots/phones.png" alt="The hosts list and a terminal on a phone" />
+  </tr>
+  <tr>
+    <td colspan="2" align="center" valign="top">
+      <img src=".github/screenshots/phones.png" alt="The hosts list and a terminal on a phone" width="50%" />
       <p align="center"><sub><b>Phones &amp; tablets</b> · the same vault, touch-first</sub></p>
     </td>
   </tr>
@@ -72,13 +78,14 @@
 | Area              | What you get                                                                                                                                                                                                                                                      |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Connections       | SSH with post-quantum key exchange (`mlkem768x25519-sha256`), jump-host chains, HTTP/SOCKS proxies, agent forwarding with confirmation, env vars, startup snippets, keep-alive and auto-reconnect. Native Mosh (no external binary), Telnet, serial, local shell. |
-| Terminal          | A full terminal app for SSH and local shells: tabs (Ctrl/⌘+T, W, reopen), autocomplete from the commands installed on the machine, git branches and scripts, inline suggestions, syntax highlighting, Warp-style command blocks, Ctrl+R history search, rebindable shortcuts; WebGL, truecolor, themes, split workspaces with broadcast input. |
-| SFTP              | Dual-pane local↔remote and remote↔remote browser, transfer queue with resume, drag and drop, permissions, edit locally and re-upload.                                                                                                                             |
+| Terminal          | A full terminal app for SSH and local shells: tabs (Ctrl/⌘+T, W, reopen), autocomplete from the commands installed on the machine, git branches and scripts, inline suggestions, syntax highlighting, command blocks and prompt, command history at the prompt (↑ or Ctrl+R), rebindable shortcuts; WebGL, truecolor, themes, split panes with broadcast input. |
+| File explorer     | File explorer tabs for this device and any host over SFTP, as many as you like, split into two panes on demand: local↔remote and remote↔remote copies, transfer queue with resume, drag and drop, permissions, edit locally and re-upload.                        |
+| Editor & files    | A code editor (Monaco) that opens beside the terminal, for local and remote files: Ctrl/⌘+click a file name in the terminal or run `tw open file:line`. Language servers installed with one click from pinned, checked downloads; git with gutter marks, inline blame, staging, commits and branches; Markdown with live preview, and viewers for images, video, audio, PDF, tables, archives and binary. A project explorer beside the terminal that follows its folder, locally and over SSH, with search and replace, source control, problems and an outline. |
 | Keys & identities | Ed25519/ECDSA/RSA generation and import, OpenSSH certificates, FIDO2 `sk-` keys, non-exportable keys in the Secure Enclave, Windows Hello/TPM and Android Keystore, identities shared across hosts, "install on host".                                            |
 | Organisation      | Groups with per-setting inheritance, tags, snippets with `{{variables}}`, port-forwarding rules, known hosts with strict host-key checking, encrypted session logs with replay.                                                                                   |
 | Import            | `~/.ssh/config`, `known_hosts`, CSV, PuTTY, MobaXterm, SecureCRT; AWS, DigitalOcean and Azure inventories (credentials stay on the device).                                                                                                                       |
 | Sync              | End-to-end encrypted, conflict-free sync through a folder (iCloud Drive, Dropbox, Syncthing…), WebDAV, S3-compatible storage or a Git repository over SSH, encrypted `.termwire` backups, QR pairing.                                                                                        |
-| Local AI          | Optional command generation with a small model that runs fully on the device: Ctrl+\` or `# what you want` at the prompt, and "fix with AI" for failed commands. Suggestions are inserted, never executed.                                                       |
+| Local AI          | Optional command generation with a small model that runs fully on the device: Ctrl+\` or `# what you want` at the prompt, and "fix with AI" for failed commands; in the editor, Ask AI, Explain with AI and Fix with AI. Suggestions are inserted or shown as a change to accept, never executed.                                                       |
 | AI agents         | Built-in [MCP](https://modelcontextprotocol.io) server: Claude Code, Claude Desktop, Cursor, VS Code or Codex can list hosts, run commands, read and write files, read your open terminals and type into them, and manage tunnels — locally, without seeing credentials, with your approval in the app. |
 | Design            | Native-feeling custom title bar per OS, dark/light themes and colour presets, a see-through default terminal theme over a living background glow, keyboard-first with a command palette, responsive from phone to desktop, English and German.                    |
 

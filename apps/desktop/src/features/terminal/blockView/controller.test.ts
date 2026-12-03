@@ -2,6 +2,8 @@
 import { Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { ConPtyScreen } from '@/lib/ipc/mockConpty';
+
 import { attachBlocks } from '../blocks';
 import { attachBlockView, REDRAW_KEY, type Card, type ViewMode } from './controller';
 
@@ -18,8 +20,22 @@ afterEach(() => {
   term = null;
 });
 
-function setup(rows = 8, extra: { typedAt?: () => number; redraws?: string[] } = {}) {
-  const t = new Terminal({ cols: 40, rows, allowProposedApi: true });
+function setup(
+  rows = 8,
+  extra: {
+    typedAt?: () => number;
+    redraws?: string[];
+    /** A local terminal on Windows: through ConPTY, which paints the screen again on a resize. */
+    conpty?: boolean;
+    moved?: number[];
+  } = {},
+) {
+  const t = new Terminal({
+    cols: 40,
+    rows,
+    allowProposedApi: true,
+    ...(extra.conpty ? { windowsPty: { backend: 'conpty' as const, buildNumber: 22631 } } : {}),
+  });
   term = t;
   const tracker = attachBlocks(t, {
     enabled: () => false,
@@ -45,6 +61,8 @@ function setup(rows = 8, extra: { typedAt?: () => number; redraws?: string[] } =
       extra.redraws?.push(REDRAW_KEY);
       return true;
     },
+    repaints: () => Boolean(extra.conpty),
+    onPromptMoved: (_, input) => extra.moved?.push(input),
   });
   const write = (d: string) =>
     new Promise<void>((resolve) => {
@@ -106,6 +124,94 @@ describe('block view', () => {
     await s.write('\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight');
     expect(s.view.window()).toEqual({ skip: 0, rows: 8 });
     expect(s.view.firstLiveRow()).toBe(s.t.buffer.active.baseY - 1);
+  });
+
+  it('keeps the prompt as it was for a moment after Enter, the output not under it', async () => {
+    const s = setup(4);
+    await s.write(`${A}$ ${B}`);
+    await s.run('ls', 'a\r\n');
+    await s.write('docker ps');
+    s.t.input('\r');
+    await s.write(`\r\n${E('docker ps')}${C}error one`);
+    expect(s.shown()).toBe('$ docker ps');
+    // Scrolled out of the terminal's view by more of it: shown as it was instead.
+    await s.write('\r\nerror two\r\nerror three\r\n');
+    expect(s.view.held()?.map((l) => l.runs.map((r) => r.text).join(''))).toEqual(['$ docker ps']);
+    expect(s.view.runningOutOfView()).toBeNull();
+    // It finishes: its block, and the next prompt, with no frame of the output first.
+    await s.write(`${D(1)}${A}$ ${B}`);
+    expect(s.cards.at(-1)?.outputText).toBe('error one\nerror two\nerror three');
+    expect(s.view.held()).toBeNull();
+    expect(s.shown()).toBe('$');
+
+    // A command that keeps running shows once the moment is over.
+    await s.write('top');
+    s.t.input('\r');
+    await s.write(`\r\n${E('top')}${C}one`);
+    expect(s.shown()).toBe('$ top');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(s.shown()).toBe('$ top\none');
+  });
+
+  it('hides the caret from Enter until the next prompt, and on the line a command waits on', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    await s.write('sleep 1');
+    expect(s.view.caretHidden()).toBe(false);
+    // Enter: the shell's line break moves the cursor down a row, not the caret shown.
+    s.t.input('\r');
+    expect(s.view.caretHidden()).toBe(true);
+    await s.write(`\r\n${E('sleep 1')}${C}`);
+    expect(s.view.caretHidden()).toBe(true);
+    expect(s.shown()).toBe('$ sleep 1');
+    // Still running once the moment after Enter is over: not the empty line it waits on.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(s.shown()).toBe('$ sleep 1');
+    expect(s.view.caretHidden()).toBe(true);
+    // What it prints shows, the caret after it; the next empty line again not.
+    await s.write('done');
+    expect(s.shown()).toBe('$ sleep 1\ndone');
+    expect(s.view.caretHidden()).toBe(false);
+    await s.write('\r\n');
+    expect(s.shown()).toBe('$ sleep 1\ndone');
+    expect(s.view.caretHidden()).toBe(true);
+    // The next prompt: the caret on it.
+    await s.write(`${D(0)}${A}$ ${B}`);
+    expect(s.shown()).toBe('$');
+    expect(s.view.caretHidden()).toBe(false);
+  });
+
+  it('keeps the prompt as it was after Enter with the output before the start mark', async () => {
+    // Through ConPTY the marks can come a frame after the output they go with.
+    const s = setup(6);
+    await s.write(`${A}$ ${B}`);
+    await s.write('docker ps');
+    s.t.input('\r');
+    await s.write('\r\nerror one\r\nerror two\r\n');
+    expect(s.shown()).toBe('$ docker ps');
+    await s.write(`${E('docker ps')}${C}`);
+    expect(s.shown()).toBe('$ docker ps');
+    await s.write(`${D(1)}${A}$ ${B}`);
+    expect(s.view.held()).toBeNull();
+    expect(s.shown()).toBe('$');
+  });
+
+  it('shows a new line put into the command with Alt+Enter right away', async () => {
+    const s = setup(6);
+    await s.write(`${A}$ ${B}`);
+    await s.write('echo a');
+    s.t.input('\x1b\r');
+    await s.write('\r\n> ');
+    expect(s.shown()).toBe('$ echo a\n>');
+  });
+
+  it('shows a password prompt right after Enter', async () => {
+    const s = setup(6);
+    await s.write(`${A}$ ${B}`);
+    await s.write('sudo ls');
+    s.t.input('\r');
+    await s.write(`\r\n${E('sudo ls')}${C}[sudo] password for me: `);
+    expect(s.shown()).toBe('$ sudo ls\n[sudo] password for me:');
   });
 
   it('makes a card of the prompt for Enter on an empty line or a line given up', async () => {
@@ -321,5 +427,110 @@ describe('background blocks', () => {
     await settled();
     expect(redraws).toEqual([]);
     expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
+  });
+});
+
+describe('block view through ConPTY', () => {
+  /** Termwire's prompt: a row for its chips, one of space, then the line typed on. */
+  const PROMPT = `${A}\r\n\r\n${B}`;
+
+  /** A terminal and the ConPTY in front of the shell, both written to. */
+  function conpty(rows: number) {
+    const moved: number[] = [];
+    const s = setup(rows, { conpty: true, moved });
+    const screen = new ConPtyScreen(s.t.cols, s.t.rows);
+    const write = (d: string) => {
+      screen.write(d);
+      return s.write(d);
+    };
+    /** Resizes both; ConPTY paints the screen again. */
+    const resize = async (cols: number, height: number) => {
+      s.t.resize(cols, height);
+      screen.resize(cols, height);
+      await s.write(screen.paint());
+    };
+    const fail = (cmd: string) =>
+      write(`${cmd}\r\n${E(cmd)}${C}${cmd}: not found ${'x'.repeat(30)}\r\n${D(1)}${PROMPT}`);
+    const cursor = () => s.t.buffer.active.baseY + s.t.buffer.active.cursorY;
+    return { ...s, screen, write, resize, fail, cursor, moved };
+  }
+
+  it('keeps the prompt where ConPTY paints it after a resize, the rows above hidden', async () => {
+    const s = conpty(8);
+    await s.write(`Welcome\r\n${PROMPT}`);
+    for (const cmd of ['one', 'two', 'three']) await s.fail(cmd);
+    // Taller: rows are added under the prompt, the output stays in the scrollback.
+    await s.resize(40, 12);
+    expect(s.shown()).toBe('\n\n');
+    // Narrower: the terminal pushes the rows it rewraps into its scrollback; ConPTY, which has
+    // none, moves them down. The prompt is where ConPTY painted it.
+    await s.resize(20, 12);
+    expect(s.shown()).toBe('\n\n');
+    expect(s.lastBlock().prompt.line).toBe(s.cursor() - 2);
+    expect(s.view.firstLiveRow()).toBe(s.cursor() - 2);
+    expect(s.moved).toEqual([s.cursor()]);
+    // Wider again: ConPTY's rows move up.
+    await s.resize(40, 12);
+    expect(s.shown()).toBe('\n\n');
+    expect(s.lastBlock().prompt.line).toBe(s.cursor() - 2);
+    // The next command's card has its own prompt, not rows ConPTY painted elsewhere.
+    await s.fail('four');
+    const card = s.cards[s.cards.length - 1];
+    expect(card?.command).toBe('four');
+    expect(card?.prompt.map((l) => l.runs.map((r) => r.text).join(''))).toEqual(['', '', 'four']);
+    expect(s.shown()).toBe('\n\n');
+  });
+
+  it('keeps the prompt still when ConPTY passes on the line break after Enter', async () => {
+    const s = conpty(8);
+    await s.write(`Welcome\r\n${PROMPT}`);
+    // A resize ConPTY has not answered by painting the screen again (yet).
+    s.t.resize(40, 10);
+    await s.write('docker ps');
+    s.t.input('\r');
+    // PSReadLine's line break, as ConPTY passes it on: the cursor hidden, CR LF, put on the
+    // next row, shown again.
+    const row = s.t.buffer.active.cursorY + 2;
+    await s.write(`\x1b[?25l\r\n\x1b[${String(row)};1H\x1b[?25h`);
+    expect(s.moved).toEqual([]);
+    expect(s.shown()).toBe('\n\ndocker ps');
+    expect(s.view.caretHidden()).toBe(true);
+  });
+
+  it('keeps the prompt that follows a line typed over several rows', async () => {
+    const s = conpty(8);
+    await s.write(`${A}PS C:\\> ${B}`);
+    for (const cmd of ['one', 'two', 'three']) await s.fail(cmd);
+    await s.write(`${A}PS C:\\> ${B}`);
+    await s.resize(40, 12);
+    await s.write(`echo ${'y'.repeat(40)}`);
+    await s.resize(30, 12);
+    expect(s.shown()).toBe(`PS C:\\> echo ${'y'.repeat(17)}\n${'y'.repeat(23)}`);
+    expect(s.lastBlock().prompt.line).toBe(s.cursor() - 1);
+  });
+
+  it('does not show the cards again while ConPTY paints the screen in parts', async () => {
+    const s = conpty(8);
+    await s.write(`Welcome\r\n${PROMPT}`);
+    await s.fail('one');
+    expect(s.shown()).toBe('\n\n');
+    s.t.resize(30, 8);
+    s.screen.resize(30, 8);
+    const paint = s.screen.paint();
+    const half = paint.indexOf('\x1b[4;1H');
+    await s.write(paint.slice(0, half));
+    expect(s.shown()).toBe('\n\n');
+    await s.write(paint.slice(half));
+    expect(s.shown()).toBe('\n\n');
+  });
+
+  it('follows a terminal cleared in place once it is not painting the screen again', async () => {
+    const s = conpty(8);
+    await s.write(`Welcome\r\n${PROMPT}`);
+    await s.fail('one');
+    // Ctrl+L redrawn by ConPTY, at the top of the screen.
+    await s.write(`\x1b[H\x1b[2J${PROMPT}`);
+    expect(s.lastBlock().prompt.line).toBe(s.t.buffer.active.baseY);
+    expect(s.shown()).toBe('\n\n');
   });
 });

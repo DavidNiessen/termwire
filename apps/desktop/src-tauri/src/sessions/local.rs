@@ -199,6 +199,84 @@ fn start_dir(requested: Option<&str>) -> Option<std::ffi::OsString> {
     home
 }
 
+/// Variables Windows programs rely on: without `SystemRoot`, `ComSpec` or `PATHEXT`,
+/// starting other programs (Scoop's shims, `cmd /c`, …) fails in odd ways.
+const WINDOWS_ESSENTIAL_ENV: &[&str] = &[
+    "SystemRoot",
+    "windir",
+    "ComSpec",
+    "PATHEXT",
+    "Path",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+];
+
+/// What looks wrong with `env`, the environment a local shell starts with: essential
+/// variables that are missing or empty (`PATH` elsewhere) and, on Windows, where names are
+/// case-insensitive, variables set more than once under different cases (`Path` and `PATH`).
+/// Logged when a shell starts, to tell an incomplete environment from other causes when
+/// programs started from the shell fail.
+fn env_problems<'a>(
+    env: impl IntoIterator<Item = (&'a str, &'a str)>,
+    windows: bool,
+) -> Vec<String> {
+    let mut seen: Vec<(&str, &str)> = Vec::new();
+    let mut problems = Vec::new();
+    for (name, value) in env {
+        if windows && let Some((first, _)) = seen.iter().find(|(n, _)| n.eq_ignore_ascii_case(name))
+        {
+            problems.push(format!("{name} is set more than once (also as {first})"));
+            continue;
+        }
+        seen.push((name, value));
+    }
+    let essential: &[&str] = if windows {
+        WINDOWS_ESSENTIAL_ENV
+    } else {
+        &["PATH"]
+    };
+    for want in essential {
+        let value = seen.iter().find(|(n, _)| {
+            if windows {
+                n.eq_ignore_ascii_case(want)
+            } else {
+                n == want
+            }
+        });
+        match value {
+            None => problems.push(format!("{want} is not set")),
+            Some((_, v)) if v.trim().is_empty() => problems.push(format!("{want} is empty")),
+            Some(_) => {}
+        }
+    }
+    problems
+}
+
+/// Logs how a local shell is started (not its arguments or variable values, which may hold
+/// secrets) and what looks wrong with its environment.
+fn log_start(cmd: &CommandBuilder) {
+    let argv = cmd.get_argv();
+    let program = argv.first().map(|p| p.to_string_lossy());
+    let program = program.as_deref().unwrap_or("the shell");
+    let cwd = cmd.get_cwd().map(|d| d.to_string_lossy());
+    log::info!(
+        "starting {program} ({} arguments) in {} with {} environment variables",
+        argv.len().saturating_sub(1),
+        cwd.as_deref().unwrap_or("the default directory"),
+        cmd.iter_full_env_as_str().count()
+    );
+    let problems = env_problems(cmd.iter_full_env_as_str(), cfg!(windows));
+    if !problems.is_empty() {
+        log::warn!(
+            "the environment of {program} looks incomplete: {}",
+            problems.join("; ")
+        );
+    }
+}
+
 /// The cursor position query (`ESC [ 6 n`) ConPTY sends before anything else.
 const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 
@@ -301,6 +379,25 @@ pub fn spawn_command(
     spawn_pty(app, id, shell, Vec::new(), &label, cols, rows, input, sink)
 }
 
+/// The command that starts `shell`: this process's whole environment (on Windows refreshed
+/// from the registry, as Explorer builds it for a new program, with names compared without
+/// regard to case) plus Termwire's variables, the profile's and the integration's.
+fn command(shell: &ShellCmd, integration_env: &[(String, String)]) -> CommandBuilder {
+    let mut cmd = CommandBuilder::new(&shell.program);
+    cmd.args(&shell.args);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    cmd.env("TERM_PROGRAM", "termwire");
+    // The profile's variables may override the above; the integration's must win.
+    for (k, v) in shell.env.iter().chain(integration_env) {
+        cmd.env(k, v);
+    }
+    if let Some(dir) = start_dir(shell.cwd.as_deref()) {
+        cmd.cwd(dir);
+    }
+    cmd
+}
+
 /// Starts `shell` in a new pseudo terminal and wires it to the session.
 #[allow(clippy::too_many_arguments)]
 fn spawn_pty(
@@ -323,18 +420,8 @@ fn spawn_pty(
             pixel_height: 0,
         })
         .map_err(|e| CmdError::internal(format!("could not open a pseudo terminal: {e}")))?;
-    let mut cmd = CommandBuilder::new(&shell.program);
-    cmd.args(&shell.args);
-    cmd.env("TERM", "xterm-256color");
-    cmd.env("COLORTERM", "truecolor");
-    cmd.env("TERM_PROGRAM", "termwire");
-    // The profile's variables may override the above; the integration's must win.
-    for (k, v) in shell.env.iter().chain(&integration_env) {
-        cmd.env(k, v);
-    }
-    if let Some(dir) = start_dir(shell.cwd.as_deref()) {
-        cmd.cwd(dir);
-    }
+    let cmd = command(&shell, &integration_env);
+    log_start(&cmd);
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
         CmdError::internal(format!("could not start the shell {}: {e}", shell.program))
     })?;
@@ -556,6 +643,114 @@ mod tests {
         assert_eq!(c.cwd, None);
         let c = shell_for(Some(&p), None, None);
         assert_eq!(c.args, ["-d", "Ubuntu", "--cd", "~"]);
+    }
+
+    fn shell_with_env(env: &[(&str, &str)]) -> ShellCmd {
+        ShellCmd {
+            program: "sh".into(),
+            args: vec!["-i".into()],
+            env: env
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            cwd: None,
+        }
+    }
+
+    #[test]
+    fn shells_inherit_the_whole_environment() {
+        let shell = shell_with_env(&[("TERM", "dumb"), ("SSHC_TEST_A", "profile")]);
+        let integration = [("SSHC_TEST_A".to_owned(), "integration".to_owned())];
+        let cmd = command(&shell, &integration);
+        let ours = ["TERM", "COLORTERM", "TERM_PROGRAM", "SSHC_TEST_A"];
+        for (name, value) in std::env::vars_os() {
+            let shown = name.to_string_lossy();
+            let got = cmd.get_env(&name);
+            assert!(got.is_some(), "{shown} is not passed on");
+            // On Windows the registry's current values may replace this process's (`Path`).
+            if !cfg!(windows) && !ours.contains(&shown.as_ref()) {
+                assert_eq!(got, Some(value.as_os_str()), "{shown} changed");
+            }
+        }
+        // The profile's variables override Termwire's, the integration's override both.
+        assert_eq!(cmd.get_env("TERM"), Some("dumb".as_ref()));
+        assert_eq!(cmd.get_env("COLORTERM"), Some("truecolor".as_ref()));
+        assert_eq!(cmd.get_env("TERM_PROGRAM"), Some("termwire".as_ref()));
+        assert_eq!(cmd.get_env("SSHC_TEST_A"), Some("integration".as_ref()));
+        assert_eq!(cmd.get_argv().len(), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_shells_get_one_of_each_variable_and_system_root() {
+        // A profile's `PATH` replaces the inherited `Path` instead of adding a second one.
+        let cmd = command(&shell_with_env(&[("PATH", r"C:\tools")]), &[]);
+        let paths: Vec<_> = cmd
+            .iter_full_env_as_str()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("path"))
+            .collect();
+        assert_eq!(paths, [("PATH", r"C:\tools")]);
+        assert!(cmd.get_env("SystemRoot").is_some());
+        assert!(cmd.get_env("SYSTEMROOT").is_some());
+        let problems = env_problems(cmd.iter_full_env_as_str(), true);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    fn windows_env() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("ALLUSERSPROFILE", r"C:\ProgramData"),
+            ("APPDATA", r"C:\Users\u\AppData\Roaming"),
+            ("ComSpec", r"C:\WINDOWS\system32\cmd.exe"),
+            ("LOCALAPPDATA", r"C:\Users\u\AppData\Local"),
+            ("Path", r"C:\WINDOWS\system32;C:\Users\u\scoop\shims"),
+            ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+            ("SystemRoot", r"C:\WINDOWS"),
+            ("TEMP", r"C:\Users\u\AppData\Local\Temp"),
+            ("TMP", r"C:\Users\u\AppData\Local\Temp"),
+            ("USERPROFILE", r"C:\Users\u"),
+            ("windir", r"C:\WINDOWS"),
+        ]
+    }
+
+    #[test]
+    fn a_complete_windows_environment_has_no_problems() {
+        assert!(env_problems(windows_env(), true).is_empty());
+        // Names are compared without regard to case on Windows.
+        let upper: Vec<(String, &str)> = windows_env()
+            .into_iter()
+            .map(|(k, v)| (k.to_uppercase(), v))
+            .collect();
+        assert!(env_problems(upper.iter().map(|(k, v)| (k.as_str(), *v)), true).is_empty());
+    }
+
+    #[test]
+    fn missing_empty_and_repeated_windows_variables_are_reported() {
+        let mut env = windows_env();
+        env.retain(|(k, _)| *k != "SystemRoot");
+        env.push(("PATH", r"C:\other"));
+        for (k, v) in &mut env {
+            if *k == "PATHEXT" {
+                *v = " ";
+            }
+        }
+        assert_eq!(
+            env_problems(env, true),
+            [
+                "PATH is set more than once (also as Path)",
+                "SystemRoot is not set",
+                "PATHEXT is empty",
+            ]
+        );
+    }
+
+    #[test]
+    fn unix_environments_need_path_and_keep_case() {
+        assert!(env_problems([("PATH", "/usr/bin"), ("Path", "x")], false).is_empty());
+        assert_eq!(
+            env_problems([("Path", "/usr/bin")], false),
+            ["PATH is not set"]
+        );
+        assert_eq!(env_problems([("PATH", "")], false), ["PATH is empty"]);
     }
 
     #[test]

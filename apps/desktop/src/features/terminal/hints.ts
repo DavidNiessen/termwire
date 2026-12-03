@@ -84,6 +84,11 @@ function validHash(s: string): boolean {
   return /[a-f]/.test(s) && /\d/.test(s);
 }
 
+/** File paths in `text` (as hint mode finds them: with a slash, or `~/…`). */
+export function findPaths(text: string): Match[] {
+  return findMatches(text).filter((m) => m.kind === 'path');
+}
+
 /** What to offer in `text`, earlier kinds winning where matches overlap. */
 export function findMatches(text: string): Match[] {
   const taken: [number, number][] = [];

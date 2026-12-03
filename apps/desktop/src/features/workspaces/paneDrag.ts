@@ -9,25 +9,38 @@
  *   on the centre of a pane, the two swap places.
  * - Hovering over another tab for a moment shows that tab, so you can drop into it.
  *
+ * - A file tab of an editor pane dropped on the tab bar becomes an editor tab of its own; on
+ *   another editor pane's file tabs or centre it moves there; on a pane's edge it becomes a new
+ *   editor pane on that side.
+ *
+ * Terminals, file explorers and editors (and whole splits of them) go into splits; logs do not.
  * Drop targets are found by DOM attributes: `data-tab-strip` on the tab bar, `data-tab-id` on
- * its tabs, and `data-drop-tab` / `data-drop-pane` on panes (and on a plain terminal tab).
+ * its tabs, `data-doc-strip` / `data-doc-tab` on the file tabs of editor panes, and
+ * `data-drop-tab` / `data-drop-pane` on panes (and on a plain terminal, file explorer or editor
+ * tab).
  */
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { create } from 'zustand';
 
 import { newId } from '@/lib/ipc';
-import { useApp } from '@/stores/app';
+import { isPaneTab, useApp } from '@/stores/app';
 
-import { terminalRegistry } from '../terminal/registry';
+import { docToPane, docToSplit, docToTab } from '../editor/docMoves';
+
+import { focusPaneElement } from './paneFocus';
 import { MAX_PANES, dropPreview, dropZoneAt, type DropZone, type Rect } from './paneTree';
 
 export type DragSource =
   | { kind: 'tab'; id: string; title: string }
-  | { kind: 'pane'; id: string; wsId: string; title: string };
+  | { kind: 'pane'; id: string; wsId: string; title: string }
+  /** A file tab of editor pane `paneId` (`id`: the pane, so it is not dropped onto itself). */
+  | { kind: 'doc'; id: string; paneId: string; docId: string; title: string };
 
 export type DropTarget =
   | { kind: 'pane'; tabId: string; paneId: string; zone: DropZone; rect: Rect }
-  | { kind: 'tabbar'; beforeId: string | null; rect: Rect };
+  | { kind: 'tabbar'; beforeId: string | null; rect: Rect }
+  /** The file tabs of editor pane `paneId`, before `beforeId` (or last). */
+  | { kind: 'docs'; paneId: string; beforeId: string | null; rect: Rect };
 
 interface DragState {
   source: DragSource | null;
@@ -48,11 +61,26 @@ const THRESHOLD = 6;
 /** How long hovering over a tab shows it, in milliseconds. */
 const SPRING_DELAY = 550;
 
-let suppressClickUntil = 0;
+/**
+ * The click the browser sends after a drag's pointerup is not a click: it is swallowed once.
+ * Only that one: the next press clears it (a quick click on a tab right after a drop counts).
+ */
+let suppressClick = false;
 
-/** Whether a click should be ignored because it ended a drag. */
+function suppressNextClick(): void {
+  suppressClick = true;
+  const clear = () => {
+    suppressClick = false;
+  };
+  window.addEventListener('pointerdown', clear, { capture: true, once: true });
+  setTimeout(clear, 250);
+}
+
+/** Whether a click should be ignored because it ended a drag (asking uses it up). */
 export function endedDrag(): boolean {
-  return performance.now() < suppressClickUntil;
+  const ended = suppressClick;
+  suppressClick = false;
+  return ended;
 }
 
 const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, width: r.width, height: r.height });
@@ -61,7 +89,7 @@ const inside = (r: DOMRect, x: number, y: number) =>
 
 /** How many panes `source` would add to a split. */
 function paneCount(source: DragSource): number {
-  if (source.kind === 'pane') return 1;
+  if (source.kind !== 'tab') return 1;
   const tab = useApp.getState().tabs.find((t) => t.id === source.id);
   return tab?.kind === 'workspace' ? tab.panes.length : 1;
 }
@@ -88,20 +116,76 @@ function tabBarTarget(x: number, y: number): (DropTarget & { kind: 'tabbar' }) |
   return { kind: 'tabbar', beforeId, rect: { x: edge - 1, y: r.top + 6, width: 2, height: 20 } };
 }
 
+/** The file tabs of an editor pane under the pointer, for a dragged file tab. */
+function docsTarget(x: number, y: number, source: DragSource): DropTarget | null {
+  if (source.kind !== 'doc') return null;
+  for (const strip of document.querySelectorAll<HTMLElement>('[data-doc-strip]')) {
+    const r = strip.getBoundingClientRect();
+    if (r.width === 0 || !inside(r, x, y)) continue;
+    const paneId = strip.dataset.docStrip ?? '';
+    let beforeId: string | null = null;
+    let edge = r.left;
+    for (const el of strip.querySelectorAll<HTMLElement>('[data-doc-tab]')) {
+      const tr = el.getBoundingClientRect();
+      if (x < tr.left + tr.width / 2) {
+        beforeId = el.dataset.docTab ?? null;
+        edge = tr.left - 2;
+        break;
+      }
+      edge = tr.right + 2;
+    }
+    return {
+      kind: 'docs',
+      paneId,
+      beforeId,
+      rect: { x: edge - 1, y: r.top + 5, width: 2, height: r.height - 10 },
+    };
+  }
+  return null;
+}
+
+/** The nearest edge of `rect` to the point (the centre does not count). */
+function edgeAt(rect: Rect, x: number, y: number): DropZone {
+  const nx = rect.width > 0 ? (x - rect.x) / rect.width : 0.5;
+  const ny = rect.height > 0 ? (y - rect.y) / rect.height : 0.5;
+  const edges: [DropZone, number][] = [
+    ['left', nx],
+    ['right', 1 - nx],
+    ['top', ny],
+    ['bottom', 1 - ny],
+  ];
+  edges.sort((a, b) => a[1] - b[1]);
+  return edges[0]?.[0] ?? 'right';
+}
+
 function paneTarget(x: number, y: number, source: DragSource): DropTarget | null {
   const { tabs, activeTab } = useApp.getState();
+  // Only terminals, file explorers, editors and splits go into a split (not logs).
+  const moving = source.kind === 'tab' ? tabs.find((t) => t.id === source.id) : undefined;
+  if (source.kind === 'tab' && !isPaneTab(moving) && moving?.kind !== 'workspace') return null;
   for (const el of document.querySelectorAll<HTMLElement>('[data-drop-pane]')) {
     const tabId = el.dataset.dropTab ?? '';
     const paneId = el.dataset.dropPane ?? '';
     if (tabId !== activeTab) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || !inside(r, x, y)) continue;
-    // Not onto itself (a tab over its own content, a pane over itself).
-    if (source.id === tabId || source.id === paneId) return null;
     const tab = tabs.find((t) => t.id === tabId);
     const split = tab?.kind === 'workspace';
-    const sameSplit = source.kind === 'pane' && source.wsId === tabId;
     const count = split ? tab.panes.length : 1;
+    if (source.kind === 'doc') {
+      // A file tab: into another editor pane (its centre), or a new pane on an edge.
+      const target = tabs.find((t) => t.id === paneId);
+      let zone = dropZoneAt(toRect(r), x, y);
+      if (zone === 'center' && (target?.kind !== 'editor' || paneId === source.paneId)) {
+        if (paneId === source.paneId) return null;
+        zone = edgeAt(toRect(r), x, y);
+      }
+      if (zone !== 'center' && count + 1 > MAX_PANES) return null;
+      return { kind: 'pane', tabId, paneId, zone, rect: dropPreview(toRect(r), zone) };
+    }
+    // Not onto itself (a tab over its own content, a pane over itself).
+    if (source.id === tabId || source.id === paneId) return null;
+    const sameSplit = source.kind === 'pane' && source.wsId === tabId;
     if (!sameSplit && count + paneCount(source) > MAX_PANES) return null;
     let zone = dropZoneAt(toRect(r), x, y);
     // A plain tab has nothing to swap with: its centre splits it to the right.
@@ -121,6 +205,22 @@ function hoveredTab(x: number, y: number): string | null {
 
 function drop(source: DragSource, target: DropTarget): void {
   const s = useApp.getState();
+  if (source.kind === 'doc') {
+    let focus: string | null = null;
+    if (target.kind === 'tabbar') focus = docToTab(source.docId, source.paneId, target.beforeId);
+    else if (target.kind === 'docs') {
+      focus = docToPane(source.docId, source.paneId, target.paneId, target.beforeId);
+    } else if (target.zone === 'center') {
+      focus = docToPane(source.docId, source.paneId, target.paneId, null);
+    } else {
+      focus = docToSplit(source.docId, source.paneId, target.tabId, target.paneId, target.zone);
+    }
+    requestAnimationFrame(() => {
+      if (focus) focusPaneElement(focus);
+    });
+    return;
+  }
+  if (target.kind === 'docs') return;
   if (target.kind === 'tabbar') {
     if (source.kind === 'tab') s.placeTab(source.id, target.beforeId);
     else s.detachPane(source.wsId, source.id, target.beforeId);
@@ -132,7 +232,7 @@ function drop(source: DragSource, target: DropTarget): void {
   const moved = after.tabs.find((t) => t.id === source.id);
   const focus = moved?.kind === 'workspace' ? moved.focused : source.id;
   requestAnimationFrame(() => {
-    if (focus) terminalRegistry.get(focus)?.focus();
+    if (focus) focusPaneElement(focus);
   });
 }
 
@@ -162,7 +262,7 @@ export function startDrag(e: ReactPointerEvent<HTMLElement>, source: DragSource)
     window.removeEventListener('keydown', key, true);
     clearSpring();
     if (dragging) {
-      suppressClickUntil = performance.now() + 250;
+      suppressNextClick();
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
       try {
@@ -187,7 +287,7 @@ export function startDrag(e: ReactPointerEvent<HTMLElement>, source: DragSource)
       }
     }
     const { clientX: x, clientY: y } = ev;
-    const target = tabBarTarget(x, y) ?? paneTarget(x, y, source);
+    const target = tabBarTarget(x, y) ?? docsTarget(x, y, source) ?? paneTarget(x, y, source);
     usePaneDrag.setState({ source, x, y, target });
     // Hovering over another tab shows it after a moment.
     const over = target?.kind === 'tabbar' ? hoveredTab(x, y) : null;

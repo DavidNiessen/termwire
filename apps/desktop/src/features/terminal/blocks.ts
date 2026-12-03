@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Command blocks in the terminal, Warp-style: with shell integration (OSC 133 / 633) every
+ * Command blocks in the terminal: with shell integration (OSC 133 / 633) every
  * command and its output form a block. Blocks get a thin separator above their prompt and a
  * badge with the exit status and duration at the right edge; failed commands are marked in
  * the overview ruler. The tracker lets the UI jump between blocks, copy a block's command or
@@ -68,9 +68,10 @@ export interface BlockTracker {
   isPromptRow: (row: number) => boolean;
   /**
    * The prompt being typed at was drawn again from absolute row `line` (below output of a
-   * background process): its block starts there now.
+   * background process, or where ConPTY painted it after a resize): its block starts there
+   * now, and its input on row `input`, if given.
    */
-  movePrompt: (line: number) => void;
+  movePrompt: (line: number, input?: number) => void;
   dispose: () => void;
 }
 
@@ -206,7 +207,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
   };
 
   /**
-   * The divider between blocks, as in Warp: a neutral hairline along the top of a prompt row,
+   * The divider between blocks: a neutral hairline along the top of a prompt row,
    * drawn as soon as the prompt appears, so it also separates the line being typed (and the
    * command while it runs) from the block before. A prompt on the top row of the screen (after
    * `clear`) has nothing above it to separate from.
@@ -300,8 +301,8 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         }
         const prompt = term.registerMarker(0);
         dropFrom(prompt.line, null);
-        // Pressing Enter on an empty line (or Ctrl+C before running anything) makes no block in
-        // Warp: such prompts share the divider of the first one, instead of one line each.
+        // Pressing Enter on an empty line (or Ctrl+C before running anything) makes no block:
+        // such prompts share the divider of the first one, instead of one line each.
         const prev = blocks[blocks.length - 1];
         const after = !prev || (prev.output !== null && prev.command !== '');
         const b: Block = {
@@ -346,9 +347,21 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
       }
       case 'C': {
         if (!current) break;
+        // bash runs the lines of a command with several (Shift+Enter) one after the other, each
+        // with its own command line and C: one block, with all of them.
+        if (current.output && !current.output.isDisposed && current.end === null) {
+          if (pendingCommand) {
+            current.command = current.command
+              ? `${current.command}\n${pendingCommand}`
+              : pendingCommand;
+          }
+          pendingCommand = null;
+          break;
+        }
         current.output = term.registerMarker(0);
         current.startedAt = Date.now();
         current.command = pendingCommand ?? readTyped();
+        pendingCommand = null;
         current.cwd = cwd;
         inputMark?.marker.dispose();
         inputMark = null;
@@ -534,12 +547,18 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     },
     at,
     isPromptRow,
-    movePrompt: (line) => {
+    movePrompt: (line, input) => {
       const b = current;
-      if (!b || b.output || b.prompt.isDisposed || b.prompt.line === line) return;
+      if (!b || b.output || b.prompt.isDisposed) return;
       const buf = term.buffer.active;
+      const cursor = buf.baseY + buf.cursorY;
+      if (input !== undefined && inputMark && inputMark.marker.line !== input) {
+        inputMark.marker.dispose();
+        inputMark = { marker: term.registerMarker(input - cursor), col: inputMark.col };
+      }
+      if (b.prompt.line === line) return;
       const hadDivider = b.divider !== null;
-      anchor(b, term.registerMarker(line - (buf.baseY + buf.cursorY)));
+      anchor(b, term.registerMarker(line - cursor));
       if (hadDivider) placeDivider(b);
     },
     dispose: () => {

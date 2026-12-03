@@ -90,6 +90,10 @@ pub enum Mode {
     Command,
     /// A multi-line script.
     Snippet,
+    /// Replacement code for the editor ([`crate::code`]).
+    Code,
+    /// A plain-text explanation of code ([`crate::code`]).
+    Explain,
 }
 
 /// One chat turn.
@@ -102,7 +106,7 @@ pub struct ChatMessage {
 }
 
 impl ChatMessage {
-    fn new(role: &'static str, content: impl Into<String>) -> Self {
+    pub(crate) fn new(role: &'static str, content: impl Into<String>) -> Self {
         Self {
             role,
             content: content.into(),
@@ -157,7 +161,7 @@ const COMMAND_EXAMPLES: &[(&str, &str, &str)] = &[
 ];
 
 /// Removes control and bidi-override characters and caps the length (in characters).
-fn sanitize(s: &str, max_chars: usize) -> String {
+pub(crate) fn sanitize(s: &str, max_chars: usize) -> String {
     let cleaned: String = s
         .chars()
         .map(|c| if c == '\t' || c == '\n' { ' ' } else { c })
@@ -174,7 +178,7 @@ fn sanitize(s: &str, max_chars: usize) -> String {
 }
 
 /// Like [`sanitize`] but keeps line breaks (for the terminal selection).
-fn sanitize_multiline(s: &str, max_chars: usize) -> String {
+pub(crate) fn sanitize_multiline(s: &str, max_chars: usize) -> String {
     s.lines()
         .map(|l| sanitize(l, max_chars))
         .collect::<Vec<_>>()
@@ -185,7 +189,7 @@ fn sanitize_multiline(s: &str, max_chars: usize) -> String {
 }
 
 /// Control characters (C0, DEL, C1) and Unicode bidi controls ("Trojan Source").
-fn is_forbidden_char(c: char) -> bool {
+pub(crate) fn is_forbidden_char(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
@@ -248,7 +252,7 @@ fn user_turn(request: &str, ctx: &CommandContext) -> String {
     )
 }
 
-fn validate_request(text: &str) -> Result<(), crate::Error> {
+pub(crate) fn validate_request(text: &str) -> Result<(), crate::Error> {
     if text.trim().is_empty() {
         return Err(crate::Error::InvalidRequest("the request is empty"));
     }
@@ -423,6 +427,8 @@ pub fn grammar(mode: Mode) -> &'static str {
     match mode {
         Mode::Command => COMMAND_GRAMMAR,
         Mode::Snippet => SNIPPET_GRAMMAR,
+        Mode::Code => crate::code::CODE_GRAMMAR,
+        Mode::Explain => crate::code::EXPLAIN_GRAMMAR,
     }
 }
 
@@ -440,7 +446,7 @@ struct RawSnippet {
     explanation: String,
 }
 
-fn reject(msg: impl Into<String>) -> crate::Error {
+pub(crate) fn reject(msg: impl Into<String>) -> crate::Error {
     crate::Error::InvalidOutput(msg.into())
 }
 
@@ -535,7 +541,7 @@ pub fn validate_snippet(script: &str) -> Result<String, crate::Error> {
     Ok(script.to_owned())
 }
 
-fn clean_explanation(s: &str) -> String {
+pub(crate) fn clean_explanation(s: &str) -> String {
     sanitize(s, MAX_EXPLANATION_CHARS)
 }
 

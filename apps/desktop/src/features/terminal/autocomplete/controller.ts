@@ -5,7 +5,7 @@
  *
  * Two things are shown: the suggestion list at the cursor, and "ghost text" — the rest of the
  * line with the first suggestion that continues it (a subcommand, a path, a command from
- * history, …), drawn dimmed after the cursor like fish and Warp do (→ or End accepts it). In `auto` mode the list opens while typing; in `tab` mode it opens only
+ * history, …), drawn dimmed after the cursor like fish does (→ or End accepts it). In `auto` mode the list opens while typing; in `tab` mode it opens only
  * on Tab (or Ctrl+Space), and Tab goes to the shell when there is nothing to suggest.
  */
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
@@ -21,8 +21,16 @@ import {
   unescape633,
   type ShellDialect,
 } from '../shellDialect';
-import { readInput, wordBefore, type InputLine } from './inputLine';
+import {
+  lineAtCursor,
+  readInput,
+  readLayout,
+  wordBefore,
+  type InputLayout,
+  type InputLine,
+} from './inputLine';
 import { matchIndexes, queryFor } from './match';
+import { placePopup, popupHeight } from './placement';
 
 /** Rows shown at most. */
 export const MAX_ITEMS = 8;
@@ -34,10 +42,6 @@ const DEBOUNCE_MS = 60;
  * line is read again on each of them rather than only on the first.
  */
 const ECHO_WINDOW_MS = 1500;
-/** Popup row height in px, for deciding whether it fits below the cursor. */
-const ROW_PX = 30;
-/** Extra height of the details footer. */
-const FOOTER_PX = 56;
 
 export interface PopupView {
   items: CompletionItem[];
@@ -49,6 +53,8 @@ export interface PopupView {
   top: number;
   /** Shown above the cursor (`top` is then the cursor row's top edge). */
   above: boolean;
+  /** The room on that side of the cursor line: the list scrolls when it needs more. */
+  maxHeight: number;
 }
 
 export interface GhostView {
@@ -97,8 +103,15 @@ export interface Autocomplete {
   reportedCommands: () => string[];
   /** Where the shell is (`unknown` without shell integration). */
   phase: () => Phase;
-  /** The command line being typed, or `null` when none can be read. */
+  /** The command being typed (all of its lines), or `null` when none can be read. */
   input: () => InputLine | null;
+  /** The command at a marked prompt with where its lines are on screen. */
+  layout: () => InputLayout | null;
+  /**
+   * How the shell takes a new line in the command (`OSC 633;P;Newline=…`): `key` is the key
+   * its integration binds (`NEWLINE_KEY`), `alt` Alt+Enter; `null` when it reported none.
+   */
+  newline: () => 'key' | 'alt' | null;
   /** Where input started (OSC 133;B), if known. */
   inputMark: () => { line: number; col: number } | null;
   dispose: () => void;
@@ -231,6 +244,11 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   let cwd: string | null = null;
   let shell: ShellDialect | null = null;
   let reported: string[] = [];
+  let newline: 'key' | 'alt' | null = null;
+  /** What the shell draws before each line of a command after the first. */
+  let continuation = '';
+  /** Rows below the input mark the command was seen to reach (see `readLayout`). */
+  let reach = 0;
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let seq = 0;
@@ -258,6 +276,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
 
   const setView = (v: PopupView | null) => {
     view = v;
+    watch(v ? deps.root() : null);
     deps.onView(v);
   };
   const emitGhost = (v: GhostView | null) => {
@@ -327,6 +346,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         phase = 'prompt';
         // Shells that name themselves do so after every A (another shell may run now).
         shell = null;
+        newline = null;
+        continuation = '';
         marker?.dispose();
         marker = null;
         close();
@@ -336,6 +357,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         marker?.dispose();
         marker = term.registerMarker(0);
         markCol = term.buffer.active.cursorX;
+        reach = 0;
         break;
       case 'C':
         phase = 'running';
@@ -348,7 +370,14 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         const prop = rest.join(';');
         if (prop.startsWith('Cwd=')) cwd = pathOfCwdProperty(prop.slice(4));
         else if (prop.startsWith('Shell=')) shell = dialectOf(prop.slice(6));
-        else if (prop.startsWith('TermwireCommands=')) {
+        else if (prop.startsWith('Newline=')) {
+          const v = prop.slice(8);
+          newline = v === 'key' || v === 'alt' ? v : null;
+        } else if (prop.startsWith('Continuation=')) {
+          // Colours in it take no room on screen.
+          // eslint-disable-next-line no-control-regex
+          continuation = unescape633(prop.slice(13)).replace(/\x1b\[[0-9;]*m/g, '');
+        } else if (prop.startsWith('TermwireCommands=')) {
           reported = unescape633(prop.slice(18))
             .split(',')
             .filter((n) => n.length > 0);
@@ -395,26 +424,82 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     };
   };
 
-  const position = (): Pick<PopupView, 'left' | 'top' | 'above'> => {
+  /**
+   * Where the list for `items` opens: measured against the pane (the root element), not the
+   * terminal's screen, which in the block view reaches above the pane (its rows that are cards
+   * are moved out of sight).
+   */
+  const position = (
+    items: CompletionItem[],
+  ): Pick<PopupView, 'left' | 'top' | 'above' | 'maxHeight'> => {
+    const height = popupHeight(
+      items.length,
+      items.some((i) => Boolean(i.description) || i.text !== i.label),
+    );
     const m = metrics();
-    if (!m) return { left: 0, top: 0, above: false };
+    if (!m) return { left: 0, top: 0, above: false, maxHeight: height };
     const { sr, rr, cw, ch } = m;
     const { cursorX, cursorY } = term.buffer.active;
-    const below = (cursorY + 1) * ch;
-    const height = MAX_ITEMS * ROW_PX + FOOTER_PX;
-    const above = below + height > sr.height && cursorY * ch > sr.height / 2;
-    const left = Math.max(0, Math.min(sr.left - rr.left + cursorX * cw, rr.width - 448));
-    const top = sr.top - rr.top + (above ? cursorY * ch : below);
-    return { left, top, above };
+    const top = sr.top - rr.top + cursorY * ch;
+    return placePopup({
+      cursor: { left: sr.left - rr.left + cursorX * cw, top, bottom: top + ch },
+      pane: { width: rr.width, height: rr.height },
+      height,
+    });
   };
 
-  const currentInput = (): InputLine | null => {
+  /** Places the open list again (the pane was resized, or what holds the terminal scrolled). */
+  const reposition = () => {
+    if (!view) return;
+    const p = position(view.items);
+    if (
+      p.left !== view.left ||
+      p.top !== view.top ||
+      p.above !== view.above ||
+      p.maxHeight !== view.maxHeight
+    ) {
+      setView({ ...view, ...p });
+    }
+  };
+  /** The pane watched for size changes and scrolling while the list is open. */
+  let watched: HTMLElement | null = null;
+  const resizes =
+    typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => reposition());
+  const watch = (el: HTMLElement | null) => {
+    if (el === watched) return;
+    if (watched) {
+      resizes?.unobserve(watched);
+      watched.removeEventListener('scroll', reposition, true);
+    }
+    watched = el;
+    if (el) {
+      resizes?.observe(el);
+      // Scroll events do not bubble: caught on the way down, from any scroller in the pane.
+      el.addEventListener('scroll', reposition, true);
+    }
+  };
+
+  const mark = () =>
+    phase === 'input' && marker?.isDisposed === false && marker.line >= 0
+      ? { line: marker.line, col: markCol }
+      : null;
+  /** The command at a marked prompt, all of its lines. */
+  const layoutNow = (): InputLayout | null => {
+    const m = mark();
+    return m ? readLayout(term.buffer.active, m, { continuation, rows: reach }) : null;
+  };
+  const fullInput = (): InputLine | null => {
     if (phase === 'running' || phase === 'prompt') return null;
-    const mark =
-      phase === 'input' && marker?.isDisposed === false && marker.line >= 0
-        ? { line: marker.line, col: markCol }
-        : null;
-    return readInput(term.buffer.active, mark);
+    const l = layoutNow();
+    if (l) return { line: l.line, cursor: l.cursor };
+    return mark() ? null : readInput(term.buffer.active, null);
+  };
+  /** The line being completed: of a command with several lines, the one with the cursor. */
+  const currentInput = (): InputLine | null => {
+    const input = fullInput();
+    if (!input?.line.includes('\n')) return input;
+    const { line, cursor } = lineAtCursor(input);
+    return { line, cursor };
   };
 
   const show = (items: CompletionItem[], word: string) => {
@@ -423,7 +508,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       if (view) setView(null);
       return false;
     }
-    setView({ items: visible, selected: 0, word, ...position() });
+    setView({ items: visible, selected: 0, word, ...position(visible) });
     return true;
   };
 
@@ -469,6 +554,11 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
 
   disposables.push(
     term.onWriteParsed(() => {
+      // How far down the command reaches: rows the cursor was on (see `readLayout`).
+      if (phase === 'input' && marker && !marker.isDisposed) {
+        const buf = term.buffer.active;
+        reach = Math.max(reach, buf.baseY + buf.cursorY - marker.line);
+      }
       trackEcho();
       if (ghostLine !== null) syncGhost();
       if (!pending && Date.now() - typedAt > ECHO_WINDOW_MS) return;
@@ -624,15 +714,16 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     shell: () => shell,
     reportedCommands: () => reported,
     phase: () => phase,
-    input: currentInput,
-    inputMark: () =>
-      phase === 'input' && marker?.isDisposed === false && marker.line >= 0
-        ? { line: marker.line, col: markCol }
-        : null,
+    input: fullInput,
+    layout: () => (phase === 'input' ? layoutNow() : null),
+    newline: () => newline,
+    inputMark: mark,
     dispose: () => {
       close();
       marker?.dispose();
       term.textarea?.removeEventListener('blur', blur);
+      watch(null);
+      resizes?.disconnect();
       for (const d of disposables) d.dispose();
     },
   };

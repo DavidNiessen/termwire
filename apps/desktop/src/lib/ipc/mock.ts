@@ -27,7 +27,6 @@ import type {
   SyncTarget,
   TerminalProfile,
   VaultStatus,
-  WorkspaceTemplate,
   HostConfig,
   CreateVaultRequest,
   MethodsInfo,
@@ -35,6 +34,8 @@ import type {
 } from './index';
 import type {
   DefaultTerminalStatus_Serialize as DefaultTerminalStatus,
+  FileAssociation,
+  FileAssociationsStatus_Serialize as FileAssociationsStatus,
   LaunchRequest_Serialize as LaunchRequest,
   OsIntegration,
 } from './bindings';
@@ -42,13 +43,17 @@ import { emptyConfig } from './index';
 import {
   MOCK_COMMAND_NAMES,
   MOCK_HISTORY,
+  mockConptyPaints,
   mockSessionClose,
   mockSessionOpen,
+  mockSessionResize,
   mockSessionWrite,
   mockFillPassword,
   mockTermComplete,
 } from './mockShell';
 import { fsHandlers, installMockFs } from './mockFs';
+import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
+import { lspHandlers } from './mockLsp';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -143,7 +148,6 @@ interface MockDb {
   runbookRuns: Map<string, RunbookRun>;
   forwards: Map<string, PortForwardRule>;
   knownHosts: Map<string, KnownHost>;
-  workspaces: Map<string, WorkspaceTemplate>;
   settings: Map<string, unknown>;
   secrets: Map<string, string>;
   syncTargets: Map<string, SyncTarget>;
@@ -163,7 +167,6 @@ function seed(): MockDb {
     runbookRuns: new Map(),
     forwards: new Map(),
     knownHosts: new Map(),
-    workspaces: new Map(),
     // The offer to install the local AI is answered, except with `?aiOffer` (its own test).
     settings: new Map(
       new URLSearchParams(window.location.search).has('aiOffer')
@@ -613,7 +616,6 @@ const snippets = crud(() => db.snippets, 'snippet');
 const packages = crud(() => db.packages, 'package');
 const forwards = crud(() => db.forwards, 'forward');
 const knownHosts = crud(() => db.knownHosts, 'knownHost');
-const workspaces = crud(() => db.workspaces, 'workspace');
 
 const runbooks = crud(() => db.runbooks, 'runbook');
 
@@ -709,6 +711,9 @@ async function playRun(run: RunbookRun, rb: Runbook, values: Record<string, stri
     emit('runbook');
   }
 }
+
+/** Commands removed from the mock history (`history_remove`). */
+const removedHistory = new Set<string>();
 
 const handlers: Record<string, Handler> = {
   ...fsHandlers,
@@ -1090,9 +1095,6 @@ const handlers: Record<string, Handler> = {
   list_known_hosts: knownHosts.list,
   save_known_host: knownHosts.save,
   delete_known_host: knownHosts.remove,
-  list_workspaces: workspaces.list,
-  save_workspace: workspaces.save,
-  delete_workspace: workspaces.remove,
   store_secret: (a) => {
     const id = (a.existing as string | null) ?? crypto.randomUUID();
     db.secrets.set(id, a.value as string);
@@ -1109,11 +1111,12 @@ const handlers: Record<string, Handler> = {
       () =>
         new URLSearchParams(window.location.search).get('prompt') === 'termwire' &&
         (db.settings.get('terminal') as { prompt?: string } | undefined)?.prompt !== 'shell',
+      () => platform().kind === 'windows',
     ),
   session_write: mockSessionWrite,
   session_has_password: () => true,
   session_fill_password: mockFillPassword,
-  session_resize: () => null,
+  session_resize: mockSessionResize,
   session_close: mockSessionClose,
   session_respond: () => null,
   serial_list_ports: () => [{ path: '/dev/ttyUSB0', description: 'FTDI USB Serial' }],
@@ -1159,7 +1162,30 @@ const handlers: Record<string, Handler> = {
     if (target) target.lastSyncAt = Date.now();
     return { uploaded: 0, applied: 0, issues: [] };
   },
-  history_list: () => MOCK_HISTORY.map((command, i) => ({ command, count: 12 - i * 3 })),
+  history_list: (a) => {
+    const now = Math.floor(Date.now() / 1000);
+    // `?history=N`: as many older commands besides (a long history).
+    const older = Number(new URLSearchParams(window.location.search).get('history') ?? 0);
+    return [
+      ...MOCK_HISTORY.map((command, i) => ({
+        command,
+        count: 12 - i * 3,
+        // Two hours, a day, three days and two weeks ago.
+        lastUsed: now - ([2, 24, 72, 336][i] ?? 1) * 3600,
+      })),
+      ...Array.from({ length: older }, (_, i) => ({
+        command: `echo older ${String(i + 1)}`,
+        count: 1,
+        lastUsed: now - (400 + i) * 3600,
+      })),
+    ]
+      .filter((h) => !removedHistory.has(h.command))
+      .slice(0, a.limit as number);
+  },
+  history_remove: (a) => {
+    removedHistory.add(a.command as string);
+    return null;
+  },
   term_complete: mockTermComplete,
   term_context: () => ({ gitHead: 'main' }),
   term_assess_risk: (a) => mockRisk(a.command as string),
@@ -1218,9 +1244,35 @@ const handlers: Record<string, Handler> = {
     aiRequests.get(a.requestId as string)?.();
     return null;
   },
+  // Canned code for the editor: a fix drops stray commas (the e2e file's JSON error), any
+  // other instruction upper-cases the selection, and nothing selected inserts a comment.
+  ai_edit_code: (a) => {
+    const r = a.request as { instruction: string; selection: string };
+    const fix = /^fix/i.test(r.instruction);
+    return mockGeneration(a.requestId, {
+      code: fix
+        ? r.selection.replace(/,(\s*[}\]])/g, '$1').replace(/,{2,}/g, ',')
+        : r.selection
+          ? r.selection.toUpperCase()
+          : `// ${r.instruction}`,
+      explanation: fix
+        ? 'Removes the stray comma.'
+        : r.selection
+          ? 'Upper-cases the selected code.'
+          : 'Adds a comment.',
+    });
+  },
+  ai_explain_code: (a) =>
+    mockGeneration(
+      a.requestId,
+      `This ${String(a.languageId)} code has ${String(String(a.code).split('\n').length)} line(s). It is a mock explanation.`,
+    ),
   ai_install: () => null,
+  // The model counts as downloaded once the AI is switched on.
   ai_status: () => ({
-    state: 'notInstalled',
+    state: (db.settings.get('ai') as { enabled?: boolean } | undefined)?.enabled
+      ? 'installed'
+      : 'notInstalled',
     modelName: 'Qwen2.5-Coder-1.5B-Instruct (Q4_K_M)',
     license: 'Apache-2.0',
     downloaded: 0,
@@ -1254,6 +1306,7 @@ const handlers: Record<string, Handler> = {
   agent_audit_log: () => [...agent.audit],
   agent_rotate_token: () => agentStatus(),
   agent_disconnect_all: () => null,
+  agent_editor_respond: respondMockEditor,
   launch_take_pending: () => (vault.locked ? [] : launchQueue.splice(0)),
   default_terminal_status: () => defaultTerminalStatus(),
   default_terminal_set: (a) => {
@@ -1261,7 +1314,14 @@ const handlers: Record<string, Handler> = {
     return defaultTerminalStatus();
   },
   default_terminal_open_settings: () => null,
+  file_associations_status: () => fileAssociationsStatus(),
+  file_associations_set: (a) => {
+    fileAssociations.set(a.association as FileAssociation, Boolean(a.enabled));
+    return fileAssociationsStatus();
+  },
   get_settings: (a) => db.settings.get(a.name as string) ?? null,
+  // Language servers: see mockLsp.ts.
+  ...lspHandlers(() => db.settings.get('editor-lsp') ?? {}),
   save_settings: (a) => {
     db.settings.set(a.name as string, a.value);
     emit('settings');
@@ -1338,6 +1398,29 @@ function defaultTerminalStatus(): DefaultTerminalStatus {
   };
 }
 
+const fileAssociations = new Map<FileAssociation, boolean>();
+
+function fileAssociationsStatus(): FileAssociationsStatus {
+  const kind = platform().kind;
+  const groups: FileAssociation[] = ['text', 'markdown', 'data', 'images', 'media', 'pdf'];
+  const ids: FileAssociation[] =
+    kind === 'windows'
+      ? [...groups, 'openWithMenu']
+      : kind === 'macos' || kind === 'linux'
+        ? groups
+        : [];
+  return {
+    associations: ids.map((id) => {
+      const enabled = fileAssociations.get(id) ?? false;
+      // On Windows only the user picks the default: pretend Markdown was picked, nothing else.
+      const isDefault =
+        kind === 'windows' && enabled && id !== 'openWithMenu' ? id === 'markdown' : null;
+      return { id, enabled, isDefault };
+    }),
+    hasOsSettings: kind === 'windows',
+  };
+}
+
 /** Simulates `termwire -e …` or an ssh:// link (dev and end-to-end tests). */
 function mockLaunch(req: LaunchRequest): void {
   launchQueue.push(req);
@@ -1368,17 +1451,30 @@ export function registerMockHandler(cmd: string, handler: Handler): void {
   handlers[cmd] = handler;
 }
 
+let mockClipboard = '';
+
 export function installMockIpc(): void {
+  (window as unknown as { __termwireMockIpc: boolean }).__termwireMockIpc = true;
   mockWindows('main');
   installMockFs();
   (window as unknown as { __mockAgentRequest: typeof mockAgentRequest }).__mockAgentRequest =
     mockAgentRequest;
+  (window as unknown as { __mockEditorTool: typeof mockEditorTool }).__mockEditorTool =
+    mockEditorTool;
   (window as unknown as { __mockPairingPeer: typeof mockPairingPeer }).__mockPairingPeer =
     mockPairingPeer;
   (window as unknown as { __mockLaunch: typeof mockLaunch }).__mockLaunch = mockLaunch;
+  (window as unknown as { __mockConptyPaints: typeof mockConptyPaints }).__mockConptyPaints =
+    mockConptyPaints;
   mockIPC(
     (cmd, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;
+      // The clipboard, in memory (the system's needs permissions the tests do not have).
+      if (cmd === 'plugin:clipboard-manager|write_text') {
+        mockClipboard = typeof args.text === 'string' ? args.text : '';
+        return null;
+      }
+      if (cmd === 'plugin:clipboard-manager|read_text') return mockClipboard;
       if (cmd.startsWith('plugin:')) return null;
       const h = handlers[cmd];
       if (!h) throw { code: 'unsupported', message: `mock: ${cmd} is not implemented` };

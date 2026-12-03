@@ -16,6 +16,18 @@ export const sections: DocSection[] = [
     ],
   },
   {
+    text: 'Terminal & editor',
+    items: [
+      { text: 'The terminal', link: '/guide/terminal' },
+      { text: 'The editor', link: '/guide/editor' },
+      { text: 'Project explorer', link: '/guide/files' },
+      { text: 'Split panes', link: '/guide/workspaces' },
+      { text: 'Snippets & autocomplete', link: '/guide/snippets' },
+      { text: 'Runbooks', link: '/guide/runbooks' },
+      { text: 'Default terminal', link: '/guide/default-terminal' },
+    ],
+  },
+  {
     text: 'Concepts',
     items: [
       { text: 'The vault', link: '/concepts/vault' },
@@ -26,17 +38,12 @@ export const sections: DocSection[] = [
   {
     text: 'Guides',
     items: [
-      { text: 'The terminal', link: '/guide/terminal' },
-      { text: 'Default terminal', link: '/guide/default-terminal' },
       { text: 'Hosts & groups', link: '/guide/hosts-and-groups' },
       { text: 'SSH keys & hardware keys', link: '/guide/keys' },
       { text: 'Known hosts', link: '/guide/known-hosts' },
       { text: 'Jump hosts & proxies', link: '/guide/jump-hosts-and-proxies' },
       { text: 'Port forwarding', link: '/guide/port-forwarding' },
-      { text: 'SFTP', link: '/guide/sftp' },
-      { text: 'Split panes & workspaces', link: '/guide/workspaces' },
-      { text: 'Snippets & autocomplete', link: '/guide/snippets' },
-      { text: 'Runbooks', link: '/guide/runbooks' },
+      { text: 'File explorer & SFTP', link: '/guide/sftp' },
       { text: 'Mosh', link: '/guide/mosh' },
       { text: 'Telnet', link: '/guide/telnet' },
       { text: 'Serial consoles', link: '/guide/serial' },

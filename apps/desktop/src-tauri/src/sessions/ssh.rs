@@ -214,7 +214,7 @@ fn attach_files(app: &tauri::AppHandle, id: &str, conn: &ssh_engine::Connection)
             Ok((sftp, lister)) => {
                 let completions = app.state::<crate::commands::complete::CompletionState>();
                 let fs = std::sync::Arc::new(sftp_engine::Remote::with_lister(sftp, lister));
-                completions.attach(&id, fs);
+                completions.attach(&id, fs, conn.clone());
                 // The session may have ended (and been detached) while the channel opened:
                 // check after attaching, so a late attach is undone either way.
                 if app.state::<super::SessionManager>().get(&id).is_none() {

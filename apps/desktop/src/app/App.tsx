@@ -8,6 +8,8 @@ import { AppContextMenu } from '@/components/AppContextMenu';
 import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
+import { autoSaveAll } from '@/features/editor/documents';
+import { confirmUnsavedAll, guardWindowClose, resetEditorState } from '@/features/editor/lifecycle';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
 import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
@@ -94,7 +96,7 @@ function Root() {
   useVaultEvents(unlocked);
   const sessionActive = useApp((s) => {
     const kind = s.tabs.find((t) => t.id === s.activeTab)?.kind;
-    return kind === 'terminal' || kind === 'workspace';
+    return kind === 'terminal' || kind === 'workspace' || kind === 'editor';
   });
   const [lockStart, setLockStart] = useState<LockScreenStart | null>(null);
   const shownVault = useRef<string | null>(null);
@@ -110,31 +112,43 @@ function Root() {
           predicate: (q) => q.queryKey[0] !== 'platform' && q.queryKey[0] !== 'vaultStatus',
         });
         useApp.setState({ tabs: [], activeTab: 'vault', selected: null, closedTabs: [] });
+        resetEditorState();
       }
       if (!s.locked) void qc.invalidateQueries();
     },
     [qc],
   );
   // Locked by hand: auto-unlock stays off until another unlock method is used.
+  // Locking by hand asks about unsaved files first; automatic locks do not wait.
   const lock = useCallback(() => {
-    void commands.vaultLock('manual').then(onStatus);
+    void confirmUnsavedAll().then((go) => {
+      if (go) void commands.vaultLock('manual').then(onStatus);
+    });
   }, [onStatus]);
-  // Locked automatically (inactivity, background): auto-unlock reopens with one click.
+  useEffect(() => guardWindowClose(), []);
+  // Locked automatically (inactivity, background): auto-unlock reopens with one click. Auto
+  // save gets a moment to save open files first; nothing else waits.
   const autoLock = useCallback(() => {
-    void commands.vaultLock('auto').then(onStatus);
+    void autoSaveAll('focus', 3000).then(() => commands.vaultLock('auto').then(onStatus));
   }, [onStatus]);
   const switchVault = useCallback(
     (name: string) => {
-      commands.vaultSelect(name).then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
+      void confirmUnsavedAll().then((go) => {
+        if (!go) return;
+        commands.vaultSelect(name).then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
+      });
     },
     [onStatus],
   );
   /** Locks the open vault, then shows the create, restore or pairing screen. */
   const startFlow = useCallback(
     (start: LockScreenStart) => {
-      void commands.vaultLock('auto').then((s) => {
-        setLockStart(start);
-        onStatus(s);
+      void confirmUnsavedAll().then((go) => {
+        if (!go) return;
+        void commands.vaultLock('auto').then((s) => {
+          setLockStart(start);
+          onStatus(s);
+        });
       });
     },
     [onStatus],

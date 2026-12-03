@@ -2,9 +2,13 @@
 /**
  * In-memory file systems for the browser mock: one for "this device" and one per host, with
  * listing, mkdir, rename, move, delete, chmod and a transfer queue that copies between them.
- * `window.__mockOsDrop(paths, x, y)` simulates files dropped from the OS at a viewport point.
+ * `window.__mockOsDrop(paths, x, y)` simulates files dropped from the OS at a viewport point;
+ * `window.__mockTouch(source, path, text)` changes a file as another program would.
  */
 import { emit } from '@tauri-apps/api/event';
+
+import { readMockArchive } from './mockArchive';
+import { LOCAL_BINARY, LOCAL_FILES, REMOTE_BINARY, REMOTE_FILES } from './mockFiles';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 type Kind = 'file' | 'dir';
@@ -14,6 +18,8 @@ interface Node {
   size: number;
   modified: number;
   mode: number;
+  /** The file's bytes; generated from the path when missing. */
+  content?: Uint8Array;
 }
 
 interface MemFs {
@@ -82,6 +88,31 @@ function build(home: string, tree: Record<string, number | null>): MemFs {
   return { home, nodes };
 }
 
+const encoder = new TextEncoder();
+
+function fromBase64(b64: string): Uint8Array {
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+/** Puts `files` (relative to the home directory) with their contents into `fs`. */
+function seed(fs: MemFs, files: Record<string, string | Uint8Array>): MemFs {
+  let i = 0;
+  for (const [rel, data] of Object.entries(files)) {
+    const p = join(fs.home, rel);
+    for (let dir = parent(p); dir && !fs.nodes.has(dir); dir = parent(dir))
+      fs.nodes.set(dir, { kind: 'dir', size: 0, modified: Date.now(), mode: 0o755 });
+    const content = typeof data === 'string' ? encoder.encode(data) : data;
+    fs.nodes.set(p, {
+      kind: 'file',
+      size: content.length,
+      modified: Date.now() - ++i * 600_000,
+      mode: rel.endsWith('.sh') ? 0o755 : 0o644,
+      content,
+    });
+  }
+  return fs;
+}
+
 const localFs = build('/home/you', {
   Documents: null,
   'Documents/notes.md': 2_310,
@@ -91,16 +122,79 @@ const localFs = build('/home/you', {
   'Projects/site': null,
   'Projects/site/index.html': 5_400,
   'Projects/site/style.css': 1_980,
+  // A project with many kinds of files (their icons); sizes only, no contents.
+  'Projects/kit/.github/workflows/ci.yml': 1_240,
+  'Projects/kit/.vscode/settings.json': 310,
+  'Projects/kit/docs/guide.md': 4_200,
+  'Projects/kit/public/favicon.ico': 15_086,
+  'Projects/kit/public/hero.webp': 84_000,
+  'Projects/kit/scripts/release.sh': 980,
+  'Projects/kit/src/components/Button.tsx': 2_100,
+  'Projects/kit/src/lib/format.ts': 1_450,
+  'Projects/kit/src/lib/format.test.ts': 1_800,
+  'Projects/kit/src/types.d.ts': 640,
+  'Projects/kit/src/main.rs': 3_300,
+  'Projects/kit/src/server.py': 2_700,
+  'Projects/kit/src/worker.go': 2_050,
+  'Projects/kit/src/theme.scss': 1_100,
+  'Projects/kit/src/schema.graphql': 890,
+  'Projects/kit/src/queries.sql': 1_320,
+  'Projects/kit/tests': null,
+  'Projects/kit/.env.local': 120,
+  'Projects/kit/.gitignore': 210,
+  'Projects/kit/.editorconfig': 180,
+  'Projects/kit/Cargo.toml': 620,
+  'Projects/kit/Cargo.lock': 48_000,
+  'Projects/kit/CHANGELOG.md': 2_200,
+  'Projects/kit/Dockerfile': 740,
+  'Projects/kit/LICENSE': 35_000,
+  'Projects/kit/Makefile': 900,
+  'Projects/kit/README.md': 5_100,
+  'Projects/kit/config.toml': 430,
+  'Projects/kit/eslint.config.js': 820,
+  'Projects/kit/package.json': 1_300,
+  'Projects/kit/pnpm-lock.yaml': 120_000,
+  'Projects/kit/requirements.txt': 160,
+  'Projects/kit/server.pem': 1_700,
+  'Projects/kit/tsconfig.json': 560,
+  'Projects/kit/vite.config.ts': 700,
+  'Projects/kit/kit.db': 98_304,
+  'Projects/kit/notes.txt': 400,
+  'Projects/kit/release.tar.gz': 2_400_000,
   '.bashrc': 3_771,
   'deploy.sh': 812,
   'photo.jpg': 1_482_000,
   'report.pdf': 220_000,
+  'Videos/demo.mp4': 1_048_576,
+  'Music/theme.mp3': 524_288,
 });
+seed(localFs, {
+  ...LOCAL_FILES,
+  ...Object.fromEntries(Object.entries(LOCAL_BINARY).map(([k, v]) => [k, fromBase64(v)])),
+});
+// A system file the user may read but not write (saving it needs sudo).
+localFs.nodes.set('/etc', { kind: 'dir', size: 0, modified: Date.now(), mode: 0o755 });
+localFs.nodes.set('/tmp', { kind: 'dir', size: 0, modified: Date.now(), mode: 0o1777 });
+{
+  const content = encoder.encode('127.0.0.1 localhost\n::1 localhost\n');
+  localFs.nodes.set('/etc/hosts', {
+    kind: 'file',
+    size: content.length,
+    modified: Date.now() - 86_400_000,
+    mode: 0o644,
+    content,
+  });
+}
+
+/** Whether the mock user may not write `path` (system folders are root's). */
+function readOnlyForUser(path: string): boolean {
+  return /^\/(etc|usr|bin|sbin|var\/lib)(\/|$)/.test(path);
+}
 
 const remotes = new Map<string, MemFs>();
 
 function remoteFs(): MemFs {
-  return build('/home/deploy', {
+  const fs = build('/home/deploy', {
     app: null,
     'app/config.yml': 1_204,
     'app/server.js': 18_900,
@@ -110,8 +204,14 @@ function remoteFs(): MemFs {
     releases: null,
     backups: null,
     '.profile': 807,
+    'deploy.sh': 640,
+    'run.sh': 212,
     'docker-compose.yml': 2_150,
     'README.md': 4_096,
+  });
+  return seed(fs, {
+    ...REMOTE_FILES,
+    ...Object.fromEntries(Object.entries(REMOTE_BINARY).map(([k, v]) => [k, fromBase64(v)])),
   });
 }
 
@@ -297,24 +397,908 @@ function moveInto(fs: MemFs, paths: string[], toDir: string, conflict: string) {
   return { moved, skipped, failed };
 }
 
+/** A file's bytes: its content, or generated bytes (`size` of them, at most 4 MiB). */
+function bytesOf(node: Node, path: string): Uint8Array {
+  if (node.content) return node.content;
+  const n = Math.min(node.size, 4 * 1024 * 1024);
+  const out = new Uint8Array(n);
+  let x = 7;
+  for (let i = 0; i < path.length; i++) x = (x * 31 + path.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < n; i++) {
+    x = (x * 1_103_515_245 + 12_345) >>> 0;
+    out[i] = x >>> 24;
+  }
+  return out;
+}
+
+const versionOf = (n: Node) => `${String(n.size)}:${String(n.modified)}`;
+
+function fileNode(fs: MemFs, path: string): Node {
+  const node = fs.nodes.get(norm(path));
+  if (!node) throw fail('notFound', `not found: ${path}`);
+  return node;
+}
+
+function entryOf(p: string, n: Node) {
+  return {
+    name: base(p),
+    path: p,
+    kind: n.kind,
+    size: n.kind === 'file' ? n.size : null,
+    modified: n.modified,
+    permissions: modeString(n.kind, n.mode),
+    mode: n.mode,
+    hidden: base(p).startsWith('.'),
+  };
+}
+
+const MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  pdf: 'application/pdf',
+};
+const mediaUrls = new Map<string, string>();
+
+const stages = new Map<string, string>();
+let nextStage = 1;
+
+// --- A git repository: `~/Projects/site` on branch `main` -------------------------------------
+
+const REPO = join(localFs.home, 'Projects/site');
+const decoder = new TextDecoder();
+const textOf = (p: string) => {
+  const n = localFs.nodes.get(p);
+  return n?.kind === 'file' ? decoder.decode(bytesOf(n, p)) : null;
+};
+/** Committed (HEAD) and staged (index) text of the repository's files, by absolute path. */
+const head = new Map<string, string>();
+const staged = new Map<string, string>();
+for (const p of subtree(localFs, REPO)) {
+  const t = textOf(p);
+  if (t !== null && !p.endsWith('/TODO.md')) head.set(p, t);
+}
+{
+  // app.ts: `summary` was added and a field renamed since the last commit (not staged).
+  const app = join(REPO, 'app.ts');
+  const now = head.get(app) ?? '';
+  head.set(
+    app,
+    now
+      .replace('  latencyMs: number;\n', '  latency: number;\n')
+      .replace(/\nexport function summary[\s\S]*$/, ''),
+  );
+  // style.css: a staged change (a rule was added and `git add`ed).
+  const css = join(REPO, 'style.css');
+  const cssNow = head.get(css) ?? '';
+  head.set(css, cssNow.replace(/\n\.title \{[\s\S]*$/, ''));
+}
+for (const [p, t] of head) staged.set(p, p.endsWith('/style.css') ? (textOf(p) ?? t) : t);
+
+type Change = 'modified' | 'added' | 'deleted' | 'untracked';
+
+function gitFiles() {
+  const files: {
+    path: string;
+    origPath: null;
+    staged: Change | null;
+    unstaged: Change | null;
+  }[] = [];
+  const paths = new Set([
+    ...head.keys(),
+    ...staged.keys(),
+    ...subtree(localFs, REPO).filter((p) => localFs.nodes.get(p)?.kind === 'file'),
+  ]);
+  for (const p of [...paths].sort()) {
+    const h = head.get(p);
+    const i = staged.get(p);
+    const w = textOf(p);
+    const s: Change | null =
+      h === i ? null : h === undefined ? 'added' : i === undefined ? 'deleted' : 'modified';
+    const u: Change | null =
+      i === undefined
+        ? w === null
+          ? null
+          : 'untracked'
+        : w === null
+          ? 'deleted'
+          : w === i
+            ? null
+            : 'modified';
+    if (s || u)
+      files.push({ path: p.slice(REPO.length + 1), origPath: null, staged: s, unstaged: u });
+  }
+  return files;
+}
+
+/** The repository's commits, newest first, with the text of every file in them. */
+interface MockCommit {
+  commit: string;
+  author: string;
+  email: string;
+  /** Seconds since 1970. */
+  time: number;
+  subject: string;
+  texts: Map<string, string>;
+}
+const NOT_COMMITTED = '0'.repeat(40);
+const hexHash = (seed: string) => {
+  let x = 2_166_136_261;
+  let out = '';
+  for (let i = 0; out.length < 40; i++) {
+    x = Math.imul(x ^ (seed.charCodeAt(i % seed.length) + i), 16_777_619) >>> 0;
+    out += (x >>> 28).toString(16);
+  }
+  return out;
+};
+const nowSec = Math.floor(Date.now() / 1000);
+const commits: MockCommit[] = [
+  {
+    commit: `3f2c1ab${hexHash('second').slice(7)}`,
+    author: 'Ada Lovelace',
+    email: 'ada@example.com',
+    time: nowSec - 2 * 86_400,
+    subject: 'Show the uptime of every check',
+    texts: new Map(head),
+  },
+  {
+    commit: hexHash('first'),
+    author: 'Grace Hopper',
+    email: 'grace@example.com',
+    time: nowSec - 30 * 86_400,
+    subject: 'Start the status page',
+    // The first version: without the last line of each file.
+    texts: new Map([...head].map(([p, t]) => [p, t.replace(/[^\n]*\n?$/, '')])),
+  },
+];
+let mockCommits = 0;
+
+/** The absolute path of `rel` (relative to the repository root, `/` separators). */
+const repoPath = (rel: string) => norm(join(REPO, rel.replace(/\/$/, '')));
+
+function checkRepo(a: Record<string, unknown>): void {
+  if ((a.source as Source).type !== 'local' || norm(a.root as string) !== REPO)
+    throw fail('invalid', 'not a repository');
+}
+
+/** The files of the working tree at or below `p`. */
+const filesAt = (p: string) =>
+  subtree(localFs, p).filter((f) => localFs.nodes.get(f)?.kind === 'file');
+
+function writeRepoFile(p: string, text: string): void {
+  for (let d = parent(p); d && !localFs.nodes.has(d); d = parent(d))
+    localFs.nodes.set(d, { kind: 'dir', size: 0, modified: Date.now(), mode: 0o755 });
+  const old = localFs.nodes.get(p);
+  const content = encoder.encode(text);
+  localFs.nodes.set(p, {
+    kind: 'file',
+    size: content.length,
+    modified: Math.max(Date.now(), (old?.modified ?? 0) + 1000),
+    mode: old?.mode ?? 0o644,
+    content,
+  });
+}
+
+function sameMap(a: Map<string, string>, b: Map<string, string>): boolean {
+  return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+}
+
+/**
+ * The repository's branches: `main` (checked out, one commit ahead of `origin/main`),
+ * `feature/dark-mode` (changes `app.ts`, which has local changes: switching needs a stash),
+ * `fix/typo` (changes `index.html`) and remote-only `origin/release/1.0`. Each keeps the text
+ * of its last commit; the checked-out branch's is `head`.
+ */
+interface MockBranch {
+  refname: string;
+  upstream: string | null;
+  ahead: number | null;
+  time: number;
+  tree: Map<string, string>;
+}
+const withText = (p: string, f: (t: string) => string) => {
+  const tree = new Map(head);
+  tree.set(join(REPO, p), f(tree.get(join(REPO, p)) ?? ''));
+  return tree;
+};
+const darkMode = withText('app.ts', (t) => `${t}\nexport const theme = 'dark';\n`);
+const typo = withText('index.html', (t) => t.replace('All systems operational', 'All systems go'));
+const release = withText('package.json', (t) => t.replace('"1.0.0"', '"1.0.1"'));
+const mockBranches: MockBranch[] = [
+  {
+    refname: 'refs/heads/main',
+    upstream: 'origin/main',
+    ahead: 1,
+    time: nowSec - 2 * 86_400,
+    tree: head,
+  },
+  {
+    refname: 'refs/heads/fix/typo',
+    upstream: null,
+    ahead: null,
+    time: nowSec - 5 * 86_400,
+    tree: typo,
+  },
+  {
+    refname: 'refs/heads/feature/dark-mode',
+    upstream: 'origin/feature/dark-mode',
+    ahead: 0,
+    time: nowSec - 9 * 86_400,
+    tree: darkMode,
+  },
+  {
+    refname: 'refs/remotes/origin/main',
+    upstream: null,
+    ahead: null,
+    time: nowSec - 3 * 86_400,
+    tree: new Map(head),
+  },
+  {
+    refname: 'refs/remotes/origin/feature/dark-mode',
+    upstream: null,
+    ahead: null,
+    time: nowSec - 9 * 86_400,
+    tree: new Map(darkMode),
+  },
+  {
+    refname: 'refs/remotes/origin/release/1.0',
+    upstream: null,
+    ahead: null,
+    time: nowSec - 20 * 86_400,
+    tree: release,
+  },
+];
+let currentRef = 'refs/heads/main';
+let stashes = 0;
+
+const shortRef = (r: string) => r.replace(/^refs\/(heads|remotes)\//, '');
+const currentBranch = () => mockBranches.find((b) => b.refname === currentRef);
+
+/** Checks out `target` as git does: refused when local changes would be overwritten. */
+function checkout(target: MockBranch, refname: string): void {
+  const now = new Map(head);
+  const changed = [...new Set([...now.keys(), ...target.tree.keys()])].filter(
+    (p) => now.get(p) !== target.tree.get(p),
+  );
+  const blocked = changed.filter((p) => {
+    const h = now.get(p);
+    const w = textOf(p);
+    return h === undefined ? w !== null : w !== h || staged.get(p) !== h;
+  });
+  if (blocked.length > 0)
+    throw fail(
+      'conflict',
+      `git switch: error: Your local changes to the following files would be overwritten by checkout:\n${blocked
+        .map((p) => p.slice(REPO.length + 1))
+        .join(
+          '\n',
+        )}\nPlease commit your changes or stash them before you switch branches.\nAborting`,
+    );
+  for (const p of changed) {
+    const t = target.tree.get(p);
+    if (t === undefined) {
+      localFs.nodes.delete(p);
+      staged.delete(p);
+    } else {
+      writeRepoFile(p, t);
+      staged.set(p, t);
+    }
+  }
+  const cur = currentBranch();
+  if (cur) cur.tree = now;
+  head.clear();
+  for (const [k, v] of target.tree) head.set(k, v);
+  let branch = mockBranches.find((b) => b.refname === refname);
+  if (!branch) {
+    branch = { refname, upstream: null, ahead: null, time: target.time, tree: head };
+    mockBranches.unshift(branch);
+  }
+  branch.tree = head;
+  currentRef = refname;
+}
+
+const gitHandlers: Record<string, Handler> = {
+  git_status: (a) => {
+    const source = a.source as Source;
+    const p = norm(a.path as string);
+    if (source.type !== 'local' || !inside(REPO, p)) return null;
+    const b = currentBranch();
+    return {
+      root: REPO,
+      branch: shortRef(currentRef),
+      commit:
+        currentRef === 'refs/heads/main'
+          ? (commits[0]?.commit.slice(0, 7) ?? null)
+          : hexHash(`${currentRef}:${String(mockCommits)}`).slice(0, 7),
+      upstream: b?.upstream ?? null,
+      ahead: b?.ahead ?? null,
+      behind: b?.upstream ? 0 : null,
+      files: gitFiles(),
+      truncated: false,
+    };
+  },
+  git_original: (a) => {
+    const source = a.source as Source;
+    const p = norm(a.path as string);
+    if (source.type !== 'local' || !inside(REPO, p)) return null;
+    return (a.rev === 'head' ? head.get(p) : staged.get(p)) ?? null;
+  },
+  git_original_at: (a) => {
+    checkRepo(a);
+    const id = a.commit as string;
+    const c = commits.find((x) => x.commit.startsWith(id));
+    if (!c) throw fail('internal', `git cat-file: not a valid object name ${id}`);
+    return c.texts.get(repoPath(a.path as string)) ?? null;
+  },
+  git_log_file: (a) => {
+    checkRepo(a);
+    const p = repoPath(a.path as string);
+    const rel = p.slice(REPO.length + 1);
+    return commits
+      .filter((c, i) => c.texts.has(p) && c.texts.get(p) !== commits[i + 1]?.texts.get(p))
+      .slice(0, a.limit as number)
+      .map((c) => ({
+        commit: c.commit,
+        author: c.author,
+        email: c.email,
+        time: c.time,
+        subject: c.subject,
+        path: rel,
+      }));
+  },
+  git_blame: (a) => {
+    checkRepo(a);
+    const p = repoPath(a.path as string);
+    const text = textOf(p);
+    if (text === null || !head.has(p)) return null;
+    const lines = text.split('\n');
+    const committed = (head.get(p) ?? '').split('\n');
+    const oldest = commits.at(-1);
+    const out = [];
+    for (let n = a.startLine as number; n <= Math.min(a.endLine as number, lines.length); n++) {
+      const line = lines[n - 1] ?? '';
+      const c = committed[n - 1] === line ? commits.find((x) => x.texts.has(p)) : undefined;
+      // Lines already in the first version keep its commit.
+      const from = c && oldest?.texts.get(p)?.split('\n')[n - 1] === line ? oldest : c;
+      out.push(
+        from
+          ? {
+              line: n,
+              commit: from.commit,
+              author: from.author,
+              time: from.time,
+              summary: from.subject,
+              uncommitted: false,
+            }
+          : {
+              line: n,
+              commit: NOT_COMMITTED,
+              author: 'Not Committed Yet',
+              time: nowSec,
+              summary: 'Version of the file on disk',
+              uncommitted: true,
+            },
+      );
+    }
+    return out;
+  },
+  git_stage: (a) => {
+    checkRepo(a);
+    for (const rel of a.paths as string[]) {
+      const p = repoPath(rel);
+      const files = filesAt(p);
+      if (files.length === 0) staged.delete(p);
+      for (const f of files) staged.set(f, textOf(f) ?? '');
+    }
+    return null;
+  },
+  git_unstage: (a) => {
+    checkRepo(a);
+    for (const rel of a.paths as string[]) {
+      const p = repoPath(rel);
+      for (const f of [...staged.keys(), ...head.keys()].filter((k) => inside(p, k))) {
+        const h = head.get(f);
+        if (h === undefined) staged.delete(f);
+        else staged.set(f, h);
+      }
+    }
+    return null;
+  },
+  git_discard: (a) => {
+    checkRepo(a);
+    for (const rel of a.paths as string[]) {
+      const p = repoPath(rel);
+      const s = staged.get(p);
+      if (s !== undefined) writeRepoFile(p, s);
+      else for (const k of subtree(localFs, p)) localFs.nodes.delete(k);
+    }
+    return null;
+  },
+  git_commit: (a) => {
+    checkRepo(a);
+    const message = (a.message as string).trim();
+    const amend = a.amend as boolean;
+    if (!message && !amend) throw fail('invalid', 'the commit message is empty');
+    if (!amend && sameMap(head, staged))
+      throw fail('internal', 'git commit: nothing to commit, working tree clean');
+    const prev = commits[0];
+    const entry: MockCommit = {
+      commit: hexHash(`${String(Date.now())}:${message}:${String(mockCommits)}`),
+      author: 'You',
+      email: 'you@example.com',
+      time: Math.floor(Date.now() / 1000),
+      subject: (message.split('\n')[0] ?? '') || (prev?.subject ?? ''),
+      texts: new Map(staged),
+    };
+    if (amend) commits.shift();
+    commits.unshift(entry);
+    mockCommits++;
+    const branch = currentBranch();
+    if (branch) {
+      branch.time = entry.time;
+      if (!amend && branch.upstream) branch.ahead = (branch.ahead ?? 0) + 1;
+    }
+    head.clear();
+    for (const [k, v] of staged) head.set(k, v);
+    return entry.commit.slice(0, 7);
+  },
+  git_branches: (a) => {
+    checkRepo(a);
+    return {
+      branches: [...mockBranches]
+        .sort((x, y) => y.time - x.time)
+        .map((b) => ({
+          name: shortRef(b.refname),
+          refname: b.refname,
+          remote: b.refname.startsWith('refs/remotes/'),
+          current: b.refname === currentRef,
+          upstream: b.upstream,
+          ahead: b.upstream ? (b.ahead ?? 0) : null,
+          behind: b.upstream ? 0 : null,
+          gone: false,
+          time: b.time,
+        })),
+      truncated: false,
+    };
+  },
+  git_switch: (a) => {
+    checkRepo(a);
+    const name = a.branch as string;
+    const start = a.start as string | null;
+    const track = a.track as boolean;
+    if (!/^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*@\{)[^\s~^:?*[\\]+(?<![/.])$/.test(name))
+      throw fail('invalid', `“${name}” is not a valid branch name`);
+    const refname = `refs/heads/${name}`;
+    if (start === null) {
+      const target = mockBranches.find((b) => b.refname === refname);
+      if (!target) throw fail('notFound', `there is no branch “${name}”`);
+      if (refname !== currentRef) checkout(target, refname);
+      return null;
+    }
+    if (mockBranches.some((b) => b.refname === refname))
+      throw fail('internal', `git switch: fatal: a branch named '${name}' already exists`);
+    const from = start === 'HEAD' ? { ...currentBranch(), tree: new Map(head) } : null;
+    const base = from ?? mockBranches.find((b) => b.refname === start);
+    if (!base?.tree) throw fail('internal', `git switch: fatal: invalid reference: ${start}`);
+    checkout(
+      { refname, upstream: null, ahead: null, time: base.time ?? nowSec, tree: new Map(base.tree) },
+      refname,
+    );
+    const created = currentBranch();
+    if (created && track) {
+      created.upstream = shortRef(start);
+      created.ahead = 0;
+    }
+    return null;
+  },
+  git_stash_push: (a) => {
+    checkRepo(a);
+    if (gitFiles().length === 0) return null;
+    for (const p of new Set([...head.keys(), ...staged.keys(), ...filesAt(REPO)])) {
+      const h = head.get(p);
+      if (h === undefined) {
+        localFs.nodes.delete(p);
+        staged.delete(p);
+      } else {
+        if (textOf(p) !== h) writeRepoFile(p, h);
+        staged.set(p, h);
+      }
+    }
+    stashes++;
+    return hexHash(`stash:${String(stashes)}`).slice(0, 7);
+  },
+};
+
+function toBase64(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** The archive at `path` of `source`, read. */
+async function archiveAt(source: Source, path: string) {
+  const p = norm(path);
+  const node = fileNode(fsOf(source), p);
+  if (node.kind === 'dir') throw fail('invalid', `${p} is not a file`);
+  return readMockArchive(bytesOf(node, p), p);
+}
+
+/** Creates folder `path` and the folders above it; `false` if a file is in the way. */
+function mkdirs(fs: MemFs, path: string): boolean {
+  const missing: string[] = [];
+  for (let d: string | null = path; d; d = parent(d)) {
+    const n = fs.nodes.get(d);
+    if (n?.kind === 'file') return false;
+    if (n) break;
+    missing.push(d);
+  }
+  for (const d of missing.reverse())
+    fs.nodes.set(d, { kind: 'dir', size: 0, modified: Date.now(), mode: 0o755 });
+  return true;
+}
+
+const archiveHandlers: Record<string, Handler> = {
+  archive_list: async (a) => {
+    const source = a.source as Source;
+    const archive = await archiveAt(source, a.path as string);
+    return {
+      format: archive.format,
+      entries: archive.entries.map(({ read: _read, ...e }) => e),
+      truncated: false,
+      localTimes: archive.localTimes,
+      warning: null,
+      archiveSize: fileNode(fsOf(source), norm(a.path as string)).size,
+    };
+  },
+  archive_read_entry: async (a) => {
+    const archive = await archiveAt(a.source as Source, a.path as string);
+    const entry = archive.entries.find((e) => e.path === a.entry && e.kind === 'file');
+    if (!entry) throw fail('notFound', `${String(a.entry)} is not a file in this archive`);
+    if (entry.encrypted)
+      throw fail('unsupported', `${entry.path} is encrypted; encrypted entries are not supported`);
+    const bytes = await entry.read();
+    const max = (a.maxBytes as number | null) ?? 16 * 1024 * 1024;
+    const base = { entry: entry.path, size: bytes.length, encoding: 'utf8', tooLarge: false };
+    if (bytes.length > max)
+      return { ...base, text: null, data: null, binary: false, tooLarge: true };
+    let text: string | null = null;
+    if (!a.raw && !bytes.subarray(0, 8192).includes(0)) {
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        text = null;
+      }
+    }
+    return text === null
+      ? { ...base, text: null, data: toBase64(bytes), binary: !a.raw }
+      : { ...base, text, data: null, binary: false };
+  },
+  archive_extract: async (a) => {
+    const r = a.request as {
+      source: Source;
+      path: string;
+      entries: string[] | null;
+      destDir: string;
+      overwrite: boolean;
+    };
+    const progress = a.progress as { onmessage?: (m: unknown) => void } | undefined;
+    const fs = fsOf(r.source);
+    const archive = await archiveAt(r.source, r.path);
+    const dest = norm(r.destDir);
+    if (!mkdirs(fs, dest)) throw fail('invalid', `${dest} is not a folder`);
+    const takes = (p: string) =>
+      !r.entries || r.entries.some((s) => s === '' || p === s || p.startsWith(`${s}/`));
+    const report = {
+      files: 0,
+      dirs: 0,
+      bytes: 0,
+      existing: [] as string[],
+      skipped: [] as { path: string; reason: string }[],
+      skippedTotal: 0,
+    };
+    const skip = (path: string, reason: string) => {
+      report.skipped.push({ path, reason });
+      report.skippedTotal++;
+    };
+    const written = new Set<string>();
+    for (const e of archive.entries) {
+      if (!takes(e.path)) continue;
+      if (e.unsafePath) skip(e.path, 'unsafePath');
+      else if (e.kind === 'symlink') skip(e.path, 'link');
+      else if (e.kind === 'other') skip(e.path, 'special');
+      else if (e.encrypted) skip(e.path, 'encrypted');
+      else if (e.kind === 'dir') {
+        if (mkdirs(fs, join(dest, e.path))) report.dirs++;
+        else skip(e.path, 'blocked');
+      } else {
+        const target = join(dest, e.path);
+        const existing = fs.nodes.get(target);
+        if (!mkdirs(fs, parent(target) ?? dest) || existing?.kind === 'dir') {
+          skip(e.path, 'blocked');
+          continue;
+        }
+        if (existing && !r.overwrite && !written.has(target)) {
+          report.existing.push(e.path);
+          continue;
+        }
+        const content = await e.read();
+        fs.nodes.set(target, {
+          kind: 'file',
+          size: content.length,
+          modified: e.mtime ?? Date.now(),
+          mode: 0o644,
+          content,
+        });
+        written.add(target);
+        report.files++;
+        report.bytes += content.length;
+      }
+    }
+    progress?.onmessage?.({ files: report.files, bytes: report.bytes });
+    return report;
+  },
+};
+
+export const editorFsHandlers: Record<string, Handler> = {
+  ...gitHandlers,
+  ...archiveHandlers,
+  fs_stat: (a) => {
+    const p = norm(a.path as string);
+    return entryOf(p, fileNode(fsOf(a.source as Source), p));
+  },
+  fs_resolve: (a) => {
+    const fs = fsOf(a.source as Source);
+    const raw = a.path as string;
+    const given = a.base as string | null;
+    const baseDir = given === null || given === '' ? fs.home : given;
+    const abs = raw === '~' ? fs.home : raw.startsWith('~/') ? join(fs.home, raw.slice(2)) : raw;
+    const p = norm(abs.startsWith('/') ? abs : `${baseDir}/${abs}`);
+    const node = fs.nodes.get(p);
+    return node ? entryOf(p, node) : null;
+  },
+  fs_read_text: (a) => {
+    const p = norm(a.path as string);
+    const node = fileNode(fsOf(a.source as Source), p);
+    if (node.kind === 'dir') throw fail('invalid', `${p} is a folder`);
+    const meta = {
+      path: a.path as string,
+      encoding: 'utf8',
+      size: node.size,
+      modified: node.modified,
+      version: versionOf(node),
+    };
+    const max = (a.maxBytes as number | null) ?? 64 * 1024 * 1024;
+    if (node.size > max) return { ...meta, text: null, binary: false, tooLarge: true };
+    const bytes = bytesOf(node, p);
+    let text: string | null = null;
+    if (!bytes.subarray(0, 8192).includes(0)) {
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        text = null;
+      }
+    }
+    return { ...meta, text, binary: text === null, tooLarge: false };
+  },
+  fs_stage_text: (a) => {
+    const id = (a.stage as string | null) ?? `stage-${String(nextStage++)}`;
+    stages.set(id, (stages.get(id) ?? '') + (a.text as string));
+    return id;
+  },
+  fs_write_text: (a) => {
+    const r = a.request as {
+      source: Source;
+      path: string;
+      text: string;
+      encoding: string;
+      mode: { type: 'new' } | { type: 'unchanged'; version: string } | { type: 'overwrite' };
+      staged: string | null;
+    };
+    const fs = fsOf(r.source);
+    const p = norm(r.path);
+    const existing = fs.nodes.get(p);
+    if (existing?.kind === 'dir') throw fail('unsupported', `${p} is not a regular file`);
+    if (r.mode.type === 'new' && existing) throw fail('conflict', `already exists: ${p}`);
+    if (r.mode.type === 'unchanged' && (!existing || versionOf(existing) !== r.mode.version))
+      throw fail('conflict', `${p} was changed by another program since it was opened`);
+    statDir(fs, parent(p) ?? '/');
+    if (readOnlyForUser(p)) throw fail('invalid', `permission denied: ${p}`);
+    let text = r.text;
+    if (r.staged) {
+      text = (stages.get(r.staged) ?? '') + text;
+      stages.delete(r.staged);
+    }
+    // `base64`: binary content (an edited image).
+    const content = r.encoding === 'base64' ? fromBase64(text) : encoder.encode(text);
+    const node: Node = {
+      kind: 'file',
+      size: content.length,
+      // Strictly increasing, like a real file system's clock after a write.
+      modified: Math.max(Date.now(), (existing?.modified ?? 0) + 1),
+      mode: existing?.mode ?? 0o644,
+      content,
+    };
+    fs.nodes.set(p, node);
+    return { size: node.size, modified: node.modified, version: versionOf(node) };
+  },
+  media_token: (a) => {
+    const p = norm(a.path as string);
+    const node = fileNode(fsOf(a.source as Source), p);
+    const k = `${JSON.stringify(a.source)}:${p}:${versionOf(node)}`;
+    let url = mediaUrls.get(k);
+    if (!url) {
+      const ext = p.split('.').pop()?.toLowerCase() ?? '';
+      const blob = new Blob([bytesOf(node, p).slice()], {
+        type: MIME[ext] ?? 'application/octet-stream',
+      });
+      url = URL.createObjectURL(blob);
+      mediaUrls.set(k, url);
+    }
+    return url;
+  },
+  fs_find: (a) => {
+    const fs = fsOf(a.source as Source);
+    const root = norm(a.root as string);
+    const files = subtree(fs, root)
+      .filter((p) => fs.nodes.get(p)?.kind === 'file')
+      .map((p) => p.slice(root === '/' ? 1 : root.length + 1))
+      .sort();
+    return { files, truncated: false };
+  },
+  fs_search: (a) => {
+    const q = a.query as {
+      source: Source;
+      root: string;
+      pattern: string;
+      regex: boolean;
+      caseSensitive: boolean;
+      wholeWord: boolean;
+    };
+    const channel = a.channel as { onmessage: (m: unknown) => void };
+    const fs = fsOf(q.source);
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let src = q.regex ? q.pattern : esc(q.pattern);
+    if (q.wholeWord) src = `\\b(?:${src})\\b`;
+    let re: RegExp;
+    try {
+      re = new RegExp(src, q.caseSensitive ? 'g' : 'gi');
+    } catch (e) {
+      throw fail('invalid', (e as Error).message);
+    }
+    const matches: unknown[] = [];
+    let files = 0;
+    for (const p of subtree(fs, norm(q.root))) {
+      const node = fs.nodes.get(p);
+      if (node?.kind !== 'file' || !node.content) continue;
+      files++;
+      const text = new TextDecoder().decode(node.content);
+      text.split('\n').forEach((line, i) => {
+        for (const m of line.matchAll(re)) {
+          if (!m[0]) continue;
+          matches.push({
+            path: p,
+            line: i + 1,
+            column: m.index + 1,
+            length: m[0].length,
+            preview: line,
+            previewStart: m.index,
+          });
+        }
+      });
+    }
+    window.setTimeout(() => {
+      if (matches.length > 0) channel.onmessage({ type: 'matches', matches });
+      channel.onmessage({
+        type: 'done',
+        files,
+        matches: matches.length,
+        truncated: false,
+        cancelled: false,
+        error: null,
+      });
+    }, 50);
+    return null;
+  },
+  fs_search_cancel: () => null,
+  lsp_start: () => {
+    throw fail('unsupported', 'language servers need the desktop app');
+  },
+  lsp_send: () => null,
+  lsp_stop: () => null,
+  fs_read_range: (a) => {
+    const p = norm(a.path as string);
+    const bytes = bytesOf(fileNode(fsOf(a.source as Source), p), p);
+    const start = a.offset as number;
+    return toBase64(bytes.subarray(start, start + Math.min(a.length as number, 1024 * 1024)));
+  },
+};
+
+/** What `ls` shows in the mock shell: the names in `dir` (folders marked), or `null`. */
+export function mockList(source: Source, dir: string): { name: string; dir: boolean }[] | null {
+  const fs = fsOf(source);
+  const p = norm(dir);
+  if (fs.nodes.get(p)?.kind !== 'dir') return null;
+  return children(fs, p)
+    .map((c) => ({ name: base(c), dir: fs.nodes.get(c)?.kind === 'dir' }))
+    .filter((e) => !e.name.startsWith('.'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Whether `dir` is a folder of the mock file system of `source`. */
+export function mockIsDir(source: Source, dir: string): boolean {
+  return fsOf(source).nodes.get(norm(dir))?.kind === 'dir';
+}
+
+/** Creates an empty file at `path` (and its folders), as `mktemp` would. */
+export function mockCreateFile(source: Source, path: string): void {
+  const fs = fsOf(source);
+  const p = norm(path);
+  for (let dir = parent(p); dir && !fs.nodes.has(dir); dir = parent(dir))
+    fs.nodes.set(dir, { kind: 'dir', size: 0, modified: Date.now(), mode: 0o1777 });
+  fs.nodes.set(p, {
+    kind: 'file',
+    size: 0,
+    modified: Date.now(),
+    mode: 0o600,
+    content: new Uint8Array(),
+  });
+}
+
+/** `sudo tee -- to < from`: copies a file's content over another (as root, in the mock shell). */
+export function mockCopyContent(source: Source, from: string, to: string): boolean {
+  const fs = fsOf(source);
+  const src = fs.nodes.get(norm(from));
+  if (src?.kind !== 'file') return false;
+  const dst = fs.nodes.get(norm(to));
+  const content = bytesOf(src, norm(from)).slice();
+  if (dst?.kind === 'file') {
+    dst.content = content;
+    dst.size = content.length;
+    dst.modified = Math.max(Date.now(), dst.modified + 1000);
+  } else if (!dst) {
+    fs.nodes.set(norm(to), {
+      kind: 'file',
+      size: content.length,
+      modified: Date.now(),
+      mode: 0o644,
+      content,
+    });
+  } else return false;
+  return true;
+}
+
+/** `rm -rf`: removes a path and everything under it. */
+export function mockRemoveTree(source: Source, path: string): void {
+  const fs = fsOf(source);
+  const p = norm(path);
+  for (const k of [...fs.nodes.keys()]) if (k === p || k.startsWith(`${p}/`)) fs.nodes.delete(k);
+}
+
+/** Changes a mock file as another program would (for conflict tests). */
+function mockTouch(source: Source, path: string, text: string): void {
+  const node = fileNode(fsOf(source), path);
+  node.content = encoder.encode(text);
+  node.size = node.content.length;
+  node.modified += 1000;
+}
+
 export const fsHandlers: Record<string, Handler> = {
+  ...editorFsHandlers,
   fs_list: (a) => {
     const fs = fsOf(a.source as Source);
     const raw = a.path as string | null;
     const path = statDir(fs, raw === null || raw === '' ? fs.home : raw);
     const entries = children(fs, path).flatMap((p) => {
       const n = fs.nodes.get(p);
-      if (!n) return [];
-      return {
-        name: base(p),
-        path: p,
-        kind: n.kind,
-        size: n.kind === 'file' ? n.size : null,
-        modified: n.modified,
-        permissions: modeString(n.kind, n.mode),
-        mode: n.mode,
-        hidden: base(p).startsWith('.'),
-      };
+      return n ? [entryOf(p, n)] : [];
     });
     return { path, entries };
   },
@@ -398,5 +1382,7 @@ async function mockOsDrop(paths: string[], x: number, y: number): Promise<void> 
 }
 
 export function installMockFs(): void {
-  (window as unknown as { __mockOsDrop: typeof mockOsDrop }).__mockOsDrop = mockOsDrop;
+  const w = window as unknown as { __mockOsDrop: typeof mockOsDrop; __mockTouch: typeof mockTouch };
+  w.__mockOsDrop = mockOsDrop;
+  w.__mockTouch = mockTouch;
 }

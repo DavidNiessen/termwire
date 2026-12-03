@@ -245,8 +245,23 @@ fn set(list: &mut [Transfer], id: u64, state: TransferState, error: Option<Strin
     }
 }
 
-fn map_fs(e: sftp_engine::FsError) -> CmdError {
-    CmdError::new(ErrorCode::Internal, e.to_string())
+/// A file-system error as a command error, with the matching code (`notFound`, `conflict`…).
+pub(crate) fn map_fs(e: sftp_engine::FsError) -> CmdError {
+    use sftp_engine::FsError as F;
+    let code = match &e {
+        F::NotFound(_) => ErrorCode::NotFound,
+        F::AlreadyExists(_) | F::RemoteChanged(_) => ErrorCode::Conflict,
+        F::PermissionDenied(_)
+        | F::NotADirectory(_)
+        | F::IsADirectory(_)
+        | F::UnsafePath(_)
+        | F::LimitExceeded(_) => ErrorCode::Invalid,
+        F::Unsupported(_) => ErrorCode::Unsupported,
+        F::Cancelled => ErrorCode::Cancelled,
+        F::ConnectionLost(_) => ErrorCode::Network,
+        _ => ErrorCode::Internal,
+    };
+    CmdError::new(code, e.to_string())
 }
 
 /// `rwxr-xr-x` style rendering of a Unix mode, prefixed with the file type.
@@ -267,7 +282,7 @@ pub fn mode_string(mode: u32, kind: FileKind) -> String {
     s
 }
 
-fn entry(e: Entry) -> FileEntry {
+pub(crate) fn entry(e: Entry) -> FileEntry {
     let kind = match e.kind {
         EntryKind::File => FileKind::File,
         EntryKind::Dir => FileKind::Dir,

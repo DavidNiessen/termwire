@@ -10,11 +10,22 @@ import {
   MousePointerClick,
   TextCursor,
   Eraser,
+  FilePlus,
+  FileSearch,
+  FolderOpen,
+  FolderTree,
+  GitBranch,
+  ListTree,
+  PanelLeft,
+  Replace,
+  Save,
   History,
   KeyRound,
   ListChecks,
   Lock,
+  Equal,
   Maximize2,
+  Radio,
   Moon,
   Pencil,
   Plug,
@@ -42,8 +53,29 @@ import { Dialog } from '@/components/ui/overlay';
 import { useHosts, useSnippets } from '@/lib/queries';
 import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
-import { VAULT_TAB, useApp } from '@/stores/app';
+import { VAULT_TAB, isHiddenPane, useApp } from '@/stores/app';
 
+import { editorOfPane } from '../editor/CodeEditor';
+import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../editor/dataCommands';
+import { dataFlavour } from '../editor/fileTypes';
+import { setDataMode } from '../editor/viewers/DataView';
+import { saveAll, saveDoc } from '../editor/documents';
+import { newFile, openFolder, openInEditor } from '../editor/open';
+import { openFileHistory } from '../editor/git/actions';
+import { pickFile, pickFolder } from '../editor/pickers';
+import { docKey, useEditor } from '../editor/store';
+import { insertSnippet } from '../editor/snippets';
+import { compareWithFile, openDiffWithClipboard } from '../editor/diff';
+import { toggleEditorTerminal } from '../editor/terminal';
+import { useExplorer } from '../explorer/store';
+import { focusProjectExplorer } from '../focus/regions';
+import { LOCAL, openExplorer } from '../sftp/store';
+import { canBroadcast, setBroadcast } from '../workspaces/broadcast';
+import { focusedPane } from '../workspaces/paneFocus';
+import { equalize } from '../workspaces/paneTree';
+import { useAiShown } from '../editor/ai/availability';
+import { askAi, explainAi } from '../editor/ai/session';
+import { EntryIcon } from '../files/fileIcons';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
 import { useSessions } from '../terminal/sessions';
@@ -59,7 +91,21 @@ import { primaryBinding, useKeymap, type ShortcutId } from './shortcuts';
 const itemCls =
   'flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3 [&>svg]:size-4 [&>svg]:text-muted';
 
-export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImport: () => void }) {
+interface PaletteProps {
+  onLock: () => void;
+  onImport: () => void;
+}
+
+/**
+ * The command palette. Its commands are only built while it is open: not each time the app's
+ * store changes (a tab's title, a split's layout once a divider is let go…).
+ */
+export function CommandPalette(props: PaletteProps) {
+  const open = useApp((s) => s.paletteOpen);
+  return open ? <Palette {...props} /> : null;
+}
+
+function Palette({ onLock, onImport }: PaletteProps) {
   const { t } = useTranslation();
   const platform = usePlatform();
   const {
@@ -87,8 +133,20 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
     fn();
   };
   const activeTerminal = tabs.find((x) => x.id === activeTab && x.kind === 'terminal');
+  // Panes of splits and editor terminal panels are reached through their tab.
+  const listed = tabs.filter((x) => !isHiddenPane(x));
+  const recent = useEditor((st) => st.recent);
   const keymap = useKeymap((st) => st.keymap);
   const current = tabs.find((x) => x.id === activeTab);
+  const splittable =
+    current?.kind === 'terminal' ||
+    current?.kind === 'explorer' ||
+    current?.kind === 'editor' ||
+    current?.kind === 'workspace';
+  // What a split adds besides a pane like the one split: the other kind.
+  const focusedId = current?.kind === 'workspace' ? current.focused : current?.id;
+  const focusedKind = tabs.find((x) => x.id === focusedId)?.kind;
+  const other = focusedKind === 'terminal' ? 'explorer' : 'terminal';
 
   const action = (
     label: string,
@@ -113,6 +171,51 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
     );
   };
   const term = activeTerminalTab();
+  // The editor pane you are in (the focused pane of a split, or an editor tab).
+  const focused = useApp((s) => focusedPane(s.tabs, s.activeTab));
+  const editorTab = focused?.kind === 'editor' ? focused : null;
+  const group = useEditor((s) => (editorTab ? s.panes[editorTab.id] : undefined)) ?? null;
+  const groupId = editorTab?.id ?? '';
+  const doc = useEditor((s) => (group?.active ? s.docs[group.active] : undefined));
+  // The code editor of the active document (snippets go in at its cursor).
+  const textEditor =
+    group && (doc?.viewer === 'text' || doc?.viewer === 'markdown') && !doc.readOnly
+      ? editorOfPane(groupId)
+      : null;
+  const textDoc = doc && (doc.viewer === 'text' || doc.viewer === 'markdown') ? doc : null;
+  // JSON and YAML documents: the data tree and the commands that rewrite them.
+  const dataDoc = textDoc?.viewer === 'text' ? textDoc : null;
+  const flavour = dataDoc ? dataFlavour(dataDoc.name, dataDoc.language) : null;
+  const aiShown = useAiShown();
+  /** Runs an AI entry in the focused editor once the palette has closed. */
+  const aiAction = (label: string, fn: (paneId: string) => Promise<void>, shortcut?: ShortcutId) =>
+    group && textDoc && aiShown
+      ? action(
+          label,
+          <Sparkles />,
+          () => {
+            editorOfPane(groupId)?.focus();
+            setTimeout(() => void fn(groupId), 0);
+          },
+          ['ai', 'local ai', 'model', 'generate', 'llm'],
+          shortcut,
+        )
+      : null;
+  /** Runs a Monaco action in the focused editor once the palette has closed. */
+  const monacoAction = (id: string, label: string, icon: ReactNode, keywords: string[] = []) =>
+    group && textDoc
+      ? action(
+          label,
+          icon,
+          () => {
+            const ed = editorOfPane(groupId);
+            ed?.focus();
+            setTimeout(() => void ed?.getAction(id)?.run(), 0);
+          },
+          keywords,
+        )
+      : null;
+  const localSource = { type: 'local' as const };
   const termAction = (id: TerminalAction & ShortcutId, icon: ReactNode, keywords?: string[]) =>
     term
       ? action(
@@ -146,19 +249,45 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
           <Command.Empty className="text-subtle py-6 text-center text-[13px]">
             {t('palette.empty')}
           </Command.Empty>
-          {tabs.length > 0 ? (
+          {recent.length > 0 ? (
+            <Command.Group
+              heading={t('editor.recent')}
+              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
+            >
+              {recent.slice(0, 8).map((r) => (
+                <Command.Item
+                  key={docKey(r)}
+                  value={`recent ${r.path} ${docKey(r)}`}
+                  keywords={['file', 'open', 'recent']}
+                  onSelect={run(() => void openInEditor(r))}
+                  className={itemCls}
+                >
+                  <EntryIcon name={r.path} kind="file" className="size-4" />
+                  <span className="truncate">{r.path.split(/[\\/]/).pop()}</span>
+                  <span className="text-subtle min-w-0 flex-1 truncate text-[12px]">{r.path}</span>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          ) : null}
+          {listed.length > 0 ? (
             <Command.Group
               heading={t('palette.tabs')}
               className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
             >
-              {tabs.map((tab) => (
+              {listed.map((tab) => (
                 <Command.Item
                   key={tab.id}
                   value={`tab ${tab.title} ${tab.id}`}
                   onSelect={run(() => activate(tab.id))}
                   className={itemCls}
                 >
-                  <SquareTerminal />
+                  {tab.kind === 'editor' ? (
+                    <Code2 />
+                  ) : tab.kind === 'explorer' ? (
+                    <FolderOpen />
+                  ) : (
+                    <SquareTerminal />
+                  )}
                   {tab.title}
                 </Command.Item>
               ))}
@@ -181,6 +310,25 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               </Command.Item>
             ))}
           </Command.Group>
+          {editorTab && textEditor && snippets.length > 0 ? (
+            <Command.Group
+              heading={t('palette.insertSnippet')}
+              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
+            >
+              {snippets.map((s) => (
+                <Command.Item
+                  key={s.id}
+                  value={`snippet ${s.label} ${s.script} ${s.id}`}
+                  keywords={['insert', 'snippet']}
+                  onSelect={run(() => insertSnippet(textEditor, s.script))}
+                  className={itemCls}
+                >
+                  <Code2 />
+                  <span className="text-text">{s.label}</span>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          ) : null}
           {activeTerminal && snippets.length > 0 ? (
             <Command.Group
               heading={t('palette.snippets')}
@@ -223,12 +371,185 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                       h?.focus();
                       setTimeout(() => h?.action('installIntegration'), 0);
                     },
-                    ['shell integration', 'blocks', 'warpify'],
+                    ['shell integration', 'blocks'],
                   )
                 : null}
               {termAction('zoomIn', <ZoomIn />, ['font', 'bigger'])}
               {termAction('zoomOut', <ZoomOut />, ['font', 'smaller'])}
               {termAction('zoomReset', <Type />, ['font'])}
+            </Command.Group>
+          ) : null}
+          {editorTab && group ? (
+            <Command.Group
+              heading={t('palette.editor')}
+              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
+            >
+              {action(
+                t('shortcuts.quickOpen'),
+                <FileSearch />,
+                () => useEditor.setState({ quickOpen: { tabId: editorTab.id, mode: 'files' } }),
+                ['go to file', 'find file'],
+                'quickOpen',
+              )}
+              {doc
+                ? action(
+                    t('shortcuts.save'),
+                    <Save />,
+                    () => void saveDoc(doc.id, { where: group.root ?? editorTab.root }),
+                    ['write'],
+                    'save',
+                  )
+                : null}
+              {textDoc
+                ? action(
+                    t('shortcuts.saveAs'),
+                    <Save />,
+                    () =>
+                      void saveDoc(textDoc.id, {
+                        saveAs: true,
+                        where: group.root ?? editorTab.root,
+                      }),
+                    [],
+                    'saveAs',
+                  )
+                : null}
+              {action(t('shortcuts.saveAll'), <Save />, () => void saveAll(), [], 'saveAll')}
+              {action(
+                t('shortcuts.toggleSidebar'),
+                <PanelLeft />,
+                () => useExplorer.getState().toggle(),
+                ['explorer', 'tree', 'sidebar', 'files'],
+                'toggleSidebar',
+              )}
+              {action(
+                t('shortcuts.toggleTerminal'),
+                <SquareTerminal />,
+                () => toggleEditorTerminal(editorTab.id),
+                ['terminal', 'shell', 'console', 'panel'],
+                'toggleTerminal',
+              )}
+              {action(
+                t('shortcuts.runTask'),
+                <ListChecks />,
+                () => useEditor.setState({ quickOpen: { tabId: editorTab.id, mode: 'tasks' } }),
+                ['task', 'script', 'npm', 'make', 'build', 'test', 'cargo'],
+                'runTask',
+              )}
+              {action(
+                t('git.shortcut'),
+                <GitBranch />,
+                () => useExplorer.getState().show('git', true),
+                ['git', 'source control', 'scm', 'diff', 'changes'],
+                'sourceControl',
+              )}
+              {textDoc?.ref
+                ? action(t('git.fileHistory'), <History />, () => openFileHistory(editorTab.id), [
+                    'git',
+                    'log',
+                    'history',
+                    'revisions',
+                    'commits',
+                    'blame',
+                  ])
+                : null}
+              {doc
+                ? action(
+                    t('shortcuts.splitEditor'),
+                    <Columns2 />,
+                    () => splitPane(editorTab.id, 'right'),
+                    ['split', 'side by side'],
+                    'splitEditor',
+                  )
+                : null}
+              {textDoc
+                ? action(
+                    t('editor.compareWithClipboard'),
+                    <Columns2 />,
+                    () => void openDiffWithClipboard(textDoc.id, editorTab.id),
+                    ['diff', 'paste'],
+                  )
+                : null}
+              {textDoc?.ref
+                ? action(
+                    t('editor.compareWithFile'),
+                    <Columns2 />,
+                    () => void compareWithFile(textDoc.id, editorTab.id),
+                    ['diff'],
+                  )
+                : null}
+              {textDoc && !textDoc.readOnly ? aiAction(t('editorAi.ask'), askAi, 'askAi') : null}
+              {aiAction(t('editorAi.explain'), explainAi)}
+              {monacoAction('editor.action.formatDocument', t('editor.format'), <Wand2 />, [
+                'prettier',
+                'beautify',
+              ])}
+              {monacoAction('actions.find', t('editor.find'), <Search />, ['search'])}
+              {monacoAction(
+                'editor.action.startFindReplaceAction',
+                t('editor.replace'),
+                <Replace />,
+                ['substitute'],
+              )}
+              {monacoAction('editor.action.gotoLine', t('editor.goToLine'), <ArrowDown />, [
+                'line',
+                'jump',
+              ])}
+              {monacoAction('editor.action.quickOutline', t('editor.goToSymbol'), <ListTree />, [
+                'outline',
+                'function',
+                'class',
+              ])}
+              {monacoAction(
+                'editor.action.revealDefinition',
+                t('editor.goToDefinition'),
+                <Code2 />,
+                ['declaration'],
+              )}
+              {monacoAction(
+                'editor.action.referenceSearch.trigger',
+                t('editor.findReferences'),
+                <Search />,
+                ['usages'],
+              )}
+              {monacoAction('editor.action.rename', t('editor.renameSymbol'), <Pencil />, [
+                'refactor',
+              ])}
+              {monacoAction('editor.action.commentLine', t('editor.toggleComment'), <Code2 />, [
+                'comment',
+              ])}
+              {monacoAction('editor.foldAll', t('editor.foldAll'), <ArrowUp />, ['collapse'])}
+              {monacoAction('editor.unfoldAll', t('editor.unfoldAll'), <ArrowDown />, ['expand'])}
+              {monacoAction('editor.action.quickCommand', t('editor.allCommands'), <Search />, [
+                'monaco',
+                'command',
+              ])}
+              {dataDoc && flavour
+                ? action(t('data.showTree'), <ListTree />, () => setDataMode(dataDoc.id, 'split'), [
+                    'json',
+                    'yaml',
+                    'tree',
+                    'structure',
+                  ])
+                : null}
+              {dataDoc && flavour && !dataDoc.readOnly
+                ? dataCommandsFor(flavour).map((c) =>
+                    action(
+                      t(DATA_COMMAND_LABELS[c]),
+                      <Wand2 />,
+                      () => void runDataCommand(dataDoc.id, flavour, c, editorOfPane(groupId)),
+                      ['json', 'yaml', 'pretty', 'compact', 'sort'],
+                    ),
+                  )
+                : null}
+              {textDoc
+                ? action(
+                    t('editor.changeLanguage'),
+                    <Type />,
+                    () =>
+                      useEditor.setState({ quickOpen: { tabId: editorTab.id, mode: 'languages' } }),
+                    ['syntax', 'mode', 'highlighting'],
+                  )
+                : null}
             </Command.Group>
           ) : null}
           <Command.Group
@@ -261,13 +582,20 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                 )
               : null}
             {action(
+              t('shortcuts.newExplorer'),
+              <FolderOpen />,
+              () => openExplorer(LOCAL),
+              ['files', 'local', 'sftp'],
+              'newExplorer',
+            )}
+            {action(
               t('shortcuts.connect'),
               <Plug />,
               () => setNewTabOpen(true),
               ['ssh', 'host'],
               'connect',
             )}
-            {current && current.kind !== 'sftp'
+            {current
               ? action(
                   t('shortcuts.renameTab'),
                   <Pencil />,
@@ -276,7 +604,7 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   'renameTab',
                 )
               : null}
-            {current?.kind === 'terminal' || current?.kind === 'workspace'
+            {splittable
               ? action(
                   t('shortcuts.splitRight'),
                   <Columns2 />,
@@ -285,13 +613,46 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   'splitRight',
                 )
               : null}
-            {current?.kind === 'terminal' || current?.kind === 'workspace'
+            {splittable
               ? action(
                   t('shortcuts.splitDown'),
                   <Rows2 />,
                   () => splitPane(current.id, 'bottom'),
                   ['split', 'pane', 'horizontal'],
                   'splitDown',
+                )
+              : null}
+            {splittable
+              ? action(
+                  t(other === 'terminal' ? 'panes.splitRightTerminal' : 'panes.splitRightExplorer'),
+                  other === 'terminal' ? <SquareTerminal /> : <FolderOpen />,
+                  () => splitPane(current.id, 'right', other),
+                  ['split', 'pane', 'files', 'sftp', 'shell'],
+                )
+              : null}
+            {splittable
+              ? action(
+                  t(other === 'terminal' ? 'panes.splitDownTerminal' : 'panes.splitDownExplorer'),
+                  other === 'terminal' ? <SquareTerminal /> : <FolderOpen />,
+                  () => splitPane(current.id, 'bottom', other),
+                  ['split', 'pane', 'files', 'sftp', 'shell'],
+                )
+              : null}
+            {current?.kind === 'workspace' && current.panes.length > 1
+              ? action(
+                  t('panes.equalize'),
+                  <Equal />,
+                  () => useApp.getState().setLayout(current.id, equalize(current.layout)),
+                  ['split', 'pane', 'equal', 'sizes', 'layout'],
+                )
+              : null}
+            {current?.kind === 'workspace' && canBroadcast(current, tabs)
+              ? action(
+                  current.broadcast ? t('broadcast.stop') : t('broadcast.start'),
+                  <Radio />,
+                  () => setBroadcast(current.id),
+                  ['broadcast', 'all', 'panes', 'type', 'sync', 'input'],
+                  'broadcast',
                 )
               : null}
             {current?.kind === 'workspace' && current.panes.length > 1
@@ -321,6 +682,55 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
                   'reopenTab',
                 )
               : null}
+            {action(t('editor.newFile'), <FilePlus />, () => newFile(), [
+              'editor',
+              'untitled',
+              'create',
+            ])}
+            {action(
+              t('editor.openFile'),
+              <FileSearch />,
+              () => {
+                const source = editorTab?.root?.source ?? localSource;
+                void pickFile(source, editorTab?.root?.path).then((p) => {
+                  if (p) openInEditor({ source, path: p });
+                });
+              },
+              ['editor', 'open'],
+            )}
+            {action(
+              t('editor.openFolder'),
+              <FolderOpen />,
+              () => {
+                void pickFolder(localSource).then((p) => {
+                  if (p) openFolder(localSource, p);
+                });
+              },
+              ['editor', 'ide', 'project', 'workspace'],
+            )}
+            {current?.kind === 'terminal' ||
+            current?.kind === 'workspace' ||
+            current?.kind === 'editor'
+              ? action(
+                  t('shortcuts.fileExplorer'),
+                  <FolderTree />,
+                  () => useExplorer.getState().toggle(),
+                  ['explorer', 'files', 'browse', 'folders', 'tree', 'sidebar'],
+                  'fileExplorer',
+                )
+              : null}
+            {current?.kind === 'terminal' ||
+            current?.kind === 'workspace' ||
+            current?.kind === 'editor'
+              ? action(
+                  t('shortcuts.focusExplorer'),
+                  <FolderTree />,
+                  // Once the palette has given the keyboard back to the pane it came from.
+                  () => setTimeout(focusProjectExplorer, 100),
+                  ['explorer', 'files', 'tree', 'sidebar', 'keyboard', 'focus'],
+                  'focusExplorer',
+                )
+              : null}
             {action(t('nav.keychain'), <KeyRound />, () => setSection('keychain'))}
             {action(t('nav.snippets'), <Code2 />, () => setSection('snippets'))}
             {action(t('nav.runbooks'), <ListChecks />, () => setSection('runbooks'))}
@@ -332,6 +742,27 @@ export function CommandPalette({ onLock, onImport }: { onLock: () => void; onImp
               () => setTheme(theme === 'light' ? 'dark' : 'light'),
             )}
             {action(t('lock.lockNow'), <Lock />, onLock)}
+          </Command.Group>
+          {/* After the actions: equal matches go to "Open file", "Open folder"… first. */}
+          <Command.Group
+            heading={t('explorerTab.label')}
+            className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
+          >
+            {hosts.map((h) => (
+              <Command.Item
+                key={`files ${h.id}`}
+                value={`${t('explorerTab.onNamed', { name: h.label })} ${h.address} ${h.id}`}
+                keywords={['files', 'sftp']}
+                onSelect={run(() => openExplorer({ kind: 'remote', hostId: h.id, path: null }))}
+                className={itemCls}
+              >
+                <FolderOpen />
+                <span className="text-text flex-1 truncate">
+                  {t('explorerTab.onNamed', { name: h.label })}
+                </span>
+                <span className="text-subtle truncate text-xs">{h.address}</span>
+              </Command.Item>
+            ))}
           </Command.Group>
         </Command.List>
       </Command>

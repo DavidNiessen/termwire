@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * macOS line-editing keys, as in Terminal.app, iTerm2 and Warp: ⌘←/⌘→ jump to the start or end
+ * macOS line-editing keys, as in Terminal.app and iTerm2: ⌘←/⌘→ jump to the start or end
  * of the line, ⌥←/⌥→ move by word, ⌘⌫ deletes to the start of the line and ⌥⌫ deletes a
  * word. The sequences are the emacs-mode bindings that bash, zsh and fish understand.
  */
@@ -266,4 +266,107 @@ export function deleteSelectionKeys(
       ? RIGHT.repeat(charsBetween(line, cursor, sel.end))
       : LEFT.repeat(charsBetween(line, sel.end, cursor));
   return move + BACKSPACE.repeat(charsBetween(line, sel.start, sel.end));
+}
+
+/** The key Termwire's bash and zsh integration bind to putting a new line into the command. */
+export const NEWLINE_KEY = '\x1b[2426~';
+
+/**
+ * Shift+Enter at a prompt with shell integration puts a new line into the command instead of
+ * running it, with what the shell reported it takes (`OSC 633;P;Newline=…`): the key its
+ * integration binds (bash, zsh) or Alt+Enter (fish, PowerShell's AddLine). Elsewhere (a
+ * full-screen program, a command running, cmd or a shell without integration) it stays Enter.
+ */
+export function newlineKey(
+  e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  ctx: {
+    fullScreen: boolean;
+    /** The shell waits at a prompt it marked (OSC 133;B). */
+    atPrompt: boolean;
+    newline: 'key' | 'alt' | null;
+  },
+): string | null {
+  if (e.type !== 'keydown' || e.key !== 'Enter' || !e.shiftKey) return null;
+  if (e.ctrlKey || e.metaKey || e.altKey || ctx.fullScreen || !ctx.atPrompt) return null;
+  switch (ctx.newline) {
+    case 'key':
+      return NEWLINE_KEY;
+    case 'alt':
+      return '\x1b\r';
+    default:
+      return null;
+  }
+}
+
+/** The command at the prompt with where its lines start on screen (see `readLayout`). */
+export interface LaidOutLine {
+  line: string;
+  cursor: number;
+  starts: { row: number; col: number }[];
+}
+
+/** The cell (`row * cols + column`, absolute) where offset `offset` of the command is shown. */
+export function cellAt(input: LaidOutLine, offset: number, cols: number): number {
+  const lineStart = input.line.lastIndexOf('\n', offset - 1) + 1;
+  const index = input.line.slice(0, lineStart).split('\n').length - 1;
+  const start = input.starts[Math.min(index, input.starts.length - 1)] ?? { row: 0, col: 0 };
+  return start.row * cols + start.col + cellWidth(input.line.slice(lineStart, offset));
+}
+
+/**
+ * The offset in the command of a click at absolute row `row`, between columns `col - 1` and
+ * `col` (a click on the right half of a character is after it). Past the end of a line it is
+ * the end of that line, under the command its end; above the command, or before it on its
+ * first row (the prompt), there is none.
+ */
+export function offsetAt(
+  input: LaidOutLine,
+  row: number,
+  col: number,
+  cols: number,
+): number | null {
+  const first = input.starts[0];
+  if (!first || row < first.row || (row === first.row && col < first.col)) return null;
+  const lines = input.line.split('\n');
+  let index = 0;
+  input.starts.forEach((s, i) => {
+    if (s.row <= row) index = i;
+  });
+  index = Math.min(index, lines.length - 1);
+  let base = 0;
+  for (let i = 0; i < index; i++) base += (lines[i]?.length ?? 0) + 1;
+  const start = input.starts[index] ?? first;
+  const cells = (row - start.row) * cols + col - start.col;
+  return cells <= 0 ? base : base + indexAtCell(lines[index] ?? '', cells);
+}
+
+/**
+ * The arrow keys that move the shell's cursor to where the command was clicked (see
+ * [`offsetAt`]): one per character, a line break counting as one, which readline, zle, fish
+ * and PSReadLine all move over. `null` for a click outside the command, `''` when the cursor
+ * is there already.
+ */
+export function clickKeys(
+  input: LaidOutLine,
+  row: number,
+  col: number,
+  cols: number,
+): string | null {
+  const to = offsetAt(input, row, col, cols);
+  if (to === null) return null;
+  const n = charsBetween(input.line, input.cursor, to);
+  return to >= input.cursor ? RIGHT.repeat(n) : LEFT.repeat(n);
+}
+
+/**
+ * Whether ↑ opens the command history: a plain ↑ at an empty, single-line
+ * command. With a command typed, or in one of several lines, ↑ keeps its meaning.
+ */
+export function historyOnArrowUp(
+  e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  line: string | null | undefined,
+): boolean {
+  if (e.type !== 'keydown' || e.key !== 'ArrowUp') return false;
+  if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+  return typeof line === 'string' && !line.includes('\n') && line.trim() === '';
 }

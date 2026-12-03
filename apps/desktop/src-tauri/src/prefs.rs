@@ -44,7 +44,7 @@ pub struct TerminalPrefs {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PromptStyle {
-    /// Termwire's context chips above the line typed on, as in Warp.
+    /// Termwire's context chips above the line typed on.
     #[default]
     Termwire,
     /// The shell's own prompt.

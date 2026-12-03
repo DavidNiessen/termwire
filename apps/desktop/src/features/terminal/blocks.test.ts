@@ -71,7 +71,7 @@ describe('command blocks', () => {
     expect(finished(blocks).map((b) => b.decorations.length)).toEqual([1, 2]);
   });
 
-  describe('dividers, as in Warp', () => {
+  describe('dividers', () => {
     const dividers = (b: BlockTracker) => b.blocks().map((x) => x.divider !== null);
 
     it('separates a new prompt from the block before as soon as it appears', async () => {
@@ -123,6 +123,19 @@ describe('command blocks', () => {
     ).toEqual(['echo shown', 'echo b', 'echo c', 'echo d']);
   });
 
+  it('keeps a command with several lines that bash runs line by line in one block', async () => {
+    const { t, blocks } = await setup();
+    const mark = (cmd: string) => `\x1b]633;E;${cmd};${NONCE}\x07\x1b]633;C\x07`;
+    await write(
+      t,
+      `echo a\r\necho b\r\n${mark('echo a')}a\r\n${mark('echo b')}b\r\n\x1b]633;D;0\x07${PROMPT}`,
+    );
+    const last = finished(blocks).at(-1);
+    expect(last?.command).toBe('echo a\necho b');
+    expect(last && blocks.outputOf(last)).toBe('a\nb');
+    expect(done.at(-1)).toEqual(['echo a\necho b', 0]);
+  });
+
   it('forgets the blocks Clear-Host / cls cleared through ConPTY', async () => {
     const { t, blocks } = await setup();
     // `cls`: ConPTY repaints the screen empty, clears the scrollback, then the next prompt.
@@ -157,6 +170,18 @@ describe('command blocks', () => {
     const [b] = finished(blocks);
     expect(b?.command).toBe('echo four');
     expect(b?.prompt.line).toBe(t.buffer.active.baseY);
+  });
+
+  it('moves the prompt and its input where ConPTY painted them again', async () => {
+    const { t, blocks } = await setup();
+    const prompt = t.buffer.active.baseY + t.buffer.active.cursorY;
+    // Painted three rows lower after a resize; the command line is read from there.
+    await write(t, `\x1b[${String(prompt + 4)};1HPS C:\\Users\\me> `);
+    blocks.movePrompt(prompt + 3, prompt + 3);
+    await write(t, '\x1b[93mecho moved\r\n\x1b]633;C\x07moved\r\n\x1b]633;D;0\x07');
+    const b = finished(blocks).pop();
+    expect(b?.command).toBe('echo moved');
+    expect(b?.prompt.line).toBe(prompt + 3);
   });
 
   it('drops blocks whose rows are trimmed from the scrollback', async () => {

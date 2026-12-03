@@ -14,7 +14,6 @@ import {
   PanelLeftOpen,
   Plus,
   Server,
-  Settings,
   Smartphone,
   Trash2,
   Vault,
@@ -37,6 +36,7 @@ import {
 import type { VaultStatus } from '@/lib/ipc';
 import { useApp, type VaultSection } from '@/stores/app';
 
+import { arrowFocus } from '../features/focus/arrowFocus';
 import { DeleteVaultDialog } from '../features/vault-lock/DeleteVaultDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 
@@ -249,8 +249,13 @@ export function VaultNav({
     toggleButton
   );
   return (
+    // The arrow keys move between its buttons; F6 comes here (`data-region`, features/focus).
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- arrow keys only
     <nav
       aria-label={t('nav.label')}
+      data-region="nav"
+      data-region-target='[aria-current="page"]'
+      onKeyDown={(e) => arrowFocus(e, e.currentTarget, 'button', 'vertical')}
       className={cn(
         'border-border bg-sidebar glass flex shrink-0 flex-col gap-1 border-r pt-3 pb-3',
         compact ? 'w-[64px] items-center' : 'w-60 px-3',
@@ -277,7 +282,6 @@ export function VaultNav({
           compact && 'items-center',
         )}
       >
-        {item('settings', <Settings />, t('nav.settings'))}
         {narrow ? null : collapseToggle}
         {compact ? (
           <Tooltip content={t('lock.lockNow')} side="right">

@@ -1,6 +1,6 @@
 ---
 title: FAQ
-description: Frequently asked questions about Termwire — cost, accounts, privacy, sync, recovery, security keys, platforms and contributing.
+description: Frequently asked questions about Termwire — cost, accounts, privacy, sync, recovery, security keys, the editor, platforms and contributing.
 ---
 
 # Frequently asked questions
@@ -15,7 +15,7 @@ No. There is nothing to sign up for. Install the app, create a vault, connect.
 
 ## Does Termwire collect any data?
 
-No. There is no telemetry, analytics or crash reporting, and no server operated by the project. The app only connects to the hosts you configure, the sync storage and cloud APIs you set up, GitHub Releases when you click _Check for updates_, and Hugging Face if you choose to download the local AI model.
+No. There is no telemetry, analytics or crash reporting, and no server operated by the project. The app only connects to the hosts you configure, the sync storage and cloud APIs you set up, GitHub Releases when you click _Check for updates_, Hugging Face if you choose to download the local AI model, and — when you enable language support in the editor — GitHub releases, `releases.hashicorp.com`, `nodejs.org` and `registry.npmjs.org` for the language servers Termwire installs.
 
 ## Where is my data stored?
 
@@ -77,6 +77,10 @@ Yes, on desktop, if you allow it. Turn on **Settings → AI agents** and add Ter
 ## Is autocomplete AI-based?
 
 No. Autocomplete is a deterministic engine based on your history, snippets, the commands installed on the machine, paths, values such as git branches and npm scripts, and about 600 built-in command specs. It never uses the AI model. The AI is only used when you ask it for a command — see [The terminal](/guide/terminal#ai-in-the-terminal).
+
+## Can I edit code and use git in Termwire?
+
+Yes. A file you open from the terminal (<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click its name, or `tw open FILE`) opens in a code editor beside it, on this device or on the server over the same SSH connection. The [project explorer](/guide/files) shows the folder, its git changes, the problems of open files and an outline, and you can stage, commit and switch branches without leaving the tab. On desktop, language servers add completion, go to definition and diagnostics for files on this device; Termwire installs most of them with one click, into its own folder. See [The editor](/guide/editor).
 
 ## Which platforms are supported?
 

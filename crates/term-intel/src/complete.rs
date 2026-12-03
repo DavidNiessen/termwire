@@ -21,7 +21,9 @@
 //!
 //! Scores are fixed bands (paths 900, values 870, subcommands 860, options 840, commands 800
 //! or 860 for a command name typed in full, snippets 300–700, history 100–290), so ordering
-//! is stable and explainable. Ties are broken by label. History comes last: it is offered
+//! is stable and explainable. Command names that start with the word rank by how often the
+//! history ran them; names that only contain its letters come after all of those, and are
+//! left out when enough names start with it. Ties are broken by label. History comes last: it is offered
 //! when nothing else fits, and otherwise at the end of the list (its best match is kept there
 //! even when the list is full, for the inline suggestion).
 
@@ -84,6 +86,11 @@ const ONE_OS_ONLY: &[&str] = &[
 /// Bonus for a command name typed in full: it ranks first (above every history match) so the
 /// list still names it and shows what it does.
 const EXACT_BONUS: f64 = 60.0;
+/// How far a command name that only matches fuzzily (`dotlockfile` for `dock`) is moved down,
+/// below every name that starts with what was typed (also one known to be missing).
+const FUZZY_COMMAND_PENALTY: f64 = 60.0;
+/// Command names starting with what was typed from which on fuzzy ones are left out.
+const ENOUGH_PREFIX_MATCHES: usize = 3;
 
 /// Where a suggestion comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -614,6 +621,20 @@ impl Completer {
         let exact = |name: &str| {
             name == cur || (ctx.dialect.is_windows() && name.eq_ignore_ascii_case(cur))
         };
+        let used = self.command_usage(cur);
+        // The bonus of `name`, and whether it starts with what was typed. A name that only
+        // contains its letters in order (`dotlockfile` for `dock`) ranks below every name that
+        // starts with them, also one known to be missing on the machine.
+        let bonus = |name: &str| -> Option<(f64, bool)> {
+            if exact(name) {
+                return Some((EXACT_BONUS, true));
+            }
+            if let Some(b) = prefix_bonus(cur, name) {
+                return Some((b + usage_bonus(used.get(name).copied().unwrap_or(0)), true));
+            }
+            match_bonus(cur, name).map(|b| (b - FUZZY_COMMAND_PENALTY, false))
+        };
+        let mut found: Vec<(Suggestion, bool)> = Vec::new();
         let mut named: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for (name, spec) in self.specs.names() {
             named.insert(name);
@@ -629,23 +650,21 @@ impl Completer {
             if on_machine == Some(false) && ONE_OS_ONLY.contains(&name) {
                 continue;
             }
-            let bonus = if exact(name) {
-                Some(EXACT_BONUS)
-            } else {
-                match_bonus(cur, name)
-            };
-            if let Some(bonus) = bonus {
+            if let Some((bonus, prefix)) = bonus(name) {
                 // A spec'd command that is known to be missing on this machine ranks lower.
                 let missing = on_machine == Some(false);
-                out.suggestions.push(Suggestion {
-                    text: quote_word(ctx.dialect, ctx.open_quote, name, false),
-                    replace: ctx.replace.clone(),
-                    label: name.to_owned(),
-                    description: Some(command_description(name, spec)),
-                    kind: SuggestionKind::Command,
-                    score: SCORE_COMMAND + bonus - if missing { 60.0 } else { 0.0 },
-                    snippet_id: None,
-                });
+                found.push((
+                    Suggestion {
+                        text: quote_word(ctx.dialect, ctx.open_quote, name, false),
+                        replace: ctx.replace.clone(),
+                        label: name.to_owned(),
+                        description: Some(command_description(name, spec)),
+                        kind: SuggestionKind::Command,
+                        score: SCORE_COMMAND + bonus - if missing { 60.0 } else { 0.0 },
+                        snippet_id: None,
+                    },
+                    prefix,
+                ));
             }
         }
         let builtins = crate::generators::shell_builtins(ctx.dialect)
@@ -662,24 +681,45 @@ impl Completer {
             {
                 continue;
             }
-            let bonus = if exact(&name) {
-                Some(EXACT_BONUS)
-            } else {
-                match_bonus(cur, &name)
-            };
-            if let Some(bonus) = bonus {
-                out.suggestions.push(Suggestion {
-                    text: quote_word(ctx.dialect, ctx.open_quote, &name, false),
-                    replace: ctx.replace.clone(),
-                    label: name,
-                    description,
-                    kind: SuggestionKind::Command,
-                    // Below spec'd commands, which come with subcommands and options.
-                    score: SCORE_COMMAND - 1.0 + bonus,
-                    snippet_id: None,
-                });
+            if let Some((bonus, prefix)) = bonus(&name) {
+                found.push((
+                    Suggestion {
+                        text: quote_word(ctx.dialect, ctx.open_quote, &name, false),
+                        replace: ctx.replace.clone(),
+                        label: name,
+                        description,
+                        kind: SuggestionKind::Command,
+                        // Below spec'd commands, which come with subcommands and options.
+                        score: SCORE_COMMAND - 1.0 + bonus,
+                        snippet_id: None,
+                    },
+                    prefix,
+                ));
             }
         }
+        // With enough names that start with what was typed, the fuzzy ones are only noise.
+        let keep_fuzzy = found.iter().filter(|(_, p)| *p).count() < ENOUGH_PREFIX_MATCHES;
+        out.suggestions.extend(
+            found
+                .into_iter()
+                .filter(|(_, prefix)| *prefix || keep_fuzzy)
+                .map(|(s, _)| s),
+        );
+    }
+
+    /// How often the history ran each command starting with `prefix` (by its first word).
+    fn command_usage(&self, prefix: &str) -> std::collections::HashMap<&str, u32> {
+        let mut used = std::collections::HashMap::new();
+        for item in self.history.items() {
+            if !item.command.starts_with(prefix) {
+                continue;
+            }
+            if let Some(word) = item.command.split_whitespace().next() {
+                let n = used.entry(word).or_insert(0u32);
+                *n = n.saturating_add(item.count);
+            }
+        }
+        used
     }
 
     /// Whether a command of the machine is called `name` (compared as the shell does).
@@ -986,6 +1026,14 @@ fn prefix_bonus(prefix: &str, candidate: &str) -> Option<f64> {
     } else {
         None
     }
+}
+
+/// Bonus for a command run `count` times (from the history), added to a prefix match's: below
+/// 1.5, so a case-insensitive match never passes an exact-case one, but enough for a command
+/// in use to pass a shorter one that is not.
+fn usage_bonus(count: u32) -> f64 {
+    let n = f64::from(count);
+    1.5 * n / (n + 3.0)
 }
 
 /// [`prefix_bonus`], or for queries of two or more characters a fuzzy (subsequence) match
@@ -2140,7 +2188,13 @@ mod tests {
         // Parse the specs before timing.
         let _ = comp.complete("pyenv ", 6, NOW);
         let mut best = std::time::Duration::MAX;
-        for line in ["t", "tmuxinator st", "pyenv local ", "vault kv ", "flutter run --"] {
+        for line in [
+            "t",
+            "tmuxinator st",
+            "pyenv local ",
+            "vault kv ",
+            "flutter run --",
+        ] {
             let start = std::time::Instant::now();
             let c = comp.complete(line, line.len(), NOW);
             best = best.min(start.elapsed());
@@ -2233,6 +2287,94 @@ mod tests {
                 .iter()
                 .all(|s| s.score < SCORE_COMMAND + EXACT_BONUS - 1.0)
         );
+    }
+
+    /// A Linux server with Docker's own binaries but no standalone `docker-compose`.
+    fn docker_host() -> Completer {
+        let mut comp = Completer::new();
+        comp.set_commands(
+            [
+                "bash",
+                "dbus-cleanup-sockets",
+                "docker",
+                "docker-proxy",
+                "dockerd",
+                "dockerd-rootless-setuptool.sh",
+                "dockerd-rootless.sh",
+                "dotlockfile",
+                "ls",
+            ]
+            .map(|n| KnownCommand {
+                name: n.into(),
+                description: Some(format!("/usr/bin/{n}")),
+            }),
+        );
+        comp
+    }
+
+    #[test]
+    fn command_names_starting_with_the_word_come_first() {
+        let comp = docker_host();
+        let c = comp.complete("dock", 4, NOW);
+        let l = labels(&c);
+        assert_eq!(
+            l[..5],
+            [
+                "docker",
+                "dockerd",
+                "docker-proxy",
+                "dockerd-rootless.sh",
+                "dockerd-rootless-setuptool.sh"
+            ],
+            "{l:?}"
+        );
+        // Spec'd but not installed: after those that are, still before anything fuzzy.
+        assert!(l.contains(&"docker-compose"), "{l:?}");
+        // With that many names starting with `dock`, names that only contain its letters are
+        // left out.
+        assert!(!l.contains(&"dotlockfile"), "{l:?}");
+        assert!(!l.contains(&"dbus-cleanup-sockets"), "{l:?}");
+        // With few, they are offered, after every name starting with the word.
+        let c = comp.complete("dotl", 4, NOW);
+        assert_eq!(labels(&c).first(), Some(&"dotlockfile"));
+        let c = comp.complete("dbcl", 4, NOW);
+        assert!(
+            labels(&c).contains(&"dbus-cleanup-sockets"),
+            "{:?}",
+            labels(&c)
+        );
+    }
+
+    #[test]
+    fn fuzzy_command_names_never_pass_prefix_matches() {
+        let mut comp = Completer::new();
+        comp.set_commands([KnownCommand {
+            name: "dotlockfile".into(),
+            description: None,
+        }]);
+        // `docker` and `docker-compose` have specs but are not on this machine.
+        let c = comp.complete("dock", 4, NOW);
+        let l = labels(&c);
+        let fuzzy = l.iter().position(|n| *n == "dotlockfile").unwrap();
+        for name in ["docker", "docker-compose"] {
+            let at = l.iter().position(|n| *n == name).unwrap();
+            assert!(at < fuzzy, "{l:?}");
+        }
+    }
+
+    #[test]
+    fn commands_in_use_rank_first() {
+        let mut comp = docker_host();
+        for _ in 0..5 {
+            comp.history_mut()
+                .record("dockerd-rootless.sh install", Some(NOW - 60));
+        }
+        let c = comp.complete("dock", 4, NOW);
+        // Above the shorter `dockerd` and `docker-proxy`, which were never run.
+        let l = labels(&c);
+        let used = l.iter().position(|n| *n == "dockerd-rootless.sh").unwrap();
+        let unused = l.iter().position(|n| *n == "dockerd").unwrap();
+        assert!(used < unused, "{l:?}");
     }
 
     #[test]

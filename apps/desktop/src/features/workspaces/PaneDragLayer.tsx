@@ -1,17 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** What a tab or pane drag will do: the area it lands in, or where it goes in the tab bar. */
-import { SquareTerminal } from 'lucide-react';
+/**
+ * What a tab, pane or file tab drag will do: the area it lands in, or where it goes in the tab
+ * bar (or among an editor pane's file tabs).
+ */
+import { FolderOpen, LayoutGrid, SquareTerminal } from 'lucide-react';
+
+import { EntryIcon } from '../files/fileIcons';
 import { useTranslation } from 'react-i18next';
+
+import { useApp } from '@/stores/app';
 
 import { usePaneDrag } from './paneDrag';
 
 export function PaneDragLayer() {
   const { t } = useTranslation();
   const { source, target, x, y } = usePaneDrag();
+  const kind = useApp((s) => (source ? s.tabs.find((t) => t.id === source.id)?.kind : undefined));
   if (!source) return null;
+  const cls = 'text-muted size-3.5 shrink-0';
+  const icon =
+    source.kind === 'doc' || kind === 'editor' ? (
+      <EntryIcon name={source.title} kind="file" className="size-3.5 shrink-0" />
+    ) : kind === 'explorer' ? (
+      <FolderOpen className={cls} />
+    ) : kind === 'workspace' ? (
+      <LayoutGrid className={cls} />
+    ) : (
+      <SquareTerminal className={cls} />
+    );
   let hint: string | null = null;
-  if (target?.kind === 'pane') hint = t(`panes.zone.${target.zone}`);
-  else if (target?.kind === 'tabbar' && source.kind === 'pane') hint = t('panes.toNewTab');
+  if (target?.kind === 'pane') {
+    hint =
+      source.kind === 'doc' && target.zone === 'center'
+        ? t('panes.moveHere')
+        : t(`panes.zone.${target.zone}`);
+  } else if (target?.kind === 'tabbar' && source.kind !== 'tab') hint = t('panes.toNewTab');
+  else if (target?.kind === 'docs') hint = t('panes.moveHere');
   return (
     <div className="pointer-events-none fixed inset-0 z-[60]" aria-hidden>
       {target?.kind === 'pane' ? (
@@ -29,7 +53,7 @@ export function PaneDragLayer() {
           </span>
         </div>
       ) : null}
-      {target?.kind === 'tabbar' ? (
+      {target?.kind === 'tabbar' || target?.kind === 'docs' ? (
         <div
           className="bg-accent absolute rounded-full"
           style={{
@@ -44,9 +68,13 @@ export function PaneDragLayer() {
         className="bg-surface-3 text-text absolute flex max-w-60 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-bold shadow-[var(--shadow)]"
         style={{ left: x + 14, top: y + 14 }}
       >
-        <SquareTerminal className="text-muted size-3.5 shrink-0" />
+        {icon}
         <span className="truncate">{source.title}</span>
-        {hint && target?.kind === 'tabbar' ? <span className="text-muted">· {hint}</span> : null}
+        {hint && target?.kind !== 'pane' ? (
+          <span className="text-muted">
+            · <span>{hint}</span>
+          </span>
+        ) : null}
       </div>
     </div>
   );

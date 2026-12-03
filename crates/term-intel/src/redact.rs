@@ -22,6 +22,9 @@ pub const MASK: &str = "[redacted]";
 /// passed through unscanned).
 const MAX_INPUT: usize = 4 * 1024 * 1024;
 
+/// Extra passes over masked text (see [`redact_counted`]).
+const MAX_PASSES: usize = 8;
+
 /// `text` with the secrets it recognises replaced by [`MASK`], and how many were replaced.
 #[must_use]
 pub fn redact_counted(text: &str) -> (String, usize) {
@@ -31,8 +34,19 @@ pub fn redact_counted(text: &str) -> (String, usize) {
     }
     let text = &text[..end];
     let mut count = 0;
-    let without_keys = private_keys(text, &mut count);
-    let out = tokens(&without_keys, &mut count);
+    let mut out = tokens(&private_keys(text, &mut count), &mut count);
+    // Masking can bring another secret to light (a quote masked away turns what follows into
+    // a URL with a password, …). Mask again until nothing changes, so that masking masked text
+    // changes nothing; each pass only replaces text with masks, so this settles quickly.
+    for _ in 0..MAX_PASSES {
+        let mut more = 0;
+        let next = tokens(&private_keys(&out, &mut more), &mut more);
+        if next == out {
+            break;
+        }
+        out = next;
+        count += more;
+    }
     (out, count)
 }
 
@@ -190,7 +204,8 @@ fn ends_with_secret_name(name: &[u8]) -> bool {
     SECRET_NAMES.iter().any(|n| lower.ends_with(n.as_bytes()))
 }
 
-/// Values that are not secrets: empty, masked already, or a variable reference.
+/// Values that are not secrets: empty, masked already (wholly or in part: once a secret
+/// inside is masked, what is left may read as a value of its own), or a variable reference.
 fn placeholder(v: &[u8]) -> bool {
     v.len() < 4
         || v.starts_with(b"$")
@@ -198,7 +213,7 @@ fn placeholder(v: &[u8]) -> bool {
         || v.starts_with(b"%")
         || v.starts_with(b"{{")
         || all(v, |b| b == b'*' || b == b'x' || b == b'X' || b == b'.')
-        || v.starts_with(MASK.as_bytes())
+        || v.windows(MASK.len()).any(|w| w == MASK.as_bytes())
 }
 
 /// After a secret name at `i` (`=`, `:`, optionally quoted and spaced), where its value starts
@@ -303,7 +318,11 @@ fn tokens(text: &str, count: &mut usize) -> String {
                 && let Some(colon) = s[from..from + auth_len].iter().position(|&b| b == b':')
                 && !placeholder(&s[from + colon + 1..from + auth_len])
             {
-                out.extend_from_slice(&s[i..=from + colon]);
+                // The user part can hold a token too (`https://ghp_…:x-oauth-basic@`). It has
+                // no `/`, so no URL inside it: this goes one level deep.
+                out.extend_from_slice(&s[i..from]);
+                out.extend_from_slice(tokens(&text[from..from + colon], count).as_bytes());
+                out.push(b':');
                 out.extend_from_slice(MASK.as_bytes());
                 *count += 1;
                 i = from + auth_len;
@@ -454,6 +473,42 @@ mod tests {
     fn a_masked_url_password_is_not_masked_again() {
         let once = redact("://password:hunter22@host");
         assert_eq!(once, "://password:[redacted]@host");
+        assert_eq!(redact(&once), once);
+    }
+
+    #[test]
+    fn masks_a_token_in_the_user_part_of_a_url() {
+        let once =
+            redact("https://ghp_0123456789abcdefghijklmnopqrstuvwxyzAB:x-oauth-basic@github.com");
+        assert_eq!(once, "https://ghp_[redacted]:[redacted]@github.com");
+        assert_eq!(redact(&once), once);
+        // Found by fuzzing: a Slack token before a masked password.
+        let input = String::from_utf8_lossy(
+            b"g://hu2!xoxb-Axb-AAAA-gA\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xffAA)))))th_\xff\xcdtoken:\xc0N\xd2\x06\xff@--gh\x00 s`\x00",
+        )
+        .into_owned();
+        let once = redact(&input);
+        assert!(once.contains("xoxb-[redacted]"), "{once}");
+        assert_eq!(redact(&once), once);
+    }
+
+    #[test]
+    fn what_a_mask_reveals_is_not_masked_again() {
+        // Found by the property test below.
+        for s in ["://:password=abcDEF123456\",@", "password://:,ghp_@"] {
+            let once = redact(s);
+            assert_eq!(redact(&once), once, "{s}");
+        }
+    }
+
+    #[test]
+    fn masking_settles_when_a_mask_reveals_a_secret() {
+        // Found by fuzzing: the first pass masks a value whose end hid a URL with a password.
+        let input = String::from_utf8_lossy(
+            b"\\x95uuuuuuuuuuuu;I\\xefuu\\x8auuuuuuuuuuuuuu\\xfe0!ted://\\x8c\\x8c\\x87\\x8capikey=s\\xff\\xff\\xd7\\x8c\\x8c\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xb6\\x00uuuuuuuuu://E\\x00\\x00\\x00\\x00\\x00\\x00\\x01_\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x0cte\\x9a\\x00\\x00\\x00\\x00\\x00\\x00s:\\x00\\x00\\x00\\x00\\x00\\x00\\x002\\x95\\x01\\x00e\\x00@:",
+        )
+        .into_owned();
+        let once = redact(&input);
         assert_eq!(redact(&once), once);
     }
 

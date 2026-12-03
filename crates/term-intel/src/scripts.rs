@@ -805,6 +805,81 @@ mod tests {
         );
     }
 
+    /// The key Termwire sends on Shift+Enter (`OSC 633;P;Newline=key`): bash and zsh put a line
+    /// feed into the line being edited instead of running it. Typed into a real terminal (a
+    /// pseudo-terminal from util-linux's `script`), since the line editors need one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn newline_key_adds_a_line() {
+        use crate::{ShellEvent, ShellIntegrationParser};
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let has_script = Command::new("script")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !has_script {
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("sshc-si-nl-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        for (bin, sh, expected) in [
+            ("bash", Shell::Bash, &["echo one", "echo two", "exit"][..]),
+            ("zsh", Shell::Zsh, &["echo one\necho two", "exit"][..]),
+        ] {
+            if !usable(bin) || (bin == "bash" && bash_version().is_none_or(|v| v < (4, 4))) {
+                continue;
+            }
+            let script = tmp.join(bin);
+            std::fs::write(&script, sh.script()).unwrap();
+            let quoted = sh_quote(&script.to_string_lossy());
+            let shell = if bin == "bash" {
+                let rc = tmp.join("bashrc");
+                std::fs::write(&rc, format!(". {quoted}\n")).unwrap();
+                format!("bash --rcfile {} -i", sh_quote(&rc.to_string_lossy()))
+            } else {
+                let zdot = tmp.join("zdot");
+                std::fs::create_dir_all(&zdot).unwrap();
+                std::fs::write(zdot.join(".zshrc"), format!("source {quoted}\n")).unwrap();
+                format!("env ZDOTDIR={} zsh -i", sh_quote(&zdot.to_string_lossy()))
+            };
+            let out = Command::new("script")
+                .args(["-qec", &shell, "/dev/null"])
+                .env(ENABLE_VAR, crate::test_nonce())
+                .env("HISTFILE", tmp.join("history"))
+                .env("TERM", "xterm")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .and_then(|mut c| {
+                    c.stdin
+                        .take()
+                        .unwrap()
+                        .write_all(b"echo one\x1b[2426~echo two\rexit\r")?;
+                    c.wait_with_output()
+                });
+            let Ok(out) = out else { continue };
+            let output = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(
+                output.contains("\x1b]633;P;Newline=key\x07"),
+                "{bin}: {output:?}"
+            );
+            let mut parser = ShellIntegrationParser::with_nonce(crate::test_nonce());
+            let mut commands = Vec::new();
+            for ev in parser.feed(&out.stdout) {
+                if let ShellEvent::CommandExecuted { command: Some(c) } = ev {
+                    commands.push(c);
+                }
+            }
+            // bash runs the lines one after the other (each reported), zsh as one command.
+            assert_eq!(commands, expected, "{bin}");
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     /// Syntax-checks the scripts with locally installed shells, if any.
     #[test]
     fn scripts_parse_with_installed_shells() {

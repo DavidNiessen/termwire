@@ -12,6 +12,12 @@ import { cn } from '@/lib/cn';
 const SettingsQuery = createContext('');
 export const SettingsQueryProvider = SettingsQuery.Provider;
 
+/** `true` when the settings search is empty or one of `parts` contains it. */
+export function useSettingsMatch(...parts: ReactNode[]): boolean {
+  const query = useContext(SettingsQuery);
+  return query === '' || textMatches(query, ...parts);
+}
+
 function textMatches(query: string, ...parts: ReactNode[]): boolean {
   return parts.some((p) => typeof p === 'string' && p.toLowerCase().includes(query));
 }
@@ -21,16 +27,20 @@ export function Card({
   className,
   title,
   actions,
+  id,
 }: {
   children: ReactNode;
   className?: string;
   title?: ReactNode;
   actions?: ReactNode;
+  /** Lets other places point at the card (see `openSettings`). */
+  id?: string;
 }) {
   const query = useContext(SettingsQuery);
   const titleMatch = query !== '' && textMatches(query, title);
   return (
     <section
+      id={id}
       data-settings-card
       data-title-match={titleMatch || undefined}
       className={cn(

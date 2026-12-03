@@ -46,9 +46,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     REPLY=${1//\\/\\\\}
     REPLY=${REPLY//;/\\x3b}
   }
-  # The working directory's names, for completing file names where the app cannot list them
-  # itself (an SSH server without SFTP): only with TERMWIRE_LIST set, after a command or a
-  # change of directory, at most 500 names (directories end in `/`).
+  # The cwd's names (TERMWIRE_LIST: no SFTP to list them), at most 500, dirs end in `/`.
   __sshc_list() {
     [[ -n ${TERMWIRE_LIST-} ]] || return 0
     [[ $PWD == "${__sshc_ld-}" && ${__sshc_hn-} == "${__sshc_lh-}" ]] && return 0
@@ -98,9 +96,10 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_prop GitChanges "$changes"
   }
   # Last in PROMPT_COMMAND (after themes): a line for the chips and one of space, then the line
-  # typed on.
+  # typed on. PS2 (a command left open) marks its input too; Termwire's prompt shows none.
   __sshc_ps1() {
-    [[ ${TERMWIRE_PROMPT-} == 1 ]] && PS1='\n\n\[\e]133;B\a\]'
+    [[ ${TERMWIRE_PROMPT-} == 1 ]] && PS1='\n\n\[\e]133;B\a\]' PS2='\[\e]133;B\a\]'
+    [[ $PS2 == *'\e]133;B'* ]] || PS2+='\[\e]133;B\a\]'
     return 0
   }
   __sshc_prompt() {
@@ -114,14 +113,36 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     printf '\e]133;A\a'
     # The prompt's line can be drawn again under output of a background process.
     [[ -n ${__sshc_redraw-} ]] && printf '\e]633;P;Redraw=line\a'
+    [[ -n ${__sshc_nl-} ]] && printf '\e]633;P;Newline=key\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
     return "$ec"
   }
-  # A key no keyboard sends, which the app sends to draw the line again (background output).
+  # Keys no keyboard sends, which the app sends to draw the line again (background output),
+  # and on Shift+Enter to put a line feed into the line (quoted-insert).
   for __sshc_km in emacs vi-insert vi-command; do
     bind -m "$__sshc_km" '"\e[2425~": redraw-current-line' 2>/dev/null && __sshc_redraw=1
+    bind -m "$__sshc_km" '"\e[2427~": quoted-insert' 2>/dev/null &&
+      bind -m "$__sshc_km" '"\e[2426~": "\e[2427~\C-j"' 2>/dev/null && __sshc_nl=1
   done
   unset __sshc_km
+  # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder|diff|log …`: opened in Termwire.
+  # With --wait, returns once the files are closed there (Termwire deletes the marker).
+  termwire-open() {
+    local c=open f o m= t REPLY
+    case ${1-} in open | files | folder | diff | log) c=$1; shift ;; esac
+    if [[ $c == open && ( ${1-} == --wait || ${1-} == -w ) ]]; then
+      shift
+      t=${TMPDIR:-/tmp}
+      m=$(mktemp "${t%/}/termwire-wait-XXXXXXXXXX") || return 1
+      c=wait
+    fi
+    __sshc_esc "$PWD"; o="$c;$REPLY"
+    for f in ${m:+"$m"} "$@"; do __sshc_esc "$f"; o+=";$REPLY"; done
+    printf '\e]633;P;TermwireOpen=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$o"
+    [[ -z $m ]] && return 0
+    while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
+  }
+  type -t tw >/dev/null || tw() { termwire-open "$@"; }
   PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND};__sshc_ps1"
   PS0='$(__sshc_preexec)\e]133;C\a'"${PS0-}"
 fi

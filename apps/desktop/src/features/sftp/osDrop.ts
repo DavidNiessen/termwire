@@ -2,11 +2,12 @@
 /**
  * Files and folders dropped from the operating system (Explorer, Finder, file managers).
  * Tauri reports them as webview drag-drop events with absolute paths and a position in
- * physical pixels; this module maps the position to a pane or folder and queues the upload.
+ * physical pixels; this module maps the position to a folder of the file explorer under it (a
+ * tab or a pane of a split) and queues the upload.
  */
 import { getCurrentWebview, type DragDropEvent } from '@tauri-apps/api/webview';
 
-import { copyInto, LOCAL } from './actions';
+import { copyInto } from './actions';
 import {
   dropTargetAt,
   fsKey,
@@ -16,7 +17,7 @@ import {
   type DropOp,
   type DropTarget,
 } from './dnd';
-import { useSftpStore } from './store';
+import { LOCAL, paneOf } from './store';
 
 /** Resolves where OS files at a viewport point would go. */
 export function resolveOsDrop(
@@ -26,14 +27,9 @@ export function resolveOsDrop(
 ): { target: DropTarget | null; op: DropOp | null } {
   const target = dropTargetAt(x, y);
   if (!target) return { target: null, op: null };
-  const pane = useSftpStore.getState()[target.side];
+  const pane = paneOf(target.paneId);
   if (!pane) return { target: null, op: null };
-  const op = validateDrop(
-    { side: 'os', fsKey: 'local', paths },
-    target.side,
-    fsKey(pane),
-    target.path,
-  );
+  const op = validateDrop({ pane: 'os', fsKey: 'local', paths }, target, fsKey(pane), target.path);
   return { target, op };
 }
 
@@ -59,7 +55,7 @@ export function handleOsDragEvent(
     return null;
   }
   useDnd.setState({ os: null });
-  const pane = hit.target ? useSftpStore.getState()[hit.target.side] : null;
+  const pane = hit.target ? paneOf(hit.target.paneId) : null;
   if (!hit.target || !hit.op || !pane || paths.length === 0) return null;
   return copyInto(LOCAL, [...paths], pane, hit.target.path);
 }

@@ -23,7 +23,8 @@ export interface TerminalSettings {
   editorShortcuts: boolean;
   highlightKeywords: boolean;
   autoReconnect: boolean;
-  remoteTitles: boolean;
+  /** What a terminal tab is called (see [`TabTitleMode`]); a renamed tab keeps its name. */
+  tabTitle: TabTitleMode;
   bell: 'none' | 'visual' | 'sound';
   osc52: 'allow' | 'ask' | 'deny';
   termType: string;
@@ -35,6 +36,8 @@ export interface TerminalSettings {
   suggestMode: 'auto' | 'tab';
   /** The rest of the best history match, dimmed after the cursor. */
   ghostText: boolean;
+  /** ↑ at an empty prompt opens the command history instead of the shell's. */
+  historyOnArrowUp: boolean;
   /** Colour the command line while typing. */
   syntaxHighlight: boolean;
   /** Separators, exit status and duration per command (needs shell integration). */
@@ -46,6 +49,8 @@ export interface TerminalSettings {
   blockRendering: boolean;
   /** Exit status and duration at the right of each block (block rendering). */
   blockStatus: boolean;
+  /** Where the prompt sits in block rendering (see [`InputPosition`]). */
+  inputPosition: InputPosition;
   /** Tell when a command that ran at least this many seconds finishes in the background. */
   notifyAfterSeconds: number;
   /** `# what you want` at the prompt asks the local AI (when it is on). */
@@ -73,13 +78,29 @@ export interface TerminalSettings {
   /** Draw `tmux -CC` windows and panes natively. */
   tmuxIntegration: boolean;
   /**
-   * Who draws the prompt: Termwire, with context chips above the line typed on (as Warp), or
+   * Who draws the prompt: Termwire, with context chips above the line typed on, or
    * the shell (`PS1`). Read by the core when a session starts (needs shell integration).
    */
   prompt: 'termwire' | 'shell';
   /** The context chips of Termwire's prompt, in order. */
   promptChips: ChipId[];
 }
+
+/**
+ * What a terminal tab shows as its title: `name` the saved host's label (`user@host` for a quick
+ * connection), the terminal profile's name for a local shell or the port for serial; `cwd` the
+ * working directory's last segment; `shell` the title the shell or program sets (OSC 0/2);
+ * `program` the program running (shell integration). Each falls back to `name`.
+ */
+export type TabTitleMode = 'name' | 'cwd' | 'shell' | 'program';
+
+/**
+ * Where the prompt sits in block rendering ("Input position"): `classic` starts at the
+ * top and follows the output down, as a plain terminal does; `bottom` keeps it at the bottom of
+ * the pane with the blocks above it (newest right above it); `top` keeps it at the top with the
+ * blocks under it, newest first. Full-screen programs take the whole pane in every one.
+ */
+export type InputPosition = 'classic' | 'bottom' | 'top';
 
 /** A user-defined output highlighting rule. */
 export interface HighlightRule {
@@ -108,7 +129,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   editorShortcuts: true,
   highlightKeywords: true,
   autoReconnect: true,
-  remoteTitles: true,
+  tabTitle: 'name',
   bell: 'visual',
   osc52: 'ask',
   termType: 'xterm-256color',
@@ -118,10 +139,12 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   detectOs: true,
   suggestMode: 'auto',
   ghostText: true,
+  historyOnArrowUp: true,
   syntaxHighlight: true,
   commandBlocks: true,
   blockRendering: true,
   blockStatus: false,
+  inputPosition: 'bottom',
   notifyAfterSeconds: 10,
   aiHashPrompt: true,
   contextBar: false,

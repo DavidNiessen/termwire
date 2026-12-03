@@ -92,10 +92,6 @@ define_id!(
     KnownHostId
 );
 define_id!(
-    /// Identifier of a [`crate::WorkspaceTemplate`].
-    WorkspaceId
-);
-define_id!(
     /// Identifier of a [`crate::CloudIntegration`].
     IntegrationId
 );

@@ -13,6 +13,8 @@
 //!   approval in the app; grants last at most for one agent connection.
 //! * Agents can be limited to selected hosts or to read-only tools, and every call is
 //!   recorded in the audit log.
+//! * Agents see the files open in the built-in editor under the same rules, and only propose
+//!   changes there: the user accepts or rejects each one.
 
 pub mod endpoint;
 #[cfg(desktop)]
@@ -181,6 +183,10 @@ pub struct AgentState {
     pending: Mutex<HashMap<String, (u64, oneshot::Sender<AgentDecision>)>>,
     /// `(connection, tool, host id)` allowed for the rest of a connection.
     grants: Mutex<HashSet<(u64, String, String)>>,
+    /// Requests to the editor waiting for its answer (see `tools::editor`).
+    editor: tools::editor::OpenRequests,
+    /// `(connection, file)` an agent read from the editor (it may then propose edits to it).
+    editor_reads: Mutex<HashSet<(u64, String)>>,
     clients: Mutex<HashMap<u64, AgentClient>>,
     /// Bumped to drop every connection (disable, token rotation).
     epoch: watch::Sender<u64>,
@@ -219,6 +225,8 @@ impl AgentState {
             audit: Mutex::default(),
             pending: Mutex::default(),
             grants: Mutex::default(),
+            editor: Mutex::default(),
+            editor_reads: Mutex::default(),
             clients: Mutex::default(),
             epoch: watch::Sender::new(0),
             next_connection: AtomicU64::new(1),
@@ -247,6 +255,9 @@ impl AgentState {
     pub fn on_vault_locked(&self) {
         self.grants.lock().clear();
         self.deny_pending();
+        // The editor forgets its documents: drop what agents asked of it.
+        self.editor.lock().clear();
+        self.editor_reads.lock().clear();
     }
 
     /// Denies every open approval request (each waiting call then cleans up after itself).
@@ -375,6 +386,7 @@ impl AgentState {
     fn disconnected(&self, id: u64) {
         self.clients.lock().remove(&id);
         self.grants.lock().retain(|g| g.0 != id);
+        self.editor_reads.lock().retain(|r| r.0 != id);
     }
 }
 

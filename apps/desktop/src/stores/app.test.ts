@@ -4,7 +4,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { visibleTabs } from '@/features/terminal/tabActions';
 import { gridLayout, leaf } from '@/features/workspaces/paneTree';
 
-import { VAULT_TAB, useApp, type TerminalTab, type WorkspaceTab } from './app';
+import {
+  VAULT_TAB,
+  cloneTerminal,
+  setEditorReopener,
+  useApp,
+  type ExplorerTab,
+  type TerminalTab,
+  type WorkspaceTab,
+} from './app';
 
 /** The (first) split tab. */
 function workspace(): WorkspaceTab {
@@ -28,6 +36,17 @@ function term(id: string, extra: Partial<TerminalTab> = {}): TerminalTab {
     unread: false,
     ...extra,
   };
+}
+
+/** A new connection like terminal `from`, as a split adds it (see `paneFor`). */
+function clone(from: string, id: string, cwd?: string): TerminalTab {
+  const tab = useApp.getState().tabs.find((t) => t.id === from);
+  if (tab?.kind !== 'terminal') throw new Error(`no terminal ${from}`);
+  return cloneTerminal(tab, id, cwd);
+}
+
+function files(id: string, extra: Partial<ExplorerTab> = {}): ExplorerTab {
+  return { id, kind: 'explorer', title: id, place: { kind: 'local', path: null }, ...extra };
 }
 
 describe('tab store', () => {
@@ -80,7 +99,6 @@ describe('tab store', () => {
       zoomed: null,
       broadcast: false,
       focused: 'p1',
-      templateId: null,
     });
     s.closeTab('w');
     expect(useApp.getState().tabs).toEqual([]);
@@ -119,7 +137,7 @@ describe('tab store', () => {
     const s = useApp.getState();
     s.openTab(term('a', { hostId: 'h', protocol: 'ssh' }));
     s.openTab(term('b'));
-    expect(s.splitPane('a', 'right', 'a2', 'w', '/srv')).toBe('a2');
+    expect(s.splitPane('a', 'right', clone('a', 'a2', '/srv'), 'w')).toBe('a2');
     let st = useApp.getState();
     expect(st.activeTab).toBe('w');
     // The split takes the tab's place; panes are hidden from the tab bar.
@@ -137,7 +155,7 @@ describe('tab store', () => {
       sessionId: null,
     });
     // Splitting the split tab splits its focused pane, here downwards.
-    s.splitPane('w', 'bottom', 'a3', 'unused');
+    s.splitPane('w', 'bottom', clone('a2', 'a3'), 'unused');
     ws = workspace();
     expect(ws.panes).toEqual(['a', 'a2', 'a3']);
     expect(ws.layout).toEqual({
@@ -177,7 +195,7 @@ describe('tab store', () => {
   it('resizes and maximizes panes', () => {
     const s = useApp.getState();
     s.openTab(term('a'));
-    s.splitPane('a', 'right', 'b', 'w');
+    s.splitPane('a', 'right', clone('a', 'b'), 'w');
     s.focusPane('w', 'a');
     s.resizeFocused('w', 'right', 0.1);
     const { layout } = workspace();
@@ -232,9 +250,9 @@ describe('tab store', () => {
   it('moves a whole split into another one', () => {
     const s = useApp.getState();
     s.openTab(term('a'));
-    s.splitPane('a', 'right', 'a2', 'w1');
+    s.splitPane('a', 'right', clone('a', 'a2'), 'w1');
     s.openTab(term('b'));
-    s.splitPane('b', 'bottom', 'b2', 'w2');
+    s.splitPane('b', 'bottom', clone('b', 'b2'), 'w2');
     s.activate('w1');
     s.dropOnPane('w2', 'w1', 'a2', 'right', 'unused');
     expect(visible()).toEqual(['w1']);
@@ -244,6 +262,106 @@ describe('tab store', () => {
     // Not onto itself.
     s.dropOnPane('w1', 'w1', 'a', 'left', 'unused');
     expect(workspace().panes).toEqual(['a', 'a2', 'b', 'b2']);
+  });
+
+  it('splits terminals and file explorers alike, and mixes them', () => {
+    const s = useApp.getState();
+    s.openTab(files('f', { place: { kind: 'remote', hostId: 'h', path: '/srv' } }));
+    s.openTab(term('t'));
+    // A file explorer tab splits like a terminal tab: with a terminal beside it…
+    expect(s.splitPane('f', 'right', term('ft'), 'w')).toBe('ft');
+    expect(visible()).toEqual(['w', 't']);
+    expect(workspace()).toMatchObject({ panes: ['f', 'ft'], focused: 'ft' });
+    // …and another file explorer below it.
+    s.splitPane('f', 'bottom', files('f2'), 'unused');
+    expect(workspace().panes).toEqual(['f', 'f2', 'ft']);
+    const tabs = useApp.getState().tabs;
+    expect(tabs.find((t) => t.id === 'f2')).toMatchObject({ kind: 'explorer', workspace: 'w' });
+    // A file explorer pane moves to a tab of its own and back onto a terminal's edge.
+    s.detachPane('w', 'f2', null);
+    expect(visible()).toEqual(['w', 't', 'f2']);
+    s.activate('t');
+    s.dropOnPane('f2', 't', 't', 'left', 'w2');
+    expect(visible()).toEqual(['w', 'w2']);
+    const w2 = useApp.getState().tabs.find((t) => t.id === 'w2');
+    expect(w2?.kind === 'workspace' && w2.panes).toEqual(['f2', 't']);
+    // A whole mixed split goes into another one.
+    s.dropOnPane('w2', 'w', 'ft', 'right', 'unused');
+    expect(visible()).toEqual(['w']);
+    expect(workspace().panes).toEqual(['f', 'ft', 'f2', 't']);
+    // Closing panes remembers file explorers too; the last one turns back into its own tab.
+    s.closePane('w', 'f2');
+    s.closePane('w', 't');
+    s.closePane('w', 'ft');
+    const st = useApp.getState();
+    expect(visible()).toEqual(['f']);
+    expect(st.tabs.find((t) => t.id === 'f')).toMatchObject({
+      kind: 'explorer',
+      workspace: undefined,
+    });
+    expect(st.activeTab).toBe('f');
+    expect(st.closedTabs.map((t) => t.id)).toEqual(['f2', 't', 'ft']);
+    expect(s.reopenClosed()).toBe(true);
+    expect(useApp.getState().tabs.at(-1)).toMatchObject({ kind: 'terminal', title: 'ft' });
+    expect(s.reopenClosed()).toBe(true);
+    expect(s.reopenClosed()).toBe(true);
+    expect(useApp.getState().tabs.at(-1)).toMatchObject({
+      kind: 'explorer',
+      title: 'f2',
+      workspace: undefined,
+    });
+  });
+
+  it('closes a split with its file explorer panes', () => {
+    const s = useApp.getState();
+    s.openTab(files('f'));
+    s.splitPane('f', 'right', files('g'), 'w');
+    s.openTab(term('t'));
+    s.closeTab('w');
+    expect(useApp.getState().tabs.map((t) => t.id)).toEqual(['t']);
+    // Panes of a split are not remembered as tabs of their own.
+    expect(useApp.getState().closedTabs).toEqual([]);
+  });
+
+  it('splits editors like terminals and file explorers, and collapses back', () => {
+    const s = useApp.getState();
+    const editor = (id: string) => ({ id, kind: 'editor' as const, title: id, root: null });
+    s.openTab(term('t'));
+    // A file opened beside the terminal: an editor pane on its right.
+    s.splitPane('t', 'right', editor('e'), 'w');
+    expect(visible()).toEqual(['w']);
+    expect(workspace().panes).toEqual(['t', 'e']);
+    expect(workspace().focused).toBe('e');
+    // An editor tab dropped on a pane edge joins the split; out again onto the tab bar.
+    s.openTab(editor('e2'));
+    s.dropOnPane('e2', 'w', 't', 'bottom', 'x');
+    expect(workspace().panes).toEqual(['t', 'e2', 'e']);
+    s.detachPane('w', 'e2', null);
+    expect(visible()).toEqual(['w', 'e2']);
+    // Closing the editor pane leaves the terminal as a tab of its own.
+    s.closePane('w', 'e');
+    expect(visible()).toEqual(['t', 'e2']);
+  });
+
+  it('reopens a closed editor with the files it showed', () => {
+    const s = useApp.getState();
+    const opened: { id: string; files: string[] }[] = [];
+    setEditorReopener((id, closed) =>
+      opened.push({ id, files: (closed.files ?? []).map((f) => f.path) }),
+    );
+    s.openTab({ id: 'e', kind: 'editor', title: 'app.ts', root: null });
+    s.closeTab('e');
+    // The editor fills in the files as it lets go of them.
+    useApp.setState((st) => ({
+      closedTabs: st.closedTabs.map((c) =>
+        c.kind === 'editor' ? { ...c, files: [{ source: { type: 'local' }, path: '/a' }] } : c,
+      ),
+    }));
+    expect(s.reopenClosed()).toBe(true);
+    const tab = useApp.getState().tabs[0];
+    expect(tab).toMatchObject({ kind: 'editor', title: 'app.ts' });
+    expect(tab && 'files' in tab).toBe(false);
+    expect(opened).toEqual([{ id: tab?.id, files: ['/a'] }]);
   });
 
   it('clears finished activity when a tab is shown, but not a running command', () => {

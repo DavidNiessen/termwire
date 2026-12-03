@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Keyboard focus in splits, whose panes are terminals, file explorers and editors; the terminal
+ * that a split's terminal tools (project explorer, side panel) follow while another pane is
+ * focused, and the editor pane that files open in.
+ */
+import {
+  useApp,
+  type EditorTab,
+  type Tab,
+  type TerminalTab,
+  type WorkspaceTab,
+} from '@/stores/app';
+
+import { terminalRegistry } from '../terminal/registry';
+
+/**
+ * Gives the keyboard to pane (or tab) `id`: its terminal, an editor's text, or a file
+ * explorer's file list (unless something in that pane has it already, e.g. its filter box
+ * after a click).
+ */
+export function focusPaneElement(id: string): void {
+  const term = terminalRegistry.get(id);
+  if (term) {
+    term.focus();
+    return;
+  }
+  const editor = document.querySelector<HTMLElement>(`[data-editor-pane="${CSS.escape(id)}"]`);
+  if (editor) {
+    if (editor.contains(document.activeElement)) return;
+    const text = editor.querySelector<HTMLElement>(
+      '.monaco-editor .native-edit-context, .monaco-editor textarea.inputarea',
+    );
+    (text ?? editor).focus({ preventScroll: true });
+    return;
+  }
+  const pane = document.querySelector<HTMLElement>(`[data-explorer-pane="${CSS.escape(id)}"]`);
+  if (!pane || pane.contains(document.activeElement)) return;
+  pane.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true });
+}
+
+/** Marks pane `id` as the focused pane of its split (it got the keyboard on its own). */
+export function markPaneFocused(id: string): void {
+  const s = useApp.getState();
+  const tab = s.tabs.find((t) => t.id === id);
+  if (tab && 'workspace' in tab && tab.workspace) s.focusPane(tab.workspace, id);
+}
+
+/** The terminal pane of each split that last had the focus. */
+const lastTerminal = new Map<string, string>();
+/** The editor pane of each split that last had the focus. */
+const lastEditor = new Map<string, string>();
+
+useApp.subscribe((s, prev) => {
+  if (s.tabs === prev.tabs) return;
+  for (const ws of s.tabs) {
+    if (ws.kind !== 'workspace' || !ws.focused) continue;
+    const id = ws.focused;
+    const kind = s.tabs.find((t) => t.id === id)?.kind;
+    if (kind === 'terminal') lastTerminal.set(ws.id, id);
+    else if (kind === 'editor') lastEditor.set(ws.id, id);
+  }
+});
+
+function paneOf<K extends Tab['kind']>(
+  ws: WorkspaceTab,
+  tabs: Tab[],
+  kind: K,
+  id: string | null | undefined,
+): Extract<Tab, { kind: K }> | null {
+  const t = id && ws.panes.includes(id) ? tabs.find((x) => x.id === id) : undefined;
+  return t?.kind === kind ? (t as Extract<Tab, { kind: K }>) : null;
+}
+
+/**
+ * The terminal of split `ws` that its terminal tools follow: the focused pane if it is one,
+ * else the terminal pane focused last, else its first terminal pane.
+ */
+export function splitTerminal(ws: WorkspaceTab, tabs: Tab[]): TerminalTab | null {
+  return (
+    paneOf(ws, tabs, 'terminal', ws.focused) ??
+    paneOf(ws, tabs, 'terminal', lastTerminal.get(ws.id)) ??
+    ws.panes.map((id) => paneOf(ws, tabs, 'terminal', id)).find((t) => t !== null) ??
+    null
+  );
+}
+
+/**
+ * The editor pane of split `ws` that files open in: the focused pane if it is one, else the
+ * editor pane focused last, else its first editor pane.
+ */
+export function splitEditor(ws: WorkspaceTab, tabs: Tab[]): EditorTab | null {
+  return (
+    paneOf(ws, tabs, 'editor', ws.focused) ??
+    paneOf(ws, tabs, 'editor', lastEditor.get(ws.id)) ??
+    ws.panes.map((id) => paneOf(ws, tabs, 'editor', id)).find((t) => t !== null) ??
+    null
+  );
+}
+
+/** The terminal tab `tab` stands for: itself, or the terminal a split follows. */
+export function terminalOfTab(tab: Tab | undefined, tabs: Tab[]): TerminalTab | null {
+  if (tab?.kind === 'terminal') return tab;
+  return tab?.kind === 'workspace' ? splitTerminal(tab, tabs) : null;
+}
+
+/** The editor pane tab `tab` stands for: itself, or the editor pane a split follows. */
+export function editorOfTab(tab: Tab | undefined, tabs: Tab[]): EditorTab | null {
+  if (tab?.kind === 'editor') return tab;
+  return tab?.kind === 'workspace' ? splitEditor(tab, tabs) : null;
+}
+
+/** The pane the user is in: the active tab's focused pane, or the active tab itself. */
+export function focusedPane(tabs: Tab[], activeTab: string): Tab | null {
+  const tab = tabs.find((t) => t.id === activeTab);
+  if (tab?.kind !== 'workspace') return tab ?? null;
+  return tabs.find((t) => t.id === (tab.focused ?? tab.panes[0])) ?? null;
+}

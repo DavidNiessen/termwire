@@ -7,6 +7,7 @@ import {
   bindingFromEvent,
   buildKeymap,
   conflicts,
+  editorKeeps,
   matches,
   parseBinding,
 } from './shortcuts';
@@ -89,22 +90,30 @@ describe('shortcuts', () => {
       const mod = apple ? { metaKey: true } : { ctrlKey: true };
       expect(actionFor(key('t', 'KeyT', mod), keymap, apple, 'global')).toBe('newTab');
       expect(actionFor(key('w', 'KeyW', mod), keymap, apple, 'global')).toBe('closeTab');
+      // As in other terminal apps, Ctrl+Shift+T opens a tab outside Apple platforms (Ctrl+T
+      // goes to the shell in a terminal); there Ctrl+Alt+Shift+T reopens one.
       expect(actionFor(key('T', 'KeyT', { ...mod, shiftKey: true }), keymap, apple, 'global')).toBe(
-        'reopenTab',
+        apple ? 'reopenTab' : 'newTab',
       );
     }
+    const reopen = key('T', 'KeyT', { ctrlKey: true, altKey: true, shiftKey: true });
+    expect(actionFor(reopen, buildKeymap(false), false, 'global')).toBe('reopenTab');
   });
 
-  it('finds with Ctrl+F when the text editor shortcuts are on', () => {
+  it('finds with Ctrl+F, with or without the text editor shortcuts', () => {
     const ctrlF = key('f', 'KeyF', { ctrlKey: true });
-    // Off: Ctrl+F goes to the shell (readline's forward-char).
-    expect(actionFor(ctrlF, buildKeymap(false), false, 'terminal')).toBeNull();
+    // As in VS Code's terminal: Ctrl+F finds (not readline's forward-char).
+    expect(actionFor(ctrlF, buildKeymap(false), false, 'terminal')).toBe('search');
     const editor = buildKeymap(false, {}, true);
-    expect(editor.search).toEqual(['Ctrl+Shift+F', 'Ctrl+F']);
+    expect(editor.search).toEqual(['Ctrl+F']);
     expect(actionFor(ctrlF, editor, false, 'terminal')).toBe('search');
     // A changed shortcut is kept as set; macOS has ⌘F already.
     expect(buildKeymap(false, { search: ['Ctrl+Shift+F'] }, true).search).toEqual(['Ctrl+Shift+F']);
-    expect(buildKeymap(true, {}, true).search).toEqual(['Mod+F', 'Mod+Shift+F']);
+    expect(buildKeymap(true, {}, true).search).toEqual(['Mod+F']);
+    // Ctrl+Shift+F is Find in files, not the terminal's search.
+    const ctrlShiftF = key('F', 'KeyF', { ctrlKey: true, shiftKey: true });
+    expect(actionFor(ctrlShiftF, editor, false, 'terminal')).toBeNull();
+    expect(actionFor(ctrlShiftF, editor, false, 'editor')).toBe('findInFiles');
     expect(actionFor(key('b', 'KeyB', { ctrlKey: true }), editor, false, 'terminal')).toBe(
       'bookmarkBlock',
     );
@@ -128,5 +137,50 @@ describe('shortcuts', () => {
       expect([...conflicts(buildKeymap(apple)).keys()]).toEqual([]);
     }
     expect(new Set(SHORTCUTS.map((s) => s.id)).size).toBe(SHORTCUTS.length);
+  });
+
+  it('leaves the code editor its editing keys and takes the rest', () => {
+    document.body.innerHTML = `
+      <div class="monaco-editor"><textarea id="plain"></textarea></div>
+      <div data-vim><div class="monaco-editor"><textarea id="vim"></textarea></div></div>
+      <input id="other" />`;
+    const at = (id: string, e: KeyboardEvent) => {
+      Object.defineProperty(e, 'target', { value: document.getElementById(id) });
+      return e;
+    };
+    const ctrl = (k: string, code: string, mods = {}) => key(k, code, { ctrlKey: true, ...mods });
+    const cmd = (k: string, code: string, mods = {}) => key(k, code, { metaKey: true, ...mods });
+    // Mod+K, tab and pane keys go to the app, also from the editor.
+    expect(editorKeeps(at('plain', ctrl('k', 'KeyK')), false)).toBe(false);
+    expect(editorKeeps(at('plain', cmd('k', 'KeyK')), true)).toBe(false);
+    expect(editorKeeps(at('plain', ctrl('D', 'KeyD', { shiftKey: true })), false)).toBe(false);
+    expect(editorKeeps(at('plain', key('ArrowLeft', 'ArrowLeft', { altKey: true })), false)).toBe(
+      false,
+    );
+    expect(editorKeeps(at('plain', cmd('}', 'BracketRight', { shiftKey: true })), true)).toBe(
+      false,
+    );
+    // Editing keys stay with the editor.
+    expect(editorKeeps(at('plain', cmd('d', 'KeyD')), true)).toBe(true);
+    expect(editorKeeps(at('plain', cmd(']', 'BracketRight')), true)).toBe(true);
+    expect(editorKeeps(at('plain', ctrl('L', 'KeyL', { shiftKey: true })), false)).toBe(true);
+    expect(editorKeeps(at('plain', ctrl('.', 'Period')), false)).toBe(true);
+    expect(editorKeeps(at('plain', key('ArrowUp', 'ArrowUp', { altKey: true })), false)).toBe(true);
+    expect(
+      editorKeeps(
+        at('plain', key('ArrowRight', 'ArrowRight', { altKey: true, shiftKey: true })),
+        false,
+      ),
+    ).toBe(true);
+    // Vim keeps its control keys; without Vim they are app shortcuts (Ctrl+O opens a file).
+    expect(editorKeeps(at('vim', ctrl('o', 'KeyO')), false)).toBe(true);
+    expect(editorKeeps(at('vim', ctrl('r', 'KeyR')), true)).toBe(true);
+    expect(editorKeeps(at('vim', ctrl('k', 'KeyK')), false)).toBe(false);
+    expect(editorKeeps(at('vim', ctrl('w', 'KeyW')), false)).toBe(false);
+    expect(editorKeeps(at('plain', ctrl('o', 'KeyO')), false)).toBe(false);
+    // Outside the code editor nothing is kept.
+    expect(editorKeeps(at('other', key('ArrowUp', 'ArrowUp', { altKey: true })), false)).toBe(
+      false,
+    );
   });
 });

@@ -134,6 +134,7 @@ export const commands = {
 	deleteSnippet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_snippet", { id }, options),
 	listPackages: (options?: InvokeOptions) => __TAURI_INVOKE<SnippetPackage_Serialize[]>("list_packages", undefined, options),
 	savePackage: (entity: SnippetPackage_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SnippetPackage_Serialize>("save_package", { entity }, options),
+	/**  Deletes a snippet package. Its snippets stay and no longer belong to a package. */
 	deletePackage: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_package", { id }, options),
 	listForwards: (options?: InvokeOptions) => __TAURI_INVOKE<PortForwardRule_Serialize[]>("list_forwards", undefined, options),
 	saveForward: (entity: PortForwardRule_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PortForwardRule_Serialize>("save_forward", { entity }, options),
@@ -141,9 +142,6 @@ export const commands = {
 	listKnownHosts: (options?: InvokeOptions) => __TAURI_INVOKE<KnownHost_Serialize[]>("list_known_hosts", undefined, options),
 	saveKnownHost: (entity: KnownHost_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<KnownHost_Serialize>("save_known_host", { entity }, options),
 	deleteKnownHost: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_known_host", { id }, options),
-	listWorkspaces: (options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceTemplate_Serialize[]>("list_workspaces", undefined, options),
-	saveWorkspace: (entity: WorkspaceTemplate_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceTemplate_Serialize>("save_workspace", { entity }, options),
-	deleteWorkspace: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_workspace", { id }, options),
 	listRunbooks: (options?: InvokeOptions) => __TAURI_INVOKE<Runbook_Serialize[]>("list_runbooks", undefined, options),
 	saveRunbook: (entity: Runbook_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Runbook_Serialize>("save_runbook", { entity }, options),
 	/**  Deletes a runbook and the run logs kept for it. */
@@ -281,8 +279,16 @@ export const commands = {
 	 *  `redact`, secrets the core recognises (tokens, keys, passwords) are masked in it.
 	 */
 	logExport: (id: string, redact: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("log_export", { id, redact }, options),
-	/**  Recently used commands for a host (from shell integration), most frequent first. */
+	/**
+	 *  Recently used commands for a host (from shell integration), most frequent first. Commands
+	 *  its open sessions ran are included (they are stored when the session ends).
+	 */
 	historyList: (hostId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryItem[]>("history_list", { hostId, limit }, options),
+	/**
+	 *  Removes a command from the history of a host (or of sessions without a saved host): it is
+	 *  no longer listed or suggested.
+	 */
+	historyRemove: (hostId: string | null, command: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("history_remove", { hostId, command }, options),
 	/**  Suggestions for the input line at the prompt. */
 	termComplete: (req: CompleteRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CompletionList_Serialize>("term_complete", { req }, options),
 	/**  The commands found on the machine of a terminal. */
@@ -343,6 +349,138 @@ export const commands = {
 	transferCancel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("transfer_cancel", { id }, options),
 	/**  Removes finished transfers from the list. */
 	transferClearFinished: (options?: InvokeOptions) => __TAURI_INVOKE<void>("transfer_clear_finished", undefined, options),
+	/**  Metadata of `path` (symlinks followed). */
+	fsStat: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<FileEntry_Serialize>("fs_stat", { source, path }, options),
+	/**
+	 *  Resolves `path` as typed in a terminal (relative to `base`, `~/…`) to an existing entry
+	 *  with a canonical path; `None` if nothing is there.
+	 */
+	fsResolve: (source: FsSource, base: string | null, path: string, options?: InvokeOptions) => __TAURI_INVOKE<FileEntry_Serialize | null>("fs_resolve", { source, base, path }, options),
+	/**
+	 *  Reads a file for the editor: text with its encoding, or only metadata for binary files and
+	 *  files larger than `max_bytes` (default and cap: 64 MiB).
+	 */
+	fsReadText: (source: FsSource, path: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TextFile_Serialize>("fs_read_text", { source, path, maxBytes }, options),
+	/**
+	 *  Stages a piece of a large save; returns the stage id to pass on (`stage` = `None` starts a
+	 *  new one). [`fs_write_text`] with `staged` puts the staged pieces before its own `text`.
+	 */
+	fsStageText: (stage: string | null, text: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("fs_stage_text", { stage, text }, options),
+	/**  Saves a file atomically (part file + rename), in its encoding. */
+	fsWriteText: (request: SaveRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SavedFile_Serialize>("fs_write_text", { request }, options),
+	/**  Up to `length` bytes (at most 1 MiB) of `path` from `offset`, base64-encoded. */
+	fsReadRange: (source: FsSource, path: string, offset: number | null, length: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("fs_read_range", { source, path, offset, length }, options),
+	/**  Lists the entries of archive `path` (zip and zip-based formats, tar, tar.gz, gz). */
+	archiveList: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveListing_Serialize>("archive_list", { source, path }, options),
+	/**
+	 *  Reads file `entry` of archive `path`: text with its encoding, or base64 bytes for binary
+	 *  entries (always with `raw`). Entries larger than `max_bytes` (default 16 MiB, at most
+	 *  64 MiB) come back `too_large` and empty.
+	 */
+	archiveReadEntry: (source: FsSource, path: string, entry: string, maxBytes: number | null, raw: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveEntryContent_Serialize>("archive_read_entry", { source, path, entry, maxBytes, raw }, options),
+	/**
+	 *  Extracts entries of an archive into a folder on the same file system. Names that would
+	 *  land outside the folder, links and special files are skipped and reported; existing files
+	 *  are kept (and listed) unless `overwrite` is set. Progress goes to `progress`.
+	 */
+	archiveExtract: (request: ArchiveExtractRequest_Deserialize, progress: Channel<ArchiveProgress>, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveExtractReport>("archive_extract", { request, progress }, options),
+	/**  A token the webview can load `path` with through the `twfile:` scheme. */
+	mediaToken: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("media_token", { source, path }, options),
+	/**  The language servers the editor can use, and whether (and from where) each is installed. */
+	lspServers: (options?: InvokeOptions) => __TAURI_INVOKE<LspServerInfo_Serialize[]>("lsp_servers", undefined, options),
+	/**
+	 *  Starts server `server_id` for folder `root`; its messages and its end arrive on `channel`.
+	 *  Returns the session id for [`lsp_send`] and [`lsp_stop`].
+	 */
+	lspStart: (serverId: string, root: string, channel: Channel<LspEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<string>("lsp_start", { serverId, root, channel }, options),
+	/**  Sends a JSON-RPC message to server session `session`. */
+	lspSend: (session: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("lsp_send", { session, message }, options),
+	/**  Stops server session `session`. */
+	lspStop: (session: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("lsp_stop", { session }, options),
+	/**  Termwire's language server folder: the Node.js runtime and the space used. */
+	lspManagedStatus: (options?: InvokeOptions) => __TAURI_INVOKE<LspManagedStatus_Serialize>("lsp_managed_status", undefined, options),
+	/**
+	 *  Installs (or updates) known server `server_id` into Termwire's folder, with the Node.js
+	 *  runtime if it needs it and that is not installed yet. Progress arrives on `channel`; returns
+	 *  the installed version once the server can start.
+	 */
+	lspInstall: (serverId: string, channel: Channel<LspInstallProgress>, options?: InvokeOptions) => __TAURI_INVOKE<string>("lsp_install", { serverId, channel }, options),
+	/**  Cancels the install of `server_id` (the partial download is kept and resumed next time). */
+	lspInstallCancel: (serverId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("lsp_install_cancel", { serverId }, options),
+	/**
+	 *  Removes Termwire's install of `server_id` (or, with `node`, the Node.js runtime), stopping
+	 *  its running sessions first.
+	 */
+	lspUninstall: (serverId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("lsp_uninstall", { serverId }, options),
+	/**  Removes every server Termwire installed, the Node.js runtime and partial downloads. */
+	lspUninstallAll: (options?: InvokeOptions) => __TAURI_INVOKE<null>("lsp_uninstall_all", undefined, options),
+	/**  Lists the files under `root` (for "Go to file"). */
+	fsFind: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundFiles>("fs_find", { source, root }, options),
+	/**
+	 *  Searches the files under `query.root` for `query.pattern`, streaming matches to `channel`
+	 *  until done, the result limit, or [`fs_search_cancel`] with the same `search_id`.
+	 */
+	fsSearch: (query: SearchQuery_Deserialize, searchId: string, channel: Channel<SearchEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_search", { query, searchId, channel }, options),
+	/**  Stops search `search_id`. */
+	fsSearchCancel: (searchId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("fs_search_cancel", { searchId }, options),
+	/**
+	 *  The branch and changed files of the repository folder `path` is in; `None` when it is not
+	 *  in a repository or git is not available there.
+	 */
+	gitStatus: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize | null>("git_status", { source, path }, options),
+	/**
+	 *  The text of file `path` as committed (`head`) or staged (`index`), to compare with; `None`
+	 *  for files git does not have there (new files, outside a repository). At most 4 MiB.
+	 */
+	gitOriginal: (source: FsSource, path: string, rev: GitRev, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_original", { source, path, rev }, options),
+	/**
+	 *  The text of file `path` (relative to repository root `root`) in commit `commit` (a hash),
+	 *  to compare with; `None` when the commit has no such file. At most 4 MiB.
+	 */
+	gitOriginalAt: (source: FsSource, root: string, commit: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_original_at", { source, root, commit, path }, options),
+	/**
+	 *  Who last changed lines `start_line..=end_line` (1-based, at most 5000) of file `path`
+	 *  (relative to repository root `root`) as it is on disk; `None` when git does not track it.
+	 */
+	gitBlame: (source: FsSource, root: string, path: string, startLine: number, endLine: number, options?: InvokeOptions) => __TAURI_INVOKE<GitBlameLine[] | null>("git_blame", { source, root, path, startLine, endLine }, options),
+	/**
+	 *  The last `limit` (at most 500) commits that changed file `path` (relative to repository
+	 *  root `root`), newest first, following renames.
+	 */
+	gitLogFile: (source: FsSource, root: string, path: string, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<GitLogEntry[]>("git_log_file", { source, root, path, limit }, options),
+	/**  Stages `paths` (relative to repository root `root`; deletions too). */
+	gitStage: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stage", { source, root, paths }, options),
+	/**  Unstages `paths` (relative to repository root `root`); the files are not touched. */
+	gitUnstage: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_unstage", { source, root, paths }, options),
+	/**
+	 *  Discards the working tree changes of `paths` (relative to repository root `root`): tracked
+	 *  files get their staged version back, untracked files and folders are deleted.
+	 */
+	gitDiscard: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_discard", { source, root, paths }, options),
+	/**
+	 *  Commits what is staged in the repository at `root` with `message`, or amends the last
+	 *  commit (`amend`; an empty message keeps its message). No hooks run. Returns the new
+	 *  commit's abbreviated hash.
+	 */
+	gitCommit: (source: FsSource, root: string, message: string, amend: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { source, root, message, amend }, options),
+	/**
+	 *  The local and remote-tracking branches of the repository at `root` (at most 2000, most
+	 *  recently committed to first), with the upstream of each local branch and how far apart they
+	 *  are.
+	 */
+	gitBranches: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitBranches_Serialize>("git_branches", { source, root }, options),
+	/**
+	 *  Switches the repository at `root` to local branch `branch`. With `start` (`HEAD` or the full
+	 *  name of a branch: `refs/heads/main`, `refs/remotes/origin/main`) the branch is created there
+	 *  first, tracking `start` with `track` (a remote branch). Never forces: when local changes
+	 *  would be overwritten nothing changes and the error's code is `conflict`.
+	 */
+	gitSwitch: (source: FsSource, root: string, branch: string, start: string | null, track: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_switch", { source, root, branch, start, track }, options),
+	/**
+	 *  Stashes the local changes of the repository at `root`, untracked files included, with
+	 *  `message`. Returns the stash's abbreviated commit hash; `None` when nothing was stashed.
+	 */
+	gitStashPush: (source: FsSource, root: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_stash_push", { source, root, message }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -372,6 +510,20 @@ export const commands = {
 	aiCancelRequest: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ai_cancel_request", { requestId }, options),
 	/**  Generates a snippet script from a description. */
 	aiGenerateSnippet: (description: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("ai_generate_snippet", { description }, options),
+	/**
+	 *  Proposes code for the editor: a replacement for the selection, or code to insert at the
+	 *  cursor, with a one-line explanation. Nothing is applied: the editor shows the proposal for
+	 *  the user to accept or discard. The code around the selection is context only, so secrets
+	 *  Termwire recognises in it are masked; the selection itself is what gets rewritten and is
+	 *  given as it is. With `request_id`, [`ai_cancel_request`] can stop it.
+	 */
+	aiEditCode: (request: AiCodeRequest, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiCodeEdit>("ai_edit_code", { request, requestId }, options),
+	/**
+	 *  Explains a piece of code in a few plain sentences. Secrets Termwire recognises in the code
+	 *  are masked first (an explanation does not need them). With `request_id`,
+	 *  [`ai_cancel_request`] can stop it.
+	 */
+	aiExplainCode: (languageId: string, fileName: string, code: string, requestId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("ai_explain_code", { languageId, fileName, code, requestId }, options),
 	/**  Checks GitHub Releases for a newer, signed version. */
 	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateInfo_Serialize | null>("update_check", undefined, options),
 	/**  Downloads, verifies (minisign) and installs the update, then restarts. */
@@ -402,6 +554,8 @@ export const commands = {
 	agentRotateToken: (options?: InvokeOptions) => __TAURI_INVOKE<AgentStatus_Serialize>("agent_rotate_token", undefined, options),
 	/**  Disconnects every agent without changing settings. */
 	agentDisconnectAll: (options?: InvokeOptions) => __TAURI_INVOKE<void>("agent_disconnect_all", undefined, options),
+	/**  The editor's answer to an agent's request (see `agent::tools::editor`). */
+	agentEditorRespond: (id: string, response: AgentEditorResponse_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_editor_respond", { id, response }, options),
 	/**
 	 *  Takes the tabs other programs asked for (command line, second launch, `ssh://` links).
 	 *  Returns nothing while the vault is locked: the requests wait for the unlock.
@@ -411,8 +565,15 @@ export const commands = {
 	defaultTerminalStatus: (options?: InvokeOptions) => __TAURI_INVOKE<DefaultTerminalStatus_Serialize>("default_terminal_status", undefined, options),
 	/**  Switches an OS integration on or off and returns the new state. */
 	defaultTerminalSet: (integration: OsIntegration, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DefaultTerminalStatus_Serialize>("default_terminal_set", { integration, enabled }, options),
-	/**  Opens the OS page where the user picks Termwire as the default (Windows: Default apps). */
+	/**
+	 *  Opens the OS page where the user picks Termwire as the default (Windows: Default apps), for
+	 *  the terminal and for file types alike.
+	 */
 	defaultTerminalOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("default_terminal_open_settings", undefined, options),
+	/**  Which file types open in Termwire's editor (empty on mobile). */
+	fileAssociationsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<FileAssociationsStatus_Serialize>("file_associations_status", undefined, options),
+	/**  Switches a file association on or off and returns the new state. */
+	fileAssociationsSet: (association: FileAssociation, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<FileAssociationsStatus_Serialize>("file_associations_set", { association, enabled }, options),
 };
 
 /* Types */
@@ -480,6 +641,34 @@ export type AgentDecision = "deny" | "allowOnce" |
 /**  Allow this tool on this host until the agent disconnects. */
 "allowSession";
 
+/**  A request to the editor. */
+export type AgentEditorRequest = AgentEditorRequest_Serialize | AgentEditorRequest_Deserialize;
+
+/**  A request to the editor. */
+export type AgentEditorRequest_Deserialize = {
+	id: string,
+	/**  The agent's name as it reports it (display only, never trusted). */
+	client: string,
+	op: EditorOp_Deserialize,
+};
+
+/**  A request to the editor. */
+export type AgentEditorRequest_Serialize = {
+	id: string,
+	/**  The agent's name as it reports it (display only, never trusted). */
+	client: string,
+	op: EditorOp_Serialize,
+};
+
+/**  The editor's answer. */
+export type AgentEditorResponse = AgentEditorResponse_Serialize | AgentEditorResponse_Deserialize;
+
+/**  The editor's answer. */
+export type AgentEditorResponse_Deserialize = { kind: "error"; message: string } | { kind: "docs"; docs: EditorDocInfo_Deserialize[] } | { kind: "text"; text: EditorText_Deserialize } | { kind: "opened" } | { kind: "proposal"; outcome: ProposalOutcome; saved: boolean } | { kind: "diagnostics"; files: EditorFileProblems_Deserialize[] };
+
+/**  The editor's answer. */
+export type AgentEditorResponse_Serialize = { kind: "error"; message: string } | { kind: "docs"; docs: EditorDocInfo_Serialize[] } | { kind: "text"; text: EditorText_Serialize } | { kind: "opened" } | { kind: "proposal"; outcome: ProposalOutcome; saved: boolean } | { kind: "diagnostics"; files: EditorFileProblems_Serialize[] };
+
 /**  Device-local agent settings (never synced: granting an agent access is a per-device choice). */
 export type AgentSettings = AgentSettings_Serialize | AgentSettings_Deserialize;
 
@@ -536,6 +725,27 @@ export type AgentStatus_Serialize = {
 	configs: AgentClientConfig_Serialize[],
 };
 
+/**  Code proposed for the editor. It is shown for review and never applied by the core. */
+export type AiCodeEdit = {
+	code: string,
+	explanation: string,
+};
+
+/**  What the editor asks the model to write: the instruction and the code around the cursor. */
+export type AiCodeRequest = {
+	instruction: string,
+	/**  Monaco language id of the document. */
+	languageId: string,
+	/**  The document's file name (no directory). */
+	fileName: string,
+	/**  The selected code the answer replaces; empty to insert at the cursor. */
+	selection: string,
+	/**  Code before the selection (the UI sends a bounded part; it is capped again here). */
+	before: string,
+	/**  Code after the selection. */
+	after: string,
+};
+
 export type AiState = "notInstalled" | "downloading" | "installed" | "loading" | "ready" | "error";
 
 export type AiStatus = AiStatus_Serialize | AiStatus_Deserialize;
@@ -570,6 +780,155 @@ export type ApprovalPolicy =
 "always" | 
 /**  Reads (listing hosts, directories, reading files) run without asking. */
 "changesOnly";
+
+export type ArchiveEntry = ArchiveEntry_Serialize | ArchiveEntry_Deserialize;
+
+/**  One entry's content, like [`crate::commands::editor::TextFile`]. */
+export type ArchiveEntryContent = ArchiveEntryContent_Serialize | ArchiveEntryContent_Deserialize;
+
+/**  One entry's content, like [`crate::commands::editor::TextFile`]. */
+export type ArchiveEntryContent_Deserialize = {
+	entry: string,
+	size: number | null,
+	/**  The text, when it decodes as text (and `raw` was not asked for). */
+	text?: string | null,
+	encoding: string,
+	/**  The bytes, base64-encoded: for binary entries and with `raw`. */
+	data?: string | null,
+	binary: boolean,
+	tooLarge: boolean,
+};
+
+/**  One entry's content, like [`crate::commands::editor::TextFile`]. */
+export type ArchiveEntryContent_Serialize = {
+	entry: string,
+	size: number | null,
+	/**  The text, when it decodes as text (and `raw` was not asked for). */
+	text: string | null,
+	encoding: string,
+	/**  The bytes, base64-encoded: for binary entries and with `raw`. */
+	data: string | null,
+	binary: boolean,
+	tooLarge: boolean,
+};
+
+export type ArchiveEntryKind = "file" | "dir" | "symlink" | "other";
+
+export type ArchiveEntry_Deserialize = {
+	/**  `/`-separated path inside the archive (no `./`, no trailing `/`). */
+	path: string,
+	size: number | null,
+	compressedSize?: number | null,
+	/**  Milliseconds since the epoch (see [`ArchiveListing::local_times`]). */
+	mtime?: number | null,
+	kind: ArchiveEntryKind,
+	encrypted: boolean,
+	/**  Target of a link (tar). */
+	linkTarget?: string | null,
+	/**  The name would land outside a destination folder (`..`, absolute): never extracted. */
+	unsafePath: boolean,
+};
+
+export type ArchiveEntry_Serialize = {
+	/**  `/`-separated path inside the archive (no `./`, no trailing `/`). */
+	path: string,
+	size: number | null,
+	compressedSize: number | null,
+	/**  Milliseconds since the epoch (see [`ArchiveListing::local_times`]). */
+	mtime: number | null,
+	kind: ArchiveEntryKind,
+	encrypted: boolean,
+	/**  Target of a link (tar). */
+	linkTarget: string | null,
+	/**  The name would land outside a destination folder (`..`, absolute): never extracted. */
+	unsafePath: boolean,
+};
+
+export type ArchiveExtractReport = {
+	files: number,
+	dirs: number,
+	bytes: number | null,
+	/**  Files that already exist and were kept (`overwrite` off). */
+	existing: string[],
+	skipped: ArchiveSkipped[],
+	skippedTotal: number,
+};
+
+export type ArchiveExtractRequest = ArchiveExtractRequest_Serialize | ArchiveExtractRequest_Deserialize;
+
+export type ArchiveExtractRequest_Deserialize = {
+	source: FsSource,
+	/**  The archive. */
+	path: string,
+	/**  Entries to extract (a folder takes everything below it); `None`: all of them. */
+	entries?: string[] | null,
+	/**  Folder to extract into, on the archive's file system (created if missing). */
+	destDir: string,
+	/**  Replace files that exist (asked first); otherwise they are kept and reported. */
+	overwrite: boolean,
+};
+
+export type ArchiveExtractRequest_Serialize = {
+	source: FsSource,
+	/**  The archive. */
+	path: string,
+	/**  Entries to extract (a folder takes everything below it); `None`: all of them. */
+	entries: string[] | null,
+	/**  Folder to extract into, on the archive's file system (created if missing). */
+	destDir: string,
+	/**  Replace files that exist (asked first); otherwise they are kept and reported. */
+	overwrite: boolean,
+};
+
+export type ArchiveListing = ArchiveListing_Serialize | ArchiveListing_Deserialize;
+
+export type ArchiveListing_Deserialize = {
+	/**  `zip`, `tar`, `tar.gz` or `gz`. */
+	format: string,
+	entries: ArchiveEntry_Deserialize[],
+	/**  Not every entry is listed (more than 100 000, or the archive is damaged: `warning`). */
+	truncated: boolean,
+	/**  `mtime`s are wall-clock times (zip) written as if they were UTC. */
+	localTimes: boolean,
+	warning?: string | null,
+	/**  Size of the archive file. */
+	archiveSize: number | null,
+};
+
+export type ArchiveListing_Serialize = {
+	/**  `zip`, `tar`, `tar.gz` or `gz`. */
+	format: string,
+	entries: ArchiveEntry_Serialize[],
+	/**  Not every entry is listed (more than 100 000, or the archive is damaged: `warning`). */
+	truncated: boolean,
+	/**  `mtime`s are wall-clock times (zip) written as if they were UTC. */
+	localTimes: boolean,
+	warning: string | null,
+	/**  Size of the archive file. */
+	archiveSize: number | null,
+};
+
+export type ArchiveProgress = {
+	files: number,
+	bytes: number | null,
+};
+
+export type ArchiveSkipReason = 
+/**  The name would land outside the destination (`..`, absolute path, drive letter). */
+"unsafePath" | 
+/**  Symbolic and hard links are never created. */
+"link" | 
+/**  Devices, FIFOs. */
+"special" | "encrypted" | 
+/**  A compression method that is not supported. */
+"unsupported" | 
+/**  A folder where a file goes, or a symbolic link at the destination. */
+"blocked";
+
+export type ArchiveSkipped = {
+	path: string,
+	reason: ArchiveSkipReason,
+};
 
 /**  One recorded agent action. */
 export type AuditEntry = AuditEntry_Serialize | AuditEntry_Deserialize;
@@ -770,6 +1129,162 @@ export type DeviceUnavailable =
  */
 "unsignedBuild";
 
+/**  An open document. */
+export type EditorDocInfo = EditorDocInfo_Serialize | EditorDocInfo_Deserialize;
+
+/**  An open document. */
+export type EditorDocInfo_Deserialize = {
+	source: EditorSource,
+	path: string,
+	language: string,
+	/**  `text`, `markdown`, `table`, `image`, `hex`, … */
+	viewer: string,
+	/**  Has unsaved changes. */
+	dirty: boolean,
+	readOnly: boolean,
+	/**  Shown in the active group of the editor tab the user is in. */
+	active: boolean,
+	cursorLine?: number | null,
+};
+
+/**  An open document. */
+export type EditorDocInfo_Serialize = {
+	source: EditorSource,
+	path: string,
+	language: string,
+	/**  `text`, `markdown`, `table`, `image`, `hex`, … */
+	viewer: string,
+	/**  Has unsaved changes. */
+	dirty: boolean,
+	readOnly: boolean,
+	/**  Shown in the active group of the editor tab the user is in. */
+	active: boolean,
+	cursorLine: number | null,
+};
+
+/**  A file, as the editor identifies it. */
+export type EditorFile = {
+	source: EditorSource,
+	path: string,
+};
+
+export type EditorFileProblems = EditorFileProblems_Serialize | EditorFileProblems_Deserialize;
+
+export type EditorFileProblems_Deserialize = {
+	file: EditorFile,
+	problems: EditorProblem_Deserialize[],
+};
+
+export type EditorFileProblems_Serialize = {
+	file: EditorFile,
+	problems: EditorProblem_Serialize[],
+};
+
+export type EditorOp = EditorOp_Serialize | EditorOp_Deserialize;
+
+export type EditorOp_Deserialize = 
+/**  The files open in editor tabs ([`AgentEditorResponse::Docs`]). */
+{ kind: "list" } | 
+/**
+ *  The current text of a document ([`AgentEditorResponse::Text`]); with `load`, a file
+ *  that is not open is read into a document first (without showing it).
+ */
+{ kind: "read"; file: EditorFile; load: boolean } | 
+/**  Opens the file for the user, at a line and column ([`AgentEditorResponse::Opened`]). */
+{ kind: "open"; file: EditorFile; line?: number | null; column?: number | null } | 
+/**
+ *  Shows a comparison of the document and `text` with Accept and Reject, and answers once
+ *  the user decided ([`AgentEditorResponse::Proposal`]).
+ */
+{ kind: "propose"; file: EditorFile; text: string; description?: string | null } | 
+/**  Problems of the open documents ([`AgentEditorResponse::Diagnostics`]). */
+{ kind: "diagnostics" };
+
+export type EditorOp_Serialize = 
+/**  The files open in editor tabs ([`AgentEditorResponse::Docs`]). */
+{ kind: "list" } | 
+/**
+ *  The current text of a document ([`AgentEditorResponse::Text`]); with `load`, a file
+ *  that is not open is read into a document first (without showing it).
+ */
+{ kind: "read"; file: EditorFile; load: boolean } | 
+/**  Opens the file for the user, at a line and column ([`AgentEditorResponse::Opened`]). */
+{ kind: "open"; file: EditorFile; line: number | null; column: number | null } | 
+/**
+ *  Shows a comparison of the document and `text` with Accept and Reject, and answers once
+ *  the user decided ([`AgentEditorResponse::Proposal`]).
+ */
+{ kind: "propose"; file: EditorFile; text: string; description: string | null } | 
+/**  Problems of the open documents ([`AgentEditorResponse::Diagnostics`]). */
+{ kind: "diagnostics" };
+
+/**  1-based, columns in UTF-16 code units (as Monaco counts). */
+export type EditorPosition = {
+	line: number,
+	column: number,
+};
+
+export type EditorProblem = EditorProblem_Serialize | EditorProblem_Deserialize;
+
+export type EditorProblem_Deserialize = {
+	line: number,
+	column: number,
+	severity: ProblemSeverity,
+	message: string,
+	source?: string | null,
+	code?: string | null,
+};
+
+export type EditorProblem_Serialize = {
+	line: number,
+	column: number,
+	severity: ProblemSeverity,
+	message: string,
+	source: string | null,
+	code: string | null,
+};
+
+export type EditorSelection = {
+	startLine: number,
+	startColumn: number,
+	endLine: number,
+	endColumn: number,
+};
+
+/**  Where a file lives (the same shape as the file manager's `FsSource`). */
+export type EditorSource = { type: "local" } | { type: "remote"; hostId: string } | { type: "session"; sessionId: string };
+
+/**  A document's text (line breaks as `\n`, whatever the file uses). */
+export type EditorText = EditorText_Serialize | EditorText_Deserialize;
+
+/**  A document's text (line breaks as `\n`, whatever the file uses). */
+export type EditorText_Deserialize = {
+	text: string,
+	language: string,
+	dirty: boolean,
+	readOnly: boolean,
+	/**  `LF` or `CRLF`: what the file uses. */
+	eol: string,
+	/**  Where the cursor is in an editor showing the document, if one does. */
+	cursor?: EditorPosition | null,
+	/**  The selection there, if it is not empty. */
+	selection?: EditorSelection | null,
+};
+
+/**  A document's text (line breaks as `\n`, whatever the file uses). */
+export type EditorText_Serialize = {
+	text: string,
+	language: string,
+	dirty: boolean,
+	readOnly: boolean,
+	/**  `LF` or `CRLF`: what the file uses. */
+	eol: string,
+	/**  Where the cursor is in an editor showing the document, if one does. */
+	cursor: EditorPosition | null,
+	/**  The selection there, if it is not empty. */
+	selection: EditorSelection | null,
+};
+
 /**  An environment variable sent on connect (`SendEnv`). The server must `AcceptEnv` it. */
 export type EnvVar = {
 	name: string,
@@ -778,6 +1293,72 @@ export type EnvVar = {
 
 /**  Machine-readable error category for the UI. */
 export type ErrorCode = "locked" | "noVault" | "authentication" | "notFound" | "invalid" | "conflict" | "hostKeyMismatch" | "hostKeyUnknown" | "authFailed" | "network" | "timeout" | "unsupported" | "cancelled" | "internal";
+
+/**
+ *  A group of file types Termwire can open (Settings → Editor → Open files with Termwire), or
+ *  the Windows context menu entry for every file.
+ */
+export type FileAssociation = 
+/**  Plain text, logs and source code. */
+"text" | 
+/**  Markdown. */
+"markdown" | 
+/**  JSON, YAML, TOML, XML, INI, CSV and other data and config files. */
+"data" | 
+/**  PNG, JPEG, GIF, WebP, SVG and other images. */
+"images" | 
+/**  Video and audio. */
+"media" | 
+/**  PDF documents. */
+"pdf" | 
+/**  Windows: "Open with Termwire" in the Explorer context menu of every file. */
+"openWithMenu";
+
+/**  State of one file association. */
+export type FileAssociationState = FileAssociationState_Serialize | FileAssociationState_Deserialize;
+
+/**  State of one file association. */
+export type FileAssociationState_Deserialize = {
+	id: FileAssociation,
+	/**  Termwire's registration is in place. */
+	enabled: boolean,
+	/**
+	 *  Whether the OS actually opens these files with Termwire, when that can be told apart
+	 *  from `enabled` (another app is still the choice in the OS settings).
+	 */
+	isDefault?: boolean | null,
+};
+
+/**  State of one file association. */
+export type FileAssociationState_Serialize = {
+	id: FileAssociation,
+	/**  Termwire's registration is in place. */
+	enabled: boolean,
+	/**
+	 *  Whether the OS actually opens these files with Termwire, when that can be told apart
+	 *  from `enabled` (another app is still the choice in the OS settings).
+	 */
+	isDefault: boolean | null,
+};
+
+/**  What the "Open files with Termwire" settings show. */
+export type FileAssociationsStatus = FileAssociationsStatus_Serialize | FileAssociationsStatus_Deserialize;
+
+/**  What the "Open files with Termwire" settings show. */
+export type FileAssociationsStatus_Deserialize = {
+	/**  Associations this OS supports, in display order. Empty on mobile. */
+	associations: FileAssociationState_Deserialize[],
+	/**  The OS has a settings page where the user finishes the choice (Windows: Default apps). */
+	hasOsSettings: boolean,
+};
+
+/**  What the "Open files with Termwire" settings show. */
+export type FileAssociationsStatus_Serialize = {
+	/**  Associations this OS supports, in display order. Empty on mobile. */
+	associations: FileAssociationState_Serialize[],
+	/**  The OS has a settings page where the user finishes the choice (Windows: Default apps). */
+	hasOsSettings: boolean,
+};
 
 export type FileEntry = FileEntry_Serialize | FileEntry_Deserialize;
 
@@ -818,6 +1399,13 @@ export type ForwardStatus = {
 	ruleId: string,
 	connections: number,
 	localAddr: string,
+};
+
+export type FoundFiles = {
+	/**  Paths relative to the root, with `/` separators, sorted. */
+	files: string[],
+	/**  Stopped at the limit: more files exist. */
+	truncated: boolean,
 };
 
 export type FsListing = FsListing_Serialize | FsListing_Deserialize;
@@ -866,6 +1454,171 @@ export type GenerateKeyRequest_Serialize = {
 	savePassphrase: boolean,
 };
 
+/**  One line of [`git_blame`]: the commit that last changed it. */
+export type GitBlameLine = {
+	/**  The line's number in the file (1-based). */
+	line: number,
+	/**  The full commit hash (all zeros for a line that is not committed yet). */
+	commit: string,
+	author: string,
+	/**  When the author made the change (seconds since 1970). */
+	time: number,
+	/**  The first line of the commit message. */
+	summary: string,
+	/**  The line is not committed yet. */
+	uncommitted: boolean,
+};
+
+/**  A local or remote-tracking branch ([`git_branches`]). */
+export type GitBranch = GitBranch_Serialize | GitBranch_Deserialize;
+
+/**  A local or remote-tracking branch ([`git_branches`]). */
+export type GitBranch_Deserialize = {
+	/**  The short name: `main`, `feature/x`; `origin/main` for a remote-tracking branch. */
+	name: string,
+	/**  The full name: `refs/heads/main`, `refs/remotes/origin/main`. */
+	refname: string,
+	/**  A remote-tracking branch (`refs/remotes/…`). */
+	remote: boolean,
+	/**  The checked-out branch. */
+	current: boolean,
+	/**  The upstream of a local branch (`origin/main`), if it has one. */
+	upstream?: string | null,
+	ahead?: number | null,
+	behind?: number | null,
+	/**  The upstream is set but no longer exists. */
+	gone: boolean,
+	/**  When the branch's last commit was made (seconds since 1970). */
+	time: number,
+};
+
+/**  A local or remote-tracking branch ([`git_branches`]). */
+export type GitBranch_Serialize = {
+	/**  The short name: `main`, `feature/x`; `origin/main` for a remote-tracking branch. */
+	name: string,
+	/**  The full name: `refs/heads/main`, `refs/remotes/origin/main`. */
+	refname: string,
+	/**  A remote-tracking branch (`refs/remotes/…`). */
+	remote: boolean,
+	/**  The checked-out branch. */
+	current: boolean,
+	/**  The upstream of a local branch (`origin/main`), if it has one. */
+	upstream: string | null,
+	ahead: number | null,
+	behind: number | null,
+	/**  The upstream is set but no longer exists. */
+	gone: boolean,
+	/**  When the branch's last commit was made (seconds since 1970). */
+	time: number,
+};
+
+/**  The branches of a repository ([`git_branches`]), most recently committed to first. */
+export type GitBranches = GitBranches_Serialize | GitBranches_Deserialize;
+
+/**  The branches of a repository ([`git_branches`]), most recently committed to first. */
+export type GitBranches_Deserialize = {
+	branches: GitBranch_Deserialize[],
+	/**  More branches exist than are listed. */
+	truncated: boolean,
+};
+
+/**  The branches of a repository ([`git_branches`]), most recently committed to first. */
+export type GitBranches_Serialize = {
+	branches: GitBranch_Serialize[],
+	/**  More branches exist than are listed. */
+	truncated: boolean,
+};
+
+/**  What happened to a file, in the index (staged) or in the working tree. */
+export type GitChange = "modified" | "typeChanged" | "added" | "deleted" | "renamed" | "copied" | "untracked" | "conflicted";
+
+/**  A changed file of a repository. */
+export type GitFile = GitFile_Serialize | GitFile_Deserialize;
+
+/**  A changed file of a repository. */
+export type GitFile_Deserialize = {
+	/**  Relative to the repository root, with `/` separators. Untracked folders end in `/`. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath?: string | null,
+	/**  The change staged in the index (against `HEAD`). */
+	staged?: GitChange | null,
+	/**  The change in the working tree (against the index). */
+	unstaged?: GitChange | null,
+};
+
+/**  A changed file of a repository. */
+export type GitFile_Serialize = {
+	/**  Relative to the repository root, with `/` separators. Untracked folders end in `/`. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath: string | null,
+	/**  The change staged in the index (against `HEAD`). */
+	staged: GitChange | null,
+	/**  The change in the working tree (against the index). */
+	unstaged: GitChange | null,
+};
+
+/**  A commit of a file's history ([`git_log_file`]). */
+export type GitLogEntry = {
+	/**  The full commit hash. */
+	commit: string,
+	author: string,
+	email: string,
+	/**  When the author made the change (seconds since 1970). */
+	time: number,
+	subject: string,
+	/**
+	 *  Where the file was in this commit, relative to the repository root (it may have been
+	 *  renamed since).
+	 */
+	path: string,
+};
+
+/**  Which version of a file [`git_original`] returns. */
+export type GitRev = 
+/**  The last commit. */
+"head" | 
+/**  The index (what is staged; the same as `HEAD` for files without staged changes). */
+"index";
+
+/**  The state of the repository a folder is in. */
+export type GitStatus = GitStatus_Serialize | GitStatus_Deserialize;
+
+/**  The state of the repository a folder is in. */
+export type GitStatus_Deserialize = {
+	/**  The repository's root folder, spelled like the folder that was asked about. */
+	root: string,
+	/**  The checked-out branch; `None` when `HEAD` is detached. */
+	branch?: string | null,
+	/**  The abbreviated commit `HEAD` is at; `None` before the first commit. */
+	commit?: string | null,
+	/**  The branch's upstream (`origin/main`), if it has one. */
+	upstream?: string | null,
+	ahead?: number | null,
+	behind?: number | null,
+	files: GitFile_Deserialize[],
+	/**  More files changed than are listed. */
+	truncated: boolean,
+};
+
+/**  The state of the repository a folder is in. */
+export type GitStatus_Serialize = {
+	/**  The repository's root folder, spelled like the folder that was asked about. */
+	root: string,
+	/**  The checked-out branch; `None` when `HEAD` is detached. */
+	branch: string | null,
+	/**  The abbreviated commit `HEAD` is at; `None` before the first commit. */
+	commit: string | null,
+	/**  The branch's upstream (`origin/main`), if it has one. */
+	upstream: string | null,
+	ahead: number | null,
+	behind: number | null,
+	files: GitFile_Serialize[],
+	/**  More files changed than are listed. */
+	truncated: boolean,
+};
+
 /**
  *  A nestable collection of hosts. Groups are *not* folders: a group view shows hosts of all
  *  its subgroups too, and every setting cascades down.
@@ -908,6 +1661,8 @@ export type Group_Serialize = {
 export type HistoryItem = {
 	command: string,
 	count: number,
+	/**  Most recent use (unix seconds), or 0 when unknown (imported without a time). */
+	lastUsed: number | null,
 };
 
 /**  A remote machine reachable through one or more protocols. */
@@ -1282,7 +2037,16 @@ confirm: boolean } |
  *  An SSH connection from an `ssh://` URL: a saved host with this address, else a quick
  *  connection. Nothing from the URL is ever run on the server.
  */
-{ type: "ssh"; host: string; port?: number | null; username?: string | null };
+{ type: "ssh"; host: string; port?: number | null; username?: string | null } | 
+/**  A file (or folder) on this device to open in the editor (`termwire open notes.md:12`). */
+{ type: "open"; 
+/**  Absolute path; existed when the request was made. */
+path: string; line?: number | null; column?: number | null; 
+/**
+ *  `termwire --wait`: a marker file in the temp folder that the app deletes once the
+ *  file is closed again; the waiting process ends then.
+ */
+wait?: string | null };
 
 /**
  *  A tab another program asked for: from the command line (`termwire -e htop`), a second
@@ -1301,7 +2065,16 @@ confirm: boolean } |
  *  An SSH connection from an `ssh://` URL: a saved host with this address, else a quick
  *  connection. Nothing from the URL is ever run on the server.
  */
-{ type: "ssh"; host: string; port: number | null; username: string | null };
+{ type: "ssh"; host: string; port: number | null; username: string | null } | 
+/**  A file (or folder) on this device to open in the editor (`termwire open notes.md:12`). */
+{ type: "open"; 
+/**  Absolute path; existed when the request was made. */
+path: string; line: number | null; column: number | null; 
+/**
+ *  `termwire --wait`: a marker file in the temp folder that the app deletes once the
+ *  file is closed again; the waiting process ends then.
+ */
+wait: string | null };
 
 /**  A program for a local terminal to run in place of the shell. */
 export type LocalCommand = LocalCommand_Serialize | LocalCommand_Deserialize;
@@ -1375,6 +2148,240 @@ export type LogInfo_Serialize = {
 	comment: string | null,
 	deviceName: string,
 };
+
+/**  What a running server sends the UI. */
+export type LspEvent = LspEvent_Serialize | LspEvent_Deserialize;
+
+/**  What a running server sends the UI. */
+export type LspEvent_Deserialize = 
+/**  A JSON-RPC message. */
+{ type: "message"; data: string } | 
+/**  The server's diagnostic output (stderr), line by line. */
+{ type: "log"; line: string } | 
+/**  The server stopped. */
+{ type: "exit"; code?: number | null };
+
+/**  What a running server sends the UI. */
+export type LspEvent_Serialize = 
+/**  A JSON-RPC message. */
+{ type: "message"; data: string } | 
+/**  The server's diagnostic output (stderr), line by line. */
+{ type: "log"; line: string } | 
+/**  The server stopped. */
+{ type: "exit"; code: number | null };
+
+/**  Progress of an install: the step and how far the whole install is (`0..=1`). */
+export type LspInstallProgress = {
+	step: LspInstallStep,
+	fraction: number | null,
+};
+
+/**  What an install is doing. */
+export type LspInstallStep = 
+/**  Downloading the Node.js runtime. */
+"runtime" | 
+/**  Downloading the server. */
+"download" | 
+/**  Unpacking. */
+"unpack" | 
+/**  `npm ci`. */
+"packages";
+
+/**  A server Termwire can install, and what is installed of it. */
+export type LspManagedInfo = LspManagedInfo_Serialize | LspManagedInfo_Deserialize;
+
+/**  A server Termwire can install, and what is installed of it. */
+export type LspManagedInfo_Deserialize = {
+	/**  The version Termwire installs (an update when it differs from [`Self::installed`]). */
+	version: string,
+	/**  The installed version, if any. */
+	installed?: string | null,
+	/**  Whether there is a verified download for this system (no: unsupported platform). */
+	available: boolean,
+	/**  Runs on the managed Node.js runtime (installed with the first such server). */
+	needsNode: boolean,
+	/**  Bytes downloaded to install it (0 for Node-based servers: npm fetches them). */
+	downloadSize: number | null,
+	/**  Bytes its folder uses. */
+	disk: number | null,
+	/**  Being installed right now. */
+	installing: boolean,
+	license: string,
+};
+
+/**  A server Termwire can install, and what is installed of it. */
+export type LspManagedInfo_Serialize = {
+	/**  The version Termwire installs (an update when it differs from [`Self::installed`]). */
+	version: string,
+	/**  The installed version, if any. */
+	installed: string | null,
+	/**  Whether there is a verified download for this system (no: unsupported platform). */
+	available: boolean,
+	/**  Runs on the managed Node.js runtime (installed with the first such server). */
+	needsNode: boolean,
+	/**  Bytes downloaded to install it (0 for Node-based servers: npm fetches them). */
+	downloadSize: number | null,
+	/**  Bytes its folder uses. */
+	disk: number | null,
+	/**  Being installed right now. */
+	installing: boolean,
+	license: string,
+};
+
+/**  Termwire's language server folder. */
+export type LspManagedStatus = LspManagedStatus_Serialize | LspManagedStatus_Deserialize;
+
+/**  Termwire's language server folder. */
+export type LspManagedStatus_Deserialize = {
+	/**  Whether Termwire can install servers on this system at all. */
+	supported: boolean,
+	node: LspRuntimeStatus_Deserialize,
+	/**  Bytes used by everything Termwire installed (servers, runtime, partial downloads). */
+	disk: number | null,
+	/**  The folder they are installed in. */
+	folder: string,
+};
+
+/**  Termwire's language server folder. */
+export type LspManagedStatus_Serialize = {
+	/**  Whether Termwire can install servers on this system at all. */
+	supported: boolean,
+	node: LspRuntimeStatus_Serialize,
+	/**  Bytes used by everything Termwire installed (servers, runtime, partial downloads). */
+	disk: number | null,
+	/**  The folder they are installed in. */
+	folder: string,
+};
+
+/**  The settings document `editor-lsp`. */
+export type LspPrefs = LspPrefs_Serialize | LspPrefs_Deserialize;
+
+/**  The settings document `editor-lsp`. */
+export type LspPrefs_Deserialize = {
+	servers?: LspServerPref_Deserialize[],
+	/**  Folders whose servers may start (and their subfolders). */
+	trusted?: string[],
+};
+
+/**  The settings document `editor-lsp`. */
+export type LspPrefs_Serialize = {
+	servers: LspServerPref_Serialize[],
+	/**  Folders whose servers may start (and their subfolders). */
+	trusted: string[],
+};
+
+/**  The managed Node.js runtime of the Node-based servers. */
+export type LspRuntimeStatus = LspRuntimeStatus_Serialize | LspRuntimeStatus_Deserialize;
+
+/**  The managed Node.js runtime of the Node-based servers. */
+export type LspRuntimeStatus_Deserialize = {
+	/**  The version Termwire installs. */
+	version: string,
+	installed?: string | null,
+	available: boolean,
+	downloadSize: number | null,
+	disk: number | null,
+};
+
+/**  The managed Node.js runtime of the Node-based servers. */
+export type LspRuntimeStatus_Serialize = {
+	/**  The version Termwire installs. */
+	version: string,
+	installed: string | null,
+	available: boolean,
+	downloadSize: number | null,
+	disk: number | null,
+};
+
+/**  A server as the editor sees it. */
+export type LspServerInfo = LspServerInfo_Serialize | LspServerInfo_Deserialize;
+
+/**  A server as the editor sees it. */
+export type LspServerInfo_Deserialize = {
+	id: string,
+	name: string,
+	languages: string[],
+	command: string,
+	args: string[],
+	enabled: boolean,
+	/**
+	 *  The program that starts it ([`Self::source`] says where it is); `None` when it is not
+	 *  installed.
+	 */
+	path?: string | null,
+	/**  Where the program comes from; `None` when it is not installed. */
+	source?: LspSource | null,
+	/**  One of the built-in servers (removing the user's entry restores it). */
+	builtin: boolean,
+	/**  What Termwire can install for it (`None`: Termwire does not install this server). */
+	managed?: LspManagedInfo_Deserialize | null,
+	/**
+	 *  What it needs that Termwire does not install (a toolchain such as Go), for servers that
+	 *  come with one.
+	 */
+	needs?: string | null,
+};
+
+/**  A server as the editor sees it. */
+export type LspServerInfo_Serialize = {
+	id: string,
+	name: string,
+	languages: string[],
+	command: string,
+	args: string[],
+	enabled: boolean,
+	/**
+	 *  The program that starts it ([`Self::source`] says where it is); `None` when it is not
+	 *  installed.
+	 */
+	path: string | null,
+	/**  Where the program comes from; `None` when it is not installed. */
+	source: LspSource | null,
+	/**  One of the built-in servers (removing the user's entry restores it). */
+	builtin: boolean,
+	/**  What Termwire can install for it (`None`: Termwire does not install this server). */
+	managed: LspManagedInfo_Serialize | null,
+	/**
+	 *  What it needs that Termwire does not install (a toolchain such as Go), for servers that
+	 *  come with one.
+	 */
+	needs: string | null,
+};
+
+/**  The user's settings for one server (overrides a known one with the same id, or adds one). */
+export type LspServerPref = LspServerPref_Serialize | LspServerPref_Deserialize;
+
+/**  The user's settings for one server (overrides a known one with the same id, or adds one). */
+export type LspServerPref_Deserialize = {
+	id?: string,
+	name?: string | null,
+	languages?: string[] | null,
+	command?: string | null,
+	args?: string[] | null,
+	enabled?: boolean | null,
+};
+
+/**  The user's settings for one server (overrides a known one with the same id, or adds one). */
+export type LspServerPref_Serialize = {
+	id: string,
+	name: string | null,
+	languages: string[] | null,
+	command: string | null,
+	args: string[] | null,
+	enabled: boolean | null,
+};
+
+/**
+ *  Where a server's program comes from, in the order they are tried: the user's own command
+ *  (always, when set), Termwire's managed install, then the `PATH`.
+ */
+export type LspSource = 
+/**  The command the user set in the server's settings. */
+"custom" | 
+/**  Installed by Termwire. */
+"managed" | 
+/**  Found on the `PATH`. */
+"path";
 
 /**  The unlock methods of a vault on this device. */
 export type MethodsInfo = {
@@ -1538,14 +2545,6 @@ export type PairingInfo_Serialize = {
 	target: string | null,
 };
 
-/**
- *  The pane tree of a workspace: a split holds children with relative sizes, a leaf refers to
- *  a pane of [`WorkspaceTemplate::panes`] by index.
- */
-export type PaneLayout = { type: "leaf"; pane: number } | { type: "split"; direction: SplitDirection; children: PaneLayout[]; 
-/**  Fractions of the split's size, one per child (sum to 1.0). */
-sizes: (number | null)[] };
-
 /**  A configured passkey. */
 export type PasskeyInfo = {
 	id: string,
@@ -1650,6 +2649,8 @@ export type PortForwardRule_Serialize = {
 	updatedAt: number | null,
 };
 
+export type ProblemSeverity = "hint" | "info" | "warning" | "error";
+
 /**  What a profile starts, for its icon and for a few launch details (WSL, Git Bash). */
 export type ProfileKind = ProfileKind_Serialize | ProfileKind_Deserialize;
 
@@ -1708,6 +2709,8 @@ export type PromptResponse_Deserialize = { type: "hostKey"; accept: boolean; rem
 export type PromptResponse_Serialize = { type: "hostKey"; accept: boolean; remember: boolean } | 
 /**  `None` cancels authentication. */
 { type: "auth"; answers: string[] | null };
+
+export type ProposalOutcome = "accepted" | "rejected";
 
 /**  A proxy used to reach the first hop of a connection. */
 export type ProxyConfig = ProxyConfig_Serialize | ProxyConfig_Deserialize;
@@ -1928,6 +2931,118 @@ export type Runbook_Serialize = {
 	updatedAt: number | null,
 };
 
+/**  What a save expects at the destination. */
+export type SaveMode = 
+/**  A new file: fails with `conflict` if one exists. */
+{ type: "new" } | 
+/**
+ *  The file as it was read (`version` of [`TextFile`]): fails with `conflict` if it changed
+ *  or was deleted since.
+ */
+{ type: "unchanged"; version: string } | 
+/**  Create or overwrite. */
+{ type: "overwrite" };
+
+/**  A save for [`fs_write_text`]. */
+export type SaveRequest = SaveRequest_Serialize | SaveRequest_Deserialize;
+
+/**  A save for [`fs_write_text`]. */
+export type SaveRequest_Deserialize = {
+	source: FsSource,
+	path: string,
+	text: string,
+	/**
+	 *  An encoding id of [`TextFile::encoding`], or `base64` when `text` (with the staged
+	 *  pieces) is binary content in base64.
+	 */
+	encoding: string,
+	mode: SaveMode,
+	/**  A stage of [`fs_stage_text`] whose text goes before `text`. */
+	staged?: string | null,
+};
+
+/**  A save for [`fs_write_text`]. */
+export type SaveRequest_Serialize = {
+	source: FsSource,
+	path: string,
+	text: string,
+	/**
+	 *  An encoding id of [`TextFile::encoding`], or `base64` when `text` (with the staged
+	 *  pieces) is binary content in base64.
+	 */
+	encoding: string,
+	mode: SaveMode,
+	/**  A stage of [`fs_stage_text`] whose text goes before `text`. */
+	staged: string | null,
+};
+
+/**  Result of a save. */
+export type SavedFile = SavedFile_Serialize | SavedFile_Deserialize;
+
+/**  Result of a save. */
+export type SavedFile_Deserialize = {
+	size: number | null,
+	modified?: number | null,
+	version: string,
+};
+
+/**  Result of a save. */
+export type SavedFile_Serialize = {
+	size: number | null,
+	modified: number | null,
+	version: string,
+};
+
+export type SearchEvent = SearchEvent_Serialize | SearchEvent_Deserialize;
+
+export type SearchEvent_Deserialize = { type: "matches"; matches: SearchMatch[] } | { type: "done"; files: number; matches: number; truncated: boolean; cancelled: boolean; error?: string | null };
+
+export type SearchEvent_Serialize = { type: "matches"; matches: SearchMatch[] } | { type: "done"; files: number; matches: number; truncated: boolean; cancelled: boolean; error: string | null };
+
+export type SearchMatch = {
+	/**  Full path of the file. */
+	path: string,
+	/**  1-based line and column (columns count UTF-16 code units, as the editor does). */
+	line: number,
+	column: number,
+	/**  Length of the match in UTF-16 code units. */
+	length: number,
+	/**  The line (or the part of a long line around the match). */
+	preview: string,
+	/**  Where the match starts in `preview` (UTF-16 code units). */
+	previewStart: number,
+};
+
+export type SearchQuery = SearchQuery_Serialize | SearchQuery_Deserialize;
+
+export type SearchQuery_Deserialize = {
+	source: FsSource,
+	root: string,
+	pattern: string,
+	regex: boolean,
+	caseSensitive: boolean,
+	wholeWord: boolean,
+	/**  Comma-separated globs a file must match (`*.ts, src/**`); empty: every file. */
+	include: string,
+	/**  Comma-separated globs of files and folders to leave out. */
+	exclude: string,
+	maxResults?: number | null,
+};
+
+export type SearchQuery_Serialize = {
+	source: FsSource,
+	root: string,
+	pattern: string,
+	regex: boolean,
+	caseSensitive: boolean,
+	wholeWord: boolean,
+	/**  Comma-separated globs a file must match (`*.ts, src/**`); empty: every file. */
+	include: string,
+	/**  Comma-separated globs of files and folders to leave out. */
+	exclude: string,
+	maxResults: number | null,
+};
+
 /**  Identifier of a secret blob stored in the vault (password, private key, token). */
 export type SecretRef = string;
 
@@ -2119,9 +3234,6 @@ export type Snippet_Serialize = {
 	createdAt: number | null,
 	updatedAt: number | null,
 };
-
-/**  How a split lays out its children: side by side (`row`) or stacked (`column`). */
-export type SplitDirection = "row" | "column";
 
 /**  SSH protocol settings. */
 export type SshConfig = SshConfig_Serialize | SshConfig_Deserialize;
@@ -2458,6 +3570,47 @@ export type TerminalProfile_Serialize = {
 	theme: string | null,
 };
 
+/**  A file read for the editor. */
+export type TextFile = TextFile_Serialize | TextFile_Deserialize;
+
+/**  A file read for the editor. */
+export type TextFile_Deserialize = {
+	/**  The file's path (as asked for). */
+	path: string,
+	/**  The content; `None` for binary files and files over the limit. */
+	text?: string | null,
+	/**  `utf8`, `utf8bom`, `utf16le`, `utf16be` or `windows1252`. */
+	encoding: string,
+	binary: boolean,
+	tooLarge: boolean,
+	size: number | null,
+	modified?: number | null,
+	/**
+	 *  Opaque size + modification time, passed back to [`fs_write_text`] to detect changes
+	 *  made elsewhere.
+	 */
+	version: string,
+};
+
+/**  A file read for the editor. */
+export type TextFile_Serialize = {
+	/**  The file's path (as asked for). */
+	path: string,
+	/**  The content; `None` for binary files and files over the limit. */
+	text: string | null,
+	/**  `utf8`, `utf8bom`, `utf16le`, `utf16be` or `windows1252`. */
+	encoding: string,
+	binary: boolean,
+	tooLarge: boolean,
+	size: number | null,
+	modified: number | null,
+	/**
+	 *  Opaque size + modification time, passed back to [`fs_write_text`] to detect changes
+	 *  made elsewhere.
+	 */
+	version: string,
+};
+
 export type Transfer = Transfer_Serialize | Transfer_Deserialize;
 
 export type TransferState = "queued" | "running" | "paused" | "done" | "failed" | "cancelled";
@@ -2643,53 +3796,4 @@ export type VaultStatus_Serialize = {
 	 */
 	integrityIssues: string[],
 	capabilities: UnlockCapabilities_Serialize,
-};
-
-/**  Identifier of a [`crate::WorkspaceTemplate`]. */
-export type WorkspaceId = string;
-
-/**  One pane in a workspace template. */
-export type WorkspacePane = WorkspacePane_Serialize | WorkspacePane_Deserialize;
-
-/**  One pane in a workspace template. */
-export type WorkspacePane_Deserialize = {
-	/**  The host to connect to; `None` opens a local terminal. */
-	host?: HostId | null,
-	title?: string | null,
-	cwd?: string | null,
-	command?: string | null,
-};
-
-/**  One pane in a workspace template. */
-export type WorkspacePane_Serialize = {
-	/**  The host to connect to; `None` opens a local terminal. */
-	host: HostId | null,
-	title: string | null,
-	cwd: string | null,
-	command: string | null,
-};
-
-/**  A saved set of sessions with their layout. */
-export type WorkspaceTemplate = WorkspaceTemplate_Serialize | WorkspaceTemplate_Deserialize;
-
-/**  A saved set of sessions with their layout. */
-export type WorkspaceTemplate_Deserialize = {
-	id: WorkspaceId,
-	label: string,
-	panes: WorkspacePane_Deserialize[],
-	/**  How the panes are arranged; `None` lays them out in a grid. */
-	layout?: PaneLayout | null,
-	createdAt?: number | null,
-	updatedAt?: number | null,
-};
-
-/**  A saved set of sessions with their layout. */
-export type WorkspaceTemplate_Serialize = {
-	id: WorkspaceId,
-	label: string,
-	panes: WorkspacePane_Serialize[],
-	/**  How the panes are arranged; `None` lays them out in a grid. */
-	layout: PaneLayout | null,
-	createdAt: number | null,
-	updatedAt: number | null,
 };

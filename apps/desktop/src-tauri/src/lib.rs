@@ -20,6 +20,8 @@ mod commands;
 mod error;
 mod keystore;
 mod launch;
+mod lsp;
+mod media;
 mod mobile;
 mod net;
 mod prefs;
@@ -33,9 +35,9 @@ mod sync_git;
 mod unlock;
 
 use commands::{
-    agent as agent_cmd, ai, complete, data, entities, files, forwarding, keys,
-    launch as launch_cmd, logs, platform, runbooks, sessions as session_cmd, sync as sync_cmd,
-    update, vault as vault_cmd,
+    agent as agent_cmd, ai, archive, complete, data, editor, entities, files, forwarding, git,
+    keys, launch as launch_cmd, logs, platform, runbooks, search, sessions as session_cmd,
+    sync as sync_cmd, update, vault as vault_cmd,
 };
 use state::AppState;
 use tauri::Manager;
@@ -91,9 +93,6 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             entities::list_known_hosts,
             entities::save_known_host,
             entities::delete_known_host,
-            entities::list_workspaces,
-            entities::save_workspace,
-            entities::delete_workspace,
             entities::list_runbooks,
             entities::save_runbook,
             runbooks::delete_runbook,
@@ -140,6 +139,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             logs::log_read,
             logs::log_export,
             logs::history_list,
+            logs::history_remove,
             complete::term_complete,
             complete::term_commands,
             complete::term_command_shapes,
@@ -159,6 +159,40 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             files::transfer_list,
             files::transfer_cancel,
             files::transfer_clear_finished,
+            editor::fs_stat,
+            editor::fs_resolve,
+            editor::fs_read_text,
+            editor::fs_stage_text,
+            editor::fs_write_text,
+            editor::fs_read_range,
+            archive::archive_list,
+            archive::archive_read_entry,
+            archive::archive_extract,
+            media::media_token,
+            lsp::lsp_servers,
+            lsp::lsp_start,
+            lsp::lsp_send,
+            lsp::lsp_stop,
+            lsp::lsp_managed_status,
+            lsp::lsp_install,
+            lsp::lsp_install_cancel,
+            lsp::lsp_uninstall,
+            lsp::lsp_uninstall_all,
+            search::fs_find,
+            search::fs_search,
+            search::fs_search_cancel,
+            git::git_status,
+            git::git_original,
+            git::git_original_at,
+            git::git_blame,
+            git::git_log_file,
+            git::git_stage,
+            git::git_unstage,
+            git::git_discard,
+            git::git_commit,
+            git::git_branches,
+            git::git_switch,
+            git::git_stash_push,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,
@@ -170,6 +204,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ai::ai_fix_command,
             ai::ai_cancel_request,
             ai::ai_generate_snippet,
+            ai::ai_edit_code,
+            ai::ai_explain_code,
             update::update_check,
             update::update_install,
             net::prompt_respond,
@@ -183,14 +219,19 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             agent_cmd::agent_audit_log,
             agent_cmd::agent_rotate_token,
             agent_cmd::agent_disconnect_all,
+            agent_cmd::agent_editor_respond,
             launch_cmd::launch_take_pending,
             launch_cmd::default_terminal_status,
             launch_cmd::default_terminal_set,
             launch_cmd::default_terminal_open_settings,
+            launch_cmd::file_associations_status,
+            launch_cmd::file_associations_set,
         ])
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()
+        .typ::<agent::tools::editor::AgentEditorRequest>()
         .typ::<runbooks::RunbookRunEvent>()
+        .typ::<lsp::LspPrefs>()
 }
 
 /// Path of the generated TypeScript bindings, relative to the crate root.
@@ -228,6 +269,16 @@ fn configure_window(app: &tauri::App) {
         let _ = window_vibrancy::apply_mica(&window, None);
     }
     let _ = window.show();
+}
+
+/// `termwire --wait <file>…` (see [`launch::wait`]): `Some(exit code)` when the command line
+/// asked to wait, after waiting; `None` to start the app as usual.
+#[cfg(desktop)]
+pub fn wait_if_requested() -> Option<i32> {
+    let argv: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    launch::wait::requested(&argv).then(|| launch::wait::run(&argv))
 }
 
 /// Runs the application.
@@ -277,6 +328,7 @@ pub fn run() {
             })
             .build(),
     )
+    .register_asynchronous_uri_scheme_protocol(media::SCHEME, media::handle)
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_clipboard_manager::init())
@@ -294,6 +346,12 @@ pub fn run() {
         app.manage(net::ConnectionPool::default());
         app.manage(forwarding::ForwardManager::default());
         app.manage(files::FilesState::new());
+        app.manage(editor::EditorState::default());
+        app.manage(archive::ArchiveState::default());
+        app.manage(media::MediaState::default());
+        app.manage(lsp::LspState::default());
+        app.manage(lsp::LspInstalls::new(&app.path().app_data_dir()?));
+        app.manage(search::SearchState::default());
         app.manage(complete::CompletionState::default());
         app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());
@@ -304,6 +362,7 @@ pub fn run() {
         #[cfg(desktop)]
         {
             app.manage(launch::LaunchQueue::default());
+            app.manage(launch::wait::PendingMarkers::default());
             let argv: Vec<String> = std::env::args_os()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
@@ -324,6 +383,14 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = &event {
             launch::handle_opened(app, urls);
+        }
+        if let tauri::RunEvent::Exit = &event {
+            app.state::<lsp::LspState>()
+                .stop_all_and_wait(std::time::Duration::from_millis(500));
+            #[cfg(desktop)]
+            if let Some(pending) = app.try_state::<launch::wait::PendingMarkers>() {
+                pending.release_all();
+            }
         }
         let _ = (app, event);
     });

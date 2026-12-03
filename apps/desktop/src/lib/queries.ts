@@ -25,7 +25,6 @@ import {
   type RunbookRun,
   type Snippet,
   type SnippetPackage,
-  type WorkspaceTemplate,
 } from './ipc';
 
 export const queryClient = new QueryClient({
@@ -50,7 +49,6 @@ const kindToKey: Record<string, string[]> = {
   package: ['packages'],
   forward: ['forwards'],
   knownHost: ['knownHosts'],
-  workspace: ['workspaces'],
   settings: ['settings'],
   history: ['history'],
 };
@@ -104,8 +102,6 @@ export const useForwards = () =>
   useList<PortForwardRule>('forwards', () => commands.listForwards());
 export const useKnownHosts = () =>
   useList<KnownHost>('knownHosts', () => commands.listKnownHosts());
-export const useWorkspaces = () =>
-  useList<WorkspaceTemplate>('workspaces', () => commands.listWorkspaces());
 
 function useSave<T>(key: string, fn: (e: T) => Promise<T>) {
   const qc = useQueryClient();
@@ -153,10 +149,6 @@ export const useSaveKnownHost = () =>
   useSave<KnownHost>('knownHosts', (e) => commands.saveKnownHost(e));
 export const useDeleteKnownHost = () =>
   useDelete('knownHosts', (id) => commands.deleteKnownHost(id));
-export const useSaveWorkspace = () =>
-  useSave<WorkspaceTemplate>('workspaces', (e) => commands.saveWorkspace(e));
-export const useDeleteWorkspace = () =>
-  useDelete('workspaces', (id) => commands.deleteWorkspace(id));
 
 /** Typed settings document stored (encrypted) in the vault. */
 export function useSettings<T extends object>(name: string, defaults: T) {

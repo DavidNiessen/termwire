@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Approval dialog for actions requested by AI agents over MCP, and the "open a terminal for
- * this host" hand-over. Requests queue up; closing the dialog denies the current one.
+ * this host" hand-over. Requests queue up; closing the dialog denies the current one. Requests
+ * to the editor (`features/editor/agentBridge.ts`) are answered while this is mounted.
  */
 import { listen } from '@tauri-apps/api/event';
 import { Bot, TriangleAlert } from 'lucide-react';
@@ -15,6 +16,7 @@ import { Dialog } from '@/components/ui/overlay';
 import { useApp } from '@/stores/app';
 import { commands, errorMessage, type AgentApprovalRequest, type AgentDecision } from '@/lib/ipc';
 
+import { installAgentEditorBridge } from '../editor/agentBridge';
 import { useSessions } from '../terminal/sessions';
 import {
   APPROVAL_DONE_EVENT,
@@ -27,6 +29,9 @@ export function AgentApprovals() {
   const { t } = useTranslation();
   const sessions = useSessions();
   const [queue, setQueue] = useState<AgentApprovalRequest[]>([]);
+
+  // The editor tools (list, read, open, propose, problems) are answered by the editor.
+  useEffect(() => installAgentEditorBridge(), []);
 
   useEffect(() => {
     const unlisten: (() => void)[] = [];

@@ -14,12 +14,15 @@ import type { LaunchRequest_Serialize as LaunchRequest } from '@/lib/ipc/binding
 import i18n from '@/lib/i18n';
 import { useApp } from '@/stores/app';
 
+import { openFolder, openInEditor } from '../editor/open';
+import { waitForClose } from '../editor/waiters';
 import { protocolFor } from '../terminal/sessions';
 
 export const LAUNCH_EVENT = 'launch://request';
 
 type SshRequest = Extract<LaunchRequest, { type: 'ssh' }>;
 type LocalRequest = Extract<LaunchRequest, { type: 'local' }>;
+type OpenRequest = Extract<LaunchRequest, { type: 'open' }>;
 
 /** A saved host as an `ssh://` link is compared against. */
 export interface HostCandidate {
@@ -160,9 +163,41 @@ async function openLocal(req: LocalRequest): Promise<void> {
   });
 }
 
-/** Opens the tab for one request. */
-export function handleLaunchRequest(req: LaunchRequest): Promise<void> {
-  return req.type === 'ssh' ? openSsh(req) : openLocal(req);
+/**
+ * `termwire open <file>`: the file in an editor tab of its own, a folder in the project
+ * explorer (or a file explorer tab). Returns whether a file opened (a waiting program then
+ * waits for it).
+ */
+async function openFile(req: OpenRequest): Promise<boolean> {
+  const source = { type: 'local' as const };
+  const entry = await commands.fsStat(source, req.path).catch(() => null);
+  if (!entry || entry.kind === 'dir') {
+    if (entry) openFolder(source, req.path);
+    return false;
+  }
+  openInEditor({
+    source,
+    path: req.path,
+    alone: true,
+    ...(req.line !== null ? { line: req.line } : {}),
+    ...(req.column !== null ? { column: req.column } : {}),
+  });
+  if (req.wait) waitForClose(source, req.wait, [req.path]);
+  return true;
+}
+
+/** Opens the tab for one request; `true` when it opened a file. */
+export async function handleLaunchRequest(req: LaunchRequest): Promise<boolean> {
+  switch (req.type) {
+    case 'ssh':
+      await openSsh(req);
+      return false;
+    case 'open':
+      return openFile(req);
+    case 'local':
+      await openLocal(req);
+      return false;
+  }
 }
 
 /** Opens queued requests now and whenever new ones arrive (while the vault is unlocked). */
@@ -178,11 +213,18 @@ export function useLaunchRequests(): void {
         .then(async (reqs) => {
           // Taken requests are gone from the queue: open them even if this hook unmounted
           // meanwhile (tabs live in the global store).
+          // `termwire --wait` markers whose requests opened no file: nothing to wait for.
+          const markers = new Map<string, boolean>();
           for (const r of reqs) {
-            await handleLaunchRequest(r).catch((e: unknown) => {
+            const opened = await handleLaunchRequest(r).catch((e: unknown) => {
               console.warn('could not open a requested tab', e);
+              return false;
             });
+            if (r.type === 'open' && r.wait)
+              markers.set(r.wait, (markers.get(r.wait) ?? false) || opened);
           }
+          for (const [marker, opened] of markers)
+            if (!opened) waitForClose({ type: 'local' }, marker, []);
         })
         .catch(() => undefined);
     };

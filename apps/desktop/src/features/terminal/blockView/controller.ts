@@ -13,17 +13,26 @@
  * A program that clears the scrollback (`clear`, `Clear-Host`, `tput reset`) clears the cards
  * as well. Full-screen programs (the alternate screen) take the whole view meanwhile.
  *
- * Background blocks (as in Warp): output that arrives at the prompt while nothing runs and
+ * Background blocks: output that arrives at the prompt while nothing runs and
  * nothing was typed, most likely from a process left running in the background, becomes a
  * card of its own between the commands. Once it is quiet, the shell is asked to draw its
  * prompt again under it (a key the integration scripts bind, see `REDRAW_KEY`), and the
  * prompt's block starts there; a shell that draws its prompt again by itself (zsh and fish
  * after a job finished) needs no asking. Meanwhile the prompt shows as it was before the output
  * ([`BlockView.held`]), so the output never runs through the line being typed.
+ *
+ * ConPTY answers a resize by painting the whole screen again from its own buffer, at absolute
+ * positions: rows of earlier output (cards by now) included, and where its own reflow put
+ * them, which need not be where the terminal's reflow did. ConPTY's buffer is only as tall as
+ * the screen, so its rows move down when they wrap onto more rows and up when they unwrap,
+ * where the terminal pushes rows into its scrollback and pulls them back. Afterwards the
+ * prompt is where the cursor is (see `reanchor`), not where the terminal's reflow moved its
+ * rows, and what is painted above it stays hidden.
  */
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import type { Block, BlockTracker } from '../blocks';
+import { isPasswordPrompt } from '../passwordPrompt';
 import type { PromptContext } from '../promptContext';
 import {
   plainText,
@@ -75,6 +84,13 @@ export interface BlockViewDeps {
   typedAt?: () => number;
   /** Sends `REDRAW_KEY` to the shell; `false` when it cannot be sent. */
   redraw?: () => boolean;
+  /** The PTY paints the whole screen again after a resize (Windows' ConPTY). */
+  repaints?: () => boolean;
+  /**
+   * The prompt being typed at was put where the PTY painted it (`input`: the row of the line
+   * typed on), after the screen was painted again.
+   */
+  onPromptMoved?: (b: Block, input: number) => void;
 }
 
 /** The key the integration scripts bind to drawing the prompt again (an unused function key). */
@@ -90,6 +106,14 @@ const HOLD_MS = 1500;
  * meanwhile goes straight to its block, without its rows showing for a frame or two first.
  */
 const START_MS = 120;
+/**
+ * After Enter at the prompt, the live part stays as it was for this long (see `starting`): a
+ * command that finishes meanwhile goes straight to its block, with no frame of its output, or
+ * of the running layout, under the prompt first.
+ */
+const ENTER_HOLD_MS = 150;
+/** After a resize, the PTY painting the screen again is waited for at most this long. */
+const REPAINT_MS = 5000;
 
 /**
  * How the shell draws its prompt again on `REDRAW_KEY` (`OSC 633;P;Redraw=…`): `line` redraws
@@ -131,6 +155,13 @@ export interface BlockView {
   held: () => StyledLine[] | null;
   /** The command that runs while its prompt is scrolled out of the terminal's view. */
   runningOutOfView: () => Block | null;
+  /**
+   * The terminal's caret is not to be drawn now (see `hideCaretWhen`): from Enter at the prompt
+   * until the command's rows show (the shell's line break and ConPTY's repainting move it down
+   * a row meanwhile), and wherever it is outside the rows shown (the empty line a running
+   * command's next output goes to), so it never shows in the live part's padding.
+   */
+  caretHidden: () => boolean;
   /** The prompt and command line of a block, as shown. */
   promptOf: (b: Block) => StyledLine[];
   /** A finished command was reported (kept for cards whose prompt left the scrollback). */
@@ -179,17 +210,81 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   let background: Background | null = null;
   /** The prompt shown while background output settles (see `held`). */
   let hold: { lines: StyledLine[]; timer: ReturnType<typeof setTimeout> | null } | null = null;
+  /**
+   * Enter was pressed at the prompt a moment ago (`ENTER_HOLD_MS`): the live part shows the
+   * prompt as it was (its rows `floor` to `end`), whatever comes meanwhile, until the next
+   * prompt is there or the time is up. Through ConPTY the output can come before the command's
+   * start mark, and the end mark and the next prompt in a later frame, so this goes by time
+   * from the key, not by the marks. `lines`: the rows as they were, shown instead of the
+   * terminal should they scroll out of its view.
+   */
+  let starting: {
+    block: Block;
+    end: IMarker;
+    lines: StyledLine[];
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
   /** The shell was asked to draw its prompt again: the hold ends when it did. */
   let awaitingRedraw = false;
   let releaseAfterWrite = false;
   let startTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The command asks for a password: its output shows right away, not after `START_MS`. */
+  let asking: Block | null = null;
+  /**
+   * The prompt being typed at, as last drawn: rows from its first to the line typed on, and
+   * cells from that line's start to the cursor (the same at any width).
+   */
+  let shape: { block: Block; depth: number; offset: number } | null = null;
+  /**
+   * Resizes the PTY has yet to answer by painting the screen again (`repaints`), and until
+   * when that is waited for.
+   */
+  let repaintsDue = 0;
+  let repaintUntil = 0;
+  /** The cursor is hidden (ConPTY hides it while it paints), and how often it was hidden. */
+  let cursorHidden = false;
+  let hides = 0;
+  /**
+   * The cursor was put at an absolute position since the last write that ended with it shown
+   * (as painting the screen again does; output and typing move it relative to where it is).
+   */
+  let placed = false;
+  /** What was shown before ConPTY started painting the screen again (kept meanwhile). */
+  let lastWindow: LiveWindow | null = null;
+  const repainting = () => repaintsDue > 0 && Date.now() < repaintUntil;
+
+  /** What `caretHidden` says, worked out when something changed (renderers ask it often). */
+  let caretOff = false;
+  const refreshCaret = () => {
+    const off = hideCaret();
+    if (off === caretOff) return;
+    caretOff = off;
+    // The caret's row is drawn again (nothing else may have changed on it).
+    const buf = term.buffer.active;
+    const row = buf.baseY + buf.cursorY - buf.viewportY;
+    if (row >= 0 && row < term.rows) term.refresh(row, row);
+  };
+  /** Something changed that the view shows. */
+  const changed = () => {
+    refreshCaret();
+    deps.onChange();
+  };
 
   const release = () => {
     if (!hold) return;
     if (hold.timer) clearTimeout(hold.timer);
     hold = null;
     awaitingRedraw = false;
-    deps.onChange();
+    changed();
+  };
+
+  /** The Enter hold ends: the terminal shows what came (`starting`). */
+  const started = () => {
+    if (!starting) return;
+    clearTimeout(starting.timer);
+    starting.end.dispose();
+    starting = null;
+    changed();
   };
 
   const mode = (): ViewMode => {
@@ -323,6 +418,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     const m = mode();
     if (m === lastMode) return;
     lastMode = m;
+    // A full-screen program shows right away.
+    started();
     deps.onMode(m);
     // Turned on, or back from a full-screen program: what is above the prompt is cards.
     if (m === 'blocks') captureNow();
@@ -377,7 +474,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       floor = term.registerMarker(top - cursor());
       pendingCapture = false;
       if (card) deps.onCards([card]);
-      deps.onChange();
+      changed();
     };
     // The shell drew its prompt again by itself.
     if (b.prompt && !b.prompt.isDisposed) {
@@ -440,7 +537,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
         if (startTimer) clearTimeout(startTimer);
         startTimer = setTimeout(() => {
           startTimer = null;
-          deps.onChange();
+          changed();
         }, START_MS);
       }
       // A command started: what came at the prompt stays with it.
@@ -474,10 +571,100 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   const followCursor = () => {
     const buf = term.buffer.active;
     if (buf.type !== 'normal' || !floor || floor.isDisposed) return;
+    // Halfway through ConPTY painting the screen again after a resize (see `reanchor`).
+    if (repainting() && cursorHidden) return;
     if (buf.baseY + buf.cursorY >= floor.line) return;
     floor.dispose();
     floor = term.registerMarker(0);
   };
+  /** At the prompt: where it is, relative to the cursor, as the shell drew it (see `shape`). */
+  const noteShape = () => {
+    const blocks = deps.tracker.blocks();
+    const b = blocks[blocks.length - 1];
+    const buf = term.buffer.active;
+    if (
+      buf.type !== 'normal' ||
+      !b ||
+      b.output ||
+      b.prompt.isDisposed ||
+      !inputAt ||
+      inputAt.isDisposed ||
+      inputAt.line < b.prompt.line
+    ) {
+      shape = null;
+      return;
+    }
+    const row = buf.baseY + buf.cursorY;
+    if (row < inputAt.line) {
+      shape = null;
+      return;
+    }
+    shape = {
+      block: b,
+      depth: inputAt.line - b.prompt.line,
+      offset: (row - inputAt.line) * term.cols + buf.cursorX,
+    };
+  };
+
+  /**
+   * ConPTY painted the screen again after a resize: the prompt is where the cursor is now
+   * (rows of its shape above it), and everything above it is cards as before.
+   */
+  const reanchor = () => {
+    const buf = term.buffer.active;
+    const blocks = deps.tracker.blocks();
+    const b = blocks[blocks.length - 1];
+    if (!shape || shape.block !== b || b.output || b.prompt.isDisposed) return;
+    if (buf.type !== 'normal' || mode() !== 'blocks' || background || hold) return;
+    const row = buf.baseY + buf.cursorY;
+    const input = row - Math.floor(shape.offset / term.cols);
+    const top = input - shape.depth;
+    if (top < 0) return;
+    const moved = b.prompt.line !== top || !inputAt || inputAt.isDisposed || inputAt.line !== input;
+    if (moved) {
+      deps.tracker.movePrompt(top, input);
+      if (b.prompt.line !== top) return;
+      inputAt?.dispose();
+      inputAt = term.registerMarker(input - row);
+    }
+    if (!floor || floor.isDisposed || floor.line !== top) {
+      floor?.dispose();
+      floor = term.registerMarker(top - row);
+    }
+    if (moved) deps.onPromptMoved?.(b, input);
+  };
+
+  disposables.push(
+    term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => {
+      if (params.includes(25)) {
+        cursorHidden = true;
+        hides++;
+      }
+      return false;
+    }),
+  );
+  disposables.push(
+    term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => {
+      if (params.includes(25)) cursorHidden = false;
+      return false;
+    }),
+  );
+  for (const final of ['H', 'f', 'd']) {
+    disposables.push(
+      term.parser.registerCsiHandler({ final }, () => {
+        placed = true;
+        return false;
+      }),
+    );
+  }
+  disposables.push(
+    term.onResize(() => {
+      if (!deps.repaints?.()) return;
+      repaintsDue = repainting() ? repaintsDue + 1 : 1;
+      repaintUntil = Date.now() + REPAINT_MS;
+    }),
+  );
+
   disposables.push(
     term.onWriteParsed(() => {
       followCursor();
@@ -554,7 +741,34 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       }
       // The prompt is drawn again under background output: it is captured once settled.
       if (pendingCapture && !background) captureNow();
-      deps.onChange();
+      // The next prompt is there: the command went to its block.
+      if (starting && deps.tracker.blocks().at(-1) !== starting.block) started();
+      // A password prompt the command asks with shows right away.
+      if (
+        current?.output &&
+        current.finishedAt === null &&
+        asking !== current &&
+        (starting || Date.now() - (current.startedAt ?? 0) < START_MS) &&
+        row > current.prompt.line &&
+        isPasswordPrompt(buf.getLine(row)?.translateToString(true, 0, buf.cursorX) ?? '')
+      ) {
+        asking = current;
+        started();
+      }
+      // Not halfway through ConPTY painting the screen (it hides the cursor meanwhile).
+      if (!cursorHidden) {
+        if (repainting() && placed) {
+          // Not the line break after Enter (ConPTY passes it on as a frame of its own, the
+          // cursor put on the next line): the prompt has not moved.
+          if (!starting) reanchor();
+          // Each painting hides the cursor while it lasts.
+          repaintsDue = Math.max(0, repaintsDue - Math.max(1, hides));
+        }
+        if (!starting) noteShape();
+        placed = false;
+        hides = 0;
+      }
+      changed();
     }),
   );
   disposables.push(term.buffer.onBufferChange(() => updateMode()));
@@ -563,14 +777,30 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       feeds++;
     }),
   );
-  disposables.push(term.onScroll(() => deps.onChange()));
+  disposables.push(term.onScroll(() => changed()));
 
-  return {
+  const view: BlockView = {
     mode,
     window: () => {
       const buf = term.buffer.active;
       if (buf.type !== 'normal') return { skip: 0, rows: term.rows };
-      const skip = Math.min(term.rows - 1, Math.max(0, floorLine() - buf.viewportY));
+      // Halfway through ConPTY painting the screen again: as it was.
+      if (lastWindow && repainting() && cursorHidden) return lastWindow;
+      let skip = Math.min(term.rows - 1, Math.max(0, floorLine() - buf.viewportY));
+      // At the prompt, blank rows above it are not shown either (a screen ConPTY cleared above
+      // a prompt it drew lower): the live part is the prompt and the command.
+      const shown = deps.tracker.blocks().at(-1);
+      if (shown && !shown.output && !shown.prompt.isDisposed) {
+        const blank = (y: number) => !(buf.getLine(y)?.translateToString(true).trim() ?? '');
+        while (
+          skip < term.rows - 1 &&
+          buf.viewportY + skip < shown.prompt.line &&
+          buf.viewportY + skip < buf.baseY + buf.cursorY &&
+          blank(buf.viewportY + skip)
+        ) {
+          skip++;
+        }
+      }
       // The last row in use: the cursor's, or one with something on it below it.
       let last = buf.baseY + buf.cursorY - buf.viewportY;
       for (let y = term.rows - 1; y > last; y--) {
@@ -587,25 +817,57 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       last = Math.min(term.rows - 1, last);
       const blocks = deps.tracker.blocks();
       const b = blocks[blocks.length - 1];
+      // A running command: not the empty line its next output goes to, with only the cursor
+      // on it (the live part would grow by a row, the lines above moving up, for nothing).
+      const cursorRow = buf.baseY + buf.cursorY - buf.viewportY;
+      if (
+        b?.output &&
+        !b.output.isDisposed &&
+        b.finishedAt === null &&
+        buf.cursorX === 0 &&
+        last === cursorRow &&
+        last > skip &&
+        !buf
+          .getLine(buf.viewportY + last)
+          ?.translateToString(true)
+          .trim()
+      ) {
+        last -= 1;
+      }
       if (
         b?.output &&
         !b.output.isDisposed &&
         b.finishedAt === null &&
         b.startedAt !== null &&
-        Date.now() - b.startedAt < START_MS
+        Date.now() - b.startedAt < START_MS &&
+        b !== asking
       ) {
         last = Math.min(last, Math.max(skip, b.output.line - 1 - buf.viewportY));
       }
-      return { skip, rows: Math.max(1, last - skip + 1) };
+      // Just after Enter: the prompt as it was, not what came under it (see `starting`).
+      if (starting && !starting.end.isDisposed) {
+        last = Math.min(last, Math.max(skip, starting.end.line - buf.viewportY));
+      }
+      lastWindow = { skip, rows: Math.max(1, last - skip + 1) };
+      return lastWindow;
     },
     firstLiveRow: floorLine,
-    held: () => hold?.lines ?? null,
+    held: () => {
+      if (hold) return hold.lines;
+      // Just after Enter, with the prompt scrolled out of the terminal's view by what came.
+      const buf = term.buffer.active;
+      if (starting && buf.type === 'normal' && floorLine() < buf.viewportY) return starting.lines;
+      return null;
+    },
+    caretHidden: () => caretOff,
     runningOutOfView: () => {
       const buf = term.buffer.active;
       if (buf.type !== 'normal') return null;
       const blocks = deps.tracker.blocks();
       const b = blocks[blocks.length - 1];
       if (!b?.output || b.finishedAt !== null || b.prompt.isDisposed) return null;
+      // Just after Enter, the prompt shows as it was (see `starting`).
+      if (starting) return null;
       return b.prompt.line < buf.viewportY ? b : null;
     },
     promptOf: (b) => {
@@ -636,6 +898,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     },
     dispose: () => {
       if (startTimer) clearTimeout(startTimer);
+      if (starting) clearTimeout(starting.timer);
       dropBackground();
       inputAt?.dispose();
       lastCursor?.dispose();
@@ -643,4 +906,41 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       for (const d of disposables) d.dispose();
     },
   };
+
+  /** Whether the caret is not to be drawn now (see `BlockView.caretHidden`). */
+  function hideCaret(): boolean {
+    const buf = term.buffer.active;
+    if (buf.type !== 'normal' || mode() !== 'blocks') return false;
+    // Just after Enter: the prompt stays as it was, without the caret going down a row in it.
+    if (starting || hold) return true;
+    const { skip, rows } = view.window();
+    const row = buf.baseY + buf.cursorY - buf.viewportY;
+    return row < skip || row >= skip + rows;
+  }
+
+  // Enter at the prompt: the live part stays as it is for a moment (see `starting`).
+  disposables.push(
+    term.onData((data) => {
+      // Not Alt+Enter (a new line in the command) or a key sequence with a CR in it.
+      if (!data.endsWith('\r') || data.includes('\x1b') || starting || hold || background) return;
+      const buf = term.buffer.active;
+      if (buf.type !== 'normal' || mode() !== 'blocks') return;
+      const blocks = deps.tracker.blocks();
+      const current = blocks[blocks.length - 1];
+      if (!current || current.output || current.prompt.isDisposed) return;
+      const { skip, rows } = view.window();
+      const from = buf.viewportY + skip;
+      const end = from + rows - 1;
+      const cursor = buf.baseY + buf.cursorY;
+      starting = {
+        block: current,
+        end: term.registerMarker(end - cursor),
+        lines: trimEnd(snap(Math.max(floorLine(), from), end + 1)),
+        timer: setTimeout(started, ENTER_HOLD_MS),
+      };
+      refreshCaret();
+    }),
+  );
+
+  return view;
 }

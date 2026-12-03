@@ -2,7 +2,8 @@
 /**
  * Promise-based confirmation and text prompts in the app's own dialog, instead of the browser's
  * `window.confirm` / `window.prompt` (which look foreign in the app and block its window).
- * Mount [`AskHost`] once; [`askConfirm`] and [`askText`] can then be awaited from anywhere.
+ * Mount [`AskHost`] once; [`askConfirm`], [`askChoice`] and [`askText`] can then be awaited from
+ * anywhere.
  */
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,9 +37,19 @@ interface TextOptions {
   allowEmpty?: boolean;
 }
 
+interface ChoiceOptions {
+  title: ReactNode;
+  description?: ReactNode;
+  /** The answers, left to right; the last one is the default (focused) one. */
+  choices: { value: string; label: string; variant?: 'primary' | 'danger' | 'secondary' }[];
+  /** Label of the cancelling button (default: Cancel). */
+  cancel?: string;
+}
+
 type Request =
   | { kind: 'confirm'; id: number; opts: ConfirmOptions; resolve: (ok: boolean) => void }
-  | { kind: 'text'; id: number; opts: TextOptions; resolve: (value: string | null) => void };
+  | { kind: 'text'; id: number; opts: TextOptions; resolve: (value: string | null) => void }
+  | { kind: 'choice'; id: number; opts: ChoiceOptions; resolve: (value: string | null) => void };
 
 let nextId = 1;
 
@@ -56,6 +67,14 @@ export function askConfirm(opts: ConfirmOptions): Promise<boolean> {
   return new Promise((resolve) => {
     cancelPending();
     useAsk.setState({ req: { kind: 'confirm', id: nextId++, opts, resolve } });
+  });
+}
+
+/** Asks to pick one of several answers; resolves the chosen `value`, or `null` when cancelled. */
+export function askChoice(opts: ChoiceOptions): Promise<string | null> {
+  return new Promise((resolve) => {
+    cancelPending();
+    useAsk.setState({ req: { kind: 'choice', id: nextId++, opts, resolve } });
   });
 }
 
@@ -122,6 +141,36 @@ export function AskHost() {
   };
   if (req.kind === 'text') {
     return <TextDialog key={req.id} opts={req.opts} done={(v) => finish(req.resolve, v)} />;
+  }
+  if (req.kind === 'choice') {
+    const { choices } = req.opts;
+    return (
+      <Dialog
+        open
+        onOpenChange={(o) => (o ? undefined : finish(req.resolve, null))}
+        title={req.opts.title}
+        description={req.opts.description}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => finish(req.resolve, null)}>
+              {req.opts.cancel ?? t('common.cancel')}
+            </Button>
+            {choices.map((c, i) => (
+              <Button
+                key={c.value}
+                autoFocus={i === choices.length - 1}
+                variant={c.variant ?? (i === choices.length - 1 ? 'primary' : 'secondary')}
+                onClick={() => finish(req.resolve, c.value)}
+              >
+                {c.label}
+              </Button>
+            ))}
+          </>
+        }
+      >
+        {null}
+      </Dialog>
+    );
   }
   const { opts } = req;
   return (

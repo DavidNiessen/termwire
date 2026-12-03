@@ -1,0 +1,79 @@
+---
+title: Project explorer
+description: A panel beside the terminal and the editor that follows the folder you are in, on this device or over SSH — open files beside the terminal, search the folder, see and commit git changes, the problems of open files and the outline of a file, cd and insert paths.
+---
+
+# Project explorer
+
+The project explorer is a panel on the left of your terminal and editor tabs. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal — an editor on its own — it shows the editor's folder.
+
+Its top bar switches between its views — **Files**, **Source control**, **Problems** and **Outline** — and closes it (**✕**). The files view has a search field above the folder. Source control counts the changed files of the folder's repository, Problems the errors and warnings of the open files.
+
+## Show and hide it
+
+- The **Project explorer** button at the left end of the tab bar.
+- <kbd>⌘</kbd>+<kbd>\\</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> on Windows and Linux (plain <kbd>Ctrl</kbd>+<kbd>\\</kbd> stays the terminal's quit signal). The key works from the terminal and from inside the panel; change it in **Settings → Keyboard shortcuts**.
+- In an editor: <kbd>Mod</kbd>+<kbd>B</kbd> (files), <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> (source control) and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> (problems) open it on that view, or close it when it shows the view already. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> opens it on the files with the keyboard in the [search field](#search).
+- **Toggle project explorer** in the command palette.
+- The **✕** at the top of the panel.
+
+It stays open (with its width and view) across tabs and restarts. Drag its right edge to resize it. <kbd>Esc</kbd> in the panel gives the keyboard back to the terminal (or the editor). On phones it opens as a sheet from the session bar.
+
+## Files
+
+The top node is the terminal's folder; its contents are listed below it.
+
+- **Click** a file to look at it in the [editor](./editor.md): it opens in an editor pane beside the terminal (a split of the tab), or in the split's editor pane if it has one, as a preview replaced by the next file you click. **Double-click** it (or edit it) to keep it open. **Click** a folder to expand it. Arrow keys move and expand, <kbd>Enter</kbd> opens.
+- The file the editor shows is selected in the tree. **Reveal in project explorer** in an editor pane's menu opens the panel on a file.
+- **Up one folder** shows the parent instead; **Follow the terminal's folder** goes back. The terminal's next `cd` also follows it again. `tw files [DIR]` in a terminal with [shell integration](./terminal.md#shell-integration), and **Open folder…** in the command palette, open the panel at a folder.
+- In a git repository, changed files show their status as in the [editor](./editor.md#git): **M** modified, **A** added, **U** untracked, **D** deleted; folders with changes are coloured.
+- **Refresh**, **Collapse all** and **More actions** (new file or folder, show it in a [file explorer tab](./sftp.md), copy its path, `cd` to it) appear when you point at the top node.
+- Hidden files (names that start with a dot, and on Windows files with the hidden attribute) are listed, dimmed. To leave them out here and in [file explorer tabs](./sftp.md), turn off **Settings → Editor → Show hidden files**.
+- Drag an entry onto a folder to move it there.
+
+## With the terminal
+
+Right-click an entry for:
+
+- **Change to this folder** (folders): runs `cd` to it in the terminal.
+- **Insert path in terminal**: types its path, relative to the terminal's folder, at the prompt.
+- **Copy relative path**, and **Copy path** for the full one.
+- **Open**, **Open as text**, **Open with system app**, **Show only this folder** (folders), **Select for compare** / **Compare with selected**, **New file**, **New folder**, **Rename**, **Delete**, **Open terminal here**, **Show in file explorer**, and **Download** for files on a host.
+
+**Drag** an entry from the tree onto a terminal to type its path there (quoted when needed), for example into a command or an AI agent's prompt.
+
+## Search
+
+The search field above the folder (**Search in** _folder_) searches the folder as you type. Its results take the tree's place: first the **file names** that match (fuzzy, as **Go to file**: `stcss` finds `style.css`; **more files** lists up to 50), then the **contents** of the files, grouped by file with the matching lines. Click a result, or press <kbd>Enter</kbd> for the first one, to open it beside the terminal like any file (a line opens at that line).
+
+- <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> in an editor or in the panel puts the keyboard in the field (the shortcut shows in the empty field).
+- <kbd>↓</kbd> moves from the field into the results, <kbd>↑</kbd> and <kbd>↓</kbd> move through them, <kbd>Enter</kbd> opens.
+- <kbd>Esc</kbd> or **✕** clears the field and shows the tree again, with its folders expanded as they were. <kbd>Esc</kbd> in the empty field gives the keyboard back to the terminal (or the editor).
+- While it has text, the buttons under the field switch **Match case**, **Match whole word** and **Use regular expression**, and **Files to include or exclude** (patterns such as `*.ts, src/` or `dist/`).
+
+### Replace
+
+As in VS Code, the chevron (**›**) at the left of the search field expands a **Replace** field under it; the chevron turns down while it shows, and folds it away again (or <kbd>Esc</kbd> in the replace field). Type the replacement, then:
+
+- **Replace all** (the button at the end of the replace field, or <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd> in it) asks first, with the number of matches and files, then replaces every match listed.
+- Point at a file in the results for its **Replace in** _file_ button, which replaces that file's matches only.
+
+The files change in the editor, unsaved, so you can review the change (the files open as tabs beside the terminal) and undo it before saving. Replaced files leave the results. With **Use regular expression** on, the replacement can use the groups of the match (`$1`). Read-only files are left as they are.
+
+The search, and whether the replace field shows, stay while you switch views. On servers the contents are searched there (`ripgrep`, else `grep`).
+
+## Source control
+
+The branch of the folder's repository, the commits to pull and to push, and its changed files, staged and not staged: compare, stage, discard and commit them. Click the branch to switch to another one, check out a remote branch or create a branch; when your changes are in the way, Termwire offers to stash them first. See [The editor → Git](./editor.md#git) and [Switching branches](./editor.md#switching-branches).
+
+## Problems
+
+The errors and warnings of the open files, grouped by file: click one to go there. With the [local AI](./local-ai.md), **Fix with AI** proposes a fix.
+
+## Outline
+
+The classes, functions and variables of the file the editor pane shows (or the headings of a Markdown file), with the one at the cursor highlighted and a filter; click one to go there.
+
+## What it can't browse
+
+Telnet and serial sessions have no files to show; nor does an ad-hoc connection whose session has no SFTP channel. For moving files between two places, use a [file explorer tab](./sftp.md) split into two panes.

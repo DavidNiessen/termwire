@@ -1,6 +1,6 @@
 ---
 title: Keyboard shortcuts
-description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom), split panes and workspaces, and how to change them.
+description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom), split panes and broadcast, how to change them, and how to use the whole app from the keyboard.
 ---
 
 # Keyboard shortcuts
@@ -11,16 +11,28 @@ description: Default keyboard shortcuts for tabs, the command palette, the termi
 
 **Settings → Shortcuts** lists every action with its shortcuts. Click **+** and press a key combination to add one, hover a shortcut and click **×** to remove it, or reset an action (or all of them) to the defaults. Shortcuts used by two actions are marked. Your shortcuts are stored in the vault and sync with it.
 
-Terminal shortcuts take the key away from the shell. If you need a key in the shell — say <kbd>Ctrl</kbd>+<kbd>R</kbd> for its own history search, or <kbd>Ctrl</kbd>+<kbd>W</kbd> to delete a word on Linux — remove that shortcut.
+Terminal shortcuts (search, the command history, suggestions…) take the key away from the shell where they apply. If you need one in the shell — say <kbd>Ctrl</kbd>+<kbd>R</kbd> for its own history search (or fzf's) — remove that shortcut.
+
+## Keys that stay with the shell
+
+On Windows and Linux the app and the shell both use <kbd>Ctrl</kbd>, so while a terminal has focus Termwire leaves the shell the keys it edits with, and every app action also has a <kbd>Ctrl</kbd>+<kbd>Shift</kbd> key that works there (as in Windows Terminal and other terminal apps):
+
+- **bash, zsh, fish** (and other shells over SSH): <kbd>Ctrl</kbd>+<kbd>W</kbd> (delete a word), <kbd>Ctrl</kbd>+<kbd>K</kbd> and <kbd>Ctrl</kbd>+<kbd>U</kbd> (delete to the end / start of the line), <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters, fzf's file picker), <kbd>Ctrl</kbd>+<kbd>J</kbd>, <kbd>Ctrl</kbd>+<kbd>A</kbd>/<kbd>E</kbd>/<kbd>P</kbd>/<kbd>N</kbd>/<kbd>Y</kbd>… and <kbd>Alt</kbd>+<kbd>B</kbd>/<kbd>F</kbd>/<kbd>D</kbd>/<kbd>.</kbd>/<kbd>⌫</kbd> go to the shell. So in a terminal, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens a tab, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> closes it, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> opens the command palette and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> jumps; everywhere else <kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>W</kbd>, <kbd>K</kbd> and <kbd>J</kbd> work too.
+- **PowerShell and cmd** do not use those keys, so there <kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>W</kbd>, <kbd>K</kbd> and <kbd>J</kbd> stay the app's (Termwire knows the shell from [shell integration](/guide/terminal#shell-integration), or from its prompt in a local Windows terminal).
+- **Full-screen programs** (vim, tmux, less, htop, nano…) get every <kbd>Ctrl</kbd> and <kbd>Alt</kbd> key with a letter, terminal shortcuts included: <kbd>Ctrl</kbd>+<kbd>F</kbd> pages down in vim and <kbd>Ctrl</kbd>+<kbd>B</kbd> is tmux's prefix there. Keys with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>, function keys, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> and <kbd>Ctrl</kbd>+<kbd>PgUp</kbd>/<kbd>PgDn</kbd> stay the app's.
+- At a prompt, the terminal's own features keep their keys: <kbd>Ctrl</kbd>+<kbd>F</kbd> searches, <kbd>Ctrl</kbd>+<kbd>R</kbd> opens the command history, <kbd>Ctrl</kbd>+<kbd>Space</kbd> the suggestions and <kbd>Ctrl</kbd>+<kbd>B</kbd> shows or hides the project explorer. While a command runs, <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>R</kbd> and <kbd>Ctrl</kbd>+<kbd>Space</kbd> go to it.
+
+**Settings → Shortcuts** dims the keys a terminal keeps. On macOS the app's shortcuts use <kbd>⌘</kbd>, which never reaches the shell, so nothing changes there.
 
 ## Tabs
 
 | Action                   | Windows / Linux                                                                  | macOS                                                                            |
 | ------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| New terminal tab         | <kbd>Ctrl</kbd>+<kbd>T</kbd>                                                     | <kbd>⌘</kbd>+<kbd>T</kbd>                                                        |
+| New terminal tab         | <kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>      | <kbd>⌘</kbd>+<kbd>T</kbd>                                                        |
 | Connect to a host…       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>                                    | <kbd>⌘</kbd>+<kbd>O</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>N</kbd>                |
+| New file explorer tab    | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>                                    | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>H</kbd>                                           |
 | Close tab                | <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>      | <kbd>⌘</kbd>+<kbd>W</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>W</kbd>                |
-| Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                                    | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
+| Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                     | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
 | Rename tab               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>, or double-click it                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>R</kbd>, or double-click it                       |
 | Next tab                 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgDn</kbd>                  | <kbd>⌃</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>]</kbd>              |
 | Previous tab             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgUp</kbd> | <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>[</kbd> |
@@ -28,46 +40,48 @@ Terminal shortcuts take the key away from the shell. If you need a key in the sh
 | Go to tab 1–8 / last     | <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>8</kbd> / <kbd>9</kbd> (also <kbd>Alt</kbd>)   | <kbd>⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd> / <kbd>9</kbd>                            |
 | New tab with profile 1–9 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd>                       | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>1</kbd>…<kbd>9</kbd>                              |
 
-The pinned Vault and SFTP tabs count as tabs 1 and 2. **New terminal tab** opens a local shell (in the directory of the current local tab) where the device has one, and the connection picker on phones and tablets. The shell is the default [terminal profile](/guide/terminal#terminal-profiles), or the one you used last if you choose so under **Settings → Terminal → Terminal profiles**. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the profiles in the order of that list (hidden ones left out); like <kbd>Mod</kbd>+<kbd>1</kbd>…<kbd>9</kbd> they cannot be changed. On macOS, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>3</kbd>…<kbd>5</kbd> are taken by the system's screenshot shortcuts unless you turn those off.
+The pinned Home tab counts as tab 1. **New terminal tab** opens a local shell (in the directory of the current local tab) where the device has one, and the connection picker on phones and tablets. The shell is the default [terminal profile](/guide/terminal#terminal-profiles), or the one you used last if you choose so under **Settings → Terminal → Terminal profiles**. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd> opens the profiles in the order of that list (hidden ones left out); like <kbd>Mod</kbd>+<kbd>1</kbd>…<kbd>9</kbd> they cannot be changed. On macOS, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>3</kbd>…<kbd>5</kbd> are taken by the system's screenshot shortcuts unless you turn those off.
 
 ## App
 
-| Action              | Shortcut                                                                  |
-| ------------------- | ------------------------------------------------------------------------- |
-| Command palette     | <kbd>Mod</kbd>+<kbd>K</kbd>, <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> |
-| Jump to tab or host | <kbd>Mod</kbd>+<kbd>J</kbd>                                               |
-| Toggle side panel   | <kbd>Mod</kbd>+<kbd>.</kbd>                                               |
-| Settings            | <kbd>Mod</kbd>+<kbd>,</kbd>                                               |
-| Lock vault          | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                              |
+| Action                                   | Shortcut                                                                                       |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Command palette                          | <kbd>Mod</kbd>+<kbd>K</kbd>, <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>                      |
+| Jump to tab or host                      | <kbd>Mod</kbd>+<kbd>J</kbd> (also <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> outside macOS) |
+| Toggle side panel                        | <kbd>Mod</kbd>+<kbd>.</kbd>                                                                    |
+| Settings (again: back to where you were) | <kbd>Mod</kbd>+<kbd>,</kbd>                                                                    |
+| Lock vault                               | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                                                   |
 
 ## Terminal
 
-| Action                        | Windows / Linux                                                             | macOS                                                   |
-| ----------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Search command history        | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
-| Show suggestions              | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                                            | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
-| Ask AI for a command          | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                            | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
-| Command editor                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
-| Previous / next command       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
-| Copy last output              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
-| Select text by hint           | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>                           | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd>              |
-| Copy mode                     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd>                  |
-| Search in terminal            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                               | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
-| Bookmark the selected block   | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                | <kbd>⌘</kbd>+<kbd>B</kbd>                               |
-| Clear terminal                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
-| Larger / smaller / reset text | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                  | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
-| Copy selection                | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
-| Paste                         | <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
+| Action                         | Windows / Linux                                                              | macOS                                                   |
+| ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Command history                | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                 | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
+| Show suggestions               | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                                             | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
+| Ask AI for a command           | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                             | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
+| Command editor                 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
+| Previous / next command        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                 | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
+| Copy last output               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
+| Select text by hint            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>                            | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd>              |
+| Copy mode                      | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd>                  |
+| Search in terminal             | <kbd>Ctrl</kbd>+<kbd>F</kbd>                                                 | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
+| Bookmark the selected block    | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                 | <kbd>⌘</kbd>+<kbd>B</kbd>                               |
+| Project explorer (at a prompt) | <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> | <kbd>⌘</kbd>+<kbd>B</kbd>, <kbd>⌘</kbd>+<kbd>\\</kbd>   |
+| Clear terminal                 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
+| Larger / smaller / reset text  | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                   | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
+| Copy selection                 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>  | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
+| Paste                          | <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>  | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
 
 While typing a command:
 
-| Key                                                               | Action                                     |
-| ----------------------------------------------------------------- | ------------------------------------------ |
-| <kbd>Tab</kbd>                                                    | Insert the selected suggestion             |
-| <kbd>↑</kbd> / <kbd>↓</kbd>                                       | Choose a suggestion (while the list shows) |
-| <kbd>→</kbd> or <kbd>End</kbd>                                    | Accept the grey inline suggestion          |
-| <kbd>Ctrl</kbd>+<kbd>→</kbd> (<kbd>⌥</kbd>+<kbd>→</kbd> on macOS) | Accept its next word                       |
-| `# what you want` + <kbd>Enter</kbd>                              | Ask the local AI for a command             |
+| Key                                                               | Action                                                             |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------ |
+| <kbd>Tab</kbd>                                                    | Insert the selected suggestion                                     |
+| <kbd>↑</kbd> / <kbd>↓</kbd>                                       | Choose a suggestion (while the list shows)                         |
+| <kbd>↑</kbd> at an empty prompt                                   | Open the command history ([more](/guide/terminal#command-history)) |
+| <kbd>→</kbd> or <kbd>End</kbd>                                    | Accept the grey inline suggestion                                  |
+| <kbd>Ctrl</kbd>+<kbd>→</kbd> (<kbd>⌥</kbd>+<kbd>→</kbd> on macOS) | Accept its next word                                               |
+| `# what you want` + <kbd>Enter</kbd>                              | Ask the local AI for a command                                     |
 
 macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (start / end of line), <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (previous / next word), <kbd>⌘</kbd>+<kbd>⌫</kbd> (delete to the start of the line) and <kbd>⌥</kbd>+<kbd>⌫</kbd> (delete a word).
 
@@ -85,15 +99,49 @@ On Windows and Linux, **Text-editor shortcuts** (on by default, in **Settings �
 | <kbd>Esc</kbd>                                                                                         | Drop the selection                                               |
 | <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> / <kbd>Delete</kbd>                                               | Delete the previous or next word                                 |
 | <kbd>Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd>                                                              | Move by word                                                     |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd>                                                                           | Search in the terminal (also in **Settings → Shortcuts**)        |
+| <kbd>Shift</kbd>+<kbd>Enter</kbd>                                                                      | New line in the command (instead of running it)                  |
+| Click in the command                                                                                   | Move the cursor there                                            |
 
-Text selected with the mouse inside the command works the same way. The keys work in every shell, cmd and PowerShell included, because Termwire turns them into plain key presses for the line at the prompt; full-screen programs (vim, tmux, less, …) still receive them unchanged. <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> keep their shell meaning (suspend, yank). Turn the setting off to get the shell's own meaning back for the others, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> jumping to the start of the line in bash and zsh.
+<kbd>Shift</kbd>+<kbd>Enter</kbd> and clicks need shell integration (bash, zsh, fish or PowerShell; not cmd), and work on macOS too; see [Editing the command like text](terminal.md#editing-the-command-like-text). Text selected with the mouse inside the command works the same way. The keys work in every shell, cmd and PowerShell included, because Termwire turns them into plain key presses for the line at the prompt; full-screen programs (vim, tmux, less, …) still receive them unchanged. <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> keep their shell meaning (suspend, yank). Turn the setting off to get the shell's own meaning back for the others, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> jumping to the start of the line in bash and zsh.
 
 On macOS the command at the prompt always selects like a text field: <kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> by character, <kbd>⌥</kbd>+<kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> by word, and <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>←</kbd>/<kbd>→</kbd> or <kbd>⇧</kbd>+<kbd>Home</kbd>/<kbd>End</kbd> to the start or end of the command. Typing, <kbd>⌫</kbd> and <kbd>Delete</kbd> replace or remove the selection, <kbd>⌘</kbd>+<kbd>X</kbd> / <kbd>C</kbd> / <kbd>V</kbd> cut, copy or paste over it, and <kbd>Esc</kbd> drops it.
 
-## SFTP
+## Editor
 
-With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
+In an [editor](./editor.md) pane (<kbd>Mod</kbd>+<kbd>W</kbd> closes the file there — the pane closes with its last file — and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens the file closed last):
+
+| Action                               | Windows / Linux                                                                                                            | macOS                                                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Save / save as / save all            | <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> | <kbd>⌘</kbd>+<kbd>S</kbd> / <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>S</kbd> / <kbd>⌘</kbd>+<kbd>⌥</kbd>+<kbd>S</kbd> |
+| Go to file                           | <kbd>Ctrl</kbd>+<kbd>P</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>P</kbd>                                                                                   |
+| New file                             | <kbd>Ctrl</kbd>+<kbd>N</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>N</kbd>                                                                                   |
+| Open file…                           | <kbd>Ctrl</kbd>+<kbd>O</kbd>                                                                                               | Command palette                                                                                             |
+| Toggle project explorer              | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>B</kbd>                                                                                   |
+| Show files (project explorer)        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                                                                      |
+| Find in files (project explorer)     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F</kbd>                                                                      |
+| Show problems (project explorer)     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>M</kbd>                                                                      |
+| Source control (project explorer)    | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>G</kbd>                                                                      |
+| Commit (in the message box)          | <kbd>Ctrl</kbd>+<kbd>Enter</kbd>                                                                                           | <kbd>⌘</kbd>+<kbd>Enter</kbd>                                                                               |
+| Split editor (the same file, right)  | <kbd>Ctrl</kbd>+<kbd>\\</kbd>                                                                                              | <kbd>⌘</kbd>+<kbd>\\</kbd>                                                                                  |
+| Toggle Markdown preview or data tree | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>                                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>V</kbd>                                                                      |
+| Terminal beside the editor           | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                                                                           | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                                                                               |
+| Run file / selection in terminal     | <kbd>F5</kbd> / <kbd>Shift</kbd>+<kbd>F5</kbd>                                                                             | <kbd>F5</kbd> / <kbd>⇧</kbd>+<kbd>F5</kbd>                                                                  |
+| Run task                             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd>                                                                             | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F5</kbd>                                                                     |
+| Ask AI (local AI)                    | <kbd>Ctrl</kbd>+<kbd>I</kbd>                                                                                               | <kbd>⌘</kbd>+<kbd>I</kbd>                                                                                   |
+
+Inside a file, the editor's own keys apply as in VS Code: <kbd>F1</kbd> for its commands, <kbd>Mod</kbd>+<kbd>F</kbd> / <kbd>Mod</kbd>+<kbd>H</kbd> to find and replace, <kbd>Mod</kbd>+<kbd>D</kbd> for the next match, <kbd>Mod</kbd>+<kbd>G</kbd> (<kbd>Ctrl</kbd>+<kbd>G</kbd> on macOS) to go to a line, <kbd>F12</kbd> to go to the definition, <kbd>F2</kbd> to rename and <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> to format.
+
+The app's shortcuts work in the editor too: <kbd>Mod</kbd>+<kbd>K</kbd> opens the command palette, and the tab, split and pane keys work as everywhere else. Where an app shortcut and the editor want the same key, the editor keeps the keys for editing text: <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> (select all matches, rather than lock), <kbd>Mod</kbd>+<kbd>.</kbd> (quick fix, rather than the side panel), on macOS <kbd>⌘</kbd>+<kbd>D</kbd> (next match, rather than split right) and <kbd>⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd> (indent / outdent, rather than the next / previous pane), and on Windows and Linux <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> (move lines) and <kbd>Alt</kbd>+<kbd>Shift</kbd>+arrows (copy lines, shrink / expand the selection). With [Vim key bindings](./editor.md#vim-key-bindings), Vim also keeps <kbd>Ctrl</kbd>+<kbd>R</kbd>, <kbd>O</kbd>, <kbd>I</kbd>, <kbd>V</kbd>, <kbd>D</kbd>, <kbd>U</kbd>, <kbd>F</kbd>, <kbd>B</kbd>, <kbd>E</kbd>, <kbd>Y</kbd>, <kbd>A</kbd>, <kbd>X</kbd> and <kbd>[</kbd>.
+
+As <kbd>Mod</kbd>+<kbd>K</kbd> is the command palette, the editor has no <kbd>Mod</kbd>+<kbd>K</kbd> chords (such as VS Code's <kbd>Ctrl</kbd>+<kbd>K</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd>). Use <kbd>Mod</kbd>+<kbd>/</kbd> to comment or uncomment lines, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> / <kbd>]</kbd> (<kbd>⌘</kbd>+<kbd>⌥</kbd>+<kbd>[</kbd> / <kbd>]</kbd> on macOS) to fold and unfold, **Fold all** and **Unfold all** in the command palette, and <kbd>F1</kbd> for the rest (format selection, trim trailing whitespace, fold levels…).
+
+## Project explorer
+
+<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal, and so does <kbd>Mod</kbd>+<kbd>B</kbd> in a terminal (when no block is selected; with one, it bookmarks the block), in an editor and in the panel itself. Showing or hiding it leaves the keyboard where it is, so you keep typing in the terminal or editor; <kbd>F6</kbd> or **Focus project explorer** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F6</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F6</kbd> on macOS) moves the keyboard into it, and the editor's <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> shows it with the keyboard in it, as in VS Code. In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in an editor beside the terminal, and <kbd>Esc</kbd> returns to the terminal. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (in a terminal, an editor or the panel) puts the keyboard in the search field above the files: <kbd>↓</kbd> moves into the results, <kbd>Enter</kbd> opens the first one, <kbd>Esc</kbd> clears the field and a second <kbd>Esc</kbd> returns to the terminal.
+
+## File explorer
+
+<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> opens a [file explorer tab](./sftp.md) on this device (see the table above). With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
 
 | Key                                                           | Action                                          |
 | ------------------------------------------------------------- | ----------------------------------------------- |
@@ -103,14 +151,14 @@ With a file list focused (click an entry, or <kbd>Tab</kbd> to it):
 | <kbd>Mod</kbd>+<kbd>A</kbd>                                   | Select all                                      |
 | <kbd>Esc</kbd>                                                | Clear the selection (or cancel a drag)          |
 | <kbd>Space</kbd> / <kbd>Mod</kbd>+<kbd>Space</kbd>            | Select the focused entry / add or remove it     |
-| <kbd>Enter</kbd>                                              | Open the folder, or edit the file locally       |
+| <kbd>Enter</kbd>                                              | Open the folder, or the file in the editor      |
 | <kbd>Backspace</kbd>, <kbd>Alt</kbd>+<kbd>↑</kbd>             | Go to the parent folder                         |
 | <kbd>F2</kbd>                                                 | Rename the focused entry                        |
 | <kbd>Delete</kbd>                                             | Delete the selection (asks first)               |
 
-With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+click selects a range, and dragging moves or copies the selection (see [SFTP](./sftp.md#drag-and-drop)).
+With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+click selects a range, and dragging moves or copies the selection (see [File explorer & SFTP](./sftp.md#drag-and-drop)).
 
-## Split panes & workspaces
+## Split panes
 
 | Action                                   | Windows / Linux                                                                                            | macOS                                                                         |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -121,15 +169,35 @@ With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+
 | Move the divider                         | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>                        | <kbd>⌘</kbd>+<kbd>⌃</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> |
 | Maximize / restore a pane                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd>                                                          | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Enter</kbd>                                    |
 | Close pane                               | <kbd>Ctrl</kbd>+<kbd>W</kbd> (in a split)                                                                  | <kbd>⌘</kbd>+<kbd>W</kbd> (in a split)                                        |
-| Toggle broadcast                         | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>B</kbd>                                        |
+| Broadcast to all terminals of the split  | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>B</kbd>                                        |
 
-The pane keys only act in a tab with several panes: elsewhere <kbd>Alt</kbd>+arrows still reach the shell (for example for word movement). The divider keys move the nearest divider of the focused pane in the arrow's direction, 5% at a time. On a focused divider (<kbd>Tab</kbd> to it), the arrow keys move it too. See [Split panes](/guide/workspaces) for the mouse.
+Panes can be terminals, [file explorers](/guide/sftp#splitting) or [editors](/guide/editor#editor-panes); splitting a pane adds another of the same kind, and the pane menus have **Split right/down with terminal** or **…with file explorer** for the other kind. The keyboard goes with the focused pane: into the terminal, the editor's text or the file list, and the pane is outlined for a moment (the small accent triangle in its corner stays). The pane keys only act in a tab with several panes and where there is a pane in that direction: elsewhere <kbd>Alt</kbd>+arrows still reach the shell (for example for word movement) or the file list (<kbd>Alt</kbd>+<kbd>↑</kbd>, the parent folder). In an editor <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> move lines on Windows and Linux, so there use <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> or the next / previous pane keys. The divider keys move the nearest divider of the focused pane in the arrow's direction, 5% at a time. On a focused divider (<kbd>Tab</kbd> to it), the arrow keys move it too. See [Split panes](/guide/workspaces) for the mouse.
 
 **Duplicate tab** has no shortcut by default; it is in the tab menu and the command palette.
 
+## Keyboard navigation
+
+Everything in the window can be reached without the mouse.
+
+| Action                                          | Windows / Linux                                                                       | macOS                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Next / previous region of the window            | <kbd>F6</kbd> / <kbd>Shift</kbd>+<kbd>F6</kbd>                                        | <kbd>F6</kbd> / <kbd>⇧</kbd>+<kbd>F6</kbd> |
+| Focus project explorer (opens it if hidden)     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F6</kbd>                                        | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F6</kbd>    |
+| Move between tabs, list items, sections, cards  | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Home</kbd> / <kbd>End</kbd> | the same                                   |
+| Open the focused item's menu                    | <kbd>Shift</kbd>+<kbd>F10</kbd> or the menu key                                       | <kbd>⇧</kbd>+<kbd>F10</kbd>                |
+| From the tab bar or side panel back to the pane | <kbd>Esc</kbd>                                                                        | <kbd>Esc</kbd>                             |
+
+**Regions.** <kbd>F6</kbd> moves the keyboard to the next part of the window and <kbd>Shift</kbd>+<kbd>F6</kbd> to the previous one, as in VS Code and browsers: the tab bar, the project explorer, the tab's panes (the focused pane of a split: its terminal, editor or file list) and the terminal side panel; on the Home tab the navigation, the section and the host inspector. The region you land in is outlined for a moment, and the keyboard goes back to where it was in it. Function keys never go to the shell or to full-screen programs, so <kbd>F6</kbd> works from a terminal too. These keys can be changed under **Settings → Shortcuts → Keyboard navigation**.
+
+**Tab bar.** Only the active tab is a <kbd>Tab</kbd> stop; <kbd>←</kbd>/<kbd>→</kbd>, <kbd>Home</kbd> and <kbd>End</kbd> move between the tabs without showing them, <kbd>Enter</kbd> or <kbd>Space</kbd> shows the focused tab with the keyboard in it, <kbd>Delete</kbd> closes it, <kbd>F2</kbd> renames it, <kbd>Shift</kbd>+<kbd>F10</kbd> opens its menu and <kbd>Esc</kbd> returns to the pane. The tabs of the files in an editor pane take <kbd>←</kbd>/<kbd>→</kbd>, <kbd>Enter</kbd>, <kbd>Delete</kbd> and <kbd>Shift</kbd>+<kbd>F10</kbd> too.
+
+**Lists.** The project explorer's tree ([see above](#project-explorer)), the [file explorer's lists](#file-explorer), the Home tab's sections, the host and group cards (<kbd>↑</kbd>/<kbd>↓</kbd> to the card above or below, <kbd>Enter</kbd> connects, <kbd>Space</kbd> opens the inspector), the settings sections and the views of the project explorer and side panel take the arrow keys. <kbd>Tab</kbd> moves on to the next control as usual.
+
+**The keyboard stays where you work.** Showing or hiding the project explorer or the side panel, from a key or from its button in the title bar, leaves the keyboard in the terminal or editor you were typing in. When the command palette, a dialog, a menu, a panel or Settings closes, the keyboard goes back to where it was (Settings' key closes it again and returns to the tab you came from). If nothing has the keyboard (after a click on the window's background, say), what you type goes to the focused pane.
+
 ## Mouse and touch
 
-- **Middle-click** a tab to close it; **drag** tabs to reorder them, or onto a terminal to [split it](/guide/workspaces#moving-panes); **right-click** a tab for more.
+- **Middle-click** a tab to close it; **drag** tabs to reorder them, or onto a terminal or file explorer to [split it](/guide/workspaces#moving-panes); **right-click** a tab for more.
 - **Drag** a pane by its header to move it; **double-click** a divider to make the panes equal.
 - **Double-click** a tab to rename it, or the title bar to maximize or restore the window.
 - **Click** a command's exit-status badge for its actions.

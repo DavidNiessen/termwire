@@ -46,8 +46,206 @@
 				<string>public.folder</string>
 			</array>
 		</dict>
+		<!--
+			Files the editor opens (Settings → Editor → Open files with Termwire makes Termwire
+			their default; see src/launch/integration/file_types.rs). Shell scripts are left to
+			the entry above.
+		-->
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Text document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.plain-text</string>
+				<string>public.log</string>
+				<string>com.apple.log</string>
+				<string>public.css</string>
+				<string>public.patch-file</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Markdown document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>net.daringfireball.markdown</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Data file</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.json</string>
+				<string>public.yaml</string>
+				<string>public.xml</string>
+				<string>public.comma-separated-values-text</string>
+				<string>public.tab-separated-values-text</string>
+			</array>
+		</dict>
+		<!-- Extensions without a type of their own (macOS gives them a dynamic one). -->
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Source code</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>rs</string>
+				<string>go</string>
+				<string>kt</string>
+				<string>kts</string>
+				<string>scala</string>
+				<string>dart</string>
+				<string>ex</string>
+				<string>exs</string>
+				<string>clj</string>
+				<string>cljs</string>
+				<string>jl</string>
+				<string>lua</string>
+				<string>r</string>
+				<string>tsx</string>
+				<string>jsx</string>
+				<string>mjs</string>
+				<string>cjs</string>
+				<string>scss</string>
+				<string>sass</string>
+				<string>less</string>
+				<string>sql</string>
+				<string>graphql</string>
+				<string>gql</string>
+				<string>proto</string>
+				<string>tf</string>
+				<string>tfvars</string>
+				<string>hcl</string>
+				<string>sol</string>
+				<string>tcl</string>
+				<string>coffee</string>
+				<string>rst</string>
+				<string>vb</string>
+				<string>fs</string>
+				<string>fsx</string>
+				<string>ps1</string>
+				<string>psm1</string>
+				<string>psd1</string>
+				<string>dockerfile</string>
+				<string>nfo</string>
+				<string>md</string>
+				<string>markdown</string>
+				<string>mdown</string>
+				<string>mkd</string>
+				<string>mkdn</string>
+				<string>mdwn</string>
+				<string>mdtext</string>
+				<string>mdx</string>
+				<string>toml</string>
+				<string>ini</string>
+				<string>cfg</string>
+				<string>conf</string>
+				<string>cnf</string>
+				<string>properties</string>
+				<string>env</string>
+				<string>jsonc</string>
+				<string>json5</string>
+				<string>jsonl</string>
+				<string>ndjson</string>
+				<string>editorconfig</string>
+				<string>gitignore</string>
+				<string>gitattributes</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Image</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.png</string>
+				<string>public.jpeg</string>
+				<string>com.compuserve.gif</string>
+				<string>org.webmproject.webp</string>
+				<string>public.avif</string>
+				<string>com.microsoft.bmp</string>
+				<string>com.microsoft.ico</string>
+				<string>public.svg-image</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Video or audio file</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.mpeg-4</string>
+				<string>com.apple.m4v-video</string>
+				<string>com.apple.quicktime-movie</string>
+				<string>org.webmproject.webm</string>
+				<string>org.matroska.mkv</string>
+				<string>public.mp3</string>
+				<string>com.apple.m4a-audio</string>
+				<string>public.aac-audio</string>
+				<string>com.microsoft.waveform-audio</string>
+				<string>org.xiph.flac</string>
+				<string>org.xiph.ogg-audio</string>
+				<string>org.xiph.ogg-video</string>
+				<string>org.xiph.opus</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Media file</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>webm</string>
+				<string>mkv</string>
+				<string>ogv</string>
+				<string>ogg</string>
+				<string>oga</string>
+				<string>opus</string>
+				<string>flac</string>
+				<string>webp</string>
+				<string>avif</string>
+				<string>apng</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PDF document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.adobe.pdf</string>
+			</array>
+		</dict>
 	</array>
-	<!-- `.command` and `.tool`, declared by Terminal.app. -->
+	<!-- `.command` and `.tool` (declared by Terminal.app), and Markdown. -->
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>
@@ -66,6 +264,27 @@
 					<string>command</string>
 					<string>tool</string>
 				</array>
+			</dict>
+		</dict>
+		<!-- Markdown, for systems where no app declares it. -->
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>net.daringfireball.markdown</string>
+			<key>UTTypeDescription</key>
+			<string>Markdown document</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>md</string>
+					<string>markdown</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>text/markdown</string>
 			</dict>
 		</dict>
 	</array>

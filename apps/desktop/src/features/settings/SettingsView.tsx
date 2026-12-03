@@ -5,6 +5,7 @@ import {
   Bot,
   Brain,
   Check,
+  Code2,
   Cloud,
   Info,
   Keyboard,
@@ -17,7 +18,7 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -35,6 +36,7 @@ import { useApp, type ThemePref } from '@/stores/app';
 
 import { AgentSettingsCard } from '../agents/AgentSettings';
 import { AiSettingsCard } from '../ai/AiSettingsCard';
+import { arrowFocus } from '../focus/arrowFocus';
 import { DefaultTerminalCard } from '../launch/DefaultTerminalCard';
 import {
   SHORTCUTS,
@@ -47,6 +49,7 @@ import {
   type ShortcutId,
   type ShortcutOverrides,
 } from '../palette/shortcuts';
+import { bindingIsShellKey } from '../terminal/shellKeys';
 import { SyncSettings } from '../sync/SyncSettings';
 import { ProofDialog } from '../vault-lock/Proof';
 import { isValidPattern } from '../terminal/highlight';
@@ -57,6 +60,7 @@ import type { TriggerAction, TriggerRule } from '../terminal/triggers';
 import {
   DEFAULT_TERMINAL_SETTINGS,
   type HighlightRule,
+  type TabTitleMode,
   type TerminalSettings,
 } from '../terminal/settings';
 import {
@@ -68,9 +72,12 @@ import {
 import { DEFAULT_LOGGING_SETTINGS, type LoggingSettings } from './logging';
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from './security';
 import { UnlockMethods } from './UnlockMethods';
+import { useSettingsTarget, type SettingsSection } from './open';
+import { EditorSettingsCards } from '../editor/EditorSettings';
+import { FileAssociationsCard } from '../editor/FileAssociationsCard';
+import { LspSettingsCard } from '../editor/lsp/LspSettings';
 
-type Section =
-  'appearance' | 'terminal' | 'security' | 'sync' | 'ai' | 'agents' | 'shortcuts' | 'about';
+type Section = SettingsSection;
 
 /** Colour preset tiles: a tiny window with the preset's glow, an accent pill and its name. */
 function PresetPicker({ value, onChange }: { value: PresetId; onChange: (p: PresetId) => void }) {
@@ -163,8 +170,16 @@ function ThemePreview({
 
 function Appearance() {
   const { t, i18n } = useTranslation();
-  const { theme, setTheme, preset, setPreset, animatedBackground, setAnimatedBackground } =
-    useApp();
+  const {
+    theme,
+    setTheme,
+    preset,
+    setPreset,
+    animatedBackground,
+    setAnimatedBackground,
+    dimInactivePanes,
+    setDimInactivePanes,
+  } = useApp();
   return (
     <Card title={t('settings.appearance')}>
       <Row label={t('settings.appTheme')}>
@@ -192,6 +207,13 @@ function Appearance() {
           checked={animatedBackground}
           onCheckedChange={setAnimatedBackground}
           label={t('settings.animatedBackground')}
+        />
+      </Row>
+      <Row label={t('settings.dimInactivePanes')} description={t('settings.dimInactivePanesHint')}>
+        <Switch
+          checked={dimInactivePanes}
+          onCheckedChange={setDimInactivePanes}
+          label={t('settings.dimInactivePanes')}
         />
       </Row>
       <Row label={t('settings.language')}>
@@ -302,6 +324,11 @@ function Terminal() {
         </Row>
         {toggle('ghostText', t('settings.ghostText'), t('settings.ghostTextHint'))}
         {toggle(
+          'historyOnArrowUp',
+          t('settings.historyOnArrowUp'),
+          t('settings.historyOnArrowUpHint'),
+        )}
+        {toggle(
           'syntaxHighlight',
           t('settings.syntaxHighlight'),
           t('settings.syntaxHighlightHint'),
@@ -316,6 +343,18 @@ function Terminal() {
         )}
         {toggle('commandBlocks', t('settings.commandBlocks'), t('settings.commandBlocksHint'))}
         {toggle('blockRendering', t('settings.blockRendering'), t('settings.blockRenderingHint'))}
+        <Row label={t('settings.inputPosition')} description={t('settings.inputPositionHint')}>
+          <Segmented
+            ariaLabel={t('settings.inputPosition')}
+            value={settings.inputPosition}
+            onChange={(v) => update({ inputPosition: v })}
+            options={[
+              { value: 'bottom', label: t('settings.inputPositionBottom') },
+              { value: 'top', label: t('settings.inputPositionTop') },
+              { value: 'classic', label: t('settings.inputPositionClassic') },
+            ]}
+          />
+        </Row>
         {toggle('blockStatus', t('settings.blockStatus'), t('settings.blockStatusHint'))}
         {toggle('contextBar', t('settings.contextBar'), t('settings.contextBarHint'))}
         {toggle('hostVitals', t('settings.hostVitals'), t('settings.hostVitalsHint'))}
@@ -345,6 +384,19 @@ function Terminal() {
       </Card>
       <Card title={t('settings.behaviour')}>
         {toggle('restoreTabs', t('settings.restoreTabs'), t('settings.restoreTabsHint'))}
+        <Row label={t('settings.tabTitle')} description={t('settings.tabTitleHint')}>
+          <Select
+            aria-label={t('settings.tabTitle')}
+            className="w-48"
+            value={settings.tabTitle}
+            onChange={(e) => update({ tabTitle: e.target.value as TabTitleMode })}
+          >
+            <option value="name">{t('settings.tabTitleName')}</option>
+            <option value="cwd">{t('settings.tabTitleCwd')}</option>
+            <option value="shell">{t('settings.tabTitleShell')}</option>
+            <option value="program">{t('settings.tabTitleProgram')}</option>
+          </Select>
+        </Row>
         {toggle('autoReconnect', t('settings.autoReconnect'))}
         {toggle(
           'tmuxIntegration',
@@ -365,7 +417,6 @@ function Terminal() {
         {platform.kind === 'macos' || platform.kind === 'ios'
           ? null
           : toggle('editorShortcuts', t('settings.editorKeys'), t('settings.editorKeysHint'))}
-        {toggle('remoteTitles', t('settings.remoteTitles'))}
         {toggle('screenReader', t('settings.screenReader'), t('settings.screenReaderHint'))}
         {toggle('inlineImages', t('settings.inlineImages'), t('settings.inlineImagesHint'))}
         {toggle('importHistory', t('settings.importHistory'), t('settings.execChannelsHint'))}
@@ -820,6 +871,9 @@ function Shortcuts() {
   return (
     <>
       <p className="text-muted mb-4 text-[13px]">{t('settings.shortcutsHint')}</p>
+      {apple ? null : (
+        <p className="text-muted -mt-2 mb-4 text-[13px]">{t('settings.shortcutsShellHint')}</p>
+      )}
       {SHORTCUT_GROUPS.map((group) => (
         <Card key={group} title={t(`settings.shortcutGroup.${group}`)}>
           {SHORTCUTS.filter((s) => s.group === group).map((s) => {
@@ -832,40 +886,49 @@ function Shortcuts() {
                   {keys.length === 0 && recording !== s.id ? (
                     <span className="text-subtle text-[12px]">{t('settings.shortcutNone')}</span>
                   ) : null}
-                  {keys.map((k) => (
-                    <span
-                      key={k}
-                      className={cn(
-                        'group/key flex items-center gap-0.5 rounded-md',
-                        clashes.has(k.toLowerCase()) && 'ring-warning ring-1',
-                      )}
-                      title={
-                        clashes.has(k.toLowerCase())
-                          ? t('settings.shortcutConflict', {
-                              actions: (clashes.get(k.toLowerCase()) ?? [])
-                                .filter((id) => id !== s.id)
-                                .map((id) => t(`shortcuts.${id}`))
-                                .join(', '),
-                            })
-                          : undefined
-                      }
-                    >
-                      <KeyCaps binding={k} />
-                      <button
-                        type="button"
-                        aria-label={t('settings.shortcutRemove', { keys: k })}
-                        onClick={() =>
-                          set(
-                            s.id,
-                            keys.filter((x) => x !== k),
-                          )
+                  {keys.map((k) => {
+                    // A key the shell takes in a terminal (Ctrl+W…): the app gets it elsewhere.
+                    const shellKey = s.scope === 'global' && bindingIsShellKey(k, apple);
+                    return (
+                      <span
+                        key={k}
+                        data-shell-key={shellKey || undefined}
+                        className={cn(
+                          'group/key flex items-center gap-0.5 rounded-md',
+                          clashes.has(k.toLowerCase())
+                            ? 'ring-warning ring-1'
+                            : shellKey && 'opacity-70',
+                        )}
+                        title={
+                          clashes.has(k.toLowerCase())
+                            ? t('settings.shortcutConflict', {
+                                actions: (clashes.get(k.toLowerCase()) ?? [])
+                                  .filter((id) => id !== s.id)
+                                  .map((id) => t(`shortcuts.${id}`))
+                                  .join(', '),
+                              })
+                            : shellKey
+                              ? t('settings.shortcutShellKey')
+                              : undefined
                         }
-                        className="text-subtle hover:text-text flex size-4 items-center justify-center rounded opacity-0 group-hover/key:opacity-100 focus:opacity-100"
                       >
-                        <X className="size-3" />
-                      </button>
-                    </span>
-                  ))}
+                        <KeyCaps binding={k} />
+                        <button
+                          type="button"
+                          aria-label={t('settings.shortcutRemove', { keys: k })}
+                          onClick={() =>
+                            set(
+                              s.id,
+                              keys.filter((x) => x !== k),
+                            )
+                          }
+                          className="text-subtle hover:text-text flex size-4 items-center justify-center rounded opacity-0 group-hover/key:opacity-100 focus:opacity-100"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
                   {recording === s.id ? (
                     <ShortcutRecorder
                       onCancel={() => setRecording(null)}
@@ -955,6 +1018,24 @@ function Shortcuts() {
             <KeyCaps binding="Tab" />
             <KeyCaps binding="→" />
           </span>
+        </Row>
+        {/* Keyboard navigation (docs/guide/keyboard-shortcuts.md#keyboard-navigation). */}
+        <Row label={t('settings.shortcutArrows')}>
+          <span className="flex gap-2">
+            <KeyCaps binding="←" />
+            <KeyCaps binding="→" />
+            <KeyCaps binding="↑" />
+            <KeyCaps binding="↓" />
+          </span>
+        </Row>
+        <Row label={t('settings.shortcutCloseFocusedTab')}>
+          <KeyCaps binding="Delete" />
+        </Row>
+        <Row label={t('settings.shortcutMenu')}>
+          <KeyCaps binding="Shift+F10" />
+        </Row>
+        <Row label={t('settings.shortcutBackToPane')}>
+          <KeyCaps binding="Esc" />
         </Row>
       </Card>
       {Object.keys(overrides).length > 0 ? (
@@ -1046,12 +1127,39 @@ export function SettingsView({
 }) {
   const { t } = useTranslation();
   const bp = useBreakpoint();
-  const [section, setSection] = useState<Section>('appearance');
+  const platform = usePlatform();
+  const [section, setSection] = useState<Section>(
+    () => useSettingsTarget.getState().target?.section ?? 'appearance',
+  );
   const [query, setQuery] = useState('');
+  // Asked to show a section (and card) from elsewhere (`openSettings`): go there, then forget
+  // the request. One made before this view showed set the first section above.
+  useEffect(() => {
+    const scrollTo = (card?: string) => {
+      if (!card) return;
+      // Once the section has rendered.
+      setTimeout(() => {
+        document.getElementById(card)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }, 50);
+    };
+    const first = useSettingsTarget.getState().target;
+    if (first) {
+      useSettingsTarget.setState({ target: null });
+      scrollTo(first.card);
+    }
+    return useSettingsTarget.subscribe(({ target }) => {
+      if (!target) return;
+      useSettingsTarget.setState({ target: null });
+      setQuery('');
+      setSection(target.section);
+      scrollTo(target.card);
+    });
+  }, []);
   const q = query.trim().toLowerCase();
   const items: { id: Section; icon: ReactNode; label: string }[] = [
     { id: 'appearance', icon: <Palette />, label: t('settings.appearance') },
     { id: 'terminal', icon: <SquareTerminal />, label: t('settings.terminal') },
+    { id: 'editor', icon: <Code2 />, label: t('settings.editor.title') },
     { id: 'security', icon: <Shield />, label: t('settings.security') },
     { id: 'sync', icon: <Cloud />, label: t('settings.sync') },
     { id: 'ai', icon: <Brain />, label: t('settings.ai') },
@@ -1069,6 +1177,19 @@ export function SettingsView({
             <Terminal />
             <DefaultTerminalCard />
           </>
+        );
+      case 'editor':
+        return (
+          <EditorSettingsCards
+            extra={
+              platform.mobile ? null : (
+                <>
+                  <FileAssociationsCard />
+                  <LspSettingsCard />
+                </>
+              )
+            }
+          />
         );
       case 'security':
         return <Security status={status} onStatus={onStatus} />;
@@ -1094,8 +1215,11 @@ export function SettingsView({
         />
       )}
       <div className={cn('flex min-h-0 flex-1', bp === 'phone' ? 'flex-col' : 'flex-row')}>
+        {/* The arrow keys move between the sections (Enter or Space opens one). */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <nav
           aria-label={t('nav.settings')}
+          onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[data-settings-section]', 'both')}
           className={cn(
             bp === 'phone'
               ? 'flex gap-1 overflow-x-auto px-4 pt-4'
@@ -1120,6 +1244,7 @@ export function SettingsView({
             <button
               key={i.id}
               type="button"
+              data-settings-section={i.id}
               aria-current={!q && section === i.id ? 'page' : undefined}
               onClick={() => {
                 setQuery('');

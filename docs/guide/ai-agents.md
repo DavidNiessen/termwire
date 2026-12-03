@@ -114,8 +114,13 @@ If agent access is turned off, `termwire mcp` still starts, but only offers a si
 | `list_terminals`     | Lists the terminals you have open (SSH, local, serial) with their working directory and last command and exit status.                                                           | no                |
 | `read_terminal`      | Reads the recent commands of one of your terminals with their output and exit status (or the last lines of output without shell integration).                                   | no                |
 | `type_in_terminal`   | Types a command into one of your terminals, where you see it; with `run` it presses Enter and returns the output once the command finishes.                                     | yes, destructive  |
+| `list_editor_files`  | Lists the files open in the [editor](/guide/editor): path, host, language, unsaved changes, which one is active and the cursor line.                                            | no                |
+| `read_editor_file`   | Reads the current text of an open file, including unsaved changes, with the cursor and selection (optionally some lines; 256 KiB by default, at most 4 MiB).                    | no                |
+| `open_in_editor`     | Opens a file in the editor for you, at a line and column, to show you something. Returns nothing of the file.                                                                   | no                |
+| `propose_edit`       | Proposes a change to a file (the whole new text, or search/replace edits) that you accept or reject in the editor; waits up to 10 minutes for your answer.                      | yes, destructive  |
+| `get_diagnostics`    | Lists the errors and warnings that the editor and language servers report for open files: file, line, column, severity, message and source.                                     | no                |
 
-Hosts are referred to by id, label or address; terminals by the id from `list_terminals` or their tab label. Connections use the host's saved settings — jump hosts, proxy, keys, [host-key verification](/guide/known-hosts) — exactly as if you connected yourself.
+Hosts are referred to by id, label or address; terminals by the id from `list_terminals` or their tab label; files in the editor by their path (and the host, `local` for this computer, when the same path is open from several). Connections use the host's saved settings — jump hosts, proxy, keys, [host-key verification](/guide/known-hosts) — exactly as if you connected yourself.
 
 ## Terminals
 
@@ -127,7 +132,20 @@ Agents can see what happens in the terminals you have open — for example to ex
 - Reading or typing into a local shell, an ad-hoc connection or a serial console **always asks**, whatever **Ask before** says, because they are not saved hosts you scoped agents to. **Allow for this session** covers only the one terminal you approved.
 - `type_in_terminal` refuses while a command is running in that terminal (when Termwire can tell, with shell integration), so the text cannot end up in a password prompt, an editor or a REPL. It clears whatever is on the prompt before typing.
 - Output is recorded in memory only while the terminal is open (the last 30 commands), and never stored.
-- **Secrets are masked** before an agent reads a terminal: tokens and API keys in well-known formats (AWS, GitHub, GitLab, Slack, Stripe, Google, npm, Anthropic, OpenAI), JSON Web Tokens, private key blocks, `Authorization` headers, passwords in URLs and values of settings named like `PASSWORD=` or `"api_key":` become `[redacted]`. This covers command lines too. It is a safety net, not a guarantee: a secret in a format Termwire does not know passes through. Turn it off with **Mask secrets in terminal text** in Settings → AI agents.
+- **Secrets are masked** before an agent reads a terminal: tokens and API keys in well-known formats (AWS, GitHub, GitLab, Slack, Stripe, Google, npm, Anthropic, OpenAI), JSON Web Tokens, private key blocks, `Authorization` headers, passwords in URLs and values of settings named like `PASSWORD=` or `"api_key":` become `[redacted]`. This covers command lines too. It is a safety net, not a guarantee: a secret in a format Termwire does not know passes through. Turn it off with **Mask secrets in terminal and editor text** in Settings → AI agents.
+
+## Editor
+
+Agents can work with the files you have open in Termwire's [editor](/guide/editor) — on this computer and on your servers — for example to explain an error in the file you are looking at, or to suggest a fix you review before anything changes.
+
+- `list_editor_files` lists the open files with their host (**this computer** for local files), language, whether they have unsaved changes, which one you are looking at, and the cursor line. `read_editor_file` returns what the editor shows, **including unsaved changes**, with the cursor and selection; line breaks are returned as `\n` whatever the file uses. `get_diagnostics` returns the problems that Monaco's built-in language support and your [language servers](/guide/editor#language-servers) report for open files.
+- Files are covered by the host scope like terminals: with **Hosts → Selected**, only files on the selected hosts are visible, and files on this computer and through ad-hoc connections are hidden.
+- Reading a file on this computer or through an ad-hoc connection (with `read_editor_file`, or its problems with `get_diagnostics`) **always asks**, whatever **Ask before** says. **Allow for this session** covers only the one file you approved.
+- `open_in_editor` opens a file for you, at a line and column if given; it asks like a read (always for files on this computer) and returns nothing of the file. It works in read-only mode, because it only shows you something.
+- `propose_edit` never changes a file by itself. Termwire opens a comparison — your document as it is now (with unsaved changes) on the left, the agent's proposal on the right — with **Proposed by …** (the name the agent reports) and an optional explanation, and three buttons: **Reject**, **Accept and save** and **Accept**. **Accept** applies the change to the document as one step you can undo (<kbd>Mod</kbd>+<kbd>Z</kbd>) and leaves it unsaved, so you can review it and save (with [auto save](/guide/editor#saving) on, the editor saves it after a moment, as any edit); closing the comparison rejects the proposal. The agent learns whether you accepted, rejected or did not answer within **10 minutes**, and whether you saved. Because you review the change itself, there is no approval dialog before it, but it is a change: **Read-only** mode refuses it.
+- A proposal is either the whole new text or a list of search/replace edits, each of whose search text must occur exactly once in the current text (at most 200 edits, 4 MiB). Search/replace edits to a file on this computer need an approved `read_editor_file` of that file first, so whether a search text occurs cannot tell an agent anything about a file it was not allowed to read. A file that is not open yet is read into the editor for the comparison (the agent gives its host, `local` for this computer).
+- A proposal closes when the agent cancels the call, when agent access is turned off and when the vault locks. An agent can have at most 8 requests to the editor waiting at once.
+- With **Mask secrets in terminal and editor text**, secrets in file text and in problem messages are masked as in terminals; the lines of a private key become `[redacted]` one by one, so line numbers stay right.
 
 ## Approvals
 
@@ -148,7 +166,7 @@ If you do not answer within **5 minutes**, the request is denied. Locking the va
 | **Every action** (default) | ask                        | ask                               |
 | **Changes only**           | run without asking         | ask                               |
 
-Actions that change something always need your approval (or an earlier "allow for this session").
+Reads include `get_diagnostics` and `open_in_editor`. Actions that change something always need your approval (or an earlier "allow for this session"); a proposed edit is approved by accepting it in the editor (see [Editor](#editor)). Reading local shells and files on this computer always asks.
 
 ## Read-only mode and host scope
 

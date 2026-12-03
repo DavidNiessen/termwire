@@ -34,7 +34,7 @@ connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none';
 form-action 'none'; frame-ancestors 'none'; worker-src 'self' blob:
 ```
 
-Notably, `connect-src` only allows IPC: **the UI cannot talk to the internet at all**. Every network connection — SSH, sync, cloud APIs, the model download — is made by the Rust core. Scripts can only come from the app bundle; there is no remote code.
+Notably, `connect-src` only allows IPC: **the UI cannot talk to the internet at all**. Every network connection — SSH, sync, cloud APIs, the model and language server downloads — is made by the Rust core. Scripts can only come from the app bundle; there is no remote code.
 
 `freezePrototype` is enabled, which freezes JavaScript built-in prototypes against prototype-pollution attacks.
 

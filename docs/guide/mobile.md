@@ -9,11 +9,11 @@ Termwire on iOS, iPadOS and Android is the same app with the same Rust core and 
 
 ## Layouts
 
-| Width                | Layout                                                                                       |
-| -------------------- | -------------------------------------------------------------------------------------------- |
-| Phone (< 640 px)     | A bottom tab bar with **Vault**, **Connections** and **Settings**, and full-screen terminals |
-| Tablet (640–1023 px) | The tabbed title bar from desktop, with the vault navigation as a compact icon rail          |
-| Desktop (≥ 1024 px)  | Full layout with labelled navigation                                                         |
+| Width                | Layout                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| Phone (< 640 px)     | A bottom tab bar with **Home**, **Connections** and **Settings**, and full-screen terminals |
+| Tablet (640–1023 px) | The tabbed title bar from desktop, with the vault navigation as a compact icon rail         |
+| Desktop (≥ 1024 px)  | Full layout with labelled navigation                                                        |
 
 On an iPad with a hardware keyboard, the [keyboard shortcuts](/guide/keyboard-shortcuts) work with <kbd>⌘</kbd>.
 
@@ -65,8 +65,9 @@ The Android Keystore integration, the keep-alive service and screen privacy are 
 | Edit-and-upload watching | Desktop only                                                      |
 | Local AI                 | Uses the smaller model; not available on 32-bit Android devices   |
 | AI agents (MCP)          | Desktop only                                                      |
+| Language servers         | Desktop only; the editor keeps its built-in language features     |
 
-Everything else — SSH, SFTP, Mosh, Telnet, port forwarding, workspaces, snippets, sync and pairing, session logs and cloud inventory — works the same.
+Everything else — SSH, SFTP, Mosh, Telnet, port forwarding, split panes, the editor and the project explorer, snippets, sync and pairing, session logs and cloud inventory — works the same.
 
 ## Serial consoles on Android
 

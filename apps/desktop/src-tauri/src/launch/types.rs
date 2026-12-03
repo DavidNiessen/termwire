@@ -27,6 +27,16 @@ pub enum LaunchRequest {
         port: Option<u16>,
         username: Option<String>,
     },
+    /// A file (or folder) on this device to open in the editor (`termwire open notes.md:12`).
+    Open {
+        /// Absolute path; existed when the request was made.
+        path: String,
+        line: Option<u32>,
+        column: Option<u32>,
+        /// `termwire --wait`: a marker file in the temp folder that the app deletes once the
+        /// file is closed again; the waiting process ends then.
+        wait: Option<String>,
+    },
 }
 
 /// One way of making Termwire the app the OS opens for terminals.
@@ -63,6 +73,49 @@ pub struct OsIntegrationState {
 pub struct DefaultTerminalStatus {
     /// Integrations this OS supports, in display order. Empty on mobile.
     pub integrations: Vec<OsIntegrationState>,
+    /// The OS has a settings page where the user finishes the choice (Windows: Default apps).
+    pub has_os_settings: bool,
+}
+
+/// A group of file types Termwire can open (Settings → Editor → Open files with Termwire), or
+/// the Windows context menu entry for every file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FileAssociation {
+    /// Plain text, logs and source code.
+    Text,
+    /// Markdown.
+    Markdown,
+    /// JSON, YAML, TOML, XML, INI, CSV and other data and config files.
+    Data,
+    /// PNG, JPEG, GIF, WebP, SVG and other images.
+    Images,
+    /// Video and audio.
+    Media,
+    /// PDF documents.
+    Pdf,
+    /// Windows: "Open with Termwire" in the Explorer context menu of every file.
+    OpenWithMenu,
+}
+
+/// State of one file association.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileAssociationState {
+    pub id: FileAssociation,
+    /// Termwire's registration is in place.
+    pub enabled: bool,
+    /// Whether the OS actually opens these files with Termwire, when that can be told apart
+    /// from `enabled` (another app is still the choice in the OS settings).
+    pub is_default: Option<bool>,
+}
+
+/// What the "Open files with Termwire" settings show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileAssociationsStatus {
+    /// Associations this OS supports, in display order. Empty on mobile.
+    pub associations: Vec<FileAssociationState>,
     /// The OS has a settings page where the user finishes the choice (Windows: Default apps).
     pub has_os_settings: bool,
 }

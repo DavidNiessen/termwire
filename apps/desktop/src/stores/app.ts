@@ -19,6 +19,8 @@ import {
   type PaneNode,
   type Side,
 } from '@/features/workspaces/paneTree';
+import type { PaneSource } from '@/features/sftp/store';
+import type { FsSource } from '@/lib/ipc';
 import { DEFAULT_PRESET, isPreset, type PresetId } from '@/lib/presets';
 
 export type VaultSection =
@@ -67,8 +69,12 @@ export interface TerminalTab {
   profileId?: string | undefined;
   /** Program a local terminal runs instead of the shell (`termwire -e …`). */
   command?: { program: string; args: string[] } | undefined;
-  /** The user renamed the tab: remote programs may no longer change its title. */
+  /** The user renamed the tab: it keeps its name whatever the "Tab title" setting says. */
   customTitle?: boolean | undefined;
+  /** The title the shell or program set last (OSC 0/2), shown with the "Shell title" setting. */
+  shellTitle?: string | undefined;
+  /** The command line running (shell integration), for the "Running program" tab title. */
+  running?: string | undefined;
   /**
    * What happened in the tab while you were elsewhere: a command is running, one finished or
    * failed, or the bell rang. Cleared (except `running`) when the tab is activated.
@@ -76,13 +82,35 @@ export interface TerminalTab {
   activity?: 'running' | 'done' | 'failed' | 'bell' | undefined;
 }
 
-export interface SftpTab {
+/**
+ * A file explorer showing a place (this device or a saved host over SFTP) at a folder: a tab
+ * of its own, or a pane of a split tab like a terminal.
+ */
+export interface ExplorerTab {
   id: string;
-  kind: 'sftp';
+  kind: 'explorer';
   title: string;
+  place: PaneSource;
+  /** The split tab the explorer is a pane of, if any. */
+  workspace?: string | undefined;
+  /** The user renamed the tab: it no longer follows the folder shown. */
+  customTitle?: boolean | undefined;
 }
 
-/** A split tab: several terminals arranged in a pane tree. */
+/** What a split tab's panes are: terminals, file explorers and editors. */
+export type PaneTab = TerminalTab | ExplorerTab | EditorTab;
+
+/** Whether `tab` can be a pane of a split (a terminal, a file explorer or an editor). */
+export function isPaneTab(tab: Tab | undefined | null): tab is PaneTab {
+  return tab?.kind === 'terminal' || tab?.kind === 'explorer' || tab?.kind === 'editor';
+}
+
+/** Whether `tab` is shown inside another tab rather than in the tab bar: a pane of a split. */
+export function isHiddenPane(tab: Tab): boolean {
+  return isPaneTab(tab) && Boolean(tab.workspace);
+}
+
+/** A split tab: terminals, file explorers and editors arranged in a pane tree. */
 export interface WorkspaceTab {
   id: string;
   kind: 'workspace';
@@ -95,7 +123,8 @@ export interface WorkspaceTab {
   zoomed: string | null;
   broadcast: boolean;
   focused: string | null;
-  templateId: string | null;
+  /** The user renamed the tab: it no longer follows the focused pane's title. */
+  customTitle?: boolean | undefined;
 }
 
 export interface LogTab {
@@ -105,13 +134,59 @@ export interface LogTab {
   logId: string;
 }
 
-export type Tab = TerminalTab | SftpTab | WorkspaceTab | LogTab;
+/** A file or folder on this device, a saved host or a terminal session's SFTP channel. */
+export interface FileRef {
+  source: FsSource;
+  path: string;
+}
+
+/**
+ * An editor pane: open files, shown one at a time, in a folder (`root`) or on their own. A tab
+ * of its own, or a pane of a split tab like a terminal. Its documents live in the editor store.
+ */
+export interface EditorTab {
+  id: string;
+  kind: 'editor';
+  title: string;
+  /** The folder the editor works in; `null` for files opened on their own. */
+  root: FileRef | null;
+  /** The split tab the editor is a pane of, if any. */
+  workspace?: string | undefined;
+  /** The user renamed the tab: it no longer follows the file shown. */
+  customTitle?: boolean | undefined;
+}
+
+export type Tab = TerminalTab | ExplorerTab | WorkspaceTab | LogTab | EditorTab;
 
 export const VAULT_TAB = 'vault';
-export const SFTP_TAB = 'sftp';
 
-/** Closed terminal tabs remembered for "Reopen closed tab". */
+/** The pinned tabs left of the session tabs, in order. */
+export const PINNED_TABS = [VAULT_TAB] as const;
+
+/** Whether `id` is one of the pinned tabs (the Vault). */
+export function isPinnedTab(id: string): boolean {
+  return (PINNED_TABS as readonly string[]).includes(id);
+}
+
+/** A closed editor and the files it showed (filled in by the editor as it lets go of them). */
+export type ClosedEditor = EditorTab & {
+  files?: FileRef[] | undefined;
+  active?: number | undefined;
+};
+
+/** A closed tab or pane that "Reopen closed tab" can bring back. */
+export type ClosedTab = TerminalTab | ExplorerTab | ClosedEditor;
+
+/** Closed tabs and panes remembered for "Reopen closed tab". */
 const MAX_CLOSED = 20;
+
+/** Opens the files of a reopened editor (`id`); set by the editor (see `setEditorReopener`). */
+let reopenEditor: ((id: string, closed: ClosedEditor) => void) | null = null;
+
+/** Lets the editor open the files of editor tabs that "Reopen closed tab" brings back. */
+export function setEditorReopener(fn: (id: string, closed: ClosedEditor) => void): void {
+  reopenEditor = fn;
+}
 
 /**
  * A fresh, unconnected copy of a terminal tab (for duplicate, split and reopen): the same
@@ -122,6 +197,8 @@ export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): Termi
   delete config.initialInput;
   delete config.activity;
   delete config.workspace;
+  delete config.shellTitle;
+  delete config.running;
   return {
     ...(config as TerminalTab),
     id,
@@ -137,6 +214,8 @@ interface AppState {
   preset: PresetId;
   /** Slowly moving glow behind the UI (also off with prefers-reduced-motion). */
   animatedBackground: boolean;
+  /** Unfocused panes of a split are drawn slightly dimmed. */
+  dimInactivePanes: boolean;
   section: VaultSection;
   selected: { kind: 'host' | 'group'; id: string } | null;
   currentGroup: string | null;
@@ -149,14 +228,15 @@ interface AppState {
   /** The Vault tab's left navigation is collapsed to its icon rail (desktop). */
   navCollapsed: boolean;
   newTabOpen: boolean;
-  /** Recently closed terminal tabs, newest last. */
-  closedTabs: TerminalTab[];
+  /** Recently closed terminal and file explorer tabs, newest last. */
+  closedTabs: ClosedTab[];
   /** Tab whose title is being edited in the tab bar. */
   renaming: string | null;
 
   setTheme: (t: ThemePref) => void;
   setPreset: (p: PresetId) => void;
   setAnimatedBackground: (on: boolean) => void;
+  setDimInactivePanes: (on: boolean) => void;
   setSection: (s: VaultSection) => void;
   select: (s: AppState['selected']) => void;
   setCurrentGroup: (g: string | null) => void;
@@ -169,17 +249,18 @@ interface AppState {
   closeOthers: (id: string) => void;
   /** Closes the session tabs to the right of `id`. */
   closeToRight: (id: string) => void;
-  /** Reopens the most recently closed terminal tab. Returns `false` if there is none. */
+  /** Reopens the most recently closed tab. Returns `false` if there is none. */
   reopenClosed: () => boolean;
   /** Opens a new connection like terminal tab `id`, right next to it. */
   duplicateTab: (id: string, newId: string, cwd?: string) => void;
   /** Renames a tab (an empty title gives control back to the remote program). */
   renameTab: (id: string, title: string) => void;
   /**
-   * Splits `id` (a terminal tab, a pane, or a split tab's focused pane) with a new connection
-   * like it on `side`; a plain tab becomes a split tab `wsId`. Returns the new pane's id.
+   * Splits `id` (a terminal or file explorer tab, a pane, or a split tab's focused pane) and
+   * puts `pane` (a new terminal or file explorer) on `side` of it; a plain tab becomes a split
+   * tab `wsId`. Returns the new pane's id.
    */
-  splitPane: (id: string, side: Side, newId: string, wsId: string, cwd?: string) => string | null;
+  splitPane: (id: string, side: Side, pane: PaneTab, wsId: string) => string | null;
   /** Closes one pane of a split; a split left with one pane turns back into a tab. */
   closePane: (wsId: string, paneId: string) => void;
   /** Focuses the next / previous pane of a split (in reading order). */
@@ -215,6 +296,7 @@ export const useApp = create<AppState>()(
       theme: 'system',
       preset: DEFAULT_PRESET,
       animatedBackground: true,
+      dimInactivePanes: false,
       section: 'hosts',
       selected: null,
       currentGroup: null,
@@ -232,6 +314,7 @@ export const useApp = create<AppState>()(
       setTheme: (theme) => set({ theme }),
       setPreset: (preset) => set({ preset }),
       setAnimatedBackground: (animatedBackground) => set({ animatedBackground }),
+      setDimInactivePanes: (dimInactivePanes) => set({ dimInactivePanes }),
       setSection: (section) => set({ section, selected: null, activeTab: VAULT_TAB }),
       select: (selected) => set({ selected }),
       setCurrentGroup: (currentGroup) => set({ currentGroup, selected: null }),
@@ -257,26 +340,24 @@ export const useApp = create<AppState>()(
         const next = tabs.filter((t) => !gone.has(t.id));
         let active = activeTab;
         if (gone.has(activeTab)) {
-          const visible = next.filter((t) => !(t.kind === 'terminal' && t.workspace));
-          const before = tabs
-            .slice(0, idx)
-            .filter((t) => !(t.kind === 'terminal' && t.workspace) && !gone.has(t.id));
+          const visible = next.filter((t) => !isHiddenPane(t));
+          const before = tabs.slice(0, idx).filter((t) => !isHiddenPane(t) && !gone.has(t.id));
           active = before[before.length - 1]?.id ?? visible[0]?.id ?? VAULT_TAB;
         }
         const remembered =
-          closing.kind === 'terminal' && !closing.workspace
+          isPaneTab(closing) && !closing.workspace
             ? [...get().closedTabs, closing].slice(-MAX_CLOSED)
             : get().closedTabs;
         set({ tabs: next, activeTab: active, closedTabs: remembered });
       },
       closeOthers: (id) => {
         for (const t of get().tabs) {
-          if (t.id !== id && !(t.kind === 'terminal' && t.workspace)) get().closeTab(t.id);
+          if (t.id !== id && !isHiddenPane(t)) get().closeTab(t.id);
         }
         get().activate(id);
       },
       closeToRight: (id) => {
-        const visible = get().tabs.filter((t) => !(t.kind === 'terminal' && t.workspace));
+        const visible = get().tabs.filter((t) => !isHiddenPane(t));
         const i = visible.findIndex((t) => t.id === id);
         if (i < 0) return;
         for (const t of visible.slice(i + 1)) get().closeTab(t.id);
@@ -285,8 +366,20 @@ export const useApp = create<AppState>()(
         const closed = [...get().closedTabs];
         const last = closed.pop();
         if (!last) return false;
-        const tab = cloneTerminal(last, crypto.randomUUID());
+        const id = crypto.randomUUID();
+        let tab: Tab;
+        if (last.kind === 'editor') {
+          const editor: Partial<ClosedEditor> = { ...last };
+          delete editor.files;
+          delete editor.active;
+          tab = { ...(editor as EditorTab), id, workspace: undefined };
+        } else if (last.kind === 'explorer') {
+          tab = { ...last, id, workspace: undefined };
+        } else {
+          tab = cloneTerminal(last, id);
+        }
         set((s) => ({ closedTabs: closed, tabs: [...s.tabs, tab], activeTab: tab.id }));
+        if (last.kind === 'editor') reopenEditor?.(id, last);
         return true;
       },
       duplicateTab: (id, newId, cwd) => {
@@ -305,33 +398,29 @@ export const useApp = create<AppState>()(
           tabs: s.tabs.map((t) => {
             if (t.id !== id) return t;
             const trimmed = title.trim();
-            if (t.kind !== 'terminal') return trimmed ? { ...t, title: trimmed } : t;
+            if (!isPaneTab(t) && t.kind !== 'workspace') {
+              return trimmed ? { ...t, title: trimmed } : t;
+            }
             return trimmed
               ? { ...t, title: trimmed, customTitle: true }
               : { ...t, customTitle: false };
           }),
         })),
       setRenaming: (renaming) => set({ renaming }),
-      splitPane: (id, side, newId, wsId, cwd) => {
-        const s = get();
-        const target = s.tabs.find((t) => t.id === id);
-        const srcId = target?.kind === 'workspace' ? (target.focused ?? target.panes[0]) : id;
-        const src = s.tabs.find((t) => t.id === srcId);
-        if (src?.kind !== 'terminal') return null;
-        const next = splitTabs(s, id, side, cloneTerminal(src, newId, cwd), wsId);
+      splitPane: (id, side, pane, wsId) => {
+        const next = splitTabs(get(), id, side, pane, wsId);
         if (!next) return null;
         set(next);
-        return newId;
+        return pane.id;
       },
       closePane: (wsId, paneId) => {
         const s = get();
         const ws = s.tabs.find((t) => t.id === wsId);
         if (ws?.kind !== 'workspace' || !ws.panes.includes(paneId)) return;
         const closing = s.tabs.find((t) => t.id === paneId);
-        const closedTabs =
-          closing?.kind === 'terminal'
-            ? [...s.closedTabs, { ...closing, workspace: undefined }].slice(-MAX_CLOSED)
-            : s.closedTabs;
+        const closedTabs = isPaneTab(closing)
+          ? [...s.closedTabs, { ...closing, workspace: undefined }].slice(-MAX_CLOSED)
+          : s.closedTabs;
         const next = closePaneTabs(s, wsId, paneId);
         if (next) {
           set({ ...next, closedTabs });
@@ -438,6 +527,7 @@ export const useApp = create<AppState>()(
         theme: s.theme,
         preset: s.preset,
         animatedBackground: s.animatedBackground,
+        dimInactivePanes: s.dimInactivePanes,
         hostView: s.hostView,
         section: s.section,
         navCollapsed: s.navCollapsed,

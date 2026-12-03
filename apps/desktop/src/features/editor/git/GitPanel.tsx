@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * The source control view of the project explorer: the branch and the changed files of the
+ * repository the explorer's folder is in, staged and not staged. A click compares a file with its
+ * staged version (or the staged version with the last commit). Files and whole groups can be
+ * staged, unstaged and discarded; the message box above commits what is staged (or amends the
+ * last commit), also with Ctrl/⌘+Enter. The branch line opens the branch picker (switch, check
+ * out a remote branch, create a branch).
+ */
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  GitBranch,
+  Minus,
+  Plus,
+  RefreshCw,
+  Undo2,
+} from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { create } from 'zustand';
+
+import { Button } from '@/components/ui/button';
+import { Spinner, Tooltip } from '@/components/ui/controls';
+import { cn } from '@/lib/cn';
+import type { GitFile } from '@/lib/ipc';
+import { formatShortcut, usePlatform } from '@/lib/platform';
+import type { FileRef } from '@/stores/app';
+
+import { EntryIcon } from '../../files/fileIcons';
+import { openChange, openChangedFile } from './actions';
+import { BranchPicker } from './BranchPicker';
+import { GitLetter } from './GitLetter';
+import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
+import { refreshGit, repoFor, repoOfFolder, useGit, type Repo } from './status';
+
+/** Commit messages being written, by repository (they survive switching views). */
+const useDrafts = create<{ drafts: Record<string, { message: string; amend: boolean }> }>()(() => ({
+  drafts: {},
+}));
+
+function setDraft(key: string, draft: { message: string; amend: boolean } | null): void {
+  useDrafts.setState((s) => ({
+    drafts: draft
+      ? { ...s.drafts, [key]: draft }
+      : Object.fromEntries(Object.entries(s.drafts).filter(([k]) => k !== key)),
+  }));
+}
+
+/** A small icon button of a row or group header (shown on hover and keyboard focus). */
+function RowAction({
+  label,
+  icon,
+  onClick,
+  disabled,
+  action,
+}: {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  /** `data-git-action`, for tests. */
+  action: string;
+}) {
+  return (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        data-git-action={action}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        className="text-subtle hover:text-text hover:bg-text/[0.08] hidden size-6 shrink-0 items-center justify-center rounded-md group-focus-within:flex group-hover:flex disabled:opacity-40 pointer-coarse:flex [&>svg]:size-3.5"
+      >
+        {icon}
+      </button>
+    </Tooltip>
+  );
+}
+
+/** The commit message, the Amend switch and the Commit button. */
+function CommitBox({ repo, stagedCount }: { repo: Repo; stagedCount: number }) {
+  const { t } = useTranslation();
+  const platform = usePlatform();
+  const draft = useDrafts((s) => s.drafts[repo.key]);
+  const busy = useGitBusy((s) => Boolean(s.busy[repo.key]));
+  const message = draft?.message ?? '';
+  const amend = draft?.amend ?? false;
+  const canCommit = !busy && (amend || (stagedCount > 0 && message.trim() !== ''));
+  const keys = formatShortcut(platform, 'Mod+Enter');
+  const commit = async () => {
+    if (!canCommit) return;
+    if (await commitStaged(repo, message, amend)) setDraft(repo.key, null);
+  };
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5 px-2 pb-2">
+      <textarea
+        aria-label={t('git.message')}
+        value={message}
+        rows={3}
+        placeholder={
+          amend ? t('git.amendPlaceholder', { keys }) : t('git.messagePlaceholder', { keys })
+        }
+        onChange={(e) => setDraft(repo.key, { message: e.target.value, amend })}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            void commit();
+          }
+        }}
+        className="border-border-input bg-surface-3 text-text placeholder:text-subtle focus:border-accent max-h-40 min-h-16 w-full resize-y rounded-lg border px-2 py-1.5 text-[13px] leading-snug outline-none"
+      />
+      <div className="flex items-center gap-2">
+        <label className="text-muted flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-[12px] select-none">
+          <input
+            type="checkbox"
+            checked={amend}
+            onChange={(e) => setDraft(repo.key, { message, amend: e.target.checked })}
+            className="accent-accent size-3.5"
+          />
+          <span className="truncate">{t('git.amend')}</span>
+        </label>
+        <Button
+          size="sm"
+          variant="accent"
+          disabled={!canCommit}
+          loading={busy}
+          onClick={() => void commit()}
+          title={keys}
+        >
+          {busy ? null : <Check className="size-3.5" />}
+          {amend ? t('git.amendCommit') : t('git.commit')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ChangeRow({
+  near,
+  repo,
+  file,
+  staged,
+}: {
+  near: string | undefined;
+  repo: Repo;
+  file: GitFile;
+  staged: boolean;
+}) {
+  const { t } = useTranslation();
+  const busy = useGitBusy((s) => Boolean(s.busy[repo.key]));
+  const change = staged ? file.staged : file.unstaged;
+  if (!change) return null;
+  const path = file.path.replace(/\/$/, '');
+  const name = path.split('/').pop() ?? path;
+  const dir = path.slice(0, path.length - name.length).replace(/\/$/, '');
+  const folder = file.path.endsWith('/');
+  return (
+    <div
+      role="treeitem"
+      aria-selected={false}
+      data-git-file={file.path}
+      className="group hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1"
+    >
+      <button
+        type="button"
+        onClick={() => void openChange(near, repo, file, staged)}
+        title={file.origPath ? t('git.renamedFrom', { path: file.origPath }) : file.path}
+        className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-6 text-left text-[13px]"
+      >
+        <EntryIcon name={name} kind={folder ? 'dir' : 'file'} className="size-3.5" />
+        <span
+          className={cn(
+            'text-text shrink-0 truncate',
+            change === 'deleted' && 'decoration-text/50 line-through',
+          )}
+        >
+          {name}
+        </span>
+        {dir ? <span className="text-subtle min-w-0 truncate text-[11.5px]">{dir}</span> : null}
+      </button>
+      {!folder && change !== 'deleted' ? (
+        <RowAction
+          label={t('editor.open')}
+          action="open"
+          icon={<FileText />}
+          onClick={() => openChangedFile(near, repo, file)}
+        />
+      ) : null}
+      {staged ? (
+        <RowAction
+          label={t('git.unstage')}
+          action="unstage"
+          icon={<Minus />}
+          disabled={busy}
+          onClick={() => void unstageFiles(repo, [file])}
+        />
+      ) : (
+        <>
+          <RowAction
+            label={change === 'untracked' ? t('git.delete') : t('git.discard')}
+            action="discard"
+            icon={<Undo2 />}
+            disabled={busy || change === 'conflicted'}
+            onClick={() => void discardFiles(repo, [file])}
+          />
+          <RowAction
+            label={t('git.stage')}
+            action="stage"
+            icon={<Plus />}
+            disabled={busy}
+            onClick={() => void stageFiles(repo, [file])}
+          />
+        </>
+      )}
+      <GitLetter change={change} className="w-4 shrink-0 text-center" />
+    </div>
+  );
+}
+
+function Group({
+  label,
+  count,
+  actions,
+  children,
+}: {
+  label: string;
+  count: number;
+  /** Buttons for the whole group (stage all…). */
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(true);
+  return (
+    <div role="treeitem" aria-expanded={open} aria-selected={false} aria-label={label}>
+      <div className="group hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch px-1 text-left text-[13px]"
+        >
+          <ChevronRight
+            className={cn(
+              'text-subtle size-3.5 shrink-0 transition-transform',
+              open && 'rotate-90',
+            )}
+          />
+          <span className="text-text min-w-0 flex-1 truncate font-semibold">{label}</span>
+        </button>
+        {actions}
+        <span className="bg-text/[0.08] text-muted ml-1 rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+          {count}
+        </span>
+      </div>
+      {open ? <div role="group">{children}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * The changes of the repository folder `root` is in. Files open beside (or in) pane `near`, as
+ * files from the explorer do.
+ */
+export function GitPanel({ root, near }: { root: FileRef | null; near?: string | undefined }) {
+  const { t } = useTranslation();
+  const target = root ? { source: root.source, dir: root.path } : null;
+  const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const found = useGit((s) => {
+    if (!target) return null;
+    const r = repoOfFolder(target.source, target.dir, s);
+    return r !== undefined ? r : (repoFor(target.source, target.dir, s.repos) ?? undefined);
+  });
+  const repoBusy = useGitBusy((s) => (found ? Boolean(s.busy[found.key]) : false));
+  const sourceType = target?.source.type;
+  const dir = target?.dir;
+  const hostId = target?.source.type === 'remote' ? target.source.hostId : null;
+  const sessionId = target?.source.type === 'session' ? target.source.sessionId : null;
+
+  const refresh = () => {
+    if (!target) return;
+    setBusy(true);
+    void refreshGit(target.source, found?.status.root ?? target.dir, { force: true }).finally(() =>
+      setBusy(false),
+    );
+  };
+  // Read the status when the view opens.
+  useEffect(() => {
+    if (!target) return;
+    void refreshGit(target.source, target.dir, { minInterval: 500 });
+    // The target is identified by its parts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceType, dir, hostId, sessionId]);
+
+  const header = (
+    <div className="flex h-10 shrink-0 items-center gap-0.5 pr-1.5 pl-3">
+      <span className="text-subtle min-w-0 flex-1 truncate text-[11px] font-extrabold tracking-[0.1em] uppercase">
+        {t('git.changes')}
+      </span>
+      {target ? (
+        <Tooltip content={t('sftp.refresh')}>
+          <button
+            type="button"
+            aria-label={t('sftp.refresh')}
+            onClick={refresh}
+            className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-full transition-colors [&>svg]:size-3.5"
+          >
+            {busy ? <Spinner className="size-3.5" /> : <RefreshCw />}
+          </button>
+        </Tooltip>
+      ) : null}
+    </div>
+  );
+
+  if (!target) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {header}
+        <p className="text-muted px-4 pb-4 text-[13px]">{t('git.needsFolder')}</p>
+      </div>
+    );
+  }
+
+  const staged = found ? found.status.files.filter((f) => f.staged) : [];
+  const unstaged = found ? found.status.files.filter((f) => f.unstaged) : [];
+  const s = found?.status;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {header}
+      {found === undefined ? (
+        <p className="text-subtle px-3 py-2 text-[12.5px]">{t('common.loading')}</p>
+      ) : found === null ? (
+        <p className="text-muted px-4 pb-4 text-[13px]">{t('git.notRepo')}</p>
+      ) : (
+        <>
+          {s ? (
+            <div className="flex h-7 shrink-0 items-center px-1.5">
+              <Tooltip content={t('git.switchBranchHint', { root: s.root })}>
+                <button
+                  type="button"
+                  aria-label={t('git.switchBranchFrom', {
+                    branch: s.branch ?? t('git.detached', { commit: s.commit ?? '' }),
+                  })}
+                  aria-haspopup="dialog"
+                  disabled={repoBusy}
+                  onClick={() => setPicking(true)}
+                  className="text-muted hover:bg-text/[0.06] hover:text-text flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-semibold transition-colors disabled:opacity-60"
+                >
+                  <GitBranch className="size-3.5 shrink-0" />
+                  <span className="min-w-0 truncate" data-git-branch={s.branch ?? s.commit ?? ''}>
+                    {s.branch ?? t('git.detached', { commit: s.commit ?? '' })}
+                  </span>
+                  {s.ahead || s.behind ? (
+                    <span className="text-subtle tabular-nums">
+                      {s.behind ? `↓${String(s.behind)} ` : ''}
+                      {s.ahead ? `↑${String(s.ahead)}` : ''}
+                    </span>
+                  ) : null}
+                  {repoBusy ? (
+                    <Spinner className="size-3 shrink-0" />
+                  ) : (
+                    <ChevronDown className="size-3 shrink-0 opacity-70" />
+                  )}
+                </button>
+              </Tooltip>
+            </div>
+          ) : null}
+          {picking ? <BranchPicker repo={found} onClose={() => setPicking(false)} /> : null}
+          <CommitBox repo={found} stagedCount={staged.length} />
+          {staged.length === 0 && unstaged.length === 0 ? (
+            <p className="text-subtle px-3 py-2 text-[12.5px]">{t('git.noChanges')}</p>
+          ) : null}
+          <div
+            role="tree"
+            aria-label={t('git.changes')}
+            className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
+          >
+            {staged.length > 0 ? (
+              <Group
+                label={t('git.staged')}
+                count={staged.length}
+                actions={
+                  <RowAction
+                    label={t('git.unstageAll')}
+                    action="unstage-all"
+                    icon={<Minus />}
+                    disabled={repoBusy}
+                    onClick={() => void unstageFiles(found, staged)}
+                  />
+                }
+              >
+                {staged.map((f) => (
+                  <ChangeRow key={f.path} near={near} repo={found} file={f} staged />
+                ))}
+              </Group>
+            ) : null}
+            {unstaged.length > 0 ? (
+              <Group
+                label={t('git.unstaged')}
+                count={unstaged.length}
+                actions={
+                  <>
+                    <RowAction
+                      label={t('git.discardAll')}
+                      action="discard-all"
+                      icon={<Undo2 />}
+                      disabled={repoBusy}
+                      onClick={() =>
+                        void discardFiles(
+                          found,
+                          unstaged.filter((f) => f.unstaged !== 'conflicted'),
+                        )
+                      }
+                    />
+                    <RowAction
+                      label={t('git.stageAll')}
+                      action="stage-all"
+                      icon={<Plus />}
+                      disabled={repoBusy}
+                      onClick={() => void stageFiles(found, unstaged)}
+                    />
+                  </>
+                }
+              >
+                {unstaged.map((f) => (
+                  <ChangeRow key={f.path} near={near} repo={found} file={f} staged={false} />
+                ))}
+              </Group>
+            ) : null}
+            {s?.truncated ? (
+              <p className="text-subtle px-3 py-2 text-[12px]">
+                {t('git.truncated', { count: s.files.length })}
+              </p>
+            ) : null}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

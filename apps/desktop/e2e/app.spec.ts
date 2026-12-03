@@ -136,8 +136,8 @@ test('shows commands as blocks, searches history and suggests inline', async ({
   // Ctrl+R searches the command history.
   await page.locator('.xterm-helper-textarea').first().focus();
   await page.keyboard.press('Control+r');
-  const search = page.getByTestId('history-search');
-  await search.getByRole('textbox').fill('nginx');
+  const search = page.getByTestId('history-popup');
+  await search.getByRole('combobox').fill('nginx');
   await expect(search.getByRole('option', { name: /systemctl status nginx/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(search).toBeHidden();
@@ -161,7 +161,14 @@ test('searches the terminal output with a match count', async ({ page, isMobile 
   const text = () =>
     page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
   await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  // Ctrl+Shift+F is Find in files: the project explorer's search field, not the terminal's.
   await page.keyboard.press('Control+Shift+f');
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  await expect(explorer.getByRole('textbox', { name: 'Search files' })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Search output' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+f');
   const box = page.getByRole('textbox', { name: 'Search output' });
   await box.fill('router');
   await expect(page.getByText(/^1\/\d+$/)).toBeVisible();
@@ -176,13 +183,13 @@ test('opens, closes and reopens terminal tabs from the keyboard', async ({ page,
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);
   const tabs = page.getByRole('tablist', { name: 'Tabs' });
-  await page.keyboard.press('Control+t');
-  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
-  await page.keyboard.press('Control+t');
-  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+Shift+t');
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
   await page.keyboard.press('Control+Shift+t');
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
+  await page.keyboard.press('Control+Shift+w');
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
+  await page.keyboard.press('Control+Alt+Shift+t');
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
 
   // Ctrl+Shift+D splits the tab into panes; Ctrl+W closes the focused pane. The session of
@@ -192,13 +199,14 @@ test('opens, closes and reopens terminal tabs from the keyboard', async ({ page,
   await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to localhost');
   await page.keyboard.type('whoami\r');
   // The output of whoami on a line of its own (the prompt line may wrap on narrow screens).
-  await expect.poll(text).toContain('\ndeploy\n');
+  // This device's mock user is `you` (home /home/you).
+  await expect.poll(text).toContain('\nyou\n');
   await page.keyboard.press('Control+Shift+d');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+Shift+w');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(0);
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
-  await expect.poll(text).toContain('\ndeploy\n');
+  await expect.poll(text).toContain('\nyou\n');
 });
 
 test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) => {
@@ -215,22 +223,37 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
         .map((el) => ({ id: el.dataset.dropPane ?? '', focused: el.dataset.focused === 'true' })),
     );
 
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
   // Split right, then split the new pane down: one tab, three panes, two dividers.
   await page.keyboard.press('Control+Shift+d');
   await page.keyboard.press('Control+Alt+Shift+d');
   await expect(closeButtons).toHaveCount(3);
   await expect(dividers).toHaveCount(2);
-  await expect(tabs.getByRole('tab')).toHaveCount(3); // Vault, SFTP and the split
+  await expect(tabs.getByRole('tab')).toHaveCount(2); // the Vault and the split
   const [left, topRight, bottomRight] = await panes();
   expect(bottomRight.focused).toBe(true);
+  const focusedPane = async () => (await panes()).find((p) => p.focused)?.id;
+  // The new pane's terminal has the keyboard (it takes it a moment after the split).
+  // (Terminals are drawn in a layer above the panes: compare positions.)
+  const keyboardIn = (id: string) =>
+    page.evaluate((paneId) => {
+      const pane = document.querySelector(`[data-drop-pane="${paneId}"]`)?.getBoundingClientRect();
+      const input = document.activeElement;
+      if (!pane || !input?.classList.contains('xterm-helper-textarea')) return false;
+      const term = input.closest('.xterm')?.getBoundingClientRect();
+      if (!term) return false;
+      const x = term.left + term.width / 2;
+      const y = term.top + term.height / 2;
+      return x >= pane.left && x <= pane.right && y >= pane.top && y <= pane.bottom;
+    }, id);
+  await expect.poll(() => keyboardIn(bottomRight.id)).toBe(true);
 
   // Alt+arrows move the focus by position.
   await page.keyboard.press('Alt+ArrowUp');
-  expect((await panes()).find((p) => p.focused)?.id).toBe(topRight.id);
+  await expect.poll(focusedPane).toBe(topRight.id);
   await page.keyboard.press('Alt+ArrowLeft');
-  expect((await panes()).find((p) => p.focused)?.id).toBe(left.id);
+  await expect.poll(focusedPane).toBe(left.id);
 
   // Dividers resize with the keyboard, the mouse and back to equal with a double-click.
   const vertical = dividers.first();
@@ -250,9 +273,14 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
 
   // Maximize the focused pane and restore the split.
   await page.keyboard.press('Control+Shift+Enter');
-  await expect(page.getByRole('button', { name: /Maximized/ })).toBeVisible();
-  await page.getByRole('button', { name: /Maximized/ }).click();
-  await expect(page.getByRole('button', { name: /Maximized/ })).toHaveCount(0);
+  await expect(closeButtons.filter({ visible: true })).toHaveCount(1);
+  // The maximized pane's header restores the split (its buttons show while it is hovered).
+  await page.locator('[data-pane-header]').filter({ visible: true }).hover();
+  await page
+    .getByRole('button', { name: /^Restore panes/ })
+    .filter({ visible: true })
+    .click();
+  await expect(closeButtons.filter({ visible: true })).toHaveCount(3);
 
   // A pane moves to a tab of its own from its menu…
   await page
@@ -260,12 +288,12 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
     .first()
     .click();
   await page.getByRole('menuitem', { name: 'Move to new tab' }).click();
-  await expect(tabs.getByRole('tab')).toHaveCount(4);
+  await expect(tabs.getByRole('tab')).toHaveCount(3);
   await expect(closeButtons).toHaveCount(0);
   // …and back into the split by dragging its tab onto a pane's right edge.
-  await tabs.getByRole('tab').nth(2).click();
+  await tabs.getByRole('tab').nth(1).click();
   await expect(closeButtons).toHaveCount(2);
-  const tab = await tabs.getByRole('tab').nth(3).boundingBox();
+  const tab = await tabs.getByRole('tab').nth(2).boundingBox();
   const target = await page.locator('[data-drop-pane][data-focused]').boundingBox();
   if (!tab || !target) throw new Error('tab or pane not visible');
   await page.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2);
@@ -273,34 +301,72 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await page.mouse.move(target.x + target.width - 10, target.y + target.height / 2, { steps: 8 });
   await expect(page.getByText('Right', { exact: true })).toBeVisible();
   await page.mouse.up();
-  await expect(tabs.getByRole('tab')).toHaveCount(3);
+  await expect(tabs.getByRole('tab')).toHaveCount(2);
   await expect(closeButtons).toHaveCount(3);
 
   // Ctrl+W closes the focused pane; the last one turns back into a plain tab.
-  await page.keyboard.press('Control+w');
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+Shift+w');
+  await page.keyboard.press('Control+Shift+w');
   await expect(closeButtons).toHaveCount(0);
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
 });
 
-test('saves a split as a workspace and reopens it', async ({ page, isMobile }) => {
+test('broadcasts typing to the terminals of a split, not to its other panes', async ({
+  page,
+  isMobile,
+}) => {
   test.skip(isMobile, 'covered by the desktop layout');
   await unlock(page);
   const tabs = page.getByRole('tablist', { name: 'Tabs' });
-  await page.keyboard.press('Control+t');
-  await page.keyboard.press('Control+Alt+Shift+d');
-  await page.keyboard.press('Alt+Shift+ArrowUp');
-  const divider = page.getByRole('separator', { name: 'Resize panes' });
-  await expect(divider).toHaveAttribute('aria-valuenow', '45');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Workspace saved')).toBeVisible();
-
-  await page.keyboard.press('Control+Shift+n');
-  await page.getByRole('button', { name: /2 connections/ }).click();
-  await expect(tabs.getByRole('tab')).toHaveCount(4);
-  // The same layout, with new connections.
+  const appBar = page.getByRole('button', { name: 'Broadcast input' });
+  await page.keyboard.press('Control+Shift+t');
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
+  // One terminal: nothing to broadcast to.
+  await expect(appBar).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+d');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
-  await expect(divider).toHaveAttribute('aria-valuenow', '45');
+
+  // The app bar button turns it on; each terminal says so and the split's tab turns red.
+  await expect(appBar).toHaveAttribute('aria-pressed', 'false');
+  await appBar.click();
+  await expect(appBar).toHaveAttribute('aria-pressed', 'true');
+  const badges = page.locator('[data-broadcast-badge]');
+  await expect(badges).toHaveCount(2);
+  await expect(tabs.locator('[data-broadcasting]')).toHaveCount(1);
+
+  // A file explorer pane takes no part: no badge, no red outline.
+  await page
+    .getByRole('button', { name: /^Pane actions for (Local|Bash)$/ })
+    .first()
+    .click();
+  await page.getByRole('menuitem', { name: 'Split right with file explorer' }).click();
+  await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(3);
+  await expect(badges).toHaveCount(2);
+
+  // Typed into one terminal, the text shows in both.
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.type('echo zq7');
+  // Each terminal of the split shows it.
+  const occurrences = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __terminalText: () => string }).__terminalText().split('zq7')
+          .length - 1,
+    );
+  await expect.poll(occurrences).toBe(2);
+
+  // The menu of a terminal pane stops it, as does a click on a badge.
+  await page
+    .getByRole('button', { name: /^Pane actions for (Local|Bash)$/ })
+    .first()
+    .click();
+  await page.getByRole('menuitem', { name: 'Stop broadcasting' }).click();
+  await expect(badges).toHaveCount(0);
+  await expect(appBar).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Control+Shift+b');
+  await expect(badges).toHaveCount(2);
+  await badges.first().click();
+  await expect(badges).toHaveCount(0);
 });
 
 test('creates a snippet', async ({ page, isMobile }) => {
@@ -745,7 +811,7 @@ test('selects part of the command with Shift and replaces or cuts it', async ({
   expect(all).not.toContain('yyyuptime');
 });
 
-test('reaches the vault menu, palette, SFTP and session tools from a phone', async ({
+test('reaches the vault menu, palette, file explorer and session tools from a phone', async ({
   page,
   isMobile,
 }) => {
@@ -767,10 +833,32 @@ test('reaches the vault menu, palette, SFTP and session tools from a phone', asy
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // SFTP is its own destination.
-  await nav.getByRole('button', { name: /SFTP/ }).click();
-  await expect(nav.getByRole('button', { name: /SFTP/ })).toHaveAttribute('aria-current', 'page');
-  await nav.getByRole('button', { name: /Vault/ }).click();
+  // File explorers are session tabs, opened from the new-tab flow of Connections.
+  await expect(nav.getByRole('button')).toHaveCount(3);
+  await nav.getByRole('button', { name: /Connections/ }).click();
+  await page.getByRole('button', { name: 'New tab', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'New tab' })
+    .getByRole('button', { name: 'File explorer on this device' })
+    .click();
+  const files = page.getByRole('region', { name: 'This device' });
+  await expect(files.getByRole('option', { name: /^Documents/ })).toBeVisible();
+  // Split: one pane at a time, switched from the bar above them.
+  await files.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Split right', exact: true }).click();
+  const panes = page.getByRole('tablist', { name: 'Panes' });
+  await expect(panes.getByRole('tab')).toHaveCount(2);
+  await panes.getByRole('tab').nth(1).click();
+  await page
+    .getByRole('region', { name: 'This device' })
+    .filter({ visible: true })
+    .getByRole('button', { name: 'Close pane' })
+    .click();
+  await expect(panes).toHaveCount(0);
+  // The session bar's back button (the pane has one of its own for the folder history).
+  await page.getByRole('button', { name: 'Back' }).first().click();
+  await expect(page.getByRole('button', { name: /^This device: you/ })).toBeVisible();
+  await nav.getByRole('button', { name: /Home/ }).click();
 
   // A session: tab actions and the side panel (as a sheet).
   await page
@@ -814,7 +902,8 @@ test('number settings keep what is typed until it is done', async ({ page, isMob
   await unlock(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('font');
-  const size = page.getByLabel('Font size', { exact: true });
+  // The terminal's (the editor has a font size of its own further down).
+  const size = page.getByLabel('Font size', { exact: true }).first();
   // Typed key by key: `1` on the way to `16` must not jump to the smallest size.
   await size.click();
   await size.press('Control+a');
@@ -905,4 +994,80 @@ test('resets a changed shortcut, one at a time or all at once', async ({ page, i
   await page.getByRole('button', { name: 'Reset all shortcuts' }).click();
   await expect(added).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reset all shortcuts' })).toHaveCount(0);
+});
+
+test('scrolls the tab bar with the mouse wheel, with or without Shift', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'phones list tabs instead of a tab bar');
+  await unlock(page);
+  await page.setViewportSize({ width: 900, height: 700 });
+  const strip = page.locator('[data-tab-strip]');
+  // A few tabs show their titles; more shrink to their icons before the bar scrolls.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Shift+t');
+  await expect(strip.getByRole('tab')).toHaveCount(3);
+  await expect(strip.getByRole('tab').first().locator('span').first()).toBeVisible();
+  for (let i = 0; i < 27; i++) await page.keyboard.press('Control+Shift+t');
+  await expect(strip.getByRole('tab')).toHaveCount(30);
+  // The active (newest) tab is in view.
+  await expect(strip.getByRole('tab', { selected: true })).toBeInViewport();
+  const scrollLeft = () => strip.evaluate((el) => el.scrollLeft);
+  await strip.evaluate((el) => {
+    el.scrollLeft = 0;
+  });
+  await strip.hover();
+  // The wheel alone…
+  await page.mouse.wheel(0, 200);
+  await expect.poll(scrollLeft).toBeGreaterThan(0);
+  // …and with Shift (sideways), back.
+  const before = await scrollLeft();
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, -200);
+  await page.keyboard.up('Shift');
+  await expect.poll(scrollLeft).toBeLessThan(before);
+});
+
+test('renames a tab from its menu, typing straight into the name', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones rename from the tab list');
+  await unlock(page);
+  await page.keyboard.press('Control+Shift+t');
+  const tab = page.locator('[data-tab-strip] [role="tab"]').first();
+  await expect(tab).toBeVisible();
+  await tab.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /Rename/ }).click();
+  const input = page.getByRole('textbox', { name: 'Rename tab' });
+  // The menu gives the keyboard back to the tab as it closes: the name field takes it again.
+  await expect(input).toBeFocused();
+  await page.keyboard.type('build box');
+  await page.keyboard.press('Enter');
+  await expect(
+    page.locator('[data-tab-strip]').getByRole('tab', { name: /build box/ }),
+  ).toBeVisible();
+});
+
+test('ctrl+b shows and hides the project explorer from a terminal', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page.keyboard.press('Control+Shift+t');
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          (window as unknown as { __terminalText: () => string }).__terminalText(),
+        ),
+      { timeout: 10_000 },
+    )
+    .toContain('$');
+  await page.locator('.xterm-helper-textarea').first().focus();
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  // No block selected: Ctrl+B is the explorer's key, as in the editor (a selected block
+  // is bookmarked instead).
+  await page.keyboard.press('Control+b');
+  await expect(explorer).toBeVisible();
+  await page.keyboard.press('Control+b');
+  await expect(explorer).toBeHidden();
+  await expect
+    .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.xterm'))))
+    .toBe(true);
 });

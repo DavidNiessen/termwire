@@ -9,7 +9,7 @@ import { queryClient } from '@/lib/queries';
 import { caseInsensitiveDir, findConflicts, fsKey, type DropOp, type DropTarget } from './dnd';
 import { baseName } from './paths';
 import { askConflict, askDelete } from './SftpDialogs';
-import { useSftpStore, type PaneSource } from './store';
+import { paneOf, type PaneSource } from './store';
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
@@ -18,8 +18,6 @@ export function toFsSource(s: PaneSource) {
     ? ({ type: 'local' } as const)
     : ({ type: 'remote', hostId: s.hostId } as const);
 }
-
-export const LOCAL: PaneSource = { kind: 'local', path: null };
 
 export function refreshListings(): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: ['sftp'] });
@@ -97,7 +95,7 @@ export function dropInto(
   target: DropTarget,
   op: DropOp,
 ): Promise<boolean> {
-  const to = useSftpStore.getState()[target.side];
+  const to = paneOf(target.paneId);
   if (!to) return Promise.resolve(false);
   return op === 'move'
     ? moveInto(from, paths, target.path)

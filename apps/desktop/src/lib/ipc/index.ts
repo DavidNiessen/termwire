@@ -42,8 +42,6 @@ export type SnippetPackage = B.SnippetPackage_Serialize;
 export type PortForwardRule = B.PortForwardRule_Serialize;
 export type ForwardKind = B.ForwardKind;
 export type KnownHost = B.KnownHost_Serialize;
-export type WorkspaceTemplate = B.WorkspaceTemplate_Serialize;
-export type WorkspacePane = B.WorkspacePane_Serialize;
 export type ResolvedConfig = B.ResolvedConfig_Serialize;
 export type VaultStatus = B.VaultStatus_Serialize;
 export type VaultEntry = B.VaultEntry_Serialize;
@@ -77,6 +75,38 @@ export type ImportFormat = B.ImportFormat;
 export type ImportSummary = B.ImportSummary;
 export type FileEntry = B.FileEntry;
 export type FsListing = B.FsListing;
+export type FsSource = B.FsSource;
+export type GitStatus = B.GitStatus_Serialize;
+export type GitFile = B.GitFile_Serialize;
+export type GitChange = B.GitChange;
+export type GitBlameLine = B.GitBlameLine;
+export type GitLogEntry = B.GitLogEntry;
+export type GitRev = B.GitRev;
+export type GitBranch = B.GitBranch_Serialize;
+export type GitBranches = B.GitBranches_Serialize;
+export type TextFile = B.TextFile_Serialize;
+export type SaveMode = B.SaveMode;
+export type SaveRequest = B.SaveRequest_Deserialize;
+export type SavedFile = B.SavedFile_Serialize;
+export type ArchiveListing = B.ArchiveListing_Serialize;
+export type ArchiveEntry = B.ArchiveEntry_Serialize;
+export type ArchiveEntryKind = B.ArchiveEntryKind;
+export type ArchiveEntryContent = B.ArchiveEntryContent_Serialize;
+export type ArchiveExtractRequest = B.ArchiveExtractRequest_Deserialize;
+export type ArchiveExtractReport = B.ArchiveExtractReport;
+export type ArchiveSkipReason = B.ArchiveSkipReason;
+export type ArchiveProgress = B.ArchiveProgress;
+export type SearchEvent = B.SearchEvent_Deserialize;
+export type SearchMatch = B.SearchMatch;
+export type LspEvent = B.LspEvent_Deserialize;
+export type LspServerInfo = B.LspServerInfo_Serialize;
+export type LspPrefs = B.LspPrefs_Deserialize;
+export type LspServerPref = B.LspServerPref_Deserialize;
+export type LspSource = B.LspSource;
+export type LspManagedInfo = B.LspManagedInfo_Serialize;
+export type LspManagedStatus = B.LspManagedStatus_Serialize;
+export type LspInstallProgress = B.LspInstallProgress;
+export type LspInstallStep = B.LspInstallStep;
 export type Transfer = B.Transfer_Serialize;
 export type LogInfo = B.LogInfo;
 export type AiStatus = B.AiStatus;
@@ -85,11 +115,27 @@ export type AgentSettings = B.AgentSettings_Serialize;
 export type AgentClientConfig = B.AgentClientConfig_Serialize;
 export type AgentApprovalRequest = B.AgentApprovalRequest_Serialize;
 export type AgentDecision = B.AgentDecision;
+export type AgentEditorRequest = B.AgentEditorRequest_Serialize;
+export type AgentEditorResponse = B.AgentEditorResponse_Deserialize;
+export type EditorOp = B.EditorOp_Serialize;
+export type EditorFile = B.EditorFile;
+export type EditorPosition = B.EditorPosition;
+export type EditorSelection = B.EditorSelection;
 export type AuditEntry = B.AuditEntry_Serialize;
 
 /** `true` when running inside the Tauri webview (as opposed to a plain browser). */
 export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+/** Whether the in-browser mock core answers (dev server, Playwright): no native dialogs. */
+export function isMockIpc(): boolean {
+  return typeof window !== 'undefined' && '__termwireMockIpc' in window;
+}
+
+/** Whether the system's file dialogs are available (the real app). */
+export function hasNativeDialogs(): boolean {
+  return isTauri() && !isMockIpc();
 }
 
 export function isCmdError(e: unknown): e is CmdError {

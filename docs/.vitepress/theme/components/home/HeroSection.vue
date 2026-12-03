@@ -8,8 +8,9 @@
  *    window rises, stands upright and grows to fill the stage; glass status chips fly out of it
  *    to the parts of the app they describe.
  * 2. Held full-size, the app shows three things in turn, each wiping in from the right with
- *    its own chips and caption: the terminal (command blocks, autocomplete, context bar), the
- *    vault's home view (hosts, groups, the omnibox) and the SFTP browser.
+ *    its own chips and caption: the terminal (command blocks, autocomplete, Termwire's prompt),
+ *    the editor beside it (a file opened from the terminal, the project explorer, git) and the
+ *    vault's home view (hosts, groups, the omnibox).
  *
  * Progress comes from the scroll engine as `--p` and every effect is CSS `calc()` on transform
  * and opacity. The pointer adds a small tilt (`--tx`/`--ty`) and moves a glare. Phones get a
@@ -18,13 +19,12 @@
  */
 import {
   ArrowDown,
-  ArrowLeftRight,
   ArrowRight,
   BookOpen,
+  Braces,
+  Columns2,
   Download,
   FileInput,
-  FilePenLine,
-  FolderSync,
   FolderTree,
   GitBranch,
   History,
@@ -32,7 +32,6 @@ import {
   Lock,
   Rows3,
   Search,
-  ShieldCheck,
   Sparkles,
 } from '@lucide/vue';
 import { withBase } from 'vitepress';
@@ -90,8 +89,8 @@ const SHOT_W = 2000;
 const SHOT_H = 1250;
 const SCREENS = [
   { name: 'terminal-pro', act: 1 },
-  { name: 'hosts', act: 2 },
-  { name: 'sftp', act: 3 },
+  { name: 'editor-pro', act: 2 },
+  { name: 'hosts', act: 3 },
 ] as const;
 const lifts = SCREENS.flatMap(({ name, act }) =>
   LIFTS[name].map((l, i) => ({
@@ -118,19 +117,19 @@ const ACTS = [
     kicker: 'The terminal',
     cmd: 'open terminal',
     lines: ['A terminal that', 'thinks ahead.'],
-    text: 'Command blocks, autocomplete for about 300 tools, history search and on-device AI, on every server you open.',
+    text: 'Command blocks, autocomplete for about 600 tools, your history at the prompt and on-device AI, on every server you open.',
+  },
+  {
+    kicker: 'The editor',
+    cmd: 'tw open app.ts',
+    lines: ['And the code', 'right beside it.'],
+    text: 'Files open in a pane next to the terminal, on this device or the server, with the project explorer, git and language servers.',
   },
   {
     kicker: 'The vault',
     cmd: 'open vault',
     lines: ['Every host,', 'one sealed vault.'],
     text: 'Groups pass their settings down, the omnibox connects to anything you type, and your old setup comes along.',
-  },
-  {
-    kicker: 'SFTP',
-    cmd: 'open sftp',
-    lines: ['And a full', 'SFTP client.'],
-    text: 'Files side by side, this device and any server. Transfers resume, and edits upload when you save.',
   },
 ];
 
@@ -143,16 +142,17 @@ const { shown, cursor, busy } = useTypist(
 /**
  * Chips: where each one rests on the window (percent of its box), how far it flies out when its
  * act ends (percent of the viewport), its depth, which act it belongs to (1: the terminal,
- * 2: SFTP) and when in that act it appears. Each sits next to the feature it names.
+ * 2: the editor, 3: the vault) and when in that act it appears. Each sits next to the feature
+ * it names.
  */
 const chips = [
   // Act one: the terminal.
   {
     icon: Rows3,
     title: 'Command blocks',
-    sub: 'exit status · duration',
-    x: 86,
-    y: 30,
+    sub: 'per command · failures in red',
+    x: 82,
+    y: 65,
     dx: 16,
     dy: -8,
     z: 150,
@@ -163,9 +163,9 @@ const chips = [
   {
     icon: ListTree,
     title: 'Autocomplete',
-    sub: '~300 tools · no AI needed',
-    x: 46,
-    y: 58,
+    sub: '~600 tools · no AI needed',
+    x: 45,
+    y: 93,
     dx: 4,
     dy: 14,
     z: 170,
@@ -175,8 +175,8 @@ const chips = [
   },
   {
     icon: History,
-    title: 'Ctrl+R history',
-    sub: 'fuzzy, newest first',
+    title: 'History at the prompt',
+    sub: '↑ or Ctrl+R · fuzzy',
     x: 30,
     y: 16,
     dx: -16,
@@ -190,8 +190,8 @@ const chips = [
     icon: Sparkles,
     title: '# ask in plain words',
     sub: 'on-device AI · off by default',
-    x: 78,
-    y: 74,
+    x: 76,
+    y: 36,
     dx: 14,
     dy: 14,
     z: 130,
@@ -201,10 +201,10 @@ const chips = [
   },
   {
     icon: GitBranch,
-    title: 'Context bar',
-    sub: 'directory · git branch',
-    x: 30,
-    y: 90,
+    title: 'Prompt chips',
+    sub: 'directory · branch · changes',
+    x: 16,
+    y: 80,
     dx: -12,
     dy: 10,
     z: 90,
@@ -212,7 +212,60 @@ const chips = [
     act: 1,
     tone: 'iris',
   },
-  // Act two: the vault's home view.
+  // Act two: the editor beside the terminal.
+  {
+    icon: Columns2,
+    title: 'Opens beside the terminal',
+    sub: 'tw open · ⌘/Ctrl+click a path',
+    x: 51,
+    y: 30,
+    dx: 0,
+    dy: 0,
+    z: 170,
+    d: 0.25,
+    act: 2,
+    tone: 'iris',
+  },
+  {
+    icon: FolderTree,
+    title: 'Project explorer',
+    sub: 'follows your cd · search, replace',
+    x: 10,
+    y: 44,
+    dx: 0,
+    dy: 0,
+    z: 130,
+    d: 0.35,
+    act: 2,
+    tone: 'mint',
+  },
+  {
+    icon: GitBranch,
+    title: 'Git, built in',
+    sub: 'gutter · blame · stage · commit',
+    x: 79,
+    y: 46,
+    dx: 0,
+    dy: 0,
+    z: 150,
+    d: 0.45,
+    act: 2,
+    tone: 'cyan',
+  },
+  {
+    icon: Braces,
+    title: 'Language servers',
+    sub: 'one click · pinned · hash-checked',
+    x: 62,
+    y: 91,
+    dx: 0,
+    dy: 0,
+    z: 120,
+    d: 0.55,
+    act: 2,
+    tone: 'rose',
+  },
+  // Act three: the vault's home view.
   {
     icon: Lock,
     title: 'Encrypted vault',
@@ -223,7 +276,7 @@ const chips = [
     dy: 0,
     z: 150,
     d: 0.2,
-    act: 2,
+    act: 3,
     tone: 'iris',
   },
   {
@@ -236,7 +289,7 @@ const chips = [
     dy: 0,
     z: 170,
     d: 0.3,
-    act: 2,
+    act: 3,
     tone: 'cyan',
   },
   {
@@ -249,7 +302,7 @@ const chips = [
     dy: 0,
     z: 130,
     d: 0.4,
-    act: 2,
+    act: 3,
     tone: 'mint',
   },
   {
@@ -262,61 +315,8 @@ const chips = [
     dy: 0,
     z: 120,
     d: 0.5,
-    act: 2,
-    tone: 'rose',
-  },
-  // Act three: SFTP.
-  {
-    icon: ArrowLeftRight,
-    title: 'Drag between panes',
-    sub: 'parallel · resumable',
-    x: 50,
-    y: 34,
-    dx: 0,
-    dy: 0,
-    z: 170,
-    d: 0.35,
-    act: 3,
-    tone: 'cyan',
-  },
-  {
-    icon: ShieldCheck,
-    title: 'Host key verified',
-    sub: 'mlkem768x25519-sha256',
-    x: 80,
-    y: 6,
-    dx: 0,
-    dy: 0,
-    z: 140,
-    d: 0.45,
-    act: 3,
-    tone: 'mint',
-  },
-  {
-    icon: FilePenLine,
-    title: 'Edit locally',
-    sub: 'uploads on save, never clobbers',
-    x: 30,
-    y: 64,
-    dx: 0,
-    dy: 0,
-    z: 120,
-    d: 0.55,
     act: 3,
     tone: 'rose',
-  },
-  {
-    icon: FolderSync,
-    title: 'Any host in your vault',
-    sub: 'or server to server',
-    x: 76,
-    y: 70,
-    dx: 0,
-    dy: 0,
-    z: 100,
-    d: 0.65,
-    act: 3,
-    tone: 'iris',
   },
 ];
 
@@ -376,11 +376,11 @@ onBeforeUnmount(() => {
 });
 
 /** The headline, accepted like an autocomplete suggestion, then the second line decrypts. */
-const HEADLINE = 'SSH, SFTP and a terminal';
+const HEADLINE = 'SSH, terminal and editor';
 const decryptAt = 820 + 24 * (HEADLINE.length - 1) + 200;
 /** The lede streams in like an answer from the local AI; key phrases then light up. */
 const LEDE =
-  'Connect to your servers over [SSH|cyan], move files over [SFTP|mint] and work in a [terminal|iris] with command blocks, autocomplete for about 300 tools and on-device AI. Hosts and keys live in an [end-to-end encrypted vault|rose]. No account, no telemetry.';
+  'Connect to your servers over [SSH|cyan], work in a [terminal|iris] with command blocks, autocomplete and on-device AI, and edit files beside it in a [code editor|mint] with git and language servers. Hosts and keys live in an [end-to-end encrypted vault|rose]. No account, no telemetry.';
 </script>
 
 <template>
@@ -440,16 +440,16 @@ const LEDE =
               />
               <img
                 class="screen s2"
-                :src="withBase('/screens/hosts-base.webp')"
-                alt="The vault's home view: groups, tagged host cards and the omnibox"
+                :src="withBase('/screens/editor-pro-base.webp')"
+                alt="A file opened from the terminal in an editor pane beside it, with its git changes marked, and the project explorer on the left"
                 width="2000"
                 height="1250"
                 loading="lazy"
               />
               <img
                 class="screen s3"
-                :src="withBase('/screens/sftp-base.webp')"
-                alt="The SFTP browser with this device and a server side by side"
+                :src="withBase('/screens/hosts-base.webp')"
+                alt="The vault's home view: groups, tagged host cards and the omnibox"
                 width="2000"
                 height="1250"
                 loading="lazy"
@@ -467,8 +467,8 @@ const LEDE =
             />
           </div>
           <PhoneMockup class="phone" shot="phone-terminal" :lazy="false" alt="" />
-          <PhoneMockup class="phone phone-2" shot="phone-hosts" alt="" />
-          <PhoneMockup class="phone phone-3" shot="phone-sftp" alt="" />
+          <PhoneMockup class="phone phone-2" shot="phone-editor" alt="" />
+          <PhoneMockup class="phone phone-3" shot="phone-hosts" alt="" />
           <div
             v-for="(c, i) in chips"
             :key="c.title"
@@ -541,8 +541,8 @@ const LEDE =
  * Timeline (p = pin progress):
  *   --a  0 → 1 over p 0 … 0.4     the copy leaves, the window stands up and grows (terminal)
  *   --ae           the same, eased out
- *   --b  0 → 1 over p 0.44 … 0.6  the vault's home view takes over
- *   --v  0 → 1 over p 0.68 … 0.84 the SFTP browser takes over
+ *   --b  0 → 1 over p 0.44 … 0.6  the editor takes over
+ *   --v  0 → 1 over p 0.68 … 0.84 the vault's home view takes over
  */
 .hero {
   --p: 0;
@@ -755,7 +755,7 @@ h1 .plx {
   object-fit: cover;
   object-position: top;
 }
-/* The vault view, then SFTP, cross-fade in beneath the parts that change over. */
+/* The editor, then the vault view, cross-fade in beneath the parts that change over. */
 .s2 {
   opacity: clamp(0, (var(--b) - 0.3) * 3, 1);
 }
@@ -1130,7 +1130,7 @@ h1 .plx {
     position: absolute;
     inset: 0;
   }
-  /* On a phone: the same frame, its screen cross-fading to the vault, then to SFTP. */
+  /* On a phone: the same frame, its screen cross-fading to the editor, then to the vault. */
   .phone-2 {
     opacity: clamp(0, var(--b) * 2.5 - 0.5, 1);
   }

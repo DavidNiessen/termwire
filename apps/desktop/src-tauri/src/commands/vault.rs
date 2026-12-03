@@ -962,6 +962,11 @@ async fn lock_inner(app: &tauri::AppHandle) {
     app.state::<crate::commands::files::FilesState>()
         .reset()
         .await;
+    app.state::<crate::commands::editor::EditorState>().reset();
+    app.state::<crate::commands::archive::ArchiveState>()
+        .reset();
+    app.state::<crate::media::MediaState>().reset();
+    app.state::<crate::lsp::LspState>().stop_all();
     app.state::<crate::commands::complete::CompletionState>()
         .clear();
     {

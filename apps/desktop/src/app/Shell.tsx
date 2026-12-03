@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The main window layout. Desktop and tablet use the custom title bar with tabs; phones use a
- * bottom tab bar (Vault · Connections · Settings) and a full-screen terminal.
+ * bottom tab bar (Vault · Connections · Settings) and full-screen session tabs.
  */
 import {
   ArrowLeft,
+  Code2,
   FolderOpen,
+  FolderTree,
+  House,
   LayoutGrid,
   Lock,
   MoreVertical,
   PanelRight,
   Plus,
   Search,
-  Server,
   Settings,
   SquareTerminal,
   X,
@@ -29,7 +31,7 @@ import { EMPTY } from '@/lib/empty';
 import type { VaultStatus } from '@/lib/ipc';
 import { isApple, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useGroups, useHosts, useSettings } from '@/lib/queries';
-import { SFTP_TAB, VAULT_TAB, useApp, type Tab } from '@/stores/app';
+import { VAULT_TAB, isHiddenPane, isPinnedTab, useApp, type Tab } from '@/stores/app';
 
 import { ForwardingView } from '../features/forwarding/ForwardingView';
 import { GroupInspector } from '../features/hosts/GroupInspector';
@@ -46,14 +48,19 @@ import { NewTabDialog } from '../features/palette/NewTabDialog';
 import {
   SHORTCUTS_DOC,
   actionFor,
+  editorKeeps,
   useKeymap,
   type ShortcutOverrides,
 } from '../features/palette/shortcuts';
 import { SettingsView } from '../features/settings/SettingsView';
-import { SftpView } from '../features/sftp/SftpView';
+import { ExplorerGlobals, ExplorerPane } from '../features/sftp/ExplorerView';
+import { LOCAL, openExplorer } from '../features/sftp/store';
 import { RunbooksView } from '../features/runbooks/RunbooksView';
 import { SnippetsView } from '../features/snippets/SnippetsView';
+import { ExplorerSidebar, ProjectExplorer } from '../features/explorer/ProjectExplorer';
+import { useExplorer } from '../features/explorer/store';
 import { TerminalSidePanel } from '../features/terminal/SidePanel';
+import { terminalAt, terminalRegistry } from '../features/terminal/registry';
 import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
 import { AgentApprovals } from '../features/agents/AgentApprovals';
 import { AiOffer } from '../features/ai/AiOffer';
@@ -75,10 +82,22 @@ import { useProfileSetup } from '../features/terminal/profiles';
 import { useTabRestore } from '../features/terminal/restore';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/terminal/settings';
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
-import { useTerminalFocusReturn } from '../features/terminal/focusReturn';
+import { useTabTitles } from '../features/terminal/tabTitle';
+import { toggleSettings, useFocusReturn } from '../features/focus/focusReturn';
+import { cycleRegion, flashPane, focusProjectExplorer, inOverlay } from '../features/focus/regions';
+import { setBroadcast } from '../features/workspaces/broadcast';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
+import { focusedPane, terminalOfTab } from '../features/workspaces/paneFocus';
 import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
+import { EditorPane } from '../features/editor/EditorPane';
+import { EditorMenuHost } from '../features/editor/editorMenu';
+import { QuickOpen } from '../features/editor/QuickOpen';
+import { closeDoc, takeClosedFile } from '../features/editor/documents';
+import { openInEditor } from '../features/editor/open';
+import { watchEditorTabs } from '../features/editor/lifecycle';
+import { useEditorRestore } from '../features/editor/restore';
+import { useEditor } from '../features/editor/store';
 import { SerialDialog } from '../features/terminal/SerialDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
@@ -136,6 +155,29 @@ function useShortcuts(onLock: () => void) {
       if (e.type !== 'keydown' || e.isComposing) return;
       const { keymap, recording } = useKeymap.getState();
       if (recording) return;
+      // App shortcuts win over the code editor's own keys, except those it needs for editing
+      // text (⌘D adds a cursor, Alt+↑/↓ move lines, Vim's control keys…).
+      if (editorKeeps(e, apple)) return;
+      // Find on a terminal tab opens the terminal's search wherever the keyboard is (its
+      // blocks, a pane header…), not the webview's own find bar. In the terminal itself and in
+      // text fields, they handle the key.
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      const ownKeys = target?.closest(
+        '.xterm, input, textarea, select, [contenteditable="true"], .monaco-editor',
+      );
+      if (!ownKeys && actionFor(e, keymap, apple, 'terminal') === 'search') {
+        const term = activeTerminal();
+        const handle = term ? terminalRegistry.get(term.id) : undefined;
+        if (handle) {
+          e.preventDefault();
+          e.stopPropagation();
+          handle.action('search');
+          return;
+        }
+      }
+      // In a terminal, the keys its shell or full-screen program edits with (Ctrl+W, Ctrl+K…
+      // outside Apple platforms) are theirs; the app's actions have Ctrl+Shift keys too.
+      if (target?.closest('.xterm') && terminalAt(target)?.keepsKey?.(e)) return;
       const s = useApp.getState();
       const action = actionFor(e, keymap, apple, 'global');
       let handled = true;
@@ -155,11 +197,19 @@ function useShortcuts(onLock: () => void) {
         case 'local':
           if (platform.localTerminal) sessions.openLocal();
           break;
+        case 'newExplorer':
+          openExplorer(LOCAL);
+          break;
         case 'closeTab': {
           const id = currentTabId();
           const tab = s.tabs.find((x) => x.id === id);
-          // In a split, Mod+W closes the focused pane, as in other terminal apps.
-          if (tab?.kind === 'workspace' && tab.focused && tab.panes.length > 1) {
+          const pane = id ? focusedPane(s.tabs, id) : null;
+          const doc = pane?.kind === 'editor' ? useEditor.getState().panes[pane.id]?.active : null;
+          // In an editor, Mod+W closes the file (the pane goes with its last file); in a split
+          // it closes the focused pane, as in other terminal apps.
+          if (pane && doc) {
+            void closeDoc(pane.id, doc);
+          } else if (tab?.kind === 'workspace' && tab.focused && tab.panes.length > 1) {
             requestClose(tab.id, tab.focused);
           } else if (id) requestClose(id);
           break;
@@ -168,7 +218,13 @@ function useShortcuts(onLock: () => void) {
         case 'splitDown': {
           const id = currentTabId();
           const kind = s.tabs.find((x) => x.id === id)?.kind;
-          if (id && (kind === 'terminal' || kind === 'workspace')) {
+          if (
+            id &&
+            (kind === 'terminal' ||
+              kind === 'explorer' ||
+              kind === 'editor' ||
+              kind === 'workspace')
+          ) {
             splitPane(id, action === 'splitRight' ? 'right' : 'bottom');
           } else handled = false;
           break;
@@ -176,17 +232,20 @@ function useShortcuts(onLock: () => void) {
         case 'nextPane':
         case 'prevPane': {
           const ws = activeSplit();
-          if (ws) s.cyclePane(ws.id, action === 'nextPane' ? 1 : -1);
-          else handled = false;
+          if (ws) {
+            s.cyclePane(ws.id, action === 'nextPane' ? 1 : -1);
+            flashPane(ws.id);
+          } else handled = false;
           break;
         }
-        // Pane keys only act in a split; elsewhere the key goes to the terminal.
+        // Pane keys only act in a split with a pane that way; elsewhere the key goes to the
+        // terminal (word movement), the editor or the file list.
         case 'focusPaneLeft':
         case 'focusPaneRight':
         case 'focusPaneUp':
         case 'focusPaneDown': {
           const ws = activeSplit();
-          if (ws) s.focusDirection(ws.id, PANE_DIRECTION[action]);
+          if (ws && s.focusDirection(ws.id, PANE_DIRECTION[action])) flashPane(ws.id);
           else handled = false;
           break;
         }
@@ -205,9 +264,24 @@ function useShortcuts(onLock: () => void) {
           else handled = false;
           break;
         }
-        case 'reopenTab':
-          s.reopenClosed();
+        case 'reopenTab': {
+          // In an editor, the file closed last comes back first; elsewhere the tab or pane
+          // closed last, else the file closed last (beside where you are).
+          const id = currentTabId();
+          const pane = id ? focusedPane(s.tabs, id) : null;
+          if (pane?.kind === 'editor') {
+            const ref = takeClosedFile();
+            if (ref) {
+              openInEditor({ ...ref, tabId: pane.id });
+              break;
+            }
+          }
+          if (!s.reopenClosed()) {
+            const ref = takeClosedFile();
+            if (ref) openInEditor(ref);
+          }
           break;
+        }
         case 'duplicateTab': {
           const term = activeTerminal();
           if (term) duplicate(term.id);
@@ -237,11 +311,20 @@ function useShortcuts(onLock: () => void) {
           onLock();
           break;
         case 'settings':
-          s.setSection('settings');
+          toggleSettings();
+          break;
+        // F6 / Shift+F6: the next or previous region of the window (dialogs keep the keyboard).
+        case 'nextRegion':
+        case 'prevRegion':
+          if (inOverlay(document.activeElement)) handled = false;
+          else cycleRegion(action === 'nextRegion' ? 1 : -1);
+          break;
+        case 'focusExplorer':
+          handled = focusProjectExplorer();
           break;
         case 'broadcast': {
-          const ws = s.tabs.find((x) => x.id === s.activeTab);
-          if (ws?.kind === 'workspace') s.updateTab(ws.id, { broadcast: !ws.broadcast });
+          const ws = activeSplit();
+          if (ws) setBroadcast(ws.id);
           break;
         }
         default: {
@@ -312,11 +395,13 @@ function Inspector() {
 /** All session tabs stay mounted (hidden when inactive) so terminals keep their state. */
 function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
   const sidePanelOpen = useApp((s) => s.sidePanelOpen);
+  const explorerOpen = useExplorer((s) => s.open);
+  const all = useApp((s) => s.tabs);
   const bp = useBreakpoint();
   return (
     <>
       {tabs.map((tab) => {
-        if (tab.kind === 'terminal' && tab.workspace) return null;
+        if (isHiddenPane(tab)) return null;
         const active = tab.id === activeTab;
         return (
           <div
@@ -324,7 +409,14 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
             className={cn('absolute inset-0 flex min-h-0', !active && 'invisible')}
             aria-hidden={!active}
           >
-            <div className="min-w-0 flex-1">
+            {active &&
+            explorerOpen &&
+            bp !== 'phone' &&
+            (tab.kind === 'terminal' || tab.kind === 'workspace' || tab.kind === 'editor') ? (
+              <ExplorerSidebar />
+            ) : null}
+            {/* The tab's panes: F6 gives the keyboard to the focused one (features/focus). */}
+            <div className="min-w-0 flex-1" data-region="main" data-region-tab={tab.id}>
               {tab.kind === 'terminal' ? (
                 // A tab or pane dragged onto a plain terminal tab splits it.
                 <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="h-full">
@@ -333,20 +425,34 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
               ) : null}
               {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
               {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
+              {tab.kind === 'explorer' ? (
+                // A tab or pane dragged onto a plain file explorer tab splits it.
+                <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
+                  <ExplorerPane pane={tab} />
+                </div>
+              ) : null}
+              {tab.kind === 'editor' ? (
+                // A tab or pane dragged onto an editor tab splits it.
+                <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
+                  <EditorPane tab={tab} active={active} />
+                </div>
+              ) : null}
             </div>
-            {active && sidePanelOpen && (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
+            {active &&
+            sidePanelOpen &&
+            bp !== 'phone' &&
+            (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
               // Beside the terminal on wide windows; over it on narrow ones, where the terminal
               // would otherwise be squeezed to a few columns.
               <div
+                data-region="sidePanel"
                 className={cn(
                   'flex',
                   bp !== 'desktop' && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl',
                 )}
               >
                 <TerminalSidePanel
-                  tabId={
-                    tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id
-                  }
+                  tabId={terminalOfTab(tab, all)?.id ?? tab.id}
                   hostId={tab.kind === 'terminal' ? tab.hostId : null}
                 />
               </div>
@@ -381,32 +487,34 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
             onVaultFlow={onVaultFlow}
             onStatus={onStatus}
           />
-          <div className="min-w-0 flex-1">
+          {/* The section (F6 and the Home tab give it the keyboard; Tab moves on into it). */}
+          <div className="min-w-0 flex-1 outline-none" data-region="main" tabIndex={-1}>
             <SectionView status={status} onStatus={onStatus} onImport={() => setImportOpen(true)} />
           </div>
           {showInspector && bp === 'desktop' ? (
-            <aside className="border-border bg-surface-1 glass animate-slide-in-right w-[380px] shrink-0 border-l">
+            <aside
+              data-region="inspector"
+              className="border-border bg-surface-1 glass animate-slide-in-right w-[380px] shrink-0 border-l"
+            >
               <Inspector />
             </aside>
           ) : null}
-        </div>
-        <div
-          className={cn('absolute inset-0', activeTab !== SFTP_TAB && 'invisible')}
-          aria-hidden={activeTab !== SFTP_TAB}
-        >
-          <SftpView />
         </div>
         <SessionArea tabs={tabs} activeTab={activeTab} />
         <TerminalLayer />
       </main>
       <PaneDragLayer />
+      <ExplorerGlobals />
       {showInspector && bp !== 'desktop' ? (
         <Sheet open onOpenChange={(o) => !o && select(null)} title="">
           <Inspector />
         </Sheet>
       ) : null}
       <SidePanelSheet />
+      <ExplorerSheet />
       <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
+      <QuickOpen />
+      <EditorMenuHost />
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />
@@ -417,7 +525,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
   );
 }
 
-type PhoneTab = 'vault' | 'connections' | 'sftp' | 'settings';
+type PhoneTab = 'vault' | 'connections' | 'settings';
 
 /**
  * The terminal side panel (snippets, history, themes, AI) where there is no room for it beside
@@ -427,9 +535,11 @@ function SidePanelSheet() {
   const { t } = useTranslation();
   const bp = useBreakpoint();
   const tab = useApp((s) => s.tabs.find((x) => x.id === s.activeTab));
+  const terminal = useApp((s) => terminalOfTab(tab, s.tabs));
   const open = useApp((s) => s.sidePanelOpen);
   const setOpen = useApp((s) => s.setSidePanelOpen);
-  if (bp === 'desktop' || !open || !tab || (tab.kind !== 'terminal' && tab.kind !== 'workspace'))
+  // Phones only: wider screens show the panel beside or over the terminal (SessionArea).
+  if (bp !== 'phone' || !open || !tab || (tab.kind !== 'terminal' && tab.kind !== 'workspace'))
     return null;
   return (
     <Sheet
@@ -440,9 +550,34 @@ function SidePanelSheet() {
     >
       <TerminalSidePanel
         variant="sheet"
-        tabId={tab.kind === 'workspace' ? (tab.focused ?? tab.panes[0] ?? tab.id) : tab.id}
+        tabId={terminal?.id ?? tab.id}
         hostId={tab.kind === 'terminal' ? tab.hostId : null}
       />
+    </Sheet>
+  );
+}
+
+/** The file explorer on phones: a bottom sheet (wider screens show it beside the terminal). */
+function ExplorerSheet() {
+  const { t } = useTranslation();
+  const bp = useBreakpoint();
+  const tab = useApp((s) => s.tabs.find((x) => x.id === s.activeTab));
+  const open = useExplorer((s) => s.open);
+  if (
+    bp !== 'phone' ||
+    !open ||
+    !tab ||
+    (tab.kind !== 'terminal' && tab.kind !== 'workspace' && tab.kind !== 'editor')
+  )
+    return null;
+  return (
+    <Sheet
+      open
+      onOpenChange={(o) => !o && useExplorer.getState().setOpen(false)}
+      title={t('explorer.label')}
+      hideTitle
+    >
+      <ProjectExplorer className="h-[70vh]" />
     </Sheet>
   );
 }
@@ -481,6 +616,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
   const { activeTab, activate, setNewTabOpen, setPaletteOpen, renameTab } = useApp();
   const sidePanelOpen = useApp((s) => s.sidePanelOpen);
   const setSidePanelOpen = useApp((s) => s.setSidePanelOpen);
+  const explorerOpen = useExplorer((s) => s.open);
   const active = tabs.find((x) => x.id === activeTab);
   const rename = () => {
     if (!active) return;
@@ -497,6 +633,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
     ...(active ? [{ separator: true as const }, ...tabItems] : []),
   ];
   const terminalLike = active?.kind === 'terminal' || active?.kind === 'workspace';
+  const explorerHere = terminalLike || active?.kind === 'editor';
   return (
     <div className="safe-top border-border bg-surface-1 glass relative z-10 flex shrink-0 items-center gap-1 border-b px-1.5 py-1">
       <BarButton label={t('common.back')} onClick={onBack}>
@@ -540,6 +677,15 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
           );
         })}
       </div>
+      {explorerHere ? (
+        <BarButton
+          label={t('explorer.toggle')}
+          pressed={explorerOpen}
+          onClick={() => useExplorer.getState().toggle()}
+        >
+          <FolderTree />
+        </BarButton>
+      ) : null}
       {terminalLike ? (
         <BarButton
           label={t('terminal.sidePanel')}
@@ -567,35 +713,28 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
 
 function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: ShellProps) {
   const { t } = useTranslation();
-  const { tabs, activeTab, activate, section, setSection, selected, select, setPaletteOpen } =
-    useApp();
+  const {
+    tabs,
+    activeTab,
+    activate,
+    section,
+    setSection,
+    selected,
+    select,
+    setPaletteOpen,
+    setNewTabOpen,
+  } = useApp();
   const hosts = useHosts().data ?? EMPTY;
   const [importOpen, setImportOpen] = useState(false);
   const [selectedPhoneTab, setPhoneTab] = useState<PhoneTab>('vault');
-  const sessionTabs = useMemo(
-    () => tabs.filter((x) => !(x.kind === 'terminal' && x.workspace)),
-    [tabs],
-  );
-  const inSession =
-    activeTab !== VAULT_TAB &&
-    activeTab !== SFTP_TAB &&
-    sessionTabs.some((x) => x.id === activeTab);
-  const inSftp = activeTab === SFTP_TAB;
+  const sessionTabs = useMemo(() => tabs.filter((x) => !isHiddenPane(x)), [tabs]);
+  const inSession = !isPinnedTab(activeTab) && sessionTabs.some((x) => x.id === activeTab);
 
-  // Opening Settings or SFTP from elsewhere (palette, shortcuts) switches to that tab.
-  const phoneTab: PhoneTab = inSftp
-    ? 'sftp'
-    : section === 'settings'
-      ? 'settings'
-      : selectedPhoneTab;
+  // Opening Settings from elsewhere (palette, shortcuts) switches to that tab.
+  const phoneTab: PhoneTab = section === 'settings' ? 'settings' : selectedPhoneTab;
 
   const go = (id: PhoneTab) => {
     setPhoneTab(id);
-    if (id === 'sftp') {
-      activate(SFTP_TAB);
-      return;
-    }
-    if (inSftp) activate(VAULT_TAB);
     if (id !== 'settings' && section === 'settings') setSection('hosts');
     if (id === 'settings') setSection('settings');
   };
@@ -632,7 +771,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
         </header>
       )}
       <main className="relative min-h-0 flex-1">
-        {!inSession && !inSftp ? (
+        {!inSession ? (
           <div className="absolute inset-0 flex flex-col">
             {phoneTab === 'vault' ? (
               <>
@@ -674,9 +813,14 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
               </>
             ) : phoneTab === 'connections' ? (
               <div className="flex h-full flex-col overflow-y-auto px-4 pt-5 pb-4">
-                <h1 className="font-display mb-4 text-[26px] leading-tight">
-                  {t('nav.connections')}
-                </h1>
+                <div className="mb-4 flex items-center gap-2">
+                  <h1 className="font-display min-w-0 flex-1 text-[26px] leading-tight">
+                    {t('nav.connections')}
+                  </h1>
+                  <BarButton label={t('tabs.new')} onClick={() => setNewTabOpen(true)}>
+                    <Plus />
+                  </BarButton>
+                </div>
                 {sessionTabs.length === 0 ? (
                   <EmptyState
                     icon={<SquareTerminal />}
@@ -702,13 +846,19 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                           >
                             {tab.kind === 'workspace' ? (
                               <LayoutGrid className="text-muted size-5" />
+                            ) : tab.kind === 'editor' ? (
+                              <Code2 className="text-muted size-5" />
+                            ) : tab.kind === 'explorer' ? (
+                              <FolderOpen className="text-muted size-5" />
                             ) : (
                               <OsIcon os={host?.os} />
                             )}
                             <span className="min-w-0 flex-1">
                               <span className="block truncate font-bold">{tab.title}</span>
                               <span className="text-subtle block text-xs">
-                                {tab.kind === 'terminal' ? t(`status.${tab.status}`) : tab.kind}
+                                {tab.kind === 'terminal'
+                                  ? t(`status.${tab.status}`)
+                                  : t(`tabs.kinds.${tab.kind}`)}
                               </span>
                             </span>
                           </button>
@@ -731,23 +881,17 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
         ) : null}
         <SessionArea tabs={sessionTabs} activeTab={inSession ? activeTab : ''} />
         <TerminalLayer />
-        {inSftp ? (
-          <div className="absolute inset-0 flex flex-col">
-            <SftpView />
-          </div>
-        ) : null}
       </main>
       {!inSession ? (
         <nav
           aria-label={t('nav.main')}
           className="relative z-10 shrink-0 px-3 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.625rem)]"
         >
-          <div className="bg-surface-1 glass border-border grid grid-cols-4 gap-1 rounded-[26px] border p-1.5 shadow-[var(--shadow)]">
+          <div className="bg-surface-1 glass border-border grid grid-cols-3 gap-1 rounded-[26px] border p-1.5 shadow-[var(--shadow)]">
             {(
               [
-                ['vault', <Server key="v" />, t('tabs.vault')],
+                ['vault', <House key="v" />, t('tabs.vault')],
                 ['connections', <SquareTerminal key="c" />, t('nav.connections')],
-                ['sftp', <FolderOpen key="f" />, t('tabs.sftp')],
                 ['settings', <Settings key="s" />, t('nav.settings')],
               ] as const
             ).map(([id, icon, label]) => (
@@ -784,7 +928,11 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
         </Sheet>
       ) : null}
       <SidePanelSheet />
+      <ExplorerSheet />
+      <ExplorerGlobals />
       <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
+      <QuickOpen />
+      <EditorMenuHost />
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />
@@ -800,9 +948,12 @@ export function Shell(props: ShellProps) {
   const platform = usePlatform();
   useShortcuts(props.onLock);
   useTerminalSettingsMigration();
-  useTerminalFocusReturn();
+  useFocusReturn();
   useTabRestore();
+  useTabTitles();
   useProfileSetup(platform.localTerminal);
   useLaunchRequests();
+  useEffect(() => watchEditorTabs(), []);
+  useEditorRestore();
   return bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />;
 }

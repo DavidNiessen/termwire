@@ -607,7 +607,7 @@ mod tests {
     }
 
     #[test]
-    fn fig_specs_cover_warps_full_list() {
+    fn fig_specs_cover_the_common_tools() {
         let fig = SpecSet::from_json(FIG_JSON).unwrap();
         assert!(fig.len() >= 280, "{}", fig.len());
         let set = SpecSet::builtin();

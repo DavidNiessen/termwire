@@ -1,0 +1,522 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Git in the editor and the project explorer's source control view against the mock core: `~/Projects/site` is a repository on `main` with a
+ * changed `app.ts` (not staged), a staged `style.css` and an untracked `TODO.md`
+ * (`src/lib/ipc/mockFs.ts`), and two commits by Grace Hopper and Ada Lovelace.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+// The packaged app freezes Object.prototype (tauri.conf.json): Monaco must cope.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.freeze(Object.prototype);
+  });
+});
+
+const HOME = '/home/you';
+const SITE = `${HOME}/Projects/site`;
+
+async function unlock(page: Page) {
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('button', { name: /api-prod-eu-1/ }).first()).toBeVisible();
+}
+
+/** Runs a command palette entry and answers its path prompt. */
+/** Turns auto save off, as if chosen in Settings → Editor (it is on by default). */
+async function autoSaveOff(page: Page) {
+  await page.evaluate(
+    (value) =>
+      (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__.invoke('save_settings', { name: 'editor', value, deviceOnly: false }),
+    { autoSave: 'off', autoSaveChosen: true },
+  );
+}
+
+async function paletteOpen(page: Page, command: 'Open file', path: string) {
+  await page.keyboard.press('Control+Shift+p');
+  await page.locator('[cmdk-input]').fill(command);
+  await page.keyboard.press('Enter');
+  await page.getByLabel('File path').fill(path);
+  await page.keyboard.press('Enter');
+}
+
+const docTab = (page: Page, name: string) =>
+  page.locator('[data-doc-tab]:visible', { hasText: name });
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Project explorer' });
+const explorer = (page: Page) => panel(page).getByRole('tree', { name: 'Files' });
+const changes = (page: Page) => page.getByRole('tree', { name: 'Changes' });
+const terminalText = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+
+/** A terminal in the repository with the project explorer beside it. */
+async function inSite(page: Page) {
+  await page.keyboard.press('Control+Shift+t');
+  await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
+  await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+  await page.keyboard.type('cd Projects/site\n');
+  await page.getByRole('button', { name: 'Project explorer' }).click();
+  await expect(explorer(page)).toContainText('style.css');
+}
+
+/** The project explorer's source control view. */
+async function sourceControl(page: Page) {
+  await panel(page)
+    .getByRole('tab', { name: /^Source control/ })
+    .click();
+  await expect(changes(page)).toBeVisible();
+}
+const row = (page: Page, name: string) =>
+  explorer(page).locator(`[data-tree-path="${SITE}/${name}"]`);
+const editorLines = (page: Page) => page.locator('.monaco-editor .view-lines').first();
+
+/** Runs command palette entry `label` (Mod+Shift+P: in the code editor, Mod+K starts chords). */
+async function runPalette(page: Page, label: string) {
+  await page.keyboard.press('Control+Shift+p');
+  await page.locator('[cmdk-input]').fill(label);
+  await page.keyboard.press('Enter');
+}
+
+/** Clicks button `action` of file `path` in a group of the Changes view (shown on hover). */
+async function rowAction(group: Locator, path: string, action: string) {
+  const r = group.locator(`[data-git-file="${path}"]`);
+  await r.hover();
+  await r.locator(`[data-git-action="${action}"]`).click();
+}
+
+/** Clicks button `action` of a group's header (shown on hover). */
+async function groupAction(group: Locator, action: string) {
+  const button = group.locator(`[data-git-action="${action}"]`);
+  await group.locator('> div').first().hover();
+  await button.click();
+}
+
+test.describe('git', () => {
+  test.skip(({ isMobile }) => isMobile, 'needs a hardware keyboard');
+
+  test('shows the branch and decorates changed files', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+
+    await expect(row(page, 'app.ts').locator('[data-git-letter="M"]')).toBeVisible();
+    await expect(row(page, 'style.css').locator('[data-git-letter="M"]')).toBeVisible();
+    await expect(row(page, 'TODO.md').locator('[data-git-letter="U"]')).toBeVisible();
+    await expect(row(page, 'index.html').locator('[data-git-letter]')).toHaveCount(0);
+    await expect(row(page, 'app.ts')).toHaveAttribute('title', `${SITE}/app.ts`);
+
+    // The source control view's tab counts the changed files; the view shows the branch.
+    await expect(panel(page).getByRole('tab', { name: 'Source control, 3' })).toBeVisible();
+    await sourceControl(page);
+    await expect(panel(page).locator('[data-git-branch="main"]')).toBeVisible();
+    await expect(panel(page)).toContainText('↑1');
+  });
+
+  test('lists changes and compares a file with its staged version', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const view = changes(page);
+    const staged = view.getByRole('treeitem', { name: 'Staged Changes' });
+    const unstaged = view.getByRole('treeitem', { name: 'Changes', exact: true });
+    await expect(staged.locator('[data-git-file="style.css"]')).toBeVisible();
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await expect(unstaged.locator('[data-git-file="TODO.md"]')).toContainText('U');
+    await expect(staged.locator('[data-git-file]')).toHaveCount(1);
+
+    // Unstaged: the staged version (left) against the file (right), beside the terminal.
+    await unstaged.locator('[data-git-file="app.ts"]').getByRole('button').first().click();
+    await expect(docTab(page, 'app.ts (Working Tree)')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-editor-pane]:visible')).toHaveCount(1);
+    await expect(page.locator('[data-terminal-slot]').filter({ visible: true })).toHaveCount(1);
+    const diff = page.locator('.monaco-diff-editor:visible');
+    await expect(diff.locator('.editor.original')).toContainText('latency: number');
+    await expect(diff.locator('.editor.modified')).toContainText('export function summary');
+
+    // Staged: the last commit against the staged version, in the same editor pane.
+    await staged.locator('[data-git-file="style.css"]').getByRole('button').first().click();
+    await expect(docTab(page, 'style.css (Staged)')).toHaveAttribute('aria-selected', 'true');
+    await expect(diff.locator('.editor.modified')).toContainText('.title');
+    // Closing it goes back to the previous comparison.
+    await page.locator('[data-close-doc="style.css (Staged)"]').click();
+    await expect(docTab(page, 'app.ts (Working Tree)')).toHaveAttribute('aria-selected', 'true');
+    await expect(diff.locator('.editor.original')).toContainText('latency: number');
+
+    // Untracked: the file itself.
+    await unstaged.locator('[data-git-file="TODO.md"]').getByRole('button').first().click();
+    await expect(docTab(page, 'TODO.md')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-editor-pane]:visible')).toHaveCount(1);
+  });
+
+  test('marks changed lines in the gutter and follows edits and saves', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await row(page, 'app.ts').dblclick();
+    await expect(editorLines(page)).toContainText('interface Check');
+    const gutter = page.locator('.monaco-editor:visible .margin');
+    await expect(gutter.locator('.tw-git-modified')).toHaveCount(1);
+    await expect(gutter.locator('.tw-git-added').first()).toBeVisible();
+
+    await row(page, 'index.html').click();
+    await expect(editorLines(page)).toContainText('All systems operational');
+    await expect(gutter.locator('.tw-git-gutter')).toHaveCount(0);
+    await editorLines(page).click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('Enter');
+    await expect(gutter.locator('.tw-git-added')).toHaveCount(1);
+    await page.keyboard.press('Control+s');
+    await expect(row(page, 'index.html').locator('[data-git-letter="M"]')).toBeVisible();
+    await expect(docTab(page, 'index.html').locator('[data-git-letter="M"]')).toBeVisible();
+  });
+
+  test('stages, unstages and discards files', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const view = changes(page);
+    const staged = view.getByRole('treeitem', { name: 'Staged Changes' });
+    const unstaged = view.getByRole('treeitem', { name: 'Changes', exact: true });
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toBeVisible();
+
+    // One file: stage it, then unstage it again.
+    await rowAction(unstaged, 'app.ts', 'stage');
+    await expect(staged.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toHaveCount(0);
+    await rowAction(staged, 'app.ts', 'unstage');
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await expect(staged.locator('[data-git-file]')).toHaveCount(1);
+
+    // A whole group.
+    await groupAction(unstaged, 'stage-all');
+    await expect(staged.locator('[data-git-file]')).toHaveCount(3);
+    await expect(unstaged).toHaveCount(0);
+    await groupAction(staged, 'unstage-all');
+    await expect(staged).toHaveCount(0);
+    await expect(unstaged.locator('[data-git-file]')).toHaveCount(3);
+
+    // Discarding asks first; cancelling keeps the change.
+    await rowAction(unstaged, 'app.ts', 'discard');
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(dialog).toContainText('Discard the changes of app.ts?');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await rowAction(unstaged, 'app.ts', 'discard');
+    await dialog.getByRole('button', { name: 'Discard Changes' }).click();
+    await expect(unstaged.locator('[data-git-file="app.ts"]')).toHaveCount(0);
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await expect(row(page, 'app.ts').locator('[data-git-letter]')).toHaveCount(0);
+    await sourceControl(page);
+
+    // An untracked file is deleted.
+    await rowAction(unstaged, 'TODO.md', 'discard');
+    await expect(dialog).toContainText('untracked file or folder is deleted');
+    await dialog.getByRole('button', { name: 'Delete' }).click();
+    await expect(view.locator('[data-git-file="TODO.md"]')).toHaveCount(0);
+  });
+
+  test('commits what is staged and amends the last commit', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const view = changes(page);
+    const staged = view.getByRole('treeitem', { name: 'Staged Changes' });
+    const unstaged = view.getByRole('treeitem', { name: 'Changes', exact: true });
+    await expect(staged.locator('[data-git-file="style.css"]')).toBeVisible();
+    const message = page.getByRole('textbox', { name: 'Commit message' });
+    const commit = page.getByRole('button', { name: 'Commit', exact: true });
+    await expect(commit).toBeDisabled();
+
+    await message.fill('Style the title');
+    await expect(commit).toBeEnabled();
+    await message.press('Control+Enter');
+    await expect(
+      page.locator('[data-sonner-toast]').getByText(/^Committed [0-9a-f]{7}$/),
+    ).toBeVisible();
+    await expect(staged).toHaveCount(0);
+    await expect(message).toHaveValue('');
+    await expect(panel(page)).toContainText('↑2');
+
+    // Amend: an empty message keeps the last one.
+    await rowAction(unstaged, 'app.ts', 'stage');
+    await expect(staged.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await page.getByLabel('Amend last commit').check();
+    await page.getByRole('button', { name: 'Amend', exact: true }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText(/Amended the last commit/),
+    ).toBeVisible();
+    await expect(staged).toHaveCount(0);
+
+    // The new commit is in the file's history, under its kept message.
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await row(page, 'app.ts').dblclick();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await editorLines(page).click();
+    await runPalette(page, 'File History');
+    const history = page.getByRole('dialog');
+    await expect(history.locator('[data-git-commit]').first()).toContainText('Style the title');
+  });
+
+  test('shows who last changed the current line', async ({ page }) => {
+    await unlock(page);
+    // Blame of unsaved edits (auto save would save them a moment later).
+    await autoSaveOff(page);
+    await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    const blame = page.locator('.monaco-editor:visible .tw-git-blame');
+    // The note's text (Monaco may draw a long note in several pieces).
+    const note = page.locator('.monaco-editor:visible .view-line', {
+      has: page.locator('.tw-git-blame'),
+    });
+    await editorLines(page).click();
+    await page.keyboard.press('Control+Home');
+    await expect(blame.first()).toBeVisible();
+    await expect(note).toContainText('Grace Hopper');
+    await expect(note).toContainText('Start the status page');
+    // Line 4 is changed and not committed.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+    await expect(note).toContainText('You, not committed yet');
+
+    // An edited line shows nothing; unchanged lines still do.
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type('// ');
+    await expect(blame).toHaveCount(0);
+    await page.keyboard.press('ArrowDown');
+    await expect(note).toContainText('Grace Hopper');
+
+    // Taking the edit out again brings it back (the document still has unsaved changes).
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Delete');
+    await expect(editorLines(page)).toContainText('interface Check {');
+    await expect(note).toContainText('Grace Hopper');
+  });
+
+  test('keeps the cursor before the blame note', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    const blame = page.locator('.monaco-editor:visible .tw-git-blame');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+Home');
+    // (The note may be drawn in two parts: its leading gap and its text.)
+    await expect(blame.first()).toBeVisible();
+    // A click far right of the line's end, with the note shown: the cursor goes to the end of
+    // the text, not past the note. (The note is drawn again after a short wait: retry until
+    // it holds still.)
+    await expect(async () => {
+      const note = await blame.last().boundingBox({ timeout: 1000 });
+      if (!note) throw new Error('no blame note');
+      await page.mouse.click(note.x + note.width + 40, note.y + note.height / 2);
+      const cursor = await page
+        .locator('.monaco-editor:visible .cursor')
+        .first()
+        .boundingBox({ timeout: 1000 });
+      if (!cursor) throw new Error('no cursor');
+      const gap = await blame.first().boundingBox({ timeout: 1000 });
+      expect(cursor.x).toBeLessThanOrEqual((gap ?? note).x + 1);
+      // Right at the end of the text, not further on (a gap before the note must not move it).
+      const textEnd = await page.evaluate(() => {
+        const line = document.querySelector('.monaco-editor .view-line');
+        const spans = [...(line?.querySelectorAll(':scope > span > span') ?? [])].filter(
+          (el) => !el.classList.contains('tw-git-blame') && el.textContent.trim() !== '',
+        );
+        return spans.at(-1)?.getBoundingClientRect().right ?? 0;
+      });
+      expect(Math.abs(cursor.x - textEnd)).toBeLessThan(4);
+    }).toPass({ timeout: 15_000 });
+
+    // On an empty line (line 6) the cursor stays at the start of the line, before the note.
+    const lineStart = await page.evaluate(
+      () => document.querySelector('.monaco-editor .view-lines')?.getBoundingClientRect().left ?? 0,
+    );
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
+    await expect(page.getByText('Ln 6, Col 1')).toBeVisible();
+    await expect(async () => {
+      await expect(blame.first()).toBeVisible();
+      const cursor = await page
+        .locator('.monaco-editor:visible .cursor')
+        .first()
+        .boundingBox({ timeout: 1000 });
+      if (!cursor) throw new Error('no cursor');
+      expect(Math.abs(cursor.x - lineStart)).toBeLessThan(4);
+    }).toPass({ timeout: 15_000 });
+  });
+
+  test('compares a version from the file history with the file', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await runPalette(page, 'File History');
+    const history = page.getByRole('dialog');
+    const items = history.locator('[data-git-commit]');
+    await expect(items).toHaveCount(2);
+    await expect(items.first()).toContainText('Show the uptime of every check');
+    await expect(items.first()).toContainText('Ada Lovelace');
+    await expect(items.nth(1)).toContainText('Start the status page');
+
+    await items.nth(1).click();
+    const tab = page.locator('[data-doc-tab]:visible', { hasText: '↔ Working Tree' });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toContainText(/app\.ts \([0-9a-f]{7} ↔ Working Tree\)/);
+    const diff = page.locator('.monaco-diff-editor:visible');
+    await expect(diff.locator('.editor.original')).toContainText('latency: number');
+    await expect(diff.locator('.editor.modified')).toContainText('export function summary');
+  });
+
+  test('switches branches from the branch picker', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    // An open file follows the branch.
+    await row(page, 'index.html').click();
+    await expect(editorLines(page)).toContainText('All systems operational');
+    await sourceControl(page);
+    const branchLine = (name: string) => panel(page).locator(`[data-git-branch="${name}"]`);
+
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    const picker = page.getByRole('dialog', { name: 'Switch Branch' });
+    const item = (name: string) => picker.locator(`[data-git-branch-item="${name}"]`);
+    await expect(item('main')).toContainText('current');
+    await expect(item('main')).toContainText('origin/main');
+    await expect(item('fix/typo')).toBeVisible();
+    await expect(item('feature/dark-mode')).toBeVisible();
+    await expect(item('origin/release/1.0')).toBeVisible();
+    await expect(picker.getByRole('group', { name: 'Remote Branches' })).toContainText(
+      'origin/feature/dark-mode',
+    );
+
+    // Typing filters; Enter switches.
+    await picker.locator('[cmdk-input]').fill('typo');
+    await expect(item('main')).toHaveCount(0);
+    await expect(item('fix/typo')).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(item('fix/typo')).toHaveAttribute('data-selected', 'true');
+    await page.keyboard.press('Enter');
+    await expect(picker).toBeHidden();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Switched to fix/typo'),
+    ).toBeVisible();
+    await expect(branchLine('fix/typo')).toBeVisible();
+    await expect(editorLines(page)).toContainText('All systems go');
+    // Changes the branch does not touch come along.
+    await expect(changes(page).locator('[data-git-file="app.ts"]')).toBeVisible();
+
+    // A remote branch becomes a local branch that tracks it.
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await picker.locator('[cmdk-input]').fill('release');
+    await item('origin/release/1.0').click();
+    await expect(branchLine('release/1.0')).toBeVisible();
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await expect(item('release/1.0')).toContainText('current');
+    await expect(item('release/1.0')).toContainText('origin/release/1.0');
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+  });
+
+  test('creates branches', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const openPicker = () =>
+      panel(page)
+        .getByRole('button', { name: /^Switch branch/ })
+        .click();
+    const branchLine = (name: string) => panel(page).locator(`[data-git-branch="${name}"]`);
+    const nameField = page.getByRole('textbox', { name: 'Branch name' });
+    const create = page.getByRole('button', { name: 'Create Branch' });
+
+    // What was typed in the filter becomes the name.
+    await openPicker();
+    await page.locator('[cmdk-input]').fill('topic/idea');
+    await expect(page.locator('[data-git-branch-action="create"]')).toContainText(
+      'Create new branch “topic/idea”…',
+    );
+    await page.keyboard.press('Enter');
+    await expect(nameField).toHaveValue('topic/idea');
+    await expect(page.getByRole('dialog')).toContainText('The branch starts at main');
+    await nameField.press('Enter');
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Created branch topic/idea and switched to it'),
+    ).toBeVisible();
+    await expect(branchLine('topic/idea')).toBeVisible();
+
+    // Names git does not allow, or that a branch has, are refused as they are typed.
+    await openPicker();
+    await page.locator('[data-git-branch-action="create"]').click();
+    await nameField.fill('bad..name');
+    await expect(page.getByText('Git does not allow this name')).toBeVisible();
+    await expect(create).toBeDisabled();
+    await nameField.fill('main');
+    await expect(page.getByText('A branch with this name already exists.')).toBeVisible();
+    await expect(create).toBeDisabled();
+
+    // From another branch.
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.locator('[data-git-branch-action="create-from"]').click();
+    await expect(page.getByRole('dialog', { name: 'Create New Branch From…' })).toBeVisible();
+    await page.locator('[data-git-branch-item="fix/typo"]').click();
+    await expect(page.getByRole('dialog')).toContainText('The branch starts at fix/typo');
+    await nameField.fill('typo-2');
+    await create.click();
+    await expect(branchLine('typo-2')).toBeVisible();
+    await openPicker();
+    await expect(page.locator('[data-git-branch-item="typo-2"]')).toContainText('current');
+    await expect(page.locator('[data-git-branch-item="topic/idea"]')).toBeVisible();
+  });
+
+  test('offers to stash local changes that are in the way', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const switchTo = async (filter: string) => {
+      await panel(page)
+        .getByRole('button', { name: /^Switch branch/ })
+        .click();
+      await page.locator('[cmdk-input]').fill(filter);
+      await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    };
+    const blocked = page.getByRole('dialog', {
+      name: 'Local changes are in the way of feature/dark-mode',
+    });
+
+    // The branch changes app.ts, which has changes: git refuses, nothing changes.
+    await switchTo('dark');
+    await expect(blocked).toContainText('app.ts');
+    await blocked.getByRole('button', { name: 'Cancel' }).click();
+    await expect(blocked).toBeHidden();
+    await expect(panel(page).locator('[data-git-branch="main"]')).toBeVisible();
+    await expect(changes(page).locator('[data-git-file="app.ts"]')).toBeVisible();
+
+    // Stash and switch: the changes (untracked files too) go to the stash.
+    await switchTo('dark');
+    await blocked.getByRole('button', { name: 'Stash and Switch' }).click();
+    const toast = page.locator('[data-sonner-toast]', { hasText: 'Switched to feature/dark-mode' });
+    await expect(toast).toBeVisible();
+    await expect(toast).toContainText('git stash pop');
+    await expect(panel(page).locator('[data-git-branch="feature/dark-mode"]')).toBeVisible();
+    await expect(panel(page).getByText('No changes.')).toBeVisible();
+  });
+
+  test('says when a folder is not in a repository', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+Shift+t');
+    await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+    await page.keyboard.type('cd Documents\n');
+    await page.getByRole('button', { name: 'Project explorer' }).click();
+    await expect(explorer(page)).toContainText('notes.md');
+    await panel(page)
+      .getByRole('tab', { name: /^Source control/ })
+      .click();
+    await expect(page.getByText('This folder is not in a git repository')).toBeVisible();
+    await expect(panel(page).locator('[data-git-branch]')).toHaveCount(0);
+  });
+});

@@ -13,13 +13,14 @@
  */
 import { create } from 'zustand';
 
-export type ShortcutGroup = 'tabs' | 'app' | 'terminal' | 'workspaces';
+export type ShortcutGroup = 'tabs' | 'app' | 'navigation' | 'terminal' | 'workspaces' | 'editor';
 
 /**
  * `global` shortcuts work everywhere; `terminal` ones only while a terminal has focus (they
- * are handled by the terminal so the key is not also sent to the shell).
+ * are handled by the terminal so the key is not also sent to the shell); `editor` ones only in
+ * an editor pane (a tab of its own or a pane of a split).
  */
-export type ShortcutScope = 'global' | 'terminal';
+export type ShortcutScope = 'global' | 'terminal' | 'editor';
 
 export interface Shortcut {
   id: ShortcutId;
@@ -35,6 +36,7 @@ export interface Shortcut {
 
 export type ShortcutId =
   | 'newTab'
+  | 'newExplorer'
   | 'connect'
   | 'closeTab'
   | 'reopenTab'
@@ -50,12 +52,16 @@ export type ShortcutId =
   | 'sidePanel'
   | 'settings'
   | 'lock'
+  | 'nextRegion'
+  | 'prevRegion'
+  | 'focusExplorer'
   | 'search'
   | 'clear'
   | 'historySearch'
   | 'suggest'
   | 'aiCommand'
   | 'composer'
+  | 'fileExplorer'
   | 'prevBlock'
   | 'nextBlock'
   | 'copyLastOutput'
@@ -79,13 +85,48 @@ export type ShortcutId =
   | 'resizePaneRight'
   | 'resizePaneUp'
   | 'resizePaneDown'
-  | 'zoomPane';
+  | 'zoomPane'
+  | 'save'
+  | 'saveAs'
+  | 'saveAll'
+  | 'quickOpen'
+  | 'newFile'
+  | 'openFile'
+  | 'toggleSidebar'
+  | 'explorer'
+  | 'findInFiles'
+  | 'splitEditor'
+  | 'markdownPreview'
+  | 'toggleTerminal'
+  | 'runFile'
+  | 'runSelection'
+  | 'runTask'
+  | 'problems'
+  | 'sourceControl'
+  | 'askAi';
 
 const both = (...keys: string[]) => ({ apple: keys, other: keys });
 
 export const SHORTCUTS: Shortcut[] = [
-  // Tabs
-  { id: 'newTab', label: 'shortcuts.newTab', group: 'tabs', scope: 'global', ...both('Mod+T') },
+  // Tabs. Outside Apple platforms, a key a shell edits with (Ctrl+T, Ctrl+W, Ctrl+K, Ctrl+J…)
+  // goes to the terminal when one has focus (see `terminal/shellKeys.ts`), so every action
+  // bound to one also has a Ctrl+Shift key, as in other terminal apps.
+  {
+    id: 'newTab',
+    label: 'shortcuts.newTab',
+    group: 'tabs',
+    scope: 'global',
+    apple: ['Mod+T'],
+    other: ['Ctrl+T', 'Ctrl+Shift+T'],
+  },
+  // A file explorer tab on this device (as ⌘⇧H opens the home folder in Finder).
+  {
+    id: 'newExplorer',
+    label: 'shortcuts.newExplorer',
+    group: 'tabs',
+    scope: 'global',
+    ...both('Mod+Shift+H'),
+  },
   // Ctrl+O is "operate and get next" in bash and "save" in nano, so only ⌘O on Apple.
   {
     id: 'connect',
@@ -102,12 +143,14 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+W', 'Mod+Shift+W'),
   },
+  // Ctrl+Shift+T opens a new tab in terminals outside Apple platforms.
   {
     id: 'reopenTab',
     label: 'shortcuts.reopenTab',
     group: 'tabs',
     scope: 'global',
-    ...both('Mod+Shift+T'),
+    apple: ['Mod+Shift+T'],
+    other: ['Ctrl+Alt+Shift+T'],
   },
   // In the tab menu and the command palette; Mod+Shift+D is a common split shortcut.
   {
@@ -165,7 +208,14 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+K', 'Mod+Shift+P'),
   },
-  { id: 'jump', label: 'shortcuts.jump', group: 'app', scope: 'global', ...both('Mod+J') },
+  {
+    id: 'jump',
+    label: 'shortcuts.jump',
+    group: 'app',
+    scope: 'global',
+    apple: ['Mod+J'],
+    other: ['Ctrl+J', 'Ctrl+Shift+J'],
+  },
   // Mod+T opens a local terminal already, and Ctrl+L is "clear screen" in shells.
   { id: 'local', label: 'shortcuts.local', group: 'app', scope: 'global', ...both() },
   {
@@ -177,14 +227,42 @@ export const SHORTCUTS: Shortcut[] = [
   },
   { id: 'settings', label: 'shortcuts.settings', group: 'app', scope: 'global', ...both('Mod+,') },
   { id: 'lock', label: 'shortcuts.lock', group: 'app', scope: 'global', ...both('Mod+Shift+L') },
+  // Keyboard navigation: F6 moves between the window's regions (tab bar, project explorer,
+  // panes, side panel), as in VS Code and browsers; function keys never reach a shell.
+  {
+    id: 'nextRegion',
+    label: 'shortcuts.nextRegion',
+    group: 'navigation',
+    scope: 'global',
+    ...both('F6'),
+  },
+  {
+    id: 'prevRegion',
+    label: 'shortcuts.prevRegion',
+    group: 'navigation',
+    scope: 'global',
+    ...both('Shift+F6'),
+  },
+  // The keyboard into the project explorer (opened if needed). Its toggle keys leave the
+  // keyboard where it is.
+  {
+    id: 'focusExplorer',
+    label: 'shortcuts.focusExplorer',
+    group: 'navigation',
+    scope: 'global',
+    apple: ['Mod+Shift+F6'],
+    other: ['Ctrl+Shift+F6'],
+  },
   // Terminal
   {
     id: 'search',
     label: 'shortcuts.search',
     group: 'terminal',
     scope: 'terminal',
-    apple: ['Mod+F', 'Mod+Shift+F'],
-    other: ['Ctrl+Shift+F'],
+    // Ctrl+F as in VS Code's terminal (Ctrl+F is no longer the shell's "forward one character").
+    // Mod+Shift+F is Find in files (the project explorer's search), from a terminal too.
+    apple: ['Mod+F'],
+    other: ['Ctrl+F'],
   },
   {
     id: 'clear',
@@ -220,6 +298,15 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'terminal',
     scope: 'terminal',
     ...both('Mod+Shift+E'),
+  },
+  // ⌘\ on macOS. Elsewhere Ctrl+\ is the terminal's quit signal, so with Shift.
+  {
+    id: 'fileExplorer',
+    label: 'shortcuts.fileExplorer',
+    group: 'terminal',
+    scope: 'terminal',
+    apple: ['Mod+\\'],
+    other: ['Ctrl+Shift+\\'],
   },
   {
     id: 'prevBlock',
@@ -409,9 +496,125 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+Shift+Enter'),
   },
+  // Editor (only in an editor pane; Mod+W closes the file there, see `editorKeeps` for the keys
+  // the code editor keeps).
+  // The sidebar, search, source control and problems keys open the project explorer's views.
+  { id: 'save', label: 'shortcuts.save', group: 'editor', scope: 'editor', ...both('Mod+S') },
+  {
+    id: 'saveAs',
+    label: 'shortcuts.saveAs',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+S'),
+  },
+  {
+    id: 'saveAll',
+    label: 'shortcuts.saveAll',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Alt+S'),
+  },
+  {
+    id: 'quickOpen',
+    label: 'shortcuts.quickOpen',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+P'),
+  },
+  { id: 'newFile', label: 'shortcuts.newFile', group: 'editor', scope: 'editor', ...both('Mod+N') },
+  // ⌘O connects on Apple platforms.
+  {
+    id: 'openFile',
+    label: 'shortcuts.openFile',
+    group: 'editor',
+    scope: 'editor',
+    apple: [],
+    other: ['Ctrl+O'],
+  },
+  {
+    id: 'toggleSidebar',
+    label: 'shortcuts.toggleSidebar',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+B'),
+  },
+  {
+    id: 'explorer',
+    label: 'shortcuts.explorer',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+E'),
+  },
+  {
+    id: 'findInFiles',
+    label: 'shortcuts.findInFiles',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+F'),
+  },
+  {
+    id: 'problems',
+    label: 'shortcuts.problems',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+M'),
+  },
+  {
+    id: 'sourceControl',
+    label: 'git.shortcut',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+G'),
+  },
+  {
+    id: 'splitEditor',
+    label: 'shortcuts.splitEditor',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+\\'),
+  },
+  {
+    id: 'markdownPreview',
+    label: 'shortcuts.markdownPreview',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+V'),
+  },
+  // As in VS Code (Ctrl+` on every platform): the terminal of the split, or a new one below.
+  {
+    id: 'toggleTerminal',
+    label: 'shortcuts.toggleTerminal',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Ctrl+`'),
+  },
+  { id: 'runFile', label: 'shortcuts.runFile', group: 'editor', scope: 'editor', ...both('F5') },
+  {
+    id: 'runSelection',
+    label: 'shortcuts.runSelection',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Shift+F5'),
+  },
+  {
+    id: 'runTask',
+    label: 'shortcuts.runTask',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Mod+Shift+F5'),
+  },
+  // The local AI at the selection (as in VS Code's inline chat).
+  { id: 'askAi', label: 'shortcuts.askAi', group: 'editor', scope: 'editor', ...both('Mod+I') },
 ];
 
-export const SHORTCUT_GROUPS: ShortcutGroup[] = ['tabs', 'app', 'terminal', 'workspaces'];
+export const SHORTCUT_GROUPS: ShortcutGroup[] = [
+  'tabs',
+  'app',
+  'navigation',
+  'terminal',
+  'workspaces',
+  'editor',
+];
 
 /** User overrides: action id → bindings (an empty list disables the action). */
 export type ShortcutOverrides = Partial<Record<ShortcutId, string[]>>;
@@ -422,12 +625,11 @@ export const SHORTCUTS_DOC = 'shortcuts';
 export type Keymap = Record<ShortcutId, string[]>;
 
 /**
- * The default bindings of `s`. With the terminal's text editor shortcuts on (Windows and
- * Linux), Ctrl+F finds as in a text editor.
+ * The default bindings of `s` (`_editorShortcuts`: the terminal's text editor shortcuts, which
+ * no longer change any default: Ctrl+F finds in the terminal either way).
  */
-export function defaultBindings(s: Shortcut, apple: boolean, editorShortcuts = false): string[] {
+export function defaultBindings(s: Shortcut, apple: boolean, _editorShortcuts = false): string[] {
   if (apple) return s.apple;
-  if (editorShortcuts && s.id === 'search') return [...s.other, 'Ctrl+F'];
   return s.other;
 }
 
@@ -600,6 +802,64 @@ export function actionFor(
   return null;
 }
 
+/**
+ * Keys the code editor (Monaco) keeps although an app shortcut uses them by default, because
+ * they are part of editing text there. Every other app shortcut also works in the editor and
+ * wins over Monaco's own key for it (Mod+K opens the command palette, not one of Monaco's
+ * Mod+K chords; tab and pane keys move between tabs and panes).
+ */
+const EDITOR_KEYS = {
+  // ⌘D adds the next match to the selection, ⌘⇧L selects all matches, ⌘. shows the quick
+  // fixes, ⌘] and ⌘[ indent and outdent the lines.
+  apple: ['Mod+D', 'Mod+Shift+L', 'Mod+.', 'Mod+]', 'Mod+['],
+  // Ctrl+Shift+L and Ctrl+. as above; Alt+↑/↓ move the lines, Alt+Shift+↑/↓ copy them (add
+  // cursors on Linux) and Alt+Shift+←/→ shrink and expand the selection.
+  other: [
+    'Mod+Shift+L',
+    'Mod+.',
+    'Alt+Up',
+    'Alt+Down',
+    'Alt+Shift+Up',
+    'Alt+Shift+Down',
+    'Alt+Shift+Left',
+    'Alt+Shift+Right',
+  ],
+};
+
+/**
+ * Control keys Vim needs in the code editor (Settings → Editor → Key bindings): redo, the jump
+ * list (Ctrl+O, Ctrl+I), visual block, scrolling, increment and decrement, and Esc.
+ */
+const VIM_KEYS = [
+  'Ctrl+R',
+  'Ctrl+O',
+  'Ctrl+I',
+  'Ctrl+V',
+  'Ctrl+D',
+  'Ctrl+U',
+  'Ctrl+F',
+  'Ctrl+B',
+  'Ctrl+E',
+  'Ctrl+Y',
+  'Ctrl+A',
+  'Ctrl+X',
+  'Ctrl+[',
+];
+
+/**
+ * Whether key `e` stays with the code editor it was pressed in (see `EDITOR_KEYS`), instead of
+ * running the app shortcut bound to it. An editor with Vim key bindings (`data-vim`) also
+ * keeps Vim's control keys.
+ */
+export function editorKeeps(e: KeyboardEvent, apple: boolean): boolean {
+  const el = e.target instanceof Element ? e.target : null;
+  if (!el?.closest('.monaco-editor')) return false;
+  if ((apple ? EDITOR_KEYS.apple : EDITOR_KEYS.other).some((k) => matches(e, k, apple))) {
+    return true;
+  }
+  return el.closest('[data-vim]') !== null && VIM_KEYS.some((k) => matches(e, k, apple));
+}
+
 /** The binding string for a key press (for recording a new shortcut), or `null` while only
  * modifiers are held. */
 export function bindingFromEvent(e: KeyboardEvent, apple: boolean): string | null {
@@ -635,14 +895,24 @@ export function primaryBinding(keymap: Keymap, id: ShortcutId): string | undefin
   return keymap[id][0];
 }
 
-/** Which actions share a binding with another action in the same or global scope. */
+/**
+ * Which actions share a binding with another action in the same or global scope (terminal and
+ * editor shortcuts never compete: a key goes to one or the other).
+ */
 export function conflicts(keymap: Keymap): Map<string, ShortcutId[]> {
-  const byKey = new Map<string, ShortcutId[]>();
+  const byKey = new Map<string, Shortcut[]>();
   for (const s of SHORTCUTS) {
     for (const k of keymap[s.id]) {
       const norm = k.toLowerCase();
-      byKey.set(norm, [...(byKey.get(norm) ?? []), s.id]);
+      byKey.set(norm, [...(byKey.get(norm) ?? []), s]);
     }
   }
-  return new Map([...byKey].filter(([, ids]) => ids.length > 1));
+  const clash = (a: Shortcut, b: Shortcut) =>
+    a.scope === b.scope || a.scope === 'global' || b.scope === 'global';
+  const out = new Map<string, ShortcutId[]>();
+  for (const [k, list] of byKey) {
+    const ids = list.filter((a) => list.some((b) => b !== a && clash(a, b))).map((s) => s.id);
+    if (ids.length > 1) out.set(k, ids);
+  }
+  return out;
 }

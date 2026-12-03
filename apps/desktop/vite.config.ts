@@ -10,7 +10,15 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: [
+      { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
+      // monaco-vim imports Monaco's files by their `esm/vs/…` paths, which the package's
+      // exports map does not resolve: point them at the files (the same modules Monaco uses).
+      {
+        find: /^monaco-editor\/esm\/vs\/(.*?)(\.js)?$/,
+        replacement: `${fileURLToPath(new URL('./node_modules/monaco-editor/esm/vs/', import.meta.url))}$1.js`,
+      },
+    ],
   },
   clearScreen: false,
   server: {
@@ -26,8 +34,14 @@ export default defineConfig({
     target: ['es2022', 'safari16', 'chrome110'],
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
-    chunkSizeWarningLimit: 1500,
+    // Monaco's core is one chunk of about 4 MB; it is loaded only when the first editor opens.
+    chunkSizeWarningLimit: 5000,
+    // The file icons stay separate files, each loaded the first time it is shown, rather than
+    // data URIs in the main chunk (there are a few hundred of them).
+    assetsInlineLimit: (file) => (file.includes('/src/assets/file-icons/') ? false : undefined),
   },
+  // Monaco's and pdf.js' workers are ES modules.
+  worker: { format: 'es' },
   test: {
     environment: 'jsdom',
     globals: false,
