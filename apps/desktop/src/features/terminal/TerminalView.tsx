@@ -2055,9 +2055,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setSearchOpen(true);
         return true;
       case 'bookmarkBlock': {
-        // The selected block (block rendering); without one the key goes to the shell.
+        // The selected block (block rendering); without one, Ctrl/⌘+B shows or hides the
+        // project explorer, as in the editor.
         const key = selectedCardRef.current;
-        if (key === null) return false;
+        if (key === null) {
+          useExplorer.getState().toggle(true);
+          return true;
+        }
         setBookmarks((cur) => {
           const next = new Set(cur);
           if (!next.delete(key)) next.add(key);

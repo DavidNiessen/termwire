@@ -1038,3 +1038,29 @@ test('renames a tab from its menu, typing straight into the name', async ({ page
     page.locator('[data-tab-strip]').getByRole('tab', { name: /build box/ }),
   ).toBeVisible();
 });
+
+test('ctrl+b shows and hides the project explorer from a terminal', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page.keyboard.press('Control+t');
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          (window as unknown as { __terminalText: () => string }).__terminalText(),
+        ),
+      { timeout: 10_000 },
+    )
+    .toContain('$');
+  await page.locator('.xterm-helper-textarea').first().focus();
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  // No block selected: Ctrl+B is the explorer's key, as in the editor (a selected block
+  // is bookmarked instead).
+  await page.keyboard.press('Control+b');
+  await expect(explorer).toBeVisible();
+  await page.keyboard.press('Control+b');
+  await expect(explorer).toBeHidden();
+  await expect
+    .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.xterm'))))
+    .toBe(true);
+});
