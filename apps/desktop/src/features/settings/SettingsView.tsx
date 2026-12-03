@@ -214,8 +214,8 @@ function Terminal() {
             <ThemePreview
               key={th.id}
               id={th.id}
-              active={settings.theme === th.id}
-              onClick={() => update({ theme: th.id })}
+              active={(settings.theme ?? 'pulse') === th.id}
+              onClick={() => update({ theme: th.id === 'pulse' ? null : th.id })}
             />
           ))}
         </div>
@@ -226,9 +226,10 @@ function Terminal() {
             {(id) => (
               <Select
                 id={id}
-                value={settings.fontFamily}
-                onChange={(e) => update({ fontFamily: e.target.value })}
+                value={settings.fontFamily ?? ''}
+                onChange={(e) => update({ fontFamily: e.target.value || null })}
               >
+                <option value="">{t('appearance.themeFont')}</option>
                 {TERMINAL_FONTS.map((f) => (
                   <option key={f} value={f}>
                     {f}
@@ -266,7 +267,6 @@ function Terminal() {
         prompt={settings.prompt}
         chips={normalizeChips(settings.promptChips)}
         theme={settings.theme}
-        fontFamily={settings.fontFamily}
         onPrompt={(prompt) => update({ prompt })}
         onChips={(promptChips) => update({ promptChips })}
       />

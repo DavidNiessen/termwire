@@ -53,6 +53,7 @@ import i18n from '@/lib/i18n';
 import { commands, errorMessage, isTauri, type PathSource, type SessionEvent } from '@/lib/ipc';
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
 import { formatShortcut, isApple, useBreakpoint, usePlatform } from '@/lib/platform';
+import { useFontsLoaded, useTerminalFont } from '@/features/appearance/fonts';
 import { useActiveTheme } from '@/features/appearance/resolve';
 import { useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
@@ -573,6 +574,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const agentsEnabled = agents.data?.settings.enabled ?? false;
   const updateTab = useApp((s) => s.updateTab);
   const appTheme = useActiveTheme();
+  const fontStack = useTerminalFont();
   const bp = useBreakpoint();
   const hosts = useHosts().data ?? EMPTY;
   const snippets = useSnippets().data ?? EMPTY;
@@ -618,9 +620,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // The default Pulse theme has a transparent background.
       allowTransparency: true,
       minimumContrastRatio: minimumContrast(themeId, appTheme),
-      fontFamily: `'${settingsRef.current.fontFamily}', 'JetBrains Mono', monospace`,
+      fontFamily: fontStack,
       fontSize,
-      lineHeight: 1.15,
+      lineHeight: settingsRef.current.lineHeight,
+      letterSpacing: settingsRef.current.letterSpacing,
       cursorBlink: settingsRef.current.cursorBlink,
       cursorStyle: settingsRef.current.cursorStyle,
       // No hollow box where the cursor is while another pane or field has the keyboard.
@@ -2432,7 +2435,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
   // The font's own character width, to line the cards' text up with the terminal's cells
   // (measured again once web fonts have loaded).
-  const fontFamily = `'${settings.fontFamily}', 'JetBrains Mono', monospace`;
+  const fontFamily = fontStack;
+  const fontsLoaded = useFontsLoaded();
   const [naturalWidth, setNaturalWidth] = useState(0);
   useEffect(() => {
     let current = true;
@@ -2447,17 +2451,29 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     return () => {
       current = false;
     };
-  }, [fontFamily, fontSize]);
+  }, [fontFamily, fontSize, fontsLoaded]);
   const cardFont = useMemo(() => {
     const spacing = live.cellWidth > 0 && naturalWidth > 0 ? live.cellWidth - naturalWidth : 0;
     return {
       family: fontFamily,
       size: fontSize,
-      lineHeight: live.cell > 0 ? live.cell : Math.ceil(fontSize * 1.15),
-      // Only a rounding difference is evened out (not a font the terminal could not use).
-      letterSpacing: Math.abs(spacing) < 3 ? Math.round(spacing * 1000) / 1000 : 0,
+      lineHeight: live.cell > 0 ? live.cell : Math.ceil(fontSize * settings.lineHeight),
+      // Only a rounding difference (and the chosen spacing) is evened out, not a font the
+      // terminal could not use.
+      letterSpacing:
+        Math.abs(spacing - settings.letterSpacing) < 3
+          ? Math.round(spacing * 1000) / 1000
+          : settings.letterSpacing,
     };
-  }, [fontFamily, fontSize, live.cell, live.cellWidth, naturalWidth]);
+  }, [
+    fontFamily,
+    fontSize,
+    live.cell,
+    live.cellWidth,
+    naturalWidth,
+    settings.lineHeight,
+    settings.letterSpacing,
+  ]);
   /** The theme's colours, which the cards are drawn in (a theme change recolours them). */
   const cardScheme = useMemo<ColourScheme>(() => {
     const th = themeColors(themeId, appTheme);
@@ -2722,12 +2738,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.options.theme = themeColors(themeId, appTheme);
     term.options.minimumContrastRatio = minimumContrast(themeId, appTheme);
     term.options.fontSize = fontSize;
-    term.options.fontFamily = `'${settings.fontFamily}', 'JetBrains Mono', monospace`;
+    term.options.fontFamily = fontStack;
+    term.options.lineHeight = settings.lineHeight;
+    term.options.letterSpacing = settings.letterSpacing;
     term.options.cursorBlink = settings.cursorBlink;
     term.options.cursorStyle = settings.cursorStyle;
     term.options.screenReaderMode = settings.screenReader;
     fitRef.current?.fit();
-  }, [themeId, appTheme, fontSize, settings]);
+  }, [themeId, appTheme, fontSize, fontStack, settings]);
+
+  // An imported or newly installed font finished loading: xterm measures its cells again.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term || fontsLoaded === 0) return;
+    term.options.fontFamily = '';
+    term.options.fontFamily = fontStack;
+    fitRef.current?.fit();
+  }, [fontsLoaded, fontStack]);
 
   // Open (and re-open) the session.
   useEffect(() => {
@@ -4053,7 +4080,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               client={tmux.client}
               background={background}
               look={{
-                fontFamily: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
+                fontFamily: fontStack,
                 fontSize,
                 theme: themeColors(themeId, appTheme),
                 cell: { width: tmux.cell.cw, height: tmux.cell.ch },
@@ -4116,7 +4143,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             hints={hintMode.hints}
             typed={hintMode.typed}
             geometry={hintMode.geometry}
-            fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
+            fontFamily={fontStack}
             fontSize={fontSize}
             onPick={pickHint}
           />
@@ -4266,7 +4293,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         {ghost && !overlay && !inlineAi && !didYouMean ? (
           <GhostText
             {...ghost}
-            fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
+            fontFamily={fontStack}
             fontSize={fontSize}
             color={themeColors(themeId, appTheme).foreground ?? '#888888'}
           />
@@ -4322,7 +4349,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             anchor={anchor}
             keysRef={inlineKeysRef}
             look={{
-              fontFamily: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
+              fontFamily: fontStack,
               fontSize,
               // The terminal's own background, so the line reads as part of it.
               background,
@@ -4347,7 +4374,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         {overlay?.kind === 'composer' ? (
           <Composer
             initial={overlay.initial}
-            fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
+            fontFamily={fontStack}
             onInsert={(c) => putLine(c, false)}
             onRun={(c) => putLine(c, true)}
             onClose={closeOverlay}

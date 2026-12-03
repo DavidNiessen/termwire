@@ -2348,5 +2348,8 @@
     "badge": "An alle",
     "stopHint_one": "Eingaben gehen an {{count}} Terminal – zum Beenden klicken",
     "stopHint_other": "Eingaben gehen an {{count}} Terminals – zum Beenden klicken"
+  },
+  "appearance": {
+    "themeFont": "Schrift des Designs"
   }
 }
