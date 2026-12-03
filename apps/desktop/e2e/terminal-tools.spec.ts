@@ -164,6 +164,118 @@ test('opens suggestions below a prompt near the top and above one at the bottom'
   await expect(options.first()).toHaveText(/^docker\s*command$/);
 });
 
+/** The command typed at the prompt (the cursor's row, without the prompt). */
+const promptLine = (page: Page) =>
+  page.evaluate(() => {
+    const scr = (
+      window as unknown as { __terminalScreen: () => { rows: string[]; cursor: number } }
+    ).__terminalScreen();
+    return (scr.rows[scr.cursor] ?? '').replace(/^.*?\$ ?/, '').trimEnd();
+  });
+
+test('↑ at an empty prompt opens the command history above it, as in Warp', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  // The suggestion list only on Tab: ↑ is not the list's while typing.
+  await openRouter(page, { suggestMode: 'tab' });
+  const cards = page.getByTestId('block-card');
+  for (const command of ['echo alpha', 'false', 'echo beta']) {
+    await page.keyboard.type(`${command}\r`);
+    await expect(cards.filter({ hasText: command })).not.toHaveCount(0);
+  }
+  const popup = page.getByTestId('history-popup');
+  const options = popup.getByRole('option');
+  const live = page.locator('.vp-live');
+
+  // With a command typed, ↑ stays the shell's.
+  await page.keyboard.type('ls');
+  await page.keyboard.press('ArrowUp');
+  await expect(popup).toBeHidden();
+  await expect.poll(() => promptLine(page)).toBe('ls');
+  await page.keyboard.press('Control+u');
+  await expect.poll(() => promptLine(page)).toBe('');
+
+  // At an empty prompt it opens the history above the prompt (pinned to the bottom), the
+  // newest command nearest to it and chosen, then the older ones and the host's history.
+  await page.keyboard.press('ArrowUp');
+  await expect(popup).toBeVisible();
+  await expect(popup).toHaveAttribute('data-placement', 'above');
+  // Right above the line typed on, the last of the prompt.
+  const list = await popup.boundingBox();
+  const prompt = await live.boundingBox();
+  const bottom = (list?.y ?? 0) + (list?.height ?? 0);
+  const end = (prompt?.y ?? 0) + (prompt?.height ?? 0);
+  expect(bottom).toBeLessThanOrEqual(end - 10);
+  expect(bottom).toBeGreaterThan(end - 60);
+  await expect(popup).toContainText('History');
+  await expect(options.last()).toContainText('echo beta');
+  await expect(options.last()).toHaveAttribute('aria-selected', 'true');
+  // A failed command shows its exit status.
+  await expect(options.nth(-2)).toHaveText(/^false\s*1/);
+  await expect(options.nth(-3)).toContainText('echo alpha');
+  await expect(options.filter({ hasText: 'systemctl status nginx' })).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/history-popup.png' });
+
+  // ↑ goes to older commands, ↓ back to newer ones.
+  await page.keyboard.press('ArrowUp');
+  await expect(options.nth(-2)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowUp');
+  await expect(options.nth(-3)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(options.nth(-2)).toHaveAttribute('aria-selected', 'true');
+
+  // Esc closes it and leaves the prompt as it was.
+  await page.keyboard.press('Escape');
+  await expect(popup).toBeHidden();
+  await expect.poll(() => promptLine(page)).toBe('');
+
+  // Typing filters it, highlighting the matching letters.
+  await page.keyboard.press('ArrowUp');
+  await expect(popup).toBeVisible();
+  await page.keyboard.type('alp');
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toContainText('echo alpha');
+  await expect(options.first().locator('mark')).toHaveText('alp');
+  // Enter puts it on the prompt; a second Enter runs it.
+  await page.keyboard.press('Enter');
+  await expect(popup).toBeHidden();
+  await expect.poll(() => promptLine(page)).toBe('echo alpha');
+  await page.keyboard.press('Enter');
+  await expect(cards.filter({ hasText: 'echo alpha' })).toHaveCount(2);
+  await expect.poll(() => promptLine(page)).toBe('');
+
+  // Shift+Delete removes a command from the list.
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.type('systemctl');
+  await expect(options).toHaveCount(1);
+  await page.keyboard.press('Shift+Delete');
+  await expect(options).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Ctrl+R opens it too, filtered by what is on the prompt.
+  await page.keyboard.type('echo');
+  await page.keyboard.press('Control+r');
+  await expect(popup).toBeVisible();
+  await expect(popup.getByRole('combobox')).toHaveValue('echo');
+  await expect(options).toHaveText([/echo beta/, /echo alpha/]);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Tab');
+  await expect(popup).toBeHidden();
+  await expect.poll(() => promptLine(page)).toBe('echo beta');
+  await page.keyboard.press('Control+u');
+
+  // Off in the settings, ↑ goes to the shell.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('opens history');
+  await page.getByRole('switch', { name: '↑ opens history' }).click();
+  await page.getByRole('button', { name: 'Hosts', exact: true }).click();
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(popup).toBeHidden();
+});
+
 test('shows a notification a program sends with OSC 9', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);

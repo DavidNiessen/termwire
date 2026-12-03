@@ -136,8 +136,8 @@ test('shows commands as blocks, searches history and suggests inline', async ({
   // Ctrl+R searches the command history.
   await page.locator('.xterm-helper-textarea').first().focus();
   await page.keyboard.press('Control+r');
-  const search = page.getByTestId('history-search');
-  await search.getByRole('textbox').fill('nginx');
+  const search = page.getByTestId('history-popup');
+  await search.getByRole('combobox').fill('nginx');
   await expect(search.getByRole('option', { name: /systemctl status nginx/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(search).toBeHidden();
