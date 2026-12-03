@@ -42,7 +42,7 @@ async function paint(
   const ac = {
     phase: () => (marked ? 'input' : 'unknown'),
     inputMark: () => (marked ? { line: 0, col: 2 } : null),
-    input: () => ({ line, cursor: line.length }),
+    layout: () => ({ line, cursor: line.length, starts: [{ row: 0, col: 2 }] }),
   } as unknown as Autocomplete;
   const calls: IDecorationOptions[] = [];
   const register = t.registerDecoration.bind(t);
@@ -100,7 +100,7 @@ describe('highlighting after the screen changes', () => {
     const ac = {
       phase: () => 'input',
       inputMark: () => ({ line: 0, col: 2 }),
-      input: () => ({ line: 'gti status', cursor: 10 }),
+      layout: () => ({ line: 'gti status', cursor: 10, starts: [{ row: 0, col: 2 }] }),
     } as unknown as Autocomplete;
     const made: ReturnType<Terminal['registerDecoration']>[] = [];
     const register = t.registerDecoration.bind(t);

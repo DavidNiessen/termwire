@@ -46,14 +46,24 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     ($props.GetEnumerator() | ForEach-Object { "$e]633;P;$($_.Key)=$(__VpEsc ([string]$_.Value))$a" }) -join ''
   }
-  # Termwire draws the prompt: a line for its chips and one of space, then the line typed on.
+  # Termwire draws the prompt: a line for its chips and one of space, then the line typed on;
+  # the lines after the first of a command start at the left edge, as in a text editor.
   if ($env:TERMWIRE_PROMPT -eq '1') {
     try {
       if ((Get-Command Set-PSReadLineOption -ErrorAction Ignore).Parameters.ContainsKey('ExtraPromptLineCount')) {
         Set-PSReadLineOption -ExtraPromptLineCount 2
       }
+      Set-PSReadLineOption -ContinuationPrompt ''
     } catch {}
   }
+  # Termwire's Shift+Enter puts a new line into the command: it sends Alt+Enter (ESC CR, which
+  # ConPTY and .NET read as Alt+Enter), bound to AddLine unless the user bound it to something.
+  $Global:__VpNewline = $false
+  try {
+    $k = Get-PSReadLineKeyHandler -Bound -ErrorAction Stop | Where-Object { $_.Key -eq 'Alt+Enter' } | Select-Object -First 1
+    if (-not $k) { Set-PSReadLineKeyHandler -Chord 'Alt+Enter' -Function AddLine -ErrorAction Stop; $Global:__VpNewline = $true }
+    elseif ($k.Function -eq 'AddLine') { $Global:__VpNewline = $true }
+  } catch {}
   function Global:prompt {
     $ok = $global:?
     $code = $global:LASTEXITCODE
@@ -78,6 +88,9 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     if ($last) { $Global:__VpHist = $last.Id }
     $global:LASTEXITCODE = $code
     $out += "$e]633;A$a$e]633;P;Shell=powershell$a"
+    if ($Global:__VpNewline) { $out += "$e]633;P;Newline=alt$a" }
+    # Where the lines after the first of a command start (PSReadLine's continuation prompt).
+    try { $out += "$e]633;P;Continuation=$(__VpEsc (Get-PSReadLineOption).ContinuationPrompt)$a" } catch {}
     $loc = $executionContext.SessionState.Path.CurrentLocation
     if ($loc.Provider.Name -eq 'FileSystem') {
       $out += "$e]633;P;Cwd=$(__VpEsc $loc.ProviderPath)$a"

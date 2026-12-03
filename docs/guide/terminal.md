@@ -117,6 +117,7 @@ With **block rendering** (on by default, **Settings → Terminal → Command blo
   - **Classic**: as in a plain terminal, the cards start at the top and the prompt follows the output down, under the newest card.
   - **Pinned to bottom** (the default): the prompt always sits at the bottom of the pane, with the cards above it (the newest right above the prompt) and empty room above them while they do not fill the pane.
   - **Pinned to top**: the prompt sits at the top of the pane and the cards are listed under it, newest first; scrolling down goes back in time, and the prompt stays on top, floating over the cards. A running command's output shows right under the prompt and grows downward. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd> (<kbd>⌘</kbd>+<kbd>↓</kbd>) selects the newest card, <kbd>↓</kbd>/<kbd>↑</kbd> move down (back in time) and up, and <kbd>Esc</kbd>, running a command or going past the newest card take you back up to the prompt.
+- At the prompt, the input area is as tall as what it shows (the chips, the lines of your command, a list of completions the shell prints), up to 12 rows (or 40% of the pane, if less); a longer command scrolls inside it, with a scrollbar only then, and the line you type on stays in view. While a command runs, its output gets the room it needs, as before.
 - Enter on an empty line makes a block of its own (just the prompt), to set off what comes next.
 - Outputs longer than 2,000 lines show their first and last 500 lines, with a button for the rest. The cards keep as many lines as the terminal's scrollback setting; the oldest go first.
 - Inline images go along into their card.
@@ -187,6 +188,21 @@ On Linux hosts (and local shells on Linux) it also shows **host vitals**: the lo
 | <kbd>Esc</kbd>, <kbd>q</kbd>                                                                                                | Drop the selection, or leave                                |
 
 Nothing you press in copy mode reaches the shell.
+
+## Editing the command like text
+
+With the **text-editor shortcuts** (always on macOS; elsewhere **Settings → Terminal → Text-editor shortcuts**, on by default) and [shell integration](#shell-integration), the command at the prompt also edits like a text editor, as in Warp:
+
+- <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line in the command instead of running it; <kbd>Enter</kbd> runs all of its lines. The command's card shows every line. How the shell takes the new line:
+  - **bash**: a key the integration binds puts a line feed into the line (readline's quoted insert). bash runs the lines one after the other, as if typed one by one, and keeps each in its history; Termwire keeps them in one block.
+  - **zsh**: a key the integration binds (a zle widget) adds the line; the lines run and are kept in the history as one command.
+  - **fish**: <kbd>Alt</kbd>+<kbd>Enter</kbd>, fish's own key for a new line.
+  - **PowerShell**: <kbd>Alt</kbd>+<kbd>Enter</kbd>, which the integration binds to PSReadLine's `AddLine` unless you bound it to something else.
+  - **cmd** and shells without integration: <kbd>Shift</kbd>+<kbd>Enter</kbd> runs the command, as <kbd>Enter</kbd> does.
+- **A click** in the command moves the cursor there (Termwire presses the arrow keys for you, also across lines). A click past the end of a line goes to its end, a click under the command to the end of the command; clicks on the prompt or its chips do nothing. Dragging still selects, and a double click still selects a word.
+- With Termwire's prompt, the lines after the first start at the left edge (the integration hides bash's and zsh's `PS2` and PowerShell's `>>`), as in a text editor.
+
+Neither applies in full-screen programs (vim, tmux, less, …), while a command runs, or to a program that asked for the mouse: there <kbd>Shift</kbd>+<kbd>Enter</kbd> and clicks reach the program as before. A command of more than 12 lines (wrapped lines count too) scrolls inside the input area with block rendering, which keeps the line you type on in view (see [block rendering](#block-rendering)).
 
 ## Command editor
 

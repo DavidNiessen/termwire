@@ -21,7 +21,14 @@ import {
   unescape633,
   type ShellDialect,
 } from '../shellDialect';
-import { readInput, wordBefore, type InputLine } from './inputLine';
+import {
+  lineAtCursor,
+  readInput,
+  readLayout,
+  wordBefore,
+  type InputLayout,
+  type InputLine,
+} from './inputLine';
 import { matchIndexes, queryFor } from './match';
 import { placePopup, popupHeight } from './placement';
 
@@ -96,8 +103,15 @@ export interface Autocomplete {
   reportedCommands: () => string[];
   /** Where the shell is (`unknown` without shell integration). */
   phase: () => Phase;
-  /** The command line being typed, or `null` when none can be read. */
+  /** The command being typed (all of its lines), or `null` when none can be read. */
   input: () => InputLine | null;
+  /** The command at a marked prompt with where its lines are on screen. */
+  layout: () => InputLayout | null;
+  /**
+   * How the shell takes a new line in the command (`OSC 633;P;Newline=…`): `key` is the key
+   * its integration binds (`NEWLINE_KEY`), `alt` Alt+Enter; `null` when it reported none.
+   */
+  newline: () => 'key' | 'alt' | null;
   /** Where input started (OSC 133;B), if known. */
   inputMark: () => { line: number; col: number } | null;
   dispose: () => void;
@@ -230,6 +244,11 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   let cwd: string | null = null;
   let shell: ShellDialect | null = null;
   let reported: string[] = [];
+  let newline: 'key' | 'alt' | null = null;
+  /** What the shell draws before each line of a command after the first. */
+  let continuation = '';
+  /** Rows below the input mark the command was seen to reach (see `readLayout`). */
+  let reach = 0;
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let seq = 0;
@@ -327,6 +346,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         phase = 'prompt';
         // Shells that name themselves do so after every A (another shell may run now).
         shell = null;
+        newline = null;
+        continuation = '';
         marker?.dispose();
         marker = null;
         close();
@@ -336,6 +357,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         marker?.dispose();
         marker = term.registerMarker(0);
         markCol = term.buffer.active.cursorX;
+        reach = 0;
         break;
       case 'C':
         phase = 'running';
@@ -348,7 +370,14 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         const prop = rest.join(';');
         if (prop.startsWith('Cwd=')) cwd = pathOfCwdProperty(prop.slice(4));
         else if (prop.startsWith('Shell=')) shell = dialectOf(prop.slice(6));
-        else if (prop.startsWith('TermwireCommands=')) {
+        else if (prop.startsWith('Newline=')) {
+          const v = prop.slice(8);
+          newline = v === 'key' || v === 'alt' ? v : null;
+        } else if (prop.startsWith('Continuation=')) {
+          // Colours in it take no room on screen.
+          // eslint-disable-next-line no-control-regex
+          continuation = unescape633(prop.slice(13)).replace(/\x1b\[[0-9;]*m/g, '');
+        } else if (prop.startsWith('TermwireCommands=')) {
           reported = unescape633(prop.slice(18))
             .split(',')
             .filter((n) => n.length > 0);
@@ -450,13 +479,27 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     }
   };
 
-  const currentInput = (): InputLine | null => {
+  const mark = () =>
+    phase === 'input' && marker?.isDisposed === false && marker.line >= 0
+      ? { line: marker.line, col: markCol }
+      : null;
+  /** The command at a marked prompt, all of its lines. */
+  const layoutNow = (): InputLayout | null => {
+    const m = mark();
+    return m ? readLayout(term.buffer.active, m, { continuation, rows: reach }) : null;
+  };
+  const fullInput = (): InputLine | null => {
     if (phase === 'running' || phase === 'prompt') return null;
-    const mark =
-      phase === 'input' && marker?.isDisposed === false && marker.line >= 0
-        ? { line: marker.line, col: markCol }
-        : null;
-    return readInput(term.buffer.active, mark);
+    const l = layoutNow();
+    if (l) return { line: l.line, cursor: l.cursor };
+    return mark() ? null : readInput(term.buffer.active, null);
+  };
+  /** The line being completed: of a command with several lines, the one with the cursor. */
+  const currentInput = (): InputLine | null => {
+    const input = fullInput();
+    if (!input?.line.includes('\n')) return input;
+    const { line, cursor } = lineAtCursor(input);
+    return { line, cursor };
   };
 
   const show = (items: CompletionItem[], word: string) => {
@@ -511,6 +554,11 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
 
   disposables.push(
     term.onWriteParsed(() => {
+      // How far down the command reaches: rows the cursor was on (see `readLayout`).
+      if (phase === 'input' && marker && !marker.isDisposed) {
+        const buf = term.buffer.active;
+        reach = Math.max(reach, buf.baseY + buf.cursorY - marker.line);
+      }
       trackEcho();
       if (ghostLine !== null) syncGhost();
       if (!pending && Date.now() - typedAt > ECHO_WINDOW_MS) return;
@@ -666,11 +714,10 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     shell: () => shell,
     reportedCommands: () => reported,
     phase: () => phase,
-    input: currentInput,
-    inputMark: () =>
-      phase === 'input' && marker?.isDisposed === false && marker.line >= 0
-        ? { line: marker.line, col: markCol }
-        : null,
+    input: fullInput,
+    layout: () => (phase === 'input' ? layoutNow() : null),
+    newline: () => newline,
+    inputMark: mark,
     dispose: () => {
       close();
       marker?.dispose();

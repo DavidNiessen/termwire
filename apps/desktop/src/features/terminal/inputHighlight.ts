@@ -161,7 +161,7 @@ export function attachInputHighlight(
     // Only a line the shell marked as input; anything else may be program output.
     const mark = deps.ac.inputMark();
     if (!mark) return;
-    const input = deps.ac.input();
+    const input = deps.ac.layout();
     // No readable line (e.g. the cursor just left it on Enter): keep the colours as they are.
     if (!input) return;
     if (!input.line.trim()) {
@@ -182,23 +182,48 @@ export function attachInputHighlight(
       theme.red,
       theme.brightBlack,
     ].join();
-    const key = [mark.line, mark.col, input.line, input.cursor, settled, dialect, aiPrompt, palette]
+    const starts = input.starts.map((p) => `${String(p.row)},${String(p.col)}`).join(' ');
+    const key = [starts, input.line, input.cursor, settled, dialect, aiPrompt, palette]
       .map(String)
       .join('\u0000');
     if (key === lastKey) return;
     clear();
     lastKey = key;
-    const cursor = settled ? -1 : input.cursor;
-    const tokens = tokenizeLine(input.line, deps.known, cursor, dialect, {
-      shapes: deps.shapes,
-      aiPrompt,
-    });
     const red = color('red') ?? '#e05561';
+    // Each line of a command with several on its own (where it starts on screen).
+    const lines = input.line.split('\n');
+    let offset = 0;
+    const parts = lines.map((text, i) => {
+      const part = { text, offset, start: input.starts[i] };
+      offset += text.length + 1;
+      return part;
+    });
+    for (const { text, offset: at, start } of parts) {
+      if (!start) continue;
+      const inLine = input.cursor >= at && input.cursor <= at + text.length;
+      const cursor = settled || !inLine ? -1 : input.cursor - at;
+      const tokens = tokenizeLine(text, deps.known, cursor, dialect, {
+        shapes: deps.shapes,
+        aiPrompt,
+      });
+      paintTokens(text, tokens, start.row, start.col, cursorRow, red, color);
+    }
+  };
+
+  const paintTokens = (
+    text: string,
+    tokens: ReturnType<typeof tokenizeLine>,
+    row0: number,
+    col0: number,
+    cursorRow: number,
+    red: string,
+    color: (name: AnsiColor | null) => string | null,
+  ) => {
     for (const t of tokens) {
       const style = TOKEN_STYLE[t.kind];
       const fg = color(style.color);
       if (!fg && !style.error) continue;
-      for (const seg of segments(input.line, t.start, t.end, mark.line, mark.col, term.cols)) {
+      for (const seg of segments(text, t.start, t.end, row0, col0, term.cols)) {
         const marker = term.registerMarker(seg.row - cursorRow);
         const deco = term.registerDecoration({
           marker,
