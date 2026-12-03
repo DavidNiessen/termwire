@@ -2,7 +2,8 @@
 /**
  * Regenerates the product screenshots: docs/public/screens/*.webp for the website and
  * .github/screenshots/*.png for the README. Every scene runs against the in-browser mock
- * backend with a fixed clock, so each run shows the same hosts, output and dates.
+ * backend with a clock that starts at the same time, so each run shows the same hosts, files,
+ * output and dates.
  *
  * Start the mock UI first, then run the script from anywhere:
  *
@@ -25,7 +26,10 @@ const DOCS = join(ROOT, 'docs/public/screens');
 const HERO_LIFTS = join(ROOT, 'docs/.vitepress/theme/components/home/heroLifts.json');
 const README = join(ROOT, '.github/screenshots');
 
-/** The mock shell prints dates (e.g. "Last login"); a fixed clock keeps them the same. */
+/**
+ * The mock shell prints dates (e.g. "Last login"); a clock that starts here keeps them the same.
+ * It keeps running: Termwire waits for a quiet prompt before it loads shell integration.
+ */
 const NOW = new Date('2026-11-27T23:49:32Z');
 /**
  * After the first prompt, the app sets up shell integration and loads the shell's commands.
@@ -43,7 +47,10 @@ const DESKTOP_DOCS = { viewport: { width: 1600, height: 1000 }, deviceScaleFacto
 const DESKTOP_README = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 };
 const PHONE = { viewport: { width: 393, height: 759 }, isMobile: true, hasTouch: true };
 
-const WORKSPACE_HOSTS = ['router', 'nas', 'raspberry-pi', 'web-staging'];
+/** Hosts whose mock shells have shell integration, so every command becomes a block. */
+const WORKSPACE_HOSTS = ['router', 'nas', 'db-prod-eu-1', 'web-staging'];
+/** The project the editor scenes open: a git repository with changes (src/lib/ipc/mockFs.ts). */
+const PROJECT = 'Projects/site';
 
 /*
  * The hero lifts parts of each screen off the window. For each part: a CSS selector, its height
@@ -51,9 +58,15 @@ const WORKSPACE_HOSTS = ['router', 'nas', 'raspberry-pi', 'web-staging'];
  */
 const TERMINAL_LIFTS = [
   { sel: 'header.drag-region', z: 16 },
-  { sel: '.vp-block-badge', z: 34, step: 6 },
+  // The failed command's block.
+  { sel: '[data-testid="block-card"][data-failed]', z: 34 },
   { sel: '[data-testid="autocomplete"]', z: 64 },
-  { sel: '[data-testid="context-bar"]', z: 20 },
+];
+const EDITOR_LIFTS = [
+  { sel: 'header.drag-region', z: 16 },
+  { sel: 'aside[data-explorer]', z: 26 },
+  { sel: '[data-editor-pane] [data-pane-header]', z: 40 },
+  { sel: '[data-editor-pane] footer[aria-label="Status bar"]', z: 48 },
 ];
 const HOSTS_LIFTS = [
   { sel: 'header.drag-region', z: 16 },
@@ -62,11 +75,6 @@ const HOSTS_LIFTS = [
   // The omnibox with its search icon and Connect button, a pill like the field inside it.
   { sel: 'form:has(> input[aria-label^="Find a host"])', z: 48, round: true },
   { sel: 'main button[class*="rounded-[var(--radius-card)]"]', z: 26, step: 9 },
-];
-const SFTP_LIFTS = [
-  { sel: 'header.drag-region', z: 16 },
-  { sel: 'section[data-drop-side] > header', z: 30 },
-  { sel: 'section[data-drop-side] [role="option"]', z: 22, step: 7 },
 ];
 
 const written = [];
@@ -87,8 +95,8 @@ await withScale(DESKTOP_DOCS.deviceScaleFactor, async () => {
   const lifts = {};
   for (const [name, scene, specs] of [
     ['terminal-pro', terminalProScene, TERMINAL_LIFTS],
+    ['editor-pro', editorSplitScene, EDITOR_LIFTS],
     ['hosts', async (page) => page, HOSTS_LIFTS],
-    ['sftp', sftpScene, SFTP_LIFTS],
   ]) {
     const hero = await capture(DESKTOP_DOCS, async (page) => heroScene(await scene(page), specs));
     await saveWebp(name, hero.full);
@@ -106,7 +114,7 @@ await withScale(2, async () => {
   const phone = { ...PHONE, deviceScaleFactor: 2 };
   await saveWebp('phone-hosts', await capture(phone, hostsScene));
   await saveWebp('phone-terminal', await capture(phone, phoneTerminalScene));
-  await saveWebp('phone-sftp', await capture(phone, phoneSftpScene));
+  await saveWebp('phone-editor', await capture(phone, phoneEditorScene));
   await savePng(join(README, 'phones.png'), await composePhones(phones));
 });
 
@@ -129,13 +137,14 @@ async function withScale(scale, fn) {
   }
 }
 
-/** The hosts, terminal, agent and workspace images at the size of `options`. */
+/** The hosts, terminal, agent, workspace and editor images at the size of `options`. */
 async function desktopScenes(options, save) {
   await save('hosts', await capture(options, hostsScene));
   const [terminal, agent] = await capture(options, terminalAndAgentScene);
   await save('terminal', terminal);
   await save('agent', agent);
   await save('workspace', await capture(options, workspaceScene));
+  await save('editor', await capture(options, editorGitScene));
 }
 
 // Scenes. Each gets an unlocked app and returns one or more PNG buffers.
@@ -146,7 +155,7 @@ async function hostsScene(page) {
 
 async function terminalAndAgentScene(page) {
   await openHost(page, 'router');
-  await run(page, 'router', ['uname -a', 'systemctl status nginx', 'df -h', 'ls']);
+  await run(page, ['uname -a', 'systemctl status nginx', 'df -h', 'ls']);
   await page.getByRole('button', { name: 'Side panel', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Side panel' });
   await panel.getByRole('heading', { name: 'Snippets' }).waitFor();
@@ -158,6 +167,7 @@ async function terminalAndAgentScene(page) {
   return [terminal, await shot(page)];
 }
 
+/** Four servers in one tab, with broadcast input typing each command into all of them. */
 async function workspaceScene(page) {
   await page.keyboard.press('Meta+Shift+N');
   const dialog = page.getByRole('dialog', { name: 'New tab' });
@@ -166,47 +176,77 @@ async function workspaceScene(page) {
   }
   await dialog.getByRole('button', { name: /^Create workspace/ }).click();
   await dialog.waitFor({ state: 'hidden' });
-  for (const host of WORKSPACE_HOSTS) await waitForCount(page, `deploy@${host}:~$`, 1);
+  await page.waitForFunction(
+    (hosts) => hosts.every((h) => (window.__terminalText?.() ?? '').includes(`Welcome to ${h}`)),
+    WORKSPACE_HOSTS,
+    { timeout: 15_000 },
+  );
+  await acceptShellIntegration(page);
+  await waitForPrompt(page);
   await page.waitForTimeout(SHELL_READY_MS);
 
-  // Broadcast types each command into all four panes at once.
   await page.getByRole('button', { name: 'Broadcast input', exact: true }).click();
   await page.locator('.xterm-helper-textarea').first().focus();
   for (const command of ['uptime', 'df -h']) {
-    const before = await promptCounts(page, WORKSPACE_HOSTS);
+    const before = await blocks(page);
     await page.keyboard.type(`${command}\r`);
-    for (const [i, host] of WORKSPACE_HOSTS.entries()) {
-      await waitForCount(page, `deploy@${host}:~$`, before[i] + 1);
-    }
+    await waitForBlocks(page, before + WORKSPACE_HOSTS.length);
   }
   return shot(page);
 }
 
 /**
- * The terminal at work: command blocks with their status (one failed), the context bar, syntax
+ * The terminal at work: command blocks (one failed) under Termwire's prompt, syntax
  * highlighting, and the autocomplete popup open on a half-typed git command.
  */
 async function terminalProScene(page) {
   await openHost(page, 'router');
-  await run(page, 'router', ['uname -a', 'systemctl status nginx', 'false', 'df -h', 'ls']);
+  await run(page, ['uname -a', 'systemctl status nginx', 'false', 'df -h', 'ls']);
   await page.keyboard.type('git ch');
   await page
     .getByTestId('autocomplete')
     .getByRole('option', { name: /checkout/ })
     .waitFor();
+  // The inline suggestion (the rest of `checkout`, in grey) and the prompt's chips above it.
+  await page.getByTestId('ghost-text').waitFor();
+  await page.locator('.terminal-host [data-testid="prompt-chips"]').last().waitFor();
+  // Let the terminal's canvas catch up with the scroll the new prompt caused.
+  await page.waitForTimeout(800);
   return page;
 }
 
-/** SFTP with this device on the left and a server on the right. */
-async function sftpScene(page) {
-  await page.getByRole('tab', { name: 'SFTP' }).click();
-  await page.getByLabel('Choose a location').selectOption({ index: 2 });
-  await page
-    .locator('section[data-drop-side="right"]')
-    .getByRole('listbox', { name: 'Files' })
-    .getByRole('option', { name: /^logs/ })
-    .waitFor();
+/**
+ * A local terminal in a git project, two of its files opened with `tw open` as an editor pane
+ * beside it (as in Warp), and the project explorer on the left.
+ */
+async function editorSplitScene(page) {
+  await page.keyboard.press('Meta+t');
+  await waitForPrompt(page);
+  await page.waitForTimeout(SHELL_READY_MS);
+  await run(page, [`cd ${PROJECT}`, 'ls']);
+  for (const file of ['style.css', 'app.ts']) await twOpen(page, file);
+  await page.getByRole('button', { name: 'Project explorer', exact: true }).click();
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  await explorer.getByRole('tree', { name: 'Files' }).getByText('app.ts').waitFor();
+  // A little more room for the code than for the terminal.
+  const divider = await page.getByRole('separator', { name: 'Resize panes' }).boundingBox();
+  const { width } = page.viewportSize();
+  const y = divider.y + divider.height / 2;
+  await page.mouse.move(divider.x + divider.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(divider.x - width * 0.08, y, { steps: 8 });
+  await page.mouse.up();
   return page;
+}
+
+/** The same split with the explorer's source control view: staged and unstaged changes. */
+async function editorGitScene(page) {
+  await editorSplitScene(page);
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  await explorer.getByRole('tab', { name: /^Source control/ }).click();
+  await page.getByRole('tree', { name: 'Changes' }).getByText('TODO.md').waitFor();
+  await explorer.getByRole('textbox').first().fill('Show the latency of each check');
+  return shot(page);
 }
 
 /**
@@ -218,19 +258,22 @@ async function heroScene(page, specs) {
   const lifts = await page.evaluate(
     ([list, k]) =>
       list.flatMap(({ sel, z, step = 0, round = false }) =>
-        [...document.querySelectorAll(sel)].map((el, i) => {
-          const r = el.getBoundingClientRect();
-          const own = parseFloat(getComputedStyle(el).borderRadius) || 0;
-          const radius = round ? r.height / 2 : Math.min(own, r.height / 2);
-          return {
-            x: Math.round(r.x * k),
-            y: Math.round(r.y * k),
-            w: Math.round(r.width * k),
-            h: Math.round(r.height * k),
-            r: Math.round(radius * k),
-            z: z + (i % 3) * step,
-          };
-        }),
+        [...document.querySelectorAll(sel)]
+          .map((el) => [el, el.getBoundingClientRect()])
+          // Only parts on screen (cards scrolled away and hidden panes are left out).
+          .filter(([, r]) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight)
+          .map(([el, r], i) => {
+            const own = parseFloat(getComputedStyle(el).borderRadius) || 0;
+            const radius = round ? r.height / 2 : Math.min(own, r.height / 2);
+            return {
+              x: Math.round(r.x * k),
+              y: Math.round(r.y * k),
+              w: Math.round(r.width * k),
+              h: Math.round(r.height * k),
+              r: Math.round(radius * k),
+              z: z + (i % 3) * step,
+            };
+          }),
       ),
     [specs, scale],
   );
@@ -251,22 +294,21 @@ async function phoneTerminalScene(page) {
     .getByRole('button', { name: /router/ })
     .first()
     .tap();
-  await waitForCount(page, 'Welcome to router', 1);
-  await run(page, 'router', ['uptime', 'ls']);
+  await waitForPrompt(page);
+  await page.waitForTimeout(SHELL_READY_MS);
+  await run(page, ['uptime', 'ls']);
   return shot(page);
 }
 
-/** SFTP on a phone: a server's files, one pane at a time. */
-async function phoneSftpScene(page) {
+/** The editor on a phone: a file on the server, opened from its terminal with `tw open`. */
+async function phoneEditorScene(page) {
   await page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('button', { name: /SFTP/ })
+    .getByRole('button', { name: /router/ })
+    .first()
     .tap();
-  await page.getByLabel('Choose a location').selectOption({ index: 2 });
-  await page
-    .getByRole('listbox', { name: 'Files' })
-    .getByRole('option', { name: /^logs/ })
-    .waitFor();
+  await waitForPrompt(page);
+  await page.waitForTimeout(SHELL_READY_MS);
+  await twOpen(page, 'app/server.js');
   return shot(page);
 }
 
@@ -282,63 +324,93 @@ async function capture(options, scene) {
     timezoneId: 'UTC',
   });
   try {
-    await context.clock.setFixedTime(NOW);
+    await context.clock.install({ time: NOW });
     const page = await context.newPage();
-    // `platform=macos` shows ⌘ shortcuts and no Windows or Linux window buttons.
-    await page.goto(`${BASE}/?platform=macos`);
+    // `platform=macos` shows ⌘ shortcuts and no Windows or Linux window buttons;
+    // `prompt=termwire` has the mock shell use Termwire's prompt, as the app does by default.
+    await page.goto(`${BASE}/?platform=macos&prompt=termwire`);
     await page.getByLabel('Master password').fill('password');
     await page.getByRole('button', { name: 'Unlock', exact: true }).click();
     await page
       .getByRole('button', { name: /api-prod-eu-1/ })
       .first()
       .waitFor();
+    // The terminal measures its cells once: with the font still loading, the text comes out
+    // spaced as wide as the fallback font's letters.
+    await page.evaluate(() =>
+      Promise.all(['400', '700'].map((w) => document.fonts.load(`${w} 16px "JetBrains Mono"`))),
+    );
     return await scene(page);
   } finally {
     await context.close();
   }
 }
 
-/** Opens a session to `host` from its card in the hosts grid. */
+/** Opens a session to `host` from its card in the hosts grid and waits for its prompt. */
 async function openHost(page, host) {
   await page
     .getByRole('button', { name: new RegExp(host) })
     .first()
     .dblclick();
-  await waitForCount(page, 'Welcome to ' + host, 1);
+  await acceptShellIntegration(page);
+  await waitForPrompt(page);
+  await page.waitForTimeout(SHELL_READY_MS);
 }
 
-/** Types `commands` into the focused terminal, each after the previous one finished. */
-async function run(page, host, commands) {
-  const prompt = `deploy@${host}:~$`;
-  await waitForCount(page, prompt, 1);
-  await page.waitForTimeout(SHELL_READY_MS);
-  // Opening a session focuses it, but not reliably in every headless Chromium.
-  await page.locator('.xterm-helper-textarea').first().focus();
-  for (const command of commands) {
-    const [before] = await promptCounts(page, [host]);
-    await page.keyboard.type(`${command}\r`);
-    await waitForCount(page, prompt, before + 1);
+/** Answers "Enable shell integration for …?" for every host that asks. */
+async function acceptShellIntegration(page) {
+  const dialog = page.getByRole('dialog', { name: /^Enable shell integration for/ });
+  for (;;) {
+    try {
+      await dialog.waitFor({ timeout: 2_500 });
+    } catch {
+      return;
+    }
+    await dialog.getByRole('button', { name: 'Enable', exact: true }).click();
+    await page.waitForTimeout(300);
   }
 }
 
-/** How often each host's prompt appears in the terminal buffers. */
-function promptCounts(page, hosts) {
-  return page.evaluate(
-    (prompts) => {
-      const text = window.__terminalText();
-      return prompts.map((p) => text.split(p).length - 1);
-    },
-    hosts.map((h) => `deploy@${h}:~$`),
+/** Types `commands` into the first terminal, each after the previous one finished. */
+async function run(page, commands) {
+  for (const command of commands) {
+    // Opening a session focuses it, but not reliably in every headless Chromium, and a file
+    // opened with `tw open` takes the keyboard.
+    await page.locator('.xterm-helper-textarea').first().focus();
+    const before = await blocks(page);
+    await page.keyboard.type(`${command}\r`);
+    await waitForBlocks(page, before + 1);
+  }
+}
+
+/** `tw open FILE` in the first terminal; waits until the file shows and has the keyboard. */
+async function twOpen(page, file) {
+  await run(page, [`tw open ${file}`]);
+  const name = file.split('/').pop();
+  await page
+    .locator('[data-doc-tab][aria-selected="true"]:visible', { hasText: name })
+    .first()
+    .waitFor();
+  await page.waitForFunction(() => Boolean(document.activeElement?.closest('.monaco-editor')));
+}
+
+/** How many finished command blocks there are. */
+function blocks(page) {
+  return page.locator('[data-testid="block-card"]').count();
+}
+
+/** Waits until there are at least `count` finished command blocks. */
+async function waitForBlocks(page, count) {
+  await page.waitForFunction(
+    (c) => document.querySelectorAll('[data-testid="block-card"]').length >= c,
+    count,
+    { timeout: 15_000 },
   );
 }
 
-/** Waits until `needle` appears at least `count` times in the terminal buffers. */
-async function waitForCount(page, needle, count) {
-  await page.waitForFunction(
-    ([n, c]) => (window.__terminalText?.() ?? '').split(n).length - 1 >= c,
-    [needle, count],
-    { timeout: 15_000 },
-  );
+/** Waits until a terminal shows Termwire's prompt (its chips show where you type). */
+async function waitForPrompt(page) {
+  await page.locator('.terminal-host [data-testid="prompt-chips"]').first().waitFor();
 }
 
 /** Parks the pointer, waits for fonts, transitions and a repaint, and takes a screenshot. */
@@ -354,7 +426,7 @@ async function shot(page) {
     await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   });
-  // Lets debounced UI (tooltips, toasts, xterm's renderer) catch up.
+  // Lets debounced UI (tooltips, toasts, xterm's renderer, git status) catch up.
   await page.waitForTimeout(600);
   return page.screenshot({ animations: 'disabled', caret: 'initial' });
 }

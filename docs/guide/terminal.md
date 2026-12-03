@@ -1,6 +1,6 @@
 ---
 title: The terminal
-description: Termwire's terminal for SSH and local shells — tabs, autocomplete with commands installed on the machine, inline suggestions, syntax highlighting, command blocks, history search, the command editor and on-device AI.
+description: Termwire's terminal for SSH and local shells — tabs, autocomplete with commands installed on the machine, inline suggestions, syntax highlighting, command blocks, command history at the prompt, the command editor and on-device AI.
 ---
 
 # The terminal
@@ -9,18 +9,18 @@ Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as we
 
 ## Tabs
 
-| Action                   | Windows / Linux                                                      | macOS                                                                            |
-| ------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| New terminal tab         | <kbd>Ctrl</kbd>+<kbd>T</kbd>                                         | <kbd>⌘</kbd>+<kbd>T</kbd>                                                        |
-| Close tab                | <kbd>Ctrl</kbd>+<kbd>W</kbd>                                         | <kbd>⌘</kbd>+<kbd>W</kbd>                                                        |
-| Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                        | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
-| Connect to a host…       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>                        | <kbd>⌘</kbd>+<kbd>O</kbd>                                                        |
-| Split right              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>                        | <kbd>⌘</kbd>+<kbd>D</kbd>                                                        |
-| Split down               | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>         | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>D</kbd>                                           |
-| Go to the pane left…     | <kbd>Alt</kbd>+<kbd>←</kbd> (and the other arrows)                   | <kbd>⌘</kbd>+<kbd>⌥</kbd>+<kbd>←</kbd> (and the other arrows)                    |
-| Rename tab               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>                        | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>R</kbd>                                           |
-| Next / previous tab      | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgDn/PgUp</kbd> | <kbd>⌃</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>]</kbd>/<kbd>[</kbd> |
-| Go to tab 1–8, last tab¹ | <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>8</kbd>, <kbd>9</kbd>              | <kbd>⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd>, <kbd>9</kbd>                             |
+| Action                   | Windows / Linux                                                             | macOS                                                                            |
+| ------------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| New terminal tab         | <kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | <kbd>⌘</kbd>+<kbd>T</kbd>                                                        |
+| Close tab                | <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> | <kbd>⌘</kbd>+<kbd>W</kbd>                                                        |
+| Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
+| Connect to a host…       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>                               | <kbd>⌘</kbd>+<kbd>O</kbd>                                                        |
+| Split right              | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>                               | <kbd>⌘</kbd>+<kbd>D</kbd>                                                        |
+| Split down               | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>D</kbd>                                           |
+| Go to the pane left…     | <kbd>Alt</kbd>+<kbd>←</kbd> (and the other arrows)                          | <kbd>⌘</kbd>+<kbd>⌥</kbd>+<kbd>←</kbd> (and the other arrows)                    |
+| Rename tab               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>R</kbd>                                           |
+| Next / previous tab      | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgDn/PgUp</kbd>        | <kbd>⌃</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>]</kbd>/<kbd>[</kbd> |
+| Go to tab 1–8, last tab¹ | <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>8</kbd>, <kbd>9</kbd>                     | <kbd>⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd>, <kbd>9</kbd>                             |
 
 ¹ The pinned Home tab is 1. On Windows and Linux, <kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd> works too.
 
@@ -42,7 +42,7 @@ Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as we
 - **Reopen tabs on start** (Settings → Terminal) reopens your terminal tabs and splits after you unlock. Only host references and directories are saved, encrypted in this device's vault, and never synced.
 
 ::: tip Ctrl+W and Ctrl+T in the shell
-On Windows and Linux, <kbd>Ctrl</kbd>+<kbd>W</kbd> (delete word) and <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters) no longer reach the shell (closing a tab with a running command asks first), as in most terminal apps with tabs. If you need them there, remove or change the shortcuts in **Settings → Shortcuts** — every shortcut can be rebound, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> closes tabs as well.
+On Windows and Linux, bash, zsh and fish keep <kbd>Ctrl</kbd>+<kbd>W</kbd> (delete a word) and <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters) while their terminal has the focus; there <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens a tab and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> closes it. See [Keys that stay with the shell](/guide/keyboard-shortcuts#keys-that-stay-with-the-shell). Every shortcut can be changed in **Settings → Shortcuts**.
 :::
 
 ## Terminal profiles

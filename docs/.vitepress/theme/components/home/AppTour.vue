@@ -41,17 +41,34 @@ const CHAPTERS: Chapter[] = [
     id: 'terminal',
     kicker: 'Terminal',
     title: 'Everything you reach for, beside the prompt.',
-    text: 'Snippets, command history, themes and the local AI live in a side panel next to your session. Run a snippet in one tab or all of them, or bring back an old command with Ctrl+R.',
+    text: 'Snippets, command history and themes live in a side panel next to your session. Run a snippet in one tab or all of them, or bring back an old command with ↑ or Ctrl+R at the prompt.',
     points: [
       'Tabs and splits with ⌘/Ctrl+T, D and W, every shortcut rebindable',
       'Autocomplete from what is installed, with inline suggestions',
-      'Command blocks, syntax highlighting and Ctrl+R history search',
+      'Command blocks, syntax highlighting and a prompt that shows the folder and git branch',
     ],
     image: 'terminal',
     alt: 'A terminal session with the snippets side panel open',
     hotspot: { x: 1621, y: 66, w: 359, h: 756, r: 16, label: 'Side panel' },
     tone: 'var(--iris-400)',
     link: { text: 'The terminal', href: '/guide/terminal' },
+  },
+  {
+    id: 'editor',
+    kicker: 'Editor',
+    title: 'Open the file. Fix it. Commit.',
+    text: 'A file you open from the terminal opens in a code editor beside it, on this device or on the server. The project explorer follows your cd, and git shows what changed: stage, commit and switch branches without leaving the tab.',
+    points: [
+      'Monaco, the editor of VS Code, with Markdown preview and viewers',
+      'Language servers in one click, from pinned, checked downloads',
+      'Gutter marks, inline blame, file history and branches',
+      'Search and replace across the folder',
+    ],
+    image: 'editor',
+    alt: 'A terminal with a file open in an editor pane beside it, and the project explorer showing the git changes, with a commit message ready',
+    hotspot: { x: 10, y: 122, w: 332, h: 396, r: 12, label: 'Source control' },
+    tone: 'var(--mint-400)',
+    link: { text: 'The editor', href: '/guide/editor' },
   },
   {
     id: 'vault',
@@ -73,16 +90,16 @@ const CHAPTERS: Chapter[] = [
     id: 'workspace',
     kicker: 'Split panes',
     title: 'Four servers. One keystroke.',
-    text: 'Split a tab into terminals, files and editors, and broadcast your input to every terminal at once with one click in the title bar.',
+    text: 'Split a tab into terminals, file explorers and editors, and broadcast your input to every terminal at once with one click in the title bar.',
     points: [
-      'Terminals, files and editors side by side',
+      'Terminals, file explorers and editors side by side',
       'Broadcast to every terminal',
       'Drag panes anywhere',
     ],
     image: 'workspace',
     alt: 'A split tab with four terminals side by side and broadcast input turned on',
-    hotspot: { x: 1562, y: 65, w: 142, h: 40, r: 20, label: 'Broadcast' },
-    tone: 'var(--mint-400)',
+    hotspot: { x: 1862, y: 8, w: 42, h: 42, r: 21, label: 'Broadcast' },
+    tone: 'var(--amber-400)',
     link: { text: 'Split panes & broadcast', href: '/guide/workspaces' },
   },
   {
@@ -108,6 +125,24 @@ const SHOT_W = 2000;
 const SHOT_H = 1250;
 /** The gap between the part and the frame drawn round it, in screenshot pixels. */
 const GAP = 10;
+/**
+ * Where a hotspot's label goes: centred under it, or, for a part near the left or right edge of
+ * the screenshot, lined up with that edge of the part, so the label stays inside the picture.
+ */
+const labelAt = (h: Hotspot) => {
+  const mid = (h.x + h.w / 2) / SHOT_W;
+  const [x, shift] =
+    mid < 0.15
+      ? [h.x - GAP, '0%']
+      : mid > 0.85
+        ? [h.x + h.w + GAP, '-100%']
+        : [mid * SHOT_W, '-50%'];
+  return {
+    left: `${(Math.min(Math.max(x, 0), SHOT_W) / SHOT_W) * 100}%`,
+    top: `${((h.y + h.h + GAP) / SHOT_H) * 100}%`,
+    '--shift': shift,
+  };
+};
 /** The frame round a hotspot, in the screenshot's own pixels (the SVG's viewBox). */
 const frame = (h: Hotspot) => ({
   x: h.x - GAP,
@@ -252,15 +287,9 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
             <rect class="dim" :width="SHOT_W" :height="SHOT_H" :mask="`url(#tour-mask-${c.id})`" />
             <rect class="ring" v-bind="frame(c.hotspot)" pathLength="100" />
           </svg>
-          <span
-            class="label mono"
-            :style="{
-              left: `${((c.hotspot.x + c.hotspot.w / 2) / SHOT_W) * 100}%`,
-              top: `${((c.hotspot.y + c.hotspot.h + GAP) / SHOT_H) * 100}%`,
-            }"
-            aria-hidden="true"
-            >{{ c.hotspot.label }}</span
-          >
+          <span class="label mono" :style="labelAt(c.hotspot)" aria-hidden="true">{{
+            c.hotspot.label
+          }}</span>
           <span class="sheen" aria-hidden="true" />
         </figure>
       </article>
@@ -607,7 +636,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   font-weight: 700;
   white-space: nowrap;
   opacity: 0;
-  transform: translate(-50%, 4px) scale(0.85);
+  transform: translate(var(--shift, -50%), 4px) scale(0.85);
   transition:
     opacity 0.4s var(--ease-out) 0.9s,
     transform 0.6s var(--ease-spring) 0.9s;
@@ -634,7 +663,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 }
 .card.live .label {
   opacity: 1;
-  transform: translate(-50%, 10px) scale(1);
+  transform: translate(var(--shift, -50%), 10px) scale(1);
 }
 .card.live .sheen {
   transition: transform 1.3s var(--ease-in-out) 0.15s;
@@ -709,7 +738,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
     opacity: 1;
   }
   .label {
-    transform: translate(-50%, 10px);
+    transform: translate(var(--shift, -50%), 10px);
   }
 }
 </style>
