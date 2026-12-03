@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Editor preferences: the vault settings document `editor` (synced across devices). */
+import { useMemo } from 'react';
+
 import { queryClient, useSettings } from '@/lib/queries';
 
 export const EDITOR_SETTINGS_DOC = 'editor';
@@ -8,6 +10,10 @@ export const EDITOR_SETTINGS_DOC = 'editor';
 export const MINIMAP_MIN_COLUMNS = 20;
 export const MINIMAP_MAX_COLUMNS = 240;
 
+/**
+ * When files save themselves (see `autoSave.ts`): never, when you leave them (another file,
+ * pane, tab or app, running something, git), or also after a pause in typing (IntelliJ's way).
+ */
 export type AutoSave = 'off' | 'afterDelay' | 'onFocusChange';
 export type MarkdownMode = 'split' | 'preview' | 'editor';
 export type TerminalLinks = 'modifier' | 'click' | 'off';
@@ -38,6 +44,11 @@ export interface EditorSettings {
   cursorBlinking: 'blink' | 'smooth' | 'phase' | 'expand' | 'solid';
   smoothScrolling: boolean;
   autoSave: AutoSave;
+  /**
+   * The user picked `autoSave` (Settings → Editor). Until then the default applies: the whole
+   * document is stored on every change, so an `off` stored by an older version is no choice.
+   */
+  autoSaveChosen: boolean;
   /** Milliseconds after the last change, for `afterDelay`. */
   autoSaveDelay: number;
   formatOnSave: boolean;
@@ -89,7 +100,8 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   cursorStyle: 'line',
   cursorBlinking: 'smooth',
   smoothScrolling: true,
-  autoSave: 'off',
+  autoSave: 'afterDelay',
+  autoSaveChosen: false,
   autoSaveDelay: 1000,
   formatOnSave: false,
   trimTrailingWhitespace: false,
@@ -107,16 +119,40 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   showHidden: true,
 };
 
+/**
+ * Settings as stored, brought up to date: auto save is on unless the user turned it off (the
+ * `off` that older versions stored as their default is no choice and gives way to it).
+ */
+export function migrateEditorSettings(s: EditorSettings): EditorSettings {
+  if (s.autoSaveChosen || s.autoSave !== 'off') return s;
+  return { ...s, autoSave: DEFAULT_EDITOR_SETTINGS.autoSave };
+}
+
+/** `patch` as stored: a change of the auto save mode is the user's choice from then on. */
+export function editorSettingsPatch(patch: Partial<EditorSettings>): Partial<EditorSettings> {
+  return 'autoSave' in patch ? { ...patch, autoSaveChosen: true } : patch;
+}
+
 /** The editor settings in effect (for code outside React; the defaults until they are loaded). */
 export function currentEditorSettings(): EditorSettings {
   const stored = queryClient.getQueryData<Partial<EditorSettings>>([
     'settings',
     EDITOR_SETTINGS_DOC,
   ]);
-  return { ...DEFAULT_EDITOR_SETTINGS, ...(stored ?? {}) };
+  return migrateEditorSettings({ ...DEFAULT_EDITOR_SETTINGS, ...(stored ?? {}) });
 }
 
 /** The editor settings, live (React). */
 export function useEditorSettings() {
-  return useSettings<EditorSettings>(EDITOR_SETTINGS_DOC, DEFAULT_EDITOR_SETTINGS);
+  const {
+    settings: stored,
+    update,
+    ...rest
+  } = useSettings<EditorSettings>(EDITOR_SETTINGS_DOC, DEFAULT_EDITOR_SETTINGS);
+  const settings = useMemo(() => migrateEditorSettings(stored), [stored]);
+  return {
+    ...rest,
+    settings,
+    update: (patch: Partial<EditorSettings>) => update(editorSettingsPatch(patch)),
+  };
 }
