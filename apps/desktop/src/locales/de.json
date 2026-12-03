@@ -446,6 +446,8 @@
     "newVault": "Neuen Tresor erstellen",
     "pair": "Koppeln",
     "pairDescription": "Öffne auf deinem anderen Gerät Einstellungen → Sync & Backup → Gerät koppeln und gib den dort angezeigten Kopplungstext und Code ein. Beide Geräte müssen im selben Netzwerk sein (WLAN oder LAN).",
+    "otherDeviceHint": "Du nutzt Termwire schon auf einem anderen Gerät? Erstelle hier keinen neuen Tresor: Ein neuer Tresor ist leer und wird nie mit deinem bestehenden zusammengeführt.",
+    "otherDevicePair": "Stattdessen dieses Gerät koppeln",
     "pairDevice": "Mit anderem Gerät koppeln",
     "pairPayload": "Kopplungstext",
     "pairPayloadHint": "Kopiere den Text unter dem QR-Code oder scanne ihn mit der Kamera und füge ihn hier ein.",

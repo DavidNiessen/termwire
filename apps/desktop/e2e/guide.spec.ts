@@ -7,9 +7,13 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('a new vault starts with the tour, which opens again from Settings', async ({ page }) => {
-  await page.goto('/?platform=linux&guide=new');
-  await page.getByRole('button', { name: 'Create a new vault' }).click();
+test('the first vault starts with the tour, which opens again from Settings', async ({ page }) => {
+  await page.goto('/?platform=linux&guide=new&firstLaunch');
+  // A second device should be paired rather than get a vault of its own.
+  await expect(page.getByText(/Already use Termwire on another device/)).toBeVisible();
+  await page.getByRole('button', { name: 'Pair this device instead' }).click();
+  await expect(page.getByRole('heading', { name: 'Pair with another device' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByLabel('Vault name').fill('work');
   await page.getByLabel('Master password', { exact: true }).fill('correct horse');
   await page.getByLabel('Confirm password').fill('correct horse');

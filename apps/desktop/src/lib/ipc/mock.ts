@@ -397,10 +397,13 @@ const normalizeCode = (c: string) =>
   c.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 const lastOpened = new Map<string, number>();
 
+/** `?firstLaunch`: no vault yet, as on the first start of the app. */
+const firstLaunch = new URLSearchParams(window.location.search).has('firstLaunch');
+
 let vault: VaultStatus = {
-  vaults: ['personal'],
-  entries: [{ name: 'personal', lastOpened: null }],
-  active: 'personal',
+  vaults: firstLaunch ? [] : ['personal'],
+  entries: firstLaunch ? [] : [{ name: 'personal', lastOpened: null }],
+  active: firstLaunch ? null : 'personal',
   locked: true,
   methods: { ...NO_METHODS },
   needsNewPassword: false,

@@ -446,6 +446,8 @@
     "newVault": "Create a new vault",
     "pair": "Pair",
     "pairDescription": "On your other device open Settings → Sync & backup → Pair a device, then enter the pairing text and code shown there. Both devices must be on the same network (Wi-Fi or LAN).",
+    "otherDeviceHint": "Already use Termwire on another device? Don’t create a new vault here: a new vault starts empty and never merges with the one you have.",
+    "otherDevicePair": "Pair this device instead",
     "pairDevice": "Pair with another device",
     "pairPayload": "Pairing text",
     "pairPayloadHint": "Copy the text under the QR code, or scan it with your phone camera and paste it here.",
