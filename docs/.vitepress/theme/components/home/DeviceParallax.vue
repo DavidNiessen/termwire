@@ -27,7 +27,7 @@ const tags = [
 <template>
   <section ref="root" class="devices" aria-labelledby="devices-title">
     <header class="head container">
-      <p class="eyebrow" v-reveal>Phones, tablets, desktops</p>
+      <p class="eyebrow" v-reveal>devices</p>
       <h2 id="devices-title" class="h-section" v-reveal="80">
         One vault. <span class="serif grad-text">Every screen.</span>
       </h2>

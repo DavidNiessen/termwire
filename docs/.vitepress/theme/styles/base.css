@@ -132,10 +132,19 @@ figure {
   padding-inline: var(--gutter);
 }
 
+/*
+ * The label over a section heading, written as the directory you are in (`~/sync`), the way the
+ * footer names its columns: the site speaks terminal rather than marketing.
+ */
 .eyebrow {
-  font-size: 15px;
-  font-weight: 560;
-  letter-spacing: -0.01em;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+.eyebrow::before {
+  content: '~/' / '';
   color: var(--accent);
 }
 /* The second sentence of a two-part heading. */

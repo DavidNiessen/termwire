@@ -211,7 +211,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   <section id="tour" class="tour">
     <div ref="head" class="head container">
       <div class="head-copy">
-        <p class="eyebrow">Take the tour</p>
+        <p class="eyebrow">tour</p>
         <h2 class="h-section title">
           <span class="sr-only">Built like a native app. Because it is one.</span>
           <span class="built" aria-hidden="true"
