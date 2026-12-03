@@ -170,7 +170,12 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     [[ -z $m ]] && return 0
     while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
   }
-  (( $+commands[tw] || $+functions[tw] || $+aliases[tw] )) || tw() { termwire-open "$@" }
+  # `tw`, unless another command has that name. The Linux packages' /usr/bin/tw is a link to
+  # termwire, which knows none of the subcommands: it makes way.
+  if (( ! $+functions[tw] && ! $+aliases[tw] )) &&
+    [[ -z ${commands[tw]-} || $commands[tw] -ef ${commands[termwire]-} ]]; then
+    tw() { termwire-open "$@" }
+  fi
   typeset -ga precmd_functions preexec_functions
   # Capture $? first, add the B mark last (after themes that rebuild PS1).
   precmd_functions=(__sshc_precmd ${precmd_functions:#__sshc_*} __sshc_mark_b)

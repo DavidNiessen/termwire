@@ -213,5 +213,13 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     [Console]::Write("$([char]27)]633;P;TermwireOpen=$n;$($p -join ';')$([char]7)")
     if ($m) { while (Test-Path -LiteralPath $m) { Start-Sleep -Milliseconds 200 } }
   }
-  if (-not (Get-Command tw -ErrorAction SilentlyContinue)) { Set-Alias -Scope Global tw termwire-open }
+  # `tw`, unless another command has that name. The Linux packages' /usr/bin/tw is a link to
+  # termwire, which knows none of the subcommands: it makes way.
+  & {
+    $w = @(Get-Command tw -ErrorAction SilentlyContinue)
+    $t = @(Get-Command termwire -CommandType Application -ErrorAction SilentlyContinue)
+    $r = { param($p) $l = $null; try { $l = [IO.File]::ResolveLinkTarget($p, $true) } catch {}; if ($l) { $l.FullName } else { $p } }
+    $own = $t.Count -and -not @($w | Where-Object { $_.CommandType -ne 'Application' }).Count -and (& $r $w[0].Source) -eq (& $r $t[0].Source)
+    if (-not $w.Count -or $own) { Set-Alias -Scope Global tw termwire-open }
+  }
 }
