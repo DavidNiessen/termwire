@@ -580,8 +580,9 @@
   box-shadow: inset 3px 0 0 var(--vp-select, #3b82f6);
 }
 /*
- * The prompt and command line. It has no background of its own: it takes one only while it
- * is stuck to the top over the block's output (`data-stuck`, set while scrolling).
+ * The prompt and command line. It has no background of its own, stuck to the top over the
+ * block's output either (`data-stuck`, set while scrolling): it shows the card's, and the
+ * output scrolling under it is clipped away instead (`clipUnderHead` in TerminalView.tsx).
  */
 .vp-card-head {
   position: sticky;
@@ -593,27 +594,12 @@
   margin: -10px -4px 4px -10px;
   padding: 10px 4px 0 10px;
 }
+/* Stuck, set off from the output under it: as tall in the flow as before (the margin takes back
+   the padding and the line), so the output does not shift when it sticks or comes loose. */
 .vp-card[data-stuck] > .vp-card-head {
   padding-bottom: 6px;
-  background: color-mix(in oklab, var(--bg) 92%, transparent);
-  backdrop-filter: blur(8px);
+  margin-bottom: -3px;
   border-bottom: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 18%, transparent);
-}
-.vp-card-failed[data-stuck] > .vp-card-head {
-  background: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--vp-fail, #e05561) 8%, var(--bg)) 94%,
-    transparent
-  );
-  box-shadow: inset 3px 0 0 var(--vp-fail, #e05561);
-}
-.vp-card[data-selected][data-stuck] > .vp-card-head {
-  background: color-mix(
-    in oklab,
-    color-mix(in oklab, var(--vp-select, #3b82f6) 22%, var(--bg)) 94%,
-    transparent
-  );
-  box-shadow: inset 3px 0 0 var(--vp-select, #3b82f6);
 }
 .vp-card-head {
   cursor: pointer;

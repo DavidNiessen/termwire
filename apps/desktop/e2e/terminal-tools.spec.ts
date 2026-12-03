@@ -524,6 +524,76 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   await expect.poll(() => text(page)).toMatch(/^\s*deploy@router:~\$\s*$/);
 });
 
+/** How the stuck header of a card is drawn, against the card it belongs to. */
+const stuckHeader = (page: Page) =>
+  page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>('[data-testid="block-card"][data-stuck]');
+    const head = card?.querySelector<HTMLElement>(':scope > .vp-card-head');
+    const body = card?.querySelector<HTMLElement>(':scope > .vp-card-body');
+    if (!card || !head || !body) return null;
+    const style = getComputedStyle(head);
+    // Where the output shows from: the top of its clip.
+    const clip = /inset\((\d+(?:\.\d+)?)px/.exec(getComputedStyle(body).clipPath);
+    const shownFrom = body.getBoundingClientRect().top + (clip ? Number(clip[1]) : 0);
+    return {
+      head: style.backgroundColor,
+      backdrop: style.backdropFilter,
+      shadow: style.boxShadow,
+      card: getComputedStyle(card).backgroundColor,
+      // How much of the output shows under the header (none).
+      under: head.getBoundingClientRect().bottom - shownFrom,
+    };
+  });
+
+for (const position of ['bottom', 'top'] as const) {
+  test(`a stuck header looks like its card, the output clipped under it (input at the ${position})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'needs a hardware keyboard');
+    await openRouter(page, { inputPosition: position });
+    const scroll = page.getByTestId('terminal-scroll');
+    await expect(scroll).toHaveAttribute('data-input', position);
+    await page.keyboard.insertText(`printf '${'line\\n'.repeat(80)}'`);
+    await page.keyboard.press('Enter');
+    const cards = page.getByTestId('block-card');
+    const long = cards.filter({ hasText: "printf 'line" });
+    await expect(long).toHaveCount(1);
+    // Into the long block's output (newest first with the input at the top: down to it).
+    await scroll.hover();
+    await page.mouse.wheel(0, position === 'top' ? 600 : -600);
+    await expect
+      .poll(() => scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeGreaterThan(position === 'top' ? -1 : 300);
+    await expect(long).toHaveAttribute('data-stuck', '');
+    await page.waitForTimeout(300);
+    let h = await stuckHeader(page);
+    // No background, shadow or blur of its own: it shows the card's.
+    expect(h?.head).toBe('rgba(0, 0, 0, 0)');
+    expect(h?.backdrop).toBe('none');
+    expect(h?.shadow).toBe('none');
+    expect(h?.under).toBeLessThanOrEqual(0.5);
+    await page.screenshot({ path: `test-results/stuck-header-${position}.png` });
+
+    // Selected (a tinted card), the same.
+    const box = await scroll.boundingBox();
+    if (!box) throw new Error('no view');
+    await page.mouse.click(box.x + 60, box.y + box.height / 2);
+    await expect(long).toHaveAttribute('data-selected', 'true');
+    await expect(long).toHaveAttribute('data-stuck', '');
+    h = await stuckHeader(page);
+    expect(h?.card).not.toBe('rgba(0, 0, 0, 0)');
+    expect(h?.head).toBe('rgba(0, 0, 0, 0)');
+    expect(h?.shadow).toBe('none');
+    expect(h?.under).toBeLessThanOrEqual(0.5);
+    // Scrolled to where its header is not stuck, nothing is clipped any more.
+    await scroll.hover();
+    await page.mouse.wheel(0, -5000);
+    await expect(long).not.toHaveAttribute('data-stuck', '');
+    expect(await long.locator('.vp-card-body').evaluate((el) => el.style.clipPath)).toBe('');
+  });
+}
+
 test('shows the header of a running command whose output fills the screen', async ({
   page,
   isMobile,

@@ -417,7 +417,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [selectedCard, setSelectedCard] = useState<number | null>(null);
   const selectedCardRef = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  /** The card whose header is stuck to the top (it gets a background). */
+  /** The card whose header is stuck to the top (what scrolls under it is clipped away). */
   const stuckCardRef = useRef<HTMLElement | null>(null);
   /** Cards folded to their header, by key. */
   const [folded, setFolded] = useState<ReadonlySet<number>>(() => new Set());
@@ -1995,6 +1995,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     void writeText(text).then(() => toast.success(t('terminal.block.copied')));
   };
 
+  /**
+   * The stuck header has no background of its own: it shows the card's, so it looks the same
+   * stuck as not (a background painted over it would differ from what the card sits on, which
+   * the theme or the app's backdrop can make anything). Instead, what of the card scrolls up
+   * under the header is clipped away (`on`: false takes the clip off again).
+   */
+  const clipUnderHead = (card: HTMLElement, on: boolean) => {
+    const head = card.querySelector<HTMLElement>(':scope > .vp-card-head');
+    const edge = on && head ? head.getBoundingClientRect().bottom : null;
+    for (const child of card.children) {
+      if (child === head || !(child instanceof HTMLElement)) continue;
+      const under = edge === null ? 0 : Math.ceil(edge - child.getBoundingClientRect().top);
+      const clip = under > 0 ? `inset(${String(under)}px 0 0 0)` : '';
+      if (child.style.clipPath !== clip) child.style.clipPath = clip;
+    }
+  };
+
   /** Marks the card whose header is stuck to the top while scrolling through it. */
   const markStuck = () => {
     const sc = scrollRef.current;
@@ -2014,10 +2031,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       } else hi = mid - 1;
     }
     if (found && found.offsetTop + found.offsetHeight <= top) found = null;
-    if (stuckCardRef.current === found) return;
-    stuckCardRef.current?.removeAttribute('data-stuck');
-    found?.setAttribute('data-stuck', '');
-    stuckCardRef.current = found;
+    const prev = stuckCardRef.current;
+    if (prev !== found) {
+      if (prev) {
+        prev.removeAttribute('data-stuck');
+        clipUnderHead(prev, false);
+      }
+      found?.setAttribute('data-stuck', '');
+      stuckCardRef.current = found;
+    }
+    if (found) clipUnderHead(found, true);
   };
 
   const runAction = (action: TerminalAction): boolean => {
