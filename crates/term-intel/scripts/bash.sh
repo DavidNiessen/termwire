@@ -104,17 +104,18 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   }
   __sshc_prompt() {
     local ec=$?
-    __sshc_hn=$(__sshc_histno)
     [[ -z $__sshc_first ]] && printf '\e]133;D;%s\a' "$ec"
     __sshc_first=
     __sshc_osc7
-    __sshc_list
-    __sshc_ctx
     printf '\e]133;A\a'
     # The prompt's line can be drawn again under output of a background process.
     [[ -n ${__sshc_redraw-} ]] && printf '\e]633;P;Redraw=line\a'
     [[ -n ${__sshc_nl-} ]] && printf '\e]633;P;Newline=key\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
+    # Slow (git): after the prompt mark, not holding up the card of the command.
+    __sshc_hn=$(__sshc_histno)
+    __sshc_list
+    __sshc_ctx
     return "$ec"
   }
   # Keys no keyboard sends, which the app sends to draw the line again (background output),

@@ -75,11 +75,12 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   __sshc_precmd() {
     local ec=$?
     [[ -n $__sshc_ran ]] && printf '\e]133;D;%s\a' "$ec"
+    __sshc_osc7
+    printf '\e]133;A\a\e]633;P;Redraw=prompt\a\e]633;P;Newline=key\a'
+    # Slow (git): after the prompt mark, not holding up the card of the command.
     __sshc_list "$__sshc_ran"
     __sshc_ran=
-    __sshc_osc7
     __sshc_ctx
-    printf '\e]133;A\a\e]633;P;Redraw=prompt\a\e]633;P;Newline=key\a'
   }
   # Keys no keyboard sends, which the app sends to draw the prompt again under output of a
   # background process, and on Shift+Enter to put a new line into the command.

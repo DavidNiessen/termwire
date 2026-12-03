@@ -225,9 +225,13 @@ function prompt(s: FakeSession) {
     // PowerShell's script binds no key to drawing the line again.
     // PowerShell's script names the shell again after the prompt mark (which forgets it).
     const marks = `${OSC('133;A')}${s.screen ? OSC('633;P;Shell=powershell') : OSC('633;P;Redraw=line')}${lineMarks(s)}`;
+    // What the chips show comes after the prompt mark (git takes a while): in PowerShell once
+    // reading the line starts.
+    const bash = s.screen ? '' : report;
+    const after = s.screen ? report : '';
     out(
       s,
-      `${OSC(`7;file://${s.host}${path}`)}${report}${conpty ? `\r\n\r\n${marks}` : `${marks}\r\n\r\n`}${OSC('133;B')}`,
+      `${OSC(`7;file://${s.host}${path}`)}${conpty ? `\r\n\r\n${marks}${bash}` : `${marks}${bash}\r\n\r\n`}${OSC('133;B')}${after}`,
     );
     return;
   }
