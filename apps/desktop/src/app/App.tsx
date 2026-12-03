@@ -8,6 +8,7 @@ import { AppContextMenu } from '@/components/AppContextMenu';
 import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
+import { autoSaveAll } from '@/features/editor/documents';
 import { confirmUnsavedAll, guardWindowClose, resetEditorState } from '@/features/editor/lifecycle';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
 import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
@@ -125,9 +126,10 @@ function Root() {
     });
   }, [onStatus]);
   useEffect(() => guardWindowClose(), []);
-  // Locked automatically (inactivity, background): auto-unlock reopens with one click.
+  // Locked automatically (inactivity, background): auto-unlock reopens with one click. Auto
+  // save gets a moment to save open files first; nothing else waits.
   const autoLock = useCallback(() => {
-    void commands.vaultLock('auto').then(onStatus);
+    void autoSaveAll('focus', 3000).then(() => commands.vaultLock('auto').then(onStatus));
   }, [onStatus]);
   const switchVault = useCallback(
     (name: string) => {

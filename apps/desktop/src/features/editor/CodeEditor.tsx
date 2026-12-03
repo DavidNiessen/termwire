@@ -18,7 +18,7 @@ import i18n from '@/lib/i18n';
 
 import { addAiActions } from './ai/actions';
 import { EditorAi } from './ai/EditorAi';
-import { docOfUri, modelOf, saveDoc } from './documents';
+import { autoSaveAll, docOfUri, modelOf } from './documents';
 import { openFileHistory } from './git/actions';
 import { useInlineBlame } from './git/blame';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
@@ -399,13 +399,9 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
         trackCursor(ed, paneId);
       }),
       ed.onDidChangeCursorSelection(() => trackCursor(ed, paneId)),
-      ed.onDidBlurEditorText(() => {
-        const id = shown.current;
-        if (id && currentEditorSettings().autoSave === 'onFocusChange') {
-          const d = useEditor.getState().docs[id];
-          if (d?.dirty && d.ref) void saveDoc(id, { quiet: true });
-        }
-      }),
+      // Auto save: the keyboard left the editor (for the terminal, another pane, a panel…);
+      // not for the editor's own widgets (find, rename).
+      ed.onDidBlurEditorWidget(() => void autoSaveAll()),
       // Double-click in a preview document keeps it open.
       ed.onMouseDown((e) => {
         if (e.event.detail >= 2 && shown.current) pinEverywhere(shown.current);

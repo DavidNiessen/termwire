@@ -192,11 +192,16 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
           t('settings.editor.detectIndentation'),
           t('settings.editor.detectIndentationHint'),
         )}
-        {select('autoSave', t('settings.editor.autoSave'), [
-          { value: 'off', label: t('settings.editor.off') },
-          { value: 'afterDelay', label: t('settings.editor.afterDelay') },
-          { value: 'onFocusChange', label: t('settings.editor.onFocusChange') },
-        ])}
+        {select(
+          'autoSave',
+          t('settings.editor.autoSave'),
+          [
+            { value: 'afterDelay', label: t('settings.editor.afterDelay') },
+            { value: 'onFocusChange', label: t('settings.editor.onFocusChange') },
+            { value: 'off', label: t('settings.editor.off') },
+          ],
+          settings.autoSave === 'off' ? undefined : t('settings.editor.autoSaveHint'),
+        )}
         {settings.autoSave === 'afterDelay'
           ? number('autoSaveDelay', t('settings.editor.autoSaveDelay'), 200, 60_000)
           : null}

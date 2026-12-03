@@ -24,6 +24,19 @@ async function unlock(page: Page) {
 }
 
 /** Runs a command palette entry and answers its path prompt. */
+/** Turns auto save off, as if chosen in Settings → Editor (it is on by default). */
+async function autoSaveOff(page: Page) {
+  await page.evaluate(
+    (value) =>
+      (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__.invoke('save_settings', { name: 'editor', value, deviceOnly: false }),
+    { autoSave: 'off', autoSaveChosen: true },
+  );
+}
+
 async function paletteOpen(page: Page, command: 'Open file', path: string) {
   await page.keyboard.press('Control+Shift+p');
   await page.locator('[cmdk-input]').fill(command);
@@ -248,6 +261,8 @@ test.describe('git', () => {
 
   test('shows who last changed the current line', async ({ page }) => {
     await unlock(page);
+    // Blame of unsaved edits (auto save would save them a moment later).
+    await autoSaveOff(page);
     await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
     await expect(editorLines(page)).toContainText('interface Check');
     const blame = page.locator('.monaco-editor:visible .tw-git-blame');

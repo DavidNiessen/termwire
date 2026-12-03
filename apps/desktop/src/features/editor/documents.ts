@@ -12,6 +12,7 @@ import { commands, errorMessage, hasNativeDialogs, type FsSource, type SaveMode 
 import i18n from '@/lib/i18n';
 import type { FileRef } from '@/stores/app';
 
+import { autoSaveSkip, cleanupsFor, idleDelay, savesOn, type AutoSaveTrigger } from './autoSave';
 import { clearEditorConfigCache, editorConfigFor, type EditorConfig } from './editorconfig';
 import {
   detectLanguage,
@@ -256,6 +257,8 @@ function load(id: string): Promise<void> {
   if (!doc?.ref) return Promise.resolve();
   const ref = doc.ref;
   const textual = isTextual(doc.viewer);
+  // Read again: an auto save that failed may work now.
+  autoSavePaused.delete(id);
   const p = (textual ? loadText(id, ref) : loadMeta(id, ref))
     .catch((e: unknown) => {
       updateDoc(id, { state: 'error', error: errorMessage(e) });
@@ -373,45 +376,131 @@ export function revealAt(id: string, line: number, column = 1): void {
 // --- Saving -----------------------------------------------------------------------------------
 
 const autoSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Documents whose last auto save failed (or that need `sudo`): only explicit saves now. */
+const autoSavePaused = new Set<string>();
+/** Auto saves being written, by document. */
+const autoSaving = new Map<string, Promise<boolean>>();
 
+function clearAutoSaveTimer(id: string): void {
+  const t = autoSaveTimers.get(id);
+  if (t) clearTimeout(t);
+  autoSaveTimers.delete(id);
+}
+
+/** Saves document `id` once typing pauses (auto save after a delay). */
 function scheduleAutoSave(id: string): void {
   const s = currentEditorSettings();
-  if (s.autoSave !== 'afterDelay') return;
+  if (!savesOn(s.autoSave, 'idle')) return;
   const doc = useEditor.getState().docs[id];
   if (!doc?.ref) return;
-  const old = autoSaveTimers.get(id);
-  if (old) clearTimeout(old);
+  clearAutoSaveTimer(id);
   autoSaveTimers.set(
     id,
     setTimeout(
       () => {
         autoSaveTimers.delete(id);
-        void saveDoc(id, { quiet: true });
+        // Still writing the previous save (a slow server): try again after another pause.
+        if (useEditor.getState().docs[id]?.saving) scheduleAutoSave(id);
+        else void autoSaveDoc(id, 'idle');
       },
-      Math.max(200, s.autoSaveDelay),
+      idleDelay(s.autoSaveDelay, doc.ref.source.type !== 'local'),
     ),
   );
 }
 
-/** Saves every dirty file document (auto save on focus change). */
-export function saveAllQuietly(): void {
-  for (const d of Object.values(useEditor.getState().docs))
-    if (d.dirty && d.ref && !d.saving) void saveDoc(d.id, { quiet: true });
+/** Whether document `id` would be auto saved now (see `autoSave.ts`). */
+export function mayAutoSave(id: string): boolean {
+  const doc = useEditor.getState().docs[id];
+  if (!doc) return false;
+  return (
+    autoSaveSkip(doc, {
+      hasModel: models.has(id) && !loads.has(id),
+      binaryEditor: binaryEncoders.has(id),
+      paused: autoSavePaused.has(id),
+    }) === null
+  );
 }
 
-/** Applies the on-save clean-ups of the settings (formatting, whitespace, final newline). */
-async function beforeSave(model: MonacoEditor.ITextModel, id: string): Promise<void> {
+/**
+ * Auto saves document `id` if the settings save on `trigger` and it may be saved. Resolves
+ * `true` once it is saved.
+ */
+export async function autoSaveDoc(id: string, trigger: AutoSaveTrigger): Promise<boolean> {
+  if (!savesOn(currentEditorSettings().autoSave, trigger)) return false;
+  // An auto save is being written: wait for it (closing right after typing), then see.
+  await autoSaving.get(id);
+  if (!mayAutoSave(id)) return false;
+  clearAutoSaveTimer(id);
+  const saving = saveDoc(id, { quiet: true, auto: trigger }).finally(() => {
+    if (autoSaving.get(id) === saving) autoSaving.delete(id);
+  });
+  autoSaving.set(id, saving);
+  return saving;
+}
+
+/** Auto saves the documents `ids` that may be (leaving them: see `autoSaveDoc`). */
+export async function autoSaveDocs(
+  ids: Iterable<string>,
+  trigger: AutoSaveTrigger = 'focus',
+): Promise<void> {
+  await Promise.all([...new Set(ids)].map((id) => autoSaveDoc(id, trigger)));
+}
+
+/**
+ * Auto saves every open document that may be (the window lost focus, something runs, the
+ * vault locks). With `timeoutMs`, stops waiting after that long (a server that does not
+ * answer must not hold up a lock).
+ */
+export async function autoSaveAll(
+  trigger: AutoSaveTrigger = 'focus',
+  timeoutMs?: number,
+): Promise<void> {
+  const all = autoSaveDocs(Object.keys(useEditor.getState().docs), trigger);
+  if (timeoutMs === undefined) return all;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    all,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
+/** The lines (1-based) that have a cursor in an editor showing `model`. */
+function cursorLines(model: MonacoEditor.ITextModel): Set<number> {
+  const lines = new Set<number>();
+  for (const ed of monacoIfLoaded()?.editor.getEditors() ?? []) {
+    if (ed.getModel() !== model) continue;
+    for (const sel of ed.getSelections() ?? []) lines.add(sel.positionLineNumber);
+  }
+  return lines;
+}
+
+/**
+ * Applies the on-save clean-ups of the settings (formatting, whitespace, final newline); auto
+ * saves apply fewer (see `cleanupsFor`).
+ */
+async function beforeSave(
+  model: MonacoEditor.ITextModel,
+  id: string,
+  auto: AutoSaveTrigger | null,
+): Promise<void> {
   const settings = currentEditorSettings();
   // `.editorconfig` wins over the settings.
   const config = docConfigs.get(id);
-  const s = {
-    ...settings,
-    trimTrailingWhitespace: config?.trimTrailingWhitespace ?? settings.trimTrailingWhitespace,
-    insertFinalNewline: config?.insertFinalNewline ?? settings.insertFinalNewline,
-  };
+  const s = cleanupsFor(
+    auto,
+    {
+      formatOnSave: settings.formatOnSave,
+      trimTrailingWhitespace: config?.trimTrailingWhitespace ?? settings.trimTrailingWhitespace,
+      insertFinalNewline: config?.insertFinalNewline ?? settings.insertFinalNewline,
+    },
+    auto ? cursorLines(model) : new Set(),
+  );
   const monaco = monacoIfLoaded();
   if (!monaco) return;
-  if (s.formatOnSave) {
+  if (s.format) {
     const ed = monaco.editor.getEditors().find((e) => e.getModel() === model);
     const action = ed?.getAction('editor.action.formatDocument');
     if (action?.isSupported()) {
@@ -423,8 +512,9 @@ async function beforeSave(model: MonacoEditor.ITextModel, id: string): Promise<v
     }
   }
   const edits: MonacoEditor.IIdentifiedSingleEditOperation[] = [];
-  if (s.trimTrailingWhitespace) {
+  if (s.trimWhitespace) {
     for (let line = 1; line <= model.getLineCount(); line++) {
+      if (s.keepLines.has(line)) continue;
       const text = model.getLineContent(line);
       const trimmed = text.replace(/[ \t]+$/, '');
       if (trimmed.length !== text.length)
@@ -434,9 +524,9 @@ async function beforeSave(model: MonacoEditor.ITextModel, id: string): Promise<v
         });
     }
   }
-  if (s.insertFinalNewline) {
+  if (s.finalNewline) {
     const last = model.getLineCount();
-    if (model.getLineContent(last).length > 0)
+    if (model.getLineContent(last).length > 0 && !s.keepLines.has(last))
       edits.push({
         range: new monaco.Range(
           last,
@@ -507,6 +597,11 @@ export interface SaveOptions {
   saveAs?: boolean;
   /** No toast on success (auto save). */
   quiet?: boolean;
+  /**
+   * An auto save, and what started it: fewer clean-ups (see `cleanupsFor`), and a failure
+   * pauses auto save for the document until an explicit save.
+   */
+  auto?: AutoSaveTrigger;
   /** Folder to suggest for a new file, and its source. */
   where?: FileRef | null;
 }
@@ -625,6 +720,8 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
   if (doc && encode && !doc.saving) return saveBinary(doc, encode, opts);
   const model = models.get(id);
   if (!doc || !model || doc.saving) return false;
+  // This save covers the pause auto save was waiting for.
+  clearAutoSaveTimer(id);
   let ref = doc.ref;
   let mode: SaveMode =
     opts.force || !doc.version
@@ -640,7 +737,7 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
   }
   updateDoc(id, { saving: true });
   try {
-    await beforeSave(model, id);
+    await beforeSave(model, id, opts.auto ?? null);
     const { staged, rest } = await stage(model.getValue());
     const saved = await commands.fsWriteText({
       source: ref.source,
@@ -651,6 +748,7 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
       staged,
     });
     savedVersion.set(id, model.getAlternativeVersionId());
+    autoSavePaused.delete(id);
     for (const listener of savedListeners) listener(model);
     if (fileName(ref.path) === '.editorconfig') clearEditorConfigCache();
     const patch = {
@@ -687,19 +785,23 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
   } catch (e) {
     updateDoc(id, { saving: false });
     const code = (e as { code?: string } | null)?.code;
+    // A failed save says so once: auto save then waits for an explicit save that works.
+    autoSavePaused.add(id);
+    const paused = opts.auto ? { description: i18n.t('editor.autoSavePaused') } : {};
     if (code === 'conflict' && mode.type === 'unchanged') {
       updateDoc(id, { changedOnDisk: true });
       toast.error(i18n.t('editor.conflict', { name: doc.name }));
     } else if (isPermissionDenied(e) && ref === doc.ref && !opts.saveAs) {
       // Not allowed to write it: offer to write it as root, through `sudo` in a terminal.
       toast.error(i18n.t('editor.saveFailed', { name: doc.name, error: errorMessage(e) }), {
+        ...paused,
         action: {
           label: i18n.t('editor.saveWithSudo'),
           onClick: () => void import('./sudoSave').then((m) => m.saveWithSudo(id)),
         },
       });
     } else {
-      toast.error(i18n.t('editor.saveFailed', { name: doc.name, error: errorMessage(e) }));
+      toast.error(i18n.t('editor.saveFailed', { name: doc.name, error: errorMessage(e) }), paused);
     }
     return false;
   }
@@ -720,6 +822,8 @@ export function markSaved(id: string, altVersion: number, version: string, size:
   const model = models.get(id);
   if (!model) return;
   savedVersion.set(id, altVersion);
+  // It takes `sudo` to write: auto save would only fail.
+  autoSavePaused.add(id);
   updateDoc(id, {
     dirty: model.getAlternativeVersionId() !== altVersion,
     version,
@@ -801,9 +905,8 @@ function disposeModel(id: string): void {
   if (model) releaseFromDiffs(model);
   model?.dispose();
   models.delete(id);
-  const t = autoSaveTimers.get(id);
-  if (t) clearTimeout(t);
-  autoSaveTimers.delete(id);
+  clearAutoSaveTimer(id);
+  autoSavePaused.delete(id);
 }
 
 /** Forgets documents nobody shows any more (their models are disposed). */
@@ -824,10 +927,11 @@ export function collect(ids: Iterable<string>): void {
 }
 
 /**
- * Asks what to do with unsaved documents `ids` before they close. Resolves `true` if closing
- * may go on (saved, or changes discarded).
+ * Asks what to do with unsaved documents `ids` before they close, after auto saving those it
+ * may (see `autoSave.ts`). Resolves `true` if closing may go on (saved, or changes discarded).
  */
 export async function confirmDiscard(ids: string[]): Promise<boolean> {
+  await autoSaveDocs(ids);
   const dirty = ids
     .map((id) => useEditor.getState().docs[id])
     .filter((d): d is EditorDoc => Boolean(d?.dirty));
