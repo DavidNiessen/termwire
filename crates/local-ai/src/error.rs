@@ -147,3 +147,31 @@ impl From<reqwest::Error> for Error {
         Self::Network(e)
     }
 }
+
+impl From<verified_download::Error> for Error {
+    fn from(e: verified_download::Error) -> Self {
+        use verified_download::Error as D;
+        match e {
+            D::Busy(what) => Self::Busy(what),
+            D::DisallowedUrl { url, reason } => Self::DisallowedUrl { url, reason },
+            D::TooManyRedirects => Self::TooManyRedirects,
+            D::HttpStatus { status, url } => Self::HttpStatus { status, url },
+            D::Protocol(m) => Self::Protocol(m),
+            D::Network(e) => Self::Network(e),
+            D::SizeMismatch { expected, actual } => Self::SizeMismatch { expected, actual },
+            D::Incomplete { received, expected } => Self::Incomplete { received, expected },
+            D::HashMismatch { expected, actual } => Self::HashMismatch { expected, actual },
+            D::InsufficientDiskSpace {
+                required,
+                available,
+            } => Self::InsufficientDiskSpace {
+                required,
+                available,
+            },
+            D::Cancelled => Self::Cancelled,
+            D::InvalidRequest(m) => Self::InvalidRequest(m),
+            D::Io(e) => Self::Io(e),
+            other => Self::Protocol(other.to_string()),
+        }
+    }
+}
