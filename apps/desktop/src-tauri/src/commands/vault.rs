@@ -1025,6 +1025,19 @@ pub(crate) async fn prove(state: &AppState, proof: Option<UnlockRequest>) -> Cmd
             .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
         Snapshot::of(&open.name, &open.vault)
     };
+    // Device unlock through the system key store (Linux, iOS, Android) asks nothing: like
+    // auto-unlock, it would let anyone at an unlocked app confirm.
+    if matches!(proof, UnlockRequest::Device)
+        && snap.slots.iter().any(|s| {
+            s.kind == SlotKind::Device
+                && unlock::meta_str(&s.meta, "type").ok() == Some(vault::KEY_STORE_DEVICE)
+        })
+    {
+        return Err(CmdError::invalid(
+            "device unlock through the system key store asks nothing, so it cannot confirm \
+             this; use another unlock method",
+        ));
+    }
     let vault_id = snap.vault_id;
     let slot = state.vault.clone();
     if snap.is_session_pin(&proof) {

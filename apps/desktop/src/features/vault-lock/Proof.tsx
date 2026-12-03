@@ -18,9 +18,12 @@ export type Proof = ReturnType<typeof useProof>;
 
 /** The state of the proof fields and the request they make up (`null` while incomplete). */
 export function useProof(status: VaultStatus) {
-  // Auto-unlock reopens a vault without asking anything: it never counts as proof.
-  const methods = availableMethods(status.methods).filter((m) => m !== 'autoUnlock');
   const caps = status.capabilities;
+  // Auto-unlock reopens a vault without asking anything, and so does device unlock through the
+  // system key store: neither counts as proof.
+  const methods = availableMethods(status.methods).filter(
+    (m) => m !== 'autoUnlock' && !(m === 'device' && caps.device === 'keyStore'),
+  );
   const [method, setMethod] = useState<LockMethod | undefined>(methods[0]);
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
