@@ -90,7 +90,7 @@ const DEVICES = [
   <section class="sync">
     <div class="container">
       <div v-parallax="0.14" class="head">
-        <p class="eyebrow" v-reveal>Serverless sync</p>
+        <p class="eyebrow" v-reveal>sync</p>
         <h2 class="h-section" v-reveal="80">Your devices talk through your storage.</h2>
         <p class="lede" v-reveal="160">
           Changes are sealed on the device before they leave it. Your storage only ever holds

@@ -114,7 +114,7 @@ onBeforeUnmount(() => {
   <section class="lens-section">
     <div class="container grid">
       <div v-parallax="0.14" class="copy">
-        <p class="eyebrow" v-reveal>The vault</p>
+        <p class="eyebrow" v-reveal>vault</p>
         <h2 class="h-section" v-reveal="80">Ciphertext, until you say so.</h2>
         <p class="lede" v-reveal="160">
           Hosts, keys, passwords and snippets are sealed record by record with XChaCha20-Poly1305.

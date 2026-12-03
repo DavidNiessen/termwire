@@ -52,6 +52,8 @@ html.dark,
   --accent-strong: var(--iris-300);
   --accent-soft: rgb(157 139 255 / 0.14);
   --accent-2: var(--cyan-400);
+  /* Accent words inside headings: one solid tone, light enough to read as large text. */
+  --accent-text: var(--iris-300);
   --on-accent: #0a0912;
   --ok: var(--mint-400);
   --warn: var(--amber-400);
@@ -89,6 +91,7 @@ html:not(.dark) {
   --accent-strong: #4330c4;
   --accent-soft: rgb(91 69 224 / 0.1);
   --accent-2: var(--cyan-600);
+  --accent-text: #4330c4;
   --on-accent: #ffffff;
   --ok: #0f7a4a;
   --warn: #8c5a00;

@@ -6,6 +6,8 @@
  */
 import { onBeforeUnmount, onMounted, ref, type Directive, type Ref } from 'vue';
 
+import { whenBooted } from './boot';
+
 export function prefersReducedMotion(): boolean {
   return (
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -22,10 +24,18 @@ export function prefersReducedMotion(): boolean {
 export function useSettled(ms: number): Ref<boolean> {
   const settled = ref(false);
   let timer = 0;
+  let gone = false;
   onMounted(() => {
-    timer = window.setTimeout(() => (settled.value = true), prefersReducedMotion() ? 0 : ms);
+    // Counted from when the boot screen lifts: until then the animations it waits for are held.
+    void whenBooted().then(() => {
+      if (gone) return;
+      timer = window.setTimeout(() => (settled.value = true), prefersReducedMotion() ? 0 : ms);
+    });
   });
-  onBeforeUnmount(() => clearTimeout(timer));
+  onBeforeUnmount(() => {
+    gone = true;
+    clearTimeout(timer);
+  });
   return settled;
 }
 
@@ -84,7 +94,8 @@ export const vReveal: Directive<HTMLElement, RevealValue> = {
       el.dataset.reveal = 'in';
       return;
     }
-    getRevealObserver().observe(el);
+    // A transition is not held by the boot screen the way an animation is: wait for it to lift.
+    void whenBooted().then(() => el.isConnected && getRevealObserver().observe(el));
   },
   beforeUnmount(el) {
     revealObserver?.unobserve(el);
