@@ -2,7 +2,7 @@
 /** JSON-RPC 2.0 over a language server session of the core (`lsp_start` / `lsp_send`). */
 import { Channel } from '@tauri-apps/api/core';
 
-import { commands, type LspEvent } from '@/lib/ipc';
+import { commands, type LspEvent, errorMessage } from '@/lib/ipc';
 
 type Handler = (params: unknown) => unknown;
 
@@ -103,7 +103,7 @@ export class Connection {
       this.send({
         jsonrpc: '2.0',
         id,
-        error: { code: -32603, message: e instanceof Error ? e.message : String(e) },
+        error: { code: -32603, message: errorMessage(e) },
       });
     }
   }
