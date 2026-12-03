@@ -1441,6 +1441,26 @@ test('a reopened terminal shows the blocks of its last session', async ({ page, 
   await page.screenshot({ path: 'test-results/restored-log.png' });
 });
 
+test('a tab closed right before quitting does not come back', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'closes the tab from the tab strip');
+  await openRouter(page, { restoreTabs: true });
+  // The open tab is saved.
+  await page.waitForTimeout(2000);
+  const tabs = page.getByRole('tablist', { name: 'Tabs' });
+  await tabs.getByRole('tab', { name: /router/ }).hover();
+  await tabs
+    .getByRole('button', { name: /^Close/ })
+    .first()
+    .click();
+  // Locked at once, as quitting would: no time for a delayed save.
+  await page.getByRole('button', { name: 'Lock vault' }).first().click();
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('button', { name: /router/ }).first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(tabs.getByRole('tab', { name: /router/ })).toHaveCount(0);
+});
+
 test('the prompt stays at the bottom while scrolling back through the blocks', async ({
   page,
   isMobile,
