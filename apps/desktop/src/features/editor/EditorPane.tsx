@@ -47,6 +47,7 @@ import { revealInExplorer } from '../explorer/context';
 import { relativeTo } from '../explorer/relative';
 import { useExplorer, type ExplorerView } from '../explorer/store';
 import { copyText, revealInFileExplorer } from '../files/actions';
+import { arrowFocus } from '../focus/arrowFocus';
 import { EntryIcon } from '../files/fileIcons';
 import { TONE_TEXT } from '../files/FileTree';
 import { actionFor, editorKeeps, useKeymap } from '../palette/shortcuts';
@@ -570,10 +571,13 @@ function EditorHeader({
         }}
       >
         {many ? (
+          // ←/→, Home and End move between the files' tabs (roving focus); Enter shows one.
+          // eslint-disable-next-line jsx-a11y/interactive-supports-focus
           <div
             ref={strip}
             role="tablist"
             aria-label={t('editor.openFiles')}
+            onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[role="tab"]', 'horizontal')}
             className="flex h-full min-w-0 flex-1 [scrollbar-width:none] items-stretch overflow-x-auto"
             onWheel={(e) => {
               if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX))
