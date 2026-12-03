@@ -248,7 +248,7 @@ The model gets the terminal's operating system, working directory and recent com
 
 When a command on a saved host asks for a password — `[sudo] password for me:`, `Password:`, `doas (me@host) password:` — and the host has a saved password (its own or its identity's), Termwire offers it right under the prompt. <kbd>Mod</kbd>+<kbd>Enter</kbd> (or **Fill**) types it, followed by Enter; <kbd>Esc</kbd> dismisses the offer, and typing answers the prompt yourself as usual.
 
-The password goes from the vault straight to the session: it never reaches the app's interface. Before typing it, the core checks again that the terminal's last line is a password prompt and, with [shell integration](#shell-integration), that a command is running, so it never lands on your command line or in your history. Prompts for a new password, a key passphrase or a PIN are not offered. Turn the offer off with **Offer saved passwords at password prompts** in Settings → Terminal.
+The password goes from the vault straight to the session: it never reaches the app's interface. Before typing it, the core checks again that the terminal's last line is a password prompt and, with [shell integration](#shell-integration), that a command is running, so it never lands on your command line or in your history. Termwire then asks in a system dialog, naming the host, the prompt and the command running: the prompt is only text that the server can print, and the password goes to whatever reads the terminal (another server after `ssh`, for example). Prompts for a new password, a key passphrase or a PIN are not offered. Turn the offer off with **Offer saved passwords at password prompts** in Settings → Terminal.
 
 ## Triggers
 
