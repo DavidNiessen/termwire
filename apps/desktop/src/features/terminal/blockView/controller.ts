@@ -155,6 +155,13 @@ export interface BlockView {
   held: () => StyledLine[] | null;
   /** The command that runs while its prompt is scrolled out of the terminal's view. */
   runningOutOfView: () => Block | null;
+  /**
+   * The terminal's caret is not to be drawn now (see `hideCaretWhen`): from Enter at the prompt
+   * until the command's rows show (the shell's line break and ConPTY's repainting move it down
+   * a row meanwhile), and wherever it is outside the rows shown (the empty line a running
+   * command's next output goes to), so it never shows in the live part's padding.
+   */
+  caretHidden: () => boolean;
   /** The prompt and command line of a block, as shown. */
   promptOf: (b: Block) => StyledLine[];
   /** A finished command was reported (kept for cards whose prompt left the scrollback). */
@@ -246,12 +253,29 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   let lastWindow: LiveWindow | null = null;
   const repainting = () => repaintsDue > 0 && Date.now() < repaintUntil;
 
+  /** What `caretHidden` says, worked out when something changed (renderers ask it often). */
+  let caretOff = false;
+  const refreshCaret = () => {
+    const off = hideCaret();
+    if (off === caretOff) return;
+    caretOff = off;
+    // The caret's row is drawn again (nothing else may have changed on it).
+    const buf = term.buffer.active;
+    const row = buf.baseY + buf.cursorY - buf.viewportY;
+    if (row >= 0 && row < term.rows) term.refresh(row, row);
+  };
+  /** Something changed that the view shows. */
+  const changed = () => {
+    refreshCaret();
+    deps.onChange();
+  };
+
   const release = () => {
     if (!hold) return;
     if (hold.timer) clearTimeout(hold.timer);
     hold = null;
     awaitingRedraw = false;
-    deps.onChange();
+    changed();
   };
 
   /** The Enter hold ends: the terminal shows what came (`starting`). */
@@ -260,7 +284,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     clearTimeout(starting.timer);
     starting.end.dispose();
     starting = null;
-    deps.onChange();
+    changed();
   };
 
   const mode = (): ViewMode => {
@@ -450,7 +474,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       floor = term.registerMarker(top - cursor());
       pendingCapture = false;
       if (card) deps.onCards([card]);
-      deps.onChange();
+      changed();
     };
     // The shell drew its prompt again by itself.
     if (b.prompt && !b.prompt.isDisposed) {
@@ -513,7 +537,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
         if (startTimer) clearTimeout(startTimer);
         startTimer = setTimeout(() => {
           startTimer = null;
-          deps.onChange();
+          changed();
         }, START_MS);
       }
       // A command started: what came at the prompt stays with it.
@@ -734,15 +758,17 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       // Not halfway through ConPTY painting the screen (it hides the cursor meanwhile).
       if (!cursorHidden) {
         if (repainting() && placed) {
-          reanchor();
+          // Not the line break after Enter (ConPTY passes it on as a frame of its own, the
+          // cursor put on the next line): the prompt has not moved.
+          if (!starting) reanchor();
           // Each painting hides the cursor while it lasts.
           repaintsDue = Math.max(0, repaintsDue - Math.max(1, hides));
         }
-        noteShape();
+        if (!starting) noteShape();
         placed = false;
         hides = 0;
       }
-      deps.onChange();
+      changed();
     }),
   );
   disposables.push(term.buffer.onBufferChange(() => updateMode()));
@@ -751,7 +777,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       feeds++;
     }),
   );
-  disposables.push(term.onScroll(() => deps.onChange()));
+  disposables.push(term.onScroll(() => changed()));
 
   const view: BlockView = {
     mode,
@@ -791,6 +817,23 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       last = Math.min(term.rows - 1, last);
       const blocks = deps.tracker.blocks();
       const b = blocks[blocks.length - 1];
+      // A running command: not the empty line its next output goes to, with only the cursor
+      // on it (the live part would grow by a row, the lines above moving up, for nothing).
+      const cursorRow = buf.baseY + buf.cursorY - buf.viewportY;
+      if (
+        b?.output &&
+        !b.output.isDisposed &&
+        b.finishedAt === null &&
+        buf.cursorX === 0 &&
+        last === cursorRow &&
+        last > skip &&
+        !buf
+          .getLine(buf.viewportY + last)
+          ?.translateToString(true)
+          .trim()
+      ) {
+        last -= 1;
+      }
       if (
         b?.output &&
         !b.output.isDisposed &&
@@ -816,6 +859,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (starting && buf.type === 'normal' && floorLine() < buf.viewportY) return starting.lines;
       return null;
     },
+    caretHidden: () => caretOff,
     runningOutOfView: () => {
       const buf = term.buffer.active;
       if (buf.type !== 'normal') return null;
@@ -863,6 +907,17 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     },
   };
 
+  /** Whether the caret is not to be drawn now (see `BlockView.caretHidden`). */
+  function hideCaret(): boolean {
+    const buf = term.buffer.active;
+    if (buf.type !== 'normal' || mode() !== 'blocks') return false;
+    // Just after Enter: the prompt stays as it was, without the caret going down a row in it.
+    if (starting || hold) return true;
+    const { skip, rows } = view.window();
+    const row = buf.baseY + buf.cursorY - buf.viewportY;
+    return row < skip || row >= skip + rows;
+  }
+
   // Enter at the prompt: the live part stays as it is for a moment (see `starting`).
   disposables.push(
     term.onData((data) => {
@@ -883,6 +938,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
         lines: trimEnd(snap(Math.max(floorLine(), from), end + 1)),
         timer: setTimeout(started, ENTER_HOLD_MS),
       };
+      refreshCaret();
     }),
   );
 

@@ -83,6 +83,7 @@ import {
 } from './autocomplete/controller';
 import type { Placement } from './autocomplete/placement';
 import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView/blockMenu';
+import { hideCaretWhen } from './blockView/caret';
 import {
   BlockList,
   HeldPrompt,
@@ -1137,6 +1138,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
     });
     blockViewRef.current = blockView;
+    // Block rendering hides the caret where it does not belong (see `BlockView.caretHidden`).
+    const showCaret = hideCaretWhen(
+      term,
+      () => layoutRef.current === 'blocks' && blockView.caretHidden(),
+    );
     term.onResize(measureLive);
     let reloadingKnown = false;
     const highlighter = attachInputHighlight(term, {
@@ -1755,6 +1761,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       cancelAnimationFrame(stickyFrame);
       cancelAnimationFrame(liveFrame);
       highlighter.dispose();
+      showCaret();
       blockView.dispose();
       blockViewRef.current = null;
       blocks.dispose();
@@ -2498,6 +2505,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     : undefined;
   useLayoutEffect(() => {
     layoutRef.current = layout;
+    // The caret is drawn again as this layout has it (see `BlockView.caretHidden`).
+    const term = termRef.current;
+    term?.refresh(0, term.rows - 1);
   }, [layout]);
   // Another input position: to the prompt, where it is now.
   useLayoutEffect(() => {

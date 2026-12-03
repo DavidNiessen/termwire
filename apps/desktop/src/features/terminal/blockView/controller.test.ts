@@ -153,6 +153,34 @@ describe('block view', () => {
     expect(s.shown()).toBe('$ top\none');
   });
 
+  it('hides the caret from Enter until the next prompt, and on the line a command waits on', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    await s.write('sleep 1');
+    expect(s.view.caretHidden()).toBe(false);
+    // Enter: the shell's line break moves the cursor down a row, not the caret shown.
+    s.t.input('\r');
+    expect(s.view.caretHidden()).toBe(true);
+    await s.write(`\r\n${E('sleep 1')}${C}`);
+    expect(s.view.caretHidden()).toBe(true);
+    expect(s.shown()).toBe('$ sleep 1');
+    // Still running once the moment after Enter is over: not the empty line it waits on.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(s.shown()).toBe('$ sleep 1');
+    expect(s.view.caretHidden()).toBe(true);
+    // What it prints shows, the caret after it; the next empty line again not.
+    await s.write('done');
+    expect(s.shown()).toBe('$ sleep 1\ndone');
+    expect(s.view.caretHidden()).toBe(false);
+    await s.write('\r\n');
+    expect(s.shown()).toBe('$ sleep 1\ndone');
+    expect(s.view.caretHidden()).toBe(true);
+    // The next prompt: the caret on it.
+    await s.write(`${D(0)}${A}$ ${B}`);
+    expect(s.shown()).toBe('$');
+    expect(s.view.caretHidden()).toBe(false);
+  });
+
   it('keeps the prompt as it was after Enter with the output before the start mark', async () => {
     // Through ConPTY the marks can come a frame after the output they go with.
     const s = setup(6);
@@ -451,6 +479,22 @@ describe('block view through ConPTY', () => {
     expect(card?.command).toBe('four');
     expect(card?.prompt.map((l) => l.runs.map((r) => r.text).join(''))).toEqual(['', '', 'four']);
     expect(s.shown()).toBe('\n\n');
+  });
+
+  it('keeps the prompt still when ConPTY passes on the line break after Enter', async () => {
+    const s = conpty(8);
+    await s.write(`Welcome\r\n${PROMPT}`);
+    // A resize ConPTY has not answered by painting the screen again (yet).
+    s.t.resize(40, 10);
+    await s.write('docker ps');
+    s.t.input('\r');
+    // PSReadLine's line break, as ConPTY passes it on: the cursor hidden, CR LF, put on the
+    // next row, shown again.
+    const row = s.t.buffer.active.cursorY + 2;
+    await s.write(`\x1b[?25l\r\n\x1b[${String(row)};1H\x1b[?25h`);
+    expect(s.moved).toEqual([]);
+    expect(s.shown()).toBe('\n\ndocker ps');
+    expect(s.view.caretHidden()).toBe(true);
   });
 
   it('keeps the prompt that follows a line typed over several rows', async () => {
