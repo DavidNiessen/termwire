@@ -2,13 +2,13 @@
 /**
  * What a terminal tab (and a pane header) is called, by the "Tab title" setting: the host or
  * profile name, the working directory, the title the shell sets or the program running. A tab
- * the user renamed keeps its name. A split tab follows its focused pane unless renamed.
+ * the user renamed keeps its name. A split tab follows its focused terminal unless renamed.
  */
 import { useEffect } from 'react';
 
 import type { Host } from '@/lib/ipc';
 import { useHosts, useSettings } from '@/lib/queries';
-import { useApp, type Tab, type TerminalTab } from '@/stores/app';
+import { useApp, type Tab, type TerminalTab, type WorkspaceTab } from '@/stores/app';
 
 import { useTerminalCwd } from './cwdStore';
 import { tabProfile, useProfiles } from './profiles';
@@ -126,12 +126,22 @@ export function terminalTitle(
 }
 
 /**
+ * The terminal a split tab is called after: the focused pane if it is one, else the first
+ * terminal (a file explorer or editor beside a terminal leaves the tab named after it).
+ */
+export function titlePane(ws: WorkspaceTab, tabs: Tab[]): TerminalTab | undefined {
+  const terminals = ws.panes
+    .map((id) => tabs.find((t) => t.id === id))
+    .filter((t): t is TerminalTab => t?.kind === 'terminal');
+  return terminals.find((t) => t.id === ws.focused) ?? terminals[0];
+}
+
+/**
  * The tooltip of a tab: what the shell set as the title, else the working directory, else the
- * title. A split tab shows its focused pane's.
+ * title. A split tab shows that of the terminal it is called after.
  */
 export function tabTooltip(tab: Tab, tabs: Tab[], cwds: Record<string, string>): string {
-  const pane =
-    tab.kind === 'workspace' ? tabs.find((t) => t.id === (tab.focused ?? tab.panes[0])) : tab;
+  const pane = tab.kind === 'workspace' ? titlePane(tab, tabs) : tab;
   if (pane?.kind !== 'terminal') return tab.title;
   const detail = [pane.shellTitle?.trim(), cwds[pane.id], pane.cwd].find(Boolean);
   return detail && detail !== tab.title ? `${tab.title} — ${detail}` : tab.title;
@@ -146,7 +156,7 @@ export function useTabTooltip(tab: Tab): string {
 
 /**
  * The titles `tabs` should have: terminals by `mode` (see `terminalTitle`), split tabs after
- * their focused pane. Returns `tabs` itself when nothing changes.
+ * their focused terminal (see `titlePane`). Returns `tabs` itself when nothing changes.
  */
 export function retitle(
   tabs: Tab[],
@@ -160,8 +170,7 @@ export function retitle(
   });
   const out = next.map((t) => {
     if (t.kind !== 'workspace' || t.customTitle) return t;
-    const id = t.focused ?? t.panes[0];
-    const title = next.find((p) => p.id === id)?.title;
+    const title = titlePane(t, next)?.title;
     return !title || title === t.title ? t : { ...t, title };
   });
   return out.some((t, i) => t !== tabs[i]) ? out : tabs;

@@ -126,6 +126,13 @@ describe('retitle', () => {
     expect(focusA[0]?.title).toBe('prod-web');
   });
 
+  it('keeps a split named after a terminal while an editor beside it has the focus', () => {
+    const editor: Tab = { id: 'e', kind: 'editor', title: 'notes.md', root: null, workspace: 'w2' };
+    const t = local({ id: 'c', workspace: 'w2' });
+    const split = newWorkspace('w2', 'old', insertAt(leaf('c'), 'c', 'right', leaf('e')), 'e');
+    expect(retitle([split, t, editor], 'name', sources)[0]?.title).toBe('PowerShell');
+  });
+
   it('leaves a renamed split alone and returns the same list when nothing changes', () => {
     const named: Tab[] = [{ ...ws, title: 'Deploy', customTitle: true }, a, b];
     expect(retitle(named, 'name', sources)[0]?.title).toBe('Deploy');

@@ -34,9 +34,9 @@ Termwire is a full terminal app, for SSH, Mosh, Telnet and serial sessions as we
   - **Shell title**: whatever the shell or program sets as the title (often the directory, or the path of `powershell.exe`).
   - **Running program**: the program of the command running (`vim`, `npm`), else the host or profile name.
 
-  Each falls back to the host or profile name when there is nothing to show. Pointing at a tab shows the full title the shell set or the directory. The headers of [split panes](/guide/workspaces) follow the same setting, and a split tab is called after its focused pane.
+  Each falls back to the host or profile name when there is nothing to show. Pointing at a tab shows the full title the shell set or the directory. The headers of [split panes](/guide/workspaces) follow the same setting, and a split tab is called after its focused terminal (or its first one while a file explorer or editor pane has the focus).
 
-- **Double-click** a tab (or press <kbd>F2</kbd> on it) to rename it; a renamed tab keeps its name whatever the shell sets or the Tab title setting says (a renamed split tab no longer follows its focused pane). Clear the name to hand the title back.
+- **Double-click** a tab (or press <kbd>F2</kbd> on it) to rename it; a renamed tab keeps its name whatever the shell sets or the Tab title setting says (a renamed split tab no longer follows its terminals). Clear the name to hand the title back.
 - Closing a tab or pane in which a command is still running (known with [shell integration](#shell-integration)) asks first, so a stray <kbd>Ctrl</kbd>+<kbd>W</kbd> does not end a long job.
 - **Right-click** a tab for duplicate, rename, close, close other tabs, close tabs to the right and reopen closed tab. Up to 20 closed terminal tabs are remembered until you quit.
 - **Reopen tabs on start** (Settings → Terminal) reopens your terminal tabs and splits after you unlock. Only host references and directories are saved, encrypted in this device's vault, and never synced.
