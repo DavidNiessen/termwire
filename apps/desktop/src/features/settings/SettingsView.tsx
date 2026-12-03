@@ -58,6 +58,7 @@ import type { TriggerAction, TriggerRule } from '../terminal/triggers';
 import {
   DEFAULT_TERMINAL_SETTINGS,
   type HighlightRule,
+  type TabTitleMode,
   type TerminalSettings,
 } from '../terminal/settings';
 import {
@@ -381,6 +382,19 @@ function Terminal() {
       </Card>
       <Card title={t('settings.behaviour')}>
         {toggle('restoreTabs', t('settings.restoreTabs'), t('settings.restoreTabsHint'))}
+        <Row label={t('settings.tabTitle')} description={t('settings.tabTitleHint')}>
+          <Select
+            aria-label={t('settings.tabTitle')}
+            className="w-48"
+            value={settings.tabTitle}
+            onChange={(e) => update({ tabTitle: e.target.value as TabTitleMode })}
+          >
+            <option value="name">{t('settings.tabTitleName')}</option>
+            <option value="cwd">{t('settings.tabTitleCwd')}</option>
+            <option value="shell">{t('settings.tabTitleShell')}</option>
+            <option value="program">{t('settings.tabTitleProgram')}</option>
+          </Select>
+        </Row>
         {toggle('autoReconnect', t('settings.autoReconnect'))}
         {toggle(
           'tmuxIntegration',
@@ -401,7 +415,6 @@ function Terminal() {
         {platform.kind === 'macos' || platform.kind === 'ios'
           ? null
           : toggle('editorShortcuts', t('settings.editorKeys'), t('settings.editorKeysHint'))}
-        {toggle('remoteTitles', t('settings.remoteTitles'))}
         {toggle('screenReader', t('settings.screenReader'), t('settings.screenReaderHint'))}
         {toggle('inlineImages', t('settings.inlineImages'), t('settings.inlineImagesHint'))}
         {toggle('importHistory', t('settings.importHistory'), t('settings.execChannelsHint'))}

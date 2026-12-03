@@ -650,7 +650,9 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         else if (s.seq === '[3~' && editing) remove(s, s.cursor);
       }
     } else if (ch === '\x1b') {
-      s.escape = true;
+      // A write of ESC alone is the Escape key (readline ignores it here); a sequence (arrow
+      // keys, Alt+Enter) comes in one write.
+      s.escape = args.data !== '\x1b';
       s.seq = '';
     } else if (ch === '\x15') {
       if (s.line.includes('\n') || s.cursor < s.line.length) {
