@@ -524,7 +524,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 'command',
               ])}
               {dataDoc && flavour
-                ? action(t('data.showTree'), <ListTree />, () => setDataMode(dataDoc.id, 'split'), [
+                ? action(t('data.showTree'), <ListTree />, () => setDataMode(dataDoc, 'split'), [
                     'json',
                     'yaml',
                     'tree',

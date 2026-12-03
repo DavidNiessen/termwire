@@ -44,6 +44,7 @@ import { loadMonaco } from '../monaco/loader';
 import { openInEditor } from '../open';
 import { useEditorSettings, type MarkdownMode } from '../settings';
 import type { EditorDoc } from '../store';
+import { rememberViewMode, useRememberedViewMode } from '../viewModes';
 import { resolvePath } from './paths';
 import { isExternal, isRelative, renderMarkdown, taskLines, toggleTask } from './markdown';
 import { exportMarkdown } from './markdownExport';
@@ -80,15 +81,26 @@ export function highlightCode(el: HTMLElement, cancelled: () => boolean): void {
 /** The mode of each Markdown document (until it is closed). */
 const useModes = create<{ byDoc: Record<string, MarkdownMode> }>()(() => ({ byDoc: {} }));
 
-function useMode(docId: string): [MarkdownMode, (m: MarkdownMode) => void] {
+const MODES: readonly MarkdownMode[] = ['split', 'preview', 'editor'];
+
+/**
+ * The document's mode: the one picked for it, else the one the last file of its type was left
+ * in, else the default from the settings.
+ */
+function useMode(doc: EditorDoc): [MarkdownMode, (m: MarkdownMode) => void] {
   const { settings } = useEditorSettings();
   const compact = useBreakpoint() === 'phone';
-  const stored = useModes((s) => s.byDoc[docId]);
-  const fallback = compact && settings.markdownMode === 'split' ? 'editor' : settings.markdownMode;
-  const mode = stored ?? fallback;
+  const stored = useModes((s) => s.byDoc[doc.id]);
+  const remembered = useRememberedViewMode('markdown', doc.name, MODES);
+  const chosen = stored ?? remembered ?? settings.markdownMode;
+  const mode = compact && chosen === 'split' ? 'editor' : chosen;
+  const { id, name } = doc;
   const set = useCallback(
-    (m: MarkdownMode) => useModes.setState((s) => ({ byDoc: { ...s.byDoc, [docId]: m } })),
-    [docId],
+    (m: MarkdownMode) => {
+      useModes.setState((s) => ({ byDoc: { ...s.byDoc, [id]: m } }));
+      void rememberViewMode('markdown', name, m);
+    },
+    [id, name],
   );
   return [mode, set];
 }
@@ -429,7 +441,7 @@ export function MarkdownView({
   visible: boolean;
 }) {
   const { t } = useTranslation();
-  const [mode, setMode] = useMode(doc.id);
+  const [mode, setMode] = useMode(doc);
   const [ed, setEd] = useState<Ed | null>(null);
   const previewScroll = useRef<HTMLDivElement>(null);
   const onEditor = useCallback((e: Ed | null) => setEd(e), []);

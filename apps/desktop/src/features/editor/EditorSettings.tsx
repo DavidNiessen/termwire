@@ -14,6 +14,7 @@ import {
   useEditorSettings,
   type EditorSettings as Settings,
 } from './settings';
+import { forgetViewModes } from './viewModes';
 
 export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
   const { t } = useTranslation();
@@ -37,11 +38,13 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
       <Select
         aria-label={label}
         value={String(settings[key])}
-        onChange={(e) =>
+        onChange={(e) => {
           update({
             [key]: typeof settings[key] === 'number' ? Number(e.target.value) : e.target.value,
-          })
-        }
+          });
+          // A default picked here applies to every Markdown file, not only to new types.
+          if (key === 'markdownMode') void forgetViewModes('markdown');
+        }}
         className="w-48"
       >
         {options.map((o) => (
@@ -218,11 +221,16 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
           t('settings.editor.previewTabs'),
           t('settings.editor.previewTabsHint'),
         )}
-        {select('markdownMode', t('settings.editor.markdownMode'), [
-          { value: 'split', label: t('markdown.split') },
-          { value: 'preview', label: t('markdown.preview') },
-          { value: 'editor', label: t('markdown.source') },
-        ])}
+        {select(
+          'markdownMode',
+          t('settings.editor.markdownMode'),
+          [
+            { value: 'split', label: t('markdown.split') },
+            { value: 'preview', label: t('markdown.preview') },
+            { value: 'editor', label: t('markdown.source') },
+          ],
+          t('settings.editor.markdownModeHint'),
+        )}
       </Card>
       <Card title={t('settings.editor.files')}>
         {toggle('showHidden', t('settings.editor.showHidden'), t('settings.editor.showHiddenHint'))}
