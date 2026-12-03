@@ -1140,3 +1140,22 @@ test('ctrl+b shows and hides the project explorer from a terminal', async ({ pag
     .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.xterm'))))
     .toBe(true);
 });
+
+test('answers a shell that asks for the cursor before the session is ready', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  // The session's id comes a while after its shell started, and the shell asks where the cursor
+  // is first (as some login files do): the terminal's answer must reach it all the same.
+  await page.goto('/?platform=macos&prompt=termwire&slowOpen=1');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.keyboard.press('Meta+t');
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to localhost');
+  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
+  await page.keyboard.type('echo hi');
+  await expect.poll(text).toMatch(/echo hi\s*$/);
+});

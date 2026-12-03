@@ -332,6 +332,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const fitRef = useRef<FitAddon | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const sessionRef = useRef<string | null>(null);
+  /**
+   * What goes to the shell while its session is opening (its id not known yet): keys, and the
+   * terminal's answers to what the shell asks at its start (`ESC [ 6 n`, which it waits for).
+   * Sent once the id is there; `null` when no session is opening.
+   */
+  const pendingInputRef = useRef<string[] | null>(null);
   /** The session's shell integration nonce: command lines the shell reports carry it. */
   const nonceRef = useRef<string | null>(null);
   const [prompt, setPrompt] = useState<PendingPrompt | null>(null);
@@ -800,6 +806,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       const id = sessionRef.current;
       if (id) void commands.sessionWrite(id, data).catch(() => undefined);
+      else pendingInputRef.current?.push(data);
     };
     const ac = attachAutocomplete(term, {
       // Other panes have different lines, so completing while broadcasting would garble them.
@@ -1361,6 +1368,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onBinary((data) => {
       const id = sessionRef.current;
       if (id) void commands.sessionWrite(id, data).catch(() => undefined);
+      else pendingInputRef.current?.push(data);
     });
     term.onResize(({ cols, rows }) => {
       const id = sessionRef.current;
@@ -1869,6 +1877,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const id = sessionRef.current;
     lastSentRef.current = Date.now();
     if (id) void commands.sessionWrite(id, data).catch(() => undefined);
+    else pendingInputRef.current?.push(data);
   }, []);
 
   /**
@@ -2783,6 +2792,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     let disposed = false;
     setClosedReason(null);
     nonceRef.current = null;
+    pendingInputRef.current = [];
     updateTab(tab.id, { status: 'connecting' });
     splitterRef.current = new ControlSplitter();
     /** Output for the terminal itself (not tmux control mode). */
@@ -2984,6 +2994,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         }
         sessionRef.current = id;
         updateTab(tab.id, { sessionId: id });
+        // What was typed or answered meanwhile, in order (a shell may be waiting for it).
+        const pending = pendingInputRef.current?.join('') ?? '';
+        pendingInputRef.current = null;
+        if (pending) void commands.sessionWrite(id, pending).catch(() => undefined);
         // Resized while it opened (fitted to its pane): otherwise the PTY keeps the old size
         // until the next resize, and ConPTY would paint the screen at it.
         if (term.cols !== cols || term.rows !== rows) {
@@ -2992,12 +3006,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       })
       .catch((e: unknown) => {
         if (disposed) return;
+        pendingInputRef.current = null;
         updateTab(tab.id, { status: 'error' });
         setClosedReason(errorMessage(e));
         term.write(`\r\n\x1b[31m${errorMessage(e)}\x1b[0m\r\n`);
       });
     return () => {
       disposed = true;
+      pendingInputRef.current = null;
       tmuxRef.current?.dispose();
       tmuxRef.current = null;
       setTmux(null);
