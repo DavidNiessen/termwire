@@ -897,6 +897,10 @@ pub const POWERSHELL_BUILTINS: &[(&str, &str)] = &[
     ("Write-Output", "Print objects"),
 ];
 
+/// The commands Termwire's shell integration defines in every shell it runs in (functions or
+/// aliases, not files on `PATH`): `tw` and `termwire-open` (see `scripts/`).
+pub const INTEGRATION_COMMANDS: &[&str] = &["tw", "termwire-open"];
+
 /// The commands built into the shell of `dialect` (no file on `PATH`).
 #[must_use]
 pub fn shell_builtins(

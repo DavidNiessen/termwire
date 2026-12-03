@@ -7469,6 +7469,32 @@
         {"name": "unhold", "desc": "Allow apps to update again", "args": ["package..."]},
         {"name": "checkup", "desc": "Check for problems"}
       ]
+    },
+    {
+      "name": "termwire-open",
+      "aliases": ["tw"],
+      "desc": "Open files and folders in Termwire",
+      "args": ["path..."],
+      "subs": [
+        {"name": "open", "desc": "Open files in the editor (FILE[:LINE[:COL]])", "args": ["file..."], "opts": [{"name": "-w --wait", "desc": "Return once the files are closed"}]},
+        {"name": "files folder", "desc": "Show a folder in the file explorer", "args": ["directory"]},
+        {"name": "diff", "desc": "Compare two files", "args": ["file", "file"]},
+        {"name": "log", "desc": "Show a file's history", "args": ["file"]}
+      ]
+    },
+    {
+      "name": "termwire",
+      "desc": "Termwire: open files, or a new terminal",
+      "args": ["path..."],
+      "opts": [
+        {"name": "-e -x --command --execute", "desc": "Run a command in the new terminal", "arg": "command"},
+        {"name": "--working-directory --workdir", "desc": "Start the terminal in this directory", "arg": "directory"},
+        {"name": "-T --title", "desc": "Title of the new tab", "arg": "text"},
+        {"name": "-w --wait", "desc": "Return once the files are closed"}
+      ],
+      "subs": [
+        {"name": "open", "desc": "Open files in the editor (FILE[:LINE[:COL]])", "args": ["file..."], "opts": [{"name": "-w --wait", "desc": "Return once the files are closed"}]}
+      ]
     }
   ]
 }

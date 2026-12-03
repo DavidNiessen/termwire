@@ -914,6 +914,11 @@ pub fn term_commands(
                     .iter()
                     .map(|(n, _)| (*n).to_owned()),
             );
+            names.extend(
+                term_intel::generators::INTEGRATION_COMMANDS
+                    .iter()
+                    .map(|n| (*n).to_owned()),
+            );
             // Commands the user ran before are known too (aliases and functions included),
             // except those typed into another shell (local terminals share their history).
             let host_id = req

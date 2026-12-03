@@ -741,7 +741,8 @@ impl Completer {
             .any(|(n, _)| {
                 *n == name || (self.dialect.is_windows() && n.eq_ignore_ascii_case(name))
             });
-        if builtin {
+        // The integration's own commands are there wherever it is.
+        if builtin || crate::generators::INTEGRATION_COMMANDS.contains(&name) {
             return Some(true);
         }
         if self.commands.is_empty() {
@@ -1880,6 +1881,23 @@ mod tests {
         assert_eq!(labels(&c).first(), Some(&"cls"), "{:?}", labels(&c));
         assert!(labels(&comp.complete("tasklis", 7, NOW)).contains(&"tasklist"));
         assert!(!labels(&comp.complete("Get-Chi", 7, NOW)).contains(&"Get-ChildItem"));
+    }
+
+    #[test]
+    fn offers_termwires_own_commands() {
+        for mut comp in [Completer::new(), ps()] {
+            // Found on `PATH`: other commands starting with `tw`, but not `tw` (a function).
+            comp.set_commands(known(&["twiggy", "twilio", "ls"]));
+            let c = comp.complete("tw", 2, NOW);
+            assert_eq!(labels(&c).first(), Some(&"tw"), "{:?}", labels(&c));
+            assert!(labels(&comp.complete("termwire-o", 10, NOW)).contains(&"termwire-open"));
+            let c = comp.complete("tw o", 4, NOW);
+            assert!(labels(&c).contains(&"open"), "{:?}", labels(&c));
+        }
+        let mut comp = Completer::new();
+        comp.set_commands(known(&["ls"]));
+        let c = comp.complete("termw", 5, NOW);
+        assert!(labels(&c).contains(&"termwire"), "{:?}", labels(&c));
     }
 
     #[test]
