@@ -882,6 +882,7 @@
       "previewTabs": "Preview tabs",
       "previewTabsHint": "A file opened with one click replaces the previous one until you edit it or double-click.",
       "markdownMode": "Markdown opens as",
+      "markdownModeHint": "Once you switch a file's view, files of its type open that way.",
       "files": "Files",
       "showHidden": "Show hidden files",
       "showHiddenHint": "Dot files (and on Windows, files marked hidden) appear dimmed in the project explorer and in file explorer tabs.",

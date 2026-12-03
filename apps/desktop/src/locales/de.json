@@ -882,6 +882,7 @@
       "previewTabs": "Vorschau-Tabs",
       "previewTabsHint": "Eine mit einem Klick geöffnete Datei ersetzt die vorige, bis du sie bearbeitest oder doppelklickst.",
       "markdownMode": "Markdown öffnet als",
+      "markdownModeHint": "Wechselst du die Ansicht einer Datei, öffnen Dateien ihres Typs danach so.",
       "files": "Dateien",
       "showHidden": "Versteckte Dateien anzeigen",
       "showHiddenHint": "Dateien, deren Name mit einem Punkt beginnt (unter Windows auch als versteckt markierte), erscheinen abgeblendet im Projekt-Explorer und in Datei-Explorer-Tabs.",
