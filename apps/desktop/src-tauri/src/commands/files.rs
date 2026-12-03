@@ -488,10 +488,23 @@ enum Opener {
 /// server chooses the name, so `deploy.bat`, `x.hta` or `y.desktop` must never reach a
 /// handler that runs them.
 fn remote_opener(name: &str) -> Option<Opener> {
-    // `.bashrc`, `Makefile`: no extension.
     let ext = match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => ext.to_ascii_lowercase(),
-        _ => return Some(Opener::Default),
+        // `.bashrc`, `.cmd`: Windows and macOS take the whole name as the extension, so
+        // `.cmd` or `.js` would run like `x.cmd`. The Linux desktop goes by the content,
+        // except for launchers it recognises by name.
+        Some((_, ext)) => {
+            let ext = ext.to_ascii_lowercase();
+            if cfg!(any(windows, target_os = "macos")) {
+                ext
+            } else if matches!(ext.as_str(), "desktop" | "appimage") {
+                return None;
+            } else {
+                return Some(Opener::Default);
+            }
+        }
+        // `Makefile`: no extension.
+        None => return Some(Opener::Default),
     };
     if DEFAULT_HANDLER_EXTENSIONS
         .split_whitespace()
@@ -773,9 +786,20 @@ mod tests {
 
     #[test]
     fn remote_files_never_reach_a_handler_that_runs_them() {
-        for name in ["notes.txt", "app.CONF", "main.rs", ".bashrc", "Makefile"] {
+        for name in ["notes.txt", "app.CONF", "main.rs", "Makefile", ".json"] {
             assert_eq!(remote_opener(name), Some(Opener::Default), "{name}");
         }
+        // A name that is only an extension is that type on Windows and macOS.
+        let dotfile = if cfg!(any(windows, target_os = "macos")) {
+            Some(Opener::PlainText)
+        } else {
+            Some(Opener::Default)
+        };
+        for name in [".bashrc", ".cmd", ".js", ".hta", ".lnk"] {
+            assert_eq!(remote_opener(name), dotfile, "{name}");
+        }
+        #[cfg(target_os = "linux")]
+        assert_eq!(remote_opener(".desktop"), None);
         let fallback = cfg!(any(windows, target_os = "macos")).then_some(Opener::PlainText);
         for name in [
             "deploy.bat",
