@@ -288,15 +288,28 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
 
 /// Records a successful unlock (or a new vault) in the registry.
 pub fn record_opened(state: &AppState, name: &str, id: Uuid) {
+    record_opened_by(state, name, id, false);
+}
+
+/// [`record_opened`], for an unlock that may (`by_auto`: auto-unlock) not count as an unlock
+/// with another method.
+fn record_opened_by(state: &AppState, name: &str, id: Uuid, by_auto: bool) {
     if let Err(e) = state.update_registry(|r| r.opened(name, id, now_ms())) {
         tracing::warn!(error = %e, "could not update the vault registry");
     }
-    start_session(state, name, id);
+    start_session(state, name, id, by_auto);
 }
 
 /// Remembers that vault `id` was unlocked in this process (see [`AppState::sessions`]) and
 /// prepares its session PIN.
-fn start_session(state: &AppState, name: &str, id: Uuid) {
+///
+/// Auto-unlock asks nothing, so it keeps a session that exists: otherwise locking and
+/// auto-unlocking again would reset the count of wrong session PINs (and bring back a PIN
+/// turned off after too many), and give unlimited guesses at the PIN.
+fn start_session(state: &AppState, name: &str, id: Uuid, by_auto: bool) {
+    if by_auto && state.sessions.lock().contains_key(&(name.to_owned(), id)) {
+        return;
+    }
     let session = state
         .vault
         .lock()
@@ -729,7 +742,7 @@ async fn unlock_with(
             }
         }
     }
-    record_opened(state, name, vault_id);
+    record_opened_by(state, name, vault_id, matches!(request, Method::Auto));
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         crate::commands::forwarding::autostart(&app2).await;
