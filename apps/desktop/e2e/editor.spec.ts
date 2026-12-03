@@ -860,6 +860,25 @@ test.describe('editor', () => {
     await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
   });
 
+  test('opens a file in the view the last one of its type was left in', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', `${HOME}/Documents/notes.md`);
+    await expect(docTab(page, 'notes.md')).toBeVisible();
+    const preview = page.getByRole('radio', { name: 'Preview' });
+    await expect(preview).not.toBeChecked();
+    await preview.click();
+    await page.getByRole('button', { name: 'Close pane notes.md' }).click();
+    await expect(docTab(page, 'notes.md')).toHaveCount(0);
+
+    // The same file, and another of its type, open in the preview.
+    await paletteOpen(page, 'Open file', `${HOME}/Documents/notes.md`);
+    await expect(page.getByRole('radio', { name: 'Preview' })).toBeChecked();
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/TODO.md`);
+    await expect(docTab(page, 'TODO.md')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('radio', { name: 'Preview' })).toBeChecked();
+    await expect(page.locator('article.md-preview:visible')).toBeVisible();
+  });
+
   test('exports markdown as an HTML page', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/Documents/notes.md`);
