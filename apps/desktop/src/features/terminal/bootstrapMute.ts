@@ -16,6 +16,7 @@ const CARRY = 64;
 /** Output held back at most; beyond it everything is shown (something else is going on). */
 const MAX_HELD = 256 * 1024;
 /** OSC sequences (`ESC ] … BEL` or `ESC ] … ESC \`). */
+// eslint-disable-next-line no-control-regex
 const OSC = /\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
 
 /**
