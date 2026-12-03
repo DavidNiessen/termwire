@@ -178,6 +178,7 @@ import {
   deleteSelectionKeys,
   editorKey,
   historyOnArrowUp,
+  isMacSelectAll,
   macEditingKeys,
   newlineKey,
   nextWordStart,
@@ -1676,6 +1677,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             return false;
           }
         }
+      }
+      // ⌘A at the prompt selects the command, not the whole screen (xterm's own ⌘A), so
+      // Delete takes it away; with no command typed it still selects everything.
+      if (
+        apple &&
+        isMacSelectAll(e) &&
+        term.buffer.active.type === 'normal' &&
+        ac.phase() === 'input'
+      ) {
+        e.preventDefault();
+        selectInput();
+        return false;
       }
       if (!apple && settingsRef.current.editorShortcuts) {
         const k = editorKey(e, {

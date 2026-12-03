@@ -2191,6 +2191,29 @@ test('Ctrl+A and Delete take away all of a command, its empty lines too', async 
   await expect.poll(rows).toBe(2);
 });
 
+test('⌘A and Delete take away all of a command on macOS', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page, undefined, '/?platform=macos');
+  await page.keyboard.type('echo hi\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo hi' })).toHaveCount(1);
+  const rows = async () => Math.round((await livePart(page))?.rows ?? 0);
+  await expect.poll(rows).toBe(2);
+  // Empty lines only.
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+Enter');
+  await expect.poll(rows).toBe(8);
+  await page.keyboard.press('Meta+a');
+  await page.keyboard.press('Delete');
+  await expect.poll(rows).toBe(2);
+  // Text, typed over the selection.
+  await page.keyboard.type('echo one');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('echo two');
+  await page.keyboard.press('Meta+a');
+  await page.keyboard.type('whoami\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'whoami' })).toHaveCount(1);
+  await expect.poll(() => screenRows(page)).not.toContainEqual('echo two');
+});
+
 for (const position of ['bottom', 'top', 'classic'] as const) {
   test(`the live part fits the command and scrolls past its limit (input ${position})`, async ({
     page,

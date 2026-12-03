@@ -10,6 +10,7 @@ import {
   editorKey,
   historyOnArrowUp,
   indexAtCell,
+  isMacSelectAll,
   newlineKey,
   nextWordStart,
   offsetAt,
@@ -29,6 +30,18 @@ const key = (
   shiftKey: mods.shift ?? false,
   altKey: mods.alt ?? false,
   metaKey: mods.meta ?? false,
+});
+
+describe('isMacSelectAll', () => {
+  it('is ⌘A alone', () => {
+    expect(isMacSelectAll(key('a', { meta: true }))).toBe(true);
+    // A layout without Latin letters (Russian): the A key.
+    expect(isMacSelectAll({ ...key('a', { meta: true }), key: 'ф' })).toBe(true);
+    expect(isMacSelectAll(key('a', { ctrl: true }))).toBe(false);
+    expect(isMacSelectAll(key('A', { meta: true, shift: true }))).toBe(false);
+    expect(isMacSelectAll(key('a', { meta: true, alt: true }))).toBe(false);
+    expect(isMacSelectAll({ ...key('a', { meta: true }), type: 'keyup' })).toBe(false);
+  });
 });
 
 describe('clipboard keys', () => {
