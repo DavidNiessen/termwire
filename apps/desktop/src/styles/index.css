@@ -917,10 +917,11 @@
   background: color-mix(in oklab, var(--vp-color) 10%, transparent);
   animation: vp-flash 900ms ease-out forwards;
 }
+/* The visual bell: the pane's edge lights up softly for a moment (not the whole pane). */
 .terminal-host ~ .vp-bell-flash,
 .vp-bell-flash {
-  background: color-mix(in oklab, var(--text) 8%, transparent);
-  animation: vp-bell 220ms ease-out forwards;
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--primary) 55%, transparent);
+  animation: vp-bell 450ms ease-out forwards;
 }
 @keyframes vp-bell {
   to {

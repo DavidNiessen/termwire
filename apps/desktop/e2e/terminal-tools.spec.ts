@@ -594,6 +594,47 @@ for (const position of ['bottom', 'top'] as const) {
   });
 }
 
+test('the line editor beeping at Backspace on an empty line does not flash; other bells do', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  // The shell reads the keys (integration has loaded).
+  await page.keyboard.type('echo ready\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo ready' })).toHaveCount(1);
+  // Counts the visual bell's flashes (each is short-lived).
+  await page.evaluate(() => {
+    const w = window as unknown as { __flashes: number };
+    w.__flashes = 0;
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes)
+          if (n instanceof HTMLElement && n.classList.contains('vp-bell-flash')) w.__flashes++;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const flashes = () => page.evaluate(() => (window as unknown as { __flashes: number }).__flashes);
+  // readline (the mock shell too) rings the bell: there is nothing to delete.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
+  await page.waitForTimeout(700);
+  expect(await flashes()).toBe(0);
+  // A program's bell flashes the edge of the pane, softly (no fill over the output).
+  await page.keyboard.type("printf 'done\\a'\r");
+  await expect.poll(flashes).toBe(1);
+  const flash = page.locator('.vp-bell-flash');
+  if ((await flash.count()) > 0) {
+    expect(await flash.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+      'rgba(0, 0, 0, 0)',
+    );
+  }
+  // Backspace right before Enter: the command's bell still rings.
+  await page.waitForTimeout(400);
+  await page.keyboard.type("printf 'x\\a'x");
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await expect.poll(flashes).toBe(2);
+});
+
 test('shows the header of a running command whose output fills the screen', async ({
   page,
   isMobile,

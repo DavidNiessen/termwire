@@ -116,6 +116,7 @@ import {
 } from './blocks';
 import { Composer } from './Composer';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
+import { EditBellFilter } from './bell';
 import { ContextBar, shortenHome, type TermContextView } from './ContextBar';
 import { useExplorer } from '../explorer/store';
 import { forgetTerminalCwd, setTerminalCwd } from './cwdStore';
@@ -764,6 +765,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       root: () => rootRef.current,
     });
     acRef.current = ac;
+    // The line editor beeping at a key that had nothing to do (Backspace on an empty line) is
+    // not a notification (bell.ts). Noted before the key goes to the shell (below), which can
+    // answer right away.
+    const editBell = new EditBellFilter();
+    term.onData((data) => {
+      const atPrompt = term.buffer.active.type === 'normal' && ac.phase() !== 'running';
+      editBell.noteKey(data, atPrompt, Date.now());
+    });
     // The shell, as its integration names it. A local Windows terminal without integration is
     // told apart by its prompt (`PS C:\…>` or `C:\…>`); everything else is a POSIX shell (SSH
     // sessions from Windows included).
@@ -1239,6 +1248,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     let lastBell = 0;
     term.onBell(() => {
       const now = Date.now();
+      if (editBell.fromLineEditor(now)) return;
       if (now - lastBell < 300) return;
       lastBell = now;
       const mode = settingsRef.current.bell;

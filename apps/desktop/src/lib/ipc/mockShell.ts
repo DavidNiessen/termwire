@@ -546,7 +546,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (s.line.length > 0) {
         s.line = s.line.slice(0, -1);
         out(s, '\b \b');
-      }
+      } else out(s, '\x07'); // Nothing to delete: readline rings the bell.
     } else if (ch === '\x03' && s.follow) {
       clearInterval(s.follow);
       s.follow = null;
