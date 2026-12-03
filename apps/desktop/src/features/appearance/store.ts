@@ -41,9 +41,25 @@ interface Writer {
 
 let writer: Writer | null = null;
 
+/** A change to the library not saved yet: edits (a slider drag) are saved once they settle. */
+let pendingLibrary: { timer: ReturnType<typeof setTimeout>; library: ThemeLibrary } | null = null;
+const SAVE_DELAY = 400;
+
+function flushLibrary() {
+  if (!pendingLibrary) return;
+  clearTimeout(pendingLibrary.timer);
+  const { library } = pendingLibrary;
+  pendingLibrary = null;
+  writer?.library(library);
+}
+
 export function setAppearanceWriter(w: Writer | null): void {
+  // Closing the vault: what was changed is saved first.
+  if (!w) flushLibrary();
   writer = w;
 }
+
+if (typeof window !== 'undefined') window.addEventListener('pagehide', flushLibrary);
 
 interface AppearanceState {
   prefs: AppearancePrefs;
@@ -65,7 +81,8 @@ export const useAppearance = create<AppearanceState>()(
     (set, get) => {
       const setLibrary = (library: ThemeLibrary) => {
         set({ library });
-        writer?.library(library);
+        if (pendingLibrary) clearTimeout(pendingLibrary.timer);
+        pendingLibrary = { timer: setTimeout(flushLibrary, SAVE_DELAY), library };
       };
       return {
         prefs: initialPrefs(),
@@ -103,8 +120,12 @@ export const useAppearance = create<AppearanceState>()(
           const { library } = get();
           setLibrary({ ...library, assets: library.assets.filter((a) => a.id !== id) });
         },
+        // While a change waits to be saved, the vault's (older) library doesn't replace it.
         hydrate: (prefs, library) =>
-          set((s) => ({ prefs: prefs ?? s.prefs, library: library ?? s.library })),
+          set((s) => ({
+            prefs: prefs ?? s.prefs,
+            library: library && !pendingLibrary ? library : s.library,
+          })),
       };
     },
     {

@@ -122,7 +122,7 @@ export function EffectCanvas({
 }
 
 /** The image of an image background, once loaded. */
-function useImage(ref: string | null): string | null {
+export function useImage(ref: string | null): string | null {
   const [loaded, setLoaded] = useState<{ ref: string; url: string | null } | null>(null);
   useEffect(() => {
     const id = ref ? assetId(ref) : null;

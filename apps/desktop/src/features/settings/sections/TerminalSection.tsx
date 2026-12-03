@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Segmented, Select, Switch } from '@/components/ui/controls';
-import { Field, Input, NumberInput } from '@/components/ui/input';
+import { Input, NumberInput } from '@/components/ui/input';
 import { Card, Row } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import { usePlatform } from '@/lib/platform';
@@ -20,55 +20,7 @@ import {
   type HighlightRule,
   type TerminalSettings,
 } from '@/features/terminal/settings';
-import {
-  TERMINAL_FONTS,
-  TERMINAL_THEMES,
-  findTheme,
-  themePreviewBackground,
-} from '@/features/terminal/themes';
-
-function ThemePreview({
-  id,
-  active,
-  onClick,
-}: {
-  id: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  const theme = findTheme(id, 'dark');
-  const c = theme.colors;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        'flex flex-col gap-1.5 rounded-xl p-1.5 text-left ring-2 ring-transparent ring-inset',
-        active && 'ring-accent',
-      )}
-    >
-      <div
-        className="flex h-14 flex-col justify-center gap-1 rounded-lg px-2.5"
-        style={{ background: themePreviewBackground(theme) }}
-      >
-        <div className="flex gap-1">
-          <span className="h-1.5 w-6 rounded-full" style={{ background: c.green }} />
-          <span className="h-1.5 w-10 rounded-full" style={{ background: c.foreground }} />
-        </div>
-        <div className="flex gap-1">
-          <span className="h-1.5 w-4 rounded-full" style={{ background: c.blue }} />
-          <span className="h-1.5 w-8 rounded-full" style={{ background: c.yellow }} />
-          <span className="h-1.5 w-3 rounded-full" style={{ background: c.red }} />
-        </div>
-        <div className="flex gap-1">
-          <span className="h-1.5 w-12 rounded-full" style={{ background: c.magenta }} />
-        </div>
-      </div>
-      <span className="truncate px-0.5 text-[12px]">{theme.name}</span>
-    </button>
-  );
-}
+import { AppearanceLink } from '@/features/appearance/settings/AppearanceLink';
 
 export function TerminalSection() {
   const { t } = useTranslation();
@@ -85,60 +37,8 @@ export function TerminalSection() {
   );
   return (
     <>
-      <Card title={t('settings.terminalTheme')}>
-        <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:grid-cols-4">
-          {TERMINAL_THEMES.map((th) => (
-            <ThemePreview
-              key={th.id}
-              id={th.id}
-              active={(settings.theme ?? 'pulse') === th.id}
-              onClick={() => update({ theme: th.id === 'pulse' ? null : th.id })}
-            />
-          ))}
-        </div>
-      </Card>
-      <Card title={t('settings.font')}>
-        <div className="grid grid-cols-[1fr_100px] gap-3">
-          <Field label={t('settings.fontFamily')}>
-            {(id) => (
-              <Select
-                id={id}
-                value={settings.fontFamily ?? ''}
-                onChange={(e) => update({ fontFamily: e.target.value || null })}
-              >
-                <option value="">{t('appearance.themeFont')}</option>
-                {TERMINAL_FONTS.map((f) => (
-                  <option key={f} value={f}>
-                    {f}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label={t('hosts.fontSize')}>
-            {(id) => (
-              <NumberInput
-                id={id}
-                min={8}
-                max={32}
-                value={settings.fontSize}
-                onValue={(fontSize) => update({ fontSize })}
-              />
-            )}
-          </Field>
-        </div>
-        <Row label={t('settings.cursor')}>
-          <Segmented
-            ariaLabel={t('settings.cursor')}
-            value={settings.cursorStyle}
-            onChange={(v) => update({ cursorStyle: v })}
-            options={[
-              { value: 'bar', label: '▏' },
-              { value: 'block', label: '█' },
-              { value: 'underline', label: '▁' },
-            ]}
-          />
-        </Row>
+      <Card title={t('settings.terminalLook')}>
+        <AppearanceLink tab="terminal" />
       </Card>
       <PromptSettings
         prompt={settings.prompt}
@@ -223,8 +123,6 @@ export function TerminalSection() {
           t('settings.passwordAutofill'),
           t('settings.passwordAutofillHint'),
         )}
-        {toggle('cursorBlink', t('settings.cursorBlink'))}
-        {toggle('brightBold', t('settings.brightBold'))}
         {toggle('optionAsMeta', t('settings.optionAsMeta'))}
         {platform.kind === 'macos' || platform.kind === 'ios'
           ? null

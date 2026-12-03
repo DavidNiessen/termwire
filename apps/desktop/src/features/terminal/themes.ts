@@ -369,6 +369,32 @@ export function customColors(p: TerminalPalette): TerminalTheme['colors'] {
   return palette('custom', 'Custom', true, p, p.ansi as Eight, p.bright as Eight).colors;
 }
 
+/** A palette (to edit) from xterm colours. */
+export function paletteOf(c: TerminalTheme['colors']): TerminalPalette {
+  const pick = (v: string | undefined, fallback: string) =>
+    v && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v) ? v.toLowerCase() : fallback;
+  const fg = pick(c.foreground, '#e4e2ee');
+  return {
+    background: pick(c.background, '#00000000'),
+    foreground: fg,
+    cursor: pick(c.cursor, fg),
+    selection: pick(c.selectionBackground, '#ffffff30'),
+    ansi: [c.black, c.red, c.green, c.yellow, c.blue, c.magenta, c.cyan, c.white].map((v) =>
+      pick(v, fg),
+    ),
+    bright: [
+      c.brightBlack,
+      c.brightRed,
+      c.brightGreen,
+      c.brightYellow,
+      c.brightBlue,
+      c.brightMagenta,
+      c.brightCyan,
+      c.brightWhite,
+    ].map((v) => pick(v, fg)),
+  };
+}
+
 /**
  * The colours of palette `pal`. "Pulse" takes the light/dark mode and accent of the app theme;
  * the old defaults "Midnight" and "Daylight" take its accent for the cursor and selection, and

@@ -1,69 +1,193 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Settings → Appearance. */
+/**
+ * Settings → Appearance: a preview of the active theme over tabs for choosing a theme and for
+ * each part of it (colours and surfaces, background, terminal, editor, fonts). Changes apply
+ * at once; a built-in theme is copied on its first change (appearance/edit.ts). While the
+ * settings are searched, every tab is shown so its rows can match.
+ */
+import * as Tabs from '@radix-ui/react-tabs';
+import { RotateCcw } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
-import { Segmented, Select, Switch } from '@/components/ui/controls';
-import { Card, Row } from '@/components/ui/misc';
-import { allThemes } from '@/features/appearance/resolve';
-import { useAppearance, type ThemeMode } from '@/features/appearance/store';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/controls';
+import { Input } from '@/components/ui/input';
+import { Card, useSettingsMatch } from '@/components/ui/misc';
+import { cn } from '@/lib/cn';
+import { useSettings } from '@/lib/queries';
+import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '@/features/terminal/settings';
 
-export function AppearanceSettings() {
+import { resetTo, useThemeEditor } from '../edit';
+import { useTerminalFont } from '../fonts';
+import { isAnimated, isFlat } from '../model';
+import { BackgroundTab } from './BackgroundTab';
+import { ColorsTab } from './ColorsTab';
+import { EditorTab } from './EditorTab';
+import { FontsTab } from './FontsTab';
+import { MiniWindow } from './MiniWindow';
+import { TerminalTab } from './TerminalTab';
+import { ThemesTab } from './ThemesTab';
+import { useAppearanceTab, type AppearanceTab } from './tab';
+
+/** The name of a custom theme, edited in place. */
+function ThemeName() {
   const { t } = useTranslation();
-  const prefs = useAppearance((s) => s.prefs);
-  const setPrefs = useAppearance((s) => s.setPrefs);
-  const library = useAppearance((s) => s.library);
-  const themes = allThemes(library);
-  const slot = (scheme: 'dark' | 'light') => (
-    <Select
-      aria-label={t(scheme === 'dark' ? 'settings.dark' : 'settings.light')}
-      className="w-56"
-      value={scheme === 'dark' ? prefs.themeDark : prefs.themeLight}
-      onChange={(e) =>
-        setPrefs(scheme === 'dark' ? { themeDark: e.target.value } : { themeLight: e.target.value })
-      }
-    >
-      {themes
-        .filter((th) => th.scheme === scheme)
-        .map((th) => (
-          <option key={th.id} value={th.id}>
-            {th.name}
-          </option>
-        ))}
-    </Select>
-  );
+  const { theme, builtin, change } = useThemeEditor();
+  const [draft, setDraft] = useState<string | null>(null);
+  if (builtin) {
+    return <h3 className="font-display truncate text-[18px] font-extrabold">{theme.name}</h3>;
+  }
+  const commit = () => {
+    const name = draft?.trim();
+    if (name && name !== theme.name) change((th) => ({ ...th, name: name.slice(0, 60) }));
+    setDraft(null);
+  };
   return (
-    <Card title={t('settings.appearance')}>
-      <Row label={t('settings.appTheme')}>
-        <Segmented<ThemeMode>
-          ariaLabel={t('settings.appTheme')}
-          value={prefs.mode}
-          onChange={(mode) => setPrefs({ mode })}
-          options={[
-            { value: 'system', label: t('settings.system') },
-            { value: 'dark', label: t('settings.dark') },
-            { value: 'light', label: t('settings.light') },
-          ]}
-        />
-      </Row>
-      <Row label={t('settings.dark')}>{slot('dark')}</Row>
-      <Row label={t('settings.light')}>{slot('light')}</Row>
-      <Row
-        label={t('settings.animatedBackground')}
-        description={t('settings.animatedBackgroundHint')}
-      >
-        <Switch
-          checked={prefs.animate}
-          onCheckedChange={(animate) => setPrefs({ animate })}
-          label={t('settings.animatedBackground')}
-        />
-      </Row>
-      <Row label={t('settings.dimInactivePanes')} description={t('settings.dimInactivePanesHint')}>
-        <Switch
-          checked={prefs.dimInactivePanes}
-          onCheckedChange={(dimInactivePanes) => setPrefs({ dimInactivePanes })}
-          label={t('settings.dimInactivePanes')}
-        />
-      </Row>
+    <Input
+      aria-label={t('appearance.themeName')}
+      className="font-display h-9 w-full max-w-72 rounded-lg px-2 text-[16px] font-extrabold"
+      value={draft ?? theme.name}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') setDraft(null);
+      }}
+    />
+  );
+}
+
+function Preview({ actions }: { actions?: ReactNode }) {
+  const { t } = useTranslation();
+  const { theme, builtin, original, change } = useThemeEditor();
+  const { settings } = useSettings<TerminalSettings>('terminal', DEFAULT_TERMINAL_SETTINGS);
+  const terminalFont = useTerminalFont();
+  return (
+    <Card className="flex flex-col gap-3 p-3">
+      <MiniWindow
+        detailed
+        theme={theme}
+        palette={settings.theme}
+        terminalFont={terminalFont}
+        className="h-52 rounded-[calc(var(--radius-card)-6px)]"
+      />
+      <div className="flex flex-wrap items-center gap-2 px-1">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <ThemeName />
+          <Badge tone={builtin ? 'neutral' : 'accent'}>
+            {builtin ? t('appearance.builtin') : t('appearance.custom')}
+          </Badge>
+          {isAnimated(theme) ? <Badge>{t('appearance.filterAnimated')}</Badge> : null}
+          {isFlat(theme) ? <Badge>{t('appearance.filterFlat')}</Badge> : null}
+        </div>
+        <span className="flex flex-wrap gap-1.5">
+          {original && !builtin ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                const before = theme;
+                change((th) => resetTo(th, original));
+                toast(t('appearance.wasReset', { name: original.name }), {
+                  action: {
+                    label: t('appearance.undo'),
+                    onClick: () => change(() => before),
+                  },
+                });
+              }}
+            >
+              <RotateCcw />
+              {t('appearance.reset')}
+            </Button>
+          ) : null}
+          {actions}
+        </span>
+      </div>
+      {builtin ? <p className="text-subtle px-1 text-xs">{t('appearance.builtinHint')}</p> : null}
     </Card>
+  );
+}
+
+const TABS: AppearanceTab[] = ['themes', 'colors', 'background', 'terminal', 'editor', 'fonts'];
+
+function tabContent(tab: AppearanceTab, extra: Parameters<typeof ThemesTab>[0]) {
+  switch (tab) {
+    case 'themes':
+      return <ThemesTab {...extra} />;
+    case 'colors':
+      return <ColorsTab />;
+    case 'background':
+      return <BackgroundTab />;
+    case 'terminal':
+      return <TerminalTab />;
+    case 'editor':
+      return <EditorTab />;
+    case 'fonts':
+      return <FontsTab />;
+  }
+}
+
+export function AppearanceSettings({
+  previewActions,
+  themeActions,
+  header,
+}: {
+  /** Buttons next to the theme's name (export). */
+  previewActions?: ReactNode;
+  /** More entries in each gallery card's menu (export). */
+  themeActions?: Parameters<typeof ThemesTab>[0]['extraActions'];
+  /** Shown above the gallery (import). */
+  header?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const tab = useAppearanceTab((s) => s.tab);
+  const searching = !useSettingsMatch();
+  const extra = themeActions ? { extraActions: themeActions } : {};
+  if (searching) {
+    return (
+      <>
+        {TABS.map((id) => (
+          <div key={id} className="contents">
+            {tabContent(id, extra)}
+          </div>
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      <Preview actions={previewActions} />
+      <Tabs.Root
+        value={tab}
+        onValueChange={(v) => useAppearanceTab.setState({ tab: v as AppearanceTab })}
+        className="flex flex-col gap-3"
+      >
+        <Tabs.List
+          aria-label={t('settings.appearance')}
+          className="bg-text/[0.07] flex gap-0.5 self-start overflow-x-auto rounded-full p-1"
+        >
+          {TABS.map((id) => (
+            <Tabs.Trigger
+              key={id}
+              value={id}
+              className={cn(
+                'text-muted hover:text-text h-7 shrink-0 rounded-full px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors',
+                'data-[state=active]:bg-accent data-[state=active]:text-accent-fg pointer-coarse:h-10',
+              )}
+            >
+              {t(`appearance.tab.${id}`)}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+        {TABS.map((id) => (
+          <Tabs.Content key={id} value={id} className="flex flex-col gap-3 focus:outline-none">
+            {id === 'themes' ? header : null}
+            {tab === id ? tabContent(id, extra) : null}
+          </Tabs.Content>
+        ))}
+      </Tabs.Root>
+    </>
   );
 }
