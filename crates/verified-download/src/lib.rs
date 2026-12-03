@@ -56,6 +56,9 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Buffer size used when re-hashing an existing partial file.
 const REHASH_BUFFER: usize = 1024 * 1024;
+/// How often and how long a locked partial file is tried again before the download is busy.
+const LOCK_RETRY: Duration = Duration::from_millis(50);
+const LOCK_TRIES: u32 = 20;
 
 /// Exact hosts of GitHub release downloads: release download links on `github.com` redirect to
 /// one of the asset hosts. Exact names only: other `githubusercontent.com` hosts serve anyone's
@@ -355,15 +358,29 @@ impl Downloader {
             .create(true)
             .truncate(false)
             .open(part)?;
-        match std_file.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => {
-                return Err(Error::Busy(dest.display().to_string()));
+        // A download that was just cancelled may still be letting go of the file (its handle
+        // is closed on the blocking pool): wait a moment before calling it busy.
+        let mut tries = 0;
+        loop {
+            match std_file.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if tries < LOCK_TRIES => {
+                    tries += 1;
+                    tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => return Err(Error::Cancelled),
+                        () = tokio::time::sleep(LOCK_RETRY) => {}
+                    }
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    return Err(Error::Busy(dest.display().to_string()));
+                }
+                Err(std::fs::TryLockError::Error(e)) if e.kind() == io::ErrorKind::Unsupported => {
+                    tracing::debug!("file locking unsupported here; continuing without lock");
+                    break;
+                }
+                Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
             }
-            Err(std::fs::TryLockError::Error(e)) if e.kind() == io::ErrorKind::Unsupported => {
-                tracing::debug!("file locking unsupported here; continuing without lock");
-            }
-            Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
         }
 
         let (std_file, mut hasher, mut have) =
@@ -1093,6 +1110,30 @@ mod tests {
             .await
             .expect_err("busy");
         assert!(matches!(err, Error::Busy(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn waits_for_a_part_released_a_moment_later() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let dest = dir.path().join("m.gguf");
+        let holder = std::fs::File::create(part_path(&dest)).expect("create");
+        holder.try_lock().expect("lock");
+        // A cancelled download closing its file.
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            drop(holder);
+        });
+        let spec = DownloadSpec {
+            url: "http://127.0.0.1:9/m.gguf".into(),
+            size: 10,
+            sha256: "0".repeat(64),
+        };
+        let err = downloader()
+            .download(&spec, &dest, |_| {}, &CancellationToken::new())
+            .await
+            .expect_err("nothing listens on port 9");
+        assert!(!matches!(err, Error::Busy(_)), "{err:?}");
+        release.await.expect("released");
     }
 
     #[tokio::test]
