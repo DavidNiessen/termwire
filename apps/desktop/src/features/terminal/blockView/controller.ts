@@ -760,7 +760,21 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (buf.type !== 'normal') return { skip: 0, rows: term.rows };
       // Halfway through ConPTY painting the screen again: as it was.
       if (lastWindow && repainting() && cursorHidden) return lastWindow;
-      const skip = Math.min(term.rows - 1, Math.max(0, floorLine() - buf.viewportY));
+      let skip = Math.min(term.rows - 1, Math.max(0, floorLine() - buf.viewportY));
+      // At the prompt, blank rows above it are not shown either (a screen ConPTY cleared above
+      // a prompt it drew lower): the live part is the prompt and the command.
+      const shown = deps.tracker.blocks().at(-1);
+      if (shown && !shown.output && !shown.prompt.isDisposed) {
+        const blank = (y: number) => !(buf.getLine(y)?.translateToString(true).trim() ?? '');
+        while (
+          skip < term.rows - 1 &&
+          buf.viewportY + skip < shown.prompt.line &&
+          buf.viewportY + skip < buf.baseY + buf.cursorY &&
+          blank(buf.viewportY + skip)
+        ) {
+          skip++;
+        }
+      }
       // The last row in use: the cursor's, or one with something on it below it.
       let last = buf.baseY + buf.cursorY - buf.viewportY;
       for (let y = term.rows - 1; y > last; y--) {

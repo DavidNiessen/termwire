@@ -69,8 +69,12 @@ export interface TerminalTab {
   profileId?: string | undefined;
   /** Program a local terminal runs instead of the shell (`termwire -e …`). */
   command?: { program: string; args: string[] } | undefined;
-  /** The user renamed the tab: remote programs may no longer change its title. */
+  /** The user renamed the tab: it keeps its name whatever the "Tab title" setting says. */
   customTitle?: boolean | undefined;
+  /** The title the shell or program set last (OSC 0/2), shown with the "Shell title" setting. */
+  shellTitle?: string | undefined;
+  /** The command line running (shell integration), for the "Running program" tab title. */
+  running?: string | undefined;
   /**
    * What happened in the tab while you were elsewhere: a command is running, one finished or
    * failed, or the bell rang. Cleared (except `running`) when the tab is activated.
@@ -119,6 +123,8 @@ export interface WorkspaceTab {
   zoomed: string | null;
   broadcast: boolean;
   focused: string | null;
+  /** The user renamed the tab: it no longer follows the focused pane's title. */
+  customTitle?: boolean | undefined;
 }
 
 export interface LogTab {
@@ -191,6 +197,8 @@ export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): Termi
   delete config.initialInput;
   delete config.activity;
   delete config.workspace;
+  delete config.shellTitle;
+  delete config.running;
   return {
     ...(config as TerminalTab),
     id,
@@ -390,7 +398,7 @@ export const useApp = create<AppState>()(
           tabs: s.tabs.map((t) => {
             if (t.id !== id) return t;
             const trimmed = title.trim();
-            if (!isPaneTab(t)) {
+            if (!isPaneTab(t) && t.kind !== 'workspace') {
               return trimmed ? { ...t, title: trimmed } : t;
             }
             return trimmed

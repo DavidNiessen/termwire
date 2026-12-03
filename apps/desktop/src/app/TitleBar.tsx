@@ -39,6 +39,7 @@ import { VAULT_TAB, isHiddenPane, useApp, type Tab, type TerminalTab } from '@/s
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
 import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
 import { profileOf } from '../features/terminal/profiles';
+import { useTabTooltip } from '../features/terminal/tabTitle';
 import {
   closeOthers,
   closeToRight,
@@ -257,6 +258,7 @@ function SessionTab({
   };
 
   const items = useTabMenu(tab, () => setRenaming(tab.id));
+  const tooltip = useTabTooltip(tab);
 
   return (
     <ContextMenu items={items}>
@@ -279,7 +281,7 @@ function SessionTab({
           if (e.key === 'F2') setRenaming(tab.id);
         }}
         onAuxClick={onAuxClick}
-        title={tab.title}
+        title={tooltip}
         className={cn(
           // As browser tabs: they share the bar (up to 14rem each) and shrink to their icon
           // before it scrolls.
@@ -295,6 +297,18 @@ function SessionTab({
           {editing ? (
             <input
               autoFocus
+              // Again once a menu that started the rename has closed (it gives the keyboard back to
+              // the tab it opened from).
+              ref={(el) => {
+                if (!el) return;
+                const id = window.setTimeout(() => {
+                  if (document.activeElement !== el) {
+                    el.focus();
+                    el.select();
+                  }
+                }, 80);
+                return () => window.clearTimeout(id);
+              }}
               aria-label={t('tabs.rename')}
               defaultValue={tab.title}
               onFocus={(e) => e.currentTarget.select()}

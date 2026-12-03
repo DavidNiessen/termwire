@@ -62,7 +62,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         return $argv[1]
     end
     function __sshc_preexec --on-event fish_preexec
-        # Backslash doubled; `;`, BEL, ESC, CR and BS as \xHH, newlines joined as \x0a.
+        # `\` doubled; `;`, BEL, ESC, CR and BS as \xHH, newlines joined as \x0a.
         set -l c (string replace -a -- '\\' '\\\\' $argv[1] | string replace -a -- ';' '\\x3b' | \
             string replace -a -- \a '\\x07' | string replace -a -- \e '\\x1b' | \
             string replace -a -- \r '\\x0d' | string replace -a -- \b '\\x08')
@@ -77,9 +77,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         function __sshc_postexec --on-event fish_postexec
             printf '\e]133;D;%s\a' $status
         end
-    end
-    # A key the app sends to redraw the prompt under background output (fish 3 only).
-    if not string match -qr '^[4-9]' -- $version
+        # A key the app sends to redraw the prompt under background output (fish 3 only).
         for m in default insert
             bind -M $m \e\[2425~ 'commandline -f repaint'
         end
@@ -89,7 +87,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         if functions -q fish_right_prompt
             functions -c fish_right_prompt __sshc_orig_right_prompt
         end
-        # Termwire draws the prompt: nothing on the right either.
+        # Termwire's prompt: nothing on the right.
         function fish_right_prompt
             test "$TERMWIRE_PROMPT" = 1; and return
             functions -q __sshc_orig_right_prompt; and __sshc_orig_right_prompt
@@ -102,6 +100,8 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             if not string match -qr '^[4-9]' -- $version
                 printf '\e]133;A\a\e]633;P;Redraw=prompt\a'
             end
+            # Alt+Enter (the app's Shift+Enter) adds a line.
+            printf '\e]633;P;Newline=alt\a'
             __sshc_restore_status $ec
             if test "$TERMWIRE_PROMPT" = 1
                 # A line for the chips and one of space, then the line typed on.
@@ -114,7 +114,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             end
         end
     end
-    # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log F`.
+    # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder|diff|log …`.
     function termwire-open
         set -l c open
         contains -- "$argv[1]" open files folder diff log; and set c $argv[1]; and set -e argv[1]

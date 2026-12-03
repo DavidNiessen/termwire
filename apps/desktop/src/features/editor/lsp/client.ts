@@ -13,6 +13,7 @@ import type { LspServerInfo } from '@/lib/ipc';
 import type { MonacoApi } from '../monaco/loader';
 import { Connection } from './connection';
 import type * as L from './types';
+import { errorMessage } from '@/lib/ipc';
 
 /** LSP language ids for Monaco's where they differ. */
 function lspLanguage(model: editor.ITextModel): string {
@@ -94,7 +95,7 @@ export class LanguageClient {
       this.setStatus('running');
       for (const m of this.docs.values()) this.open(m);
     } catch (e) {
-      this.setStatus('error', e instanceof Error ? e.message : String(e));
+      this.setStatus('error', errorMessage(e));
       c.stop();
       throw e;
     }

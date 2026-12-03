@@ -52,6 +52,9 @@ interface FakeSession {
    * in a frame of their own, as through ConPTY); 0: right away.
    */
   late: number;
+  /** Where the cursor is in `line`, and on which of its lines on screen (as readline keeps it). */
+  cursor: number;
+  row: number;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -82,6 +85,16 @@ const OSC = (body: string) => `\x1b]${body}\x07`;
 
 const promptText = (s: FakeSession) =>
   `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${OSC('133;B')}`;
+/** The prompt as it shows (without colours and marks). */
+const visiblePrompt = (s: FakeSession) => `${s.user}@${s.host}:${s.cwd}$ `;
+/**
+ * How the integration takes a new line in the command (bash: its key, PowerShell: Alt+Enter)
+ * and, in PowerShell, its continuation prompt.
+ */
+const lineMarks = (s: FakeSession) =>
+  s.screen
+    ? `${OSC('633;P;Newline=alt')}${OSC(`633;P;Continuation=${continuation(s)}`)}`
+    : OSC('633;P;Newline=key');
 
 /** `p` as an absolute path: `~` is the user's home, relative paths start at the cwd. */
 function absolute(s: FakeSession, p: string): string {
@@ -99,8 +112,72 @@ function absolute(s: FakeSession, p: string): string {
   return `/${out.join('/')}`;
 }
 
+/** What PowerShell draws before each line of a command after the first (`>> `). */
+const continuation = (s: FakeSession) => (s.screen && !s.chips ? '>> ' : '');
+
+/** Where offset `i` of the line is on screen: its row (from the first) and column. */
+function place(s: FakeSession, i: number): { row: number; col: number } {
+  const lines = s.line.slice(0, i).split('\n');
+  const row = lines.length - 1;
+  const start = row > 0 ? continuation(s).length : s.chips ? 0 : visiblePrompt(s).length;
+  return { row, col: start + (lines[row]?.length ?? 0) };
+}
+
+/** Moves the cursor to offset `i` of the line, as the arrow keys do. */
+function moveTo(s: FakeSession, i: number) {
+  const from = place(s, s.cursor);
+  const to = place(s, i);
+  let o = '';
+  if (to.row < from.row) o += `\x1b[${String(from.row - to.row)}A`;
+  if (to.row > from.row) o += `\x1b[${String(to.row - from.row)}B`;
+  o += `\r${to.col > 0 ? `\x1b[${String(to.col)}C` : ''}`;
+  s.cursor = i;
+  s.row = to.row;
+  out(s, o);
+}
+
+/** Draws the line again from where it starts, with the cursor at `s.cursor`. */
+function redrawLine(s: FakeSession) {
+  const start = place(s, 0).col;
+  let o = s.row > 0 ? `\x1b[${String(s.row)}A` : '';
+  o += `\r${start > 0 ? `\x1b[${String(start)}C` : ''}\x1b[J`;
+  o += s.line.split('\n').join(`\r\n${continuation(s)}`);
+  const end = place(s, s.line.length);
+  const at = place(s, s.cursor);
+  if (end.row > at.row) o += `\x1b[${String(end.row - at.row)}A`;
+  o += `\r${at.col > 0 ? `\x1b[${String(at.col)}C` : ''}`;
+  s.row = at.row;
+  out(s, o);
+}
+
+/** Types `text` at the cursor (a line break with Shift+Enter). */
+function insert(s: FakeSession, text: string) {
+  s.cursor = Math.min(s.cursor, s.line.length);
+  const atEnd = s.cursor === s.line.length;
+  s.line = s.line.slice(0, s.cursor) + text + s.line.slice(s.cursor);
+  s.cursor += text.length;
+  if (s.sudo !== null) return;
+  if (!atEnd) redrawLine(s);
+  else if (text === '\n') {
+    s.row += 1;
+    out(s, `\r\n${continuation(s)}`);
+  } else out(s, text);
+}
+
+/** Deletes `n` characters at offset `at` of the line (Backspace, Delete). */
+function remove(s: FakeSession, at: number) {
+  if (at < 0 || at >= s.line.length) return;
+  const simple = at === s.line.length - 1 && s.cursor === s.line.length && s.line[at] !== '\n';
+  s.line = s.line.slice(0, at) + s.line.slice(at + 1);
+  if (s.cursor > at) s.cursor -= 1;
+  if (simple) out(s, '\b \b');
+  else redrawLine(s);
+}
+
 function prompt(s: FakeSession) {
   s.prompted = true;
+  s.cursor = 0;
+  s.row = 0;
   const path = absolute(s, '.');
   if (!s.marks) {
     out(s, `${s.user}@${s.host}:${s.cwd}$ `);
@@ -116,7 +193,7 @@ function prompt(s: FakeSession) {
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
     // PowerShell's script binds no key to drawing the line again.
-    const marks = `${OSC('133;A')}${s.screen ? '' : OSC('633;P;Redraw=line')}`;
+    const marks = `${OSC('133;A')}${s.screen ? '' : OSC('633;P;Redraw=line')}${lineMarks(s)}`;
     out(
       s,
       `${OSC(`7;file://${s.host}${path}`)}${report}${conpty ? `\r\n\r\n${marks}` : `${marks}\r\n\r\n`}${OSC('133;B')}`,
@@ -126,7 +203,7 @@ function prompt(s: FakeSession) {
   // As bash's script: its line can be drawn again (readline's redraw-current-line).
   out(
     s,
-    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${OSC('633;P;Redraw=line')}${promptText(s)}`,
+    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${OSC('633;P;Redraw=line')}${lineMarks(s)}${promptText(s)}`,
   );
 }
 
@@ -443,6 +520,8 @@ export function mockSessionOpen(
     screen: local && windows() ? new ConPtyScreen(req.cols ?? 80, req.rows ?? 24) : null,
     prompted: false,
     late: 0,
+    cursor: 0,
+    row: 0,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
@@ -473,6 +552,11 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     return null;
   }
   for (const ch of args.data as string) {
+    // The line was emptied elsewhere (a command ran, Ctrl+C): the cursor is at its start.
+    if (s.line === '') {
+      s.cursor = 0;
+      s.row = 0;
+    }
     if (s.loading === 'script') {
       // The loader's script lines, up to a lone `.`: then the shell has integration.
       if (ch !== '\n') s.line += ch;
@@ -482,6 +566,12 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         s.marks = true;
         prompt(s);
       } else s.line = '';
+      continue;
+    }
+    if (s.escape && s.seq === '' && ch === '\r') {
+      // Alt+Enter: PowerShell's integration binds it to AddLine (a new line in the command).
+      s.escape = false;
+      if (s.screen && s.marks && s.sudo === null) insert(s, '\n');
       continue;
     }
     if (ch === '\r' && !s.marks && s.line.trim() === 'true') {
@@ -508,13 +598,24 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.line = '';
     } else if (ch === '\r') {
       s.prompted = false;
+      if (s.cursor < s.line.length) moveTo(s, s.line.length);
       out(s, '\r\n');
       const line = s.line;
+      s.cursor = 0;
+      s.row = 0;
       // PowerShell's integration marks every Enter as a command, an empty line too (bash's
       // only marks lines with a command).
       const marked = s.marks && (line.trim() !== '' || Boolean(s.screen));
-      if (marked)
-        out(s, `${OSC(`633;E;${line.replace(/;/g, '\\x3b')};${s.nonce}`)}${OSC('133;C')}`);
+      const report = (cmd: string) =>
+        out(
+          s,
+          `${OSC(`633;E;${cmd.replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a')};${s.nonce}`)}${OSC('133;C')}`,
+        );
+      // A command with several lines: bash runs (and reports) them one after the other,
+      // PowerShell as one.
+      const parts = line.split('\n');
+      const reported = (i: number) => (s.screen ? i === 0 : (parts[i] ?? '').trim() !== '');
+      if (marked && reported(0)) report(s.screen ? line : (parts[0] ?? ''));
       if (/^tmux\s+-CC\b/.test(line.trim())) {
         // Control mode: the rest of the input goes to the mock tmux.
         s.line = '';
@@ -524,7 +625,13 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         s.tmux.start();
         return null;
       }
-      const { alive, exit } = run(s, line);
+      let result = { alive: true, exit: 0 };
+      for (const [i, part] of parts.entries()) {
+        if (i > 0 && marked && !s.screen && reported(i)) report(part);
+        result = run(s, part);
+        if (!result.alive || s.sudo !== null || s.follow) break;
+      }
+      const { alive, exit } = result;
       s.line = '';
       // `sudo` waits for its password, `tail -f` runs: the command is still running.
       if (s.sudo !== null || s.follow) continue;
@@ -546,25 +653,39 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       }
       prompt(s);
     } else if (s.escape) {
-      // Skip the rest of an escape sequence (arrow keys, Delete, …).
+      // The rest of an escape sequence (arrow keys, Delete, …).
       s.seq += ch;
       if (/[A-Za-z~]/.test(ch) && ch !== '[') {
         s.escape = false;
+        const editing = s.sudo === null && !s.follow;
         // The key the integration binds to drawing the line again.
         if (s.seq === '[2425~' && s.marks)
           out(s, `\r\x1b[K\r${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
+        // The key bash's integration binds to a new line in the command (quoted-insert).
+        else if (s.seq === '[2426~' && s.marks && !s.screen && editing) insert(s, '\n');
+        else if (s.seq === '[D' && editing && s.cursor > 0) moveTo(s, s.cursor - 1);
+        else if (s.seq === '[C' && editing && s.cursor < s.line.length) moveTo(s, s.cursor + 1);
+        else if (s.seq === '[3~' && editing) remove(s, s.cursor);
       }
     } else if (ch === '\x1b') {
       s.escape = true;
       s.seq = '';
     } else if (ch === '\x15') {
-      out(s, '\b \b'.repeat(s.line.length));
-      s.line = '';
+      if (s.line.includes('\n') || s.cursor < s.line.length) {
+        s.line = '';
+        s.cursor = 0;
+        redrawLine(s);
+      } else {
+        out(s, '\b \b'.repeat(s.line.length));
+        s.line = '';
+        s.cursor = 0;
+      }
     } else if (ch === '\x7f') {
-      if (s.line.length > 0) {
+      if (s.sudo !== null) {
         s.line = s.line.slice(0, -1);
-        out(s, '\b \b');
-      } else out(s, '\x07'); // Nothing to delete: readline rings the bell.
+        s.cursor = s.line.length;
+      } else if (s.cursor > 0) remove(s, s.cursor - 1);
+      else out(s, '\x07'); // Nothing to delete: readline rings the bell.
     } else if (ch === '\x03' && s.follow) {
       clearInterval(s.follow);
       s.follow = null;
@@ -575,9 +696,8 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.line = '';
       prompt(s);
     } else if (ch >= ' ') {
-      s.line += ch;
-      // Passwords are not echoed.
-      if (s.sudo === null) out(s, ch);
+      // Passwords are not echoed (see `insert`).
+      insert(s, ch);
     }
   }
   return null;

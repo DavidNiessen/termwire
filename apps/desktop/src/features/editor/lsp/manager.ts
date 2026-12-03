@@ -11,7 +11,13 @@ import { toast } from 'sonner';
 import { create } from 'zustand';
 
 import { askConfirm } from '@/components/ask';
-import { commands, isMockIpc, type LspServerInfo, type LspServerPref } from '@/lib/ipc';
+import {
+  commands,
+  isMockIpc,
+  type LspServerInfo,
+  type LspServerPref,
+  errorMessage,
+} from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import { queryClient } from '@/lib/queries';
 import { useApp } from '@/stores/app';
@@ -265,7 +271,7 @@ async function startClient(key: string, server: LspServerInfo, root: string): Pr
     toast.error(
       i18n.t('lsp.failed', {
         server: server.name,
-        error: e instanceof Error ? e.message : String(e),
+        error: errorMessage(e),
       }),
     );
   }

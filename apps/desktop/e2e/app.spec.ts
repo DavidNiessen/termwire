@@ -373,6 +373,19 @@ test('creates a snippet', async ({ page, isMobile }) => {
   await expect(page.getByText('Show uptime').first()).toBeVisible();
 });
 
+test('deletes a snippet package and keeps its snippets', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'covered by the desktop layout');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Snippets', exact: true }).click();
+  await page.getByRole('button', { name: 'Maintenance', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete package' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete the package “Maintenance”?' });
+  await expect(confirm.getByText('The 2 snippets in it are kept')).toBeVisible();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Maintenance', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Disk usage').first()).toBeVisible();
+});
+
 test('runs a runbook on two hosts, waits for a confirmation and keeps the log', async ({
   page,
   isMobile,
@@ -1006,4 +1019,48 @@ test('scrolls the tab bar with the mouse wheel, with or without Shift', async ({
   await page.mouse.wheel(0, -200);
   await page.keyboard.up('Shift');
   await expect.poll(scrollLeft).toBeLessThan(before);
+});
+
+test('renames a tab from its menu, typing straight into the name', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones rename from the tab list');
+  await unlock(page);
+  await page.keyboard.press('Control+t');
+  const tab = page.locator('[data-tab-strip] [role="tab"]').first();
+  await expect(tab).toBeVisible();
+  await tab.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /Rename/ }).click();
+  const input = page.getByRole('textbox', { name: 'Rename tab' });
+  // The menu gives the keyboard back to the tab as it closes: the name field takes it again.
+  await expect(input).toBeFocused();
+  await page.keyboard.type('build box');
+  await page.keyboard.press('Enter');
+  await expect(
+    page.locator('[data-tab-strip]').getByRole('tab', { name: /build box/ }),
+  ).toBeVisible();
+});
+
+test('ctrl+b shows and hides the project explorer from a terminal', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await unlock(page);
+  await page.keyboard.press('Control+t');
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          (window as unknown as { __terminalText: () => string }).__terminalText(),
+        ),
+      { timeout: 10_000 },
+    )
+    .toContain('$');
+  await page.locator('.xterm-helper-textarea').first().focus();
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  // No block selected: Ctrl+B is the explorer's key, as in the editor (a selected block
+  // is bookmarked instead).
+  await page.keyboard.press('Control+b');
+  await expect(explorer).toBeVisible();
+  await page.keyboard.press('Control+b');
+  await expect(explorer).toBeHidden();
+  await expect
+    .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.xterm'))))
+    .toBe(true);
 });

@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Code2, FolderPlus, Play, Plus, Trash2 } from 'lucide-react';
+import { Code2, FolderPlus, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { askText } from '@/components/ask';
+import { askConfirm, askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Badge, Select, TagInput } from '@/components/ui/controls';
 import { Field, Input, Textarea } from '@/components/ui/input';
 import { EmptyState, PageHeader } from '@/components/ui/misc';
 import { ContextMenu, Dialog } from '@/components/ui/overlay';
-import { newId, type Snippet } from '@/lib/ipc';
+import { newId, type Snippet, type SnippetPackage } from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
 import {
+  useDeletePackage,
   useDeleteSnippet,
   useHosts,
   usePackages,
@@ -279,8 +280,10 @@ export function SnippetsView() {
   const snippets = useSnippets().data ?? EMPTY;
   const packages = usePackages().data ?? EMPTY;
   const savePackage = useSavePackage();
+  const deletePackage = useDeletePackage();
   const del = useDeleteSnippet();
   const [pkg, setPkg] = useState<string | null>(null);
+  const selectedPackage = packages.find((p) => p.id === pkg) ?? null;
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Snippet | null>(null);
   const [running, setRunning] = useState<Snippet | null>(null);
@@ -298,6 +301,29 @@ export function SnippetsView() {
     [snippets, pkg, query],
   );
   const blank = (): Snippet => newSnippet('', pkg);
+
+  const renamePackage = async (p: SnippetPackage) => {
+    const label = await askText({
+      title: t('snippets.renamePackage'),
+      label: t('snippets.packageName'),
+      initial: p.label,
+      confirm: t('common.save'),
+    });
+    if (label && label !== p.label) savePackage.mutate({ ...p, label });
+  };
+  const removePackage = async (p: SnippetPackage) => {
+    const count = snippets.filter((s) => s.package === p.id).length;
+    const ok = await askConfirm({
+      title: t('snippets.deletePackageTitle', { label: p.label }),
+      description: t('snippets.deletePackageDescription', { count }),
+      confirm: t('common.delete'),
+      danger: true,
+    });
+    if (!ok) return;
+    deletePackage.mutate(p.id, {
+      onSuccess: () => setPkg((cur) => (cur === p.id ? null : cur)),
+    });
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -347,16 +373,55 @@ export function SnippetsView() {
             <Badge tone={pkg === null ? 'accent' : 'neutral'}>{t('snippets.all')}</Badge>
           </button>
           {packages.map((p) => (
-            <button
+            <ContextMenu
               key={p.id}
-              type="button"
-              aria-pressed={pkg === p.id}
-              onClick={() => setPkg(p.id)}
-              className="flex items-center pointer-coarse:min-h-11"
+              items={[
+                {
+                  label: t('snippets.renamePackage'),
+                  icon: <Pencil />,
+                  onSelect: () => void renamePackage(p),
+                },
+                { separator: true },
+                {
+                  label: t('snippets.deletePackage'),
+                  icon: <Trash2 />,
+                  danger: true,
+                  onSelect: () => void removePackage(p),
+                },
+              ]}
             >
-              <Badge tone={pkg === p.id ? 'accent' : 'neutral'}>{p.label}</Badge>
-            </button>
+              <button
+                type="button"
+                aria-pressed={pkg === p.id}
+                onClick={() => setPkg(p.id)}
+                className="flex items-center pointer-coarse:min-h-11"
+              >
+                <Badge tone={pkg === p.id ? 'accent' : 'neutral'}>{p.label}</Badge>
+              </button>
+            </ContextMenu>
           ))}
+          {selectedPackage ? (
+            <div className="ml-1 flex shrink-0 items-center gap-0.5">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('snippets.renamePackage')}
+                title={t('snippets.renamePackage')}
+                onClick={() => void renamePackage(selectedPackage)}
+              >
+                <Pencil className="size-3.5" />
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('snippets.deletePackage')}
+                title={t('snippets.deletePackage')}
+                onClick={() => void removePackage(selectedPackage)}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">
