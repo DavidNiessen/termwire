@@ -143,6 +143,19 @@ pub async fn write_atomic(
         _ => {}
     }
     let (part, mut w) = create_random_part(fs, &target).await?;
+    // Give the part file the file's permissions (while it can still be written) before any
+    // of the content is in it: a private file is never readable by others, not even while
+    // it is saved. If that fails for a private file, nothing is written.
+    let mode = existing.as_ref().and_then(|e| e.permissions);
+    if let Some(p) = mode
+        && let Err(e) = fs.chmod(&part, (p & 0o7777) | 0o600).await
+        // No permission bits for group or others (0o077).
+        && p.trailing_zeros() >= 6
+    {
+        drop(w);
+        let _ = fs.remove_file(&part).await;
+        return Err(e);
+    }
     let written = async {
         w.write_all(bytes).await?;
         w.shutdown().await
@@ -152,7 +165,7 @@ pub async fn write_atomic(
         let _ = fs.remove_file(&part).await;
         return Err(FsError::stream(&e, &part));
     }
-    if let Some(p) = existing.as_ref().and_then(|e| e.permissions) {
+    if let Some(p) = mode {
         let _ = fs.chmod(&part, p & 0o7777).await;
     }
     if let Err(e) = fs.rename_replace(&part, &target).await {

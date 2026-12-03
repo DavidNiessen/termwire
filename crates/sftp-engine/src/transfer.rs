@@ -785,6 +785,14 @@ async fn copy_one(
         part = p;
         w
     };
+    // With permissions kept, a private source is never readable by others at the
+    // destination, not even while it is copied (the exact mode is set after the rename).
+    if ctx.opts.preserve_permissions
+        && let Some(p) = src.permissions
+        && let Err(e) = ctx.dst.chmod(&part, (p & 0o7777) | 0o600).await
+    {
+        tracing::debug!("could not set the permissions of {part}: {e}");
+    }
     if offset > 0 {
         ctx.emit(TransferEvent::FileResumed {
             id: ctx.id,
