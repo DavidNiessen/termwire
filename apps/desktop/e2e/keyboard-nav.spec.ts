@@ -282,8 +282,10 @@ test('the pane keys move between terminal, editor and file explorer panes', asyn
   // The next / previous pane keys go round all three.
   const seen: string[] = [];
   for (let i = 0; i < 3; i++) {
+    const before = await focusIn(page);
     await page.keyboard.press('Control+Alt+ArrowRight');
-    await expect.poll(() => focusIn(page)).not.toBe('nothing');
+    // (The pane takes the keyboard a frame later.)
+    await expect.poll(() => focusIn(page)).not.toBe(before);
     seen.push(await focusIn(page));
   }
   expect(seen.sort()).toEqual(['editor', 'files', 'terminal']);
