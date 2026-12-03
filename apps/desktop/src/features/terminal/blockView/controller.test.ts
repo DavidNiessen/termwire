@@ -168,8 +168,11 @@ describe('block view', () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(s.shown()).toBe('$ sleep 1');
     expect(s.view.caretHidden()).toBe(true);
-    // What it prints shows, the caret after it; the next empty line again not.
+    // What it prints shows after a moment (it could be done by then, the next prompt a frame
+    // later), the caret after it; the next empty line again not.
     await s.write('done');
+    expect(s.shown()).toBe('$ sleep 1');
+    await new Promise((resolve) => setTimeout(resolve, 200));
     expect(s.shown()).toBe('$ sleep 1\ndone');
     expect(s.view.caretHidden()).toBe(false);
     await s.write('\r\n');

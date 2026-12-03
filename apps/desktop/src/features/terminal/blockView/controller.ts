@@ -102,8 +102,9 @@ const QUIET_MS = 150;
 /** The prompt is held at most this long for the shell to draw it again. */
 const HOLD_MS = 1500;
 /**
- * A command that just started shows only its command line for this long: one that finishes
- * meanwhile goes straight to its block, without its rows showing for a frame or two first.
+ * A command that just started, or just began to write, shows only its command line for this
+ * long: one that finishes meanwhile goes straight to its block, without its rows showing for a
+ * frame or two first (its end mark and the next prompt can come a frame after its output).
  */
 const START_MS = 120;
 /**
@@ -230,6 +231,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   let startTimer: ReturnType<typeof setTimeout> | null = null;
   /** The command asks for a password: its output shows right away, not after `START_MS`. */
   let asking: Block | null = null;
+  /** When the running command's first output came (see `START_MS`). */
+  let firstOutput: { block: Block; at: number; timer: ReturnType<typeof setTimeout> } | null = null;
   /**
    * The prompt being typed at, as last drawn: rows from its first to the line typed on, and
    * cells from that line's start to the cursor (the same at any width).
@@ -743,6 +746,17 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (pendingCapture && !background) captureNow();
       // The next prompt is there: the command went to its block.
       if (starting && deps.tracker.blocks().at(-1) !== starting.block) started();
+      // The running command wrote its first output: it shows after a moment (see `START_MS`).
+      if (
+        current?.output &&
+        !current.output.isDisposed &&
+        current.finishedAt === null &&
+        firstOutput?.block !== current &&
+        (row > current.output.line || buf.cursorX > 0)
+      ) {
+        if (firstOutput) clearTimeout(firstOutput.timer);
+        firstOutput = { block: current, at: Date.now(), timer: setTimeout(changed, START_MS + 10) };
+      }
       // A password prompt the command asks with shows right away.
       if (
         current?.output &&
@@ -838,9 +852,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
         b?.output &&
         !b.output.isDisposed &&
         b.finishedAt === null &&
-        b.startedAt !== null &&
-        Date.now() - b.startedAt < START_MS &&
-        b !== asking
+        b !== asking &&
+        ((b.startedAt !== null && Date.now() - b.startedAt < START_MS) ||
+          (firstOutput?.block === b && Date.now() - firstOutput.at < START_MS))
       ) {
         last = Math.min(last, Math.max(skip, b.output.line - 1 - buf.viewportY));
       }
@@ -898,6 +912,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     },
     dispose: () => {
       if (startTimer) clearTimeout(startTimer);
+      if (firstOutput) clearTimeout(firstOutput.timer);
       if (starting) clearTimeout(starting.timer);
       dropBackground();
       inputAt?.dispose();

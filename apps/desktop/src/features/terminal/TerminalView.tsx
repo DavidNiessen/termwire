@@ -880,16 +880,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         });
       });
     };
+    /** The block whose input start (OSC 133;B) was last seen. */
+    let inputOf: Block | null = null;
     /**
      * Where input starts (OSC 133;B): the chips are `CHIP_ROWS` lines above it. Windows' ConPTY can
      * pass the prompt mark on before the empty line it draws, which would put them elsewhere;
      * and PowerShell reports its directory only after the prompt mark.
      */
     const onInput = () => {
-      if (!promptReported) return;
       const all = blocksRef.current?.blocks() ?? [];
       const b = all[all.length - 1];
       if (!b || b.output || b.prompt.isDisposed) return;
+      inputOf = b;
+      if (!promptReported) return;
       snapshotContext(b, promptCtx);
       const buf = term.buffer.active;
       const row = buf.baseY + buf.cursorY - CHIP_ROWS;
@@ -906,11 +909,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (eq < 0) return false;
       const key = data.slice(2, eq);
       const value = data.slice(eq + 1);
+      let known = true;
       if (key === 'Cwd') {
         promptCtx.cwd = pathOfCwdProperty(value) ?? promptCtx.cwd;
-      } else if (applyProperty(promptCtx, key, unescape633(value)) && key === 'User') {
-        promptReported = true;
-      }
+      } else if (applyProperty(promptCtx, key, unescape633(value))) {
+        if (key === 'User') promptReported = true;
+      } else known = false;
+      // Reported once input started (PowerShell works out its chips meanwhile, the prompt
+      // already drawn): the chips of the prompt being typed at show it.
+      const all = blocksRef.current?.blocks() ?? [];
+      if (known && inputOf && inputOf === all[all.length - 1]) onInput();
       return false;
     });
     term.parser.registerOscHandler(133, (data) => {
