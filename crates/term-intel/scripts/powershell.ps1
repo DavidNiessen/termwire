@@ -16,6 +16,31 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       if ($m.Value -eq '\') { '\\' } else { '\x{0:x2}' -f [int][char]$m.Value }
     })
   }
+  # Git for the chips runs in whatever folder the user is in, which may be a repository from
+  # anywhere (a download, a shared server): nothing in it may make git run a program. No
+  # fsmonitor, hooks, external diff, lazy fetches or optional locks; filter drivers are turned
+  # off by name (__VpGitChanges), and without that the changes are not counted.
+  function Global:__VpGit {
+    $vars = @{ GIT_OPTIONAL_LOCKS = '0'; GIT_NO_LAZY_FETCH = '1'; GIT_TERMINAL_PROMPT = '0' }
+    $old = @{}
+    foreach ($n in $vars.Keys) { $old[$n] = [Environment]::GetEnvironmentVariable($n) }
+    try {
+      foreach ($n in $vars.Keys) { [Environment]::SetEnvironmentVariable($n, $vars[$n]) }
+      & git --no-pager --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null `
+        -c protocol.allow=never -c diff.external= -c status.submoduleSummary=false @args
+    } finally {
+      foreach ($n in $vars.Keys) { [Environment]::SetEnvironmentVariable($n, $old[$n]) }
+    }
+  }
+  function Global:__VpGitChanges {
+    $off = @()
+    foreach ($key in @(__VpGit config --name-only --get-regexp '^filter\.' 2>$null)) {
+      $f = $key -replace '^filter\.(.*)\.[^.]*$', '$1'
+      if ($f -match '[="\s]') { return '' }
+      $off += '-c', "filter.$f.clean=", '-c', "filter.$f.smudge=", '-c', "filter.$f.process=", '-c', "filter.$f.required=false"
+    }
+    [string]@(__VpGit @off status --porcelain --ignore-submodules=all 2>$null).Count
+  }
   # Termwire draws the prompt (TERMWIRE_PROMPT=1): what its context chips show.
   function Global:__VpCtx {
     $e = [char]27
@@ -30,10 +55,10 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $branch = ''
     $changes = ''
     if ((Get-Command git -CommandType Application -ErrorAction Ignore) -and
-        ((git rev-parse --is-inside-work-tree 2>$null) -eq 'true')) {
-      $branch = git symbolic-ref --short -q HEAD 2>$null
-      if (-not $branch) { $branch = git rev-parse --short HEAD 2>$null }
-      $changes = [string]@(git status --porcelain 2>$null).Count
+        ((__VpGit rev-parse --is-inside-work-tree 2>$null) -eq 'true')) {
+      $branch = __VpGit symbolic-ref --short -q HEAD 2>$null
+      if (-not $branch) { $branch = __VpGit rev-parse --short HEAD 2>$null }
+      $changes = __VpGitChanges
     }
     $props = [ordered]@{
       User = $user

@@ -34,6 +34,25 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         set -l v (string replace -a -- '\\' '\\\\' "$argv[2]" | string replace -a -- ';' '\\x3b')
         printf '\e]633;P;%s=%s\a' $argv[1] "$v"
     end
+    # Git for the chips runs in whatever folder the user is in, which may be a repository from
+    # anywhere (a download, a shared server): nothing in it may make git run a program. No
+    # fsmonitor, hooks, external diff, lazy fetches or optional locks; filter drivers are turned
+    # off by name (__sshc_git_changes), and without that the changes are not counted.
+    function __sshc_git
+        env GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 git --no-pager \
+            --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null \
+            -c protocol.allow=never -c diff.external= -c status.submoduleSummary=false $argv
+    end
+    function __sshc_git_changes
+        set -l off
+        for f in (__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)
+            set f (string replace -r -- '^filter\.(.*)\.[^.]*$' '$1' $f)
+            string match -qr -- '[="\s]' $f; and return 0
+            set -a off -c "filter.$f.clean=" -c "filter.$f.smudge=" -c "filter.$f.process=" \
+                -c "filter.$f.required=false"
+        end
+        __sshc_git $off status --porcelain --ignore-submodules=all 2>/dev/null | count
+    end
     function __sshc_ctx
         test "$TERMWIRE_PROMPT" = 1; or return 0
         set -q __sshc_user; or set -g __sshc_user (test -n "$USER"; and echo $USER; or id -un 2>/dev/null)
@@ -51,9 +70,9 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         __sshc_prop Kube "$kube"
         set -l branch
         set -l changes
-        if command -q git; and git rev-parse --is-inside-work-tree >/dev/null 2>&1
-            set branch (git symbolic-ref --short -q HEAD 2>/dev/null; or git rev-parse --short HEAD 2>/dev/null)
-            set changes (git status --porcelain 2>/dev/null | count)
+        if command -q git; and __sshc_git rev-parse --is-inside-work-tree >/dev/null 2>&1
+            set branch (__sshc_git symbolic-ref --short -q HEAD 2>/dev/null; or __sshc_git rev-parse --short HEAD 2>/dev/null)
+            set changes (__sshc_git_changes)
         end
         __sshc_prop Git "$branch"
         __sshc_prop GitChanges "$changes"
