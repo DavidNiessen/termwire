@@ -48,6 +48,9 @@ If your system asks for reduced transparency, or the system's web view cannot bl
 - **Image**: any picture, scaled down to at most 2560 pixels and saved encrypted in the vault. Fill, fit or tile it, and blur and dim it so text stays readable.
 - **Animated**: the **glow**, **smoke** (like the header of this site), **pixel smoke** (dithered, in a few colours), **halftone**, **contours**, **plasma**, a **synth grid**, a **starfield**, **digital rain** or a **constellation**, each in up to four colours, with **speed**, **intensity**, **scale** and, for some, **density**.
 - **Vignette** darkens the edges; **film grain** adds texture. Both work over any background.
+- **Keep text readable** (on by default) stops animated effects and gradients from getting as bright as the text, or, in a light theme, as dark: body text keeps a contrast of at least 4.5:1 and secondary text 3:1, wherever it lies. Turn it off to see an effect's colours exactly as chosen.
+
+Over an animated background or a picture, cards take a tinted shade of the panel colour, and page and section titles get a soft shadow of the background behind them, so they stay readable as the picture moves.
 
 **Motion** decides how animated backgrounds run. Every frame frosts each glass panel again, so they are drawn slowly and at a fraction of the screen's resolution: **Frame rate** is **Smooth** (about 30 frames a second), **Balanced** (15, the default) or **Saver** (6). They hold still while the window is hidden or a divider is dragged, and with **Pause when in the background**, while another window is focused. Turn **Animated background** off — or ask your system for reduced motion — and they show one still frame. Without WebGL, an effect falls back to a soft gradient in its colours.
 
@@ -102,7 +105,7 @@ A theme file looks like this (shortened):
       "scale": 1,
       "density": 0.5
     },
-    "overlay": { "vignette": 0.3, "grain": 0 },
+    "overlay": { "vignette": 0.3, "grain": 0, "readable": true },
     "fonts": { "ui": "Manrope Variable", "display": "Archivo Variable", "mono": "JetBrains Mono" },
     "terminal": {
       "palette": "pulse",
