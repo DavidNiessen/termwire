@@ -49,6 +49,7 @@ export const sections: DocSection[] = [
     items: [
       { text: 'Opening files & tw', link: '/guide/opening-files' },
       { text: 'The editor', link: '/guide/editor' },
+      { text: 'Viewers', link: '/guide/viewers' },
       { text: 'Project explorer', link: '/guide/files' },
       { text: 'File explorer & SFTP', link: '/guide/sftp' },
     ],
