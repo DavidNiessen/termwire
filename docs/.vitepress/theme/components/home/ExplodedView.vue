@@ -72,7 +72,7 @@ useScene(root, {
     <div class="pin">
       <div class="layout container">
         <header class="copy">
-          <p class="eyebrow">Take it apart</p>
+          <p class="eyebrow">anatomy</p>
           <h2 id="anatomy-title" class="h-section">
             Four layers. <span class="serif grad-text">Nothing leaks.</span>
           </h2>

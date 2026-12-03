@@ -211,7 +211,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   <section id="tour" class="tour">
     <div ref="head" class="head container">
       <div class="head-copy">
-        <p class="eyebrow">Take the tour</p>
+        <p class="eyebrow">tour</p>
         <h2 class="h-section title">
           <span class="sr-only">Built like a native app. Because it is one.</span>
           <span class="built" aria-hidden="true"
@@ -257,7 +257,6 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
         class="card"
         :style="{ '--i': i, '--tone': c.tone }"
       >
-        <span class="big-num" aria-hidden="true">0{{ i + 1 }}</span>
         <div class="copy">
           <p class="kicker mono">
             <span class="count">0{{ i + 1 }} / 0{{ CHAPTERS.length }}</span
@@ -481,20 +480,6 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   opacity: min(0.72, calc(var(--depth) * 0.5));
   pointer-events: none;
 }
-.big-num {
-  position: absolute;
-  right: -0.06em;
-  bottom: -0.28em;
-  z-index: -1;
-  font-size: clamp(160px, 22vw, 320px);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.06em;
-  color: transparent;
-  -webkit-text-stroke: 1px color-mix(in oklab, var(--tone) 30%, transparent);
-  transform: translate3d(0, calc((1 - var(--in)) * 120px), 0);
-}
-
 /* ------------------------------------------------------------------- copy */
 /* The copy rises in layers as the card arrives: further down the card, further to travel. */
 .copy > * {
@@ -696,11 +681,6 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   .card::after {
     display: none;
   }
-  .big-num {
-    font-size: 140px;
-    bottom: auto;
-    top: -0.2em;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -716,7 +696,6 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   }
   .copy > *,
   .shot,
-  .big-num,
   .w,
   .because,
   .build,

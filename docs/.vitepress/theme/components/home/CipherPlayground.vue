@@ -90,7 +90,7 @@ const bodyHex = computed(() => shown.value.slice(0, -32));
   <section class="play">
     <div class="container grid">
       <div v-parallax="0.14" class="copy">
-        <p class="eyebrow" v-reveal>Try the cipher</p>
+        <p class="eyebrow" v-reveal>cipher</p>
         <h2 class="h-section" v-reveal="80">
           Seal something. <span class="h-soft">Then break it.</span>
         </h2>

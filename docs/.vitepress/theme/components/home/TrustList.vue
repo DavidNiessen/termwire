@@ -37,7 +37,7 @@ const ROWS = [
   <section class="trust">
     <div class="container">
       <div v-parallax="0.14" class="head">
-        <p class="eyebrow" v-reveal>Security model</p>
+        <p class="eyebrow" v-reveal>security</p>
         <h2 class="h-section" v-reveal="80">Trust is earned in the open.</h2>
       </div>
       <ol class="rows">

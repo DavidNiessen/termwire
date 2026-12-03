@@ -192,7 +192,10 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     [[ -z $m ]] && return 0
     while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
   }
-  type -t tw >/dev/null || tw() { termwire-open "$@"; }
+  # `tw`, unless another command has that name. The Linux packages' /usr/bin/tw is a link to
+  # termwire, which knows none of the subcommands: it makes way.
+  [[ -z $(type -t tw) || ( $(type -t tw) == file && $(type -P tw) -ef $(type -P termwire) ) ]] &&
+    tw() { termwire-open "$@"; }
   PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND};__sshc_ps1"
   PS0='$(__sshc_preexec)\e]133;C\a'"${PS0-}"
 fi

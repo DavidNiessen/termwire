@@ -2,8 +2,8 @@
 <script setup lang="ts">
 /**
  * One vault, every screen: the desktop app with two phones in front of it, each layer moving at
- * its own speed as the section scrolls through (the phones rise faster and swing upright), over
- * a giant hollow word that slides the other way. Platform tags float at their own depths.
+ * its own speed as the section scrolls through (the phones rise faster and swing upright).
+ * Platform tags float at their own depths.
  */
 import { ArrowRight } from '@lucide/vue';
 import { withBase } from 'vitepress';
@@ -26,9 +26,8 @@ const tags = [
 
 <template>
   <section ref="root" class="devices" aria-labelledby="devices-title">
-    <div class="word" aria-hidden="true">everywhere</div>
     <header class="head container">
-      <p class="eyebrow" v-reveal>Phones, tablets, desktops</p>
+      <p class="eyebrow" v-reveal>devices</p>
       <h2 id="devices-title" class="h-section" v-reveal="80">
         One vault. <span class="serif grad-text">Every screen.</span>
       </h2>
@@ -78,21 +77,6 @@ const tags = [
   position: relative;
   padding: 140px 0 160px;
   overflow: clip;
-}
-.word {
-  position: absolute;
-  top: 44%;
-  left: 50%;
-  font-size: clamp(120px, 22vw, 360px);
-  font-weight: 700;
-  letter-spacing: -0.06em;
-  line-height: 1;
-  white-space: nowrap;
-  color: transparent;
-  -webkit-text-stroke: 1px var(--border-strong);
-  transform: translate(calc(-50% + var(--c) * -18vw), -50%);
-  pointer-events: none;
-  user-select: none;
 }
 .head {
   position: relative;
@@ -188,15 +172,11 @@ const tags = [
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .word,
   .desk,
   .phone-l,
   .phone-r,
   .tag {
     transform: none;
-  }
-  .word {
-    transform: translate(-50%, -50%);
   }
 }
 </style>

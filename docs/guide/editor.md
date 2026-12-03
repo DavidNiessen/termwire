@@ -60,7 +60,7 @@ Recognised forms include `path/to/file`, `~/file`, `./file`, `file:12`, `file:12
 
 ### The `tw` command
 
-Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a small command, `termwire-open`, and `tw` as a short name for it unless a `tw` command already exists:
+Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a small command, `termwire-open`, and `tw` as a short name for it unless another `tw` command already exists. The `tw` that the Linux packages install for `termwire` does not count, so `tw` works the same on every system:
 
 | Command                      | What it does                                                           |
 | ---------------------------- | ---------------------------------------------------------------------- |

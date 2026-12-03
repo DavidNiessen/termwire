@@ -28,7 +28,7 @@ useScene(root, { mode: 'pin', rest: 1 });
   <section ref="root" class="manifesto" :style="{ '--n': words.length }">
     <div class="pin">
       <div class="inner container">
-        <p class="eyebrow">The promise</p>
+        <p class="eyebrow">promise</p>
         <p class="statement">
           <span class="sr-only">{{ plain }}</span>
           <span aria-hidden="true">
@@ -84,10 +84,7 @@ useScene(root, { mode: 'pin', rest: 1 });
   font-style: italic;
   font-weight: 400;
   letter-spacing: -0.01em;
-  background: var(--grad-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent-text);
   opacity: calc(0.18 + var(--on) * 0.82);
 }
 /* A slow light that crosses behind the text as it is read. */

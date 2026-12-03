@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArchiveRestore,
   Cloud,
   Download,
   FolderSync,
@@ -9,13 +10,11 @@ import {
   RefreshCw,
   Server,
   Trash2,
-  Upload,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
-import { askText } from '@/components/ask';
 import { Button } from '@/components/ui/button';
 import { Badge, Select, Spinner } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
@@ -246,15 +245,7 @@ function AddTargetDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function PassphraseDialog({
-  mode,
-  status,
-  onClose,
-}: {
-  mode: 'export' | 'import';
-  status: VaultStatus;
-  onClose: () => void;
-}) {
+function ExportDialog({ status, onClose }: { status: VaultStatus; onClose: () => void }) {
   const { t } = useTranslation();
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
@@ -263,28 +254,10 @@ function PassphraseDialog({
   const run = async () => {
     setBusy(true);
     try {
-      if (mode === 'export') {
-        if (!proof.request) return;
-        // The core asks for the destination in the native save dialog.
-        if (await commands.syncExportFile(pw, t('sync.exportTitle'), proof.request)) {
-          toast.success(t('sync.exported'));
-        }
-      } else {
-        const dialog = await import('@tauri-apps/plugin-dialog');
-        const path = await dialog.open({
-          filters: [{ name: 'Termwire vault', extensions: ['termwire'] }],
-        });
-        if (typeof path === 'string') {
-          const name =
-            (await askText({
-              title: t('sync.importTitle'),
-              label: t('sync.importName'),
-              initial: 'restored',
-            })) ?? '';
-          if (!name) return;
-          const n = await commands.syncImportFile(path, pw, name);
-          toast.success(t('sync.importedOps', { count: n }));
-        }
+      if (!proof.request) return;
+      // The core asks for the destination in the native save dialog.
+      if (await commands.syncExportFile(pw, t('sync.exportTitle'), proof.request)) {
+        toast.success(t('sync.exported'));
       }
       onClose();
     } catch (e) {
@@ -299,37 +272,32 @@ function PassphraseDialog({
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title={mode === 'export' ? t('sync.exportTitle') : t('sync.importTitle')}
-      description={mode === 'export' ? t('sync.exportDescription') : t('sync.importDescription')}
+      title={t('sync.exportTitle')}
+      description={t('sync.exportDescription')}
       footer={
         <Button
           variant="primary"
           loading={busy}
-          disabled={mode === 'export' ? pw.length < 8 || !proof.request : pw.length === 0}
+          disabled={pw.length < 8 || !proof.request}
           onClick={() => void run()}
         >
-          {mode === 'export' ? t('sync.export') : t('sync.import')}
+          {t('sync.export')}
         </Button>
       }
     >
-      <Field
-        label={t('sync.filePassphrase')}
-        hint={mode === 'export' ? t('sync.filePassphraseHint') : undefined}
-      >
+      <Field label={t('sync.filePassphrase')} hint={t('sync.filePassphraseHint')}>
         {(id) => (
           <PasswordInput id={id} autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
         )}
       </Field>
-      {mode === 'export' ? (
-        <div className="mt-3 grid gap-3">
-          <p className="text-muted text-xs">{t('sync.exportProve')}</p>
-          <ProofFields
-            proof={proof}
-            recoveryHint={t('unlock.proveRecoveryHint')}
-            prompted={t('unlock.provePrompted', { action: t('sync.export') })}
-          />
-        </div>
-      ) : null}
+      <div className="mt-3 grid gap-3">
+        <p className="text-muted text-xs">{t('sync.exportProve')}</p>
+        <ProofFields
+          proof={proof}
+          recoveryHint={t('unlock.proveRecoveryHint')}
+          prompted={t('unlock.provePrompted', { action: t('sync.export') })}
+        />
+      </div>
     </Dialog>
   );
 }
@@ -552,13 +520,23 @@ function PairingDialog({ status, onClose }: { status: VaultStatus; onClose: () =
   );
 }
 
-export function SyncSettings({ status }: { status: VaultStatus }) {
+export function SyncSettings({
+  status,
+  onRestore,
+}: {
+  status: VaultStatus;
+  /**
+   * Restores a backup as a new vault: the core only does that with no vault open, so this
+   * locks the open one (after asking about unsaved files) and shows the restore screen.
+   */
+  onRestore: () => void;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const targets =
     useQuery({ queryKey: ['syncTargets'], queryFn: () => commands.syncListTargets() }).data ??
     EMPTY;
-  const [dialog, setDialog] = useState<'add' | 'export' | 'import' | 'pair' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'export' | 'pair' | null>(null);
   const [syncing, setSyncing] = useState<string | null>(null);
   const icon = (k: Kind) =>
     k === 'folder' ? (
@@ -669,15 +647,16 @@ export function SyncSettings({ status }: { status: VaultStatus }) {
             <Download className="size-4" />
             {t('sync.export')}
           </Button>
-          <Button onClick={() => setDialog('import')}>
-            <Upload className="size-4" />
-            {t('sync.import')}
+          <Button onClick={onRestore}>
+            <ArchiveRestore className="size-4" />
+            {t('sync.restore')}
           </Button>
         </div>
+        <p className="text-subtle mt-3 text-xs">{t('sync.restoreHint')}</p>
       </Card>
       {dialog === 'add' ? <AddTargetDialog onClose={() => setDialog(null)} /> : null}
-      {dialog === 'export' || dialog === 'import' ? (
-        <PassphraseDialog mode={dialog} status={status} onClose={() => setDialog(null)} />
+      {dialog === 'export' ? (
+        <ExportDialog status={status} onClose={() => setDialog(null)} />
       ) : null}
       {dialog === 'pair' ? <PairingDialog status={status} onClose={() => setDialog(null)} /> : null}
     </>
