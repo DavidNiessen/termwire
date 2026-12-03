@@ -50,15 +50,22 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   # Termwire draws the prompt: a line for its chips and one of space, then the line typed on;
   # the lines after the first of a command start at the left edge, as in a text editor.
   # PSReadLine before 2.2 (Windows PowerShell 5.1 has 2.0) counts an empty line of a command as
-  # no row at all when nothing goes before it, and then types and redraws rows too high: there
-  # the lines start after a space.
+  # no row at all when nothing goes before it, and then types and redraws rows too high. It
+  # counts what its colour for the continuation prompt writes, though: there that colour also
+  # saves and restores the cursor (ESC 7, ESC 8), which shows nothing.
   if ($env:TERMWIRE_PROMPT -eq '1') {
     try {
       if ((Get-Command Set-PSReadLineOption -ErrorAction Ignore).Parameters.ContainsKey('ExtraPromptLineCount')) {
         Set-PSReadLineOption -ExtraPromptLineCount 2
       }
-      $v = (Get-Module PSReadLine).Version
-      Set-PSReadLineOption -ContinuationPrompt $(if ($v -and $v -lt [version]'2.2') { ' ' } else { '' })
+      Set-PSReadLineOption -ContinuationPrompt ''
+      & {
+        $v = (Get-Module PSReadLine).Version
+        if ($v -and $v -lt [version]'2.2') {
+          $c = (Get-PSReadLineOption).ContinuationPromptColor
+          Set-PSReadLineOption -Colors @{ ContinuationPrompt = "$c$([char]27)7$([char]27)8" }
+        }
+      }
     } catch {}
   }
   # Termwire's Shift+Enter puts a new line into the command: it sends Alt+Enter (ESC CR, which
@@ -75,8 +82,11 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $e = [char]27
     $a = [char]7
     $out = ''
-    # First what the prompt's chips show: the long list of commands below cannot hold it up.
-    if ($env:TERMWIRE_PROMPT -eq '1') { $out += __VpCtx }
+    # What the chips show (git takes a while on Windows) comes once the prompt is drawn, as
+    # reading the line starts (`PSConsoleHostReadLine` below): the command that ran goes to its
+    # block meanwhile. Without PSReadLine, first thing here (the list of commands below cannot
+    # hold it up).
+    if ($env:TERMWIRE_PROMPT -eq '1' -and -not $Global:__VpReadLine) { $out += __VpCtx }
     $last = Get-History -Count 1
     if ($Global:__VpFirst) {
       $Global:__VpFirst = $false
@@ -116,6 +126,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   if (Get-Command PSConsoleHostReadLine -ErrorAction Ignore) {
     $Global:__VpReadLine = $function:PSConsoleHostReadLine
     function Global:PSConsoleHostReadLine {
+      if ($env:TERMWIRE_PROMPT -eq '1') { try { [Console]::Write((__VpCtx)) } catch {} }
       $line = (& $Global:__VpReadLine) -join ''
       $Global:__VpExit = $global:LASTEXITCODE
       $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''

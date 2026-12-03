@@ -63,14 +63,40 @@ await run('version', false, [
   '$PSVersionTable.PSVersion.ToString(); (Get-Module PSReadLine).Version.ToString(); (Get-PSReadLineOption).ContinuationPrompt.Length\r',
   '#v',
 ]);
-const variants = {
-  empty: "Set-PSReadLineOption -ContinuationPrompt ''",
-  space: '',
-  color: "Set-PSReadLineOption -ContinuationPrompt ''; Set-PSReadLineOption -Colors @{ ContinuationPrompt = \"$([char]27)7$([char]27)8\" }",
-};
-for (const [v, extra] of Object.entries(variants)) {
-  await run(`${v}: top of screen`, false, steps, extra);
-  await run(`${v}: bottom of screen`, true, steps, extra);
-  await run(`${v}: bottom, line 3 start`, true, [...typeAll, LEFT.repeat(text.length - 8), '#at-line-3', 's', '#s3'], extra);
+// Focus out (what xterm sends when the terminal loses focus) while editing several lines.
+await run('focus', false, [
+  'aaa', AE, AE, 'bbb', AE, AE, '#before',
+  '\x1b[O', '#after-focus-out',
+  '\x1b[I', '#after-focus-in',
+  '\x1b', '#after-plain-escape',
+]);
+
+// When the end mark, the next prompt and the chips come after a failing command.
+{
+  console.log('\n########## timing');
+  const t = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+  const p = pty.spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NoExit', '-Command', `. '${script}'`], {
+    cols: 80, rows: 24, useConpty: true, env: { ...process.env }, cwd: process.env.GITHUB_WORKSPACE,
+  });
+  let t0 = 0;
+  const seen = [];
+  p.onData((d) => {
+    t.write(d);
+    if (!t0) return;
+    const at = Date.now() - t0;
+    for (const [name, re] of [['error', /not recognized/], ['C', /633;C/], ['D', /633;D/], ['A', /633;A/], ['B', /633;B/], ['User', /633;P;User=/], ['Git', /633;P;Git=/]])
+      if (re.test(d)) seen.push(`${name}@${at}`);
+  });
+  t.onData((d) => p.write(d));
+  await sleep(12000);
+  for (let i = 0; i < 3; i++) {
+    seen.length = 0;
+    t0 = Date.now();
+    p.write('e\r');
+    await sleep(4000);
+    console.log(seen.join(' '));
+  }
+  screen(t, 'end');
+  p.kill();
 }
 process.exit(0);
