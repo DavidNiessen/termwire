@@ -32,7 +32,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub trait KnownHosts: Send + Sync {
     /// All entries that *might* apply to `host:port`. Returning more entries than necessary is
     /// fine (they are filtered again with [`entry_matches`]); returning all entries is valid.
-    fn lookup(&self, host: &str, port: u16) -> Vec<KnownHost>;
+    ///
+    /// An error (the store cannot be read) aborts the connection: treating the host as
+    /// unknown would hide a changed or revoked key behind an ordinary "new host" prompt.
+    fn lookup(&self, host: &str, port: u16) -> Result<Vec<KnownHost>, String>;
     /// Persist a newly trusted key (user chose [`crate::HostKeyDecision::AcceptAndSave`]).
     fn save(&self, entry: KnownHost);
     /// Called before [`Self::save`] when the user accepted a *changed* key: the previously
@@ -63,8 +66,8 @@ impl MemoryKnownHosts {
 }
 
 impl KnownHosts for MemoryKnownHosts {
-    fn lookup(&self, _host: &str, _port: u16) -> Vec<KnownHost> {
-        self.entries()
+    fn lookup(&self, _host: &str, _port: u16) -> Result<Vec<KnownHost>, String> {
+        Ok(self.entries())
     }
 
     fn save(&self, entry: KnownHost) {
