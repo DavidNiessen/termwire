@@ -60,6 +60,11 @@ interface FakeSession {
   /** Where the cursor is in `line`, and on which of its lines on screen (as readline keeps it). */
   cursor: number;
   row: number;
+  /**
+   * The shell asked the terminal where its cursor is (`ESC [ 6 n`) and reads the answer before
+   * its first prompt: what came so far (`null`: not asking).
+   */
+  query: string | null;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -561,6 +566,7 @@ export function mockSessionOpen(
     screen: local && windows() ? new ConPtyScreen(req.cols ?? 80, req.rows ?? 24) : null,
     prompted: false,
     late: 0,
+    query: null,
     frame: null,
     cursor: 0,
     row: 0,
@@ -575,16 +581,44 @@ export function mockSessionOpen(
       const mode = integration(req.target.hostId ?? '') ?? 'ask';
       channel.onmessage({ type: 'shellIntegration', mode });
     }
-    out(s, MOTD(host));
-    out(s, `Last login: ${new Date(Date.now() - 86_400_000).toUTCString()} from 192.168.1.20\r\n`);
-    prompt(s);
+    // `?slowOpen=1`: as some login files do, the shell asks the terminal where its cursor is
+    // first, and reads the answer (any keys meanwhile with it) before it prints anything else.
+    if (local && slowOpen()) {
+      s.query = '';
+      out(s, '\x1b[6n');
+      return;
+    }
+    greet(s);
   }, 350);
   return id;
+}
+
+/** What a shell prints when it starts: the server's greeting, then its prompt. */
+function greet(s: FakeSession) {
+  out(s, MOTD(s.host));
+  out(s, `Last login: ${new Date(Date.now() - 86_400_000).toUTCString()} from 192.168.1.20\r\n`);
+  prompt(s);
+}
+
+/**
+ * `?slowOpen=1` in the page's address: opening a session answers only after a while, its
+ * shell already running (as when the app is busy starting).
+ */
+export function slowOpen(): boolean {
+  return new URLSearchParams(window.location.search).get('slowOpen') === '1';
 }
 
 export function mockSessionWrite(args: Record<string, unknown>): null {
   const s = sessions.get(args.id as string);
   if (!s) return null;
+  if (s.query !== null) {
+    // Read up to the answer, as `read` would: what was typed meanwhile goes with it.
+    s.query += args.data as string;
+    if (!/\[\d+;\d+R/.test(s.query)) return null;
+    s.query = null;
+    greet(s);
+    return null;
+  }
   if (s.tmux) {
     if (s.tmux.input(args.data as string)) {
       s.tmux = null;
