@@ -61,6 +61,8 @@ async function typeInShell(page: Page, word: string) {
 test('opening and closing panels and overlays keeps the keyboard in the terminal', async ({
   page,
 }) => {
+  // Many round trips to the shell.
+  test.slow();
   await terminal(page);
 
   // The project explorer's keys (Ctrl+B at a prompt, Ctrl+Shift+\) open and close it; the
@@ -237,11 +239,19 @@ test('the tab bar works with the keyboard', async ({ page }) => {
 });
 
 test('the pane keys move between terminal, editor and file explorer panes', async ({ page }) => {
+  test.slow();
   await terminal(page);
   await page.keyboard.type('cd Projects/site\r');
   // `tw open` opens the file in an editor beside the terminal, with the keyboard in it.
   await page.keyboard.type('tw open app.ts\r');
   await expect(page.locator('[data-doc-tab]:visible', { hasText: 'app.ts' })).toBeVisible();
+  await expect.poll(() => focusIn(page)).toBe('editor');
+  // F6 from the editor: its status line; Shift+F6 back into the text.
+  await page.keyboard.press('F6');
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.closest('footer')?.ariaLabel))
+    .toBe('Status bar');
+  await page.keyboard.press('Shift+F6');
   await expect.poll(() => focusIn(page)).toBe('editor');
 
   // Back to the terminal (Ctrl+Alt+← is the previous pane), and a file explorer beside it.
