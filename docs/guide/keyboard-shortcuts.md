@@ -1,6 +1,6 @@
 ---
 title: Keyboard shortcuts
-description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom), split panes and broadcast, and how to change them.
+description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom), split panes and broadcast, how to change them, and how to use the whole app from the keyboard.
 ---
 
 # Keyboard shortcuts
@@ -44,13 +44,13 @@ The pinned Home tab counts as tab 1. **New terminal tab** opens a local shell (i
 
 ## App
 
-| Action              | Shortcut                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------- |
-| Command palette     | <kbd>Mod</kbd>+<kbd>K</kbd>, <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>                      |
-| Jump to tab or host | <kbd>Mod</kbd>+<kbd>J</kbd> (also <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> outside macOS) |
-| Toggle side panel   | <kbd>Mod</kbd>+<kbd>.</kbd>                                                                    |
-| Settings            | <kbd>Mod</kbd>+<kbd>,</kbd>                                                                    |
-| Lock vault          | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                                                   |
+| Action                                   | Shortcut                                                                                       |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Command palette                          | <kbd>Mod</kbd>+<kbd>K</kbd>, <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>                      |
+| Jump to tab or host                      | <kbd>Mod</kbd>+<kbd>J</kbd> (also <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> outside macOS) |
+| Toggle side panel                        | <kbd>Mod</kbd>+<kbd>.</kbd>                                                                    |
+| Settings (again: back to where you were) | <kbd>Mod</kbd>+<kbd>,</kbd>                                                                    |
+| Lock vault                               | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                                                   |
 
 ## Terminal
 
@@ -137,7 +137,7 @@ As <kbd>Mod</kbd>+<kbd>K</kbd> is the command palette, the editor has no <kbd>Mo
 
 ## Project explorer
 
-<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal, and so does <kbd>Mod</kbd>+<kbd>B</kbd> in a terminal (when no block is selected; with one, it bookmarks the block), in an editor and in the panel itself. In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in an editor beside the terminal, and <kbd>Esc</kbd> returns to the terminal. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (in a terminal, an editor or the panel) puts the keyboard in the search field above the files: <kbd>↓</kbd> moves into the results, <kbd>Enter</kbd> opens the first one, <kbd>Esc</kbd> clears the field and a second <kbd>Esc</kbd> returns to the terminal.
+<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal, and so does <kbd>Mod</kbd>+<kbd>B</kbd> in a terminal (when no block is selected; with one, it bookmarks the block), in an editor and in the panel itself. Showing or hiding it leaves the keyboard where it is, so you keep typing in the terminal or editor; <kbd>F6</kbd> or **Focus project explorer** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F6</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F6</kbd> on macOS) moves the keyboard into it, and the editor's <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> shows it with the keyboard in it, as in VS Code. In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in an editor beside the terminal, and <kbd>Esc</kbd> returns to the terminal. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (in a terminal, an editor or the panel) puts the keyboard in the search field above the files: <kbd>↓</kbd> moves into the results, <kbd>Enter</kbd> opens the first one, <kbd>Esc</kbd> clears the field and a second <kbd>Esc</kbd> returns to the terminal.
 
 ## File explorer
 
@@ -171,9 +171,29 @@ With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+
 | Close pane                               | <kbd>Ctrl</kbd>+<kbd>W</kbd> (in a split)                                                                  | <kbd>⌘</kbd>+<kbd>W</kbd> (in a split)                                        |
 | Broadcast to all terminals of the split  | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>                                                              | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>B</kbd>                                        |
 
-Panes can be terminals, [file explorers](/guide/sftp#splitting) or [editors](/guide/editor#editor-panes); splitting a pane adds another of the same kind, and the pane menus have **Split right/down with terminal** or **…with file explorer** for the other kind. The pane keys only act in a tab with several panes: elsewhere <kbd>Alt</kbd>+arrows still reach the shell (for example for word movement). The divider keys move the nearest divider of the focused pane in the arrow's direction, 5% at a time. On a focused divider (<kbd>Tab</kbd> to it), the arrow keys move it too. See [Split panes](/guide/workspaces) for the mouse.
+Panes can be terminals, [file explorers](/guide/sftp#splitting) or [editors](/guide/editor#editor-panes); splitting a pane adds another of the same kind, and the pane menus have **Split right/down with terminal** or **…with file explorer** for the other kind. The keyboard goes with the focused pane: into the terminal, the editor's text or the file list, and the pane is outlined for a moment (the small accent triangle in its corner stays). The pane keys only act in a tab with several panes and where there is a pane in that direction: elsewhere <kbd>Alt</kbd>+arrows still reach the shell (for example for word movement) or the file list (<kbd>Alt</kbd>+<kbd>↑</kbd>, the parent folder). In an editor <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> move lines on Windows and Linux, so there use <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> or the next / previous pane keys. The divider keys move the nearest divider of the focused pane in the arrow's direction, 5% at a time. On a focused divider (<kbd>Tab</kbd> to it), the arrow keys move it too. See [Split panes](/guide/workspaces) for the mouse.
 
 **Duplicate tab** has no shortcut by default; it is in the tab menu and the command palette.
+
+## Keyboard navigation
+
+Everything in the window can be reached without the mouse.
+
+| Action                                          | Windows / Linux                                                                       | macOS                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Next / previous region of the window            | <kbd>F6</kbd> / <kbd>Shift</kbd>+<kbd>F6</kbd>                                        | <kbd>F6</kbd> / <kbd>⇧</kbd>+<kbd>F6</kbd> |
+| Focus project explorer (opens it if hidden)     | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F6</kbd>                                        | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>F6</kbd>    |
+| Move between tabs, list items, sections, cards  | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Home</kbd> / <kbd>End</kbd> | the same                                   |
+| Open the focused item's menu                    | <kbd>Shift</kbd>+<kbd>F10</kbd> or the menu key                                       | <kbd>⇧</kbd>+<kbd>F10</kbd>                |
+| From the tab bar or side panel back to the pane | <kbd>Esc</kbd>                                                                        | <kbd>Esc</kbd>                             |
+
+**Regions.** <kbd>F6</kbd> moves the keyboard to the next part of the window and <kbd>Shift</kbd>+<kbd>F6</kbd> to the previous one, as in VS Code and browsers: the tab bar, the project explorer, the tab's panes (the focused pane of a split: its terminal, editor or file list) and the terminal side panel; on the Home tab the navigation, the section and the host inspector. The region you land in is outlined for a moment, and the keyboard goes back to where it was in it. Function keys never go to the shell or to full-screen programs, so <kbd>F6</kbd> works from a terminal too. These keys can be changed under **Settings → Shortcuts → Keyboard navigation**.
+
+**Tab bar.** Only the active tab is a <kbd>Tab</kbd> stop; <kbd>←</kbd>/<kbd>→</kbd>, <kbd>Home</kbd> and <kbd>End</kbd> move between the tabs without showing them, <kbd>Enter</kbd> or <kbd>Space</kbd> shows the focused tab with the keyboard in it, <kbd>Delete</kbd> closes it, <kbd>F2</kbd> renames it, <kbd>Shift</kbd>+<kbd>F10</kbd> opens its menu and <kbd>Esc</kbd> returns to the pane. The tabs of the files in an editor pane take <kbd>←</kbd>/<kbd>→</kbd>, <kbd>Enter</kbd>, <kbd>Delete</kbd> and <kbd>Shift</kbd>+<kbd>F10</kbd> too.
+
+**Lists.** The project explorer's tree ([see above](#project-explorer)), the [file explorer's lists](#file-explorer), the Home tab's sections, the host and group cards (<kbd>↑</kbd>/<kbd>↓</kbd> to the card above or below, <kbd>Enter</kbd> connects, <kbd>Space</kbd> opens the inspector), the settings sections and the views of the project explorer and side panel take the arrow keys. <kbd>Tab</kbd> moves on to the next control as usual.
+
+**The keyboard stays where you work.** Showing or hiding the project explorer or the side panel, from a key or from its button in the title bar, leaves the keyboard in the terminal or editor you were typing in. When the command palette, a dialog, a menu, a panel or Settings closes, the keyboard goes back to where it was (Settings' key closes it again and returns to the tab you came from). If nothing has the keyboard (after a click on the window's background, say), what you type goes to the focused pane.
 
 ## Mouse and touch
 

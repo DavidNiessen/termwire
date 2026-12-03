@@ -36,6 +36,7 @@ import { useApp, type ThemePref } from '@/stores/app';
 
 import { AgentSettingsCard } from '../agents/AgentSettings';
 import { AiSettingsCard } from '../ai/AiSettingsCard';
+import { arrowFocus } from '../focus/arrowFocus';
 import { DefaultTerminalCard } from '../launch/DefaultTerminalCard';
 import {
   SHORTCUTS,
@@ -1018,6 +1019,24 @@ function Shortcuts() {
             <KeyCaps binding="→" />
           </span>
         </Row>
+        {/* Keyboard navigation (docs/guide/keyboard-shortcuts.md#keyboard-navigation). */}
+        <Row label={t('settings.shortcutArrows')}>
+          <span className="flex gap-2">
+            <KeyCaps binding="←" />
+            <KeyCaps binding="→" />
+            <KeyCaps binding="↑" />
+            <KeyCaps binding="↓" />
+          </span>
+        </Row>
+        <Row label={t('settings.shortcutCloseFocusedTab')}>
+          <KeyCaps binding="Delete" />
+        </Row>
+        <Row label={t('settings.shortcutMenu')}>
+          <KeyCaps binding="Shift+F10" />
+        </Row>
+        <Row label={t('settings.shortcutBackToPane')}>
+          <KeyCaps binding="Esc" />
+        </Row>
       </Card>
       {Object.keys(overrides).length > 0 ? (
         <Button variant="ghost" onClick={() => replace({})}>
@@ -1196,8 +1215,11 @@ export function SettingsView({
         />
       )}
       <div className={cn('flex min-h-0 flex-1', bp === 'phone' ? 'flex-col' : 'flex-row')}>
+        {/* The arrow keys move between the sections (Enter or Space opens one). */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <nav
           aria-label={t('nav.settings')}
+          onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[data-settings-section]', 'both')}
           className={cn(
             bp === 'phone'
               ? 'flex gap-1 overflow-x-auto px-4 pt-4'
@@ -1222,6 +1244,7 @@ export function SettingsView({
             <button
               key={i.id}
               type="button"
+              data-settings-section={i.id}
               aria-current={!q && section === i.id ? 'page' : undefined}
               onClick={() => {
                 setQuery('');

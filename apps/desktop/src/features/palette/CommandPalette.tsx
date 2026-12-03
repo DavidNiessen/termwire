@@ -68,6 +68,7 @@ import { insertSnippet } from '../editor/snippets';
 import { compareWithFile, openDiffWithClipboard } from '../editor/diff';
 import { toggleEditorTerminal } from '../editor/terminal';
 import { useExplorer } from '../explorer/store';
+import { focusProjectExplorer } from '../focus/regions';
 import { LOCAL, openExplorer } from '../sftp/store';
 import { canBroadcast, setBroadcast } from '../workspaces/broadcast';
 import { focusedPane } from '../workspaces/paneFocus';
@@ -416,7 +417,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
               {action(
                 t('shortcuts.toggleSidebar'),
                 <PanelLeft />,
-                () => useExplorer.getState().toggle(true),
+                () => useExplorer.getState().toggle(),
                 ['explorer', 'tree', 'sidebar', 'files'],
                 'toggleSidebar',
               )}
@@ -713,9 +714,21 @@ function Palette({ onLock, onImport }: PaletteProps) {
               ? action(
                   t('shortcuts.fileExplorer'),
                   <FolderTree />,
-                  () => useExplorer.getState().toggle(true),
+                  () => useExplorer.getState().toggle(),
                   ['explorer', 'files', 'browse', 'folders', 'tree', 'sidebar'],
                   'fileExplorer',
+                )
+              : null}
+            {current?.kind === 'terminal' ||
+            current?.kind === 'workspace' ||
+            current?.kind === 'editor'
+              ? action(
+                  t('shortcuts.focusExplorer'),
+                  <FolderTree />,
+                  // Once the palette has given the keyboard back to the pane it came from.
+                  () => setTimeout(focusProjectExplorer, 100),
+                  ['explorer', 'files', 'tree', 'sidebar', 'keyboard', 'focus'],
+                  'focusExplorer',
                 )
               : null}
             {action(t('nav.keychain'), <KeyRound />, () => setSection('keychain'))}

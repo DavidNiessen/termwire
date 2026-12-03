@@ -50,6 +50,7 @@ import {
 } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
+import { arrowFocus } from '../focus/arrowFocus';
 import { useSessions } from '../terminal/sessions';
 import { draggedIds, dropAttr, hostsToMove, startHostDrag, useHostDrag } from './hostDrag';
 import { parseQuickConnect } from './quickConnect';
@@ -285,6 +286,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
         <div className="group/card relative">
           <button
             type="button"
+            data-nav-card
             onPointerDown={(e) => onHostPointerDown(e, h)}
             onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey) {
@@ -508,7 +510,12 @@ export function HostsView({ onImport }: { onImport: () => void }) {
         ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">
+      {/* The arrow keys move between the group and host cards (↑/↓ to the card above or below). */}
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8"
+        onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[data-nav-card]', 'grid')}
+      >
         {subgroups.length > 0 && (
           <>
             <SectionHeader>{t('hosts.groups')}</SectionHeader>
@@ -530,6 +537,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                       setCurrentGroup(g.id);
                     }}
                     data-host-drop={dropAttr(g.id)}
+                    data-nav-card
                     className={cn(
                       'bg-surface-2 border-border glass-edge hover:border-border-strong hover:bg-text/[0.04] group flex h-16 items-center gap-3 rounded-[var(--radius-card)] border px-3.5 text-left transition-[background-color,border-color,box-shadow] duration-150',
                       selected?.id === g.id && 'border-accent! ring-accent-soft ring-3',

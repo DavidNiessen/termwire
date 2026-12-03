@@ -47,6 +47,7 @@ import { revealInExplorer } from '../explorer/context';
 import { relativeTo } from '../explorer/relative';
 import { useExplorer, type ExplorerView } from '../explorer/store';
 import { copyText, revealInFileExplorer } from '../files/actions';
+import { arrowFocus } from '../focus/arrowFocus';
 import { EntryIcon } from '../files/fileIcons';
 import { TONE_TEXT } from '../files/FileTree';
 import { actionFor, editorKeeps, useKeymap } from '../palette/shortcuts';
@@ -167,10 +168,15 @@ export function distinctFolders(docs: EditorDoc[]): Record<string, string> {
 }
 
 /** Opens the project explorer on `view`, or closes it if it shows that view already. */
-function toggleExplorer(view: ExplorerView): void {
+/**
+ * Shows the project explorer's view `view`, or hides the explorer when it shows it. With
+ * `focus` (the view keys, as in VS Code) the keyboard moves into it; the sidebar key leaves the
+ * keyboard in the editor.
+ */
+function toggleExplorer(view: ExplorerView, focus = true): void {
   const e = useExplorer.getState();
   if (e.open && e.view === view) e.setOpen(false);
-  else e.show(view, true);
+  else e.show(view, focus);
 }
 
 // --- Menus ------------------------------------------------------------------------------------
@@ -566,10 +572,13 @@ function EditorHeader({
         }}
       >
         {many ? (
+          // ←/→, Home and End move between the files' tabs (roving focus); Enter shows one.
+          // eslint-disable-next-line jsx-a11y/interactive-supports-focus
           <div
             ref={strip}
             role="tablist"
             aria-label={t('editor.openFiles')}
+            onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[role="tab"]', 'horizontal')}
             className="flex h-full min-w-0 flex-1 [scrollbar-width:none] items-stretch overflow-x-auto"
             onWheel={(e) => {
               if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX))
@@ -888,6 +897,8 @@ export function EditorPane({
         break;
       }
       case 'toggleSidebar':
+        toggleExplorer('files', false);
+        break;
       case 'explorer':
         toggleExplorer('files');
         break;
@@ -955,7 +966,7 @@ export function EditorPane({
           <div className="relative min-h-0 flex-1">
             <DocViewer paneId={tab.id} doc={doc} visible={active} />
           </div>
-          <StatusLine paneId={tab.id} doc={doc} />
+          <StatusLine paneId={tab.id} doc={doc} region={focused} />
         </>
       ) : null}
     </section>

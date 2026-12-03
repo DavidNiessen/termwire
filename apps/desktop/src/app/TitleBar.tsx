@@ -50,10 +50,20 @@ import {
 import { useEditor } from '../features/editor/store';
 import { EntryIcon } from '../features/files/fileIcons';
 import { useExplorer } from '../features/explorer/store';
+import { arrowFocus } from '../features/focus/arrowFocus';
+import { toggleSettings } from '../features/focus/focusReturn';
 import { canBroadcast, setBroadcast } from '../features/workspaces/broadcast';
 import { endedDrag, startDrag, usePaneDrag } from '../features/workspaces/paneDrag';
 
 import { LinuxControls, WindowsControls, useWindowControls } from './WindowControls';
+
+/**
+ * A click on a title bar button leaves the keyboard where it was (the terminal you type in),
+ * so toggling a panel or opening the palette with the mouse does not take it away.
+ */
+function keepFocus(e: MouseEvent): void {
+  if (e.button === 0) e.preventDefault();
+}
 
 function statusColor(tab: Tab): string | null {
   if (tab.kind !== 'terminal') return null;
@@ -141,6 +151,9 @@ function PinnedTab({
       type="button"
       role="tab"
       aria-selected={active}
+      // Roving focus: the arrow keys move between the tabs (see TitleBar).
+      tabIndex={active ? 0 : -1}
+      data-tab-id={id}
       onClick={() => activate(id)}
       className={cn(
         'no-drag flex h-8 shrink-0 items-center gap-2 rounded-full px-3 text-[13px] font-bold transition-colors duration-150',
@@ -265,7 +278,8 @@ function SessionTab({
       <div
         role="tab"
         aria-selected={active}
-        tabIndex={0}
+        // Roving focus: the arrow keys move between the tabs (see TitleBar).
+        tabIndex={active ? 0 : -1}
         data-tab-id={tab.id}
         // Drag to reorder, or onto a pane to split it (see paneDrag).
         onPointerDown={(e) => {
@@ -276,9 +290,22 @@ function SessionTab({
         }}
         onDoubleClick={() => setRenaming(tab.id)}
         onKeyDown={(e) => {
-          if (editing) return;
-          if (e.key === 'Enter' || e.key === ' ') activate(tab.id);
+          if (editing || e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            activate(tab.id);
+          }
           if (e.key === 'F2') setRenaming(tab.id);
+          // Delete closes the tab (its close button is for the pointer); the keyboard stays in
+          // the tab bar, on the tab beside it.
+          if (e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            const strip = e.currentTarget.closest('[role="tablist"]');
+            const all = strip ? [...strip.querySelectorAll<HTMLElement>('[role="tab"]')] : [];
+            const i = all.indexOf(e.currentTarget);
+            (all[i + 1] ?? all[i - 1])?.focus();
+            requestClose(tab.id);
+          }
         }}
         onAuxClick={onAuxClick}
         title={tooltip}
@@ -336,7 +363,10 @@ function SessionTab({
           ) : null}
           <button
             type="button"
+            // For the pointer: the keyboard closes a tab with Delete or from its menu.
+            tabIndex={-1}
             aria-label={t('tabs.close', { title: tab.title })}
+            onMouseDown={keepFocus}
             onClick={(e) => {
               e.stopPropagation();
               requestClose(tab.id);
@@ -376,6 +406,7 @@ function ExplorerToggle() {
         aria-label={label}
         aria-pressed={open && terminalLike}
         disabled={!terminalLike}
+        onMouseDown={keepFocus}
         onClick={() => useExplorer.getState().toggle()}
         className={cn(
           'no-drag mr-1 flex size-8 shrink-0 items-center justify-center rounded-[9px] transition-colors disabled:opacity-40 [&>svg]:size-4',
@@ -411,6 +442,7 @@ function BroadcastButton() {
         type="button"
         aria-label={t('broadcast.toggle')}
         aria-pressed={split.broadcast}
+        onMouseDown={keepFocus}
         onClick={() => setBroadcast(split.id)}
         className={cn(
           'flex size-8 items-center justify-center rounded-full transition-colors',
@@ -463,6 +495,9 @@ export function TitleBar() {
   return (
     <header
       data-tauri-drag-region
+      // F6 comes here (features/focus): to the active tab, whose neighbours the arrows reach.
+      data-region="tabs"
+      data-region-target='[role="tablist"] [role="tab"][aria-selected="true"]'
       className={cn(
         'drag-region border-border glass relative z-10 flex h-12 shrink-0 items-center gap-1 border-b bg-[var(--titlebar-bg)] select-none',
         mac ? 'pl-[84px]' : controls.start.length ? 'pl-0' : 'pl-2',
@@ -474,10 +509,15 @@ export function TitleBar() {
 
       <ExplorerToggle />
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-1">
+        {/* The tabs in it take the keyboard (roving focus), not the list itself. */}
+        {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus */}
         <div
           role="tablist"
           aria-label={t('tabs.label')}
           data-tauri-drag-region
+          // ←/→, Home and End move between the tabs; Enter or Space shows one, Delete closes
+          // it, Shift+F10 opens its menu, Esc returns to the pane.
+          onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[role="tab"]', 'horizontal')}
           className="flex min-w-0 items-center gap-1"
         >
           <PinnedTab
@@ -517,6 +557,7 @@ export function TitleBar() {
           <button
             type="button"
             aria-label={t('tabs.new')}
+            onMouseDown={keepFocus}
             onClick={() => setNewTabOpen(true)}
             className="no-drag text-muted hover:bg-text/[0.08] hover:text-text flex size-8 shrink-0 items-center justify-center rounded-full transition-colors"
           >
@@ -536,6 +577,7 @@ export function TitleBar() {
           <button
             type="button"
             aria-label={t('palette.open')}
+            onMouseDown={keepFocus}
             onClick={() => setPaletteOpen(true)}
             className="text-muted hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors"
           >
@@ -599,6 +641,7 @@ export function TitleBar() {
               type="button"
               aria-label={t('terminal.sidePanel')}
               aria-pressed={sidePanelOpen}
+              onMouseDown={keepFocus}
               onClick={() => setSidePanelOpen(!sidePanelOpen)}
               className={cn(
                 'hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors',
@@ -618,7 +661,8 @@ export function TitleBar() {
             type="button"
             aria-label={t('nav.settings')}
             aria-pressed={settingsOpen}
-            onClick={() => useApp.getState().setSection('settings')}
+            onMouseDown={keepFocus}
+            onClick={toggleSettings}
             className={cn(
               'hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors',
               settingsOpen ? 'text-accent-text bg-accent-soft' : 'text-muted',
