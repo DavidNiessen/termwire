@@ -5,16 +5,23 @@ description: Make Termwire the terminal other apps open — the command line, ss
 
 # Default terminal
 
-Termwire can stand in for your system terminal: other programs can open a tab with a command, in a folder, or connected to a server from an `ssh://` link. Turn the integrations on in **Settings → Terminal → Default terminal**. Every change is made for your user only (no administrator rights), and switching an option off removes it again.
+Termwire can stand in for your system terminal: other programs can open a tab in it with a command, in a folder, or connected to a server from an `ssh://` link. Use it when you want "Open in Terminal", an `ssh://` link in your browser or a script you double-click to end up in Termwire rather than in the terminal that came with your system.
+
+## Turn it on
+
+1. Open **Settings → Terminal → Default terminal** (on desktop).
+2. Switch on the integrations you want. Which ones there are depends on your system: see [Windows](#windows), [macOS](#macos) and [Linux](#linux).
+
+Every change is made for your user only (no administrator rights), and switching an option off removes it again. The `termwire` [command line](#command-line) works without any of them.
 
 ::: tip Opening files
-To make Termwire the app your file manager opens text, code, Markdown, data files, images, media or PDFs with, see [The editor → Termwire as the default app for files](./editor.md#termwire-as-the-default-app-for-files) (**Settings → Editor → Open files with Termwire**).
+To make Termwire the app your file manager opens text, code, Markdown, data files, images, media or PDFs with, see [The editor → Termwire as the default app for files](/guide/editor#termwire-as-the-default-app-for-files) (**Settings → Editor → Open files with Termwire**).
 :::
 
 ## Command line
 
 ```text
-termwire [-e | --command | -x | -- <program> [args…]] [--working-directory <dir>] [--title <title>]
+termwire [-e | --command | -x | --execute | -- <program> [args…]] [--working-directory <dir>] [--title <title>]
 termwire ssh://user@host:port
 termwire <directory>
 termwire [open] [--wait] <file>[:line[:column]]…
@@ -22,15 +29,17 @@ termwire [open] [--wait] <file>[:line[:column]]…
 
 `tw` is a short name for `termwire` wherever the command is installed: on Windows through App Paths (see below), on Linux through the `.deb` and `.rpm` packages.
 
-| Option                                                   | What it does                                                                                                                                                                                                         |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-e <program> [args…]`                                   | Runs the program in a new local tab instead of your shell; the tab ends when it exits. Everything after `-e` belongs to the command. `--command`, `-x` and `--` are the same.                                        |
-| `-e "<program> <args>"`                                  | One string is split into words (with shell quoting, but no shell runs), as many `x-terminal-emulator` callers pass it. A path that exists is never split.                                                            |
-| `--working-directory <dir>`, `--working-directory=<dir>` | Starts the tab in this directory. A directory as a plain argument does the same.                                                                                                                                     |
-| `--title <title>`, `--title=<title>`, `-T`               | Names the tab.                                                                                                                                                                                                       |
-| `ssh://user@host:port`                                   | Opens the [saved host](/guide/hosts-and-groups) with that address, port and user (the most recently used one if there are several), or else a quick connection.                                                      |
-| `<file>`, `open <file>[:line[:column]]`                  | Opens the file in the [editor](/guide/editor#from-any-shell-or-program), at the line and column if given. Files are never run. `open <directory>` shows the folder in the project explorer (or a file explorer tab). |
-| `--wait`, `-w`                                           | Returns only once the opened files are closed again, so Termwire can be `$EDITOR` or git's `core.editor` (see [Waiting for the file](/guide/editor#waiting-for-the-file-termwire-as-your-editor)).                   |
+| Option                                                                      | What it does                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-e <program> [args…]`                                                      | Runs the program in a new local tab instead of your shell; the tab ends when it exits. Everything after `-e` belongs to the command. `--command`, `-x`, `--execute` and `--` are the same.                                                             |
+| `-e "<program> <args>"`, `--command="<program> <args>"`                     | One string is split into words (with shell quoting, but no shell runs), as many `x-terminal-emulator` callers pass it, and as `--command=` passes it in the style of GNOME Terminal. A path that exists is never split.                                |
+| `--working-directory <dir>`, `--working-directory=<dir>`, `--workdir <dir>` | Starts the tab in this directory. A directory as a plain argument does the same.                                                                                                                                                                       |
+| `--title <title>`, `--title=<title>`, `-T`                                  | Names the tab.                                                                                                                                                                                                                                         |
+| `ssh://user@host:port`                                                      | Opens the [saved host](/guide/hosts-and-groups) with that address, port and user (the most recently used one if there are several), or else a quick connection.                                                                                        |
+| `<file>`, `open <file>[:line[:column]]`                                     | Opens the file in the [editor](/guide/opening-files#from-any-shell-or-program), at the line and column if given. A `file://` URL works too. Files are never run. `open <directory>` shows the folder in the project explorer (or a file explorer tab). |
+| `--wait`, `-w`                                                              | Returns only once the opened files are closed again, so Termwire can be `$EDITOR` or git's `core.editor` (see [Waiting for the file](/guide/opening-files#waiting-for-the-file-termwire-as-your-editor)).                                              |
+
+Options Termwire does not know are ignored, and so are paths that do not exist.
 
 If Termwire is already running, a second `termwire …` hands its arguments to the running app, which opens the tabs and comes to the front. Requests made while the vault is locked wait until you unlock it: the lock screen covers every tab, so nothing opens behind it. That includes local terminals, although they need no secrets.
 
@@ -113,3 +122,5 @@ sudo update-alternatives --config x-terminal-emulator
 ## Phones and tablets
 
 Android, iOS and iPadOS have no default terminal, so the section is hidden there.
+
+See also: [The terminal](/guide/terminal) · [Terminal profiles](/guide/terminal#terminal-profiles) · [Opening files](/guide/opening-files)

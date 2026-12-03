@@ -5,11 +5,16 @@ description: Split a tab into panes of terminals, file explorers and editors, re
 
 # Split panes
 
-A tab can hold several terminals, [file explorers](./sftp.md) and [editors](./editor.md) side by side or stacked — **panes**. They split the same way and mix freely: a shell next to the file it works on, two servers' files above their terminals, and so on. A file you open from a terminal opens as an editor pane on its right (see [Where a file opens](./editor.md#where-a-file-opens)). A split has no toolbar of its own: everything lives in the pane headers, their menus, the tab's right-click menu, the title bar and the command palette.
+Split a tab to see several things at once: a shell next to the file it works on, two servers side by side, a log above the terminal you fix things in. Each part of a split tab is a **pane**, and panes can be terminals, [file explorers](/guide/sftp) or [editors](/guide/editor), mixed freely.
+
+The quickest way in: press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> (<kbd>⌘</kbd>+<kbd>D</kbd> on macOS) in a terminal to split it to the right. Then drag the divider to resize, drag a pane's header to move it, and press <kbd>Mod</kbd>+<kbd>W</kbd> to close the pane you are in. (<kbd>Mod</kbd> is <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.)
+
+A file you open from a terminal opens as an editor pane on its right (see [Where a file opens](/guide/opening-files#where-a-file-opens)). A split has no toolbar of its own: everything lives in the pane headers, their menus, the tab's right-click menu, the title bar and the command palette.
 
 ## Splitting
 
 - **Split right** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, <kbd>⌘</kbd>+<kbd>D</kbd> on macOS) or **split down** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>D</kbd>) splits the focused pane in two — a terminal, a file explorer or an editor, in a tab of its own or already in a split. The buttons are also in the title bar (the split icon), in a pane's header, in the tab's right-click menu, in a file explorer's **Split** menu and in the command palette.
+- A terminal's [block menu](/guide/command-blocks#block-menu) (right-click a finished command) can also split to the left or upwards: **Split pane left**, **Split pane up**.
 - The new pane is like the pane you split: another connection to the same host, or a local shell with the same profile in the same directory; beside a file explorer, another file explorer (on this device next to a host, so you can copy between them, otherwise the home folder of the same place); beside an editor, another editor pane with the same file (an edit in one shows in the other).
 - **Split right/down with file explorer** (in a terminal pane's menu, the title bar's split menu and the command palette) opens a file explorer at the terminal's machine and working directory instead; **Split right/down with terminal** (in the menus of file explorers and editors) opens a terminal in the folder the file explorer or editor shows — a local shell, or a new SSH connection that changes to that folder.
 - Splitting in the same direction again divides that pane's space, so you can build any layout: three columns, a large pane with two stacked ones beside it, and so on. A tab holds up to 16 panes; a pane that is too small to split says so.
@@ -17,7 +22,7 @@ A tab can hold several terminals, [file explorers](./sftp.md) and [editors](./ed
 
 ## Pane headers
 
-Each pane has a slim header, in the pane's own colours: its kind and title in the middle (a terminal's working directory or program, with a dot while it is connecting, after it disconnected, or blue for output you have not seen), and at the right **⋮** (the pane's menu) and **×** (close the pane). While you hover the header, or the keyboard is in it, **split right**, **split down** and **maximize** appear before them. An editor's header shows the name of its file, or the tabs of its files (see [Editor panes](./editor.md#editor-panes)).
+Each pane has a slim header, in the pane's own colours: its kind and title in the middle (a terminal's working directory or program, with a dot while it is connecting, after it disconnected, or blue for output you have not seen), and at the right **⋮** (the pane's menu) and **×** (close the pane). While you hover the header, or the keyboard is in it, **split right**, **split down** and **maximize** appear before them. An editor's header shows the name of its file, or the tabs of its files (see [Editor panes](/guide/editor#editor-panes)).
 
 Drag a header to move its pane, double-click it to maximize the pane, and right-click it for the pane's menu.
 
@@ -25,7 +30,7 @@ Drag a header to move its pane, double-click it to maximize the pane, and right-
 
 The focused pane — the one your typing goes to — has a small triangle in your accent colour in its top-left corner. **Dim inactive panes** (Settings → Appearance → Colours) also dims the panes that do not have the keyboard. Click a pane to focus it, or move with <kbd>Alt</kbd>+arrow keys (<kbd>⌘</kbd>+<kbd>⌥</kbd>+arrows on macOS) to the pane in that direction. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>←</kbd> (<kbd>⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd>) goes through the panes in order. A focused file explorer takes the keyboard in its file list (arrows, <kbd>Enter</kbd>, <kbd>Delete</kbd>…); in a split, <kbd>Backspace</kbd> rather than <kbd>Alt</kbd>+<kbd>↑</kbd> goes up a folder there.
 
-While a file explorer or editor pane is focused, the [project explorer](./files.md) and the side panel follow the terminal of the split you used last. Files you open go to the split's editor pane you used last.
+While a file explorer or editor pane is focused, the [project explorer](/guide/files) and the side panel follow the terminal of the split you used last. Files you open go to the split's editor pane you used last.
 
 ## Resizing
 
@@ -39,7 +44,7 @@ While a file explorer or editor pane is focused, the [project explorer](./files.
 
 ## Moving panes
 
-Drag a pane by its **header**, or a **tab** from the tab bar — a terminal, a file explorer, an editor or a whole split — while the target tab is showing. A file's tab in an editor pane's header can be dragged too: onto the tab bar it becomes an editor tab of its own, onto a pane's edge a new editor pane (see [Editor panes](./editor.md#editor-panes)). A highlight shows where it will land:
+Drag a pane by its **header**, or a **tab** from the tab bar — a terminal, a file explorer, an editor or a whole split — while the target tab is showing. A file's tab in an editor pane's header can be dragged too: onto the tab bar it becomes an editor tab of its own, onto a pane's edge a new editor pane (see [Editor panes](/guide/editor#editor-panes)). A highlight shows where it will land:
 
 - an **edge** of a pane puts it on that side of the pane,
 - the **centre** of a pane swaps the two (a tab you drop there takes the pane's place, and the pane becomes a tab where the dragged tab was),
@@ -75,5 +80,6 @@ Phones show one pane at a time: the chips above the pane switch between the pane
 
 ## Tips
 
+- A [snippet](/guide/snippets) can run in **All tabs** at once, and a [runbook](/guide/runbooks) runs checked steps on many hosts: often safer than broadcast for the same command everywhere.
 - Give the hosts of a split distinct terminal themes per environment to see at a glance which pane is production.
 - Every pane shortcut can be changed in **Settings → Shortcuts**; see [Keyboard shortcuts](/guide/keyboard-shortcuts#split-panes).
