@@ -4,6 +4,21 @@
 <!-- Merged into the macOS app bundle's Info.plist by the Tauri CLI. -->
 <plist version="1.0">
 <dict>
+	<!--
+		Why macOS asks before Termwire (or a shell, git or a language server it runs) reads these
+		folders. The answer is kept for the app's code signature: a build signed with a stable
+		identity (Developer ID) asks once; an ad-hoc signed build asks again after each update.
+	-->
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Terminals, the editor and the file explorer work with the files in your Documents folder.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Terminals, the editor and the file explorer work with the files on your Desktop.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Terminals, the editor and the file explorer work with the files in your Downloads folder.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Terminals, the editor and the file explorer work with the files on removable drives.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Terminals, the editor and the file explorer work with the files on network drives.</string>
 	<!-- ssh:// links (Settings → Terminal → Default terminal makes Termwire their default). -->
 	<key>CFBundleURLTypes</key>
 	<array>

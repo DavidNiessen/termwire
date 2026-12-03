@@ -26,6 +26,8 @@ The `.exe` installer speaks English and German. Builds are Authenticode-signed w
 
 Download `termwire_<version>_universal.dmg` (one build for Apple silicon and Intel), open it and drag **Termwire** into **Applications**. The app uses the hardened runtime, and release builds are signed and notarized when the project's Apple credentials are configured for the release; if a build is not notarized, macOS asks you to confirm opening it in **System Settings → Privacy & Security**.
 
+macOS asks once before Termwire, or a shell or tool running in it, reads your Documents, Desktop or Downloads folder, and remembers the answer for the app's signature. A build signed with Apple credentials keeps that answer across updates; a build without them is signed ad hoc, so macOS asks again after each update. You can change the answers in **System Settings → Privacy & Security → Files & Folders**, or allow everything once in **Full Disk Access**.
+
 ## Linux
 
 **Requirements:** x86_64 or aarch64, a desktop with WebKitGTK 4.1 (any current distribution).
