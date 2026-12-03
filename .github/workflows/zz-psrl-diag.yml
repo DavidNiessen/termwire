@@ -1,0 +1,23 @@
+name: PSReadLine diag
+on:
+  push:
+    branches: [claude/peaceful-hypatia-8v18ic]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        shell: bash
+        run: |
+          mkdir -p /c/d && cd /c/d && npm init -y >/dev/null && npm i node-pty@1.0.0 @xterm/headless@5.5.0
+      - name: Replay
+        shell: bash
+        run: |
+          cp -r diag /c/d/ && cd /c/d && node diag/diag.mjs
