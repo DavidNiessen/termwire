@@ -93,6 +93,7 @@ import {
 } from './blockView/BlockList';
 import {
   attachBlockView,
+  mayDrawBelow,
   REDRAW_KEY,
   type BlockView,
   type Card,
@@ -569,7 +570,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const bootRef = useRef<{ mute: BootstrapMute; queue: string[] } | null>(null);
   /** When the user last typed and output last arrived, to load integration only when idle. */
   const lastTypedRef = useRef(0);
-  /** When anything was last sent to the shell (keys, a placed command), in ms. */
+  /**
+   * When something the shell may answer below the line was last sent to it (keys other than
+   * text typed, a placed command, a resize), in ms.
+   */
   const lastSentRef = useRef(0);
   const lastOutputRef = useRef(0);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
@@ -1195,8 +1199,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       redraw: () => {
         const id = sessionRef.current;
         if (!id) return false;
-        // What the shell draws now answers the key.
-        lastSentRef.current = Date.now();
+        // What the shell draws for it is told from output by the block view, not as typing:
+        // output a moment later is a block of its own.
         void commands.sessionWrite(id, REDRAW_KEY).catch(() => undefined);
         return true;
       },
@@ -1339,7 +1343,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
     term.onData((data) => {
       lastTypedRef.current = Date.now();
-      lastSentRef.current = lastTypedRef.current;
+      // Output after a letter typed is not an answer to it (see `mayDrawBelow`).
+      if (mayDrawBelow(data)) lastSentRef.current = lastTypedRef.current;
       // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
       // bottom.
       if (selectedCardRef.current !== null) {

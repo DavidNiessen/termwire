@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ConPtyScreen } from '@/lib/ipc/mockConpty';
 
 import { attachBlocks } from '../blocks';
-import { attachBlockView, REDRAW_KEY, type Card, type ViewMode } from './controller';
+import { attachBlockView, mayDrawBelow, REDRAW_KEY, type Card, type ViewMode } from './controller';
 
 const NONCE = 'abcdefghijklmnop0123';
 const A = '\x1b]133;A\x07';
@@ -410,6 +410,37 @@ describe('background blocks', () => {
     expect(s.shown()).toBe('user$');
   });
 
+  it('keeps output that comes again soon after the line was drawn again in a block of its own', async () => {
+    const redraws: string[] = [];
+    const s = setup(12, { redraws });
+    await s.write(`${A}${LINE}user$ ${B}`);
+    await s.write('BG1\r\n');
+    await settled();
+    await s.write(`\r\x1b[K\ruser$ ${B}`);
+    expect(s.cards.map((c) => c.outputText)).toEqual(['BG1']);
+    // A dev server writes again a moment later: not an answer to the key asking for the line.
+    await s.write('BG2\r\n');
+    await settled();
+    expect(redraws).toHaveLength(2);
+    await s.write(`\r\x1b[K\ruser$ ${B}`);
+    expect(s.cards.map((c) => c.outputText)).toEqual(['BG1', 'BG2']);
+    expect(s.shown()).toBe('user$');
+  });
+
+  it('does not take what zsh draws for the key as output', async () => {
+    const redraws: string[] = [];
+    const s = setup(12, { redraws });
+    await s.write(`${A}${PROMPT}~/src\r\nuser$ ${B}`);
+    await s.write('BG1\r\n');
+    await settled();
+    expect(redraws).toHaveLength(1);
+    await s.write(`\r\x1b[A~/src\x1b[K\r\nuser$ ${B}\x1b[K`);
+    await settled();
+    expect(redraws).toHaveLength(1);
+    expect(s.cards.map((c) => c.outputText)).toEqual(['BG1']);
+    expect(s.shown()).toBe('~/src\nuser$');
+  });
+
   it('leaves room for all of a prompt that zsh draws again from its first row', async () => {
     const redraws: string[] = [];
     const s = setup(12, { redraws });
@@ -577,5 +608,17 @@ describe('block view through ConPTY', () => {
     await s.write(`\x1b[H\x1b[2J${PROMPT}`);
     expect(s.lastBlock().prompt.line).toBe(s.t.buffer.active.baseY);
     expect(s.shown()).toBe('\n\n');
+  });
+});
+
+describe('mayDrawBelow', () => {
+  it('tells keys a shell may answer under the line from text typed', () => {
+    expect(mayDrawBelow('a')).toBe(false);
+    expect(mayDrawBelow('git status')).toBe(false);
+    expect(mayDrawBelow('\x7f')).toBe(false);
+    expect(mayDrawBelow('\t')).toBe(true);
+    expect(mayDrawBelow('\r')).toBe(true);
+    expect(mayDrawBelow('\x12')).toBe(true);
+    expect(mayDrawBelow('\x1b[B')).toBe(true);
   });
 });
