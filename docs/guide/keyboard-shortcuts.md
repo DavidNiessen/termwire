@@ -54,23 +54,23 @@ The pinned Home tab counts as tab 1. **New terminal tab** opens a local shell (i
 
 ## Terminal
 
-| Action                         | Windows / Linux                                                             | macOS                                                   |
-| ------------------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Command history                | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
-| Show suggestions               | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                                            | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
-| Ask AI for a command           | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                            | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
-| Command editor                 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
-| Previous / next command        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
-| Copy last output               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
-| Select text by hint            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>                           | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd>              |
-| Copy mode                      | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd>                  |
-| Search in terminal             | <kbd>Ctrl</kbd>+<kbd>F</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
-| Bookmark the selected block    | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                | <kbd>⌘</kbd>+<kbd>B</kbd>                               |
-| Project explorer (at a prompt) | <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\</kbd> | <kbd>⌘</kbd>+<kbd>B</kbd>, <kbd>⌘</kbd>+<kbd>\</kbd>    |
-| Clear terminal                 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
-| Larger / smaller / reset text  | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                  | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
-| Copy selection                 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
-| Paste                          | <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
+| Action                         | Windows / Linux                                                              | macOS                                                   |
+| ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Command history                | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                 | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
+| Show suggestions               | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                                             | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
+| Ask AI for a command           | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                             | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
+| Command editor                 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
+| Previous / next command        | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                 | <kbd>⌘</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>                |
+| Copy last output               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
+| Select text by hint            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>                            | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd>              |
+| Copy mode                      | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd>                  |
+| Search in terminal             | <kbd>Ctrl</kbd>+<kbd>F</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>  | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
+| Bookmark the selected block    | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                 | <kbd>⌘</kbd>+<kbd>B</kbd>                               |
+| Project explorer (at a prompt) | <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> | <kbd>⌘</kbd>+<kbd>B</kbd>, <kbd>⌘</kbd>+<kbd>\\</kbd>   |
+| Clear terminal                 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
+| Larger / smaller / reset text  | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>                   | <kbd>⌘</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
+| Copy selection                 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>  | <kbd>⌘</kbd>+<kbd>C</kbd>                               |
+| Paste                          | <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>  | <kbd>⌘</kbd>+<kbd>V</kbd>                               |
 
 While typing a command:
 
