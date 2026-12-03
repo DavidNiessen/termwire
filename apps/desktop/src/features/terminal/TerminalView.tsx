@@ -1535,6 +1535,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         return false;
       }
+      // Find in files (the project explorer's search) works from a terminal too.
+      if (!action && actionFor(e, keymap, apple, 'editor') === 'findInFiles') {
+        useExplorer.getState().findInFiles();
+        e.preventDefault();
+        return false;
+      }
       // Shift+Enter at a prompt puts a new line into the command, as in a text editor (only
       // where the shell's integration reported how it takes one).
       if (editing()) {

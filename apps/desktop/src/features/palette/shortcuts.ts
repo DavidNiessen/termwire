@@ -230,9 +230,10 @@ export const SHORTCUTS: Shortcut[] = [
     label: 'shortcuts.search',
     group: 'terminal',
     scope: 'terminal',
-    apple: ['Mod+F', 'Mod+Shift+F'],
     // Ctrl+F as in VS Code's terminal (Ctrl+F is no longer the shell's "forward one character").
-    other: ['Ctrl+F', 'Ctrl+Shift+F'],
+    // Mod+Shift+F is Find in files (the project explorer's search), from a terminal too.
+    apple: ['Mod+F'],
+    other: ['Ctrl+F'],
   },
   {
     id: 'clear',

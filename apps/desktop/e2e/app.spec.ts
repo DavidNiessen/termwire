@@ -161,7 +161,14 @@ test('searches the terminal output with a match count', async ({ page, isMobile 
   const text = () =>
     page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
   await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  // Ctrl+Shift+F is Find in files: the project explorer's search field, not the terminal's.
   await page.keyboard.press('Control+Shift+f');
+  const explorer = page.getByRole('complementary', { name: 'Project explorer' });
+  await expect(explorer.getByRole('textbox', { name: 'Search files' })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Search output' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+f');
   const box = page.getByRole('textbox', { name: 'Search output' });
   await box.fill('router');
   await expect(page.getByText(/^1\/\d+$/)).toBeVisible();

@@ -64,7 +64,7 @@ The pinned Home tab counts as tab 1. **New terminal tab** opens a local shell (i
 | Copy last output               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>O</kbd>                  |
 | Select text by hint            | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>                            | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd>              |
 | Copy mode                      | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>X</kbd>                  |
-| Search in terminal             | <kbd>Ctrl</kbd>+<kbd>F</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>  | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
+| Search in terminal             | <kbd>Ctrl</kbd>+<kbd>F</kbd>                                                 | <kbd>⌘</kbd>+<kbd>F</kbd>                               |
 | Bookmark the selected block    | <kbd>Ctrl</kbd>+<kbd>B</kbd>                                                 | <kbd>⌘</kbd>+<kbd>B</kbd>                               |
 | Project explorer (at a prompt) | <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> | <kbd>⌘</kbd>+<kbd>B</kbd>, <kbd>⌘</kbd>+<kbd>\\</kbd>   |
 | Clear terminal                 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>                                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>K</kbd>                  |
@@ -137,7 +137,7 @@ As <kbd>Mod</kbd>+<kbd>K</kbd> is the command palette, the editor has no <kbd>Mo
 
 ## Project explorer
 
-<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal, and so does <kbd>Mod</kbd>+<kbd>B</kbd> in a terminal (when no block is selected; with one, it bookmarks the block), in an editor and in the panel itself. In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in an editor beside the terminal, and <kbd>Esc</kbd> returns to the terminal. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (in an editor or in the panel) puts the keyboard in the search field above the files: <kbd>↓</kbd> moves into the results, <kbd>Enter</kbd> opens the first one, <kbd>Esc</kbd> clears the field and a second <kbd>Esc</kbd> returns to the terminal.
+<kbd>⌘</kbd>+<kbd>\\</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> (Windows, Linux) shows or hides the [project explorer](./files.md) beside the terminal, and so does <kbd>Mod</kbd>+<kbd>B</kbd> in a terminal (when no block is selected; with one, it bookmarks the block), in an editor and in the panel itself. In its tree the arrow keys move and expand folders, <kbd>Enter</kbd> opens a file in an editor beside the terminal, and <kbd>Esc</kbd> returns to the terminal. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (in a terminal, an editor or the panel) puts the keyboard in the search field above the files: <kbd>↓</kbd> moves into the results, <kbd>Enter</kbd> opens the first one, <kbd>Esc</kbd> clears the field and a second <kbd>Esc</kbd> returns to the terminal.
 
 ## File explorer
 

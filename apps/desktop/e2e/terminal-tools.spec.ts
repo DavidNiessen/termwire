@@ -597,7 +597,7 @@ test('renders finished commands as blocks above the prompt', async ({ page, isMo
   await page.keyboard.press('Escape');
 
   // Find goes through the blocks.
-  await page.keyboard.press('Control+Shift+f');
+  await page.keyboard.press('Control+f');
   await page.getByRole('textbox', { name: 'Search output' }).fill('Welcome');
   await expect(page.getByText('1/1', { exact: true })).toBeVisible();
   await expect(page.locator('.vp-card-current')).toHaveText('Welcome');
@@ -1008,7 +1008,7 @@ test('shows the header of a running command whose output fills the screen', asyn
   await expect(header).toContainText('tail -f /var/log/syslog', { timeout: 15_000 });
   await page.screenshot({ path: 'test-results/live-header.png' });
   // Find reaches the running command's output in the terminal.
-  await page.keyboard.press('Control+Shift+f');
+  await page.keyboard.press('Control+f');
   await page.getByRole('textbox', { name: 'Search output' }).fill('log line 3');
   await expect(page.getByText(/^\d+\/\d+$/)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -1455,7 +1455,7 @@ test('input position: pinned to the top lists the blocks under the prompt, newes
   await expect(selected).toHaveCount(0);
 
   // Find reaches the blocks under the prompt.
-  await page.keyboard.press('Control+Shift+f');
+  await page.keyboard.press('Control+f');
   await page.getByRole('textbox', { name: 'Search output' }).fill('Welcome');
   await expect(page.getByText('1/1', { exact: true })).toBeVisible();
   await expect(page.locator('.vp-card-current')).toBeInViewport();

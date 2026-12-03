@@ -105,11 +105,15 @@ describe('shortcuts', () => {
     // As in VS Code's terminal: Ctrl+F finds (not readline's forward-char).
     expect(actionFor(ctrlF, buildKeymap(false), false, 'terminal')).toBe('search');
     const editor = buildKeymap(false, {}, true);
-    expect(editor.search).toEqual(['Ctrl+F', 'Ctrl+Shift+F']);
+    expect(editor.search).toEqual(['Ctrl+F']);
     expect(actionFor(ctrlF, editor, false, 'terminal')).toBe('search');
     // A changed shortcut is kept as set; macOS has ⌘F already.
     expect(buildKeymap(false, { search: ['Ctrl+Shift+F'] }, true).search).toEqual(['Ctrl+Shift+F']);
-    expect(buildKeymap(true, {}, true).search).toEqual(['Mod+F', 'Mod+Shift+F']);
+    expect(buildKeymap(true, {}, true).search).toEqual(['Mod+F']);
+    // Ctrl+Shift+F is Find in files, not the terminal's search.
+    const ctrlShiftF = key('F', 'KeyF', { ctrlKey: true, shiftKey: true });
+    expect(actionFor(ctrlShiftF, editor, false, 'terminal')).toBeNull();
+    expect(actionFor(ctrlShiftF, editor, false, 'editor')).toBe('findInFiles');
     expect(actionFor(key('b', 'KeyB', { ctrlKey: true }), editor, false, 'terminal')).toBe(
       'bookmarkBlock',
     );
