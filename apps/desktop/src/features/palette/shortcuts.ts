@@ -13,7 +13,7 @@
  */
 import { create } from 'zustand';
 
-export type ShortcutGroup = 'tabs' | 'app' | 'terminal' | 'workspaces' | 'editor';
+export type ShortcutGroup = 'tabs' | 'app' | 'navigation' | 'terminal' | 'workspaces' | 'editor';
 
 /**
  * `global` shortcuts work everywhere; `terminal` ones only while a terminal has focus (they
@@ -52,6 +52,9 @@ export type ShortcutId =
   | 'sidePanel'
   | 'settings'
   | 'lock'
+  | 'nextRegion'
+  | 'prevRegion'
+  | 'focusExplorer'
   | 'search'
   | 'clear'
   | 'historySearch'
@@ -224,6 +227,32 @@ export const SHORTCUTS: Shortcut[] = [
   },
   { id: 'settings', label: 'shortcuts.settings', group: 'app', scope: 'global', ...both('Mod+,') },
   { id: 'lock', label: 'shortcuts.lock', group: 'app', scope: 'global', ...both('Mod+Shift+L') },
+  // Keyboard navigation: F6 moves between the window's regions (tab bar, project explorer,
+  // panes, side panel), as in VS Code and browsers; function keys never reach a shell.
+  {
+    id: 'nextRegion',
+    label: 'shortcuts.nextRegion',
+    group: 'navigation',
+    scope: 'global',
+    ...both('F6'),
+  },
+  {
+    id: 'prevRegion',
+    label: 'shortcuts.prevRegion',
+    group: 'navigation',
+    scope: 'global',
+    ...both('Shift+F6'),
+  },
+  // The keyboard into the project explorer (opened if needed). Its toggle keys leave the
+  // keyboard where it is.
+  {
+    id: 'focusExplorer',
+    label: 'shortcuts.focusExplorer',
+    group: 'navigation',
+    scope: 'global',
+    apple: ['Mod+Shift+F6'],
+    other: ['Ctrl+Shift+F6'],
+  },
   // Terminal
   {
     id: 'search',
@@ -577,7 +606,14 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'askAi', label: 'shortcuts.askAi', group: 'editor', scope: 'editor', ...both('Mod+I') },
 ];
 
-export const SHORTCUT_GROUPS: ShortcutGroup[] = ['tabs', 'app', 'terminal', 'workspaces', 'editor'];
+export const SHORTCUT_GROUPS: ShortcutGroup[] = [
+  'tabs',
+  'app',
+  'navigation',
+  'terminal',
+  'workspaces',
+  'editor',
+];
 
 /** User overrides: action id → bindings (an empty list disables the action). */
 export type ShortcutOverrides = Partial<Record<ShortcutId, string[]>>;

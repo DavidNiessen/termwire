@@ -2213,7 +2213,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         const key = selectedCardRef.current;
         if (key === null) {
           if (!atPrompt) return false;
-          useExplorer.getState().toggle(true);
+          // The keyboard stays in the terminal (F6 or "Focus project explorer" moves it there).
+          useExplorer.getState().toggle();
           return true;
         }
         setBookmarks((cur) => {
@@ -2287,7 +2288,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         return true;
       }
       case 'fileExplorer':
-        useExplorer.getState().toggle(true);
+        useExplorer.getState().toggle();
         return true;
       case 'composer':
         if (!atPrompt) return false;

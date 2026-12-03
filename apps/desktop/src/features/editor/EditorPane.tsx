@@ -166,10 +166,15 @@ export function distinctFolders(docs: EditorDoc[]): Record<string, string> {
 }
 
 /** Opens the project explorer on `view`, or closes it if it shows that view already. */
-function toggleExplorer(view: ExplorerView): void {
+/**
+ * Shows the project explorer's view `view`, or hides the explorer when it shows it. With
+ * `focus` (the view keys, as in VS Code) the keyboard moves into it; the sidebar key leaves the
+ * keyboard in the editor.
+ */
+function toggleExplorer(view: ExplorerView, focus = true): void {
   const e = useExplorer.getState();
   if (e.open && e.view === view) e.setOpen(false);
-  else e.show(view, true);
+  else e.show(view, focus);
 }
 
 // --- Menus ------------------------------------------------------------------------------------
@@ -887,6 +892,8 @@ export function EditorPane({
         break;
       }
       case 'toggleSidebar':
+        toggleExplorer('files', false);
+        break;
       case 'explorer':
         toggleExplorer('files');
         break;

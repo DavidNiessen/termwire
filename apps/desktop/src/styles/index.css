@@ -1447,3 +1447,30 @@
   backdrop-filter: blur(28px) saturate(180%);
   box-shadow: var(--shadow);
 }
+
+/*
+ * Where the keyboard went after F6 or a pane key: an accent outline over the region or pane
+ * that fades out (see features/focus/regions.ts). Reduced motion: shown without fading.
+ */
+.focus-flash {
+  position: fixed;
+  z-index: 70;
+  pointer-events: none;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  animation: focus-flash 0.9s ease-out forwards;
+}
+@keyframes focus-flash {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .focus-flash {
+    animation: none !important;
+  }
+}

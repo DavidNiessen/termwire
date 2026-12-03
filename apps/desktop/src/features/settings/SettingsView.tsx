@@ -1018,6 +1018,24 @@ function Shortcuts() {
             <KeyCaps binding="→" />
           </span>
         </Row>
+        {/* Keyboard navigation (docs/guide/keyboard-shortcuts.md#keyboard-navigation). */}
+        <Row label={t('settings.shortcutArrows')}>
+          <span className="flex gap-2">
+            <KeyCaps binding="←" />
+            <KeyCaps binding="→" />
+            <KeyCaps binding="↑" />
+            <KeyCaps binding="↓" />
+          </span>
+        </Row>
+        <Row label={t('settings.shortcutCloseFocusedTab')}>
+          <KeyCaps binding="Delete" />
+        </Row>
+        <Row label={t('settings.shortcutMenu')}>
+          <KeyCaps binding="Shift+F10" />
+        </Row>
+        <Row label={t('settings.shortcutBackToPane')}>
+          <KeyCaps binding="Esc" />
+        </Row>
       </Card>
       {Object.keys(overrides).length > 0 ? (
         <Button variant="ghost" onClick={() => replace({})}>

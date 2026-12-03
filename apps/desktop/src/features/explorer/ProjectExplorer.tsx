@@ -62,6 +62,7 @@ import { parentDir } from '../sftp/paths';
 import { terminalCwd, useTerminalCwd } from '../terminal/cwdStore';
 import { sourcesOf } from '../terminal/fileLinks';
 import { sendInput, terminalRegistry } from '../terminal/registry';
+import { arrowFocus } from '../focus/arrowFocus';
 import { focusPaneElement } from '../workspaces/paneFocus';
 import { explorerOwner } from './context';
 import { entryMenu } from './entryMenu';
@@ -610,9 +611,13 @@ export function ProjectExplorer({ className }: { className?: string }) {
       ref={panel}
       className={cn('bg-surface-1/60 flex min-h-0 flex-col', className)}
     >
+      {/* The views in it take the keyboard, not the list itself. */}
+      {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus */}
       <div
         role="tablist"
         aria-label={t('explorer.label')}
+        // ←/→ move between the views (Enter or Space shows one).
+        onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[role="tab"]', 'horizontal')}
         className="flex h-11 shrink-0 items-center gap-0.5 border-b border-[var(--border)] px-2"
       >
         <ViewTab
@@ -686,6 +691,9 @@ export function ExplorerSidebar() {
   return (
     <div
       ref={ref}
+      // F6 comes here (features/focus): back to where the keyboard was in it, else the tree.
+      data-region="explorer"
+      data-region-target='[role="tree"] [role="treeitem"][tabindex="0"], [role="tree"], [role="tab"][aria-selected="true"]'
       className="relative flex shrink-0 border-r border-[var(--border)]"
       style={{ width }}
     >

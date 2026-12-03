@@ -83,7 +83,8 @@ import { useTabRestore } from '../features/terminal/restore';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/terminal/settings';
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
 import { useTabTitles } from '../features/terminal/tabTitle';
-import { useTerminalFocusReturn } from '../features/terminal/focusReturn';
+import { toggleSettings, useFocusReturn } from '../features/focus/focusReturn';
+import { cycleRegion, flashPane, focusProjectExplorer, inOverlay } from '../features/focus/regions';
 import { setBroadcast } from '../features/workspaces/broadcast';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
 import { focusedPane, terminalOfTab } from '../features/workspaces/paneFocus';
@@ -231,17 +232,20 @@ function useShortcuts(onLock: () => void) {
         case 'nextPane':
         case 'prevPane': {
           const ws = activeSplit();
-          if (ws) s.cyclePane(ws.id, action === 'nextPane' ? 1 : -1);
-          else handled = false;
+          if (ws) {
+            s.cyclePane(ws.id, action === 'nextPane' ? 1 : -1);
+            flashPane(ws.id);
+          } else handled = false;
           break;
         }
-        // Pane keys only act in a split; elsewhere the key goes to the terminal.
+        // Pane keys only act in a split with a pane that way; elsewhere the key goes to the
+        // terminal (word movement), the editor or the file list.
         case 'focusPaneLeft':
         case 'focusPaneRight':
         case 'focusPaneUp':
         case 'focusPaneDown': {
           const ws = activeSplit();
-          if (ws) s.focusDirection(ws.id, PANE_DIRECTION[action]);
+          if (ws && s.focusDirection(ws.id, PANE_DIRECTION[action])) flashPane(ws.id);
           else handled = false;
           break;
         }
@@ -307,7 +311,16 @@ function useShortcuts(onLock: () => void) {
           onLock();
           break;
         case 'settings':
-          s.setSection('settings');
+          toggleSettings();
+          break;
+        // F6 / Shift+F6: the next or previous region of the window (dialogs keep the keyboard).
+        case 'nextRegion':
+        case 'prevRegion':
+          if (inOverlay(document.activeElement)) handled = false;
+          else cycleRegion(action === 'nextRegion' ? 1 : -1);
+          break;
+        case 'focusExplorer':
+          handled = focusProjectExplorer();
           break;
         case 'broadcast': {
           const ws = activeSplit();
@@ -402,7 +415,8 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
             (tab.kind === 'terminal' || tab.kind === 'workspace' || tab.kind === 'editor') ? (
               <ExplorerSidebar />
             ) : null}
-            <div className="min-w-0 flex-1">
+            {/* The tab's panes: F6 gives the keyboard to the focused one (features/focus). */}
+            <div className="min-w-0 flex-1" data-region="main" data-region-tab={tab.id}>
               {tab.kind === 'terminal' ? (
                 // A tab or pane dragged onto a plain terminal tab splits it.
                 <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="h-full">
@@ -431,6 +445,7 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
               // Beside the terminal on wide windows; over it on narrow ones, where the terminal
               // would otherwise be squeezed to a few columns.
               <div
+                data-region="sidePanel"
                 className={cn(
                   'flex',
                   bp !== 'desktop' && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl',
@@ -472,11 +487,15 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
             onVaultFlow={onVaultFlow}
             onStatus={onStatus}
           />
-          <div className="min-w-0 flex-1">
+          {/* The section (F6 and the Home tab give it the keyboard; Tab moves on into it). */}
+          <div className="min-w-0 flex-1 outline-none" data-region="main" tabIndex={-1}>
             <SectionView status={status} onStatus={onStatus} onImport={() => setImportOpen(true)} />
           </div>
           {showInspector && bp === 'desktop' ? (
-            <aside className="border-border bg-surface-1 glass animate-slide-in-right w-[380px] shrink-0 border-l">
+            <aside
+              data-region="inspector"
+              className="border-border bg-surface-1 glass animate-slide-in-right w-[380px] shrink-0 border-l"
+            >
               <Inspector />
             </aside>
           ) : null}
@@ -929,7 +948,7 @@ export function Shell(props: ShellProps) {
   const platform = usePlatform();
   useShortcuts(props.onLock);
   useTerminalSettingsMigration();
-  useTerminalFocusReturn();
+  useFocusReturn();
   useTabRestore();
   useTabTitles();
   useProfileSetup(platform.localTerminal);
