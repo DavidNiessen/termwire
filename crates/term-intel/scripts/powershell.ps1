@@ -125,7 +125,13 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   if (Get-Command PSConsoleHostReadLine -ErrorAction Ignore) {
     $Global:__VpReadLine = $function:PSConsoleHostReadLine
     function Global:PSConsoleHostReadLine {
-      if ($env:TERMWIRE_PROMPT -eq '1') { try { [Console]::Write((__VpCtx)) } catch {} }
+      # Asked again only after a command ran or in another folder: Enter on an empty line (also
+      # held down) does not wait for git.
+      $k = "$Global:__VpHist|$($executionContext.SessionState.Path.CurrentLocation)"
+      if ($env:TERMWIRE_PROMPT -eq '1' -and $k -ne $Global:__VpCtxAt) {
+        $Global:__VpCtxAt = $k
+        try { [Console]::Write((__VpCtx)) } catch {}
+      }
       $line = (& $Global:__VpReadLine) -join ''
       $Global:__VpExit = $global:LASTEXITCODE
       $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
