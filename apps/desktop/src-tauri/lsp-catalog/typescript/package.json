@@ -1,0 +1,7 @@
+{
+  "name": "termwire-lsp-typescript",
+  "private": true,
+  "description": "The typescript language server as Termwire installs it (npm ci with the lockfile next to this file).",
+  "license": "GPL-3.0-or-later",
+  "dependencies": { "typescript-language-server": "6.1.0", "typescript": "6.0.3" }
+}

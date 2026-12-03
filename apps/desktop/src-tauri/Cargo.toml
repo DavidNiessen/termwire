@@ -32,6 +32,8 @@ sftp-engine = { path = "../../../crates/sftp-engine" }
 hw-keys = { path = "../../../crates/hw-keys" }
 serial-io = { path = "../../../crates/serial-io" }
 local-ai = { path = "../../../crates/local-ai", default-features = false }
+# Managed language servers (lsp/install.rs): the same pinned, verifying downloader.
+verified-download = { path = "../../../crates/verified-download" }
 
 tauri = { version = "2", features = ["isolation"] }
 tauri-plugin-opener = "2"
@@ -110,6 +112,13 @@ rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux"))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+
+[dev-dependencies]
+hex = "0.4"
+sha2 = "0.10"
+url = "2"
+verified-download = { path = "../../../crates/verified-download", features = ["test-util"] }
+wiremock = "0.6"
 
 [features]
 default = ["local-ai"]
