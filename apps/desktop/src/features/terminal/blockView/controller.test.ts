@@ -168,6 +168,15 @@ describe('block view', () => {
     expect(s.shown()).toBe('$');
   });
 
+  it('shows a new line put into the command with Alt+Enter right away', async () => {
+    const s = setup(6);
+    await s.write(`${A}$ ${B}`);
+    await s.write('echo a');
+    s.t.input('\x1b\r');
+    await s.write('\r\n> ');
+    expect(s.shown()).toBe('$ echo a\n>');
+  });
+
   it('shows a password prompt right after Enter', async () => {
     const s = setup(6);
     await s.write(`${A}$ ${B}`);

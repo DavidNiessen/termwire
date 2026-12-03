@@ -866,7 +866,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   // Enter at the prompt: the live part stays as it is for a moment (see `starting`).
   disposables.push(
     term.onData((data) => {
-      if (!data.includes('\r') || starting || hold || background) return;
+      // Not Alt+Enter (a new line in the command) or a key sequence with a CR in it.
+      if (!data.endsWith('\r') || data.includes('\x1b') || starting || hold || background) return;
       const buf = term.buffer.active;
       if (buf.type !== 'normal' || mode() !== 'blocks') return;
       const blocks = deps.tracker.blocks();
