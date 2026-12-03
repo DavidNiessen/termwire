@@ -31,3 +31,29 @@ test('pairing a device and exporting a backup ask for proof first', async ({ pag
   await exportDialog.getByLabel('Master password').fill('password');
   await expect(exportDialog.getByRole('button', { name: 'Export' })).toBeEnabled();
 });
+
+test('restoring a backup from settings locks the vault and opens it as a new one', async ({
+  page,
+}) => {
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('button', { name: /api-prod-eu-1/ }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Sync & backup' }).first().click();
+  await expect(page.getByText(/file becomes a new, separate vault/)).toBeVisible();
+
+  // The core restores only with no vault open: the button locks this one first and shows
+  // the restore screen, the same as the vault switcher's "Restore from backup".
+  await page.getByRole('button', { name: 'Restore from backup' }).click();
+  await expect(page.getByRole('heading', { name: 'Restore an encrypted backup' })).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __mockOpenPath: string }).__mockOpenPath = '/backups/vault.termwire';
+  });
+  await page.getByLabel('Vault name').fill('from-backup');
+  await page.getByLabel('File passphrase').fill('a long passphrase');
+  await page.getByRole('button', { name: 'Choose backup…' }).click();
+
+  // The file is opened as a new vault; the one that was open is left as it was.
+  await expect(page.getByRole('button', { name: 'Vault from-backup: switch vault' })).toBeVisible();
+});
