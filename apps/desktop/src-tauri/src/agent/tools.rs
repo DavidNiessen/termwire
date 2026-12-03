@@ -364,7 +364,7 @@ const DEFS: &[Def] = &[
                       minutes). Accepting changes the document without saving it. Send either \
                       content (the whole new text) or edits (search/replace pairs applied in \
                       order; each search text must occur exactly once, so include enough \
-                      context). Returns accepted, rejected or timed out, and whether the user \
+                      context; edits need a read_editor_file of the file first). Returns accepted, rejected or timed out, and whether the user \
                       saved.",
         changes: true,
         destructive: true,

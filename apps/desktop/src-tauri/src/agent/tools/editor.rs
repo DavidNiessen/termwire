@@ -593,14 +593,20 @@ fn lf(text: &str) -> Cow<'_, str> {
 }
 
 /// The text after `change` (line breaks as `\n`, like `current`).
-pub fn apply_change(current: &str, change: &Change) -> Result<String, String> {
+///
+/// `view` is the text the agent was shown when secrets are masked (see [`mask_text`]). Search
+/// texts are then matched against it, so whether one occurs, or occurs more than once, says
+/// nothing about the masked parts the agent was not shown.
+pub fn apply_change(current: &str, view: Option<&str>, change: &Change) -> Result<String, String> {
     let next = match change {
         Change::Content(c) => lf(c).into_owned(),
         Change::Edits(edits) => {
             let mut text = current.to_owned();
+            let mut shown = view.map(str::to_owned);
             for (i, e) in edits.iter().enumerate() {
                 let (search, replace) = (lf(&e.search), lf(&e.replace));
-                match text.match_indices(search.as_ref()).take(2).count() {
+                let seen = shown.as_deref().unwrap_or(&text);
+                match seen.match_indices(search.as_ref()).take(2).count() {
                     0 => {
                         return Err(format!(
                             "edit {}: the search text does not occur in the file's current text \
@@ -608,7 +614,7 @@ pub fn apply_change(current: &str, change: &Change) -> Result<String, String> {
                             i + 1
                         ));
                     }
-                    1 => text = text.replacen(search.as_ref(), &replace, 1),
+                    1 => {}
                     _ => {
                         return Err(format!(
                             "edit {}: the search text occurs more than once; include more of \
@@ -616,6 +622,20 @@ pub fn apply_change(current: &str, change: &Change) -> Result<String, String> {
                             i + 1
                         ));
                     }
+                }
+                // With masking, the search text occurs once in what the agent saw; it must
+                // also occur once in the real text. One message for every other case, so it
+                // does not tell whether a masked secret contains the search text.
+                if shown.is_some() && text.match_indices(search.as_ref()).take(2).count() != 1 {
+                    return Err(format!(
+                        "edit {}: the search text touches text that was masked when you read \
+                         the file; send the whole new text as content instead",
+                        i + 1
+                    ));
+                }
+                text = text.replacen(search.as_ref(), &replace, 1);
+                if let Some(s) = shown.as_mut() {
+                    *s = s.replacen(search.as_ref(), &replace, 1);
                 }
                 if text.len() > MAX_PROPOSAL_BYTES {
                     return Err(format!(
@@ -635,6 +655,15 @@ pub fn apply_change(current: &str, change: &Change) -> Result<String, String> {
         return Err("the proposal does not change the file".into());
     }
     Ok(next)
+}
+
+/// `text` with secrets masked line by line, as [`slice_lines`] shows it with `mask`.
+pub fn mask_text(text: &str) -> String {
+    let mut in_key = false;
+    text.split('\n')
+        .map(|l| mask_line(&mut in_key, l))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 // --- Reading ------------------------------------------------------------------------------------
@@ -1075,14 +1104,15 @@ impl AgentHandler {
                 let open: Vec<Target> = open.into_iter().map(|(_, t)| t).collect();
                 let target = scope.find(&open, &a.file, a.host.as_deref(), true)?;
                 // Whether search texts occur would tell what a file contains that the agent
-                // was not allowed to read.
-                if !target.scoped
-                    && matches!(change, Change::Edits(_))
+                // was not allowed to read (or read only with secrets masked), on any host:
+                // without a read first, propose_edit would be a way to read files with no
+                // approval and no masking.
+                if matches!(change, Change::Edits(_))
                     && !self.state.has_read(connection, &target.file)
                 {
                     return Err(format!(
-                        "'{}' is not on a saved host: read it with read_editor_file first (the \
-                         user approves that), or send the whole new text as content",
+                        "read '{}' with read_editor_file first, or send the whole new text as \
+                         content",
                         target.file.path
                     ));
                 }
@@ -1228,7 +1258,8 @@ impl AgentHandler {
                         "the file is read-only in the editor (too large, or not text)".into(),
                     );
                 }
-                let text = apply_change(&current.text, &change)?;
+                let view = redact.then(|| mask_text(&current.text));
+                let text = apply_change(&current.text, view.as_deref(), &change)?;
                 self.show_window(false);
                 let op = EditorOp::Propose {
                     file: target.file.clone(),
@@ -1471,26 +1502,54 @@ mod tests {
         let text = "fn a() {}\nfn b() {}\n";
         let change = Change::Edits(vec![edit("fn a()", "fn alpha()"), edit("alpha", "first")]);
         assert_eq!(
-            apply_change(text, &change),
+            apply_change(text, None, &change),
             Ok("fn first() {}\nfn b() {}\n".to_owned())
         );
         let twice = Change::Edits(vec![edit("fn", "def")]);
-        assert!(apply_change(text, &twice).is_err_and(|e| e.contains("more than once")));
+        assert!(apply_change(text, None, &twice).is_err_and(|e| e.contains("more than once")));
         let missing = Change::Edits(vec![edit("fn a()", "x"), edit("zzz", "y")]);
-        assert!(apply_change(text, &missing).is_err_and(|e| e.starts_with("edit 2")));
+        assert!(apply_change(text, None, &missing).is_err_and(|e| e.starts_with("edit 2")));
         // Windows line endings from the agent match the document's `\n`.
         let crlf = Change::Edits(vec![edit("{}\r\nfn b", "{}\r\n\r\nfn b")]);
         assert_eq!(
-            apply_change(text, &crlf),
+            apply_change(text, None, &crlf),
             Ok("fn a() {}\n\nfn b() {}\n".to_owned())
         );
         assert_eq!(
-            apply_change(text, &Change::Content("x\r\ny".into())),
+            apply_change(text, None, &Change::Content("x\r\ny".into())),
             Ok("x\ny".to_owned())
         );
         assert!(
-            apply_change(text, &Change::Content(text.into()))
+            apply_change(text, None, &Change::Content(text.into()))
                 .is_err_and(|e| e.contains("does not change"))
+        );
+    }
+
+    #[test]
+    fn masked_secrets_cannot_be_probed_with_edits() {
+        let text = "user=me\npassword=hunter2\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaA\n\
+                    -----END OPENSSH PRIVATE KEY-----\n";
+        let view = mask_text(text);
+        assert!(!view.contains("hunter2") && !view.contains("b3Bl"));
+        // A right and a wrong guess at a masked secret get the same answer.
+        for (right, wrong) in [
+            ("password=hunter2", "password=zzzzzzz"),
+            ("b3Bl", "zzzz"),
+            ("KEY-----\nb3Bl", "KEY-----\nzzzz"),
+        ] {
+            let probe =
+                |s: &str| apply_change(text, Some(&view), &Change::Edits(vec![edit(s, "x")]));
+            assert!(probe(right).is_err());
+            assert_eq!(probe(right), probe(wrong), "{right}");
+        }
+        // Text the agent saw can still be edited, and the secrets stay as they were.
+        assert_eq!(
+            apply_change(
+                text,
+                Some(&view),
+                &Change::Edits(vec![edit("user=me", "user=you")])
+            ),
+            Ok(text.replace("user=me", "user=you"))
         );
     }
 
@@ -1498,7 +1557,7 @@ mod tests {
     fn edits_cannot_grow_past_the_limit() {
         let text = "a".repeat(MAX_PROPOSAL_BYTES - 10) + "X";
         let change = Change::Edits(vec![edit("X", &"b".repeat(100))]);
-        assert!(apply_change(&text, &change).is_err_and(|e| e.contains("larger")));
+        assert!(apply_change(&text, None, &change).is_err_and(|e| e.contains("larger")));
     }
 
     #[test]
