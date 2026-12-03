@@ -230,7 +230,7 @@ const VITALS_INTERVAL_MS = 5000;
 /** Keys that only modify others. */
 /**
  * Termwire's prompt: lines between the chips and the line typed on (the scripts print a line
- * for the chips and one of space, as Warp spaces them).
+ * for the chips and one of space).
  */
 const CHIP_ROWS = 2;
 
@@ -248,7 +248,7 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'A
 const LIVE_TOP_PADDING = 8;
 const LIVE_PADDING = 22;
 /**
- * At the prompt the live part grows with the command (as Warp's input does) up to this many
+ * At the prompt the live part grows with the command up to this many
  * rows, or this share of the pane when that is less (but never under `LIVE_MIN_ROWS`); a
  * taller command scrolls inside it.
  */
@@ -1076,7 +1076,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             : { ...c, branch },
         );
         let next = [...cardsRef.current];
-        // Background output in a row is one block, as in Warp (processes may mix in it).
+        // Background output in a row is one block (processes may mix in it).
         const prev = next[next.length - 1];
         const [first, ...others] = added;
         if (prev?.kind === 'background' && first?.kind === 'background') {
@@ -1266,7 +1266,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       lastTypedRef.current = Date.now();
       lastSentRef.current = lastTypedRef.current;
       // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
-      // bottom (as Warp's input does).
+      // bottom.
       if (selectedCardRef.current !== null) {
         selectedCardRef.current = null;
         setSelectedCard(null);
@@ -1282,7 +1282,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Typing or pasting edits the line again: an answer under it no longer applies.
       setInlineAi(null);
       if (data === '\r') aiArmedRef.current = false;
-      // Enter runs the line: the view goes back down to the prompt, as in Warp.
+      // Enter runs the line: the view goes back down to the prompt.
       if (data.includes('\r')) jumpToPromptRef.current();
       ac.noteInput(data);
       // Enter: the line as coloured now is the command that runs.
@@ -1455,7 +1455,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       if (ac.handleKey(e)) return false;
       if (e.type !== 'keydown') return true;
-      // ↑ at an empty prompt opens the command history, as in Warp (Settings → Terminal);
+      // ↑ at an empty prompt opens the command history (Settings → Terminal);
       // with a command typed, or in a command of several lines, ↑ stays the shell's.
       if (
         settingsRef.current.historyOnArrowUp &&
@@ -2436,7 +2436,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       '--vp-bg': solidColor(th.background) ?? undefined,
       '--vp-fail': solidColor(th.red) ?? '#f2687a',
       '--vp-sep': solidColor(th.foreground) ?? '#888888',
-      // The selected block, in the theme's blue as Warp's selection.
+      // The selected block, in the theme's blue.
       '--vp-select': solidColor(th.blue) ?? '#3b82f6',
       '--vp-bookmark': solidColor(th.yellow) ?? '#e5b84a',
     } as CSSProperties;
@@ -2447,7 +2447,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const held = blockMode ? heldPrompt : null;
   /**
    * At the prompt, the live part is as tall as the rows the prompt and the command use (its
-   * chips, its lines, a completion list the shell prints under it), as Warp's input is.
+   * chips, its lines, a completion list the shell prints under it).
    */
   const inputRows = blockMode && atPrompt && !held && !running;
   const liveContent =
@@ -2486,7 +2486,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const shownCards = useMemo(() => (pinTop ? [...cards].reverse() : cards), [cards, pinTop]);
   /**
    * At the prompt, the line being typed stays at the bottom (the top, pinned there) while the
-   * blocks scroll, as Warp's input does (not while a command runs: its output is the live part
+   * blocks scroll (not while a command runs: its output is the live part
    * then).
    */
   const stickyPrompt =
@@ -3912,7 +3912,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  // Over a block: its menu (as in Warp); elsewhere the terminal's.
+                  // Over a block: its menu; elsewhere the terminal's.
                   const el = (e.target as HTMLElement).closest<HTMLElement>(
                     '[data-testid="block-card"]',
                   );
