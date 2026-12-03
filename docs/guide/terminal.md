@@ -161,9 +161,20 @@ A slim bar under the terminal shows the working directory (click it to copy the 
 
 On Linux hosts (and local shells on Linux) it also shows **host vitals**: the load average, CPU use, memory in use, how full the disk of the working directory is and how long the machine has been up. A value turns amber from 80 % and red from 95 %; hover over it for the details. Termwire reads them every five seconds from `/proc` over the session's own SFTP channel, only while the tab is on screen, so nothing is run on the server. The disk needs an SFTP server with the `statvfs` extension (OpenSSH has it). Turn them off with **Host vitals** in the same settings.
 
-## History search
+## Command history
 
-<kbd>Ctrl</kbd>+<kbd>R</kbd> opens a search over every command you ran on this host, newest and most frequent first, matching words in any order and fuzzy abbreviations. <kbd>Enter</kbd> puts the command on the prompt to edit, <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it. While a command or a full-screen program runs, <kbd>Ctrl</kbd>+<kbd>R</kbd> goes to it as usual.
+Press <kbd>↑</kbd> at an empty prompt and, as in Warp, the commands you ran open in a list right at the prompt — above it when the prompt is at the bottom of the pane, with the most recent command nearest to it and already chosen. The list holds this session's commands and the history Termwire keeps for the host (the commands its sessions ran, and the shell's own history when you [import it](/guide/hosts-and-groups#shell-integration-os-detection-and-history-import)), each command once. Next to a command you see when it last ran, its exit status when it failed (✗) and the folder it ran in when that is not the one you are in.
+
+| Keys                               | What they do                                                         |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| <kbd>↑</kbd> / <kbd>↓</kbd>        | Older / newer command (<kbd>↓</kbd> past the newest closes the list) |
+| Typing                             | Filters the list: words in any order and fuzzy abbreviations         |
+| <kbd>Enter</kbd> or <kbd>Tab</kbd> | Puts the command on the prompt; press <kbd>Enter</kbd> again to run  |
+| <kbd>Mod</kbd>+<kbd>Enter</kbd>    | Runs the command at once                                             |
+| <kbd>Shift</kbd>+<kbd>Delete</kbd> | Removes the command from the history                                 |
+| <kbd>Esc</kbd>                     | Closes the list and leaves the prompt as it was                      |
+
+Clicking a command puts it on the prompt too. <kbd>Ctrl</kbd>+<kbd>R</kbd> opens the same list, filtered by what you have typed. With a command typed, <kbd>↑</kbd> is the shell's (moving through a multi-line command, or the shell's own history), and while a command or a full-screen program runs, <kbd>↑</kbd> and <kbd>Ctrl</kbd>+<kbd>R</kbd> go to it as usual. The list needs [shell integration](#shell-integration) to know where the prompt is. If you prefer the shell's <kbd>↑</kbd> everywhere, turn off **↑ opens history** in **Settings → Terminal → Suggestions**.
 
 ## Hint mode
 

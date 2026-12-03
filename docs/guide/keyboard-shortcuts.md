@@ -45,7 +45,7 @@ The pinned Home tab counts as tab 1. **New terminal tab** opens a local shell (i
 
 | Action                        | Windows / Linux                                                             | macOS                                                   |
 | ----------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Search command history        | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
+| Command history               | <kbd>Ctrl</kbd>+<kbd>R</kbd>                                                | <kbd>⌃</kbd>+<kbd>R</kbd>                               |
 | Show suggestions              | <kbd>Ctrl</kbd>+<kbd>Space</kbd>                                            | <kbd>⌃</kbd>+<kbd>Space</kbd>                           |
 | Ask AI for a command          | <kbd>Ctrl</kbd>+<kbd>&#96;</kbd>                                            | <kbd>⌃</kbd>+<kbd>&#96;</kbd>                           |
 | Command editor                | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                               | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>E</kbd>                  |
@@ -62,13 +62,14 @@ The pinned Home tab counts as tab 1. **New terminal tab** opens a local shell (i
 
 While typing a command:
 
-| Key                                                               | Action                                     |
-| ----------------------------------------------------------------- | ------------------------------------------ |
-| <kbd>Tab</kbd>                                                    | Insert the selected suggestion             |
-| <kbd>↑</kbd> / <kbd>↓</kbd>                                       | Choose a suggestion (while the list shows) |
-| <kbd>→</kbd> or <kbd>End</kbd>                                    | Accept the grey inline suggestion          |
-| <kbd>Ctrl</kbd>+<kbd>→</kbd> (<kbd>⌥</kbd>+<kbd>→</kbd> on macOS) | Accept its next word                       |
-| `# what you want` + <kbd>Enter</kbd>                              | Ask the local AI for a command             |
+| Key                                                               | Action                                                             |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------ |
+| <kbd>Tab</kbd>                                                    | Insert the selected suggestion                                     |
+| <kbd>↑</kbd> / <kbd>↓</kbd>                                       | Choose a suggestion (while the list shows)                         |
+| <kbd>↑</kbd> at an empty prompt                                   | Open the command history ([more](/guide/terminal#command-history)) |
+| <kbd>→</kbd> or <kbd>End</kbd>                                    | Accept the grey inline suggestion                                  |
+| <kbd>Ctrl</kbd>+<kbd>→</kbd> (<kbd>⌥</kbd>+<kbd>→</kbd> on macOS) | Accept its next word                                               |
+| `# what you want` + <kbd>Enter</kbd>                              | Ask the local AI for a command                                     |
 
 macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (start / end of line), <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (previous / next word), <kbd>⌘</kbd>+<kbd>⌫</kbd> (delete to the start of the line) and <kbd>⌥</kbd>+<kbd>⌫</kbd> (delete a word).
 

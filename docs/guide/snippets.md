@@ -49,7 +49,7 @@ Set a **startup snippet** on a host or group (SSH options) to run it automatical
 
 ## Command history
 
-When the remote shell reports its commands through [shell-integration sequences](/guide/hosts-and-groups#terminal-features), Termwire recognizes each command you run and keeps a per-host, frecency-ranked **history** in the encrypted vault. Browse it in the terminal side panel under **History**: click a command to insert it, double-click to run it. To start with the commands you already ran on a server, turn on [Import remote shell history](/guide/hosts-and-groups#shell-integration-os-detection-and-history-import).
+When the remote shell reports its commands through [shell-integration sequences](/guide/hosts-and-groups#terminal-features), Termwire recognizes each command you run and keeps a per-host, frecency-ranked **history** in the encrypted vault. Press <kbd>↑</kbd> at an empty prompt or <kbd>Ctrl</kbd>+<kbd>R</kbd> to pick a command from it at the prompt (see [Command history](/guide/terminal#command-history)), or browse it in the terminal side panel under **History**: click a command to insert it, double-click to run it. To start with the commands you already ran on a server, turn on [Import remote shell history](/guide/hosts-and-groups#shell-integration-os-detection-and-history-import).
 
 ## Autocomplete: deterministic, no AI
 
