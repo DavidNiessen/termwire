@@ -2,8 +2,9 @@
 /**
  * The browser tab's title, as a terminal would show it. Each time a page opens, its title is
  * typed in behind a prompt and a block cursor, the cursor blinks a few times, and the plain
- * title is left behind. Switching to another tab suspends the page like a shell job
- * ("[1]+ Stopped termwire"); coming back runs `fg` and types the title in again.
+ * title is left behind. Switching to another tab detaches the page like a tmux session
+ * ("Termwire [detached]", the page's name first so a narrow tab still says what it is); coming
+ * back runs `tmux a` and types the title in again.
  *
  * VitePress keeps writing the real title on navigation; a MutationObserver on <title> tells its
  * writes from ours, and each new real title starts the animation again. Nothing happens with
@@ -64,12 +65,15 @@ export function useTerminalTitle() {
     at(t, () => write(title));
   }
 
+  /** The page's own name: "Terminal" from "Terminal · Termwire", "Termwire" from the home page. */
+  const pageName = () => real.split(/ · | — /)[0]?.trim() || 'Termwire';
+
   function onVisibility() {
     if (document.hidden) {
       cancel();
-      write('[1]+  Stopped  termwire');
+      write(`${pageName()} [detached]`);
     } else {
-      play('fg');
+      play('tmux a');
     }
   }
 
