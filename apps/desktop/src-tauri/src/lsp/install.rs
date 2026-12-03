@@ -13,8 +13,9 @@
 //!   Leftovers of an interrupted install are deleted by the next one.
 //! * `.npm-cache/`: npm's cache during `npm ci` (deleted afterwards).
 //!
-//! npm runs with the managed Node.js only, from a clean environment: no user or global
-//! `.npmrc` (both point at an empty file in the staging folder), the registry pinned to
+//! npm runs with the managed Node.js only, from a clean environment: no user, global or project
+//! `.npmrc` (each an empty file of its own in the staging folder: npm refuses to load one file
+//! twice), the registry pinned to
 //! [`NPM_REGISTRY`], no install scripts, no audit or funding requests.
 
 use std::collections::HashMap;
@@ -632,9 +633,15 @@ impl Installer {
     ) -> Result<()> {
         std::fs::write(staging.join("package.json"), package_json)?;
         std::fs::write(staging.join("package-lock.json"), lockfile)?;
-        // Empty user, global and project configuration.
-        let npmrc = staging.join(".npmrc");
-        std::fs::write(&npmrc, "")?;
+        // Empty user, global and project configuration, each its own file (npm stops with
+        // "double-loading config" when two of them are the same file).
+        let npmrc = NpmConfig {
+            user: staging.join(".npmrc-user"),
+            global: staging.join(".npmrc-global"),
+        };
+        for f in [&npmrc.user, &npmrc.global, &staging.join(".npmrc")] {
+            std::fs::write(f, "")?;
+        }
         std::fs::create_dir_all(cache)?;
         let mut cmd = tokio::process::Command::new(node);
         cmd.arg(npm)
@@ -716,8 +723,14 @@ impl Installer {
     }
 }
 
+/// The (empty) user and global configuration files npm reads.
+struct NpmConfig {
+    user: PathBuf,
+    global: PathBuf,
+}
+
 /// The environment npm runs with.
-fn npm_env(node: &Path, npmrc: &Path, cache: &Path, home: &Path) -> Vec<(String, String)> {
+fn npm_env(node: &Path, npmrc: &NpmConfig, cache: &Path, home: &Path) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = NPM_ENV_PASS
         .iter()
         .filter_map(|k| std::env::var(k).ok().map(|v| ((*k).to_owned(), v)))
@@ -733,8 +746,8 @@ fn npm_env(node: &Path, npmrc: &Path, cache: &Path, home: &Path) -> Vec<(String,
         ("PATH".into(), joined.to_string_lossy().into_owned()),
         ("HOME".into(), s(home)),
         ("USERPROFILE".into(), s(home)),
-        ("npm_config_userconfig".into(), s(npmrc)),
-        ("npm_config_globalconfig".into(), s(npmrc)),
+        ("npm_config_userconfig".into(), s(&npmrc.user)),
+        ("npm_config_globalconfig".into(), s(&npmrc.global)),
         ("npm_config_registry".into(), NPM_REGISTRY.into()),
         ("npm_config_cache".into(), s(cache)),
         ("npm_config_ignore_scripts".into(), "true".into()),
@@ -1068,16 +1081,23 @@ mod tests {
     fn npm_runs_with_a_clean_environment() {
         let env = npm_env(
             Path::new("/lsp/node/1/bin/node"),
-            Path::new("/lsp/.staging/x/.npmrc"),
+            &NpmConfig {
+                user: PathBuf::from("/lsp/.staging/x/.npmrc-user"),
+                global: PathBuf::from("/lsp/.staging/x/.npmrc-global"),
+            },
             Path::new("/lsp/.npm-cache"),
             Path::new("/lsp"),
         );
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("npm_config_registry"), Some(NPM_REGISTRY));
-        assert_eq!(get("npm_config_userconfig"), Some("/lsp/.staging/x/.npmrc"));
+        // Separate files: npm refuses to load one file as two configurations.
+        assert_eq!(
+            get("npm_config_userconfig"),
+            Some("/lsp/.staging/x/.npmrc-user")
+        );
         assert_eq!(
             get("npm_config_globalconfig"),
-            Some("/lsp/.staging/x/.npmrc")
+            Some("/lsp/.staging/x/.npmrc-global")
         );
         assert_eq!(get("npm_config_ignore_scripts"), Some("true"));
         assert!(get("PATH").expect("PATH").starts_with("/lsp/node/1/bin"));
@@ -1162,7 +1182,7 @@ mod tests {
         assert!(env.contains("npm_config_registry=https://registry.npmjs.org/"));
         assert!(env.contains(&format!(
             "npm_config_userconfig={}",
-            dir.path().join(".staging/fake-node-1.0.0/.npmrc").display()
+            dir.path().join(".staging/fake-node-1.0.0/.npmrc-user").display()
         )));
         assert!(!env.contains("CARGO"), "the environment is not inherited");
         assert!(installed.join("package-lock.json").is_file());
