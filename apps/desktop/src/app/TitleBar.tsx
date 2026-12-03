@@ -295,6 +295,18 @@ function SessionTab({
           {editing ? (
             <input
               autoFocus
+              // Again once a menu that started the rename has closed (it gives the keyboard back to
+              // the tab it opened from).
+              ref={(el) => {
+                if (!el) return;
+                const id = window.setTimeout(() => {
+                  if (document.activeElement !== el) {
+                    el.focus();
+                    el.select();
+                  }
+                }, 80);
+                return () => window.clearTimeout(id);
+              }}
               aria-label={t('tabs.rename')}
               defaultValue={tab.title}
               onFocus={(e) => e.currentTarget.select()}

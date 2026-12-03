@@ -123,6 +123,19 @@ describe('command blocks', () => {
     ).toEqual(['echo shown', 'echo b', 'echo c', 'echo d']);
   });
 
+  it('keeps a command with several lines that bash runs line by line in one block', async () => {
+    const { t, blocks } = await setup();
+    const mark = (cmd: string) => `\x1b]633;E;${cmd};${NONCE}\x07\x1b]633;C\x07`;
+    await write(
+      t,
+      `echo a\r\necho b\r\n${mark('echo a')}a\r\n${mark('echo b')}b\r\n\x1b]633;D;0\x07${PROMPT}`,
+    );
+    const last = finished(blocks).at(-1);
+    expect(last?.command).toBe('echo a\necho b');
+    expect(last && blocks.outputOf(last)).toBe('a\nb');
+    expect(done.at(-1)).toEqual(['echo a\necho b', 0]);
+  });
+
   it('forgets the blocks Clear-Host / cls cleared through ConPTY', async () => {
     const { t, blocks } = await setup();
     // `cls`: ConPTY repaints the screen empty, clears the scrollback, then the next prompt.

@@ -347,9 +347,21 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
       }
       case 'C': {
         if (!current) break;
+        // bash runs the lines of a command with several (Shift+Enter) one after the other, each
+        // with its own command line and C: one block, with all of them.
+        if (current.output && !current.output.isDisposed && current.end === null) {
+          if (pendingCommand) {
+            current.command = current.command
+              ? `${current.command}\n${pendingCommand}`
+              : pendingCommand;
+          }
+          pendingCommand = null;
+          break;
+        }
         current.output = term.registerMarker(0);
         current.startedAt = Date.now();
         current.command = pendingCommand ?? readTyped();
+        pendingCommand = null;
         current.cwd = cwd;
         inputMark?.marker.dispose();
         inputMark = null;

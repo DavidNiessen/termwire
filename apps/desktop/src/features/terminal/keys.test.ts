@@ -2,12 +2,16 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  cellAt,
   cellWidth,
+  clickKeys,
   clipboardKey,
   deleteSelectionKeys,
   editorKey,
   indexAtCell,
+  newlineKey,
   nextWordStart,
+  offsetAt,
   prevWordStart,
   selectionKey,
   stepGrapheme,
@@ -183,5 +187,69 @@ describe('selections in the command line', () => {
     expect(deleteSelectionKeys({ line, cursor: 0 }, { start: 0, end: 3 })).toBe(
       '\x1b[C'.repeat(3) + '\x7f'.repeat(3),
     );
+  });
+});
+
+describe('Shift+Enter', () => {
+  const at = { fullScreen: false, atPrompt: true };
+  it('sends what each shell takes to add a line to the command', () => {
+    const shiftEnter = key('Enter', { shift: true });
+    // bash and zsh: the key their integration binds; fish and PowerShell: Alt+Enter.
+    expect(newlineKey(shiftEnter, { ...at, newline: 'key' })).toBe('\x1b[2426~');
+    expect(newlineKey(shiftEnter, { ...at, newline: 'alt' })).toBe('\x1b\r');
+    // cmd, or a shell without integration (reports none): Enter as before.
+    expect(newlineKey(shiftEnter, { ...at, newline: null })).toBeNull();
+  });
+
+  it('stays Enter in full-screen programs, while a command runs and with other keys', () => {
+    const shiftEnter = key('Enter', { shift: true });
+    expect(newlineKey(shiftEnter, { ...at, fullScreen: true, newline: 'key' })).toBeNull();
+    expect(newlineKey(shiftEnter, { ...at, atPrompt: false, newline: 'key' })).toBeNull();
+    expect(newlineKey(key('Enter'), { ...at, newline: 'key' })).toBeNull();
+    const ctrl = key('Enter', { shift: true, ctrl: true });
+    expect(newlineKey(ctrl, { ...at, newline: 'key' })).toBeNull();
+  });
+});
+
+describe('click to move the cursor', () => {
+  // `$ echo one` on row 5 (input from column 2), `echo two` on row 6, 20 columns.
+  const input = {
+    line: 'echo one\necho two',
+    cursor: 17,
+    starts: [
+      { row: 5, col: 2 },
+      { row: 6, col: 0 },
+    ],
+  };
+  const LEFT = '\x1b[D';
+  const RIGHT = '\x1b[C';
+
+  it('finds the offset of a click in a command with several lines', () => {
+    expect(offsetAt(input, 5, 6, 20)).toBe(4);
+    expect(offsetAt(input, 6, 4, 20)).toBe(13);
+    // Past the end of a line: its end; under the command: the end.
+    expect(offsetAt(input, 5, 17, 20)).toBe(8);
+    expect(offsetAt(input, 9, 3, 20)).toBe(17);
+    // On the prompt, or above the command: nothing.
+    expect(offsetAt(input, 5, 1, 20)).toBeNull();
+    expect(offsetAt(input, 4, 6, 20)).toBeNull();
+    expect(cellAt(input, 4, 20)).toBe(5 * 20 + 6);
+    expect(cellAt(input, 13, 20)).toBe(6 * 20 + 4);
+  });
+
+  it('moves with arrow keys, over the line break', () => {
+    expect(clickKeys(input, 5, 6, 20)).toBe(LEFT.repeat(13));
+    expect(clickKeys(input, 6, 8, 20)).toBe('');
+    expect(clickKeys({ ...input, cursor: 0 }, 6, 4, 20)).toBe(RIGHT.repeat(13));
+    expect(clickKeys(input, 3, 0, 20)).toBeNull();
+  });
+
+  it('counts wide characters and wrapped rows as the terminal lays them out', () => {
+    // `$ 日本 echo` wraps at 8 columns: `日本 e` on row 0, `cho` on row 1.
+    const wide = { line: '日本 echo', cursor: 0, starts: [{ row: 0, col: 2 }] };
+    expect(offsetAt(wide, 0, 6, 8)).toBe(2);
+    expect(offsetAt(wide, 0, 5, 8)).toBe(2);
+    expect(offsetAt(wide, 1, 1, 8)).toBe(5);
+    expect(clickKeys(wide, 1, 1, 8)).toBe(RIGHT.repeat(5));
   });
 });

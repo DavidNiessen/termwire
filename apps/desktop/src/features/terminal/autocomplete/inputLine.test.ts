@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { CompletionItem } from '@/lib/ipc';
 
 import { acceptKeys } from './controller';
-import { readInput, wordBefore, type BufferLike } from './inputLine';
+import { lineAtCursor, readInput, readLayout, wordBefore, type BufferLike } from './inputLine';
 
 /** A screen of `cols` columns; rows starting with `↪` continue the previous row. */
 function screen(rows: string[], cursor: [number, number], type: BufferLike['type'] = 'normal') {
@@ -48,9 +48,40 @@ describe('readInput', () => {
     expect(readInput(buf, { line: 0, col: 2 })).toEqual({ line: 'echo aaaabbbb cc', cursor: 16 });
   });
 
-  it('gives up on multi-line input after the mark', () => {
-    const buf = screen(['$ for i in 1 2; do', '> echo $i'], [9, 1]);
-    expect(readInput(buf, { line: 0, col: 2 })).toBeNull();
+  it('reads a command with several lines, past the continuation prompt', () => {
+    const buf = screen(['$ for i in 1 2; do   ', '>> echo $i', '>> done'], [9, 1]);
+    expect(readLayout(buf, { line: 0, col: 2 }, { continuation: '>> ', rows: 2 })).toEqual({
+      line: 'for i in 1 2; do\necho $i\ndone',
+      cursor: 23,
+      starts: [
+        { row: 0, col: 2 },
+        { row: 1, col: 3 },
+        { row: 2, col: 3 },
+      ],
+    });
+  });
+
+  it('reads lines under the cursor only as far as the command was seen to reach', () => {
+    // A completion list under the line typed on is not part of it.
+    const buf = screen(['$ echo one', 'echo two', 'file1  file2'], [4, 0]);
+    expect(readInput(buf, { line: 0, col: 2 }, { rows: 1 })).toEqual({
+      line: 'echo one\necho two',
+      cursor: 2,
+    });
+    expect(readInput(buf, { line: 0, col: 2 })).toEqual({ line: 'echo one', cursor: 2 });
+  });
+
+  it('keeps wrapped rows and empty lines inside a command', () => {
+    const buf = screen(['$ echo aaaa', '↪bbbb', '', 'echo c', ''], [6, 3]);
+    expect(readLayout(buf, { line: 0, col: 2 }, { rows: 4 })).toEqual({
+      line: 'echo aaaabbbb\n\necho c',
+      cursor: 21,
+      starts: [
+        { row: 0, col: 2 },
+        { row: 2, col: 0 },
+        { row: 3, col: 0 },
+      ],
+    });
   });
 
   it('finds the prompt without shell integration', () => {
@@ -69,6 +100,21 @@ describe('readInput', () => {
   it('ignores full-screen programs and lines without a prompt', () => {
     expect(readInput(screen(['$ vim'], [5, 0], 'alternate'), null)).toBeNull();
     expect(readInput(screen(['Downloading 45%'], [15, 0]), null)).toBeNull();
+  });
+});
+
+describe('lineAtCursor', () => {
+  it('returns the line of a multi-line command the cursor is on', () => {
+    expect(lineAtCursor({ line: 'echo one\ngit st\nls', cursor: 15 })).toEqual({
+      line: 'git st',
+      cursor: 6,
+      offset: 9,
+    });
+    expect(lineAtCursor({ line: 'ls -l', cursor: 2 })).toEqual({
+      line: 'ls -l',
+      cursor: 2,
+      offset: 0,
+    });
   });
 });
 

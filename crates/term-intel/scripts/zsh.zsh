@@ -79,23 +79,30 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     __sshc_ran=
     __sshc_osc7
     __sshc_ctx
-    printf '\e]133;A\a\e]633;P;Redraw=prompt\a'
+    printf '\e]133;A\a\e]633;P;Redraw=prompt\a\e]633;P;Newline=key\a'
   }
-  # A key no keyboard sends, which the app sends to draw the prompt again under output of a
-  # background process.
+  # Keys no keyboard sends, which the app sends to draw the prompt again under output of a
+  # background process, and on Shift+Enter to put a new line into the command.
   __sshc_redraw() { zle reset-prompt; }
+  __sshc_newline() { LBUFFER+=$'\n'; }
   zle -N __sshc_redraw
+  zle -N __sshc_newline
   () {
     local km
-    for km in emacs viins vicmd; do bindkey -M $km '\e[2425~' __sshc_redraw; done
+    for km in emacs viins vicmd; do
+      bindkey -M $km '\e[2425~' __sshc_redraw
+      bindkey -M $km '\e[2426~' __sshc_newline
+    done
   }
   __sshc_mark_b() {
     # Termwire draws the prompt: a line for its chips and one of space, then the line typed on.
+    # PS2 (a command left open) marks its input too; Termwire's prompt shows none.
     if [[ ${TERMWIRE_PROMPT-} == 1 ]]; then
-      PS1=$'\n\n%{\e]133;B\a%}' RPS1=
+      PS1=$'\n\n%{\e]133;B\a%}' PS2=$'%{\e]133;B\a%}' RPS1=
       return
     fi
     [[ $PS1 == *$'\e]133;B'* ]] || PS1+=$'%{\e]133;B\a%}'
+    [[ $PS2 == *$'\e]133;B'* ]] || PS2+=$'%{\e]133;B\a%}'
   }
   __sshc_preexec() {
     emulate -L zsh

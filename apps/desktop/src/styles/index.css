@@ -857,6 +857,15 @@
   overflow: hidden;
   flex: none;
 }
+.vp-live-rows {
+  position: relative;
+  overflow: hidden;
+}
+/* A command taller than the live part may be scrolls in it (the scrollbar only then). */
+.vp-live.vp-live-scrolls {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 /*
  * Input position (Settings → Terminal): pinned to the bottom, the room above the blocks while
  * they do not fill the pane; pinned to the top, the live part comes first (the blocks under it,

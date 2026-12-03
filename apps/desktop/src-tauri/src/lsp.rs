@@ -346,10 +346,23 @@ fn prefs(app: &AppHandle) -> LspPrefs {
 
 /// Whether `root` is a trusted folder or inside one.
 fn trusted(prefs: &LspPrefs, root: &Path) -> bool {
+    let root = comparable(root);
     prefs.trusted.iter().any(|t| {
         let t = Path::new(t);
-        t.is_absolute() && root.starts_with(t)
+        t.is_absolute() && root.starts_with(comparable(t))
     })
+}
+
+/// `path` as it is compared with trusted folders: canonical where it exists (symlinks resolved,
+/// without Windows' `\\?\` prefix, which the trusted list never has), and in lower case on
+/// Windows, whose paths ignore case.
+fn comparable(path: &Path) -> PathBuf {
+    let path = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if cfg!(windows) {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    } else {
+        path
+    }
 }
 
 /// The language servers the editor can use, and whether each is installed.
@@ -434,7 +447,8 @@ pub async fn lsp_start(
         .find(|s| s.id == server_id && s.enabled)
         .ok_or_else(|| CmdError::not_found(format!("no language server {server_id}")))?;
     let root =
-        std::fs::canonicalize(&root).map_err(|e| CmdError::invalid(format!("{root}: {e}")))?;
+        // Without Windows' `\\?\` prefix: servers get the folder as the user knows it.
+        dunce::canonicalize(&root).map_err(|e| CmdError::invalid(format!("{root}: {e}")))?;
     if !root.is_dir() {
         return Err(CmdError::invalid(
             "the folder of a language server must be a folder",
@@ -621,6 +635,40 @@ mod tests {
         assert!(!trusted(&prefs, &base.join("projects")));
         assert!(!trusted(&prefs, &base));
         assert!(!trusted(&prefs, Path::new("relative")));
+    }
+
+    #[test]
+    fn trust_compares_canonical_paths() -> std::io::Result<()> {
+        // The server's folder arrives canonical (symlinks resolved; on Windows `\\?\C:\…` from
+        // std, which the trusted list never has): a trusted folder reached another way matches.
+        let dir = tempfile::tempdir()?;
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(real.join("sub"))?;
+        let root = dunce::canonicalize(real.join("sub"))?;
+        let prefs = LspPrefs {
+            servers: Vec::new(),
+            trusted: vec![real.to_string_lossy().into_owned()],
+        };
+        assert!(trusted(&prefs, &root));
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&real, &link)?;
+            let via_link = LspPrefs {
+                servers: Vec::new(),
+                trusted: vec![link.to_string_lossy().into_owned()],
+            };
+            assert!(trusted(&via_link, &root));
+        }
+        #[cfg(windows)]
+        {
+            let upper = LspPrefs {
+                servers: Vec::new(),
+                trusted: vec![real.to_string_lossy().to_uppercase()],
+            };
+            assert!(trusted(&upper, &std::fs::canonicalize(real.join("sub"))?));
+        }
+        Ok(())
     }
 
     #[tokio::test]
