@@ -11,6 +11,11 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 export const commands = {
 	/**  Returns information about the platform the app is running on. */
 	platformInfo: (options?: InvokeOptions) => __TAURI_INVOKE<PlatformInfo_Serialize>("platform_info", undefined, options),
+	/**
+	 *  Lists the font families installed on this computer (none on mobile). Runs off the main
+	 *  thread: it reads the header of every font file.
+	 */
+	systemFonts: (options?: InvokeOptions) => __TAURI_INVOKE<SystemFont[]>("system_fonts", undefined, options),
 	/**  Returns the state of all vaults on this device. */
 	vaultStatus: (options?: InvokeOptions) => __TAURI_INVOKE<VaultStatus_Serialize>("vault_status", undefined, options),
 	/**
@@ -3375,6 +3380,12 @@ export type SyncTarget_Serialize = {
 	secret: SecretRef | null,
 	lastSyncAt: number | null,
 	lastError: string | null,
+};
+
+export type SystemFont = {
+	family: string,
+	/**  Whether the family has a fixed-width face (for the terminal and editor). */
+	monospace: boolean,
 };
 
 /**  Telnet settings. Telnet is plaintext and the UI warns about it. */
