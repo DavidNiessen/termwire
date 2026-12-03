@@ -635,6 +635,42 @@ test('the line editor beeping at Backspace on an empty line does not flash; othe
   await expect.poll(flashes).toBe(2);
 });
 
+test('Ctrl+wheel zooms the terminal font, a step a notch, not the page', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a mouse');
+  await openRouter(page);
+  await page.keyboard.type('echo hi\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo hi' })).toHaveCount(1);
+  // The blocks are drawn in the terminal's font size.
+  const fontSize = () =>
+    page
+      .getByTestId('block-list')
+      .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+  const before = await fontSize();
+  const ratio = await page.evaluate(() => window.devicePixelRatio);
+  await page.getByTestId('block-card').first().hover();
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await expect.poll(fontSize).toBe(before + 1);
+  await page.waitForTimeout(400);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(fontSize).toBe(before + 2);
+  await page.waitForTimeout(400);
+  // Over the live terminal too.
+  await page.locator('.vp-live').hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(fontSize).toBe(before + 1);
+  await page.keyboard.up('Control');
+  // The page itself did not zoom.
+  expect(await page.evaluate(() => window.devicePixelRatio)).toBe(ratio);
+  expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
+  // Ctrl+0 resets it as before.
+  await page.keyboard.press('Control+0');
+  await expect.poll(fontSize).toBe(before);
+});
+
 test('shows the header of a running command whose output fills the screen', async ({
   page,
   isMobile,

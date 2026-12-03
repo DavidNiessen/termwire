@@ -117,6 +117,7 @@ import {
 import { Composer } from './Composer';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
 import { EditBellFilter } from './bell';
+import { isZoomWheel, WheelZoom } from './wheelZoom';
 import { ContextBar, shortenHome, type TermContextView } from './ContextBar';
 import { useExplorer } from '../explorer/store';
 import { forgetTerminalCwd, setTerminalCwd } from './cwdStore';
@@ -2475,6 +2476,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     el.addEventListener('wheel', onWheel, { capture: true, passive: false });
     return () => el.removeEventListener('wheel', onWheel, { capture: true });
   }, [cardFont.lineHeight]);
+
+  // Ctrl+wheel (⌘+wheel on macOS, a trackpad pinch) zooms the font as Ctrl+Plus/Minus do, one
+  // step a notch (wheelZoom.ts); the page itself does not zoom.
+  const apple = isApple(platform);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const zoom = new WheelZoom();
+    const onWheel = (e: WheelEvent) => {
+      if (!isZoomWheel(e, apple)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = zoom.step(e, Date.now());
+      if (step !== 0) runActionRef.current(step > 0 ? 'zoomIn' : 'zoomOut');
+    };
+    el.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => el.removeEventListener('wheel', onWheel, { capture: true });
+  }, [apple]);
 
   // Inline images (Sixel, iTerm2): loaded while the setting is on, dropped with their memory
   // when it is turned off.
