@@ -349,7 +349,11 @@ figure {
 /* Scroll reveal (see vReveal). Hidden only when scripts run (the `js` class is set in <head>). */
 .js [data-reveal] {
   opacity: 0;
-  transform: translate3d(0, 28px, 0) scale(0.985);
+  /*
+   * 2D on purpose: a 3D transform would promote every element still waiting below the fold to
+   * its own compositor layer, and each one costs on every scroll frame.
+   */
+  transform: translateY(28px) scale(0.985);
   filter: blur(10px);
   transition:
     opacity 0.9s var(--ease-out),

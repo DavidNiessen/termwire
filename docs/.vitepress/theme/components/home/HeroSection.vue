@@ -1238,6 +1238,21 @@ h1 .plx {
   .lifts {
     display: none;
   }
+  /*
+   * The glow behind the phone: soft by its own gradient rather than a live 80px blur, which a
+   * phone's GPU would have to redo for every frame of the scroll.
+   */
+  .halo {
+    inset: -6% -24%;
+    filter: none;
+    background: radial-gradient(
+      closest-side,
+      rgb(var(--glow-1) / 0.85),
+      rgb(var(--glow-2) / 0.45) 45%,
+      rgb(var(--glow-3) / 0.12) 70%,
+      transparent
+    );
+  }
   .phone {
     display: block;
     position: absolute;

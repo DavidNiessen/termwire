@@ -263,14 +263,21 @@ export function refreshScenes() {
 
 /* ------------------------------------------------------------------ Lenis */
 
+/** A touch screen with no mouse or trackpad: Lenis would only ever see native touch scrolling. */
+const touchOnly = () =>
+  typeof window !== 'undefined' &&
+  window.matchMedia('(hover: none) and (pointer: coarse)').matches &&
+  !window.matchMedia('(any-hover: hover)').matches;
+
 /**
  * Turns inertia scrolling on (landing pages) or off (docs). Lenis keeps the native scroll
- * position, so `position: sticky`, anchors, find-in-page and assistive technology keep working;
- * touch scrolling stays native. Never on with reduced motion.
+ * position, so `position: sticky`, anchors, find-in-page and assistive technology keep working.
+ * Never on with reduced motion, and not on touch-only devices: touch scrolling stays native
+ * there anyway, and Lenis would keep the frame loop awake for nothing.
  */
 export async function setSmoothScroll(on: boolean) {
   if (typeof window === 'undefined') return;
-  if (!on || prefersReducedMotion()) {
+  if (!on || prefersReducedMotion() || touchOnly()) {
     lenis?.destroy();
     lenis = null;
     window.removeEventListener('pointerdown', yieldToPointer, { capture: true });

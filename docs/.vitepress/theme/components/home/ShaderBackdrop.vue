@@ -110,11 +110,15 @@ function draw(now: number) {
 
 /**
  * About 30 frames a second (20 on touch screens): the aurora drifts slowly, and the main thread
- * has scrolling to do.
+ * has scrolling to do. On touch screens it holds still while the page is being scrolled, so the
+ * GPU has every frame for the scroll itself; it drifts on as soon as the page rests.
  */
 let last = 0;
+let scrolledAt = 0;
+const onScroll = () => (scrolledAt = performance.now());
 function loop(now: number) {
-  if (now - last >= (touch ? 48 : 32)) {
+  const scrolling = touch && now - scrolledAt < 180;
+  if (!scrolling && now - last >= (touch ? 48 : 32)) {
     last = now;
     draw(now);
   }
@@ -182,6 +186,7 @@ onMounted(() => {
   });
   observer.observe(c);
   window.addEventListener('pointermove', onPointer, { passive: true });
+  if (touch) window.addEventListener('scroll', onScroll, { passive: true });
   document.addEventListener('visibilitychange', onVisibility);
   play();
 });
@@ -195,6 +200,7 @@ onBeforeUnmount(() => {
   observer?.disconnect();
   resizeObserver?.disconnect();
   window.removeEventListener('pointermove', onPointer);
+  window.removeEventListener('scroll', onScroll);
   document.removeEventListener('visibilitychange', onVisibility);
   gl?.getExtension('WEBGL_lose_context')?.loseContext();
 });
