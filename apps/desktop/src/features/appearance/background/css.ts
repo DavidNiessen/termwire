@@ -2,7 +2,7 @@
 /** The CSS of the background layers: colours, gradients, images and overlays. */
 import type { CSSProperties } from 'react';
 
-import { withAlpha } from '../color';
+import { limitLuminance, luminanceLimits, withAlpha } from '../color';
 import type { GradientStop, ThemeDef } from '../model';
 
 function stopList(stops: GradientStop[]): string {
@@ -50,8 +50,16 @@ export function backgroundCss(
   const bg = theme.colors.bg;
   const b = theme.background;
   switch (b.kind) {
-    case 'gradient':
-      return { background: `${gradientCss(b.type, b.angle, b.stops)}, ${bg}` };
+    case 'gradient': {
+      // Kept readable like animated backgrounds (see `ThemeOverlay.readable`).
+      const limits = theme.overlay.readable
+        ? luminanceLimits(theme.colors.text, theme.colors.textMuted, bg)
+        : null;
+      const stops = limits
+        ? b.stops.map((s) => ({ ...s, color: limitLuminance(s.color, limits) }))
+        : b.stops;
+      return { background: `${gradientCss(b.type, b.angle, stops)}, ${bg}` };
+    }
     case 'image': {
       if (!image) return { background: bg };
       const dim =

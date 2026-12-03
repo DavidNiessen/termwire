@@ -81,6 +81,45 @@ export function luminance(hex: string): number {
   return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
 }
 
+/** The contrast body text keeps over a background picture (WCAG AA). */
+export const READABLE_CONTRAST = 4.5;
+/** The contrast secondary text keeps over it. */
+export const READABLE_MUTED_CONTRAST = 3;
+
+/** `[min, max]` WCAG luminance behind `text` for it to keep `ratio` (never past `bg`). */
+function limitsFor(text: string, bg: string, ratio: number): [number, number] {
+  const t = luminance(text);
+  const b = luminance(bg);
+  if (t >= b) return [0, Math.max(b, (t + 0.05) / ratio - 0.05)];
+  return [Math.min(b, ratio * (t + 0.05) - 0.05), 1];
+}
+
+/**
+ * How bright what lies behind the theme's text may get (WCAG luminance, `[min, max]`): dark
+ * enough under light text, light enough under dark text, for body text (`text`) to keep 4.5:1
+ * and secondary text (`muted`) 3:1. Never stricter than the background `bg` itself.
+ */
+export function luminanceLimits(text: string, muted: string, bg: string): [number, number] {
+  const [a0, a1] = limitsFor(text, bg, READABLE_CONTRAST);
+  const [b0, b1] = limitsFor(muted, bg, READABLE_MUTED_CONTRAST);
+  return [Math.max(a0, b0), Math.min(a1, b1)];
+}
+
+/** `hex` made darker or lighter (toward black or white, same hue) to a luminance in `limits`. */
+export function limitLuminance(hex: string, [min, max]: [number, number]): string {
+  const c = parseHex(hex);
+  if (!c) return hex;
+  const l = luminance(hex);
+  const lin = [c.r, c.g, c.b].map(channel);
+  let out = lin;
+  if (l > max) out = lin.map((v) => (v * max) / Math.max(l, 1e-4));
+  else if (l < min) out = lin.map((v) => v + ((1 - v) * (min - l)) / Math.max(1 - l, 1e-4));
+  else return hex;
+  const encode = (v: number) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+  const [r = 0, g = 0, b = 0] = out.map(encode);
+  return toHex({ r, g, b, a: c.a });
+}
+
 /**
  * WCAG contrast ratio of `fg` on `bg` (1–21). A translucent foreground is first laid over the
  * background.

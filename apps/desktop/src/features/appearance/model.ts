@@ -124,6 +124,11 @@ export interface ThemeOverlay {
   vignette: number;
   /** Film grain, 0–1. */
   grain: number;
+  /**
+   * Animated and gradient backgrounds are kept dark enough (light themes: light enough) for the
+   * theme's text to keep a contrast of 4.5:1 over them, wherever it lies.
+   */
+  readable: boolean;
 }
 
 /**
@@ -290,6 +295,16 @@ export function assetId(ref: string): string | null {
 /** Whether the theme moves (an animated background). */
 export function isAnimated(theme: ThemeDef): boolean {
   return theme.background.kind === 'animated';
+}
+
+/**
+ * Whether the background is busy: an effect or an image, with bright spots and patterns under
+ * text (the glow and gradients are soft). Surfaces then cover it more, and text straight on it
+ * gets a halo (`on-backdrop`).
+ */
+export function isBusy(theme: ThemeDef): boolean {
+  const b = theme.background;
+  return (b.kind === 'animated' && b.effect !== 'glow') || b.kind === 'image';
 }
 
 /** Whether the theme is flat: solid surfaces over a plain colour. */

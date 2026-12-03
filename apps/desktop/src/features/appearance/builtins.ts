@@ -92,7 +92,7 @@ function base(scheme: Scheme): ThemeDef {
     colors: { ...(dark ? DARK_COLORS : LIGHT_COLORS), glow: ['#826eff', '#5a8ce6'] },
     surfaces: { style: 'glass', translucency: 1, blur: 22, borders: 1, shadows: true },
     background: { ...GLOW, colors: ['#826eff', '#5a8ce6'] },
-    overlay: { vignette: 0, grain: 0 },
+    overlay: { vignette: 0, grain: 0, readable: true },
     fonts: { ...BUNDLED_FONTS },
     terminal: dark ? { ...PULSE_TERMINAL } : { ...PULSE_TERMINAL, backdrop: 'solid' },
     editor: defaultEditor(),

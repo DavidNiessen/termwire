@@ -23,11 +23,7 @@ export function ThemeBackdrop({
 }) {
   const bg = theme.background;
   const image = useImage(bg.kind === 'image' ? bg.asset : null);
-  const picture = useEffectPicture(
-    bg.kind === 'animated' ? bg : null,
-    theme.colors.bg,
-    theme.scheme === 'light',
-  );
+  const picture = useEffectPicture(bg.kind === 'animated' ? bg : null, theme);
   return (
     <div className={cn('relative isolate overflow-hidden', className)}>
       <div className="absolute inset-0 -z-10" style={backgroundCss(theme, image, true)} />

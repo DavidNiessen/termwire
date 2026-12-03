@@ -84,7 +84,7 @@ function EffectCard({
 }) {
   const { t } = useTranslation();
   const bg = { ...background, effect };
-  const picture = useEffectPicture(bg, theme.colors.bg, theme.scheme === 'light');
+  const picture = useEffectPicture(bg, theme);
   return (
     <button
       type="button"
@@ -438,6 +438,13 @@ export function BackgroundTab() {
         ) : null}
       </Card>
       <Card title={t('appearance.overlay')}>
+        <Row label={t('appearance.readable')} description={t('appearance.readableHint')}>
+          <Switch
+            label={t('appearance.readable')}
+            checked={theme.overlay.readable}
+            onCheckedChange={(readable) => setOverlay({ readable })}
+          />
+        </Row>
         <SliderRow
           label={t('appearance.vignette')}
           value={theme.overlay.vignette}

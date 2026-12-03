@@ -216,6 +216,29 @@
   box-shadow: var(--shadow);
 }
 
+/*
+ * Text that lies straight on the window's background (page titles, section headings, the
+ * settings list): over a busy picture (an effect or an image, `data-busy`) a soft pad of the
+ * background colour lies behind it, keeping it apart from the pattern.
+ */
+@utility on-backdrop {
+  :root[data-busy] & {
+    position: relative;
+    isolation: isolate;
+    text-shadow: 0 0 8px var(--bg);
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -8px -14px;
+      z-index: -1;
+      pointer-events: none;
+      border-radius: 20px;
+      background: color-mix(in oklab, var(--bg) 80%, transparent);
+      filter: blur(12px);
+    }
+  }
+}
+
 /* Wide display face for page titles and the wordmark. */
 @utility font-display {
   font-family: var(--app-font-display);

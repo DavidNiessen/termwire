@@ -171,7 +171,11 @@ function background(v: unknown, d: Background, c: ThemeColors): Background {
 
 function overlay(v: unknown, d: ThemeOverlay): ThemeOverlay {
   const o = isObj(v) ? v : {};
-  return { vignette: num(o.vignette, d.vignette, 0, 1), grain: num(o.grain, d.grain, 0, 1) };
+  return {
+    vignette: num(o.vignette, d.vignette, 0, 1),
+    grain: num(o.grain, d.grain, 0, 1),
+    readable: typeof o.readable === 'boolean' ? o.readable : d.readable,
+  };
 }
 
 function fonts(v: unknown, d: ThemeFonts): ThemeFonts {

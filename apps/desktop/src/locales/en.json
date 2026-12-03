@@ -2566,6 +2566,8 @@
     "pasteTitle": "Import a theme",
     "pauseUnfocused": "Pause when in the background",
     "pauseUnfocusedHint": "Hold still while another window is focused.",
+    "readable": "Keep text readable",
+    "readableHint": "Dims the brightest parts of animated and gradient backgrounds so text keeps a contrast of at least 4.5:1 wherever it lies.",
     "radial": "Radial",
     "removeColor": "Remove colour {{n}}",
     "removeStop": "Remove stop {{n}}",

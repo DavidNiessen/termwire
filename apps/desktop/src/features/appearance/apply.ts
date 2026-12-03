@@ -8,7 +8,7 @@ import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 import { registerFont } from './assets';
 import { themeTokens, type Tokens } from './derive';
-import { assetId, type ThemeDef } from './model';
+import { assetId, isBusy, type ThemeDef } from './model';
 import { useActiveTheme } from './resolve';
 import { useAppearance } from './store';
 
@@ -64,6 +64,8 @@ export function useApplyTheme(): ThemeDef {
     root.dataset.theme = theme.scheme;
     root.dataset.surfaces = opaque ? 'solid' : theme.surfaces.style;
     root.dataset.themeId = theme.id;
+    if (isBusy(theme)) root.dataset.busy = '';
+    else delete root.dataset.busy;
     for (const ref of [theme.fonts.ui, theme.fonts.display, theme.fonts.mono]) {
       const id = assetId(ref);
       if (id) void registerFont(id).catch(() => undefined);

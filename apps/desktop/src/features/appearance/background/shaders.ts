@@ -21,6 +21,7 @@ uniform float uScale;
 uniform float uDensity;
 uniform float uLight;
 uniform float uPx;
+uniform vec2 uLimits;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -39,6 +40,17 @@ float fbm(vec2 p) {
 vec2 centred() { return (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y) / uScale; }
 /** 1 on the whole numbers of v (lines of half-width w), 0 between them. */
 float grid(float v, float w) { return smoothstep(w, 0.0, abs(fract(v + 0.5) - 0.5)); }
+/**
+ * The colour, darkened or lightened (same hue) to a luminance within uLimits: the theme's text
+ * stays readable on every part of the picture. In linear light, with a gamma of 2.2.
+ */
+vec3 readable(vec3 c) {
+  vec3 lin = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+  float l = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+  if (l > uLimits.y) lin *= uLimits.y / max(l, 1e-4);
+  else if (l < uLimits.x) lin = mix(lin, vec3(1.0), (uLimits.x - l) / max(1.0 - l, 1e-4));
+  return pow(lin, vec3(1.0 / 2.2));
+}
 /** How strongly colour lies over the background (light themes take less). */
 float strength() { return uIntensity * mix(1.0, 0.55, uLight); }
 `;
@@ -55,7 +67,7 @@ void main() {
   vec3 col = mix(uC0, uC1, clamp(r.x * 1.5 - 0.35, 0.0, 1.0));
   col = mix(col, uC2, clamp(q.y * q.y * 1.4 - 0.3, 0.0, 1.0) * 0.6);
   float a = smoothstep(0.28, 0.95, f);
-  gl_FragColor = vec4(mix(uBg, col, clamp(a * 0.85 * strength(), 0.0, 1.0)), 1.0);
+  gl_FragColor = vec4(readable(mix(uBg, col, clamp(a * 0.85 * strength(), 0.0, 1.0))), 1.0);
 }`;
 
 /** The smoke, quantised into a few colour levels with ordered (Bayer) dithering. */
@@ -75,7 +87,7 @@ void main() {
   if (level >= 1.0) col = uC0;
   if (level >= 2.0) col = uC1;
   if (level >= 3.0) col = uC2;
-  gl_FragColor = vec4(mix(uBg, col, mix(1.0, 0.6, uLight)), 1.0);
+  gl_FragColor = vec4(readable(mix(uBg, col, mix(1.0, 0.6, uLight))), 1.0);
 }`;
 
 /** A grid of dots whose size follows slow noise, like newsprint. */
@@ -92,7 +104,7 @@ void main() {
   float r = v * 0.62;
   float ink = smoothstep(r, r - 0.12, length(f));
   vec3 col = mix(uC0, uC1, v);
-  gl_FragColor = vec4(mix(uBg, col, ink * clamp(0.9 * strength(), 0.0, 1.0)), 1.0);
+  gl_FragColor = vec4(readable(mix(uBg, col, ink * clamp(0.9 * strength(), 0.0, 1.0))), 1.0);
 }`;
 
 /** Contour lines of a slowly changing height field, like a tide or a topographic map. */
@@ -107,7 +119,7 @@ void main() {
   vec3 col = mix(uC0, uC1, smoothstep(0.3, 0.9, h));
   float fill = smoothstep(0.2, 1.0, h) * 0.2;
   vec3 base = mix(uBg, uC2, fill * strength());
-  gl_FragColor = vec4(mix(base, col, clamp(line * major * strength(), 0.0, 1.0)), 1.0);
+  gl_FragColor = vec4(readable(mix(base, col, clamp(line * major * strength(), 0.0, 1.0))), 1.0);
 }`;
 
 /** A liquid mesh of colour from overlapping waves. */
@@ -123,7 +135,7 @@ void main() {
   vec3 col = mix(uC0, uC1, smoothstep(0.15, 0.85, u));
   col = mix(col, uC2, smoothstep(0.35, 0.9, v) * 0.75);
   float m = smoothstep(0.25, 0.85, c) * 0.55 + 0.25;
-  gl_FragColor = vec4(mix(uBg, col, clamp(m * strength(), 0.0, 1.0)), 1.0);
+  gl_FragColor = vec4(readable(mix(uBg, col, clamp(m * strength(), 0.0, 1.0))), 1.0);
 }`;
 
 /** A neon grid racing toward a striped sun on the horizon. */
@@ -155,7 +167,7 @@ void main() {
     col = mix(col, uC0, lines * fade * 0.85 * s);
     col += uC2 * smoothstep(0.12, 0.0, y) * 0.35 * s;
   }
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(readable(col), 1.0);
 }`;
 
 export const SHADERS: Partial<Record<EffectId, string>> = {

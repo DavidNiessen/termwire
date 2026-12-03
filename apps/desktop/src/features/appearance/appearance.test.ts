@@ -2,7 +2,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { BUILTIN_THEMES, DEFAULT_DARK, DEFAULT_LIGHT, defaultTheme } from './builtins';
-import { contrast, ensureContrast, mix, parseHex, toHex } from './color';
+import {
+  contrast,
+  ensureContrast,
+  limitLuminance,
+  luminance,
+  luminanceLimits,
+  mix,
+  parseHex,
+  toHex,
+} from './color';
 import { themeTokens } from './derive';
 import { THEME_SCHEMA } from './model';
 import { DEFAULT_PREFS, cleanLibrary, cleanPrefs, legacyPrefs } from './prefs';
@@ -28,6 +37,29 @@ describe('colour helpers', () => {
     expect(mix('#000000', '#ffffff', 0.5)).toBe('#808080');
     expect(contrast('#ffffff', '#000000')).toBeCloseTo(21, 0);
     expect(contrast(ensureContrast('#777777', '#000000', 7), '#000000')).toBeGreaterThanOrEqual(7);
+  });
+  it('limits what lies behind text so it stays readable', () => {
+    // Light text on a dark theme: only a ceiling, and text keeps 4.5:1 and muted text 3:1 at it.
+    const [min, max] = luminanceLimits('#eeeeee', '#999999', '#101014');
+    expect(min).toBe(0);
+    const brightest = limitLuminance('#ffffff', [min, max]);
+    expect(luminance(brightest)).toBeCloseTo(max, 2);
+    expect(contrast('#eeeeee', brightest)).toBeGreaterThanOrEqual(4.45);
+    expect(contrast('#999999', brightest)).toBeGreaterThanOrEqual(2.95);
+    // Dark text on a light theme: only a floor.
+    const [lo, hi] = luminanceLimits('#1a1a1a', '#555555', '#fafafa');
+    expect(hi).toBe(1);
+    expect(contrast('#1a1a1a', limitLuminance('#000000', [lo, hi]))).toBeGreaterThanOrEqual(4.45);
+    // Colours inside the limits stay as they are.
+    expect(limitLuminance('#202020', [min, max])).toBe('#202020');
+    // Never stricter than the theme's own background, even when its text is faint on it.
+    const [, faint] = luminanceLimits('#888888', '#777777', '#666666');
+    expect(faint).toBeGreaterThanOrEqual(luminance('#666666'));
+  });
+  it('keeps the hue when dimming', () => {
+    const dimmed = parseHex(limitLuminance('#ff8000', [0, 0.05]))!;
+    expect(dimmed.r).toBeGreaterThan(dimmed.g);
+    expect(dimmed.b).toBe(0);
   });
 });
 

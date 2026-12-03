@@ -162,6 +162,7 @@ export function SettingsView({
           aria-label={t('nav.settings')}
           onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[data-settings-section]', 'both')}
           className={cn(
+            'on-backdrop',
             bp === 'phone'
               ? 'flex gap-1 overflow-x-auto px-4 pt-4'
               : 'flex w-56 shrink-0 flex-col gap-1 pt-6 pr-2 pl-4 sm:pl-6',

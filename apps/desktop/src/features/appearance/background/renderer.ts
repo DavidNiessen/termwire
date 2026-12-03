@@ -4,8 +4,8 @@
  * ones below (stars, falling glyphs, linked points). Every frame is a pure function of the time,
  * so a still frame (reduced motion, previews) is the same picture as the moving one.
  */
-import { parseHex } from '../color';
-import type { AnimatedBackground, EffectId } from '../model';
+import { limitLuminance, luminanceLimits, parseHex } from '../color';
+import type { AnimatedBackground, EffectId, ThemeDef } from '../model';
 import { SHADERS, VERTEX } from './shaders';
 
 export interface EffectParams {
@@ -17,18 +17,24 @@ export interface EffectParams {
   /** The theme's background colour. */
   bg: string;
   light: boolean;
+  /** How bright the picture may get, as WCAG luminance (see `luminanceLimits`). */
+  limits: [number, number];
 }
 
-export function effectParams(bg: AnimatedBackground, bgColor: string, light: boolean) {
+/** The parameters of `bg`, an effect of `theme`. */
+export function effectParams(bg: AnimatedBackground, theme: ThemeDef): EffectParams {
   return {
     effect: bg.effect,
     colors: bg.colors,
     intensity: bg.intensity,
     scale: bg.scale,
     density: bg.density,
-    bg: bgColor,
-    light,
-  } satisfies EffectParams;
+    bg: theme.colors.bg,
+    light: theme.scheme === 'light',
+    limits: theme.overlay.readable
+      ? luminanceLimits(theme.colors.text, theme.colors.textMuted, theme.colors.bg)
+      : [0, 1],
+  };
 }
 
 export interface Renderer {
@@ -115,6 +121,7 @@ function webgl(canvas: HTMLCanvasElement, p: EffectParams): Renderer | null {
     gl.uniform1f(u('uScale'), q.scale);
     gl.uniform1f(u('uDensity'), q.density);
     gl.uniform1f(u('uLight'), q.light ? 1 : 0);
+    gl.uniform2f(u('uLimits'), q.limits[0], q.limits[1]);
   };
   uniforms(p);
   const res = u('uRes');
@@ -237,7 +244,7 @@ function rain(p: EffectParams): Draw2d {
         const fade = 1 - i / column.length;
         ctx.fillStyle =
           i === 0
-            ? alphaColor('#ffffff', 0.75 * p.intensity)
+            ? alphaColor(limitLuminance('#ffffff', p.limits), 0.75 * p.intensity)
             : alphaColor(
                 i < 3 ? p.colors[0] : (p.colors[1] ?? p.colors[0]),
                 fade * 0.8 * p.intensity,
@@ -300,8 +307,13 @@ function canvas2d(canvas: HTMLCanvasElement, p: EffectParams): Renderer | null {
   const make = CANVAS_2D[p.effect];
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!make || !ctx) return null;
+  // Points, glyphs and lines in colours kept within the luminance limits.
+  const within = (q: EffectParams): EffectParams => ({
+    ...q,
+    colors: q.colors.map((c) => limitLuminance(c, q.limits)),
+  });
   let params = p;
-  let draw = make(p);
+  let draw = make(within(p));
   let w = 1;
   let h = 1;
   return {
@@ -320,7 +332,7 @@ function canvas2d(canvas: HTMLCanvasElement, p: EffectParams): Renderer | null {
     },
     update: (q) => {
       params = q;
-      draw = make(q);
+      draw = make(within(q));
     },
     dispose: () => undefined,
   };

@@ -8,7 +8,7 @@
  * token comes out as the stylesheet's own values.
  */
 import { rgbTriplet, withAlpha } from './color';
-import { assetId, type FontRef, type ThemeDef } from './model';
+import { assetId, isBusy, type FontRef, type ThemeDef } from './model';
 
 export type Tokens = Record<`--${string}`, string>;
 
@@ -53,6 +53,14 @@ export function themeTokens(theme: ThemeDef): Tokens {
   const b = s.borders;
   // Hairlines: white on dark themes, the text colour on light ones.
   const ink = dark ? '#ffffff' : c.text;
+  // Cards, fields and chips are white washes over what is behind them. Over a busy picture (an
+  // effect or an image: bright spots under text) they also cover it with the panel colour,
+  // lifted by the same white, so their text stays readable.
+  const busy = isBusy(theme);
+  const wash = (white: number) =>
+    busy
+      ? seeThrough(`color-mix(in oklab, ${c.panel}, #ffffff ${pct(white * 100)})`, glass(72, t))
+      : `rgb(255 255 255 / ${String(white)})`;
   const glowStrength =
     (dark ? 0.32 : 0.3) *
     (theme.background.kind === 'animated' && theme.background.effect === 'glow'
@@ -97,9 +105,9 @@ export function themeTokens(theme: ThemeDef): Tokens {
     Object.assign(tokens, {
       '--sidebar': seeThrough(c.panel, glass(45, t)),
       '--surface-1': seeThrough(c.panel, glass(72, t)),
-      '--surface-2': 'rgb(255 255 255 / 0.045)',
-      '--surface-3': 'rgb(255 255 255 / 0.075)',
-      '--surface-4': 'rgb(255 255 255 / 0.13)',
+      '--surface-2': wash(0.045),
+      '--surface-3': wash(0.075),
+      '--surface-4': wash(0.13),
       '--glass-pop': solid
         ? `color-mix(in oklab, ${c.panel} 93%, #ffffff)`
         : 'color-mix(in oklab, var(--bg) 82%, rgb(255 255 255 / 0.18))',

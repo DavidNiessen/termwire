@@ -2566,6 +2566,8 @@
     "pasteTitle": "Design importieren",
     "pauseUnfocused": "Im Hintergrund anhalten",
     "pauseUnfocusedHint": "Steht still, solange ein anderes Fenster aktiv ist.",
+    "readable": "Text lesbar halten",
+    "readableHint": "Dämpft die hellsten Stellen animierter Hintergründe und Verläufe, damit Text überall einen Kontrast von mindestens 4,5:1 behält.",
     "radial": "Radial",
     "removeColor": "Farbe {{n}} entfernen",
     "removeStop": "Farbpunkt {{n}} entfernen",

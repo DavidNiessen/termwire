@@ -13,7 +13,7 @@ import {
   usesCanvas,
   type EffectParams,
 } from '../background/renderer';
-import type { AnimatedBackground } from '../model';
+import type { AnimatedBackground, ThemeDef } from '../model';
 
 /** The size the picture is drawn at, as if the window were this big (then scaled down). */
 const WIDTH = 960;
@@ -94,11 +94,10 @@ function subscribe(fn: () => void) {
  */
 export function useEffectPicture(
   background: AnimatedBackground | null,
-  bg: string,
-  light: boolean,
+  theme: ThemeDef,
 ): string | null | undefined {
   const params =
-    background && usesCanvas(background.effect) ? effectParams(background, bg, light) : null;
+    background && usesCanvas(background.effect) ? effectParams(background, theme) : null;
   const key = params ? JSON.stringify(params) : '';
   // While a colour is changing (a picker being dragged), the card keeps its last picture.
   const slot = useId();

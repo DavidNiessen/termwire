@@ -53,9 +53,7 @@ export function EffectCanvas({
   const ref = useRef<HTMLCanvasElement>(null);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
-  const params = JSON.stringify(
-    effectParams(background, theme.colors.bg, theme.scheme === 'light'),
-  );
+  const params = JSON.stringify(effectParams(background, theme));
   // The renderer and the time drawn, shared with the effect below that only passes on new
   // colours: moving a colour picker must not build the effect again at every step.
   const live = useRef<{ renderer: Renderer; t: number } | null>(null);
