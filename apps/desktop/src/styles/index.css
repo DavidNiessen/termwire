@@ -850,6 +850,13 @@
   position: relative;
   overflow: hidden;
 }
+/*
+ * In block rendering the blocks' scrollbar is the only one: not the terminal's as well, which
+ * showed for a moment whenever the terminal scrolled (Enter at the prompt).
+ */
+.vp-live-blocks .xterm .xterm-scrollable-element > .scrollbar {
+  display: none;
+}
 /* A command taller than the live part may be scrolls in it (the scrollbar only then). */
 .vp-live.vp-live-scrolls {
   overflow-x: hidden;

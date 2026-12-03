@@ -2681,16 +2681,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const first = blockViewRef.current?.firstLiveRow() ?? 0;
       const terminalCanScroll = up ? buf.viewportY > first : buf.viewportY < buf.baseY;
       if (atPrompt && terminalCanScroll) return;
-      e.preventDefault();
+      // Not to the terminal: the browser scrolls the blocks, as the wheel does over them
+      // (smoothly, at the same speed; set by hand it went in jumps, and slower).
       e.stopPropagation();
-      const unit =
-        e.deltaMode === 1 ? cardFont.lineHeight : e.deltaMode === 2 ? sc.clientHeight : 1;
       userScrollRef.current = Date.now();
-      sc.scrollTop += e.deltaY * unit;
     };
     el.addEventListener('wheel', onWheel, { capture: true, passive: false });
     return () => el.removeEventListener('wheel', onWheel, { capture: true });
-  }, [cardFont.lineHeight]);
+  }, []);
 
   // Ctrl+wheel (⌘+wheel on macOS, a trackpad pinch) zooms the font as Ctrl+Plus/Minus do, one
   // step a notch (wheelZoom.ts); the page itself does not zoom.
@@ -3993,6 +3991,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               ref={liveRef}
               className={cn(
                 'vp-live',
+                blockMode && 'vp-live-blocks',
                 blockMode && cards.length > 0 && 'vp-live-sep',
                 stickyPrompt && 'vp-live-sticky',
                 stickyPrompt && scrolledUp && 'vp-live-floating',
