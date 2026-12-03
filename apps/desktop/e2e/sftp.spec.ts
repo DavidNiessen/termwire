@@ -98,14 +98,14 @@ test('opens file explorer tabs like terminal tabs, each with its own place', asy
   await expect(logs).toBeVisible();
   await logs.click({ button: 'middle' });
   await expect(logs).toHaveCount(0);
-  await page.keyboard.press('Control+Shift+t');
+  await page.keyboard.press('Control+Alt+Shift+t');
   await expect(logs).toHaveAttribute('aria-selected', 'true');
   await expect(row(pane(page, 0), 'access.log')).toBeVisible();
 
   // Ctrl+Shift+H opens another one on this device; the palette has entries too.
   await page.keyboard.press('Control+Shift+h');
   await expect(tabs(page).getByRole('tab', { name: 'This device: you' })).toHaveCount(2);
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+Shift+p');
   await page.locator('[cmdk-input]').fill('File explorer on web-staging');
   await page.keyboard.press('Enter');
   await expect(tabs(page).getByRole('tab', { name: /^web-staging/ })).toHaveAttribute(
@@ -151,7 +151,7 @@ test('opens a host from the new-tab dialog and splits it like a terminal', async
     'aria-orientation',
     'horizontal',
   );
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+Shift+w');
   await expect(local(page)).toHaveCount(1);
   await expect(closeButtons).toHaveCount(0);
 });
@@ -296,7 +296,7 @@ test('shows hidden files until the setting is turned off', async ({ page }) => {
   await expect(page.getByRole('menuitem', { name: /hidden files/i })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(tabs(page).getByRole('tab', { name: /Local|Bash/ })).toBeVisible();
   await page.getByRole('button', { name: 'Project explorer' }).click();
   const explorer = page.getByRole('complementary', { name: 'Project explorer' });
@@ -326,7 +326,7 @@ test('shows hidden files until the setting is turned off', async ({ page }) => {
 });
 
 test('shows a folder of the project explorer in a file explorer tab', async ({ page }) => {
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(tabs(page).getByRole('tab', { name: /Local|Bash/ })).toBeVisible();
   await page.getByRole('button', { name: 'Project explorer' }).click();
   const explorer = page.getByRole('complementary', { name: 'Project explorer' });
@@ -342,7 +342,7 @@ test('shows a folder of the project explorer in a file explorer tab', async ({ p
 });
 
 test('collapses the project explorer to its top folder and opens it again', async ({ page }) => {
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(tabs(page).getByRole('tab', { name: /Local|Bash/ })).toBeVisible();
   await page.getByRole('button', { name: 'Project explorer' }).click();
   const explorer = page.getByRole('complementary', { name: 'Project explorer' });

@@ -63,7 +63,7 @@ test('splits a terminal with a file explorer and moves the keyboard between them
   test.skip(isMobile, 'needs a hardware keyboard');
   await page.goto('/?platform=linux');
   await unlock(page);
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(terminals(page)).toHaveCount(1);
   await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('Welcome');
 
@@ -102,7 +102,7 @@ test('splits a terminal with a file explorer and moves the keyboard between them
   await page.keyboard.press('Control+Shift+d');
   await expect(explorers(page)).toHaveCount(2);
   await expect(closeButtons(page)).toHaveCount(3);
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+Shift+w');
   await expect(explorers(page)).toHaveCount(1);
 
   // The pane menu of a file explorer offers a terminal in the folder it shows.
@@ -117,7 +117,7 @@ test('splits a terminal with a file explorer and moves the keyboard between them
   ]);
 
   // Closing the terminals leaves the file explorer as a tab of its own.
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+Shift+w');
   await page.getByRole('button', { name: /^Close pane (Local|Bash)/ }).click();
   await expect(closeButtons(page)).toHaveCount(0);
   await expect(tabs(page).getByRole('tab', { selected: true })).toHaveText(/^This device: you/);
@@ -131,7 +131,7 @@ test('drags a file explorer tab onto the edge of a terminal and back out', async
   test.skip(isMobile, 'dragging tabs is a desktop gesture');
   await page.goto('/?platform=linux');
   await unlock(page);
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(terminals(page)).toHaveCount(1);
   await page.keyboard.press('Control+Shift+h');
   await expect(row(explorers(page), 'Documents')).toBeVisible();
@@ -201,7 +201,7 @@ test('resizes terminals once, when a divider or the explorer edge is let go', as
   test.skip(isMobile, 'dividers are dragged with a mouse');
   await page.goto('/?platform=linux');
   await unlock(page);
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
   await page.keyboard.press('Control+Shift+d');
   await expect(terminals(page)).toHaveCount(2);
@@ -307,7 +307,7 @@ test('keeps a terminal and an editor at their size while a divider is dragged', 
   test.skip(isMobile, 'dividers are dragged with a mouse');
   await page.goto('/?platform=linux');
   await unlock(page);
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
   // A file opens beside the terminal.
   await page.locator('.xterm-helper-textarea').first().focus();
@@ -388,7 +388,7 @@ test('reopens a mixed split after locking and unlocking', async ({ page, isMobil
   await page.getByRole('button', { name: 'Lock vault' }).first().click();
   await unlock(page);
 
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(terminals(page)).toHaveCount(1);
   await page.getByRole('button', { name: 'Split', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Split down with file explorer' }).click();

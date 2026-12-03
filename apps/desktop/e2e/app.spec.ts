@@ -176,13 +176,13 @@ test('opens, closes and reopens terminal tabs from the keyboard', async ({ page,
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);
   const tabs = page.getByRole('tablist', { name: 'Tabs' });
-  await page.keyboard.press('Control+t');
-  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
-  await page.keyboard.press('Control+t');
-  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+Shift+t');
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
   await page.keyboard.press('Control+Shift+t');
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
+  await page.keyboard.press('Control+Shift+w');
+  await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
+  await page.keyboard.press('Control+Alt+Shift+t');
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
 
   // Ctrl+Shift+D splits the tab into panes; Ctrl+W closes the focused pane. The session of
@@ -196,7 +196,7 @@ test('opens, closes and reopens terminal tabs from the keyboard', async ({ page,
   await expect.poll(text).toContain('\nyou\n');
   await page.keyboard.press('Control+Shift+d');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+Shift+w');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(0);
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(2);
   await expect.poll(text).toContain('\nyou\n');
@@ -216,7 +216,7 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
         .map((el) => ({ id: el.dataset.dropPane ?? '', focused: el.dataset.focused === 'true' })),
     );
 
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
   // Split right, then split the new pane down: one tab, three panes, two dividers.
   await page.keyboard.press('Control+Shift+d');
@@ -298,8 +298,8 @@ test('splits, resizes, rearranges and closes panes', async ({ page, isMobile }) 
   await expect(closeButtons).toHaveCount(3);
 
   // Ctrl+W closes the focused pane; the last one turns back into a plain tab.
-  await page.keyboard.press('Control+w');
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('Control+Shift+w');
+  await page.keyboard.press('Control+Shift+w');
   await expect(closeButtons).toHaveCount(0);
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
 });
@@ -312,7 +312,7 @@ test('broadcasts typing to the terminals of a split, not to its other panes', as
   await unlock(page);
   const tabs = page.getByRole('tablist', { name: 'Tabs' });
   const appBar = page.getByRole('button', { name: 'Broadcast input' });
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(tabs.getByRole('tab', { name: LOCAL_TAB })).toHaveCount(1);
   // One terminal: nothing to broadcast to.
   await expect(appBar).toHaveCount(0);
@@ -998,10 +998,10 @@ test('scrolls the tab bar with the mouse wheel, with or without Shift', async ({
   await page.setViewportSize({ width: 900, height: 700 });
   const strip = page.locator('[data-tab-strip]');
   // A few tabs show their titles; more shrink to their icons before the bar scrolls.
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+t');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Shift+t');
   await expect(strip.getByRole('tab')).toHaveCount(3);
   await expect(strip.getByRole('tab').first().locator('span').first()).toBeVisible();
-  for (let i = 0; i < 27; i++) await page.keyboard.press('Control+t');
+  for (let i = 0; i < 27; i++) await page.keyboard.press('Control+Shift+t');
   await expect(strip.getByRole('tab')).toHaveCount(30);
   // The active (newest) tab is in view.
   await expect(strip.getByRole('tab', { selected: true })).toBeInViewport();
@@ -1024,7 +1024,7 @@ test('scrolls the tab bar with the mouse wheel, with or without Shift', async ({
 test('renames a tab from its menu, typing straight into the name', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones rename from the tab list');
   await unlock(page);
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   const tab = page.locator('[data-tab-strip] [role="tab"]').first();
   await expect(tab).toBeVisible();
   await tab.click({ button: 'right' });
@@ -1042,7 +1042,7 @@ test('renames a tab from its menu, typing straight into the name', async ({ page
 test('ctrl+b shows and hides the project explorer from a terminal', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await unlock(page);
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect
     .poll(
       () =>

@@ -940,7 +940,7 @@ for (const platform of ['linux', 'windows'] as const) {
       await page.goto('/?platform=windows&prompt=termwire');
       await page.getByLabel('Master password').fill('password');
       await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-      await page.keyboard.press('Control+t');
+      await page.keyboard.press('Control+Shift+t');
       await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible({
         timeout: 10_000,
       });
@@ -1089,7 +1089,7 @@ test('the terminal gets the keyboard back when the palette closes', async ({ pag
   await page.keyboard.type('whoami\r');
   await expect.poll(() => text(page)).toMatch(/\ndeploy\n/);
   // The same from the keyboard.
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+Shift+p');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(input).toBeFocused();
@@ -1672,7 +1672,7 @@ for (const platform of ['windows', 'linux'] as const) {
     await page.goto(`/?platform=${platform}&prompt=termwire`);
     await page.getByLabel('Master password').fill('password');
     await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-    await page.keyboard.press('Control+t');
+    await page.keyboard.press('Control+Shift+t');
     const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
     await expect(chips).toBeVisible({ timeout: 10_000 });
     // A command the shell does not know (PowerShell's error runs over several lines).
@@ -1853,7 +1853,7 @@ test('Shift+Enter and clicks in the command in PowerShell (Windows)', async ({
   await page.goto('/?platform=windows');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Last login');
   await page.keyboard.type('echo one');
   await page.keyboard.press('Shift+Enter');
@@ -1947,7 +1947,7 @@ test('the live part hugs Termwire’s prompt on Windows', async ({ page, isMobil
   await page.goto('/?platform=windows&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
   await expect(chips).toBeVisible({ timeout: 10_000 });
   await page.keyboard.type('sss');
@@ -1958,4 +1958,43 @@ test('the live part hugs Termwire’s prompt on Windows', async ({ page, isMobil
       return l && { rows: Math.round(l.rows), scrolls: l.scrolls };
     })
     .toEqual({ rows: 4, scrolls: false });
+});
+
+test('keys the shell edits with go to the shell, the app keeps Ctrl+Shift', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const tabs = page.getByRole('tab');
+  const count = await tabs.count();
+  await page.keyboard.type('echo hello world');
+  // Ctrl+W deletes the word before the cursor (the tab stays open).
+  await page.keyboard.press('Control+w');
+  await expect.poll(() => screenRows(page)).toContainEqual(expect.stringMatching(/echo hello\s*$/));
+  await expect(tabs).toHaveCount(count);
+  // Ctrl+K is the shell's (kill to the end of the line), Ctrl+T too: no palette, no new tab.
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+t');
+  await expect(page.locator('[cmdk-input]')).toHaveCount(0);
+  await expect(tabs).toHaveCount(count);
+  // With Shift they are the app's.
+  await page.keyboard.press('Control+Shift+p');
+  await expect(page.locator('[cmdk-input]')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+Shift+t');
+  await expect(tabs).toHaveCount(count + 1);
+});
+
+test('PowerShell leaves Ctrl+K and Ctrl+W to the app (Windows)', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'local terminals are a desktop feature');
+  // The integration names the shell (PowerShell) with Termwire's prompt.
+  await page.goto('/?platform=windows&prompt=termwire');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.keyboard.press('Control+Shift+t');
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Last login');
+  await page.keyboard.type('echo one');
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('[cmdk-input]')).toBeFocused();
 });

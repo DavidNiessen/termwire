@@ -193,7 +193,8 @@ function prompt(s: FakeSession) {
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
     // PowerShell's script binds no key to drawing the line again.
-    const marks = `${OSC('133;A')}${s.screen ? '' : OSC('633;P;Redraw=line')}${lineMarks(s)}`;
+    // PowerShell's script names the shell again after the prompt mark (which forgets it).
+    const marks = `${OSC('133;A')}${s.screen ? OSC('633;P;Shell=powershell') : OSC('633;P;Redraw=line')}${lineMarks(s)}`;
     out(
       s,
       `${OSC(`7;file://${s.host}${path}`)}${report}${conpty ? `\r\n\r\n${marks}` : `${marks}\r\n\r\n`}${OSC('133;B')}`,
@@ -682,6 +683,12 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         s.line = '';
         s.cursor = 0;
       }
+    } else if (ch === '\x17' && s.sudo === null) {
+      // Ctrl+W: readline's unix-word-rubout, the word before the cursor.
+      let start = s.cursor;
+      while (start > 0 && s.line[start - 1] === ' ') start -= 1;
+      while (start > 0 && s.line[start - 1] !== ' ') start -= 1;
+      while (s.cursor > start) remove(s, s.cursor - 1);
     } else if (ch === '\x7f') {
       if (s.sudo !== null) {
         s.line = s.line.slice(0, -1);

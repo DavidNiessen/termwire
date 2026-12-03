@@ -23,7 +23,7 @@ async function unlock(page: Page) {
 
 /** Opens `path` with the command palette's "Open file". */
 async function openFile(page: Page, path: string) {
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+Shift+p');
   await page.locator('[cmdk-input]').fill('Open file');
   // Recently opened files match too.
   await page.getByRole('option', { name: 'Open file…', exact: true }).click();

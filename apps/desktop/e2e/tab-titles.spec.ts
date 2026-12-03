@@ -39,7 +39,7 @@ test('names tabs after the host or profile, or what the Tab title setting says',
   await expect(router).toHaveCount(1);
 
   // A local shell: its profile's name ("Bash" in the Linux mock).
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to localhost');
   await page.keyboard.type("printf '\\e]0;you@localhost: ~/src\\a'\r");
   const local = tabs.getByRole('tab', { name: /^Bash/ });

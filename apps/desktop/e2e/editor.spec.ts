@@ -46,7 +46,7 @@ async function readText(page: Page, path: string): Promise<string> {
 
 /** Runs a command palette entry and answers its path prompt. */
 async function paletteOpen(page: Page, command: 'Open file' | 'Open folder', path: string) {
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+Shift+p');
   await page.locator('[cmdk-input]').fill(command);
   await page.keyboard.press('Enter');
   await page.getByLabel(command === 'Open file' ? 'File path' : 'Folder path').fill(path);
@@ -69,7 +69,7 @@ const terminalText = (page: Page) =>
 
 /** Opens a local terminal tab, in folder `dir` (relative to the home folder) if given. */
 async function terminal(page: Page, dir?: string) {
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
   await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
   if (dir) await page.keyboard.type(`cd ${dir}\n`);
@@ -214,7 +214,7 @@ test.describe('editor', () => {
     // Tabs: Ctrl+T opens a terminal tab, Ctrl+Shift+Tab goes back, Ctrl+, opens the settings.
     const tabs = await tabBar(page).getByRole('tab').count();
     await editorLines(page).click();
-    await page.keyboard.press('Control+t');
+    await page.keyboard.press('Control+Shift+t');
     await expect(tabBar(page).getByRole('tab')).toHaveCount(tabs + 1);
     await expect(terminals(page)).toHaveCount(1);
     await page.keyboard.press('Control+Shift+Tab');
@@ -231,14 +231,14 @@ test.describe('editor', () => {
     await paletteOpen(page, 'Open file', `${HOME}/Documents/notes.md`);
     await page.getByRole('radio', { name: 'Preview' }).click();
     await page.locator('article.md-preview').getByRole('heading', { name: 'Notes' }).click();
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('Control+Shift+p');
     await expect(palette).toBeFocused();
     await page.keyboard.press('Escape');
 
     await paletteOpen(page, 'Open file', `${HOME}/Downloads/firmware.bin`);
     const hex = page.getByRole('textbox', { name: 'Hex view of firmware.bin' });
     await hex.locator('[data-o="0"][data-pane="hex"]').click();
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('Control+Shift+p');
     await expect(palette).toBeFocused();
     await page.keyboard.press('Escape');
 
@@ -247,7 +247,7 @@ test.describe('editor', () => {
     await page.keyboard.press('Control+b');
     const explorer = page.getByRole('complementary', { name: 'Project explorer' });
     await explorer.getByRole('treeitem').first().click();
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('Control+Shift+p');
     await expect(palette).toBeFocused();
     await page.keyboard.press('Escape');
   });
@@ -467,7 +467,7 @@ test.describe('editor', () => {
 
   test('tw --wait opens a file and lets the shell go once it is closed', async ({ page }) => {
     await unlock(page);
-    await page.keyboard.press('Control+t');
+    await page.keyboard.press('Control+Shift+t');
     await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
     await page.keyboard.type('tw --wait deploy.sh\n');
     await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
@@ -689,7 +689,7 @@ test.describe('editor', () => {
     await page.locator('[data-close-doc="style.css"]').click();
     await expect(docTab(page, 'style.css')).toHaveCount(0);
     await focusEditor(page);
-    await page.keyboard.press('Control+Shift+t');
+    await page.keyboard.press('Control+Alt+Shift+t');
     await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
     // No terminal tab was reopened instead.
     await expect(tabBar(page).getByRole('tab')).toHaveCount(2);
@@ -789,7 +789,7 @@ test.describe('editor', () => {
 
   test('tw log opens a file in the log view', async ({ page }) => {
     await unlock(page);
-    await page.keyboard.press('Control+t');
+    await page.keyboard.press('Control+Shift+t');
     await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
     await page.keyboard.type('tw log deploy.sh\n');
     await expect(page.getByRole('log', { name: 'deploy.sh' })).toContainText('#!/usr/bin/env bash');
@@ -825,7 +825,7 @@ test.describe('editor', () => {
     // An editor pane with one file closes with it.
     await page.getByRole('button', { name: 'Close pane deploy.sh' }).click();
     await expect(editorPanes(page)).toHaveCount(0);
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('Control+Shift+p');
     await page.locator('[cmdk-input]').fill('deploy');
     await page
       .getByRole('option', { name: /deploy\.sh/ })
@@ -934,7 +934,7 @@ test.describe('editor', () => {
       .poll(() => readText(page, `${HOME}/Projects/site/app.ts`))
       .toMatch(/^\/\/ vim was here\n/);
     // App shortcuts work in Vim too (Ctrl+K), and Vim keeps its control keys (Ctrl+R redoes).
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('Control+Shift+p');
     await expect(page.locator('[cmdk-input]')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect
@@ -1266,7 +1266,7 @@ test.describe('file explorer beside the terminal', () => {
     await unlock(page);
     // No Files tab any more: the explorer is a panel of terminal tabs.
     await expect(page.getByRole('tab', { name: 'Files', exact: true })).toHaveCount(0);
-    await page.keyboard.press('Control+t');
+    await page.keyboard.press('Control+Shift+t');
     await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
     await expect.poll(() => terminalText(page)).toContain('$');
 
@@ -1433,7 +1433,7 @@ test.describe('file explorer beside the terminal', () => {
 
   test('shows git status and tw files', async ({ page }) => {
     await unlock(page);
-    await page.keyboard.press('Control+t');
+    await page.keyboard.press('Control+Shift+t');
     await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
     await expect.poll(() => terminalText(page)).toContain('$');
     await page.keyboard.type('cd Projects/site\n');

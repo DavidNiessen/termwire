@@ -38,7 +38,7 @@ async function enableAi(page: Page) {
 }
 
 async function openFile(page: Page, path: string) {
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+Shift+p');
   await page.locator('[cmdk-input]').fill('Open file');
   await page.keyboard.press('Enter');
   await page.getByLabel('File path').fill(path);

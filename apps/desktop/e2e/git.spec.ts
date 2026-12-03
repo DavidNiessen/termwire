@@ -25,7 +25,7 @@ async function unlock(page: Page) {
 
 /** Runs a command palette entry and answers its path prompt. */
 async function paletteOpen(page: Page, command: 'Open file', path: string) {
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+Shift+p');
   await page.locator('[cmdk-input]').fill(command);
   await page.keyboard.press('Enter');
   await page.getByLabel('File path').fill(path);
@@ -42,7 +42,7 @@ const terminalText = (page: Page) =>
 
 /** A terminal in the repository with the project explorer beside it. */
 async function inSite(page: Page) {
-  await page.keyboard.press('Control+t');
+  await page.keyboard.press('Control+Shift+t');
   await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
   await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
   await page.keyboard.type('cd Projects/site\n');
@@ -493,7 +493,7 @@ test.describe('git', () => {
 
   test('says when a folder is not in a repository', async ({ page }) => {
     await unlock(page);
-    await page.keyboard.press('Control+t');
+    await page.keyboard.press('Control+Shift+t');
     await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
     await page.keyboard.type('cd Documents\n');
     await page.getByRole('button', { name: 'Project explorer' }).click();
