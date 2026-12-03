@@ -142,10 +142,8 @@ pub async fn session_fill_password(
         crate::confirm::shown(&prompt, 120),
     );
     if let Some(command) = command.filter(|c| !c.trim().is_empty()) {
-        message.push_str(&format!(
-            "\nRunning: {}",
-            crate::confirm::shown(&command, 160)
-        ));
+        message.push_str("\nRunning: ");
+        message.push_str(&crate::confirm::shown(&command, 160));
     }
     message.push_str(
         "\n\nThe password goes to whatever reads the terminal now, which may be another \

@@ -440,16 +440,14 @@ pub fn store_secret(
     device_only: bool,
 ) -> CmdResult<SecretRef> {
     let value = Zeroizing::new(value);
-    state.with_vault(|v| match existing {
-        Some(id) => {
+    state.with_vault(|v| {
+        if let Some(id) = existing {
             v.update_secret(id, value.as_bytes(), device_only)?;
-            Ok(id)
+            return Ok(id);
         }
-        None => {
-            let id = v.put_secret(value.as_bytes(), device_only)?;
-            FRESH_SECRETS.lock().insert(id);
-            Ok(id)
-        }
+        let id = v.put_secret(value.as_bytes(), device_only)?;
+        FRESH_SECRETS.lock().insert(id);
+        Ok(id)
     })
 }
 
