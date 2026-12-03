@@ -322,6 +322,11 @@ function Terminal() {
         </Row>
         {toggle('ghostText', t('settings.ghostText'), t('settings.ghostTextHint'))}
         {toggle(
+          'historyOnArrowUp',
+          t('settings.historyOnArrowUp'),
+          t('settings.historyOnArrowUpHint'),
+        )}
+        {toggle(
           'syntaxHighlight',
           t('settings.syntaxHighlight'),
           t('settings.syntaxHighlightHint'),

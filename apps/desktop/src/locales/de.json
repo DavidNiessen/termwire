@@ -719,6 +719,8 @@
     "suggestTab": "Mit Tab",
     "ghostText": "Inline-Vorschlag aus dem Verlauf",
     "ghostTextHint": "Zeigt den Rest eines passenden Befehls in Grau; → oder Ende übernimmt ihn, Strg+→ (⌥→ unter macOS) ein Wort.",
+    "historyOnArrowUp": "↑ öffnet den Verlauf",
+    "historyOnArrowUpHint": "↑ an einer leeren Eingabe listet die ausgeführten Befehle auf, wie in Warp: Tippen filtert, Enter setzt einen in die Eingabe. Aus geht ↑ an die Shell. Strg+R öffnet die Liste in jedem Fall.",
     "syntaxHighlight": "Befehlszeile hervorheben",
     "syntaxHighlightHint": "Färbt Befehle, Unterbefehle, Optionen und Variablen beim Tippen in den Farben deines Terminal-Themes; nicht installierte Befehle werden rot gestrichelt unterstrichen. Benötigt die Shell-Integration.",
     "commandBlocks": "Befehlsblöcke",
@@ -1289,12 +1291,14 @@
     "installIntegration": "Befehlsblöcke in dieser Sitzung aktivieren",
     "insert": "Einfügen",
     "run": "Ausführen",
-    "historySearch": {
-      "title": "Befehlsverlauf",
-      "placeholder": "Ausgeführte Befehle durchsuchen…",
-      "count_one": "{{count}} Treffer",
-      "count_other": "{{count}} Treffer",
-      "thisSession": "diese Sitzung"
+    "history": {
+      "title": "Verlauf",
+      "filter": "Tippen zum Filtern",
+      "count_one": "{{count}} Befehl",
+      "count_other": "{{count}} Befehle",
+      "noMatch": "Keine passenden Befehle",
+      "failed": "Exit-Status {{code}}",
+      "hint": "↵ oder Tab zum Einfügen (↵ erneut führt aus) · {{run}} führt aus · ⇧Entf entfernt · Esc schließt"
     },
     "ai": {
       "title": "KI nach einem Befehl fragen",

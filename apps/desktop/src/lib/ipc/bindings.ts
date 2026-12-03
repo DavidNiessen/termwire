@@ -279,8 +279,16 @@ export const commands = {
 	 *  `redact`, secrets the core recognises (tokens, keys, passwords) are masked in it.
 	 */
 	logExport: (id: string, redact: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("log_export", { id, redact }, options),
-	/**  Recently used commands for a host (from shell integration), most frequent first. */
+	/**
+	 *  Recently used commands for a host (from shell integration), most frequent first. Commands
+	 *  its open sessions ran are included (they are stored when the session ends).
+	 */
 	historyList: (hostId: string | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryItem[]>("history_list", { hostId, limit }, options),
+	/**
+	 *  Removes a command from the history of a host (or of sessions without a saved host): it is
+	 *  no longer listed or suggested.
+	 */
+	historyRemove: (hostId: string | null, command: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("history_remove", { hostId, command }, options),
 	/**  Suggestions for the input line at the prompt. */
 	termComplete: (req: CompleteRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CompletionList_Serialize>("term_complete", { req }, options),
 	/**  The commands found on the machine of a terminal. */
@@ -1636,6 +1644,8 @@ export type Group_Serialize = {
 export type HistoryItem = {
 	command: string,
 	count: number,
+	/**  Most recent use (unix seconds), or 0 when unknown (imported without a time). */
+	lastUsed: number | null,
 };
 
 /**  A remote machine reachable through one or more protocols. */

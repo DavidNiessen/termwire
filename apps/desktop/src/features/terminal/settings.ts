@@ -36,6 +36,8 @@ export interface TerminalSettings {
   suggestMode: 'auto' | 'tab';
   /** The rest of the best history match, dimmed after the cursor. */
   ghostText: boolean;
+  /** ↑ at an empty prompt opens the command history (as in Warp) instead of the shell's. */
+  historyOnArrowUp: boolean;
   /** Colour the command line while typing. */
   syntaxHighlight: boolean;
   /** Separators, exit status and duration per command (needs shell integration). */
@@ -137,6 +139,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   detectOs: true,
   suggestMode: 'auto',
   ghostText: true,
+  historyOnArrowUp: true,
   syntaxHighlight: true,
   commandBlocks: true,
   blockRendering: true,
