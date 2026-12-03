@@ -6,7 +6,8 @@
  */
 import type { ITheme } from '@xterm/xterm';
 
-import { findPreset, type PresetId } from '@/lib/presets';
+import { mix } from '@/features/appearance/color';
+import type { TerminalBackdrop, TerminalPalette, ThemeDef } from '@/features/appearance/model';
 
 export interface TerminalTheme {
   id: string;
@@ -15,13 +16,15 @@ export interface TerminalTheme {
   colors: ITheme;
 }
 
+type Eight = [string, string, string, string, string, string, string, string];
+
 function palette(
   id: string,
   name: string,
   dark: boolean,
   base: { background: string; foreground: string; cursor?: string; selection: string },
-  ansi: [string, string, string, string, string, string, string, string],
-  bright: [string, string, string, string, string, string, string, string],
+  ansi: Eight,
+  bright: Eight,
 ): TerminalTheme {
   const [black, red, green, yellow, blue, magenta, cyan, white] = ansi;
   const [bBlack, bRed, bGreen, bYellow, bBlue, bMagenta, bCyan, bWhite] = bright;
@@ -55,7 +58,7 @@ function palette(
   };
 }
 
-/** The default theme: see-through and following the app's light/dark mode and colour preset. */
+/** The default scheme: see-through and following the app theme's light/dark mode and accent. */
 export const PULSE_THEME = 'pulse';
 
 export const TERMINAL_THEMES: TerminalTheme[] = [
@@ -292,17 +295,57 @@ export const TERMINAL_FONTS = [
 ] as const;
 
 /**
- * Colours for xterm. "Pulse" takes the light/dark mode and the colour preset from the app; in
- * dark mode its background is transparent (the panel behind it is tinted, see terminalBackdrop). The old
- * defaults "Midnight" and "Daylight" take the preset for the cursor and selection, and Midnight
- * the window background. Other themes are used as they are.
+ * The terminal's colour scheme in the app theme `app`. `id` is a colour scheme chosen in the
+ * terminal settings, a host or a profile; without one (or when it is the theme's own) the
+ * theme's palette is used, with the theme's backdrop. A chosen scheme is drawn as it is, on its
+ * own background.
  */
-export function themeColors(
-  id: string | null | undefined,
-  appScheme: 'dark' | 'light',
-  preset: PresetId,
-): TerminalTheme['colors'] {
-  return withScrollbar(paletteColors(id, appScheme, preset));
+/** Whether a colour is fully transparent (`#rrggbb00`). */
+function isClear(c: string): boolean {
+  return c.length === 9 && c.endsWith('00');
+}
+
+interface Look {
+  colors: TerminalTheme['colors'];
+  /** CSS behind the terminal text. */
+  backdrop: string;
+  minimumContrast: number;
+}
+
+function look(id: string | null | undefined, app: ThemeDef): Look {
+  const own = !id || (typeof app.terminal.palette === 'string' && id === app.terminal.palette);
+  const pal: string | TerminalPalette = own ? app.terminal.palette : id;
+  const colors = paletteColors(pal, app);
+  if (own && app.terminal.cursor) {
+    colors.cursor = app.terminal.cursor;
+    colors.selectionBackground = `${app.terminal.cursor.slice(0, 7)}${app.scheme === 'light' ? '30' : '45'}`;
+  }
+  const mode: TerminalBackdrop = own ? app.terminal.backdrop : 'solid';
+  const pulse = pal === PULSE_THEME;
+  // Pulse has no background of its own in dark mode: it sits on the app's.
+  const ownBg = colors.background && !isClear(colors.background) ? colors.background : null;
+  let backdrop: string;
+  if (mode === 'solid') {
+    const bg = ownBg ?? mix(app.colors.bg, '#000000', 0.18);
+    colors.background = bg;
+    backdrop = bg;
+  } else {
+    colors.background = '#00000000';
+    backdrop =
+      mode === 'transparent'
+        ? 'transparent'
+        : `color-mix(in oklab, color-mix(in oklab, ${pulse || !ownBg ? 'var(--bg)' : ownBg} 82%, black) ${String(Math.round(app.terminal.opacity * 100))}%, transparent)`;
+  }
+  return {
+    colors: withScrollbar(colors),
+    backdrop,
+    minimumContrast: own ? app.terminal.minimumContrast : pulse ? 4.5 : 1,
+  };
+}
+
+/** Colours for xterm (see `look`). */
+export function themeColors(id: string | null | undefined, app: ThemeDef): TerminalTheme['colors'] {
+  return look(id, app).colors;
 }
 
 /**
@@ -321,52 +364,48 @@ export function withScrollbar(colors: TerminalTheme['colors']): TerminalTheme['c
   };
 }
 
-function paletteColors(
-  id: string | null | undefined,
-  appScheme: 'dark' | 'light',
-  preset: PresetId,
-): TerminalTheme['colors'] {
-  const theme = findTheme(id, appScheme);
-  const p = findPreset(preset);
+/** xterm colours of a custom palette. */
+export function customColors(p: TerminalPalette): TerminalTheme['colors'] {
+  return palette('custom', 'Custom', true, p, p.ansi as Eight, p.bright as Eight).colors;
+}
+
+/**
+ * The colours of palette `pal`. "Pulse" takes the light/dark mode and accent of the app theme;
+ * the old defaults "Midnight" and "Daylight" take its accent for the cursor and selection, and
+ * Midnight its background. Other schemes are used as they are.
+ */
+function paletteColors(pal: string | TerminalPalette, app: ThemeDef): TerminalTheme['colors'] {
+  if (typeof pal !== 'string') return customColors(pal);
+  const theme = findTheme(pal, app.scheme);
+  const accent = app.colors.accent.slice(0, 7);
+  const bg = app.colors.bg.slice(0, 7);
   if (theme.id === PULSE_THEME) {
-    const light = appScheme === 'light';
+    const light = app.scheme === 'light';
     const base = light ? findTheme(DEFAULT_LIGHT_THEME, 'light').colors : theme.colors;
-    const accent = light ? p.light : p.swatch;
     return {
       ...base,
       // Light mode stays solid so xterm can raise text contrast against it (see minimumContrast).
       background: light ? '#f7f7fa' : '#00000000',
       cursor: accent,
-      cursorAccent: light ? '#ffffff' : p.bg,
+      cursorAccent: light ? '#ffffff' : bg,
       selectionBackground: `${accent}${light ? '30' : '45'}`,
     };
   }
-  if (theme.id !== DEFAULT_DARK_THEME && theme.id !== DEFAULT_LIGHT_THEME) return theme.colors;
-  const accent = theme.dark ? p.swatch : p.light;
+  if (theme.id !== DEFAULT_DARK_THEME && theme.id !== DEFAULT_LIGHT_THEME) {
+    return { ...theme.colors };
+  }
   return {
     ...theme.colors,
-    ...(theme.dark ? { background: p.bg } : {}),
+    ...(theme.dark ? { background: bg } : {}),
     cursor: accent,
-    cursorAccent: theme.dark ? p.bg : '#ffffff',
+    cursorAccent: theme.dark ? bg : '#ffffff',
     selectionBackground: `${accent}${theme.dark ? '40' : '30'}`,
   };
 }
 
-/**
- * What sits behind the terminal text. Pulse in dark mode is see-through: a darker tint over the
- * app's living background glow. Everything else is opaque.
- */
-export function terminalBackdrop(
-  id: string | null | undefined,
-  appScheme: 'dark' | 'light',
-  preset: PresetId,
-): string {
-  if (findTheme(id, appScheme).id === PULSE_THEME) {
-    return appScheme === 'light'
-      ? '#f7f7fa'
-      : 'color-mix(in oklab, color-mix(in oklab, var(--bg) 82%, black) 50%, transparent)';
-  }
-  return themeColors(id, appScheme, preset).background ?? 'var(--bg)';
+/** What sits behind the terminal text (CSS): see `look`. */
+export function terminalBackdrop(id: string | null | undefined, app: ThemeDef): string {
+  return look(id, app).backdrop;
 }
 
 /** Background for a theme's preview tile (Pulse shows the glow it sits on). */
@@ -378,11 +417,8 @@ export function themePreviewBackground(theme: TerminalTheme): string {
 /**
  * Minimum contrast ratio xterm enforces for text against the background. Pulse asks for 4.5:1
  * (WCAG AA): some ANSI colours, like bright yellow on a light background, are too pale otherwise.
- * Other themes keep their colours exactly.
+ * A theme sets it for its own palette; other schemes keep their colours exactly.
  */
-export function minimumContrast(
-  id: string | null | undefined,
-  appScheme: 'dark' | 'light',
-): number {
-  return findTheme(id, appScheme).id === PULSE_THEME ? 4.5 : 1;
+export function minimumContrast(id: string | null | undefined, app: ThemeDef): number {
+  return look(id, app).minimumContrast;
 }

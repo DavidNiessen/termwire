@@ -13,8 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/controls';
 import { Card, Row } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
-import { useColorScheme } from '@/lib/platform';
-import { useApp } from '@/stores/app';
+import { useActiveTheme } from '@/features/appearance/resolve';
 
 import { palette } from './blockView/snapshot';
 import { Chip, chipColour } from './PromptChips';
@@ -47,11 +46,9 @@ export function PromptSettings({
   onChips: (chips: ChipId[]) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const appTheme = useApp((s) => s.theme);
-  const scheme = useColorScheme(appTheme);
-  const preset = useApp((s) => s.preset);
-  const colours = palette(themeColors(theme, scheme, preset));
-  const background = terminalBackdrop(theme, scheme, preset);
+  const appTheme = useActiveTheme();
+  const colours = palette(themeColors(theme, appTheme));
+  const background = terminalBackdrop(theme, appTheme);
   /** The chip being dragged, and the order shown meanwhile (saved on release). */
   const [drag, setDrag] = useState<{
     id: ChipId;

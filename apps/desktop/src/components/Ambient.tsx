@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The living background: a few soft, elliptical lights in the colours of the active preset.
+ * The living background: a few soft, elliptical lights in the glow colours of the active theme.
  * Each light has two layers: the outer one wanders along its own path, the inner one slowly
  * turns and stretches. Every light uses different durations, so the overlapping shapes keep
  * merging and changing instead of visibly looping. Only `transform` is animated, which keeps
@@ -13,7 +13,7 @@ import { cn } from '@/lib/cn';
 interface Blob {
   /** Position and size of the light (any CSS lengths). */
   box: CSSProperties;
-  /** Which preset glow colour, and how strong relative to --glow-strength. */
+  /** Which glow colour of the theme, and how strong relative to --glow-strength. */
   tone: 1 | 2;
   strength: number;
   /** Durations in seconds of the wander path and of the turn/stretch cycle. */

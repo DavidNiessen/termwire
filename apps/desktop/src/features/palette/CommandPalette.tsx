@@ -53,6 +53,8 @@ import { Dialog } from '@/components/ui/overlay';
 import { useHosts, useSnippets } from '@/lib/queries';
 import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
+import { useScheme } from '@/features/appearance/resolve';
+import { useAppearance, type ThemeMode } from '@/features/appearance/store';
 import { VAULT_TAB, isHiddenPane, useApp } from '@/stores/app';
 
 import { editorOfPane } from '../editor/CodeEditor';
@@ -115,14 +117,14 @@ function Palette({ onLock, onImport }: PaletteProps) {
     activeTab,
     activate,
     setSection,
-    theme,
-    setTheme,
     select,
     setNewTabOpen,
     setRenaming,
     closedTabs,
     reopenClosed,
   } = useApp();
+  const scheme = useScheme();
+  const setMode = (mode: ThemeMode) => useAppearance.getState().setPrefs({ mode });
   const hosts = useHosts().data ?? EMPTY;
   const snippets = useSnippets().data ?? EMPTY;
   const sessions = useSessions();
@@ -737,9 +739,9 @@ function Palette({ onLock, onImport }: PaletteProps) {
             {action(t('hosts.import'), <Upload />, onImport)}
             {action(t('nav.settings'), <Settings />, () => setSection('settings'))}
             {action(
-              theme === 'light' ? t('palette.darkTheme') : t('palette.lightTheme'),
-              theme === 'light' ? <Moon /> : <Sun />,
-              () => setTheme(theme === 'light' ? 'dark' : 'light'),
+              scheme === 'light' ? t('palette.darkTheme') : t('palette.lightTheme'),
+              scheme === 'light' ? <Moon /> : <Sun />,
+              () => setMode(scheme === 'light' ? 'dark' : 'light'),
             )}
             {action(t('lock.lockNow'), <Lock />, onLock)}
           </Command.Group>

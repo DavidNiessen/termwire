@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The app mark, drawn inline so it takes the colours of the active colour preset: an ink tile
- * lit by the preset's two glow colours, a prompt chevron and a glowing pill cursor. Same
+ * The app mark, drawn inline so it takes the colours of the active theme: an ink tile
+ * lit by the theme's two glow colours, a prompt chevron and a glowing pill cursor. Same
  * geometry as public/logo.svg (which uses the default Iris colours).
  */
 import { useId } from 'react';

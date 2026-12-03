@@ -2,12 +2,12 @@
 /**
  * The editor's colours. The chrome (widgets, lists, borders, line numbers) comes from the app's
  * design tokens; syntax colours come from the terminal theme (so code in the editor looks like
- * code in the terminal) or from the app's own palette. Re-applied when the app's theme, colour
- * preset or the terminal theme changes.
+ * code in the terminal) or from the app's own palette. Re-applied when the app theme or the
+ * terminal colour scheme changes.
  */
 import type { editor } from 'monaco-editor';
 
-import type { PresetId } from '@/lib/presets';
+import type { ThemeDef } from '@/features/appearance/model';
 
 import { terminalBackdrop, themeColors } from '../../terminal/themes';
 import type { MonacoApi } from './loader';
@@ -72,21 +72,22 @@ function over(top: string, base: string): string {
 
 export interface ThemeInput {
   scheme: 'dark' | 'light';
-  preset: PresetId;
-  /** Terminal theme id (syntax colours and background). */
-  terminalTheme: string;
+  /** The app theme. */
+  theme: ThemeDef;
+  /** Terminal colour scheme chosen in the terminal settings (null: the theme's). */
+  terminalTheme: string | null;
   colors: 'terminal' | 'app';
 }
 
 /** What to paint behind the editor (CSS; may be see-through over the app's glow). */
 export function editorBackdrop(input: ThemeInput): string {
-  return terminalBackdrop(input.terminalTheme, input.scheme, input.preset);
+  return terminalBackdrop(input.terminalTheme, input.theme);
 }
 
 /** Builds the Monaco theme for `input`. */
 export function buildTheme(input: ThemeInput): editor.IStandaloneThemeData {
   const dark = input.scheme === 'dark';
-  const term = themeColors(input.terminalTheme, input.scheme, input.preset);
+  const term = themeColors(input.terminalTheme, input.theme);
   const c = (v: string | undefined, f: string) => toHex(v ?? f, f);
   const page = token('--bg', dark ? '#0d0c12ff' : '#eef0f5ff');
   const text = token('--text', dark ? '#f5f7faff' : '#0b0f12ff');

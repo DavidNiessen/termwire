@@ -11,7 +11,8 @@ import { Spinner } from '@/components/ui/controls';
 import { autoSaveAll } from '@/features/editor/documents';
 import { confirmUnsavedAll, guardWindowClose, resetEditorState } from '@/features/editor/lifecycle';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
-import { useBreakpoint, useColorScheme, usePlatform } from '@/lib/platform';
+import { useApplyTheme } from '@/features/appearance/apply';
+import { useBreakpoint, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
@@ -25,21 +26,14 @@ import { useBlockBrowserShortcuts } from './browserKeys';
 import { Shell } from './Shell';
 import { WindowBar } from './TitleBar';
 
-/** Applies theme, colour preset and platform attributes to the document root. */
+/** Applies the theme and platform attributes to the document root; returns the scheme. */
 function useDocumentTheme() {
-  const theme = useApp((s) => s.theme);
-  const preset = useApp((s) => s.preset);
-  const animated = useApp((s) => s.animatedBackground);
-  const scheme = useColorScheme(theme);
+  const theme = useApplyTheme();
   const platform = usePlatform();
   useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.theme = scheme;
-    root.dataset.preset = preset;
-    root.dataset.motion = animated ? 'on' : 'off';
-    root.dataset.platform = platform.kind;
-  }, [scheme, preset, animated, platform.kind]);
-  return scheme;
+    document.documentElement.dataset.platform = platform.kind;
+  }, [platform.kind]);
+  return theme.scheme;
 }
 
 /**

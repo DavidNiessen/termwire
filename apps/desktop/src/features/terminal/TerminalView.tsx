@@ -52,13 +52,8 @@ import { EMPTY } from '@/lib/empty';
 import i18n from '@/lib/i18n';
 import { commands, errorMessage, isTauri, type PathSource, type SessionEvent } from '@/lib/ipc';
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
-import {
-  formatShortcut,
-  isApple,
-  useBreakpoint,
-  useColorScheme,
-  usePlatform,
-} from '@/lib/platform';
+import { formatShortcut, isApple, useBreakpoint, usePlatform } from '@/lib/platform';
+import { useActiveTheme } from '@/features/appearance/resolve';
 import { useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
 
@@ -577,8 +572,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   });
   const agentsEnabled = agents.data?.settings.enabled ?? false;
   const updateTab = useApp((s) => s.updateTab);
-  const theme = useApp((s) => s.theme);
-  const scheme = useColorScheme(theme);
+  const appTheme = useActiveTheme();
   const bp = useBreakpoint();
   const hosts = useHosts().data ?? EMPTY;
   const snippets = useSnippets().data ?? EMPTY;
@@ -609,9 +603,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const profiles = useProfiles();
   // A host's own theme, else (local shells) the theme of the tab's profile, else the default.
   const themeId = host?.config.terminal.theme ?? tabProfile(profiles, tab)?.theme ?? settings.theme;
-  const preset = useApp((s) => s.preset);
-  // Search matches use the preset colour for the current theme.
-  const match = themeColors(themeId, scheme, preset).cursor ?? '#888888';
+  // Search matches use the cursor colour of the current colour scheme.
+  const match = themeColors(themeId, appTheme).cursor ?? '#888888';
   const [zoom, setZoom] = useState(0);
   const baseFontSize = host?.config.terminal.fontSize ?? settings.fontSize;
   const fontSize = Math.min(40, Math.max(6, baseFontSize + zoom));
@@ -624,7 +617,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       allowProposedApi: true,
       // The default Pulse theme has a transparent background.
       allowTransparency: true,
-      minimumContrastRatio: minimumContrast(themeId, scheme),
+      minimumContrastRatio: minimumContrast(themeId, appTheme),
       fontFamily: `'${settingsRef.current.fontFamily}', 'JetBrains Mono', monospace`,
       fontSize,
       lineHeight: 1.15,
@@ -641,7 +634,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       ...(tab.protocol === 'local' && platform.kind === 'windows'
         ? { windowsPty: conPty(platform.windowsBuild) }
         : {}),
-      theme: themeColors(themeId, scheme, preset),
+      theme: themeColors(themeId, appTheme),
       linkHandler,
     });
     const fit = new FitAddon();
@@ -2467,7 +2460,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, [fontFamily, fontSize, live.cell, live.cellWidth, naturalWidth]);
   /** The theme's colours, which the cards are drawn in (a theme change recolours them). */
   const cardScheme = useMemo<ColourScheme>(() => {
-    const th = themeColors(themeId, scheme, preset);
+    const th = themeColors(themeId, appTheme);
     return {
       palette: palette(th),
       foreground: solidColor(th.foreground) ?? 'var(--text)',
@@ -2475,9 +2468,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // the app's background then.
       background: solidColor(th.background) ?? 'var(--bg)',
     };
-  }, [themeId, scheme, preset]);
+  }, [themeId, appTheme]);
   const blockColors = useMemo(() => {
-    const th = themeColors(themeId, scheme, preset);
+    const th = themeColors(themeId, appTheme);
     return {
       '--vp-fg': solidColor(th.foreground) ?? undefined,
       // Opaque, for muted text mixed towards it (see-through text loses ClearType).
@@ -2488,7 +2481,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       '--vp-select': solidColor(th.blue) ?? '#3b82f6',
       '--vp-bookmark': solidColor(th.yellow) ?? '#e5b84a',
     } as CSSProperties;
-  }, [themeId, scheme, preset]);
+  }, [themeId, appTheme]);
   const layout: ViewMode = copyMode ? 'classic' : viewMode;
   const blockMode = layout === 'blocks';
   const promptChips = useMemo(() => normalizeChips(settings.promptChips), [settings.promptChips]);
@@ -2726,15 +2719,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
-    term.options.theme = themeColors(themeId, scheme, preset);
-    term.options.minimumContrastRatio = minimumContrast(themeId, scheme);
+    term.options.theme = themeColors(themeId, appTheme);
+    term.options.minimumContrastRatio = minimumContrast(themeId, appTheme);
     term.options.fontSize = fontSize;
     term.options.fontFamily = `'${settings.fontFamily}', 'JetBrains Mono', monospace`;
     term.options.cursorBlink = settings.cursorBlink;
     term.options.cursorStyle = settings.cursorStyle;
     term.options.screenReaderMode = settings.screenReader;
     fitRef.current?.fit();
-  }, [themeId, scheme, preset, fontSize, settings]);
+  }, [themeId, appTheme, fontSize, settings]);
 
   // Open (and re-open) the session.
   useEffect(() => {
@@ -3695,7 +3688,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
   });
 
-  const background = terminalBackdrop(themeId, scheme, preset);
+  const background = terminalBackdrop(themeId, appTheme);
   /** Gives the terminal the keyboard after a dialog closed (once it has restored focus). */
   const refocusTerminal = () => {
     setTimeout(() => termRef.current?.focus(), 60);
@@ -4062,7 +4055,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               look={{
                 fontFamily: `'${settings.fontFamily}', 'JetBrains Mono', monospace`,
                 fontSize,
-                theme: themeColors(themeId, scheme, preset),
+                theme: themeColors(themeId, appTheme),
                 cell: { width: tmux.cell.cw, height: tmux.cell.ch },
                 scrollback: settings.scrollback,
               }}
@@ -4275,7 +4268,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             {...ghost}
             fontFamily={`'${settings.fontFamily}', 'JetBrains Mono', monospace`}
             fontSize={fontSize}
-            color={themeColors(themeId, scheme, preset).foreground ?? '#888888'}
+            color={themeColors(themeId, appTheme).foreground ?? '#888888'}
           />
         ) : null}
 
@@ -4334,7 +4327,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               // The terminal's own background, so the line reads as part of it.
               background,
             }}
-            theme={themeColors(themeId, scheme, preset)}
+            theme={themeColors(themeId, appTheme)}
             onPlace={(c) => putLine(c, false, true)}
             onRunLine={() => writeSession('\r')}
             onRestore={() => {

@@ -4,7 +4,6 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   Bot,
   Brain,
-  Check,
   Code2,
   Cloud,
   Info,
@@ -30,9 +29,9 @@ import { Card, PageHeader, Row, SettingsQueryProvider } from '@/components/ui/mi
 import { cn } from '@/lib/cn';
 import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
 import { formatShortcut, useBreakpoint, usePlatform } from '@/lib/platform';
-import { PRESETS, type PresetId } from '@/lib/presets';
 import { useSettings, useSnippets } from '@/lib/queries';
-import { useApp, type ThemePref } from '@/stores/app';
+import { allThemes } from '@/features/appearance/resolve';
+import { useAppearance, type ThemeMode } from '@/features/appearance/store';
 
 import { AgentSettingsCard } from '../agents/AgentSettings';
 import { AiSettingsCard } from '../ai/AiSettingsCard';
@@ -79,52 +78,6 @@ import { LspSettingsCard } from '../editor/lsp/LspSettings';
 
 type Section = SettingsSection;
 
-/** Colour preset tiles: a tiny window with the preset's glow, an accent pill and its name. */
-function PresetPicker({ value, onChange }: { value: PresetId; onChange: (p: PresetId) => void }) {
-  const { t } = useTranslation();
-  return (
-    <div
-      role="radiogroup"
-      aria-label={t('settings.preset')}
-      className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6"
-    >
-      {PRESETS.map((p) => {
-        const active = value === p.id;
-        return (
-          <button
-            key={p.id}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => onChange(p.id)}
-            className={cn(
-              'group flex flex-col gap-2 rounded-[14px] border p-1.5 text-left transition-colors duration-150',
-              active
-                ? 'border-accent bg-accent-soft'
-                : 'border-border hover:border-border-strong hover:bg-surface-3',
-            )}
-          >
-            <span
-              className="relative flex h-16 items-end overflow-hidden rounded-[10px] p-2"
-              style={{
-                background: `radial-gradient(80% 90% at 15% 0%, ${p.glow[0]}55, transparent 70%), radial-gradient(70% 80% at 100% 100%, ${p.glow[1]}44, transparent 70%), #0d1115`,
-              }}
-              aria-hidden
-            >
-              <span className="h-2 w-10 rounded-full" style={{ background: p.swatch }} />
-              <span className="ml-1 h-2 w-5 rounded-full bg-white/25" />
-            </span>
-            <span className="flex items-center justify-between px-1 pb-0.5 text-[13px] font-bold">
-              {t(`settings.presets.${p.id}`)}
-              {active ? <Check className="text-accent-text size-3.5" aria-hidden /> : null}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 function ThemePreview({
   id,
   active,
@@ -170,23 +123,35 @@ function ThemePreview({
 
 function Appearance() {
   const { t, i18n } = useTranslation();
-  const {
-    theme,
-    setTheme,
-    preset,
-    setPreset,
-    animatedBackground,
-    setAnimatedBackground,
-    dimInactivePanes,
-    setDimInactivePanes,
-  } = useApp();
+  const prefs = useAppearance((s) => s.prefs);
+  const setPrefs = useAppearance((s) => s.setPrefs);
+  const library = useAppearance((s) => s.library);
+  const themes = allThemes(library);
+  const slot = (scheme: 'dark' | 'light') => (
+    <Select
+      aria-label={t(scheme === 'dark' ? 'settings.dark' : 'settings.light')}
+      className="w-56"
+      value={scheme === 'dark' ? prefs.themeDark : prefs.themeLight}
+      onChange={(e) =>
+        setPrefs(scheme === 'dark' ? { themeDark: e.target.value } : { themeLight: e.target.value })
+      }
+    >
+      {themes
+        .filter((th) => th.scheme === scheme)
+        .map((th) => (
+          <option key={th.id} value={th.id}>
+            {th.name}
+          </option>
+        ))}
+    </Select>
+  );
   return (
     <Card title={t('settings.appearance')}>
       <Row label={t('settings.appTheme')}>
-        <Segmented<ThemePref>
+        <Segmented<ThemeMode>
           ariaLabel={t('settings.appTheme')}
-          value={theme}
-          onChange={setTheme}
+          value={prefs.mode}
+          onChange={(mode) => setPrefs({ mode })}
           options={[
             { value: 'system', label: t('settings.system') },
             { value: 'dark', label: t('settings.dark') },
@@ -194,25 +159,22 @@ function Appearance() {
           ]}
         />
       </Row>
-      <div className="py-2">
-        <div className="text-[13px] font-semibold">{t('settings.preset')}</div>
-        <div className="text-muted mt-0.5 text-xs">{t('settings.presetHint')}</div>
-        <PresetPicker value={preset} onChange={setPreset} />
-      </div>
+      <Row label={t('settings.dark')}>{slot('dark')}</Row>
+      <Row label={t('settings.light')}>{slot('light')}</Row>
       <Row
         label={t('settings.animatedBackground')}
         description={t('settings.animatedBackgroundHint')}
       >
         <Switch
-          checked={animatedBackground}
-          onCheckedChange={setAnimatedBackground}
+          checked={prefs.animate}
+          onCheckedChange={(animate) => setPrefs({ animate })}
           label={t('settings.animatedBackground')}
         />
       </Row>
       <Row label={t('settings.dimInactivePanes')} description={t('settings.dimInactivePanesHint')}>
         <Switch
-          checked={dimInactivePanes}
-          onCheckedChange={setDimInactivePanes}
+          checked={prefs.dimInactivePanes}
+          onCheckedChange={(dimInactivePanes) => setPrefs({ dimInactivePanes })}
           label={t('settings.dimInactivePanes')}
         />
       </Row>

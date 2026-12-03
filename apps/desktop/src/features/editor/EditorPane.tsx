@@ -39,7 +39,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
-import { useColorScheme } from '@/lib/platform';
+import { useActiveTheme } from '@/features/appearance/resolve';
 import { useSettings } from '@/lib/queries';
 import { useApp, type EditorTab, type WorkspaceTab } from '@/stores/app';
 
@@ -105,17 +105,20 @@ const DISK_POLL = 4000;
 
 /** The theme input for the current app and terminal settings. */
 export function useThemeInput(): ThemeInput {
-  const theme = useApp((s) => s.theme);
-  const preset = useApp((s) => s.preset);
-  const scheme = useColorScheme(theme);
+  const theme = useActiveTheme();
   const { settings: terminal } = useSettings<TerminalSettings>(
     'terminal',
     DEFAULT_TERMINAL_SETTINGS,
   );
   const { settings } = useEditorSettings();
   return useMemo(
-    () => ({ scheme, preset, terminalTheme: terminal.theme, colors: settings.colors }),
-    [scheme, preset, terminal.theme, settings.colors],
+    () => ({
+      scheme: theme.scheme,
+      theme,
+      terminalTheme: terminal.theme,
+      colors: settings.colors,
+    }),
+    [theme, terminal.theme, settings.colors],
   );
 }
 
@@ -124,7 +127,7 @@ export function useEditorTheme(): string {
   const input = useThemeInput();
   useEffect(() => {
     let cancelled = false;
-    // The app sets data-theme / data-preset in its own effect, which runs after this one:
+    // The app sets the theme's tokens in its own effect, which runs after this one:
     // read the design tokens on the next frame.
     const raf = requestAnimationFrame(() => {
       void loadMonaco().then((m) => {

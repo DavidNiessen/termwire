@@ -26,7 +26,11 @@ export * from './prefs';
 
 function initialPrefs(): AppearancePrefs {
   if (typeof localStorage === 'undefined') return DEFAULT_PREFS;
-  return legacyPrefs(localStorage.getItem('termwire:ui')) ?? DEFAULT_PREFS;
+  return (
+    legacyPrefs(localStorage.getItem('termwire:ui-legacy')) ??
+    legacyPrefs(localStorage.getItem('termwire:ui')) ??
+    DEFAULT_PREFS
+  );
 }
 
 /** Writes a document to the vault; set while the vault is open (appearance/sync.ts). */
