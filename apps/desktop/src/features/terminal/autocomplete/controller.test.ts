@@ -7,6 +7,7 @@ import type { CompletionItem } from '@/lib/ipc';
 import {
   acceptKeys,
   attachAutocomplete,
+  deletesText,
   ghostRest,
   rebaseItem,
   typedSince,
@@ -360,5 +361,37 @@ describe('the last row of the command', () => {
     // The next prompt starts again.
     await write(t, `\r\n${PROMPT}`);
     expect(ac.lastRow()).toBe(2);
+  });
+
+  it('follows a selection deleted to its end, answered in several writes', async () => {
+    const { t, ac } = setup([]);
+    await write(t, PROMPT);
+    await write(t, 'a\r\n\r\n\r\nb');
+    expect(ac.lastRow()).toBe(3);
+    // Ctrl+A on the first line, then Delete: to the end, Backspace over all of it.
+    await write(t, '\x1b[3A\r');
+    ac.noteInput(`${'\x1b[C'.repeat(5)}${'\x7f'.repeat(5)}`, { toEnd: true });
+    // The shell joins the lines one at a time.
+    await write(t, '\x1b[3B\x1b[2K');
+    await write(t, '\x1b[A');
+    expect(ac.lastRow()).toBe(2);
+    await write(t, '\x1b[A');
+    await write(t, '\x1b[A');
+    expect(ac.lastRow()).toBe(0);
+    // Any other key: the rows the cursor leaves stay part of the command again.
+    ac.noteInput('x');
+    await write(t, 'x\r\n\r\n');
+    await write(t, '\x1b[2A');
+    expect(ac.lastRow()).toBe(2);
+  });
+});
+
+describe('deletesText', () => {
+  it('knows the keys that delete, also a selection deleted', () => {
+    expect(deletesText('\x7f')).toBe(true);
+    expect(deletesText('\x1b[3;5~')).toBe(true);
+    expect(deletesText('\x1b[C\x1b[C\x7f\x7f')).toBe(true);
+    expect(deletesText('\x1b[C')).toBe(false);
+    expect(deletesText('ab\x7f')).toBe(false);
   });
 });

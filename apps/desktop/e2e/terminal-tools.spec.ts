@@ -2138,6 +2138,34 @@ async function livePart(page: Page) {
   });
 }
 
+test('Ctrl+A and Delete take away all of a command, its empty lines too', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('echo hi\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo hi' })).toHaveCount(1);
+  const rows = async () => Math.round((await livePart(page))?.rows ?? 0);
+  await expect.poll(rows).toBe(2);
+  // Only empty lines: still a command, which Ctrl+A selects.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Enter');
+  await expect.poll(rows).toBe(5);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  await expect.poll(rows).toBe(2);
+  // Text and empty lines, the cursor gone up first.
+  await page.keyboard.type('echo one');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('echo two');
+  await expect.poll(rows).toBe(5);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  await expect.poll(rows).toBe(2);
+  await expect.poll(() => screenRows(page)).not.toContainEqual('echo two');
+});
+
 for (const position of ['bottom', 'top', 'classic'] as const) {
   test(`the live part fits the command and scrolls past its limit (input ${position})`, async ({
     page,

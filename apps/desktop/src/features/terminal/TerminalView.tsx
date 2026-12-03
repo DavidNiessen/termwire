@@ -1460,7 +1460,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     /** Selects the command being typed, or everything when there is none. */
     const selectInput = () => {
       const p = promptLine();
-      if (!p?.input.line.trim()) {
+      // A command of empty lines is one too (Delete takes them away).
+      if (!p?.input.line) {
         term.selectAll();
         return;
       }
@@ -1477,7 +1478,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const keys = deleteSelectionKeys(p.input, sel);
       keySel = null;
       term.clearSelection();
-      ac.noteInput(keys);
+      ac.noteInput(keys, { toEnd: sel.end >= p.input.line.length });
       send(keys);
     };
     term.attachCustomKeyEventHandler((e) => {

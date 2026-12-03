@@ -86,8 +86,11 @@ export interface AutocompleteDeps {
 export type Phase = 'unknown' | 'prompt' | 'input' | 'running' | 'idle';
 
 export interface Autocomplete {
-  /** Feeds what the user typed (from `onData`). */
-  noteInput: (data: string) => void;
+  /**
+   * Feeds what the user typed (from `onData`). `toEnd`: keys that move to the end of the
+   * command and delete from there (deleting a selection that goes to its end).
+   */
+  noteInput: (data: string, opts?: { toEnd?: boolean }) => void;
   /** Handles a key; returns `true` when it used the key. */
   handleKey: (e: KeyboardEvent) => boolean;
   pick: (index: number) => void;
@@ -241,7 +244,11 @@ export function ghostWord(ghost: string): string {
 const DELETE_KEYS = new Set(['\x7f', '\b', '\x1b\x7f', '\x1b\b', '\x17', '\x15', '\x0b', '\x1b']);
 export function deletesText(data: string): boolean {
   // Delete, also with modifiers (`ESC [3;5~`).
-  return DELETE_KEYS.has(data) || (data.startsWith('\x1b[3') && data.endsWith('~'));
+  if (DELETE_KEYS.has(data) || (data.startsWith('\x1b[3') && data.endsWith('~'))) return true;
+  // A selection deleted: the cursor moved to its end, then Backspace over it.
+  let rest = data;
+  while (rest.startsWith('\x1b[C') || rest.startsWith('\x1b[D')) rest = rest.slice(3);
+  return rest.length > 0 && rest.replaceAll('\x7f', '') === '';
 }
 
 /** Whether `data` from `onData` is typing that may change the word being completed. */
@@ -265,10 +272,11 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   /** Rows below the input mark the command was seen to reach (see `readLayout`). */
   let reach = 0;
   /**
-   * A key deleted text with the cursor on the command's last row: nothing is under it, so the
-   * command ends where the cursor is once the shell answered (lines it joined are gone).
+   * Until when the command ends where the cursor is: a key deleted text on the command's last
+   * row (nothing is under it), so lines it joined are gone once the shell answered, in however
+   * many writes that comes. Any other key ends it.
    */
-  let shrink = false;
+  let shrinkUntil = 0;
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let seq = 0;
@@ -578,9 +586,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       if (phase === 'input' && marker && !marker.isDisposed) {
         const buf = term.buffer.active;
         const row = buf.baseY + buf.cursorY - marker.line;
-        reach = shrink ? Math.max(0, row) : Math.max(reach, row);
+        reach = Date.now() < shrinkUntil ? Math.max(0, row) : Math.max(reach, row);
       }
-      shrink = false;
       trackEcho();
       if (ghostLine !== null) syncGhost();
       if (!pending && Date.now() - typedAt > ECHO_WINDOW_MS) return;
@@ -639,10 +646,13 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   };
 
   return {
-    noteInput: (data) => {
+    noteInput: (data, opts) => {
+      shrinkUntil = 0;
       if (phase === 'input' && marker && !marker.isDisposed && deletesText(data)) {
         const buf = term.buffer.active;
-        if (buf.baseY + buf.cursorY - marker.line >= reach) shrink = true;
+        if (opts?.toEnd || buf.baseY + buf.cursorY - marker.line >= reach) {
+          shrinkUntil = Date.now() + ECHO_WINDOW_MS;
+        }
       }
       if (!deps.enabled()) return;
       if (isTyping(data)) {
