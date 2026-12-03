@@ -97,7 +97,7 @@ Turn on [Mosh](/guide/mosh) (**Use Mosh**, with its **Server command**) for the 
 
 ### Appearance
 
-**Terminal theme** and **Font size** for this host's terminals. Empty means your settings in **Settings → Appearance → Terminal**. You can also change both while connected, from the **Themes** side panel of the terminal.
+**Terminal theme** and **Font size** for this host's terminals. Set on a group, they apply to all its hosts that do not set their own. Empty everywhere means your settings in **Settings → Appearance → Terminal**. You can also change both while connected, from the **Themes** side panel of the terminal.
 
 ### X11 forwarding
 

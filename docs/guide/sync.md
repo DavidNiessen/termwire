@@ -116,7 +116,7 @@ A local copy of the branch is kept in the app's data folder; removing the target
 
 **Export** (under **Encrypted backup**) writes the whole vault to one `.termwire` file, protected by a passphrase of its own (at least 8 characters). Termwire asks you to confirm with one of the vault's unlock methods first, since the file opens the vault with that passphrase. The file is encrypted with Argon2id and XChaCha20-Poly1305, and any modification is detected.
 
-To restore, choose **Restore from backup** on the lock screen (under **I already have a vault**) or in the vault switcher, and pick the file. It becomes a new vault on this device, protected by the backup passphrase, which you can change afterwards. Because the file contains the vault's own operations, a restored vault is the same vault (a replica) and can keep syncing with your other devices: add your sync target on it and press **Sync now**.
+To restore, choose **Restore from backup** on the lock screen (under **I already have a vault**), in the vault switcher or under **Settings → Sync & backup**, then pick the file. From the vault switcher or Settings, Termwire first asks about unsaved files and locks the open vault. The file becomes a new, separate vault on this device, protected by the backup passphrase, which you can change afterwards. Nothing is merged into the vault that was open; it stays as it was. Because the file contains the vault's own operations, a restored vault is the same vault (a replica) and can keep syncing with your other devices: add your sync target on it and press **Sync now**.
 
 Keep at least one backup somewhere safe: without your master password, a backup passphrase or another device, nobody can recover your vault.
 

@@ -78,7 +78,7 @@ Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a 
 - **bash, zsh, fish or PowerShell.** cmd gets shell integration, but no `tw`.
 - **A file channel.** Telnet and serial sessions, and SSH sessions with SFTP turned off, have no files to open (_Files of this terminal can't be opened_).
 
-If a command named `tw` already exists in your shell, Termwire leaves it alone, and `termwire-open` does the same as `tw`. On Linux, the `.deb` and `.rpm` packages install `tw` as a short name for the [`termwire` command](#from-any-shell-or-program); in local shells there, `tw FILE` and `tw --wait FILE` therefore run that command (the file opens in an editor tab of its own), and `termwire-open` gives you `folder`, `files`, `diff` and `log`.
+If another command named `tw` already exists in your shell, Termwire leaves it alone, and `termwire-open` does the same as `tw`. The `tw` that the Linux `.deb` and `.rpm` packages install as a short name for the [`termwire` command](#from-any-shell-or-program) does not count: shell integration replaces it with its own, so `tw` works the same on every system, `tw folder`, `tw files`, `tw diff` and `tw log` included.
 
 ### Why other programs can't open files
 

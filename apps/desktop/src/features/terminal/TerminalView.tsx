@@ -55,7 +55,7 @@ import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
 import { formatShortcut, isApple, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useFontsLoaded, useTerminalFont } from '@/features/appearance/fonts';
 import { useActiveTheme } from '@/features/appearance/resolve';
-import { useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
+import { useGroups, useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
 import { useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar } from './AccessoryBar';
@@ -128,6 +128,7 @@ import { EditBellFilter } from './bell';
 import { isZoomWheel, WheelZoom } from './wheelZoom';
 import { ContextBar, shortenHome, type TermContextView } from './ContextBar';
 import { useExplorer } from '../explorer/store';
+import { inheritedTerminal } from '../hosts/model';
 import { forgetTerminalCwd, setTerminalCwd } from './cwdStore';
 import { baseName, uploadToSession } from './uploads';
 import { physicalToClient } from '../sftp/dnd';
@@ -607,6 +608,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const fontStack = useTerminalFont();
   const bp = useBreakpoint();
   const hosts = useHosts().data ?? EMPTY;
+  const groups = useGroups().data ?? EMPTY;
   const snippets = useSnippets().data ?? EMPTY;
   /** Snippets, for triggers that offer one. */
   const snippetsRef = useRef(snippets);
@@ -636,12 +638,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const blockFinishedRef = useRef<(b: Block) => void>(() => undefined);
 
   const profiles = useProfiles();
-  // A host's own theme, else (local shells) the theme of the tab's profile, else the default.
-  const themeId = host?.config.terminal.theme ?? tabProfile(profiles, tab)?.theme ?? settings.theme;
+  // A host's theme and font size, its own or the closest group's that sets one.
+  const inherited = useMemo(() => (host ? inheritedTerminal(host, groups) : null), [host, groups]);
+  // The host's theme, else (local shells) the theme of the tab's profile, else the default.
+  const themeId = inherited?.theme ?? tabProfile(profiles, tab)?.theme ?? settings.theme;
   // Search matches use the cursor colour of the current colour scheme.
   const match = themeColors(themeId, appTheme).cursor ?? '#888888';
   const [zoom, setZoom] = useState(0);
-  const baseFontSize = host?.config.terminal.fontSize ?? settings.fontSize;
+  const baseFontSize = inherited?.fontSize ?? settings.fontSize;
   const fontSize = Math.min(40, Math.max(6, baseFontSize + zoom));
 
   // Create the terminal once.

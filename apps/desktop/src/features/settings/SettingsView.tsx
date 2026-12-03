@@ -38,6 +38,7 @@ import { arrowFocus } from '../focus/arrowFocus';
 import { DefaultTerminalCard } from '../launch/DefaultTerminalCard';
 import { GuideSection } from '../guide/GuideSection';
 import { SyncSettings } from '../sync/SyncSettings';
+import type { LockScreenStart } from '../vault-lock/LockScreen';
 import { useSettingsTarget, type SettingsSection } from './open';
 import { AboutSection } from './sections/AboutSection';
 import { GeneralSection } from './sections/GeneralSection';
@@ -53,9 +54,12 @@ type Group = 'personalize' | 'workspace' | 'general' | 'intelligence' | 'data' |
 export function SettingsView({
   status,
   onStatus,
+  onVaultFlow,
 }: {
   status: VaultStatus;
   onStatus: (s: VaultStatus) => void;
+  /** Locks the vault and opens the create, restore or pairing screen. */
+  onVaultFlow: (start: LockScreenStart) => void;
 }) {
   const { t } = useTranslation();
   const bp = useBreakpoint();
@@ -136,7 +140,7 @@ export function SettingsView({
       case 'security':
         return <SecuritySection status={status} onStatus={onStatus} />;
       case 'sync':
-        return <SyncSettings status={status} />;
+        return <SyncSettings status={status} onRestore={() => onVaultFlow('restore')} />;
       case 'ai':
         return <AiSettingsCard />;
       case 'agents':

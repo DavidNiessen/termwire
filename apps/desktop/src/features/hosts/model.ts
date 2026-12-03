@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Pure helpers for hosts and groups (tested in model.test.ts). */
-import { emptyConfig, newId, type Group, type Host } from '@/lib/ipc';
+import { emptyConfig, newId, type Group, type Host, type TerminalPrefs } from '@/lib/ipc';
 
 export function newHost(group: string | null): Host {
   return {
@@ -44,6 +44,29 @@ export function groupPath(groups: Group[], id: string | null): Group[] {
     cur = cur.parent ? byId.get(cur.parent) : undefined;
   }
   return path;
+}
+
+/** The terminal settings that apply to a host after group inheritance. */
+export type InheritedTerminal = Pick<TerminalPrefs, 'theme' | 'fontSize'>;
+
+/**
+ * A host's terminal theme and font size, each resolved on its own: the host's value, else that
+ * of the closest group above it that sets one, else `null` (the app's setting applies). Like the
+ * core's `Resolver`, without its built-in defaults, so the app setting still counts.
+ */
+export function inheritedTerminal(host: Host, groups: Group[]): InheritedTerminal {
+  const chain = [
+    host.config.terminal,
+    ...groupPath(groups, host.group)
+      .reverse()
+      .map((g) => g.config.terminal),
+  ];
+  const first = <T>(values: (T | null | undefined)[]): T | null =>
+    values.find((v) => v !== null && v !== undefined) ?? null;
+  return {
+    theme: first(chain.map((t) => t.theme)),
+    fontSize: first(chain.map((t) => t.fontSize)),
+  };
 }
 
 /** Whether `groupId` is `ancestor` or one of its descendants. */

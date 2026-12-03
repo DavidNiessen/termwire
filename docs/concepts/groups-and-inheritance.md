@@ -45,16 +45,13 @@ Everything in the host editor that describes _how_ to connect:
 
 - **SSH**: port, credentials (an [identity](/concepts/identities-and-keychain) or inline username, password and keys), jump hosts, proxy, agent forwarding, X11 forwarding, post-quantum key exchange, legacy algorithms, compression, strict host key checking, keepalive interval, startup snippet and environment variables.
 - **Integration**: shell integration (ask, on or off).
+- **Appearance**: the terminal theme and font size. A host's terminal uses its own value, else that of the closest group above it that sets one, else the app's setting in **Settings → Appearance → Terminal**.
 - **Mosh**: **Use Mosh** and the server command.
 - **Telnet**: **Enable Telnet** and the port.
 
 The address, label, tags, notes and favorite flag belong to each host.
 
 Settings that have no field in the editor are inherited the same way when they come from an import: for example a **connect timeout** (`ConnectTimeout` in an imported `~/.ssh/config`) or a Telnet username.
-
-::: info Terminal appearance is per host
-**Terminal theme** and **Font size** (in the **Appearance** card) are applied from the host's own settings. The group editor shows the same fields, but a theme or font size set on a group is not passed on to its hosts' terminals: set them on each host, or for every terminal in **Settings → Appearance → Terminal**.
-:::
 
 ## Defaults
 

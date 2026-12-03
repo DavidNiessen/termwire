@@ -355,10 +355,12 @@ function SectionView({
   status,
   onStatus,
   onImport,
+  onVaultFlow,
 }: {
   status: VaultStatus;
   onStatus: (s: VaultStatus) => void;
   onImport: () => void;
+  onVaultFlow: (start: LockScreenStart) => void;
 }) {
   const section = useApp((s) => s.section);
   switch (section) {
@@ -377,7 +379,7 @@ function SectionView({
     case 'logs':
       return <LogsView />;
     case 'settings':
-      return <SettingsView status={status} onStatus={onStatus} />;
+      return <SettingsView status={status} onStatus={onStatus} onVaultFlow={onVaultFlow} />;
   }
 }
 
@@ -491,7 +493,12 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
           />
           {/* The section (F6 and the Home tab give it the keyboard; Tab moves on into it). */}
           <div className="min-w-0 flex-1 outline-none" data-region="main" tabIndex={-1}>
-            <SectionView status={status} onStatus={onStatus} onImport={() => setImportOpen(true)} />
+            <SectionView
+              status={status}
+              onStatus={onStatus}
+              onImport={() => setImportOpen(true)}
+              onVaultFlow={onVaultFlow}
+            />
           </div>
           {showInspector && bp === 'desktop' ? (
             <aside
@@ -809,6 +816,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                       status={status}
                       onStatus={onStatus}
                       onImport={() => setImportOpen(true)}
+                      onVaultFlow={onVaultFlow}
                     />
                   )}
                 </div>
@@ -877,7 +885,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                 )}
               </div>
             ) : (
-              <SettingsView status={status} onStatus={onStatus} />
+              <SettingsView status={status} onStatus={onStatus} onVaultFlow={onVaultFlow} />
             )}
           </div>
         ) : null}

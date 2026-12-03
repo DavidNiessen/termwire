@@ -944,6 +944,94 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// `tw diff a b` in each installed shell, with the script as it is typed in: shell
+    /// integration's `tw` replaces Termwire's own `tw` (the link to `termwire` that the Linux
+    /// packages install), but not another program of that name.
+    #[cfg(unix)]
+    #[test]
+    fn tw_replaces_only_termwires_own_command() {
+        use std::io::Write;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        use std::process::{Command, Stdio};
+        let tmp = std::env::temp_dir().join(format!("sshc-tw-{}", std::process::id()));
+        let program = |path: &Path, name: &str| {
+            std::fs::write(path, format!("#!/bin/sh\necho {name}: \"$@\"\n")).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        // Folders put first on PATH: (what `tw` is there, whether the integration's `tw` runs).
+        let mut cases = Vec::new();
+        for (case, ours) in [("package", true), ("other", false), ("none", true)] {
+            let bin = tmp.join(case).join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            program(&bin.join("termwire"), "termwire");
+            match case {
+                "package" => symlink("termwire", bin.join("tw")).unwrap(),
+                "other" => program(&bin.join("tw"), "other"),
+                _ => {}
+            }
+            cases.push((case, bin, ours));
+        }
+        let path = std::env::var("PATH").unwrap_or_default();
+        let open = format!("\x1b]633;P;TermwireOpen={};diff;", crate::test_nonce());
+        for (bin, sh) in [
+            ("bash", Shell::Bash),
+            ("zsh", Shell::Zsh),
+            ("fish", Shell::Fish),
+        ] {
+            if !usable(bin) || (bin == "bash" && bash_version().is_none_or(|v| v < (4, 4))) {
+                continue;
+            }
+            let script = tmp.join(format!("script.{bin}"));
+            std::fs::write(&script, script_with_nonce(sh, crate::test_nonce())).unwrap();
+            let quoted = sh_quote(&script.to_string_lossy());
+            let zdot = tmp.join("zdot");
+            std::fs::create_dir_all(&zdot).unwrap();
+            std::fs::write(zdot.join(".zshrc"), format!("source {quoted}\n")).unwrap();
+            std::fs::write(tmp.join("bashrc"), format!(". {quoted}\n")).unwrap();
+            for (case, dir, ours) in &cases {
+                let mut cmd = Command::new(bin);
+                match sh {
+                    Shell::Bash => cmd.args(["--rcfile", &tmp.join("bashrc").to_string_lossy()]),
+                    Shell::Zsh => cmd.env("ZDOTDIR", &zdot),
+                    _ => cmd.args(["--init-command", &format!("source {quoted}")]),
+                };
+                let out = cmd
+                    .arg("-i")
+                    .current_dir(&tmp)
+                    .env_remove(ENABLE_VAR)
+                    .env("PATH", format!("{}:{path}", dir.display()))
+                    .env("HOME", &tmp)
+                    .env("XDG_CONFIG_HOME", tmp.join(".config"))
+                    .env("HISTFILE", tmp.join("history"))
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .and_then(|mut c| {
+                        c.stdin.take().unwrap().write_all(b"tw diff a b\nexit\n")?;
+                        c.wait_with_output()
+                    });
+                let Ok(out) = out else { continue };
+                let all = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                if *ours {
+                    assert!(
+                        all.contains(&open) && all.contains(";a;b\x07"),
+                        "{bin}, {case}: {all:?}"
+                    );
+                    assert!(!all.contains("termwire: diff"), "{bin}, {case}: {all:?}");
+                } else {
+                    assert!(all.contains("other: diff a b"), "{bin}, {case}: {all:?}");
+                    assert!(!all.contains("TermwireOpen"), "{bin}, {case}: {all:?}");
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     /// Syntax-checks the scripts with locally installed shells, if any.
     #[test]
     fn scripts_parse_with_installed_shells() {

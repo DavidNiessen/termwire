@@ -162,5 +162,13 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         printf '\e]633;P;TermwireOpen=%s;%s\a' (string replace -ra -- '[^A-Za-z0-9]' '' "$TERMWIRE_SHELL_INTEGRATION") (string join ';' $o)
         while test -n "$m" -a -e "$m"; sleep 0.2 2>/dev/null; or sleep 1; end
     end
-    type -q tw; or function tw; termwire-open $argv; end
+    # `tw`, unless another command has that name. The Linux packages' /usr/bin/tw is a link to
+    # termwire, which knows none of the subcommands: it makes way.
+    if not functions -q tw
+        set -l w (command -s tw)
+        set -l t (command -s termwire)
+        if test -z "$w"; or begin; test -n "$t"; and test (realpath $w) = (realpath $t); end
+            function tw; termwire-open $argv; end
+        end
+    end
 end

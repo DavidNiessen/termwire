@@ -27,7 +27,7 @@ termwire <directory>
 termwire [open] [--wait] <file>[:line[:column]]…
 ```
 
-`tw` is a short name for `termwire` wherever the command is installed: on Windows through App Paths (see below), on Linux through the `.deb` and `.rpm` packages.
+`tw` is a short name for `termwire` wherever the command is installed: on Windows through App Paths (see below), on Linux through the `.deb` and `.rpm` packages. In a terminal with [shell integration](/guide/shell-integration), `tw` is the integration's own command instead (see [The `tw` command](/guide/opening-files#the-tw-command)); `termwire` still takes the options below there.
 
 | Option                                                                      | What it does                                                                                                                                                                                                                                           |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -101,7 +101,7 @@ X-TerminalArgTitle=--title=
 | Make Termwire the default terminal | Puts `Termwire.desktop` first in `~/.config/xdg-terminals.list` (and in a desktop-specific list such as `gnome-xdg-terminals.list` if you have one), the [xdg-terminal-exec](https://gitlab.freedesktop.org/terminal-wg/specifications) choice used by launchers and file managers that support it. |
 | Handle ssh:// links                | Runs `xdg-mime default Termwire.desktop x-scheme-handler/ssh` (or edits `~/.config/mimeapps.list`). Switching it off gives the previous handler back.                                                                                                                                               |
 
-The `.deb` and `.rpm` packages also link `/usr/bin/tw` to `termwire`, unless another package already uses that name; uninstalling removes the link again.
+The `.deb` and `.rpm` packages also link `/usr/bin/tw` to `termwire`, unless another package already uses that name; uninstalling removes the link again. Shells with shell integration use their own `tw` instead, which also knows `tw folder`, `tw files`, `tw diff` and `tw log`.
 
 Without an installed desktop entry (an AppImage, a source build), Termwire writes one for itself to `~/.local/share/applications/Termwire.desktop` and removes it again when both options are off.
 
