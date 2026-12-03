@@ -3,5 +3,7 @@
   "private": true,
   "description": "The yaml language server as Termwire installs it (npm ci with the lockfile next to this file).",
   "license": "GPL-3.0-or-later",
-  "dependencies": { "yaml-language-server": "2.0.0" }
+  "dependencies": {
+    "yaml-language-server": "2.0.0"
+  }
 }
