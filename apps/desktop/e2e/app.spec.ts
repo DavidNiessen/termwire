@@ -1020,3 +1020,21 @@ test('scrolls the tab bar with the mouse wheel, with or without Shift', async ({
   await page.keyboard.up('Shift');
   await expect.poll(scrollLeft).toBeLessThan(before);
 });
+
+test('renames a tab from its menu, typing straight into the name', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones rename from the tab list');
+  await unlock(page);
+  await page.keyboard.press('Control+t');
+  const tab = page.locator('[data-tab-strip] [role="tab"]').first();
+  await expect(tab).toBeVisible();
+  await tab.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /Rename/ }).click();
+  const input = page.getByRole('textbox', { name: 'Rename tab' });
+  // The menu gives the keyboard back to the tab as it closes: the name field takes it again.
+  await expect(input).toBeFocused();
+  await page.keyboard.type('build box');
+  await page.keyboard.press('Enter');
+  await expect(
+    page.locator('[data-tab-strip]').getByRole('tab', { name: /build box/ }),
+  ).toBeVisible();
+});
