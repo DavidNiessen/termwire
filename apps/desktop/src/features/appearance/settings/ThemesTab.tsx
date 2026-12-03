@@ -10,11 +10,12 @@ import { Badge, Segmented, Select } from '@/components/ui/controls';
 import { Card, Row } from '@/components/ui/misc';
 import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
+import i18n from '@/lib/i18n';
 
 import { isBuiltin } from '../builtins';
 import { blankTheme, copyTheme } from '../edit';
 import { isAnimated, isFlat, type ThemeDef } from '../model';
-import { allThemes, useScheme } from '../resolve';
+import { allThemes, schemeOf, useScheme } from '../resolve';
 import { useAppearance, type ThemeMode } from '../store';
 import { ImportButtons } from './Exchange';
 import { MiniWindow } from './MiniWindow';
@@ -32,7 +33,10 @@ const FILTERS: Record<Filter, (t: ThemeDef) => boolean> = {
   custom: (t) => !isBuiltin(t.id),
 };
 
-/** Makes `theme` the theme of its scheme (and its partner the other's), showing that scheme. */
+/**
+ * Makes `theme` the theme of its scheme (and its partner the other's). If neither would show
+ * now (a dark theme in light mode, or with the system light), switches to the theme's mode.
+ */
 export function applyTheme(theme: ThemeDef): void {
   const { prefs, library, setPrefs } = useAppearance.getState();
   const pair = theme.pair ? allThemes(library).find((t) => t.id === theme.pair) : undefined;
@@ -40,11 +44,11 @@ export function applyTheme(theme: ThemeDef): void {
     theme.scheme === 'dark'
       ? { themeDark: theme.id, ...(pair?.scheme === 'light' ? { themeLight: pair.id } : {}) }
       : { themeLight: theme.id, ...(pair?.scheme === 'dark' ? { themeDark: pair.id } : {}) };
-  setPrefs({
-    ...slots,
-    // A fixed mode of the other scheme would hide the theme just chosen.
-    ...(prefs.mode !== 'system' && prefs.mode !== theme.scheme ? { mode: theme.scheme } : {}),
-  });
+  const hidden = schemeOf(prefs.mode) !== theme.scheme && !pair;
+  setPrefs({ ...slots, ...(hidden ? { mode: theme.scheme } : {}) });
+  if (hidden) {
+    toast(i18n.t(theme.scheme === 'dark' ? 'appearance.nowDark' : 'appearance.nowLight'));
+  }
 }
 
 function ThemeCard({

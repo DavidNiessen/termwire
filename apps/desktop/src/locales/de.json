@@ -2507,6 +2507,8 @@
     "noFonts": "Noch keine importierten Schriften.",
     "noThemes": "Hier gibt es noch keine Designs.",
     "normal": "Normal",
+    "nowDark": "Zum dunklen Modus gewechselt, um es zu zeigen",
+    "nowLight": "Zum hellen Modus gewechselt, um es zu zeigen",
     "opacity": "Deckkraft",
     "overlay": "Überlagerung",
     "paletteBasics": "Text und Hintergrund",

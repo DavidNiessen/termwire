@@ -2507,6 +2507,8 @@
     "noFonts": "No imported fonts yet.",
     "noThemes": "No themes here yet.",
     "normal": "Normal",
+    "nowDark": "Switched to dark mode to show it",
+    "nowLight": "Switched to light mode to show it",
     "opacity": "Opacity",
     "overlay": "Overlay",
     "paletteBasics": "Text and background",
