@@ -44,6 +44,22 @@ async function readText(page: Page, path: string): Promise<string> {
   return f.text;
 }
 
+/**
+ * Sets auto save as if chosen in Settings → Editor (`off` for tests about unsaved files; it
+ * is on by default). Call it right after unlocking, before files open.
+ */
+async function setAutoSave(
+  page: Page,
+  autoSave: 'off' | 'onFocusChange' | 'afterDelay',
+  autoSaveDelay = 1000,
+) {
+  await invoke(page, 'save_settings', {
+    name: 'editor',
+    value: { autoSave, autoSaveChosen: true, autoSaveDelay },
+    deviceOnly: false,
+  });
+}
+
 /** Runs a command palette entry and answers its path prompt. */
 async function paletteOpen(page: Page, command: 'Open file' | 'Open folder', path: string) {
   await page.keyboard.press('Control+Shift+p');
@@ -73,6 +89,14 @@ async function terminal(page: Page, dir?: string) {
   await expect(page.getByRole('tab', { name: /Local|Bash/ }).first()).toBeVisible();
   await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
   if (dir) await page.keyboard.type(`cd ${dir}\n`);
+}
+
+/** Clicks into the terminal on screen, as the mouse would; it takes the keyboard. */
+async function clickTerminal(page: Page) {
+  const box = await terminals(page).first().boundingBox();
+  if (!box) throw new Error('no terminal on screen');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator('.xterm-helper-textarea:focus')).toHaveCount(1);
 }
 
 /** Types `command` at the prompt of the terminal on screen. */
@@ -254,6 +278,8 @@ test.describe('editor', () => {
 
   test('asks about unsaved files before locking', async ({ page }) => {
     await unlock(page);
+    // Auto save would save the file when the tab strip takes the keyboard.
+    await setAutoSave(page, 'off');
     await paletteOpen(page, 'Open file', `${HOME}/Projects/site/style.css`);
     await expect(editorLines(page)).toContainText(':root');
     await editorLines(page).click();
@@ -292,6 +318,145 @@ test.describe('editor', () => {
     await expect(page.getByText('This file was changed by another program.')).toBeVisible();
     await page.getByRole('button', { name: 'Reload' }).click();
     await expect(editorLines(page)).toContainText('echo theirs');
+  });
+
+  test('auto saves when the terminal beside the file takes the keyboard', async ({ page }) => {
+    await unlock(page);
+    // Only on leaving the file: a pause in typing does not save here.
+    await setAutoSave(page, 'onFocusChange');
+    await terminal(page, 'Projects/site');
+    await twOpen(page, 'style.css');
+    const path = `${HOME}/Projects/site/style.css`;
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n/* left for the terminal */');
+    await expect(docTab(page, 'style.css')).toHaveAttribute('data-dirty', 'true');
+    await page.waitForTimeout(1500);
+    expect(await readText(page, path)).not.toContain('left for the terminal');
+
+    await clickTerminal(page);
+    await expect.poll(() => readText(page, path)).toContain('/* left for the terminal */');
+    await expect(docTab(page, 'style.css')).not.toHaveAttribute('data-dirty');
+  });
+
+  test('auto saves after a pause in typing, and undo goes past it', async ({ page }) => {
+    await unlock(page);
+    const path = `${HOME}/Projects/site/app.ts`;
+    await paletteOpen(page, 'Open file', path);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n// paused here');
+    // On by default: saved a moment later, while the editor keeps the keyboard.
+    await expect.poll(() => readText(page, path)).toContain('// paused here');
+    await expect(docTab(page, 'app.ts')).not.toHaveAttribute('data-dirty');
+    await expect
+      .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.monaco-editor'))))
+      .toBe(true);
+    await page.keyboard.press('Control+z');
+    await expect(editorLines(page)).not.toContainText('paused here');
+    await expect.poll(() => readText(page, path)).not.toContain('paused here');
+  });
+
+  test('locking saves files instead of asking', async ({ page }) => {
+    await unlock(page);
+    const path = `${HOME}/Projects/site/style.css`;
+    // A long pause: leaving the editor for the lock saves the file, not the pause.
+    await setAutoSave(page, 'afterDelay', 60_000);
+    await paletteOpen(page, 'Open file', path);
+    await expect(editorLines(page)).toContainText(':root');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n/* saved on lock */');
+    await docTab(page, 'style.css').first().click();
+    await page.keyboard.press('Control+Shift+l');
+    await expect(page.getByLabel('Master password')).toBeVisible();
+    expect(await readText(page, path)).toContain('/* saved on lock */');
+  });
+
+  test('never auto saves a new file', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await twOpen(page, 'app.ts');
+    await page.keyboard.press('Control+n');
+    await expect(docTab(page, 'Untitled-1')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.type('scratch');
+    await expect(docTab(page, 'Untitled-1')).toHaveAttribute('data-dirty', 'true');
+    // Leaving it and pausing neither saves it nor asks where to.
+    await clickTerminal(page);
+    await page.waitForTimeout(1500);
+    await expect(docTab(page, 'Untitled-1')).toHaveAttribute('data-dirty', 'true');
+    await expect(page.getByLabel('File path')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('never auto saves over a file changed on disk', async ({ page }) => {
+    await unlock(page);
+    const path = `${HOME}/deploy.sh`;
+    await paletteOpen(page, 'Open file', path);
+    await expect(editorLines(page)).toContainText('#!/usr/bin/env bash');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\necho mine');
+    await page.evaluate(
+      (p) =>
+        (
+          window as unknown as {
+            __mockTouch: (s: unknown, path: string, text: string) => void;
+          }
+        ).__mockTouch({ type: 'local' }, p, 'echo theirs\n'),
+      path,
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByText('This file was changed by another program.')).toBeVisible();
+    // Leaving the window and pausing keep their file; the notice decides.
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.waitForTimeout(1500);
+    expect(await readText(page, path)).toBe('echo theirs\n');
+    await expect(docTab(page, 'deploy.sh')).toHaveAttribute('data-dirty', 'true');
+    await page.getByRole('button', { name: 'Overwrite' }).click();
+    await expect.poll(() => readText(page, path)).toContain('echo mine');
+  });
+
+  test('a failed auto save says so once', async ({ page }) => {
+    await unlock(page);
+    await paletteOpen(page, 'Open file', '/etc/hosts');
+    await expect(editorLines(page)).toContainText('127.0.0.1 localhost');
+    await editorLines(page).click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('10.0.0.5 db-primary');
+    const error = page.getByText(/permission denied: \/etc\/hosts/);
+    await expect(error).toBeVisible();
+    await expect(
+      page.getByText('Auto save is paused for this file until you save it.'),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save with sudo' })).toBeVisible();
+    // More typing and leaving the window do not try again.
+    await page.keyboard.type('\n10.0.0.6 db-replica');
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.waitForTimeout(1500);
+    await expect(error).toHaveCount(1);
+    await expect(docTab(page, 'hosts')).toHaveAttribute('data-dirty', 'true');
+  });
+
+  test('auto save off leaves files unsaved', async ({ page }) => {
+    await unlock(page);
+    // Turned off in Settings → Editor.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Editor', exact: true }).click();
+    const mode = page.getByRole('combobox', { name: 'Auto save' });
+    await expect(mode).toHaveValue('afterDelay');
+    await mode.selectOption('off');
+    await expect(page.getByLabel('Pause (milliseconds)')).toHaveCount(0);
+
+    await terminal(page, 'Projects/site');
+    await twOpen(page, 'style.css');
+    const path = `${HOME}/Projects/site/style.css`;
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\n/* not saved */');
+    await clickTerminal(page);
+    await page.waitForTimeout(1500);
+    await expect(docTab(page, 'style.css')).toHaveAttribute('data-dirty', 'true');
+    expect(await readText(page, path)).not.toContain('not saved');
   });
 
   test('quick open goes to a line and find in files lists matches', async ({ page }) => {
@@ -797,6 +962,8 @@ test.describe('editor', () => {
 
   test('compares with the saved file and moves between changes', async ({ page }) => {
     await unlock(page);
+    // Unsaved changes to compare: auto save would save them when the menu opens.
+    await setAutoSave(page, 'off');
     await paletteOpen(page, 'Open file', `${HOME}/Projects/site/style.css`);
     await expect(editorLines(page)).toContainText(':root');
     await editorLines(page).click();
@@ -1185,6 +1352,8 @@ test.describe('editor', () => {
     page,
   }) => {
     await unlock(page);
+    // Auto save would save the file as the pane closes.
+    await setAutoSave(page, 'off');
     await terminal(page, 'Projects/site');
     await inTerminal(page, 'tw open style.css');
     await expect(editorLines(page)).toContainText(':root');
@@ -1380,6 +1549,8 @@ test.describe('file explorer beside the terminal', () => {
 
   test('replaces in files from the explorer search', async ({ page }) => {
     await unlock(page);
+    // The replaced documents stay unsaved for review (auto save would save them).
+    await setAutoSave(page, 'off');
     await terminal(page, 'Projects/site');
     await page.getByRole('button', { name: 'Project explorer' }).click();
     const explorer = page.getByRole('complementary', { name: 'Project explorer' });
