@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Termwire shell integration for Windows PowerShell 5.1 and PowerShell 7 (opt-in).
 # Emits OSC 633 A/B/C/D (prompt and command marks), E (command line, with the nonce from
-# TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell and, once, the aliases and functions the
-# session knows). Safe to load twice.
+# TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell, Redraw and, once, the aliases and functions
+# the session knows). Safe to load twice.
 if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
   $Global:__VpSi = $true
   $Global:__VpHist = -1
@@ -75,6 +75,17 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     if (-not $k) { Set-PSReadLineKeyHandler -Chord 'Alt+Enter' -Function AddLine -ErrorAction Stop; $Global:__VpNewline = $true }
     elseif ($k.Function -eq 'AddLine') { $Global:__VpNewline = $true }
   } catch {}
+  # A key Termwire sends to draw the prompt again under output of a background process
+  # (Ctrl+Alt+Shift+F20, which no keyboard sends): all of it, marks included, on a line of its
+  # own under the output, where the console's cursor is.
+  $Global:__VpRedraw = $false
+  try {
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F20' -ErrorAction Stop -ScriptBlock {
+      if ([Console]::CursorLeft -gt 0) { [Console]::Write("`r`n") }
+      [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, [Console]::CursorTop)
+    }
+    $Global:__VpRedraw = $true
+  } catch {}
   function Global:prompt {
     $ok = $global:?
     $code = $global:LASTEXITCODE
@@ -103,6 +114,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $global:LASTEXITCODE = $code
     $out += "$e]633;A$a$e]633;P;Shell=powershell$a"
     if ($Global:__VpNewline) { $out += "$e]633;P;Newline=alt$a" }
+    if ($Global:__VpRedraw) { $out += "$e]633;P;Redraw=full$a" }
     # Where the lines after the first of a command start (PSReadLine's continuation prompt).
     try { $out += "$e]633;P;Continuation=$(__VpEsc (Get-PSReadLineOption).ContinuationPrompt)$a" } catch {}
     $loc = $executionContext.SessionState.Path.CurrentLocation

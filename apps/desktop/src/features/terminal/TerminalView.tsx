@@ -94,7 +94,6 @@ import {
 import {
   attachBlockView,
   mayDrawBelow,
-  REDRAW_KEY,
   type BlockView,
   type Card,
   type ViewMode,
@@ -1196,12 +1195,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
       typedAt: () => lastSentRef.current,
       inputEnd: () => ac.lastRow(),
-      redraw: () => {
+      redraw: (key) => {
         const id = sessionRef.current;
         if (!id) return false;
         // What the shell draws for it is told from output by the block view, not as typing:
         // output a moment later is a block of its own.
-        void commands.sessionWrite(id, REDRAW_KEY).catch(() => undefined);
+        void commands.sessionWrite(id, key).catch(() => undefined);
         return true;
       },
       // A local terminal on Windows (see `conPty`).

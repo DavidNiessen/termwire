@@ -1341,6 +1341,32 @@ test('output of a background job is a block of its own', async ({ page, isMobile
   expect(kinds[2]).toMatch(/^command:.*git status/);
 });
 
+test('output of a background job is a block of its own in PowerShell', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openPowerShell(page);
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('(sleep 1; echo build finished) &\r');
+  await expect(cards.filter({ hasText: 'echo build finished' })).toHaveCount(1);
+  await page.keyboard.type('git st');
+  const background = page.locator('[data-kind="background"]');
+  await expect(background).toHaveText('build finished');
+  // PowerShell drew its prompt again under the job's output, with the line typed.
+  await expect.poll(() => text(page)).toMatch(/build finished\n[\s\S]*git st\s*$/);
+  await page.keyboard.type('atus\r');
+  const command = cards.filter({ hasText: 'git status' });
+  await expect(command).toHaveCount(1);
+  await expect(command).not.toContainText('build finished');
+  const kinds = await cards.evaluateAll((els) =>
+    els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
+  );
+  expect(kinds[0]).toMatch(/^command:.*echo build finished/);
+  expect(kinds[1]).toBe('background:build finished');
+  expect(kinds[2]).toMatch(/^command:.*git status/);
+});
+
 test('the prompt stays at the bottom while scrolling back through the blocks', async ({
   page,
   isMobile,

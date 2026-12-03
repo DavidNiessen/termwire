@@ -227,9 +227,9 @@ function prompt(s: FakeSession) {
       .join('');
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
-    // PowerShell's script binds no key to drawing the line again.
-    // PowerShell's script names the shell again after the prompt mark (which forgets it).
-    const marks = `${OSC('133;A')}${s.screen ? OSC('633;P;Shell=powershell') : OSC('633;P;Redraw=line')}${lineMarks(s)}`;
+    // PowerShell's script names the shell again after the prompt mark (which forgets it), and
+    // draws all of its prompt again on its key.
+    const marks = `${OSC('133;A')}${s.screen ? `${OSC('633;P;Shell=powershell')}${OSC('633;P;Redraw=full')}` : OSC('633;P;Redraw=line')}${lineMarks(s)}`;
     // What the chips show comes after the prompt mark (git takes a while): in PowerShell once
     // reading the line starts.
     const bash = s.screen ? '' : report;
@@ -245,6 +245,22 @@ function prompt(s: FakeSession) {
     s,
     `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${OSC('633;P;Redraw=line')}${lineMarks(s)}${promptText(s)}`,
   );
+}
+
+/**
+ * PowerShell's script on its key (`PROMPT_REDRAW_KEY`): PSReadLine's `InvokePrompt` draws all of
+ * the prompt, marks included, on a line of its own where the console's cursor is, then the line.
+ */
+function redrawPrompt(s: FakeSession) {
+  framed(s, () => {
+    if ((s.screen?.cursor().x ?? 0) > 0) out(s, '\r\n');
+    const at = s.cursor;
+    out(s, OSC('633;D'));
+    prompt(s);
+    s.cursor = s.line.length;
+    if (s.line) redrawLine(s);
+    if (at < s.line.length) moveTo(s, at);
+  });
 }
 
 /** Hosts whose shell has no integration of its own (a quick connection and a saved host). */
@@ -339,7 +355,10 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       .filter((p) => p && !p.startsWith('sleep'));
     setTimeout(() => {
       if (![...sessions.values()].includes(s)) return;
-      for (const p of parts) run(s, p, user);
+      // Through ConPTY, as a frame of its own.
+      framed(s, () => {
+        for (const p of parts) run(s, p, user);
+      });
     }, 1500);
     return { alive: true, exit: 0 };
   }
@@ -744,8 +763,10 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (/[A-Za-z~]/.test(ch) && ch !== '[') {
         s.escape = false;
         const editing = s.sudo === null && !s.follow;
+        // The key PowerShell's integration binds to drawing the prompt again.
+        if (s.seq === '[34;8~' && s.marks && s.screen && s.prompted) redrawPrompt(s);
         // The key the integration binds to drawing the line again.
-        if (s.seq === '[2425~' && s.marks)
+        else if (s.seq === '[2425~' && s.marks)
           out(s, `\r\x1b[K\r${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
         // The key bash's integration binds to a new line in the command (quoted-insert).
         else if (s.seq === '[2426~' && s.marks && !s.screen && editing) insert(s, '\n');

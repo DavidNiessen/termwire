@@ -87,8 +87,8 @@ export interface BlockViewDeps {
    * included (they show though only the cursor went there).
    */
   inputEnd?: () => number | null;
-  /** Sends `REDRAW_KEY` to the shell; `false` when it cannot be sent. */
-  redraw?: () => boolean;
+  /** Sends a key (`REDRAW_KEY`, `PROMPT_REDRAW_KEY`) to the shell; `false` when it cannot. */
+  redraw?: (key: string) => boolean;
   /** The PTY paints the whole screen again after a resize (Windows' ConPTY). */
   repaints?: () => boolean;
   /**
@@ -112,6 +112,11 @@ export function mayDrawBelow(data: string): boolean {
 
 /** The key the integration scripts bind to drawing the prompt again (an unused function key). */
 export const REDRAW_KEY = '\x1b[2425~';
+/**
+ * The key PowerShell's script binds to drawing its prompt again (`full`): Ctrl+Alt+Shift+F20,
+ * which Windows' console and .NET read as a key (an unknown function key they would not).
+ */
+export const PROMPT_REDRAW_KEY = '\x1b[34;8~';
 /** Output after a key that was sent this recently answers it (a completion list). */
 const TYPED_MS = 1000;
 /** Background output is taken as a block once quiet for this long. */
@@ -135,9 +140,11 @@ const REPAINT_MS = 5000;
 
 /**
  * How the shell draws its prompt again on `REDRAW_KEY` (`OSC 633;P;Redraw=…`): `line` redraws
- * only the line typed on (bash), `prompt` all of the prompt, from that many rows up (zsh, fish).
+ * only the line typed on (bash), `prompt` all of the prompt, from that many rows up (zsh, fish),
+ * `full` all of it with its marks, on a line of its own under the output (PowerShell, whose
+ * console keeps the cursor itself: the terminal is not to move it).
  */
-type RedrawKind = 'line' | 'prompt';
+type RedrawKind = 'line' | 'prompt' | 'full';
 
 /** Output arriving at the prompt, not answering anything typed. */
 interface Background {
@@ -150,6 +157,8 @@ interface Background {
   prompt: IMarker | null;
   input: IMarker | null;
   timer: ReturnType<typeof setTimeout> | null;
+  /** When the shell was asked to draw its prompt again (`full`: it is waited for). */
+  askedAt: number | null;
 }
 
 /** The part of the terminal's viewport to show in block rendering. */
@@ -536,13 +545,34 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       settle(Math.max(b.start.line, b.input.line - b.depth), true);
       return;
     }
+    // The shell draws all of its prompt where it likes: it is waited for (see `onWriteParsed`).
+    if (redrawKind === 'full') {
+      if (b.askedAt === null) {
+        if (!deps.redraw?.(PROMPT_REDRAW_KEY)) {
+          dropBackground();
+          return;
+        }
+        b.askedAt = Date.now();
+        awaitingRedraw = true;
+        if (hold) {
+          if (hold.timer) clearTimeout(hold.timer);
+          hold.timer = setTimeout(release, HOLD_MS);
+        }
+      } else if (Date.now() - b.askedAt >= HOLD_MS) {
+        // It did not: the output stays where it is.
+        dropBackground();
+        return;
+      }
+      b.timer = setTimeout(settleBackground, b.askedAt + HOLD_MS - Date.now());
+      return;
+    }
     // Room for the prompt under the output, on a line of its own: a shell that draws all of
     // its prompt goes up to its first row from the line typed on.
     const depth = redrawKind === 'prompt' ? b.depth : 0;
     const room = (buf.cursorX > 0 ? '\r\n' : '') + '\n'.repeat(depth);
     const ask = () => {
       if (background !== b) return;
-      if (!deps.redraw?.()) {
+      if (!deps.redraw?.(REDRAW_KEY)) {
         dropBackground();
         return;
       }
@@ -600,7 +630,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (data.startsWith('C')) dropBackground();
     } else if (data.startsWith('P;Redraw=')) {
       const kind = data.slice('P;Redraw='.length);
-      redrawKind = kind === 'line' || kind === 'prompt' ? kind : null;
+      redrawKind = kind === 'line' || kind === 'prompt' || kind === 'full' ? kind : null;
     }
     return false;
   };
@@ -749,6 +779,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
           prompt: null,
           input: null,
           timer: setTimeout(settleBackground, QUIET_MS),
+          askedAt: null,
         };
         // The prompt as it was: its rows up to where the output began.
         if (current) {
@@ -779,6 +810,11 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
           background.input?.dispose();
           background.input = writeInput;
           writeInput = null;
+        }
+        // Drawn as asked (`full`): the output is a block now, before the prompt shows under it.
+        if (background.askedAt !== null && background.input) {
+          if (background.timer) clearTimeout(background.timer);
+          settleBackground();
         }
       }
       writePrompt?.dispose();
