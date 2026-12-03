@@ -126,7 +126,7 @@ Hosts are referred to by id, label or address; terminals by the id from `list_te
 
 Agents can see what happens in the terminals you have open — for example to explain an error you just got. Copy a ready-made prompt from a failed command's badge menu (**Copy a prompt for your AI agent**) and paste it into your agent.
 
-- `read_terminal` returns the last commands of a terminal with their output (shortened in the middle when long), exit status and working directory. With [shell integration](/guide/terminal#shell-integration) Termwire knows where each command starts and ends; without it, the agent gets the last lines of output.
+- `read_terminal` returns the last commands of a terminal with their output (shortened in the middle when long), exit status and working directory. With [shell integration](/guide/shell-integration) Termwire knows where each command starts and ends; without it, the agent gets the last lines of output.
 - `type_in_terminal` always asks you first and shows exactly what will be typed. Termwire switches to the terminal so you can watch. Without `run`, the command waits on the prompt for you to review and press Enter.
 - Terminals are covered by the host scope: with **Hosts → Selected**, only terminals of the selected hosts are visible, and local shells, ad-hoc connections and serial consoles are hidden.
 - Reading or typing into a local shell, an ad-hoc connection or a serial console **always asks**, whatever **Ask before** says, because they are not saved hosts you scoped agents to. **Allow for this session** covers only the one terminal you approved.

@@ -56,7 +56,7 @@ Over an animated background or a picture, cards take a tinted shade of the panel
 
 ### Terminal
 
-- **Colour scheme**: **Theme** uses the theme's own palette, which you can **Edit colours** (all 16 ANSI colours, text, background and selection). Or choose one of the included schemes (Midnight, Daylight, Dracula, Nord, One Dark, Rosé Pine, …), drawn on its own background. [Hosts, groups](/guide/hosts-and-groups#terminal-features) and [terminal profiles](/guide/terminal#terminal-profiles) can still choose their own.
+- **Colour scheme**: **Theme** uses the theme's own palette, which you can **Edit colours** (all 16 ANSI colours, text, background and selection). Or choose one of the included schemes (Midnight, Daylight, Dracula, Nord, One Dark, Rosé Pine, …), drawn on its own background. [Hosts, groups](/guide/hosts-and-groups#in-the-terminal) and [terminal profiles](/guide/terminal#terminal-profiles) can still choose their own.
 - **Behind the text**: **Transparent** (the window's background shows through), **Tinted** (with an **Opacity**) or **Solid**. **Cursor colour** and **Minimum contrast** (text a program colours too faintly is made lighter or darker to reach it) belong to the theme too.
 - **Font**, size, **line height**, **letter spacing**, cursor style and blink, and bright colours for bold text. Without a font of its own, the terminal uses the theme's monospace font.
 

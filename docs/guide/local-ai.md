@@ -40,7 +40,7 @@ Or open the terminal side panel (<kbd>Mod</kbd>+<kbd>.</kbd>) and choose **AI**:
 2. **Generate command.** You get one command with a short explanation and a **risk rating** (low, medium, high, critical) from Termwire's deterministic risk checker.
 3. **Insert into terminal.** The command is typed at the prompt — never executed. Review it and press <kbd>Enter</kbd> yourself.
 
-The model gets the terminal's context: the operating system of the host (or this computer), the working directory and the last few commands (with [shell integration](/guide/terminal#shell-integration)), and — if you choose — the selected terminal text.
+The model gets the terminal's context: the operating system of the host (or this computer), the working directory and the last few commands (with [shell integration](/guide/shell-integration)), and — if you choose — the selected terminal text.
 
 In the Snippets editor, **Generate script from description** drafts a multi-line snippet the same way.
 
@@ -59,7 +59,7 @@ The model sees the instruction, the file's name and language, the selected code 
 The entries show only in builds with the local AI. While it is off or its model is not downloaded yet, choosing one offers to set it up or points to **Settings → Local AI** — nothing is downloaded or switched on without you.
 
 ::: tip Not autocomplete
-AI is never used for autocomplete. Completion is a separate, deterministic engine — see [Snippets & autocomplete](/guide/snippets#autocomplete-deterministic-no-ai).
+AI is never used for autocomplete. Completion is a separate, deterministic engine — see [Autocomplete](/guide/autocomplete).
 :::
 
 ## Privacy
