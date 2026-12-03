@@ -170,3 +170,35 @@ test("the editor's colours, bold and backdrop come from the theme", async ({ pag
     'rgb(16, 32, 48)',
   );
 });
+
+test('a busy background puts the settings list on a panel, with no pad behind the title', async ({
+  page,
+}) => {
+  await openAppearance(page);
+  const nav = page.getByRole('navigation', { name: 'Settings', exact: true });
+  const look = () =>
+    nav.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const title = document.querySelector('h1');
+      return {
+        background: s.backgroundColor,
+        radius: parseFloat(s.borderTopLeftRadius),
+        pad: title?.parentElement ? getComputedStyle(title.parentElement, '::before').content : '',
+      };
+    });
+
+  await page.getByRole('button', { name: 'Plasma', exact: true }).click();
+  await expect.poll(() => root(page, 'data-busy')).toBe('');
+  await expect.poll(async () => (await look()).background).not.toBe('rgba(0, 0, 0, 0)');
+  const busy = await look();
+  expect(busy.radius).toBeGreaterThan(0);
+  expect(busy.pad).toBe('none');
+  // The panel hugs its items instead of running the full height as a smear.
+  const height = (await nav.boundingBox())!.height;
+  const view = (await page.locator('main').first().boundingBox())!.height;
+  expect(height).toBeLessThan(view);
+
+  await page.getByRole('button', { name: 'Graphite', exact: true }).click();
+  await expect.poll(() => root(page, 'data-busy')).toBeNull();
+  expect((await look()).background).toBe('rgba(0, 0, 0, 0)');
+});
