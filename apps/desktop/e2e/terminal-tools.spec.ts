@@ -196,6 +196,12 @@ test('↑ at an empty prompt opens the command history above it, as in Warp', as
   await expect.poll(() => promptLine(page)).toBe('ls');
   await page.keyboard.press('Control+u');
   await expect.poll(() => promptLine(page)).toBe('');
+  // Nor in a command of several lines, even with its lines empty.
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.press('ArrowUp');
+  await expect(popup).toBeHidden();
+  await page.keyboard.press('Control+u');
+  await expect.poll(() => promptLine(page)).toBe('');
 
   // At an empty prompt it opens the history above the prompt (pinned to the bottom), the
   // newest command nearest to it and chosen, then the older ones and the host's history.

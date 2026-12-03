@@ -8,6 +8,7 @@ import {
   clipboardKey,
   deleteSelectionKeys,
   editorKey,
+  historyOnArrowUp,
   indexAtCell,
   newlineKey,
   nextWordStart,
@@ -251,5 +252,20 @@ describe('click to move the cursor', () => {
     expect(offsetAt(wide, 0, 5, 8)).toBe(2);
     expect(offsetAt(wide, 1, 1, 8)).toBe(5);
     expect(clickKeys(wide, 1, 1, 8)).toBe(RIGHT.repeat(5));
+  });
+});
+
+describe('↑ and the command history', () => {
+  it('opens it only with a plain ↑ at an empty, single-line command', () => {
+    expect(historyOnArrowUp(key('ArrowUp'), '')).toBe(true);
+    expect(historyOnArrowUp(key('ArrowUp'), '  ')).toBe(true);
+    expect(historyOnArrowUp(key('ArrowUp'), 'ls')).toBe(false);
+    // In a command of several lines, ↑ goes to the line above.
+    expect(historyOnArrowUp(key('ArrowUp'), '\n')).toBe(false);
+    expect(historyOnArrowUp(key('ArrowUp'), 'echo a \\\n')).toBe(false);
+    expect(historyOnArrowUp(key('ArrowUp'), null)).toBe(false);
+    expect(historyOnArrowUp(key('ArrowUp', { shift: true }), '')).toBe(false);
+    expect(historyOnArrowUp(key('ArrowUp', { alt: true }), '')).toBe(false);
+    expect(historyOnArrowUp(key('ArrowDown'), '')).toBe(false);
   });
 });

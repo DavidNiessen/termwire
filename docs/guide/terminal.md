@@ -175,7 +175,7 @@ Press <kbd>↑</kbd> at an empty prompt and, as in Warp, the commands you ran op
 | <kbd>Shift</kbd>+<kbd>Delete</kbd> | Removes the command from the history                                 |
 | <kbd>Esc</kbd>                     | Closes the list and leaves the prompt as it was                      |
 
-Clicking a command puts it on the prompt too. <kbd>Ctrl</kbd>+<kbd>R</kbd> opens the same list, filtered by what you have typed. With a command typed, <kbd>↑</kbd> is the shell's (moving through a multi-line command, or the shell's own history), and while a command or a full-screen program runs, <kbd>↑</kbd> and <kbd>Ctrl</kbd>+<kbd>R</kbd> go to it as usual. The list needs [shell integration](#shell-integration) to know where the prompt is. If you prefer the shell's <kbd>↑</kbd> everywhere, turn off **↑ opens history** in **Settings → Terminal → Suggestions**.
+Clicking a command puts it on the prompt too. <kbd>Ctrl</kbd>+<kbd>R</kbd> opens the same list, filtered by what you have typed. With a command typed, or in a command of several lines (<kbd>Shift</kbd>+<kbd>Enter</kbd>), <kbd>↑</kbd> is the shell's (moving to the line above, or through the shell's own history), and while a command or a full-screen program runs, <kbd>↑</kbd> and <kbd>Ctrl</kbd>+<kbd>R</kbd> go to it as usual. The list needs [shell integration](#shell-integration) to know where the prompt is. If you prefer the shell's <kbd>↑</kbd> everywhere, turn off **↑ opens history** in **Settings → Terminal → Suggestions**.
 
 ## Hint mode
 

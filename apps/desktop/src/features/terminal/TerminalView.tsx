@@ -173,6 +173,7 @@ import {
   clipboardKey,
   deleteSelectionKeys,
   editorKey,
+  historyOnArrowUp,
   macEditingKeys,
   newlineKey,
   nextWordStart,
@@ -1440,16 +1441,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (ac.handleKey(e)) return false;
       if (e.type !== 'keydown') return true;
       // ↑ at an empty prompt opens the command history, as in Warp (Settings → Terminal);
-      // with a command typed, ↑ stays the shell's.
+      // with a command typed, or in a command of several lines, ↑ stays the shell's.
       if (
-        e.key === 'ArrowUp' &&
-        !e.shiftKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
         settingsRef.current.historyOnArrowUp &&
         ac.phase() === 'input' &&
-        ac.input()?.line.trim() === '' &&
+        historyOnArrowUp(e, ac.input()?.line) &&
         runActionRef.current('historySearch')
       ) {
         e.preventDefault();
