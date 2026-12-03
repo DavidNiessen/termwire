@@ -979,7 +979,13 @@
     "permissionsTitle": "Berechtigungen",
     "create": "Erstellen",
     "openInEditor": "Im Editor öffnen",
-    "copyToPane": "In Bereich kopieren"
+    "copyToPane": "In Bereich kopieren",
+    "sortBy": "Sortieren nach",
+    "ascending": "Aufsteigend",
+    "descending": "Absteigend",
+    "clearFilter": "Filter löschen",
+    "filteredBy": "Filter: {{filter}}",
+    "parentFolders": "Übergeordnete Ordner"
   },
   "shortcuts": {
     "broadcast": "Broadcast ein/aus",

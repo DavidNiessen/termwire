@@ -979,7 +979,13 @@
     "permissionsTitle": "Permissions",
     "create": "Create",
     "openInEditor": "Open in editor",
-    "copyToPane": "Copy to pane"
+    "copyToPane": "Copy to pane",
+    "sortBy": "Sort by",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "clearFilter": "Clear filter",
+    "filteredBy": "Filter: {{filter}}",
+    "parentFolders": "Folders above"
   },
   "shortcuts": {
     "broadcast": "Toggle broadcast",

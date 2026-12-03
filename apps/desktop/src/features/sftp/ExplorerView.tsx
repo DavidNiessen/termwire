@@ -7,10 +7,11 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import {
+  ArrowDownUp,
   ArrowLeft,
   ArrowRight,
+  Check,
   ChevronDown,
-  ChevronRight,
   Code2,
   Columns2,
   Copy,
@@ -30,12 +31,14 @@ import {
 } from 'lucide-react';
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -65,6 +68,7 @@ import {
   removeEntries,
   toFsSource,
 } from './actions';
+import { Breadcrumbs } from './Breadcrumbs';
 import {
   activeDrop,
   DRAG_THRESHOLD,
@@ -113,6 +117,37 @@ import {
 
 const LONG_PRESS_MS = 450;
 
+/**
+ * The list's columns, by the width of the pane (container queries: a split can make it narrow
+ * however wide the window is). As it narrows, the columns go in this order: permissions, the
+ * modification date, the size; the name always stays and takes what is left.
+ */
+const COLUMNS =
+  'grid-cols-[minmax(0,1fr)] @[14rem]:grid-cols-[minmax(0,1fr)_4rem] @sm:grid-cols-[minmax(0,1fr)_7.5rem_4rem] @xl:grid-cols-[minmax(0,1fr)_5.5rem_8.5rem_4.5rem]';
+const PERMISSIONS_COLUMN = 'hidden @xl:block';
+const MODIFIED_COLUMN = 'hidden @sm:block';
+const SIZE_COLUMN = 'hidden @[14rem]:block';
+
+type SortKey = 'name' | 'modified' | 'size';
+
+/** Below this width (`@xs`) the split menu of a file explorer tab moves into its actions. */
+const NARROW_PX = 320;
+
+/** Whether element `ref` is narrower than `px`. */
+function useNarrow(ref: RefObject<HTMLElement | null>, px: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setNarrow(el.clientWidth < px);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, px]);
+  return narrow;
+}
+
 export function formatSize(n: number | null): string {
   if (n === null) return '—';
   if (n < 1024) return `${String(n)} B`;
@@ -133,21 +168,6 @@ function useListing(paneId: string, source: PaneSource) {
     queryFn: () => commands.fsList(toFsSource(source), source.path),
     retry: false,
   });
-}
-
-/** Splits a POSIX or Windows path into breadcrumb segments with their full paths. */
-export function breadcrumbs(path: string): { name: string; path: string }[] {
-  const win = /^[A-Za-z]:[\\/]/.test(path);
-  const sep = win ? '\\' : '/';
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  const out: { name: string; path: string }[] = [];
-  let acc = win ? '' : '/';
-  if (!win) out.push({ name: '/', path: '/' });
-  for (const p of parts) {
-    acc = win && acc === '' ? `${p}${sep}` : `${acc}${acc.endsWith(sep) ? '' : sep}${p}`;
-    out.push({ name: p, path: acc });
-  }
-  return out;
 }
 
 /** The highlighted drop target, as a stable string-backed object. */
@@ -208,10 +228,18 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
   // Touch selection mode (entered by long-press): taps toggle instead of opening.
   const [selectMode, setSelectMode] = useState(false);
   const [editingPath, setEditingPath] = useState<string | null>(null);
-  const [sort, setSort] = useState<{ key: 'name' | 'modified' | 'size'; asc: boolean }>({
+  const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({
     key: 'name',
     asc: true,
   });
+  // In a narrow pane the filter is a button until it is opened (then it takes the header).
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLInputElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const narrow = useNarrow(sectionRef, NARROW_PX);
+  useEffect(() => {
+    if (filterOpen) filterRef.current?.focus();
+  }, [filterOpen]);
   const listRef = useRef<HTMLDivElement>(null);
   const pointerType = useRef<string>('mouse');
   const longPressed = useRef(false);
@@ -546,7 +574,11 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
     const move = KEY_MOVES[ev.key];
     if (move && !ev.altKey) {
       ev.preventDefault();
-      const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? 400) / 44));
+      const rowHeight = Math.max(
+        1,
+        listRef.current?.querySelector<HTMLElement>('[role="option"]')?.offsetHeight ?? 36,
+      );
+      const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? 400) / rowHeight));
       const next = moveFocus(sel, order, move, ev.shiftKey, page);
       setSel(next);
       focusRow(next.focus);
@@ -612,21 +644,78 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
   };
 
   const isDrop = (p: string) => active?.paneId === paneId && samePath(active.path, p);
-  const sortBtn = (key: typeof sort.key, label: string, cls: string) => (
+  const sortLabels: Record<SortKey, string> = {
+    name: t('sftp.name'),
+    modified: t('sftp.modified'),
+    size: t('sftp.size'),
+  };
+  const sortBtn = (key: SortKey, cls?: string) => (
     <button
       type="button"
-      className={cn('hover:text-text text-left', cls)}
+      className={cn('hover:text-text truncate text-left', cls)}
       onClick={() => setSort((s) => ({ key, asc: s.key === key ? !s.asc : true }))}
     >
-      {label}
+      {sortLabels[key]}
       {sort.key === key ? (sort.asc ? ' ↑' : ' ↓') : ''}
     </button>
   );
+  const check = (on: boolean) => (on ? <Check /> : <span className="size-4 shrink-0" />);
+  // Also for the columns a narrow pane leaves out.
+  const sortMenu: MenuItemDef = {
+    label: t('sftp.sortBy'),
+    icon: <ArrowDownUp />,
+    items: [
+      ...(['name', 'modified', 'size'] as const).map((key) => ({
+        label: sortLabels[key],
+        icon: check(sort.key === key),
+        onSelect: () => setSort((s) => ({ key, asc: s.key === key ? s.asc : true })),
+      })),
+      { separator: true },
+      {
+        label: t('sftp.ascending'),
+        icon: check(sort.asc),
+        onSelect: () => setSort((s) => ({ ...s, asc: true })),
+      },
+      {
+        label: t('sftp.descending'),
+        icon: check(!sort.asc),
+        onSelect: () => setSort((s) => ({ ...s, asc: false })),
+      },
+    ],
+  };
+  const splitItems: MenuItemDef[] = [
+    {
+      label: t('shortcuts.splitRight'),
+      icon: <Columns2 />,
+      onSelect: () => splitPane(paneId, 'right'),
+    },
+    {
+      label: t('shortcuts.splitDown'),
+      icon: <Rows2 />,
+      onSelect: () => splitPane(paneId, 'bottom'),
+    },
+    { separator: true },
+    {
+      label: t('panes.splitRightTerminal'),
+      icon: <SquareTerminal />,
+      onSelect: () => splitPane(paneId, 'right', 'terminal'),
+    },
+    {
+      label: t('panes.splitDownTerminal'),
+      icon: <SquareTerminal />,
+      onSelect: () => splitPane(paneId, 'bottom', 'terminal'),
+    },
+  ];
+  const closeFilter = () => {
+    setFilter('');
+    setFilterOpen(false);
+  };
   const choose = (place: PaneSource) => setPlace(paneId, place);
   const tabStop = sel.focus !== null && order.includes(sel.focus) ? sel.focus : order[0];
 
   return (
     <section
+      ref={sectionRef}
       aria-label={host?.label ?? t('sftp.local')}
       className={cn(
         // Sized by the pane, not the window: a split can make it narrow.
@@ -637,132 +726,168 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
       data-drop-path={path || undefined}
       onDragStart={(e) => e.preventDefault()}
     >
-      <header className="flex items-center gap-2 px-3 pt-3">
-        <DropdownMenu
-          align="start"
-          trigger={
-            <button
-              type="button"
-              aria-label={t('sftp.chooseHost')}
-              title={t('sftp.chooseHost')}
-              className="hover:bg-text/[0.06] data-[state=open]:bg-text/[0.08] -ml-1 flex min-w-0 items-center gap-2 rounded-lg py-0.5 pr-1.5 pl-1 text-left"
-            >
-              {host ? (
-                <OsIcon os={host.os} size="sm" />
-              ) : (
-                <span className="bg-accent-soft text-accent-text flex size-7 shrink-0 items-center justify-center rounded-lg">
-                  <HardDrive className="size-3.5" />
+      {/* Narrow: the location is an icon, the filter a button that opens over the header, the
+          split menu part of the actions. */}
+      <header className="flex items-center gap-1.5 px-3 pt-3 @md:gap-2">
+        <div className={cn('flex min-w-0 flex-1 items-center', filterOpen && '@max-md:hidden')}>
+          <DropdownMenu
+            align="start"
+            trigger={
+              <button
+                type="button"
+                aria-label={t('sftp.chooseHost')}
+                title={t('sftp.chooseHost')}
+                className="hover:bg-text/[0.06] data-[state=open]:bg-text/[0.08] -ml-1 flex min-w-0 items-center gap-1.5 rounded-lg py-0.5 pr-1 pl-1 text-left @3xs:gap-2 @3xs:pr-1.5"
+              >
+                {host ? (
+                  <OsIcon os={host.os} size="sm" />
+                ) : (
+                  <span className="bg-accent-soft text-accent-text flex size-7 shrink-0 items-center justify-center rounded-lg">
+                    <HardDrive className="size-3.5" />
+                  </span>
+                )}
+                <span className="hidden min-w-0 truncate text-[13px] font-semibold @3xs:block">
+                  {host?.label ?? t('sftp.local')}
                 </span>
-              )}
-              <span className="min-w-0 truncate text-[13px] font-semibold">
-                {host?.label ?? t('sftp.local')}
-              </span>
-              <ChevronDown className="text-subtle size-3.5 shrink-0" />
-            </button>
-          }
-          items={[
-            {
-              label: t('sftp.local'),
-              icon: <HardDrive />,
-              onSelect: () => choose({ kind: 'local', path: null }),
-            },
-            ...(hosts.length > 0 ? [{ separator: true as const }] : []),
-            ...hosts.map((h) => ({
-              label: h.label,
-              icon: <OsIcon os={h.os} size="sm" />,
-              onSelect: () => choose({ kind: 'remote', hostId: h.id, path: null }),
-            })),
-          ]}
-        />
-        <div className="min-w-0 flex-1" />
-        <div className="relative">
-          <Search className="text-subtle absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
-          <Input
-            aria-label={t('sftp.filter')}
-            placeholder={t('sftp.filter')}
-            className="h-8 w-24 pl-7 text-[13px] @lg:w-32"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+                <ChevronDown className="text-subtle size-3.5 shrink-0" />
+              </button>
+            }
+            items={[
+              {
+                label: t('sftp.local'),
+                icon: <HardDrive />,
+                onSelect: () => choose({ kind: 'local', path: null }),
+              },
+              ...(hosts.length > 0 ? [{ separator: true as const }] : []),
+              ...hosts.map((h) => ({
+                label: h.label,
+                icon: <OsIcon os={h.os} size="sm" />,
+                onSelect: () => choose({ kind: 'remote', hostId: h.id, path: null }),
+              })),
+            ]}
           />
         </div>
-        <DropdownMenu
-          trigger={
-            <Button size="sm" variant="ghost" aria-label={t('sftp.actions')}>
-              <MoreHorizontal className="size-4 @md:hidden" />
-              <span className="hidden @md:inline">{t('sftp.actions')}</span>
-            </Button>
-          }
-          items={[
-            {
-              label: t('sftp.newFolder'),
-              icon: <FolderPlus />,
-              onSelect: () => {
-                void askText({
-                  title: t('sftp.newFolder'),
-                  label: t('sftp.folderName'),
-                  confirm: t('sftp.create'),
-                }).then((n) => {
-                  if (n) void act(() => commands.fsMkdir(toFsSource(source), joinPath(path, n)));
-                });
-              },
-            },
-            {
-              label: t('sftp.selectAll'),
-              icon: <Files />,
-              disabled: order.length === 0,
-              onSelect: () => setSel((s) => selectAll(s, order)),
-            },
-            { label: t('sftp.refresh'), icon: <RefreshCw />, onSelect: () => void refresh() },
-          ]}
-        />
-        {controls ? (
+        <div
+          className={cn(
+            'relative',
+            filterOpen ? 'min-w-0 flex-1 @md:flex-none' : 'hidden @md:block',
+          )}
+        >
+          <Search className="text-subtle pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
+          <Input
+            ref={filterRef}
+            aria-label={t('sftp.filter')}
+            placeholder={t('sftp.filter')}
+            className={cn('h-8 pl-7 text-[13px] @lg:w-32', filterOpen ? 'w-full @md:w-24' : 'w-24')}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && (filter || filterOpen)) {
+                e.preventDefault();
+                e.stopPropagation();
+                closeFilter();
+              }
+            }}
+            // Narrow: back to the button (marked while it filters), the actions come back.
+            onBlur={() => setFilterOpen(false)}
+          />
+        </div>
+        {filterOpen ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="@md:hidden"
+            aria-label={t('sftp.clearFilter')}
+            title={t('sftp.clearFilter')}
+            // (The field keeps the focus: it would close before the click otherwise.)
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={closeFilter}
+          >
+            <X className="size-4" />
+          </Button>
+        ) : (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className={cn('@md:hidden', filter && 'bg-accent-soft text-accent-text')}
+            aria-label={filter ? t('sftp.filteredBy', { filter }) : t('sftp.filter')}
+            title={filter ? t('sftp.filteredBy', { filter }) : t('sftp.filter')}
+            onClick={() => setFilterOpen(true)}
+          >
+            <Search className="size-4" />
+          </Button>
+        )}
+        <div className={cn('contents', filterOpen && '@max-md:hidden')}>
           <DropdownMenu
             trigger={
               <Button
-                size="icon-sm"
+                size="sm"
                 variant="ghost"
-                aria-label={t('explorerTab.split')}
-                title={t('explorerTab.splitHint')}
+                aria-label={t('sftp.actions')}
+                className="@max-md:px-2"
               >
-                <Columns2 className="size-4" />
+                <MoreHorizontal className="size-4 @md:hidden" />
+                <span className="hidden @md:inline">{t('sftp.actions')}</span>
               </Button>
             }
             items={[
               {
-                label: t('shortcuts.splitRight'),
-                icon: <Columns2 />,
-                onSelect: () => splitPane(paneId, 'right'),
+                label: t('sftp.newFolder'),
+                icon: <FolderPlus />,
+                onSelect: () => {
+                  void askText({
+                    title: t('sftp.newFolder'),
+                    label: t('sftp.folderName'),
+                    confirm: t('sftp.create'),
+                  }).then((n) => {
+                    if (n) void act(() => commands.fsMkdir(toFsSource(source), joinPath(path, n)));
+                  });
+                },
               },
               {
-                label: t('shortcuts.splitDown'),
-                icon: <Rows2 />,
-                onSelect: () => splitPane(paneId, 'bottom'),
+                label: t('sftp.selectAll'),
+                icon: <Files />,
+                disabled: order.length === 0,
+                onSelect: () => setSel((s) => selectAll(s, order)),
               },
-              { separator: true },
-              {
-                label: t('panes.splitRightTerminal'),
-                icon: <SquareTerminal />,
-                onSelect: () => splitPane(paneId, 'right', 'terminal'),
-              },
-              {
-                label: t('panes.splitDownTerminal'),
-                icon: <SquareTerminal />,
-                onSelect: () => splitPane(paneId, 'bottom', 'terminal'),
-              },
+              sortMenu,
+              { label: t('sftp.refresh'), icon: <RefreshCw />, onSelect: () => void refresh() },
+              ...(controls && narrow
+                ? [
+                    { separator: true as const },
+                    { label: t('explorerTab.split'), icon: <Columns2 />, items: splitItems },
+                  ]
+                : []),
             ]}
           />
-        ) : null}
-        {controls && wsId ? (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t('explorerTab.closePane')}
-            title={t('explorerTab.closePane')}
-            onClick={() => requestClose(wsId, paneId)}
-          >
-            <X className="size-4" />
-          </Button>
-        ) : null}
+          {controls ? (
+            <DropdownMenu
+              trigger={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="hidden @xs:inline-flex"
+                  aria-label={t('explorerTab.split')}
+                  title={t('explorerTab.splitHint')}
+                >
+                  <Columns2 className="size-4" />
+                </Button>
+              }
+              items={splitItems}
+            />
+          ) : null}
+          {controls && wsId ? (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('explorerTab.closePane')}
+              title={t('explorerTab.closePane')}
+              onClick={() => requestClose(wsId, paneId)}
+            >
+              <X className="size-4" />
+            </Button>
+          ) : null}
+        </div>
       </header>
       <div className="flex items-center gap-1 px-3 py-2">
         <Button
@@ -784,6 +909,8 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
         <Button
           size="icon-sm"
           variant="ghost"
+          // A narrow pane leaves it out while there is nowhere to go.
+          className={cn(forward.length === 0 && '@max-3xs:hidden')}
           aria-label={t('sftp.forward')}
           disabled={forward.length === 0}
           onClick={() => {
@@ -801,7 +928,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
           <Input
             autoFocus
             aria-label={t('sftp.path')}
-            className="h-8 flex-1 font-mono text-[12px]"
+            className="h-8 min-w-0 flex-1 font-mono text-[12px]"
             value={editingPath}
             onChange={(e) => setEditingPath(e.target.value)}
             onBlur={() => setEditingPath(null)}
@@ -814,39 +941,30 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
             }}
           />
         ) : (
-          <nav
-            aria-label={t('sftp.path')}
-            className="flex min-w-0 flex-1 cursor-text [scrollbar-width:none] items-center overflow-x-auto text-[13px]"
-            onDoubleClick={() => setEditingPath(path)}
-          >
-            {breadcrumbs(path).map((c, i, arr) => (
-              <span key={c.path} className="flex shrink-0 items-center">
-                {i > 0 && c.name !== '/' ? <ChevronRight className="text-subtle size-3.5" /> : null}
-                <button
-                  type="button"
-                  data-drop-path={c.path}
-                  className={cn(
-                    'hover:bg-surface-3 rounded px-1.5 py-0.5',
-                    i === arr.length - 1 ? 'text-text font-medium' : 'text-muted',
-                    isDrop(c.path) && 'bg-accent-soft text-accent-text ring-accent ring-1',
-                  )}
-                  onClick={() => (i === arr.length - 1 ? void refresh() : navigate(c.path))}
-                >
-                  {c.name}
-                </button>
-              </span>
-            ))}
-          </nav>
+          <Breadcrumbs
+            path={path}
+            label={t('sftp.path')}
+            isDrop={isDrop}
+            onNavigate={navigate}
+            onRefresh={() => void refresh()}
+            onEdit={() => setEditingPath(path)}
+          />
         )}
       </div>
-      <div className="text-subtle grid grid-cols-[1fr_110px_70px] gap-2 border-y border-[var(--border)] px-4 py-1.5 text-[11px] font-medium tracking-wide uppercase @lg:grid-cols-[1fr_150px_80px]">
-        {sortBtn('name', t('sftp.name'), '')}
-        {sortBtn('modified', t('sftp.modified'), '')}
-        {sortBtn('size', t('sftp.size'), 'text-right')}
+      <div
+        className={cn(
+          'text-subtle grid gap-3 border-y border-[var(--border)] px-4 py-1.5 text-[11px] font-medium tracking-wide whitespace-nowrap',
+          COLUMNS,
+        )}
+      >
+        {sortBtn('name')}
+        <span className={cn('truncate', PERMISSIONS_COLUMN)}>{t('sftp.permissionsTitle')}</span>
+        {sortBtn('modified', MODIFIED_COLUMN)}
+        {sortBtn('size', cn('text-right', SIZE_COLUMN))}
       </div>
       <div
         ref={listRef}
-        className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1 outline-none select-none"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1.5 py-1 outline-none select-none"
         role="listbox"
         tabIndex={-1}
         aria-multiselectable
@@ -885,7 +1003,9 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
                 }}
                 onFocus={() => setSel((s) => (s.focus === e.path ? s : { ...s, focus: e.path }))}
                 className={cn(
-                  'grid cursor-default grid-cols-[1fr_110px_70px] items-center gap-2 rounded-lg px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] @lg:grid-cols-[1fr_150px_80px]',
+                  // One line at any width: every row is as tall as the others.
+                  'grid h-9 cursor-default items-center gap-3 rounded-lg px-2.5 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] pointer-coarse:h-11',
+                  COLUMNS,
                   isSel ? 'bg-accent-soft' : 'hover:bg-surface-2',
                   e.hidden && 'opacity-60',
                   isDrop(e.path) && 'ring-accent bg-accent-soft ring-2',
@@ -897,12 +1017,16 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
                   ) : (
                     entryIcon(e)
                   )}
-                  <div className="min-w-0">
-                    <div className="truncate text-[13px]">{e.name}</div>
-                    <div className="text-subtle font-mono text-[10.5px]">{e.permissions}</div>
-                  </div>
+                  <span className="min-w-0 truncate text-[13px]" title={e.name}>
+                    {e.name}
+                  </span>
                 </div>
-                <div className="text-subtle truncate text-xs">
+                <div
+                  className={cn('text-subtle truncate font-mono text-[11px]', PERMISSIONS_COLUMN)}
+                >
+                  {e.permissions}
+                </div>
+                <div className={cn('text-subtle truncate text-xs tabular-nums', MODIFIED_COLUMN)}>
                   {e.modified
                     ? new Date(e.modified).toLocaleString(undefined, {
                         dateStyle: 'short',
@@ -910,7 +1034,12 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
                       })
                     : '—'}
                 </div>
-                <div className="text-subtle text-right text-xs">
+                <div
+                  className={cn(
+                    'text-subtle truncate text-right text-xs tabular-nums',
+                    SIZE_COLUMN,
+                  )}
+                >
                   {e.kind === 'dir' ? '—' : formatSize(e.size)}
                 </div>
               </div>
@@ -934,6 +1063,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
               <Button
                 size="icon-sm"
                 variant="ghost"
+                className="hidden @3xs:inline-flex"
                 aria-label={transferLabel(targets[0])}
                 title={transferLabel(targets[0])}
                 onClick={() => targets[0] && transfer(selectedEntries, targets[0])}
@@ -946,6 +1076,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
                   <Button
                     size="icon-sm"
                     variant="ghost"
+                    className="hidden @3xs:inline-flex"
                     aria-label={t('sftp.copyToPane')}
                     title={t('sftp.copyToPane')}
                   >
@@ -958,9 +1089,11 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
                 }))}
               />
             ) : null}
+            {/* (Narrow: copying and deleting are in the More menu.) */}
             <Button
               size="icon-sm"
               variant="ghost"
+              className="hidden @3xs:inline-flex"
               aria-label={t('sftp.deleteCount', { count: selectedEntries.length })}
               title={t('common.delete')}
               onClick={() => void removeEntries(source, selectedEntries)}
@@ -986,7 +1119,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
             </Button>
           </>
         ) : (
-          <span>{t('sftp.itemCount', { count: entries.length })}</span>
+          <span className="truncate">{t('sftp.itemCount', { count: entries.length })}</span>
         )}
       </footer>
     </section>

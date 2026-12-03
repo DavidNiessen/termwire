@@ -167,20 +167,16 @@ export function IncomingRow({ transfer }: { transfer: Transfer }) {
   const { t } = useTranslation();
   return (
     <div
-      className="grid grid-cols-[1fr_110px_70px] items-center gap-2 rounded-lg px-2.5 py-1.5 opacity-70 sm:grid-cols-[1fr_150px_80px]"
+      className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 whitespace-nowrap opacity-70 pointer-coarse:h-11"
       data-testid="incoming-transfer"
     >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <TransferIcon transfer={transfer}>
-          <File className="text-muted" />
-        </TransferIcon>
-        <div className="min-w-0">
-          <div className="truncate text-[13px]">{baseName(transfer.destinationPath)}</div>
-          <div className="text-subtle text-[10.5px]">{t(`sftp.state.${transfer.state}`)}</div>
-        </div>
-      </div>
-      <div />
-      <div />
+      <TransferIcon transfer={transfer}>
+        <File className="text-muted" />
+      </TransferIcon>
+      <span className="min-w-0 flex-1 truncate text-[13px]">
+        {baseName(transfer.destinationPath)}
+      </span>
+      <span className="text-subtle shrink-0 text-xs">{t(`sftp.state.${transfer.state}`)}</span>
     </div>
   );
 }
