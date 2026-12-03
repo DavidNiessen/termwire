@@ -460,7 +460,7 @@ fn is_unc(p: &str) -> bool {
 
 /// Whether `p` is in a WSL distribution (`\\\\wsl.localhost\\<distro>\\…`, `\\\\wsl$\\…`): the
 /// UNC paths the app itself makes for a WSL terminal (see [`wsl_to_windows`]).
-fn is_wsl_unc(p: &str) -> bool {
+pub(crate) fn is_wsl_unc(p: &str) -> bool {
     let n = p.replace('/', "\\").to_ascii_lowercase();
     (n.starts_with(r"\\wsl.localhost\") || n.starts_with(r"\\wsl$\"))
         && !n.split('\\').any(|c| c == "..")

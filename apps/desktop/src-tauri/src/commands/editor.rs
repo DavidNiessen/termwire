@@ -181,6 +181,16 @@ pub async fn fs_resolve(
     }
     let fs = files.fs(&app, &source).await?;
     let abs = absolute(&*fs, base.as_deref(), &path).await?;
+    // Terminal output names the path: on Windows, resolving `\\host\share\…` connects to that
+    // host and signs in with the user's Windows credentials. Only the WSL shares the app makes
+    // for WSL terminals are local.
+    if matches!(source, FsSource::Local)
+        && cfg!(windows)
+        && crate::commands::data::is_unc_or_device_path(&abs)
+        && !crate::commands::complete::is_wsl_unc(&abs)
+    {
+        return Ok(None);
+    }
     let canonical = match fs.canonicalize(&abs).await {
         Ok(p) => p,
         Err(sftp_engine::FsError::NotFound(_)) => return Ok(None),
