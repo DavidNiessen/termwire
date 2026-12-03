@@ -120,7 +120,7 @@ const published = computed(() => {
       <div class="aurora" aria-hidden="true" />
       <div class="hero-grid container">
         <div class="copy">
-          <p class="eyebrow" v-reveal>Download</p>
+          <p class="eyebrow" v-reveal>download</p>
           <h1 class="display" v-reveal="60">Get Termwire for {{ info.short }}.</h1>
           <p class="lede" v-reveal="120">
             Free and open source. No account — install it and create your vault.

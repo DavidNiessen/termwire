@@ -185,7 +185,7 @@ const FACTS = [
   <section ref="root" class="ask" aria-labelledby="ask-title">
     <div class="layout container">
       <div class="copy">
-        <p class="eyebrow" v-reveal>Inline AI</p>
+        <p class="eyebrow" v-reveal>inline-ai</p>
         <h2 id="ask-title" class="h-section" v-reveal="80">
           Type <span class="hash mono">#</span>.
           <span class="h-soft">Say what you want.</span>
