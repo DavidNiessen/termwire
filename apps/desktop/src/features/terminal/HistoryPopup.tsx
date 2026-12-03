@@ -37,16 +37,19 @@ const WIDTH_PX = 576;
 /** Entries listed at most. */
 const MAX_LISTED = 500;
 
-/** Commands removed from the list (per host), also those of the session. */
-const removedByHost = new Map<string, Set<string>>();
-const removedFor = (hostId: string | null): Set<string> => {
+/**
+ * Commands removed from the list (per host) and when: also those of the session, which stay
+ * hidden until they run again.
+ */
+const removedByHost = new Map<string, Map<string, number>>();
+const removedFor = (hostId: string | null): Map<string, number> => {
   const key = hostId ?? '';
-  let set = removedByHost.get(key);
-  if (!set) {
-    set = new Set();
-    removedByHost.set(key, set);
+  let map = removedByHost.get(key);
+  if (!map) {
+    map = new Map();
+    removedByHost.set(key, map);
   }
-  return set;
+  return map;
 };
 
 /**
@@ -114,7 +117,7 @@ export function HistoryPopup({
   const queryClient = useQueryClient();
   const [query, setQuery] = useState(initialQuery);
   const [selected, setSelected] = useState(0);
-  const [removed, setRemoved] = useState(() => new Set(removedFor(hostId)));
+  const [removed, setRemoved] = useState(() => new Map(removedFor(hostId)));
   const listRef = useRef<HTMLDivElement>(null);
   const { data: stored = [], isLoading } = useQuery({
     queryKey: ['history', hostId, 'popup'],
@@ -154,8 +157,8 @@ export function HistoryPopup({
   };
 
   const remove = (entry: HistoryEntry) => {
-    removedFor(hostId).add(entry.command);
-    setRemoved(new Set(removedFor(hostId)));
+    removedFor(hostId).set(entry.command, Date.now());
+    setRemoved(new Map(removedFor(hostId)));
     // The session's commands are in the stored history as well (or soon will be).
     void commands
       .historyRemove(hostId, entry.command)

@@ -34,16 +34,22 @@ describe('history popup', () => {
     expect(all[4]?.at).toBeNull();
   });
 
-  it('leaves out removed and empty commands', () => {
+  it('leaves out empty commands and removed ones until they run again', () => {
+    const removed = new Map([
+      ['rm -rf build', 2000],
+      ['make', 2000],
+      ['top', 2000],
+    ]);
     const list = mergeHistory(
-      [ran('  '), ran('ls -la')],
+      [ran('  '), ran('ls -la'), ran('make', 0, '/srv', 1500), ran('top', 0, '/srv', 2500)],
       [
         { command: 'ls -la', count: 2 },
-        { command: 'rm -rf build', count: 1 },
+        { command: 'rm -rf build', count: 1, lastUsed: 1 },
+        { command: 'make', count: 3, lastUsed: 1 },
       ],
-      new Set(['rm -rf build']),
+      removed,
     );
-    expect(list.map((e) => e.command)).toEqual(['ls -la']);
+    expect(list.map((e) => e.command)).toEqual(['top', 'ls -la']);
   });
 
   it('filters prefix, substring, words and fuzzy matches, the most recent first in each', () => {

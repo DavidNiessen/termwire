@@ -61,19 +61,25 @@ export function rankHistory(entries: HistoryEntry[], query: string): HistoryEntr
  * The session's commands (oldest first, as they ran) and the stored history, merged into one
  * list without duplicates, the most recent first: the session's commands, then the stored
  * ones by their last use (those without a time after them, most used first). Commands in
- * `removed` are left out.
+ * `removed` (with when they were removed) are left out unless they ran again since.
  */
 export function mergeHistory(
   session: SessionCommand[],
   stored: StoredCommand[],
-  removed: ReadonlySet<string> = new Set(),
+  removed: ReadonlyMap<string, number> = new Map(),
 ): HistoryEntry[] {
-  const seen = new Set<string>(removed);
+  const seen = new Set<string>();
   const out: HistoryEntry[] = [];
+  /** Whether `command` is new to the list (and not removed after it last ran). */
+  const fresh = (command: string, at: number | null) => {
+    if (!command || seen.has(command)) return false;
+    seen.add(command);
+    const gone = removed.get(command);
+    return gone === undefined || (at ?? 0) > gone;
+  };
   for (const s of [...session].reverse()) {
     const command = s.command.trim();
-    if (!command || seen.has(command)) continue;
-    seen.add(command);
+    if (!fresh(command, s.at)) continue;
     out.push({ command, count: 1, session: true, at: s.at, exit: s.exit, cwd: s.cwd });
   }
   // `history_list` lists the most used first; a stable sort keeps that order among the
@@ -83,8 +89,7 @@ export function mergeHistory(
     .sort((a, b) => (b.at ?? -1) - (a.at ?? -1) || a.i - b.i);
   for (const { h, at } of byRecency) {
     const command = h.command.trim();
-    if (!command || seen.has(command)) continue;
-    seen.add(command);
+    if (!fresh(command, at)) continue;
     out.push({ command, count: h.count, session: false, at, exit: null, cwd: null });
   }
   return out;
