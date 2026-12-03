@@ -20,7 +20,7 @@ A file explorer shows one place. **Split** it like a terminal to show another pl
 
 On phones, file explorers are session tabs like terminals: open them from **Connections → +** (the new-tab dialog) or the command palette.
 
-The tab is named after the place and the folder it shows, for example `web-1: app`, until you rename it. With **Settings → Terminal → Restore tabs** on, file explorer tabs come back after unlocking with the places and folders they showed.
+The tab is named after the place and the folder it shows, for example `web-1: app`, until you rename it. With **Settings → General → Restore tabs** on, file explorer tabs come back after unlocking with the places and folders they showed.
 
 ## Browsing
 

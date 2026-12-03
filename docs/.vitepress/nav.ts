@@ -25,6 +25,7 @@ export const sections: DocSection[] = [
       { text: 'Snippets & autocomplete', link: '/guide/snippets' },
       { text: 'Runbooks', link: '/guide/runbooks' },
       { text: 'Default terminal', link: '/guide/default-terminal' },
+      { text: 'Themes & appearance', link: '/guide/appearance' },
     ],
   },
   {
