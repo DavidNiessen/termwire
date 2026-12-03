@@ -93,6 +93,17 @@ describe('Connection', () => {
     await expect(c.request('x', null)).rejects.toThrow('not running');
   });
 
+  it('says what the server printed before it stopped', async () => {
+    const c = new Connection();
+    await c.start('x', '/p');
+    const p = c.request('initialize', {});
+    channel?.onmessage({ type: 'log', line: "error: Unknown binary 'rust-analyzer.exe'" });
+    channel?.onmessage({ type: 'exit', code: 1 });
+    await expect(p).rejects.toThrow(
+      "the language server stopped: error: Unknown binary 'rust-analyzer.exe'",
+    );
+  });
+
   it('cancels a request that times out', async () => {
     vi.useFakeTimers();
     const c = new Connection();

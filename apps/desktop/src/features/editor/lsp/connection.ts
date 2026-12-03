@@ -59,9 +59,16 @@ export class Connection {
     }
     if (ev.type === 'exit') {
       this.session = null;
+      // What it said last tells why it stopped ("Unknown binary…", a missing runtime).
+      const said = this.log
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(-3)
+        .join(' · ');
+      const message = said ? `the language server stopped: ${said}` : 'the language server stopped';
       for (const p of this.pending.values()) {
         clearTimeout(p.timer);
-        p.reject(new RpcError(-32099, 'the language server stopped'));
+        p.reject(new RpcError(-32099, message));
       }
       this.pending.clear();
       this.onExit(ev.code ?? null);
