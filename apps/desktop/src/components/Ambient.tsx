@@ -8,6 +8,8 @@
  */
 import { useEffect, useRef, type CSSProperties } from 'react';
 
+import { heldStill } from '@/features/appearance/background/still';
+import { rgbTriplet } from '@/features/appearance/color';
 import { cn } from '@/lib/cn';
 
 interface Blob {
@@ -114,7 +116,23 @@ const FULL: Blob[] = [
  */
 const STEP_MS = 100;
 
-export function Ambient({ variant }: { variant: 'app' | 'full' }) {
+export function Ambient({
+  variant,
+  colors,
+  speed = 1,
+  interval = STEP_MS,
+  pauseUnfocused = false,
+}: {
+  variant: 'app' | 'full';
+  /** The two glow colours (the theme's `--glow-1` / `--glow-2` when not given). */
+  colors?: string[] | undefined;
+  /** How fast the lights move (1: their own pace). */
+  speed?: number | undefined;
+  /** How often they move, in milliseconds. */
+  interval?: number | undefined;
+  /** Whether they hold still while the window is not focused. */
+  pauseUnfocused?: boolean | undefined;
+}) {
   const blobs = variant === 'full' ? FULL : APP;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -122,25 +140,35 @@ export function Ambient({ variant }: { variant: 'app' | 'full' }) {
     if (!el || typeof el.getAnimations !== 'function') return;
     let last = performance.now();
     // The CSS animations, paused and moved on in steps (also ones started again when motion is
-    // turned back on). Not while the window is hidden.
+    // turned back on). Not while the window is hidden or a divider is dragged.
     const step = () => {
       const now = performance.now();
       const dt = now - last;
       last = now;
-      if (document.hidden) return;
+      const still = heldStill(pauseUnfocused);
       for (const a of el.getAnimations({ subtree: true })) {
         if (a.playState === 'running') a.pause();
-        a.currentTime = (Number(a.currentTime) || 0) + dt;
+        if (!still) a.currentTime = (Number(a.currentTime) || 0) + dt * speed;
       }
     };
     step();
-    const timer = setInterval(step, STEP_MS);
+    const timer = setInterval(step, Math.max(STEP_MS / 3, interval));
     return () => {
       clearInterval(timer);
     };
-  }, []);
+  }, [speed, interval, pauseUnfocused]);
+  const [c1, c2] = colors ?? [];
+  const tones = {
+    ...(c1 ? { '--glow-1': rgbTriplet(c1) } : {}),
+    ...(c2 ? { '--glow-2': rgbTriplet(c2) } : {}),
+  } as CSSProperties;
   return (
-    <div ref={ref} className={cn('ambient', variant === 'full' && 'ambient-full')} aria-hidden>
+    <div
+      ref={ref}
+      className={cn('ambient', variant === 'full' && 'ambient-full')}
+      style={tones}
+      aria-hidden
+    >
       {blobs.map((b, i) => (
         <div
           key={i}

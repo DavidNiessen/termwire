@@ -873,7 +873,24 @@
 }
 
 /*
- * The living background (components/Ambient.tsx): soft elliptical lights in the theme's glow colours.
+ * The window's background (features/appearance/background/Backdrop.tsx): the theme's colour,
+ * gradient, image or animated effect, behind everything.
+ */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.backdrop > .ambient {
+  position: absolute;
+  z-index: 0;
+}
+
+/*
+ * The glow (components/Ambient.tsx): soft elliptical lights in the theme's glow colours.
  * The outer layer wanders, the inner one turns and stretches; both only animate `transform`.
  * Motion stops with prefers-reduced-motion or when "Animated background" is off.
  */

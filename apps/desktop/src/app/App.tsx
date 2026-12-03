@@ -3,7 +3,6 @@ import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-q
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Toaster, toast } from 'sonner';
 
-import { Ambient } from '@/components/Ambient';
 import { AppContextMenu } from '@/components/AppContextMenu';
 import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
@@ -12,6 +11,7 @@ import { autoSaveAll } from '@/features/editor/documents';
 import { confirmUnsavedAll, guardWindowClose, resetEditorState } from '@/features/editor/lifecycle';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
 import { useApplyTheme } from '@/features/appearance/apply';
+import { Backdrop } from '@/features/appearance/background/Backdrop';
 import { useBreakpoint, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
 import { useApp } from '@/stores/app';
@@ -33,7 +33,7 @@ function useDocumentTheme() {
   useEffect(() => {
     document.documentElement.dataset.platform = platform.kind;
   }, [platform.kind]);
-  return theme.scheme;
+  return theme;
 }
 
 /**
@@ -81,7 +81,8 @@ const TOAST_GLASS = {
 function Root() {
   const phone = useBreakpoint() === 'phone';
   const qc = useQueryClient();
-  const scheme = useDocumentTheme();
+  const theme = useDocumentTheme();
+  const scheme = theme.scheme;
   // Startup: the core opens the last vault by itself if it has auto-unlock (once per run).
   const initial = useQuery({ queryKey: ['vaultStatus'], queryFn: () => commands.vaultStartup() });
   const [status, setStatus] = useState<VaultStatus | null>(null);
@@ -185,7 +186,7 @@ function Root() {
   return (
     <>
       {/* Terminals sit on the full glow: the default Pulse terminal theme is see-through. */}
-      <Ambient variant={unlocked && !sessionActive ? 'app' : 'full'} />
+      <Backdrop theme={theme} variant={unlocked && !sessionActive ? 'app' : 'full'} />
       <div className={hidden ? 'h-full blur-xl' : 'h-full'}>
         {current && unlocked && current.needsNewPassword ? (
           // Opened with a recovery code: a new master password comes first.
