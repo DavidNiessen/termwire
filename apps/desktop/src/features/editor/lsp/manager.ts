@@ -455,11 +455,62 @@ interface Defaults {
   setModeConfiguration: (m: Record<string, boolean>) => void;
 }
 
+/**
+ * Diagnostics the editor's own TypeScript service gets wrong: it sees only the open files, not
+ * the project (`tsconfig.json` paths such as `@/…`, `node_modules`), so every import of a file
+ * that is not open would be "Cannot find module". The language server, once enabled, knows the
+ * project and reports them where they are real.
+ */
+export const BUILTIN_TS_IGNORED = [
+  2307, // Cannot find module '…' or its corresponding type declarations.
+  2792, // Cannot find module '…'. Did you mean to set the 'moduleResolution' option…
+  7016, // Could not find a declaration file for module '…'.
+  2875, // This JSX tag requires the module path '…/jsx-runtime' to exist.
+];
+
+/** Sets up the editor's own TypeScript service for code as projects write it today. */
+function configureBuiltinTypeScript(monaco: MonacoApi): void {
+  const ts = (
+    monaco as unknown as {
+      typescript?: { typescriptDefaults: TsDefaults; javascriptDefaults: TsDefaults };
+    }
+  ).typescript;
+  for (const d of [ts?.typescriptDefaults, ts?.javascriptDefaults]) {
+    if (!d) continue;
+    d.setCompilerOptions({
+      ...d.getCompilerOptions(),
+      target: 99, // ESNext
+      module: 99, // ESNext
+      moduleResolution: 100, // Bundler
+      jsx: 4, // react-jsx
+      allowJs: true,
+      allowNonTsExtensions: true,
+      esModuleInterop: true,
+      isolatedModules: true,
+    });
+    const diagnostics = d.getDiagnosticsOptions();
+    d.setDiagnosticsOptions({
+      ...diagnostics,
+      diagnosticCodesToIgnore: [
+        ...new Set([...(diagnostics.diagnosticCodesToIgnore ?? []), ...BUILTIN_TS_IGNORED]),
+      ],
+    });
+  }
+}
+
+interface TsDefaults {
+  getCompilerOptions: () => Record<string, unknown>;
+  setCompilerOptions: (o: Record<string, unknown>) => void;
+  getDiagnosticsOptions: () => { diagnosticCodesToIgnore?: number[] };
+  setDiagnosticsOptions: (o: Record<string, unknown>) => void;
+}
+
 /** Starts watching models (once Monaco is loaded). */
 export function startLsp(monaco: MonacoApi): void {
   if (monacoRef) return;
   monacoRef = monaco;
   initKinds(monaco);
+  configureBuiltinTypeScript(monaco);
   // Definitions in files that are not open: open them in the editor (the mock core's servers
   // answer nothing that leads there).
   if (!isMockIpc())
