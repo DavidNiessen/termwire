@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Termwire shell integration for Windows PowerShell 5.1 and PowerShell 7 (opt-in).
 # Emits OSC 633 A/B/C/D (prompt and command marks), E (command line, with the nonce from
-# TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell, Redraw and, once, the aliases and functions
-# the session knows). Safe to load twice.
+# TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell, Redraw, Jobs and, once, the aliases and
+# functions the session knows). Safe to load twice.
 if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
   $Global:__VpSi = $true
   $Global:__VpHist = -1
@@ -86,6 +86,25 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     $Global:__VpRedraw = $true
   } catch {}
+  # The background jobs still running (PowerShell's jobs, by id), for Termwire to pin.
+  function Global:__VpJobs {
+    $ids = try { @(Get-Job -State Running -ErrorAction Ignore | ForEach-Object Id) -join ',' } catch { '' }
+    "$([char]27)]633;P;Jobs=$ids$([char]7)"
+  }
+  # A key Termwire sends to stop a background job (Ctrl+Alt+Shift+F19), followed by its id
+  # (10 digits) and a signal letter (I, T or K: all stop the job). The line typed stays.
+  $Global:__VpStops = $false
+  try {
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F19' -ErrorAction Stop -ScriptBlock {
+      $s = -join (1..11 | ForEach-Object { [Console]::ReadKey($true).KeyChar })
+      if ($s -match '^(\d{10})[ITK]$') {
+        $j = Get-Job -Id ([int]$Matches[1]) -ErrorAction Ignore
+        if ($j) { try { Stop-Job -Job $j -ErrorAction Stop } catch {} }
+      }
+      [Console]::Write((__VpJobs))
+    }
+    $Global:__VpStops = $true
+  } catch {}
   function Global:prompt {
     $ok = $global:?
     $code = $global:LASTEXITCODE
@@ -115,6 +134,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $out += "$e]633;A$a$e]633;P;Shell=powershell$a"
     if ($Global:__VpNewline) { $out += "$e]633;P;Newline=alt$a" }
     if ($Global:__VpRedraw) { $out += "$e]633;P;Redraw=full$a" }
+    if ($Global:__VpStops) { $out += __VpJobs }
     # Where the lines after the first of a command start (PSReadLine's continuation prompt).
     try { $out += "$e]633;P;Continuation=$(__VpEsc (Get-PSReadLineOption).ContinuationPrompt)$a" } catch {}
     $loc = $executionContext.SessionState.Path.CurrentLocation

@@ -73,6 +73,39 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             printf '\e]133;C\a'
         end
     end
+    # The background jobs still running (their process group ids, not fish's own), for
+    # Termwire to pin.
+    function __sshc_jobs
+        set -l q
+        if jobs -q
+            set -l own (ps -o pgid= -p $fish_pid 2>/dev/null | string trim)
+            for p in (jobs -g 2>/dev/null)
+                test "$p" = "$own"; and continue
+                kill -0 $p 2>/dev/null; and set -a q $p
+            end
+        end
+        printf '\e]633;P;Jobs=%s\a' (string join , -- $q)
+    end
+    # A key the app sends to stop a background job, followed by its process group id (10 digits)
+    # and the signal (I: INT, T: TERM, K: KILL). Only a job of this shell, and the line typed stays.
+    function __sshc_stop
+        set -l s (dd bs=1 count=11 2>/dev/null </dev/tty)
+        set -l m (string match -r -- '^([0-9]{10})([ITK])$' "$s"); or begin
+            __sshc_jobs
+            return 0
+        end
+        set -l p (string replace -r -- '^0+' '' $m[2])
+        set -l sig (string replace -- I INT (string replace -- T TERM (string replace -- K KILL $m[3])))
+        set -l own (ps -o pgid= -p $fish_pid 2>/dev/null | string trim)
+        if contains -- "$p" (jobs -g 2>/dev/null); and test "$p" != "$own"
+            kill -s $sig -- -$p 2>/dev/null; or kill -s $sig $p 2>/dev/null
+            for i in 1 2 3 4 5
+                kill -0 $p 2>/dev/null; or break
+                sleep 0.1 2>/dev/null; or break
+            end
+        end
+        __sshc_jobs
+    end
     if not string match -qr '^[4-9]' -- $version
         function __sshc_postexec --on-event fish_postexec
             printf '\e]133;D;%s\a' $status
@@ -80,6 +113,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         # A key the app sends to redraw the prompt under background output (fish 3 only).
         for m in default insert
             bind -M $m \e\[2425~ 'commandline -f repaint'
+            bind -M $m \e\[2428~ __sshc_stop
         end
     end
     if functions -q fish_prompt
@@ -99,6 +133,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             __sshc_ctx
             if not string match -qr '^[4-9]' -- $version
                 printf '\e]133;A\a\e]633;P;Redraw=prompt\a'
+                __sshc_jobs
             end
             # Alt+Enter (the app's Shift+Enter) adds a line.
             printf '\e]633;P;Newline=alt\a'

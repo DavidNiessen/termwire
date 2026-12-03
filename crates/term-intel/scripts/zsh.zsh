@@ -72,11 +72,42 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     __sshc_prop Git "$branch"
     __sshc_prop GitChanges "$changes"
   }
+  # The background jobs still running (their process group ids), for Termwire to pin.
+  zmodload -i zsh/parameter 2>/dev/null
+  __sshc_jobs() {
+    emulate -L zsh
+    local e q=
+    for e in ${(v)jobstates}; do
+      [[ $e == running:* ]] && q+=${q:+,}${${e#*:*:}%%=*}
+    done
+    printf '\e]633;P;Jobs=%s\a' "$q"
+  }
+  # A key the app sends to stop a background job, followed by its process group id (10 digits)
+  # and the signal (I: INT, T: TERM, K: KILL). Only a job of this shell, and the line typed stays.
+  __sshc_stop() {
+    emulate -L zsh
+    local s p e sig ok= i
+    read -k 11 s || return 0
+    [[ $s =~ '^([0-9]{10})([ITK])$' ]] || return 0
+    p=$(( 10#$match[1] ))
+    case $match[2] in (I) sig=INT ;; (T) sig=TERM ;; (K) sig=KILL ;; esac
+    for e in ${(v)jobstates}; do [[ ${${e#*:*:}%%=*} == $p ]] && ok=1; done
+    if [[ -n $ok ]]; then
+      kill -s $sig -- -$p 2>/dev/null || kill -s $sig $p 2>/dev/null
+      for i in {1..5}; do kill -0 $p 2>/dev/null || break; sleep 0.1 2>/dev/null || break; done
+    fi
+    __sshc_jobs
+  }
+  # A job that ends while the prompt waits is reported then (unless a trap of the user's is set).
+  if (( ! $+functions[TRAPCHLD] )); then
+    TRAPCHLD() { [[ -n ${__sshc_idle-} ]] && __sshc_jobs; return 0 }
+  fi
   __sshc_precmd() {
     local ec=$?
     [[ -n $__sshc_ran ]] && printf '\e]133;D;%s\a' "$ec"
     __sshc_osc7
     printf '\e]133;A\a\e]633;P;Redraw=prompt\a\e]633;P;Newline=key\a'
+    __sshc_jobs
     # Slow (git): after the prompt mark, not holding up the card of the command.
     __sshc_list "$__sshc_ran"
     __sshc_ran=
@@ -84,18 +115,22 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   }
   # Keys no keyboard sends, which the app sends to draw the prompt again under output of a
   # background process, and on Shift+Enter to put a new line into the command.
-  __sshc_redraw() { zle reset-prompt; }
+  __sshc_redraw() { __sshc_jobs; zle reset-prompt; }
   __sshc_newline() { LBUFFER+=$'\n'; }
   zle -N __sshc_redraw
   zle -N __sshc_newline
+  zle -N __sshc_stop
   () {
     local km
     for km in emacs viins vicmd; do
       bindkey -M $km '\e[2425~' __sshc_redraw
       bindkey -M $km '\e[2426~' __sshc_newline
+      bindkey -M $km '\e[2428~' __sshc_stop
     done
   }
   __sshc_mark_b() {
+    # The prompt waits from here (see TRAPCHLD).
+    typeset -g __sshc_idle=1
     # Termwire draws the prompt: a line for its chips and one of space, then the line typed on.
     # PS2 (a command left open) marks its input too; Termwire's prompt shows none.
     if [[ ${TERMWIRE_PROMPT-} == 1 ]]; then
@@ -108,6 +143,7 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   __sshc_preexec() {
     emulate -L zsh
     __sshc_ran=1
+    __sshc_idle=
     local c=${1//\\/\\\\}
     c=${c//;/\\x3b}
     c=${c//$'\n'/\\x0a}
