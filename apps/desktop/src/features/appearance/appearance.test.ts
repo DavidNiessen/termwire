@@ -117,6 +117,22 @@ describe('normalizeTheme', () => {
     expect(t.background).toMatchObject({ kind: 'animated', effect: 'glow', speed: 3 });
     expect('extra' in t).toBe(false);
   });
+  it('keeps an image background whose image is not chosen yet', () => {
+    const image = { kind: 'image', fit: 'cover', blur: 0, dim: 0.3 };
+    expect(normalize({ name: 'I', background: { ...image, asset: '' } }).background).toEqual({
+      ...image,
+      asset: '',
+    });
+    expect(
+      normalize({ name: 'I', background: { ...image, asset: 'asset:abc-1' } }).background,
+    ).toMatchObject({ kind: 'image', asset: 'asset:abc-1' });
+    // Anything else is not an image of the vault.
+    for (const asset of ['https://example.com/x.png', 'asset:../x', 'abc']) {
+      expect(normalize({ name: 'I', background: { ...image, asset } }).background.kind).toBe(
+        'animated',
+      );
+    }
+  });
   it('refuses what it cannot use', () => {
     expect(() => normalize(null)).toThrow(ThemeError);
     expect(() => normalize({ colors: {} })).toThrow(ThemeError);

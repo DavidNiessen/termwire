@@ -90,6 +90,23 @@ test('changing a built-in theme saves a copy of it', async ({ page }) => {
   );
 });
 
+test('an image background stays chosen before an image is picked', async ({ page }) => {
+  await openAppearance(page);
+  await page.getByRole('tab', { name: 'Background' }).click();
+  const image = page.getByRole('radio', { name: 'Image', exact: true });
+  await image.click();
+  await expect(image).toBeChecked();
+  await expect(page.locator('.backdrop')).toHaveAttribute('data-background', 'image');
+  // Saved to the vault and read back (debounced), and still there after a reload.
+  await page.waitForTimeout(1500);
+  await expect(image).toBeChecked();
+  await expect(page.locator('.backdrop')).toHaveAttribute('data-background', 'image');
+  await page.reload();
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.locator('.backdrop')).toHaveAttribute('data-background', 'image');
+});
+
 test('exports a theme and imports it again under a new name', async ({ page }) => {
   await openAppearance(page);
   await page.getByRole('button', { name: 'Actions for Graphite' }).click();

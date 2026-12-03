@@ -8,6 +8,7 @@
 import { isHex } from './color';
 import {
   ASSET_PREFIX,
+  assetId,
   EFFECTS,
   THEME_SCHEMA,
   type Background,
@@ -137,8 +138,9 @@ function background(v: unknown, d: Background, c: ThemeColors): Background {
         stops: stops(v.stops, c.bg),
       };
     case 'image': {
-      const asset = text(v.asset, 60);
-      if (!asset?.startsWith(ASSET_PREFIX)) return d;
+      // No image yet (just switched to an image background): kept, it shows the colour.
+      const asset = text(v.asset, 60) ?? '';
+      if (asset && !/^[a-z0-9-]{1,40}$/.test(assetId(asset) ?? '')) return d;
       return {
         kind: 'image',
         asset,
