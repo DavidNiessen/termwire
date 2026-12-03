@@ -31,8 +31,11 @@ export type SceneMode = 'through' | 'pin' | 'enter' | 'line';
 
 export interface SceneOptions {
   mode?: SceneMode;
-  /** The CSS custom property progress is written to (default `--p`). */
-  prop?: string;
+  /**
+   * The CSS custom property progress is written to (default `--p`), or `false` to write none
+   * and leave it to `onProgress` (a custom property on a container restyles everything in it).
+   */
+  prop?: string | false;
   /** For `enter`: where in the viewport (fraction from the top) progress reaches 1; for `line`, where the line is. */
   enterEnd?: number;
   /** The progress used with reduced motion (default 1: the finished state). */
@@ -108,7 +111,7 @@ function apply(s: Scene, p: number) {
   // Skip sub-pixel changes, but always land exactly on the ends.
   if (p === s.last || (p !== 0 && p !== 1 && Math.abs(p - s.last) < 0.0002)) return;
   s.last = p;
-  s.el.style.setProperty(s.prop, p.toFixed(4));
+  if (s.prop) s.el.style.setProperty(s.prop, p.toFixed(4));
   s.onProgress?.(p, s.el);
 }
 
@@ -180,7 +183,7 @@ export function addScene(el: HTMLElement, options: SceneOptions = {}): () => voi
     last: -1,
   };
   if (prefersReducedMotion()) {
-    el.style.setProperty(scene.prop, String(scene.rest));
+    if (scene.prop) el.style.setProperty(scene.prop, String(scene.rest));
     scene.onProgress?.(scene.rest, el);
     return () => {};
   }

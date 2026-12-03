@@ -12,10 +12,14 @@
  *    the editor beside it (a file opened from the terminal, the project explorer, git) and the
  *    vault's home view (hosts, groups, the omnibox).
  *
- * Progress comes from the scroll engine as `--p` and every effect is CSS `calc()` on transform
- * and opacity. The pointer adds a small tilt (`--tx`/`--ty`) and moves a glare. Phones get a
- * phone instead of a desktop window. With reduced motion the scene is a static, upright
- * composition in normal flow.
+ * Progress comes from the scroll engine, and `render()` turns it into a `transform` and an
+ * `opacity` written straight onto each moving part. Not a custom property on the section: in
+ * Chrome a changed custom property restyles the children of the element it is set on, and
+ * restyling the whole scene (the headline's hundreds of letters among it) every frame is what made
+ * the opening scroll stutter on phones. The pointer adds a small tilt and moves a glare. Phones
+ * get a phone instead of a desktop window. The stylesheet holds the opening pose, so the scene
+ * looks right before scripts run; with reduced motion nothing is written and it is a static,
+ * upright composition in normal flow.
  */
 import {
   ArrowDown,
@@ -64,13 +68,18 @@ const root = ref<HTMLElement | null>(null);
 const act = ref(1);
 const prevAct = ref(0);
 const current = computed(() => ACTS[act.value - 1] ?? ACTS[0]!);
+/** Pin progress, 0…1. */
+let progress = 0;
 useScene(root, {
   mode: 'pin',
+  prop: false,
   rest: 0,
   onProgress: (p, el) => {
-    // The copy has faded out by p 0.1 (see .plx). Taking it out of rendering after that keeps
-    // its few hundred animated letters from being restyled on every frame of the scene.
+    progress = p;
+    // The copy has faded out by p 0.1. Taking it out of rendering after that keeps its few
+    // hundred letters out of layout and paint for the rest of the scene.
     el.classList.toggle('copy-gone', p > 0.13);
+    render();
     const n = p > 0.76 ? 3 : p > 0.52 ? 2 : 1;
     if (n === act.value) return;
     prevAct.value = act.value;
@@ -320,26 +329,213 @@ const chips = [
   },
 ];
 
+/* ------------------------------------------------------------------ render */
+
 /*
- * Pointer tilt: eased towards the pointer every frame while it moves, then the loop stops.
- * Written straight to CSS variables on the section; no reactive state per frame.
+ * Timeline (p = pin progress):
+ *   a  0 → 1 over p 0 … 0.4     the copy leaves, the window stands up and grows (terminal)
+ *   ae          the same, eased out
+ *   b  0 → 1 over p 0.44 … 0.6  the editor takes over
+ *   v  0 → 1 over p 0.68 … 0.84 the vault's home view takes over
+ */
+const c01 = (n: number) => (n < 0 ? 0 : n > 1 ? 1 : n);
+const f = (n: number, digits = 3) => n.toFixed(digits);
+
+/** Phones get a phone and no lifted interface; tablets no detail text beneath the window. */
+const phoneMq = typeof window === 'undefined' ? null : window.matchMedia('(max-width: 640px)');
+const tabletMq = typeof window === 'undefined' ? null : window.matchMedia('(max-width: 1000px)');
+let reduced = true;
+
+interface Parts {
+  backdrop: HTMLElement | null;
+  floor: HTMLElement | null;
+  haze: HTMLElement | null;
+  device: HTMLElement | null;
+  halo: HTMLElement | null;
+  glare: HTMLElement | null;
+  cue: HTMLElement | null;
+  act: HTMLElement | null;
+  actText: HTMLElement | null;
+  bars: HTMLElement[];
+  screens: HTMLElement[];
+  phones: HTMLElement[];
+  plx: { el: HTMLElement; k: number }[];
+  lifts: { el: HTMLElement; z: number; act: number }[];
+  chips: { el: HTMLElement; c: (typeof chips)[number] }[];
+}
+let parts: Parts | null = null;
+
+function collect(el: HTMLElement): Parts {
+  const one = (sel: string) => el.querySelector<HTMLElement>(sel);
+  const all = (sel: string) => [...el.querySelectorAll<HTMLElement>(sel)];
+  return {
+    backdrop: one('.backdrop'),
+    floor: one('.floor'),
+    haze: one('.haze'),
+    device: one('.device'),
+    halo: one('.halo'),
+    glare: one('.glare'),
+    cue: one('.cue'),
+    act: one('.act'),
+    actText: one('.act-text'),
+    bars: all('.act-bars i'),
+    screens: all('.s2, .s3'),
+    phones: all('.phone-2, .phone-3'),
+    plx: all('.plx').map((p) => ({ el: p, k: Number(p.dataset.k) })),
+    lifts: all('.lift').map((l, i) => ({ el: l, z: lifts[i]?.z ?? 0, act: lifts[i]?.act ?? 1 })),
+    chips: all('.chip').map((c, i) => ({ el: c, c: chips[i]! })),
+  };
+}
+
+/** Each part's last written values: an unchanged value is not written again. */
+const written = new WeakMap<HTMLElement, Record<string, string>>();
+function put(el: HTMLElement | null | undefined, prop: string, value: string) {
+  if (!el) return;
+  let w = written.get(el);
+  if (!w) written.set(el, (w = {}));
+  if (w[prop] === value) return;
+  w[prop] = value;
+  el.style.setProperty(prop, value);
+}
+/** Opacity, and out of painting altogether while fully transparent. */
+function fade(el: HTMLElement | null | undefined, o: number): boolean {
+  put(el, 'opacity', f(c01(o)));
+  put(el, 'visibility', o > 0 ? 'visible' : 'hidden');
+  return o > 0;
+}
+
+function render() {
+  if (reduced || !root.value) return;
+  const P = (parts ??= collect(root.value));
+  const p = progress;
+  const tx = cur.x * 9;
+  const ty = -cur.y * 7;
+  const a = c01(p * 2.5);
+  const ae = a * (2 - a);
+  const b = c01((p - 0.44) * 6.25);
+  const v = c01((p - 0.68) * 6.25);
+  // Once the window has landed it rises a little to make room for the act's words beneath it.
+  const settle = c01((a - 0.6) * 2.5);
+  const phone = Boolean(phoneMq?.matches);
+
+  // The farthest layer barely moves; the grid recedes as the window stands up.
+  put(P.backdrop, 'opacity', f(1 - b * 0.55));
+  put(P.backdrop, 'transform', `translate3d(0, ${f(p * -6)}vh, 0) scale(1.08)`);
+  put(P.floor, 'transform', `perspective(900px) rotateX(64deg) translateY(${f(p * 30, 2)}%)`);
+  put(P.floor, 'opacity', f(0.7 - a * 0.5));
+  put(
+    P.haze,
+    'transform',
+    `translate3d(calc(-50% + ${f(tx * -1.5, 2)}px), calc(-50% + ${f(p * -14)}vh), 0) scale(${f(1 + a * 0.25)})`,
+  );
+  fade(P.haze, 1 - b);
+
+  /*
+   * The header in layers: each part (k, its depth) rises faster the nearer it is and drifts
+   * against the pointer by its depth, so the copy peels away in strata. Lower layers (smaller k)
+   * are reached by the rising window first, so they fade first. Gone after p 0.13 (copy-gone).
+   */
+  if (p < 0.14) {
+    for (const { el, k } of P.plx) {
+      put(
+        el,
+        'transform',
+        `translate3d(${f(tx * k * -3, 2)}px, calc(${f(ae * k * -40)}vh + ${f(ty * k * 3, 2)}px), 0)`,
+      );
+      put(el, 'opacity', f(c01(1 - a * (4 + (1 - k) * 2.5))));
+    }
+  }
+
+  // Act one: from leaning back low in the viewport to upright and centred.
+  put(
+    P.device,
+    'transform',
+    phone
+      ? `translate3d(0, ${f((1 - ae) * 52)}svh, 0) rotateX(${f((1 - ae) * 30)}deg) scale(${f(0.8 + ae * 0.2)})`
+      : `translate3d(0, ${f((1 - ae) * 68 + 2 - settle * 9)}svh, 0) rotateX(${f((1 - ae) * 38 + ty)}deg) rotateY(${f(tx * (0.4 + ae * 0.6))}deg) scale(${f(0.74 + ae * 0.26)})`,
+  );
+  put(P.halo, 'opacity', f(0.38 + a * 0.2));
+  put(P.halo, 'transform', `translateZ(-200px) scale(1.15) rotate(${f(p * 300, 1)}deg)`);
+
+  if (phone) {
+    // On a phone: the same frame, its screen cross-fading to the editor, then to the vault.
+    fade(P.phones[0], b * 2.5 - 0.5);
+    fade(P.phones[1], v * 2.5 - 0.5);
+  } else {
+    // The editor, then the vault view, cross-fade in beneath the parts that change over.
+    fade(P.screens[0], (b - 0.3) * 3);
+    fade(P.screens[1], (v - 0.3) * 3);
+    // Each act's lifted parts lift off towards the viewer and fade as the next act's drop in.
+    const in2 = c01((b - 0.35) * 2.2);
+    const in3 = c01((v - 0.35) * 2.2);
+    const out2 = c01(v * 2);
+    const liftActs = [
+      { mid: 0.3, rise: c01(b * 2) * 180, o: 1 - b * 2.4 },
+      { mid: 0.62, rise: (1 - in2) * 180 + out2 * 180, o: in2 * c01(1 - v * 2.4) },
+      { mid: 0.9, rise: (1 - in3) * 180, o: in3 },
+    ];
+    for (const { el, z, act: n } of P.lifts) {
+      const L = liftActs[n - 1]!;
+      if (!fade(el, L.o)) continue;
+      put(
+        el,
+        'transform',
+        `translate3d(${f(tx * z * -0.04, 2)}px, ${f((L.mid - p) * z * 0.5, 2)}px, ${f(z * (0.35 + a * 0.65) + L.rise, 2)}px)`,
+      );
+    }
+  }
+
+  /*
+   * Chips: each act's arrive one by one (the first act's as the window rises), pinned to the
+   * parts they name, drift with the scroll and the pointer by their depth, and fly outwards and
+   * fade when the next act takes over; the last act's stay.
+   */
+  for (const { el, c } of P.chips) {
+    const [cin, out, mid] =
+      c.act === 1
+        ? [c01((a - c.d) * 5), b, 0.3]
+        : c.act === 2
+          ? [c01((b - c.d) * 4), v, 0.62]
+          : [c01((v - c.d) * 4), 0, 0.9];
+    if (!fade(el, cin * (1 - out * 1.6))) continue;
+    const depth = c.z / 100;
+    put(
+      el,
+      'transform',
+      `translate(-50%, -50%) translate3d(${f(tx * depth * 3, 2)}px, calc(${f((mid - p) * depth * 16)}vh + ${f(ty * depth * -3, 2)}px), 0) translate3d(${f(c.dx * out)}vw, calc(${f(c.dy * out)}vh + ${f((1 - cin) * 24, 2)}px), ${f(c.z * cin, 2)}px) scale(${f(0.7 + cin * 0.3)})`,
+    );
+  }
+
+  // The words beneath the window arrive as it lands; three bars fill with the acts.
+  const s = c01((a - 0.72) * 5);
+  if (fade(P.act, s * 1.5)) {
+    put(P.act, 'transform', `translate3d(-50%, ${f((1 - s) * 20, 2)}px, 0)`);
+    if (!tabletMq?.matches) put(P.actText, 'transform', `translate3d(0, ${f((1 - s) * 16, 2)}px, 0)`);
+  }
+  [s, b, v].forEach((fill, i) => put(P.bars[i], '--f', f(fill)));
+  fade(P.cue, 1 - p * 14);
+}
+
+/*
+ * Pointer tilt: eased towards the pointer every frame while it moves, then the loop stops. It
+ * re-renders the scene with the new tilt; no reactive state per frame.
  */
 const target = { x: 0, y: 0, on: 0 };
 const cur = { x: 0, y: 0, on: 0 };
 let frame = 0;
 function step() {
   frame = 0;
-  const el = root.value;
-  if (!el) return;
   const k = 0.09;
   cur.x += (target.x - cur.x) * k;
   cur.y += (target.y - cur.y) * k;
   cur.on += (target.on - cur.on) * k;
-  el.style.setProperty('--tx', (cur.x * 9).toFixed(3));
-  el.style.setProperty('--ty', (-cur.y * 7).toFixed(3));
-  el.style.setProperty('--gx', `${(50 + cur.x * 90).toFixed(1)}%`);
-  el.style.setProperty('--gy', `${(40 + cur.y * 90).toFixed(1)}%`);
-  el.style.setProperty('--glare', cur.on.toFixed(3));
+  render();
+  const g = parts?.glare;
+  if (g) {
+    put(g, '--gx', `${(50 + cur.x * 90).toFixed(1)}%`);
+    put(g, '--gy', `${(40 + cur.y * 90).toFixed(1)}%`);
+    put(g, '--glare', cur.on.toFixed(3));
+  }
   const moving =
     Math.abs(target.x - cur.x) > 0.0005 ||
     Math.abs(target.y - cur.y) > 0.0005 ||
@@ -364,11 +560,15 @@ function onLeave() {
 }
 onMounted(() => {
   if (prefersReducedMotion()) return;
+  reduced = false;
+  for (const mq of [phoneMq, tabletMq]) mq?.addEventListener('change', render);
+  render();
   window.addEventListener('pointermove', onPointer, { passive: true });
   document.documentElement.addEventListener('pointerleave', onLeave);
   window.addEventListener('blur', onLeave);
 });
 onBeforeUnmount(() => {
+  for (const mq of [phoneMq, tabletMq]) mq?.removeEventListener('change', render);
   window.removeEventListener('pointermove', onPointer);
   document.documentElement.removeEventListener('pointerleave', onLeave);
   window.removeEventListener('blur', onLeave);
@@ -392,19 +592,19 @@ const LEDE =
       <div class="haze" aria-hidden="true" />
       <div class="copy container">
         <h1 class="display headline">
-          <span class="line plx" style="--k: 1">
+          <span class="line plx" data-k="1">
             <AcceptLine :text="HEADLINE" :start="820" :step="24" />
           </span>
-          <span class="line serif accent-line plx" style="--k: 0.78">
+          <span class="line serif accent-line plx" data-k="0.78">
             <DecryptLine text="in one encrypted app." :delay="decryptAt" :duration="1200" />
           </span>
         </h1>
-        <div class="plx" style="--k: 0.56">
+        <div class="plx" data-k="0.56">
           <p class="lede sub">
             <StreamText :source="LEDE" :start="1180" :step="26" />
           </p>
         </div>
-        <div class="plx" style="--k: 0.4">
+        <div class="plx" data-k="0.4">
           <div class="ctas" v-reveal="1250">
             <a v-magnetic="0.25" :href="withBase('/download')" class="btn btn-primary btn-lg">
               <Download aria-hidden="true" />
@@ -417,7 +617,7 @@ const LEDE =
             </a>
           </div>
         </div>
-        <div class="plx" style="--k: 0.28">
+        <div class="plx" data-k="0.28">
           <p class="platforms" v-reveal="1350">
             Windows, macOS, Linux, iOS and Android.
             <a :href="REPO_URL" target="_blank" rel="noreferrer">GPL-3.0 on GitHub.</a>
@@ -477,11 +677,6 @@ const LEDE =
             :style="{
               '--x': `${c.x}%`,
               '--y': `${c.y}%`,
-              '--dx': c.dx,
-              '--dy': c.dy,
-              '--z': `${c.z}px`,
-              '--d': c.d,
-              '--depth': c.z / 100,
             }"
             aria-hidden="true"
           >
@@ -500,7 +695,7 @@ const LEDE =
                 <p class="act-kicker">
                   <span class="mono act-count">0{{ act }} / 03</span>
                   <span class="act-bars" aria-hidden="true">
-                    <i v-for="n in 3" :key="n" :style="{ '--f': `var(--f${n})` }" />
+                    <i v-for="n in 3" :key="n" />
                   </span>
                   <span class="mono act-cmd" aria-hidden="true"
                     ><span class="prompt">~ ❯</span> {{ shown[0]
@@ -538,22 +733,10 @@ const LEDE =
 
 <style scoped>
 /*
- * Timeline (p = pin progress):
- *   --a  0 → 1 over p 0 … 0.4     the copy leaves, the window stands up and grows (terminal)
- *   --ae           the same, eased out
- *   --b  0 → 1 over p 0.44 … 0.6  the editor takes over
- *   --v  0 → 1 over p 0.68 … 0.84 the vault's home view takes over
+ * The moving parts are posed here as the scene opens (p = 0); from there render() writes their
+ * transform and opacity inline as the page scrolls (see the timeline there).
  */
 .hero {
-  --p: 0;
-  --tx: 0;
-  --ty: 0;
-  --a: clamp(0, var(--p) * 2.5, 1);
-  --ae: calc(var(--a) * (2 - var(--a)));
-  --b: clamp(0, (var(--p) - 0.44) * 6.25, 1);
-  --v: clamp(0, (var(--p) - 0.68) * 6.25, 1);
-  /* Once the window has landed it rises a little to make room for the act's words beneath it. */
-  --settle: clamp(0, (var(--a) - 0.6) * 2.5, 1);
   position: relative;
   height: 420vh;
   isolation: isolate;
@@ -568,9 +751,8 @@ const LEDE =
 .pin :deep(.backdrop) {
   z-index: -2;
   height: 100%;
-  opacity: calc(1 - var(--b) * 0.55);
   /* The farthest layer: barely moves. */
-  transform: translate3d(0, calc(var(--p) * -6vh), 0) scale(1.08);
+  transform: scale(1.08);
 }
 /* A perspective grid that recedes as the window stands up. */
 .floor {
@@ -584,11 +766,11 @@ const LEDE =
     linear-gradient(var(--border) 1px, transparent 1px),
     linear-gradient(90deg, var(--border) 1px, transparent 1px);
   background-size: 72px 72px;
-  transform: perspective(900px) rotateX(64deg) translateY(calc(var(--p) * 30%));
+  transform: perspective(900px) rotateX(64deg);
   transform-origin: 50% 100%;
   mask-image: radial-gradient(60% 70% at 50% 0%, #000, transparent 80%);
   -webkit-mask-image: radial-gradient(60% 70% at 50% 0%, #000, transparent 80%);
-  opacity: calc(0.7 - var(--a) * 0.5);
+  opacity: 0.7;
 }
 
 /* ---------------------------------------------------------------- copy */
@@ -605,20 +787,8 @@ const LEDE =
   padding-top: calc(var(--nav-h) + clamp(28px, 6vh, 72px));
   text-align: center;
 }
-/*
- * The header in layers: each part (--k, its depth) rises faster the nearer it is and drifts
- * against the pointer by its depth, so the copy peels away in strata instead of leaving as one
- * block.
- */
+/* The header in layers (data-k, its depth), which peel away in strata as the window rises. */
 .plx {
-  --k: 0.5;
-  transform: translate3d(
-    calc(var(--tx) * var(--k) * -3px),
-    calc(var(--ae) * var(--k) * -40vh + var(--ty) * var(--k) * 3px),
-    0
-  );
-  /* Lower layers (smaller --k) are reached by the rising window first, so they fade first. */
-  opacity: clamp(0, 1 - var(--a) * (4 + (1 - var(--k)) * 2.5), 1);
   will-change: transform, opacity;
 }
 h1 .plx {
@@ -634,9 +804,7 @@ h1 .plx {
   height: 60vh;
   border-radius: 50%;
   background: radial-gradient(closest-side, rgb(var(--glow-1) / 0.22), transparent);
-  transform: translate3d(calc(-50% + var(--tx) * -1.5px), calc(-50% + var(--p) * -14vh), 0)
-    scale(calc(1 + var(--a) * 0.25));
-  opacity: calc(1 - var(--b));
+  transform: translate3d(-50%, -50%, 0);
   pointer-events: none;
 }
 .headline {
@@ -697,10 +865,8 @@ h1 .plx {
   width: var(--w);
   aspect-ratio: 16 / 10;
   transform-style: preserve-3d;
-  /* Act one: from leaning back low in the viewport to upright and centred. */
-  transform: translate3d(0, calc((1 - var(--ae)) * 68svh + 2svh - var(--settle) * 9svh), 0)
-    rotateX(calc((1 - var(--ae)) * 38deg + var(--ty) * 1deg))
-    rotateY(calc(var(--tx) * 1deg * (0.4 + var(--ae) * 0.6))) scale(calc(0.74 + var(--ae) * 0.26));
+  /* Act one starts with it leaning back low in the viewport. */
+  transform: translate3d(0, 70svh, 0) rotateX(38deg) scale(0.74);
   transform-origin: 50% 70%;
   will-change: transform;
   animation: device-in 1.4s var(--ease-out) 0.25s both;
@@ -723,9 +889,9 @@ h1 .plx {
     rgb(var(--glow-1))
   );
   filter: blur(80px);
-  opacity: calc(0.38 + var(--a) * 0.2);
+  opacity: 0.38;
   /* Turned with a transform, so the blur is rasterised once and only composited after. */
-  transform: translateZ(-200px) scale(1.15) rotate(calc(var(--p) * 300deg));
+  transform: translateZ(-200px) scale(1.15);
   will-change: transform, opacity;
 }
 .window {
@@ -756,11 +922,9 @@ h1 .plx {
   object-position: top;
 }
 /* The editor, then the vault view, cross-fade in beneath the parts that change over. */
-.s2 {
-  opacity: clamp(0, (var(--b) - 0.3) * 3, 1);
-}
+.s2,
 .s3 {
-  opacity: clamp(0, (var(--v) - 0.3) * 3, 1);
+  opacity: 0;
 }
 .glare {
   position: absolute;
@@ -801,30 +965,13 @@ h1 .plx {
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 0.06),
     0 calc(var(--z) * 0.35px) calc(var(--z) * 0.9px) calc(var(--z) * -0.25px) rgb(0 0 0 / 0.75);
-  transform: translate3d(
-    calc(var(--tx) * var(--z) * -0.04px),
-    calc((var(--mid) - var(--p)) * var(--z) * 0.5px),
-    calc(var(--z) * (0.35 + var(--a) * 0.65) * 1px + var(--rise, 0px))
-  );
+  transform: translate3d(0, calc(var(--z) * 0.15px), calc(var(--z) * 0.35px));
 }
-/* Each act's parts lift off (--rise grows, they fade) and the next act's drop in (--rise shrinks). */
-.lift-1 {
-  --mid: 0.3;
-  --rise: calc(clamp(0, var(--b) * 2, 1) * 180px);
-  opacity: clamp(0, 1 - var(--b) * 2.4, 1);
-}
-.lift-2 {
-  --mid: 0.62;
-  --in: clamp(0, (var(--b) - 0.35) * 2.2, 1);
-  --out: clamp(0, var(--v) * 2, 1);
-  --rise: calc((1 - var(--in)) * 180px + var(--out) * 180px);
-  opacity: calc(var(--in) * clamp(0, 1 - var(--v) * 2.4, 1));
-}
+/* The later acts' parts drop in when their act comes. */
+.lift-2,
 .lift-3 {
-  --mid: 0.9;
-  --in: clamp(0, (var(--v) - 0.35) * 2.2, 1);
-  --rise: calc((1 - var(--in)) * 180px);
-  opacity: var(--in);
+  opacity: 0;
+  visibility: hidden;
 }
 
 /*
@@ -849,40 +996,11 @@ h1 .plx {
   color: #f3f2f8;
   font-size: 13px;
   white-space: nowrap;
-  /*
-   * Parallax: each chip drifts with the scroll by its depth around the middle of its act, and
-   * leans with the pointer by its depth.
-   */
-  transform: translate(-50%, -50%)
-    translate3d(
-      calc(var(--tx) * var(--depth) * 3px),
-      calc((var(--mid) - var(--p)) * var(--depth) * 16vh + var(--ty) * var(--depth) * -3px),
-      0
-    )
-    translate3d(
-      calc(var(--dx) * var(--out) * 1vw),
-      calc(var(--dy) * var(--out) * 1vh + (1 - var(--in)) * 24px),
-      calc(var(--z) * var(--in))
-    )
-    scale(calc(0.7 + var(--in) * 0.3));
-  opacity: calc(var(--in) * (1 - var(--out) * 1.6));
+  /* They arrive with their act (see render()). */
+  transform: translate(-50%, -50%) scale(0.7);
+  opacity: 0;
+  visibility: hidden;
   will-change: transform, opacity;
-}
-/* Each act's chips arrive with it (the first as the window rises) and leave with the next. */
-.chip-act-1 {
-  --in: clamp(0, (var(--a) - var(--d)) * 5, 1);
-  --out: var(--b);
-  --mid: 0.3;
-}
-.chip-act-2 {
-  --in: clamp(0, (var(--b) - var(--d)) * 4, 1);
-  --out: var(--v);
-  --mid: 0.62;
-}
-.chip-act-3 {
-  --in: clamp(0, (var(--v) - var(--d)) * 4, 1);
-  --out: 0;
-  --mid: 0.9;
 }
 .chip-icon {
   display: grid;
@@ -931,10 +1049,6 @@ h1 .plx {
   pointer-events: none;
 }
 .act {
-  --s: clamp(0, (var(--a) - 0.72) * 5, 1);
-  --f1: var(--s);
-  --f2: var(--b);
-  --f3: var(--v);
   position: absolute;
   left: 50%;
   bottom: clamp(14px, 3.5svh, 40px);
@@ -943,8 +1057,9 @@ h1 .plx {
   align-items: end;
   column-gap: 48px;
   width: min(1100px, 86vw);
-  transform: translate3d(-50%, calc((1 - var(--s)) * 20px), 0);
-  opacity: clamp(0, var(--s) * 1.5, 1);
+  transform: translate3d(-50%, 20px, 0);
+  opacity: 0;
+  visibility: hidden;
 }
 .act-head {
   min-width: 0;
@@ -977,7 +1092,7 @@ h1 .plx {
   inset: 0;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
   transform-origin: left;
-  transform: scaleX(var(--f));
+  transform: scaleX(var(--f, 0));
 }
 .act-cmd {
   color: var(--text);
@@ -1028,7 +1143,7 @@ h1 .plx {
   font-size: 16px;
   line-height: 1.55;
   color: var(--text-2);
-  transform: translate3d(0, calc((1 - var(--s)) * 16px), 0);
+  transform: translate3d(0, 16px, 0);
 }
 .act-text .cur {
   width: 0.5em;
@@ -1051,7 +1166,6 @@ h1 .plx {
   text-transform: uppercase;
   color: var(--text-3);
   transform: translateX(-50%);
-  opacity: clamp(0, 1 - var(--p) * 14, 1);
   animation: cue-in 1s var(--ease-out) 1.6s both;
 }
 .cue svg {
@@ -1118,8 +1232,7 @@ h1 .plx {
   .device {
     --w: min(270px, 60vw, calc((100svh - 300px) * 0.48));
     aspect-ratio: 1 / 2.08;
-    transform: translate3d(0, calc((1 - var(--ae)) * 52svh), 0)
-      rotateX(calc((1 - var(--ae)) * 30deg)) scale(calc(0.8 + var(--ae) * 0.2));
+    transform: translate3d(0, 52svh, 0) rotateX(30deg) scale(0.8);
   }
   .window,
   .lifts {
@@ -1131,11 +1244,10 @@ h1 .plx {
     inset: 0;
   }
   /* On a phone: the same frame, its screen cross-fading to the editor, then to the vault. */
-  .phone-2 {
-    opacity: clamp(0, var(--b) * 2.5 - 0.5, 1);
-  }
+  .phone-2,
   .phone-3 {
-    opacity: clamp(0, var(--v) * 2.5 - 0.5, 1);
+    opacity: 0;
+    visibility: hidden;
   }
   /*
    * Chips hang off the phone's sides, left and right in turn, so they never cover its screen:
