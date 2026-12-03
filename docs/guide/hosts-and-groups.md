@@ -80,7 +80,7 @@ With **Shell integration** on, local bash, zsh, fish, PowerShell and cmd shells 
 
 ## Terminal features
 
-- **Tabs, autocomplete, syntax highlighting, command blocks, history search and AI**: see [The terminal](/guide/terminal).
+- **Tabs, autocomplete, syntax highlighting, command blocks, command history and AI**: see [The terminal](/guide/terminal).
 - **Search** the output with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (<kbd>⌘</kbd>+<kbd>F</kbd> on macOS).
 - **Themes**: the original Midnight, Daylight, Ember (production) and Glacier, plus Dracula, Nord, Gruvbox, Catppuccin, Tokyo Night, Solarized, One Dark and more; per host, per group, or globally.
 - **Output highlighting** for errors, warnings, IP and MAC addresses, dates, UUIDs and hashes, plus your own patterns (optional).

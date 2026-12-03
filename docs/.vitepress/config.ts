@@ -32,6 +32,8 @@ const jsonLd = {
   codeRepository: REPO_URL,
   featureList: [
     'SSH, SFTP, Mosh, Telnet and serial sessions',
+    'Terminal with command blocks and offline autocomplete',
+    'Code editor beside the terminal for local and remote files, with git and language servers',
     'Jump hosts, HTTP CONNECT and SOCKS5 proxies',
     'Local, remote and dynamic port forwarding',
     'End-to-end encrypted vault (XChaCha20-Poly1305, Argon2id)',

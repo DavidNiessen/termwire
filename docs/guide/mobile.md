@@ -65,8 +65,9 @@ The Android Keystore integration, the keep-alive service and screen privacy are 
 | Edit-and-upload watching | Desktop only                                                      |
 | Local AI                 | Uses the smaller model; not available on 32-bit Android devices   |
 | AI agents (MCP)          | Desktop only                                                      |
+| Language servers         | Desktop only; the editor keeps its built-in language features     |
 
-Everything else — SSH, SFTP, Mosh, Telnet, port forwarding, workspaces, snippets, sync and pairing, session logs and cloud inventory — works the same.
+Everything else — SSH, SFTP, Mosh, Telnet, port forwarding, split panes, the editor and the project explorer, snippets, sync and pairing, session logs and cloud inventory — works the same.
 
 ## Serial consoles on Android
 
