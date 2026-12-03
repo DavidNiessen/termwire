@@ -28,6 +28,8 @@ export interface PlacementInput {
   pane: { width: number; height: number };
   /** The popup's height with everything shown. */
   height: number;
+  /** Its widest (the suggestion list's by default). */
+  width?: number;
 }
 
 export interface Placement {
@@ -45,12 +47,17 @@ export interface Placement {
  * Warp do). So a prompt near the top of an empty pane opens it below, and a prompt at the
  * bottom of the pane (a full screen, or the block view's input pinned there) above.
  */
-export function placePopup({ cursor, pane, height }: PlacementInput): Placement {
+export function placePopup({
+  cursor,
+  pane,
+  height,
+  width: widest = POPUP_WIDTH_PX,
+}: PlacementInput): Placement {
   const below = Math.max(0, pane.height - cursor.bottom - EDGE_PX);
   const aboveRoom = Math.max(0, cursor.top - EDGE_PX);
   const above = below < height && aboveRoom > below;
   const room = above ? aboveRoom : below;
-  const width = Math.min(POPUP_WIDTH_PX, Math.max(0, pane.width - 16));
+  const width = Math.min(widest, Math.max(0, pane.width - 16));
   const left = Math.max(0, Math.min(cursor.left, pane.width - width - EDGE_PX));
   return {
     left,

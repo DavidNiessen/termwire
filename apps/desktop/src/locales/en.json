@@ -720,6 +720,8 @@
     "suggestTab": "On Tab",
     "ghostText": "Inline suggestion from history",
     "ghostTextHint": "Shows the rest of a matching command in grey; → or End accepts it, Ctrl+→ (⌥→ on macOS) one word.",
+    "historyOnArrowUp": "↑ opens history",
+    "historyOnArrowUpHint": "↑ at an empty prompt lists the commands you ran, as in Warp: type to filter, Enter puts one on the prompt. Off, ↑ goes to the shell. Ctrl+R opens the list either way.",
     "syntaxHighlight": "Highlight the command line",
     "syntaxHighlightHint": "Colours commands, subcommands, options and variables while you type, from your terminal theme; commands that are not installed get a dashed red underline. Needs shell integration.",
     "commandBlocks": "Command blocks",
@@ -1284,12 +1286,14 @@
     "installIntegration": "Enable command blocks in this session",
     "insert": "Insert",
     "run": "Run",
-    "historySearch": {
-      "title": "Command history",
-      "placeholder": "Search commands you ran…",
-      "count_one": "{{count}} match",
-      "count_other": "{{count}} matches",
-      "thisSession": "this session"
+    "history": {
+      "title": "History",
+      "filter": "Type to filter",
+      "count_one": "{{count}} command",
+      "count_other": "{{count}} commands",
+      "noMatch": "No matching commands",
+      "failed": "Exit status {{code}}",
+      "hint": "↵ or Tab to insert (↵ again runs) · {{run}} runs · ⇧Del removes · Esc to close"
     },
     "ai": {
       "title": "Ask AI for a command",

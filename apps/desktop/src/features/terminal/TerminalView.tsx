@@ -81,6 +81,7 @@ import {
   type GhostView,
   type PopupView,
 } from './autocomplete/controller';
+import type { Placement } from './autocomplete/placement';
 import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView/blockMenu';
 import {
   BlockList,
@@ -132,7 +133,8 @@ import {
   unescape633,
   type ShellDialect,
 } from './shellDialect';
-import { HistorySearch } from './HistorySearch';
+import { HistoryPopup, placeHistory } from './HistoryPopup';
+import type { SessionCommand } from './historyRank';
 import { cellGeometry, HintOverlay, type CellGeometry } from './HintOverlay';
 import { hintsFor, labelHints, screenLines, type Hint } from './hints';
 import { cardHints } from './blockView/domHints';
@@ -193,7 +195,14 @@ function pathSource(tab: TerminalTab): PathSource {
 }
 
 type Overlay =
-  { kind: 'history'; query: string; session: string[] } | { kind: 'composer'; initial: string };
+  | {
+      kind: 'history';
+      query: string;
+      session: SessionCommand[];
+      cwd: string | null;
+      placement: Placement;
+    }
+  | { kind: 'composer'; initial: string };
 
 /** An AI request shown inline under the prompt; `id` remounts the panel for a new one. */
 interface InlineAiState {
@@ -1401,6 +1410,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       if (ac.handleKey(e)) return false;
       if (e.type !== 'keydown') return true;
+      // ↑ at an empty prompt opens the command history, as in Warp (Settings → Terminal);
+      // with a command typed, ↑ stays the shell's.
+      if (
+        e.key === 'ArrowUp' &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        settingsRef.current.historyOnArrowUp &&
+        ac.phase() === 'input' &&
+        ac.input()?.line.trim() === '' &&
+        runActionRef.current('historySearch')
+      ) {
+        e.preventDefault();
+        return false;
+      }
       // Block rendering: Shift+PageUp/PageDown scroll through the cards.
       const sc = scrollRef.current;
       if (
@@ -2097,9 +2122,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setOverlay({
           kind: 'history',
           query: currentLine().trim(),
-          session: finishedCommands()
-            .map((b) => b.info.command)
-            .filter(Boolean),
+          session: finishedCommands().map(({ info }) => ({
+            command: info.command,
+            exit: info.exit,
+            cwd: info.cwd,
+            at: info.finishedAt,
+          })),
+          cwd: acRef.current?.cwd() ?? null,
+          placement: placeHistory(term, rootRef.current, acRef.current?.inputMark() ?? null),
         });
         return true;
       case 'aiCommand': {
@@ -4016,13 +4046,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         ) : null}
 
         {overlay?.kind === 'history' ? (
-          <HistorySearch
+          <HistoryPopup
             hostId={tab.hostId}
-            sessionCommands={overlay.session}
+            session={overlay.session}
+            cwd={overlay.cwd}
             initialQuery={overlay.query}
+            placement={overlay.placement}
             onInsert={(c) => putLine(c, false)}
             onRun={(c) => putLine(c, true)}
-            onClose={closeOverlay}
+            onClose={() => {
+              // At once: the next key (↑ again) goes to the terminal.
+              setOverlay(null);
+              termRef.current?.focus();
+            }}
           />
         ) : null}
         {[...chipRows].map(([id, { host, ctx, live }]) =>
