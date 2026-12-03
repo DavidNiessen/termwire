@@ -172,11 +172,9 @@ figure {
   font-weight: 400;
   letter-spacing: -0.01em;
 }
+/* The accent words of a heading (in the serif). One solid tone, not a gradient fill. */
 .grad-text {
-  background: var(--grad-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent-text);
 }
 .lede {
   font-size: clamp(17px, 1.4vw, 20px);

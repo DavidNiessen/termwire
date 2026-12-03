@@ -64,13 +64,12 @@ function move(e: PointerEvent) {
           :key="line.text"
           class="line"
           :class="{ serif: line.serif }"
-          :style="{ '--len': line.chars.length }"
           aria-hidden="true"
           ><span
             v-for="ch in line.chars"
             :key="ch.k"
             class="ch"
-            :style="{ '--sx': ch.sx, '--sy': ch.sy, '--sr': ch.sr, '--lag': ch.lag, '--k': ch.k }"
+            :style="{ '--sx': ch.sx, '--sy': ch.sy, '--sr': ch.sr, '--lag': ch.lag }"
             >{{ ch.c === ' ' ? '\u00a0' : ch.c }}</span
           ></span
         >
@@ -185,12 +184,7 @@ function move(e: PointerEvent) {
   will-change: transform, opacity;
 }
 .line.serif .ch {
-  color: transparent;
-  background: var(--grad-text);
-  background-size: calc(var(--len) * 100%) 100%;
-  background-position: calc(var(--k) / (var(--len) - 1) * 100%) 0;
-  -webkit-background-clip: text;
-  background-clip: text;
+  color: var(--accent-text);
 }
 .lede {
   max-width: 520px;

@@ -84,10 +84,7 @@ useScene(root, { mode: 'pin', rest: 1 });
   font-style: italic;
   font-weight: 400;
   letter-spacing: -0.01em;
-  background: var(--grad-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent-text);
   opacity: calc(0.18 + var(--on) * 0.82);
 }
 /* A slow light that crosses behind the text as it is read. */
