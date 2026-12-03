@@ -671,6 +671,55 @@ test('Ctrl+wheel zooms the terminal font, a step a notch, not the page', async (
   await expect.poll(fontSize).toBe(before);
 });
 
+test('clicking or selecting in a block does not move the view', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a mouse');
+  await openRouter(page);
+  await page.keyboard.insertText(`printf '${'line\\n'.repeat(80)}'`);
+  await page.keyboard.press('Enter');
+  const cards = page.getByTestId('block-card');
+  const long = cards.filter({ hasText: "printf 'line" });
+  await expect(long).toHaveCount(1);
+  await page.keyboard.type('echo after\r');
+  await expect(cards.filter({ hasText: 'echo after' })).toHaveCount(1);
+  const scroll = page.getByTestId('terminal-scroll');
+  // The long block partly in view: its start scrolled away above.
+  await scroll.hover();
+  await page.mouse.wheel(0, -500);
+  await expect
+    .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeGreaterThan(300);
+  await page.waitForTimeout(300);
+  const scrollTop = () => scroll.evaluate((el) => el.scrollTop);
+  const at = await scrollTop();
+  const box = await scroll.boundingBox();
+  if (!box) throw new Error('no view');
+  // A click on the output selects the block where it is.
+  await page.mouse.click(box.x + 60, box.y + box.height / 2);
+  await expect(long).toHaveAttribute('data-selected', 'true');
+  await page.waitForTimeout(200);
+  expect(await scrollTop()).toBe(at);
+  // Dragging over the output selects text, and the view stays too.
+  await page.mouse.move(box.x + 30, box.y + box.height / 2 - 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + box.height / 2 + 20, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toContain('line');
+  await page.waitForTimeout(200);
+  expect(await scrollTop()).toBe(at);
+  // The keyboard still brings the selected block into view, from its start.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+Shift+ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(long).toHaveAttribute('data-selected', 'true');
+  await expect
+    .poll(async () => {
+      const card = await long.boundingBox();
+      const view = await scroll.boundingBox();
+      return card && view ? Math.round(card.y - view.y) : null;
+    })
+    .toBe(0);
+});
+
 test('shows the header of a running command whose output fills the screen', async ({
   page,
   isMobile,

@@ -560,6 +560,9 @@
 .vp-cards {
   color: var(--vp-fg, var(--text));
   font-variant-ligatures: none;
+  /* Text in the blocks can be selected with the mouse, as in the terminal. */
+  -webkit-user-select: text;
+  user-select: text;
 }
 .vp-card {
   position: relative;

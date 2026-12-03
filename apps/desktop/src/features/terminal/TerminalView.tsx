@@ -1953,8 +1953,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     return live?.classList.contains('vp-live-sticky') ? live.offsetHeight : 0;
   };
 
-  /** Selects a card (`null`: none, back to the prompt) and shows it. */
-  const selectCard = (key: number | null) => {
+  /**
+   * Selects a card (`null`: none, back to the prompt) and, from the keyboard (`reveal`), shows
+   * it. A click selects the card where it is: the view does not move under the mouse.
+   */
+  const selectCard = (key: number | null, reveal = true) => {
     selectedCardRef.current = key;
     setSelectedCard(key);
     const sc = scrollRef.current;
@@ -1969,7 +1972,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const el = sc?.querySelector<HTMLElement>(
       `[data-testid="block-card"][data-key="${String(key)}"]`,
     );
-    if (!sc || !el) return;
+    if (!sc || !el || !reveal) return;
     // Into view, not under the prompt: a block taller than the view shows from its start.
     const cover = promptCover();
     const above = pinTopRef.current ? cover : 0;
@@ -3166,7 +3169,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   useEffect(() => {
     cardActionsRef.current = {
       copy: copyCard,
-      select: (key) => selectCard(key),
+      // A click: the block is where the mouse is, the view stays.
+      select: (key) => selectCard(key, false),
       filter: (key, value) =>
         setFilters((cur) => {
           const next = new Map(cur);
