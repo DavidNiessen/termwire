@@ -47,6 +47,11 @@ interface FakeSession {
   screen: ConPtyScreen | null;
   /** The shell waits at its prompt (it draws the line typed on again on a resize). */
   prompted: boolean;
+  /**
+   * The command just run ends this many ms after its output (its end mark and the next prompt
+   * in a frame of their own, as through ConPTY); 0: right away.
+   */
+  late: number;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -363,6 +368,8 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       out(s, 'logout\r\n');
       return { alive: false, exit: 0 };
     default:
+      // `docker` is not installed: it fails right away, the next prompt a frame later.
+      if (name === 'docker') s.late = 40;
       if (s.screen) {
         // As Windows PowerShell reports it (its first line wraps on a narrow screen).
         const n = name ?? '';
@@ -435,6 +442,7 @@ export function mockSessionOpen(
     chips: termwirePrompt(),
     screen: local && windows() ? new ConPtyScreen(req.cols ?? 80, req.rows ?? 24) : null,
     prompted: false,
+    late: 0,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
@@ -520,6 +528,16 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.line = '';
       // `sudo` waits for its password, `tail -f` runs: the command is still running.
       if (s.sudo !== null || s.follow) continue;
+      if (s.late) {
+        const ms = s.late;
+        s.late = 0;
+        setTimeout(() => {
+          if (![...sessions.values()].includes(s)) return;
+          if (marked) out(s, OSC(`133;D;${String(exit)}`));
+          prompt(s);
+        }, ms);
+        continue;
+      }
       if (marked) out(s, OSC(`133;D;${String(exit)}`));
       if (!alive) {
         sessions.delete(args.id as string);

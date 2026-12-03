@@ -720,6 +720,160 @@ test('clicking or selecting in a block does not move the view', async ({ page, i
     .toBe(0);
 });
 
+/**
+ * Samples the live part every frame, as painted (a ResizeObserver runs after the frame's
+ * animation callbacks, where the terminal draws, and before the paint): the text it shows, where
+ * the row with `typed` is, whether the running header shows, and whether a card has `typed`.
+ */
+async function sampleLive(page: Page, typed: string) {
+  await page.evaluate((typed) => {
+    interface Sample {
+      text: string;
+      typedY: number | null;
+      header: boolean;
+      card: boolean;
+    }
+    const w = window as unknown as {
+      __samples: Sample[];
+      __sampling: boolean;
+      __terminalScreen: () => { rows: string[]; cursor: number } | null;
+    };
+    w.__samples = [];
+    w.__sampling = true;
+    const sample = () => {
+      const live = document.querySelector('.vp-live');
+      const host = live?.querySelector<HTMLElement>('.terminal-host');
+      const screenEl = host?.querySelector('.xterm-screen');
+      const screen = w.__terminalScreen();
+      if (!live || !host || !screenEl || !screen) return;
+      const part = live.getBoundingClientRect();
+      const lines: { text: string; y: number }[] = [];
+      const held = live.querySelector('[data-testid="held-prompt"]');
+      if (held) {
+        for (const el of held.querySelectorAll('.vp-card-line'))
+          lines.push({ text: el.textContent, y: el.getBoundingClientRect().top });
+      } else if (getComputedStyle(host).opacity !== '0') {
+        const box = screenEl.getBoundingClientRect();
+        const cell = box.height / screen.rows.length;
+        screen.rows.forEach((text, i) => {
+          const y = box.top + i * cell;
+          if (y >= part.top - 1 && y + cell <= part.bottom + 1) lines.push({ text, y });
+        });
+      }
+      const hit = lines.find((l) => l.text.includes(typed));
+      w.__samples.push({
+        text: lines.map((l) => l.text).join('\n'),
+        typedY: hit ? hit.y : null,
+        header: Boolean(live.querySelector('.vp-live-head')),
+        card: [...document.querySelectorAll('[data-testid="block-card"]')].some((c) =>
+          c.textContent.includes(typed),
+        ),
+      });
+    };
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:-10px;top:0;width:1px;height:1px';
+    document.body.append(probe);
+    const observer = new ResizeObserver(sample);
+    observer.observe(probe);
+    let flip = false;
+    const frame = () => {
+      if (!w.__sampling) {
+        observer.disconnect();
+        probe.remove();
+        return;
+      }
+      flip = !flip;
+      probe.style.width = flip ? '2px' : '1px';
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }, typed);
+  return async () => {
+    await page.evaluate(() => {
+      (window as unknown as { __sampling: boolean }).__sampling = false;
+    });
+    return page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __samples: { text: string; typedY: number | null; header: boolean; card: boolean }[];
+          }
+        ).__samples,
+    );
+  };
+}
+
+for (const platform of ['linux', 'windows'] as const) {
+  test(`a fast command's output goes straight to its block, the prompt kept still (${platform})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'local terminals are a desktop feature');
+    // A short window: the prompt is at the bottom of the terminal, output scrolls it.
+    const size = page.viewportSize() ?? { width: 1440, height: 900 };
+    await page.setViewportSize({ width: size.width, height: 560 });
+    if (platform === 'linux') await openRouter(page);
+    else {
+      // A local PowerShell through ConPTY, with Termwire's prompt (its chips).
+      await page.goto('/?platform=windows&prompt=termwire');
+      await page.getByLabel('Master password').fill('password');
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+      await page.keyboard.press('Control+t');
+      await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible({
+        timeout: 10_000,
+      });
+    }
+    const cards = page.getByTestId('block-card');
+    await page.keyboard.insertText(`printf '${'line\\n'.repeat(40)}'`);
+    await page.keyboard.press('Enter');
+    await expect(cards.filter({ hasText: "printf 'line" })).toHaveCount(1);
+    const error = platform === 'linux' ? 'command not found' : 'is not recognized';
+
+    // `docker` is not installed: it fails right away, the next prompt a frame later.
+    await page.keyboard.type('docker ps');
+    await page.waitForTimeout(300);
+    const stop = await sampleLive(page, 'docker ps');
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { __samples: unknown[] }).__samples.length),
+      )
+      .toBeGreaterThan(2);
+    await page.keyboard.press('Enter');
+    await expect(cards.filter({ hasText: 'docker ps' })).toHaveCount(1);
+    await expect(cards.filter({ hasText: 'docker ps' })).toContainText(error);
+    await page.waitForTimeout(200);
+    const samples = await stop();
+    const before = samples.findIndex((s) => s.card);
+    expect(before).toBeGreaterThan(2);
+    // Its output never showed in the live part, nor the running header.
+    expect(samples.filter((s) => s.text.includes(error))).toEqual([]);
+    expect(samples.slice(0, before).filter((s) => s.header)).toEqual([]);
+    // The line typed on stayed where it was until the block took it.
+    const y = samples[0]?.typedY ?? null;
+    expect(y).not.toBeNull();
+    const moved = samples
+      .slice(0, before)
+      .filter((s) => s.typedY === null || Math.abs(s.typedY - (y ?? 0)) > 1);
+    expect(moved).toEqual([]);
+
+    // A command that keeps running shows its output under the prompt as before.
+    await page.keyboard.type('tail -f /var/log/syslog\r');
+    const live = page.locator('.vp-live');
+    await expect.poll(async () => (await live.textContent()) ?? '').not.toBe('');
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window as unknown as { __terminalScreen: () => { rows: string[] } | null })
+            .__terminalScreen()
+            ?.rows.some((r) => r.includes('log line')),
+        ),
+      )
+      .toBe(true);
+    await expect(page.locator('[data-testid="held-prompt"]')).toHaveCount(0);
+    await page.keyboard.press('Control+c');
+  });
+}
+
 test('shows the header of a running command whose output fills the screen', async ({
   page,
   isMobile,
