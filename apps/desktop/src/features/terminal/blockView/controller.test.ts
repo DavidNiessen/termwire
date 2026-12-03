@@ -151,6 +151,8 @@ describe('block view', () => {
     s.t.input('\r');
     await s.write(`\r\n${E('docker ps')}${C}error one`);
     expect(s.shown()).toBe('$ docker ps');
+    // Its chips too (the prompt as it was).
+    expect(s.view.starting()?.command).toBe('docker ps');
     // Scrolled out of the terminal's view by more of it: shown as it was instead.
     await s.write('\r\nerror two\r\nerror three\r\n');
     expect(s.view.held()?.map((l) => l.runs.map((r) => r.text).join(''))).toEqual(['$ docker ps']);
@@ -159,6 +161,7 @@ describe('block view', () => {
     await s.write(`${D(1)}${A}$ ${B}`);
     expect(s.cards.at(-1)?.outputText).toBe('error one\nerror two\nerror three');
     expect(s.view.held()).toBeNull();
+    expect(s.view.starting()).toBeNull();
     expect(s.shown()).toBe('$');
 
     // A command that keeps running shows once the moment is over.
@@ -168,6 +171,7 @@ describe('block view', () => {
     expect(s.shown()).toBe('$ top');
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(s.shown()).toBe('$ top\none');
+    expect(s.view.starting()).toBeNull();
   });
 
   it('hides the caret from Enter until the next prompt, and on the line a command waits on', async () => {

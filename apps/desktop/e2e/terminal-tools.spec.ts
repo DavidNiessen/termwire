@@ -1968,6 +1968,52 @@ async function cellPoint(page: Page, match: string, index: number) {
   return point;
 }
 
+for (const platform of ['windows', 'linux'] as const) {
+  test(`keeps the chips on screen from Enter to the next prompt (${platform})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'local terminals are a desktop feature');
+    await page.goto(`/?platform=${platform}&prompt=termwire`);
+    await page.getByLabel('Master password').fill('password');
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await page.keyboard.press('Control+Shift+t');
+    const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+    await expect(chips).toBeVisible({ timeout: 10_000 });
+    for (let i = 1; i <= 3; i++) {
+      // Every frame: whether a chip row shows chips (not the text of a running command).
+      await page.evaluate(() => {
+        const w = window as unknown as { chipFrames: boolean[]; chipStop: boolean };
+        w.chipFrames = [];
+        w.chipStop = false;
+        const tick = () => {
+          w.chipFrames.push(
+            [
+              ...document.querySelectorAll(
+                '.terminal-host .vp-chip-row [data-testid="prompt-chips"]',
+              ),
+            ].some((c) => !c.hasAttribute('data-variant')),
+          );
+          if (!w.chipStop) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      await page.keyboard.type(`echo chips${i}\r`);
+      await expect(
+        page.getByTestId('block-card').filter({ hasText: `echo chips${i}` }),
+      ).toHaveCount(1);
+      await page.waitForTimeout(300);
+      const frames = await page.evaluate(() => {
+        const w = window as unknown as { chipFrames: boolean[]; chipStop: boolean };
+        w.chipStop = true;
+        return w.chipFrames;
+      });
+      expect(frames.length).toBeGreaterThan(5);
+      expect(frames.filter((f) => !f)).toHaveLength(0);
+    }
+  });
+}
+
 test('Shift+Enter puts a new line into the command; it runs as one block', async ({
   page,
   isMobile,

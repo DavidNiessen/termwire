@@ -233,6 +233,12 @@ const VITALS_INTERVAL_MS = 5000;
  * for the chips and one of space).
  */
 const CHIP_ROWS = 2;
+/** A prompt's chip row: where it is drawn, what it shows, and whether as chips (else text). */
+interface ChipRow {
+  host: HTMLElement;
+  ctx: PromptContext;
+  live: boolean;
+}
 
 /**
  * How far block rendering is scrolled away from the prompt: from the bottom, or from the top
@@ -469,9 +475,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    */
   const promptContextsRef = useRef(new Map<number, PromptContext>());
   /** `live`: the prompt being typed at (chips); earlier ones show text. */
-  const [chipRows, setChipRows] = useState<
-    ReadonlyMap<number, { host: HTMLElement; ctx: PromptContext; live: boolean }>
-  >(new Map());
+  const [chipRows, setChipRows] = useState<ReadonlyMap<number, ChipRow>>(new Map());
   /**
    * Block rendering is scrolled back from the bottom (the prompt floats over the blocks). Set
    * from where the view is whenever it may have changed (see `noteScroll`), not only when it
@@ -828,22 +832,30 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const chipDecos = new Map<number, IDecoration>();
     /** The block whose prompt is being typed at: its chips show as chips. */
     const liveChips = new Set<number>();
-    /** Only `id` shows chips now (`null`: none, a command runs). */
+    /** The chip rows `liveChips` says show as chips do, the others as text. */
+    const markLive = (m: Map<number, ChipRow>) => {
+      let changed = false;
+      const next = new Map(m);
+      for (const [k, row] of m) {
+        const live = liveChips.has(k);
+        if (row.live !== live) {
+          next.set(k, { ...row, live });
+          changed = true;
+        }
+      }
+      return changed ? next : m;
+    };
+    /** Chip rows the terminal has drawn (see `drawChips`). */
+    const drawnChips = new Set<number>();
+    /**
+     * Only `id` shows chips now (`null`: none, a command runs). A row not drawn yet takes over
+     * once it is: the chips do not leave the screen for a frame meanwhile.
+     */
     const setLiveChips = (id: number | null) => {
       liveChips.clear();
       if (id !== null) liveChips.add(id);
-      setChipRows((m) => {
-        let changed = false;
-        const next = new Map(m);
-        for (const [k, row] of m) {
-          const live = k === id;
-          if (row.live !== live) {
-            next.set(k, { ...row, live });
-            changed = true;
-          }
-        }
-        return changed ? next : m;
-      });
+      if (id !== null && !drawnChips.has(id)) return;
+      setChipRows(markLive);
     };
     /** The chips of block `b`, on the empty line above its command line (`row`). */
     const drawChips = (b: Block, row: IMarker) => {
@@ -860,10 +872,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         el.classList.add('vp-chip-row');
         const ctx = promptContextsRef.current.get(b.id);
         if (!ctx) return;
-        setChipRows((m) => {
-          const live = m.get(b.id)?.live ?? liveChips.has(b.id);
-          return new Map(m).set(b.id, { host: el, ctx, live });
-        });
+        drawnChips.add(b.id);
+        // In the frame the terminal draws the row in, not one later (an empty row meanwhile).
+        flushSync(() =>
+          setChipRows((m) =>
+            markLive(new Map(m).set(b.id, { host: el, ctx, live: liveChips.has(b.id) })),
+          ),
+        );
       });
       deco.onDispose(() => {
         gone.dispose();
@@ -871,6 +886,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         // Replaced by a row placed again (see `onInput`).
         if (chipDecos.get(b.id) !== deco) return;
         chipDecos.delete(b.id);
+        drawnChips.delete(b.id);
         promptContextsRef.current.delete(b.id);
         setChipRows((m) => {
           if (!m.has(b.id)) return m;
@@ -880,6 +896,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         });
       });
     };
+    /**
+     * A command whose chips still show as chips: Enter was just pressed, and its prompt shows
+     * as it was meanwhile (see `BlockView.starting`).
+     */
+    let heldChips: Block | null = null;
     /** The block whose input start (OSC 133;B) was last seen. */
     let inputOf: Block | null = null;
     /**
@@ -894,6 +915,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       inputOf = b;
       if (!promptReported) return;
       snapshotContext(b, promptCtx);
+      // The prompt being typed at (its chips were not drawn at its mark: none reported yet).
+      if (!liveChips.has(b.id)) setLiveChips(b.id);
       const buf = term.buffer.active;
       const row = buf.baseY + buf.cursorY - CHIP_ROWS;
       if (row < 0 || chipDecos.get(b.id)?.marker.line === row) return;
@@ -951,7 +974,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
       onStarted: (b) => {
         updateTab(tab.id, { activity: 'running', running: b.command || undefined });
-        setLiveChips(null);
+        if (blockViewRef.current?.starting() === b) heldChips = b;
+        else setLiveChips(null);
         // As it was when the command ran (PowerShell reports its directory after the prompt).
         const ctx = promptContextsRef.current.get(b.id);
         if (ctx) snapshotContext(b, ctx);
@@ -1121,6 +1145,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         measureLive();
       },
       onChange: () => {
+        // The prompt no longer shows as it was after Enter: a command still running shows its
+        // chips as text (a finished one became a card, the next prompt has chips of its own).
+        if (heldChips && blockViewRef.current?.starting() !== heldChips) {
+          const b = heldChips;
+          heldChips = null;
+          if (liveChips.has(b.id)) setLiveChips(null);
+        }
         measureLive();
         followBottomRef.current();
       },

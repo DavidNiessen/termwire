@@ -162,6 +162,11 @@ export interface BlockView {
   /** The command that runs while its prompt is scrolled out of the terminal's view. */
   runningOutOfView: () => Block | null;
   /**
+   * The block Enter was just pressed on, while its prompt still shows as it was (`null`
+   * otherwise; `onChange` tells when that ends).
+   */
+  starting: () => Block | null;
+  /**
    * The terminal's caret is not to be drawn now (see `hideCaretWhen`): from Enter at the prompt
    * until the command's rows show (the shell's line break and ConPTY's repainting move it down
    * a row meanwhile), and wherever it is outside the rows shown (the empty line a running
@@ -892,6 +897,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (starting) return null;
       return b.prompt.line < buf.viewportY ? b : null;
     },
+    starting: () => starting?.block ?? null,
     promptOf: (b) => {
       if (b.prompt.isDisposed) return [];
       const end = b.output && !b.output.isDisposed ? b.output.line : b.prompt.line + 1;
