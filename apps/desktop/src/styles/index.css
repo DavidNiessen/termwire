@@ -1449,6 +1449,69 @@
 }
 
 /*
+ * Monaco's peek window (Ctrl+click with several results, Find all references): the app's
+ * panel header (its font, sizes, a round close button), the results list like the completion
+ * list, a badge that does not shout.
+ */
+.monaco-editor .peekview-widget .head {
+  font-family: var(--font-sans);
+}
+.monaco-editor .peekview-widget .head .peekview-title {
+  font-size: 12px;
+  gap: 6px;
+}
+.monaco-editor .peekview-widget .head .peekview-title .filename {
+  font-weight: 600;
+}
+.monaco-editor .peekview-widget .head .peekview-title .dirname,
+.monaco-editor .peekview-widget .head .peekview-title .meta {
+  font-size: 11px;
+}
+.monaco-editor .peekview-widget .head .peekview-title .meta:not(:empty)::before {
+  content: '·';
+  padding-right: 6px;
+}
+.monaco-editor .peekview-widget .head .peekview-actions .action-label {
+  border-radius: 6px;
+  color: var(--text-subtle);
+}
+.monaco-editor .peekview-widget .head .peekview-actions .action-label:hover {
+  background-color: var(--surface-3);
+  color: var(--text);
+}
+.monaco-editor .reference-zone-widget .ref-tree {
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+.monaco-editor .reference-zone-widget .ref-tree .monaco-list-row {
+  color: var(--text-muted);
+}
+.monaco-editor .reference-zone-widget .ref-tree .monaco-list-row.selected,
+.monaco-editor .reference-zone-widget .ref-tree .monaco-list-row.focused {
+  color: var(--text);
+}
+.monaco-editor .reference-zone-widget .ref-tree .reference-file {
+  font-weight: 600;
+}
+.monaco-editor .reference-zone-widget .ref-tree .reference-file .directory {
+  font-weight: 400;
+}
+.monaco-editor .reference-zone-widget .ref-tree .reference-file .count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background-color: var(--accent-soft) !important;
+  color: var(--accent-text) !important;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.monaco-editor .reference-zone-widget .ref-tree .referenceMatch .highlight {
+  border-radius: 3px;
+}
+
+/*
  * Where the keyboard went after F6 or a pane key: an accent outline over the region or pane
  * that fades out (see features/focus/regions.ts). Reduced motion: shown without fading.
  */
