@@ -2138,6 +2138,25 @@ async function livePart(page: Page) {
   });
 }
 
+test('Enter on an empty line of Termwire’s prompt is a block of its own (bash)', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page, undefined, '/?platform=linux&prompt=termwire');
+  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
+  await page.keyboard.type('echo hi\r');
+  const cards = page.getByTestId('block-card');
+  await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
+  const before = await cards.count();
+  await page.keyboard.press('Enter');
+  await expect(cards).toHaveCount(before + 1);
+  await page.keyboard.press('Enter');
+  await expect(cards).toHaveCount(before + 2);
+  // The prompt keeps its chips.
+  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
+});
+
 test('Ctrl+A and Delete take away all of a command, its empty lines too', async ({
   page,
   isMobile,

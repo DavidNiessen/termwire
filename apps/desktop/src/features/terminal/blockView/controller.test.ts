@@ -252,6 +252,27 @@ describe('block view', () => {
     expect(s.shown()).toBe('$');
   });
 
+  it('makes a card of Enter on an empty line of Termwire’s prompt (bash)', async () => {
+    const s = setup();
+    // Termwire's prompt: a row for the chips and one of space, then the line typed on.
+    const prompt = `${A}\r\n\r\n${B}`;
+    await s.write(prompt);
+    await s.write(`ls\r\n${E('ls')}${C}a\r\n${D(0)}${prompt}`);
+    s.t.input('\r');
+    // Bash sends no command marks for an empty line; the chips' values come after the prompt
+    // mark, then readline draws the prompt's lines.
+    await s.write(`\r\n${D(0)}${A}`);
+    expect(s.cards.map((c) => c.command)).toEqual(['ls', '']);
+    // As tall as the prompt before its lines are drawn, the caret not on the chips' row.
+    expect(s.view.window().rows).toBe(3);
+    expect(s.view.caretHidden()).toBe(true);
+    await s.write(`\r\n\r\n${B}`);
+    expect(s.view.window().rows).toBe(3);
+    // Not a card of an empty prompt without Enter (the screen cleared, drawn again).
+    await s.write(`${D(0)}${prompt}`);
+    expect(s.cards.map((c) => c.command)).toEqual(['ls', '']);
+  });
+
   it('makes a card of an empty line the shell still marks as a command', async () => {
     const s = setup();
     await s.write(`${A}PS> ${B}`);

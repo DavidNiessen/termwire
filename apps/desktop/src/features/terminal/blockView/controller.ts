@@ -248,6 +248,10 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
    * cells from that line's start to the cursor (the same at any width).
    */
   let shape: { block: Block; depth: number; offset: number } | null = null;
+  /** Rows from the last prompt drawn to its line typed on (`shape.depth`, kept). */
+  let promptDepth = 0;
+  /** Blocks Enter was pressed on at their prompt (an empty line is a card of its own). */
+  const entered = new Set<number>();
   /**
    * Resizes the PTY has yet to answer by painting the screen again (`repaints`), and until
    * when that is waited for.
@@ -353,8 +357,20 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     let split = b.output && !b.output.isDisposed ? b.output.line : null;
     if (split === null) {
       // Enter on an empty line, or a line given up with Ctrl+C, is a card of its prompt alone
-      // (as a classic terminal keeps the line).
-      if (trimEnd(snap(from, end)).length === 0) return null;
+      // (as a classic terminal keeps the line). Termwire's prompt has no text there: Enter on
+      // it still makes a card.
+      if (trimEnd(snap(from, end)).length === 0) {
+        if (!entered.has(b.id)) return null;
+        return {
+          key: nextKey++,
+          blockId: b.id,
+          kind: 'command',
+          ...meta(b),
+          prompt: [],
+          output: [],
+          outputText: '',
+        };
+      }
       split = from + 1;
       while (split < end && term.buffer.active.getLine(split)?.isWrapped) split++;
     }
@@ -404,6 +420,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (carded.has(b.id)) return;
       carded.add(b.id);
       const card = commandCard(b, end);
+      entered.delete(b.id);
       if (card) cards.push(card);
     });
     for (const b of finishedBlocks.values()) if (carded.has(b.id)) finishedBlocks.delete(b.id);
@@ -617,7 +634,18 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       depth: inputAt.line - b.prompt.line,
       offset: (row - inputAt.line) * term.cols + buf.cursorX,
     };
+    promptDepth = shape.depth;
   };
+  /**
+   * The prompt is marked but its lines are not drawn yet (bash draws them after it reported
+   * what the chips show): the live part keeps the height of the last prompt meanwhile.
+   */
+  const promptUndrawn = (b: Block | undefined) =>
+    !!b &&
+    !b.output &&
+    !b.prompt.isDisposed &&
+    promptDepth > 0 &&
+    (!inputAt || inputAt.isDisposed || inputAt.line < b.prompt.line);
 
   /**
    * ConPTY painted the screen again after a resize: the prompt is where the cursor is now
@@ -875,7 +903,13 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (starting && !starting.end.isDisposed) {
         last = Math.min(last, Math.max(skip, starting.end.line - buf.viewportY));
       }
-      lastWindow = { skip, rows: Math.max(1, last - skip + 1) };
+      // The prompt's lines not drawn yet: as tall as they will be (rows the terminal may not
+      // have yet, the prompt on its last row), not a row for a moment.
+      const undrawn =
+        shown && promptUndrawn(shown)
+          ? shown.prompt.line + promptDepth - buf.viewportY - skip + 1
+          : 0;
+      lastWindow = { skip, rows: Math.max(1, last - skip + 1, undrawn) };
       return lastWindow;
     },
     firstLiveRow: floorLine,
@@ -942,6 +976,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     if (buf.type !== 'normal' || mode() !== 'blocks') return false;
     // Just after Enter: the prompt stays as it was, without the caret going down a row in it.
     if (starting || hold) return true;
+    // Not on the chips' row before the prompt's lines are drawn.
+    if (promptUndrawn(deps.tracker.blocks().at(-1))) return true;
     const { skip, rows } = view.window();
     const row = buf.baseY + buf.cursorY - buf.viewportY;
     return row < skip || row >= skip + rows;
@@ -951,7 +987,10 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   disposables.push(
     term.onData((data) => {
       // Not Alt+Enter (a new line in the command) or a key sequence with a CR in it.
-      if (!data.endsWith('\r') || data.includes('\x1b') || starting || hold || background) return;
+      if (!data.endsWith('\r') || data.includes('\x1b')) return;
+      const at = deps.tracker.blocks().at(-1);
+      if (at && !at.output) entered.add(at.id);
+      if (starting || hold || background) return;
       const buf = term.buffer.active;
       if (buf.type !== 'normal' || mode() !== 'blocks') return;
       const blocks = deps.tracker.blocks();
