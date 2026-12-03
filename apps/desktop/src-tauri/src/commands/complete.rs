@@ -239,6 +239,23 @@ impl CompletionState {
         }
     }
 
+    /// Commands run in this app session that the vault history may not have yet (with when).
+    pub fn recent(&self, host_id: Option<core_model::HostId>) -> Vec<(String, i64)> {
+        self.recent
+            .lock()
+            .get(&key(host_id))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Forgets `command` (deleted from the history): no longer suggested.
+    pub fn forget(&self, host_id: Option<core_model::HostId>, command: &str) {
+        if let Some(list) = self.recent.lock().get_mut(&key(host_id)) {
+            list.retain(|(c, _)| c != command);
+        }
+        self.invalidate();
+    }
+
     /// Called once the session's commands are stored in the vault history.
     pub fn stored(&self, host_id: Option<core_model::HostId>) {
         self.recent.lock().remove(&key(host_id));
@@ -1514,5 +1531,15 @@ mod tests {
         assert!(state.recent.lock().is_empty());
         state.record(None, "  ");
         assert!(state.recent.lock().is_empty());
+    }
+
+    #[test]
+    fn forgotten_commands_leave_the_recent_ones() {
+        let state = CompletionState::default();
+        state.record(None, "make deploy");
+        state.record(None, "rm -rf build");
+        state.forget(None, "rm -rf build");
+        let recent: Vec<String> = state.recent(None).into_iter().map(|(c, _)| c).collect();
+        assert_eq!(recent, ["make deploy"]);
     }
 }

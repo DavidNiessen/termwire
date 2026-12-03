@@ -79,6 +79,8 @@ pub struct LogContent {
 pub struct HistoryItem {
     pub command: String,
     pub count: u32,
+    /// Most recent use (unix seconds), or 0 when unknown (imported without a time).
+    pub last_used: f64,
 }
 
 pub fn logs_dir(state: &AppState) -> PathBuf {
@@ -300,14 +302,22 @@ fn create_private_file(
     ))
 }
 
-/// Recently used commands for a host (from shell integration), most frequent first.
+/// Recently used commands for a host (from shell integration), most frequent first. Commands
+/// its open sessions ran are included (they are stored when the session ends).
 #[tauri::command]
 #[specta::specta]
 pub fn history_list(
     state: State<'_, AppState>,
+    completions: State<'_, crate::commands::complete::CompletionState>,
     host_id: Option<String>,
     limit: u32,
 ) -> CmdResult<Vec<HistoryItem>> {
+    let recent = completions.recent(
+        host_id
+            .as_deref()
+            .and_then(|h| uuid::Uuid::parse_str(h).ok())
+            .map(core_model::HostId),
+    );
     let name = host_id.map_or_else(|| HISTORY.to_owned(), |h| format!("{HISTORY}-{h}"));
     let name: String = name
         .chars()
@@ -315,10 +325,13 @@ pub fn history_list(
         .take(64)
         .collect();
     state.with_vault(|v| {
-        let index: term_intel::history::HistoryIndex = v
+        let mut index: term_intel::history::HistoryIndex = v
             .get_settings(&name)?
             .and_then(|j| serde_json::from_value(j).ok())
             .unwrap_or_default();
+        for (cmd, ts) in &recent {
+            index.record(cmd, Some(*ts));
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
@@ -328,9 +341,36 @@ pub fn history_list(
             .map(|(e, _)| HistoryItem {
                 command: e.command.clone(),
                 count: e.count,
+                last_used: e.last_used as f64,
             })
             .collect())
     })
+}
+
+/// Removes a command from the history of a host (or of sessions without a saved host): it is
+/// no longer listed or suggested.
+#[tauri::command]
+#[specta::specta]
+pub fn history_remove(
+    state: State<'_, AppState>,
+    completions: State<'_, crate::commands::complete::CompletionState>,
+    host_id: Option<String>,
+    command: String,
+) -> CmdResult<()> {
+    let host = host_id
+        .as_deref()
+        .and_then(|h| uuid::Uuid::parse_str(h).ok())
+        .map(core_model::HostId);
+    if host_id.is_some() && host.is_none() {
+        return Ok(());
+    }
+    state.with_vault(|v| {
+        update_history(v, host, |index| {
+            index.remove(&command);
+        })
+    })?;
+    completions.forget(host, &command);
+    Ok(())
 }
 
 #[cfg(test)]
