@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { CompletionItem } from '@/lib/ipc';
 
+import { clickKeys } from '../keys';
+
 import { acceptKeys } from './controller';
 import { lineAtCursor, readInput, readLayout, wordBefore, type BufferLike } from './inputLine';
 
@@ -100,6 +102,26 @@ describe('readInput', () => {
   it('ignores full-screen programs and lines without a prompt', () => {
     expect(readInput(screen(['$ vim'], [5, 0], 'alternate'), null)).toBeNull();
     expect(readInput(screen(['Downloading 45%'], [15, 0]), null)).toBeNull();
+  });
+});
+
+describe('click on a command with empty lines', () => {
+  // What Windows PowerShell 5.1 draws for `dddddd`, an empty line, `ffff` twice, an empty line
+  // and `eeee`, under two rows of chips: the lines start at the left edge.
+  const buf = screen(['', '', 'dddddd', '', 'ffff', 'ffff', '', 'eeee'], [4, 7]);
+  const layout = readLayout(buf, { line: 2, col: 0 })!;
+  const LEFT = '\x1b[D';
+
+  it('reads every line, the empty ones included', () => {
+    expect(layout.line).toBe('dddddd\n\nffff\nffff\n\neeee');
+    expect(layout.cursor).toBe(23);
+  });
+
+  it('moves to the empty line clicked, not to the line under it', () => {
+    expect(clickKeys(layout, 3, 0, 80)).toBe(LEFT.repeat(16));
+    expect(clickKeys(layout, 3, 5, 80)).toBe(LEFT.repeat(16));
+    expect(clickKeys(layout, 4, 0, 80)).toBe(LEFT.repeat(15));
+    expect(clickKeys(layout, 6, 2, 80)).toBe(LEFT.repeat(5));
   });
 });
 
