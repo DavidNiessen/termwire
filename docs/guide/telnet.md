@@ -11,14 +11,27 @@ Some switches, routers, embedded devices and legacy systems still only speak Tel
 Everything — including your username and password — travels in clear text. Only use Telnet on trusted networks, for example a dedicated management VLAN, or through an SSH tunnel.
 :::
 
-## Enabling Telnet for a host
+## Add a Telnet host
 
-In the host (or group) editor, **Enable Telnet** and set:
+Telnet hosts are created by [importing](/guide/importing): CSV (`protocol` column `telnet`), MobaXterm, PuTTY and SecureCRT imports create Telnet hosts automatically where the source says so. Such a host connects over Telnet instead of SSH.
 
-- **Port** — 23 by default,
-- optional **username** and **password** (stored encrypted in the vault).
+For a quick start, a CSV file with one line per device is enough:
 
-CSV, MobaXterm, PuTTY and SecureCRT imports create Telnet hosts automatically where the source says so.
+```text
+label,address,port,username,protocol
+switch-core,10.0.0.2,23,admin,telnet
+```
+
+## Telnet settings
+
+The **Telnet** card in the host (or group) editor has:
+
+- **Enable Telnet**, with a warning that Telnet is unencrypted,
+- **Port** — 23 by default.
+
+A host connects over Telnet only when SSH is turned off for it, which is what an import as a Telnet host does; the editor has no switch for that. Turning on **Enable Telnet** for a host that was created in Termwire does not change how it connects.
+
+An imported **username** is sent to the server (as `USER`, see below). An imported **password** is stored encrypted in the vault, but Termwire does not type it for you: enter it at the device's login prompt.
 
 ## What is supported
 
@@ -38,3 +51,5 @@ Everything else is refused. Line endings follow the NVT rules: a carriage return
 ## Logging
 
 Telnet sessions are recorded to [encrypted session logs](/guide/session-logs) like SSH sessions.
+
+**See also:** [Importing](/guide/importing#csv) · [Serial consoles](/guide/serial) · [Port forwarding](/guide/port-forwarding)

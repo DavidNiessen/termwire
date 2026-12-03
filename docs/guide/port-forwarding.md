@@ -5,7 +5,14 @@ description: Saved local, remote and dynamic (SOCKS5) SSH tunnels that start on 
 
 # Port forwarding
 
-**Port Forwarding** in the vault holds saved tunnels. Each rule goes through one SSH host — and that host's jump hosts and proxy, if any.
+A port forward (an SSH **tunnel**) makes a service on the far side of an SSH connection usable as if it were local — for example a database that only listens inside a private network. **Port Forwarding** in the vault holds saved tunnels. Each rule goes through one SSH host — and that host's jump hosts and proxy, if any.
+
+## Create a tunnel
+
+1. **Port Forwarding → New rule.**
+2. Pick the **Forwarding type** (see [Rule types](#rule-types)) and the **SSH host** the tunnel goes through.
+3. Fill in the addresses — for a local forward, the **Local address** to listen on and the **Destination address** as seen from the server.
+4. **Double-click** the rule to start it.
 
 ## Rule types
 
@@ -41,3 +48,5 @@ By default local and dynamic forwards listen on `127.0.0.1`. You can bind to ano
 ## Importing forwards
 
 `LocalForward`, `RemoteForward` and `DynamicForward` lines from `~/.ssh/config` and PuTTY `PortForwardings` become rules on import — see [Importing](/guide/importing).
+
+**See also:** [Jump hosts & proxies](/guide/jump-hosts-and-proxies) · [File explorer (SFTP)](/guide/sftp)

@@ -5,7 +5,7 @@ description: Open serial consoles over USB adapters and console cables with conf
 
 # Serial consoles
 
-Connect to network gear, single-board computers, microcontrollers and servers over a **serial console** — a USB-to-serial adapter, a USB console port or a built-in COM port.
+Connect to network gear, single-board computers, microcontrollers and servers over a **serial console** — a USB-to-serial adapter, a USB console port or a built-in COM port. You need this when a device has no network access yet, or to reach its console when the network is down.
 
 ## Opening a console
 
@@ -58,3 +58,5 @@ USB serial on Android is new and has not yet been tested with many adapters and 
 ## Logging
 
 Serial sessions are recorded to [encrypted session logs](/guide/session-logs), which is useful for keeping a record of console work on network equipment.
+
+**See also:** [Telnet](/guide/telnet) · [Session logs](/guide/session-logs) · [Installation](/guide/installation#security-keys-and-serial-ports)

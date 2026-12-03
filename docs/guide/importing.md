@@ -5,7 +5,15 @@ description: Import hosts, groups, keys, port forwards and known hosts from Open
 
 # Importing
 
-**Hosts → Import → File** brings your existing setup into the vault. Choose a file and Termwire **detects the format** (UTF-8 or UTF-16 with BOM), shows a summary — hosts, groups, keys and known hosts imported, plus any warnings — and you are done. Imports add to your vault; within one import, hosts are de-duplicated by address, port and username.
+Already have your servers set up in another SSH client or in `~/.ssh/config`? Import them instead of typing them in again. Termwire reads OpenSSH, PuTTY, MobaXterm, SecureCRT and CSV files and turns them into hosts, groups, keys, port forwards and known hosts.
+
+## Import a file
+
+1. **Hosts → Import → File.** (With no hosts yet, the empty **Hosts** view offers **Import** too.)
+2. Choose a file — `~/.ssh/config` is offered automatically when it exists. Termwire **detects the format** (UTF-8 or UTF-16 with BOM).
+3. Read the summary — hosts, groups, keys and known hosts imported, plus any warnings — and you are done.
+
+Imports add to your vault; within one import, hosts are de-duplicated by address, port and username. To import both your hosts and the keys you trust, import `~/.ssh/config` and then `~/.ssh/known_hosts`.
 
 ## Supported formats
 
@@ -20,9 +28,9 @@ description: Import hosts, groups, keys, port forwards and known hosts from Open
 
 ### OpenSSH config
 
-Each concrete `Host` alias becomes a host, with its settings computed the way `ssh -G` does (first value wins, `IdentityFile` and forwards accumulate). Options that apply to _every_ host (`Host *`, `Match all`, top-level options) go into one shared group, so they are [inherited](/concepts/groups-and-inheritance) exactly like before. Other wildcard blocks such as `Host *.prod.example.com` are applied to the matching hosts.
+Each concrete `Host` alias becomes a host, with its settings computed the way `ssh -G` does (first value wins, `IdentityFile` and forwards accumulate). Termwire reads `HostName`, `User`, `Port`, `IdentityFile`, `ProxyJump`, `ForwardAgent`, `ForwardX11`, `LocalForward`, `RemoteForward`, `DynamicForward`, `SetEnv` (as environment variables), `ServerAliveInterval` (keepalive), `Compression`, `ConnectTimeout` and `StrictHostKeyChecking` (`accept-new` and `no` are imported as ask, with a warning). Options that apply to _every_ host (`Host *`, `Match all`, top-level options) go into one shared group, so they are [inherited](/concepts/groups-and-inheritance) exactly like before. Other wildcard blocks such as `Host *.prod.example.com` are applied to the matching hosts.
 
-Not supported, with a warning: `Match` blocks other than `Match all`, and `ProxyCommand`.
+Not supported, with a warning: `Match` blocks other than `Match all`, `ProxyCommand` and `SendEnv` (it forwards local variables; use `SetEnv` instead).
 
 Private keys referenced by `IdentityFile` are read and stored encrypted in the vault; encrypted keys stay encrypted and ask for their passphrase on first use.
 
@@ -67,3 +75,5 @@ Import files are treated as untrusted input: files over 16 MiB are rejected, nes
 ## From the cloud
 
 To keep a group in sync with your AWS, DigitalOcean or Azure account instead of importing once, see [Cloud inventory](/guide/cloud-inventory).
+
+**See also:** [Hosts & groups](/guide/hosts-and-groups) · [Known hosts](/guide/known-hosts) · [SSH keys](/guide/keys)

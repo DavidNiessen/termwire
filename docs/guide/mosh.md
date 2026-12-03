@@ -7,15 +7,21 @@ description: Use the built-in Mosh client for sessions that survive network chan
 
 [Mosh](https://mosh.org/) (mobile shell) keeps a session alive when your network changes — switching from Wi-Fi to mobile data, closing the laptop lid, roaming between access points. Termwire contains a **native Mosh client** written in Rust, wire-compatible with `mosh-server` 1.3 and 1.4. You do not need to install `mosh-client` locally.
 
+## Turn on Mosh for a host
+
+1. Make sure `mosh-server` is installed on the server and UDP is allowed (see [Requirements](#requirements)).
+2. Open the host (or a group, for all its hosts) and turn on **Use Mosh** in the **Mosh** card.
+3. Connect as usual. Termwire logs in over SSH, starts `mosh-server`, and switches to Mosh.
+
 ## Requirements
 
 - `mosh-server` installed on the host (`apt install mosh`, `dnf install mosh`, `brew install mosh` …).
 - UDP traffic to the server allowed — by default `mosh-server` picks a port between 60000 and 61000.
 - Working SSH access: Mosh starts through SSH.
 
-## Enabling Mosh
+## Server command
 
-In the host (or group) editor, enable **Use Mosh**. Optionally change the **server command**; the default is:
+Optionally change the **Server command** in the **Mosh** card; the default is:
 
 ```bash
 mosh-server new -s -l LANG=en_US.UTF-8
@@ -37,3 +43,5 @@ mosh-server new -s -l LANG=en_US.UTF-8
 ## Limitations
 
 Mosh carries an interactive terminal only. Port forwarding, agent forwarding and SFTP need an SSH connection — use a regular SSH tab or a [file explorer tab](/guide/sftp) for those. Scrollback is what Termwire's terminal has received; Mosh itself does not resend history.
+
+**See also:** [Hosts & groups](/guide/hosts-and-groups) · [Jump hosts & proxies](/guide/jump-hosts-and-proxies)

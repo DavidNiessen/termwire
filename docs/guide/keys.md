@@ -5,7 +5,13 @@ description: Generate and import SSH keys, use OpenSSH certificates, install pub
 
 # SSH keys & hardware keys
 
-Keys live in the **Keychain** section of the vault. Hosts and identities reference them by id.
+An SSH key lets you log in to servers without typing a password, and is safer than one. Termwire keeps your keys in the **Keychain** section of the vault, encrypted, or on secure hardware such as a YubiKey or your computer's Secure Enclave. Hosts and [identities](/concepts/identities-and-keychain) reference keys rather than copy them.
+
+## Get started with a key
+
+1. [Generate a key](#generate-a-key) (or [import](#import-a-key) the one you already use).
+2. [Install its public key](#install-a-public-key-on-a-server) on your servers.
+3. Use it: in a host's or group's **SSH** card, choose it under **Keys** (**Add key**), or tick it in an [identity](/concepts/identities-and-keychain#create-an-identity-and-use-it).
 
 ## Generate a key
 
@@ -18,7 +24,7 @@ Keys live in the **Keychain** section of the vault. Hosts and identities referen
 | ECDSA P-384 | Same, larger curve                                        |
 | RSA 4096    | For legacy systems that do not accept the others          |
 
-The private key is generated on your device and stored encrypted in the vault. You may add a passphrase; Termwire can remember it in the vault or ask on each use.
+The private key is generated on your device and stored encrypted in the vault. You may add a passphrase; with **Save passphrase in the vault** Termwire remembers it, otherwise it asks on each use.
 
 ## Import a key
 
@@ -59,7 +65,7 @@ If no security key is found, make sure your user can access the device's `hidraw
 
 ## Device keys
 
-A **device key** is created inside your device's secure hardware and can never be exported or copied — not even into the vault:
+A **device key** is created inside your device's secure hardware and can never be exported or copied — not even into the vault. Create one with **Keychain → New key → Device key (secure hardware)**, then install its public key on your servers as above.
 
 | Platform   | Backend                                     | Key type                            |
 | ---------- | ------------------------------------------- | ----------------------------------- |
@@ -72,7 +78,7 @@ Every signature asks for Touch ID, Face ID, Windows Hello or, on Android, the sy
 
 ### Linux: TPM 2.0 device keys
 
-On Linux, **Keychain → New key → Device key** makes a P-256 key inside the computer's TPM 2.0 chip (or the firmware TPM, such as AMD fTPM or Intel PTT). Termwire talks to the kernel's TPM device directly, so you do not need `tpm2-tools` or `tpm2-abrmd`. You need:
+On Linux, **Keychain → New key → Device key (secure hardware)** makes a P-256 key inside the computer's TPM 2.0 chip (or the firmware TPM, such as AMD fTPM or Intel PTT). Termwire talks to the kernel's TPM device directly, so you do not need `tpm2-tools` or `tpm2-abrmd`. You need:
 
 - a TPM 2.0 that is enabled in the firmware settings, so that `/dev/tpmrm0` exists (Termwire falls back to `/dev/tpm0` if the kernel has no resource manager);
 - read and write access to that device, usually by joining the `tss` group — see [Installation](/guide/installation#tpm-device-keys);
@@ -94,6 +100,10 @@ Before a signature from a security key or the platform key store is sent to a se
 
 ## Agent forwarding
 
-When agent forwarding is enabled for a host, Termwire serves a **read-only, in-process agent** to that server. It can list and use only the keys configured for that host, it cannot add, remove or export keys, and each signature request can require your confirmation. SHA-1 `ssh-rsa` signatures are refused unless legacy algorithms are enabled. Only enable agent forwarding for servers you trust.
+Turn on **Agent forwarding** in a host's or group's **SSH** card (under **Show more**) when you want to hop on from that server to others with your keys — for example `git pull` from a private repository on the server.
+
+Termwire then serves a **read-only, in-process agent** to that server. It can list and use only the keys configured for that host, and it cannot add, remove or export keys. **Every signature request asks you first**: a prompt titled _Agent forwarding_ names the server, the key and its fingerprint, and the key is used only if you type `yes`. SHA-1 `ssh-rsa` signatures are refused unless legacy algorithms are enabled. Only enable agent forwarding for servers you trust.
 
 When no keys are configured for a host, the desktop apps can also use your **system SSH agent** — see [authentication order](/concepts/identities-and-keychain#authentication-order).
+
+**See also:** [Identities & keychain](/concepts/identities-and-keychain) · [Known hosts](/guide/known-hosts)

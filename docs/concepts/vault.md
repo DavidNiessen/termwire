@@ -5,15 +5,17 @@ description: How the encrypted vault stores hosts, keys and secrets, how it is u
 
 # The vault
 
-Everything you configure in Termwire — hosts, groups, identities, keys, passwords, known hosts, snippets, port-forwarding rules, runbooks, cloud integrations and settings — is stored in a **vault**: a single encrypted SQLite file in the app's data directory. You can have several vaults on one device (for example _work_ and _personal_) and switch between them with the vault switcher or on the lock screen.
+Everything you configure in Termwire — hosts, groups, identities, keys, passwords, known hosts, snippets, port-forwarding rules, runbooks, cloud integrations and settings — is stored in a **vault**: a single encrypted SQLite file in the app's data directory. It is locked with your master password (or another unlock method), and nobody, including the Termwire developers, can open it without one. You can have several vaults on one device (for example _work_ and _personal_) and switch between them with the vault switcher or on the lock screen.
 
-## Encryption at a glance
+<kbd>Mod</kbd> means <kbd>⌘</kbd> on Apple devices and <kbd>Ctrl</kbd> elsewhere.
 
-- A random 256-bit **vault key** encrypts every record with **XChaCha20-Poly1305**. The vault id and the record id are bound into each ciphertext, so records cannot be swapped between entries or vaults.
-- The vault key itself is only ever stored **wrapped**, once per **unlock method** (a _key slot_): your **master password** (Argon2id, 256 MiB of memory and 3 passes on desktop, 64 MiB on phones and tablets), **Windows Hello** or **Touch ID**, a **PIN**, **security keys / passkeys**, and optionally **auto-unlock**. Unlock methods are stored on each device separately; they are not synced.
-- **Secrets** (passwords, private keys, API tokens) are separate records that are only decrypted when the Rust core needs them, held in memory that is wiped after use, and never sent to the UI.
+## Common tasks
 
-The details are in [Vault cryptography](/security/vault-crypto).
+- **Lock the vault now:** <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, or **Lock vault** in the vault switcher. See [Locking](#locking).
+- **Add a faster way to unlock** (Touch ID, Windows Hello, a PIN, a security key): **Settings → Security**. See [Unlocking](#unlocking).
+- **Use the vault on another device:** pair the device or restore a backup — see [Sync, backup & pairing](/guide/sync).
+- **Make a backup:** **Settings → Sync & backup → Export**. See [Backups](#backups).
+- **Switch to or create another vault:** click the vault card at the top of the sidebar. See [Several vaults](#several-vaults).
 
 ## Unlocking
 
@@ -47,12 +49,6 @@ What each method protects against, and how, is in [Vault cryptography](/security
 On Android, the device key is encrypted with an AES-256-GCM key that is generated inside the Android Keystore (StrongBox-backed when the phone has a StrongBox chip) and never leaves it; only the ciphertext is kept in the app's private storage. This support is new and has not yet been verified on a wide range of devices — keep a master password or another unlock method as a fallback.
 :::
 
-## Several vaults
-
-Click the vault card at the top of the sidebar to open the **vault switcher**: it lists the vaults on this device, switches between them, and offers **Create vault**, **Restore from backup**, **Pair with another device** and **Lock vault**. Switching locks and closes the current vault first — its sessions, port forwards and connections end, and nothing of it stays in memory or on screen — then shows the other vault's lock screen, or opens it directly if it has auto-unlock and you have not locked it since Termwire started. Termwire remembers the last selected vault and shows it first when it starts.
-
-**Delete this vault…** in the vault switcher (also **Settings → Security → Delete vault**) removes the open vault from this device: its file, its session logs, its local Git sync copies, and its keys in the system key store, Windows Hello and the Secure Enclave. You type the vault's name and confirm with one of its unlock methods (the master password, a security key, Windows Hello, the PIN or a recovery code); Termwire checks it before anything is deleted. Other devices that have the vault keep their copy, and so does your sync storage.
-
 ## Locking
 
 When the vault locks, decrypted data is wiped from memory and open sessions are closed. Termwire locks the vault:
@@ -67,15 +63,30 @@ A vault with auto-unlock opens by itself when Termwire starts and when you switc
 
 A vault you lock **by hand** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> or **Lock vault**) stays locked, also across restarts of Termwire, until you unlock it with another method; until then neither the button nor the startup opens it. This is a barrier for someone at your keyboard, not for programs running as you, which can read the auto-unlock key from the system key store.
 
-## Why an operation log?
+## Several vaults
 
-Internally the vault is not a set of rows that get overwritten. It is an append-only **log of operations** — "set field `/config/ssh/port` of host X to 2222 at time T" — that is materialized into documents. Each field is a _last-writer-wins register_ ordered by a hybrid logical clock, and deletions are tombstones.
+Click the vault card at the top of the sidebar to open the **vault switcher**: it lists the vaults on this device, switches between them, and offers **Create vault**, **Restore from backup**, **Pair with another device** and **Lock vault**. Switching locks and closes the current vault first — its sessions, port forwards and connections end, and nothing of it stays in memory or on screen — then shows the other vault's lock screen, or opens it directly if it has auto-unlock and you have not locked it since Termwire started. Termwire remembers the last selected vault and shows it first when it starts.
 
-This is a [CRDT](https://crdt.tech/): any two devices that have seen the same set of operations hold exactly the same data, no matter in which order the operations arrived. That property is what lets Termwire sync through plain, untrusted storage — a folder, WebDAV or an S3 bucket — without a server to resolve conflicts. See [Sync, backup & pairing](/guide/sync) and the [sync protocol](/security/sync).
+**Delete this vault…** in the vault switcher (also **Settings → Security → Delete vault**) removes the open vault from this device: its file, its session logs, its local Git sync copies, and its keys in the system key store, Windows Hello and the Secure Enclave. You type the vault's name and confirm with one of its unlock methods (the master password, a security key, Windows Hello, the PIN or a recovery code); Termwire checks it before anything is deleted. Other devices that have the vault keep their copy, and so does your sync storage.
 
 ## Backups
 
 Because the vault is end-to-end encrypted, losing every device _and_ the master password means losing the data. Protect yourself with at least one of:
 
-- sync to a second device,
-- an [encrypted `.termwire` export](/guide/sync#encrypted-backups) kept somewhere safe.
+- a second device that holds the same vault — [paired](/guide/sync#pair-a-new-device) or restored from a backup (a vault you create separately on another device does not count: it is a different vault),
+- an [encrypted `.termwire` export](/guide/sync#encrypted-backups) kept somewhere safe,
+- [recovery codes](#unlocking), for when you forget the master password.
+
+## Encryption at a glance
+
+- A random 256-bit **vault key** encrypts every record with **XChaCha20-Poly1305**. The vault id and the record id are bound into each ciphertext, so records cannot be swapped between entries or vaults.
+- The vault key itself is only ever stored **wrapped**, once per **unlock method** (a _key slot_): your **master password** (Argon2id, 256 MiB of memory and 3 passes on desktop, 64 MiB on phones and tablets), **Windows Hello** or **Touch ID**, a **PIN**, **security keys / passkeys**, and optionally **auto-unlock**. Unlock methods are stored on each device separately; they are not synced.
+- **Secrets** (passwords, private keys, API tokens) are separate records that are only decrypted when the Rust core needs them, held in memory that is wiped after use, and never sent to the UI.
+
+The details are in [Vault cryptography](/security/vault-crypto).
+
+## Why an operation log?
+
+Internally the vault is not a set of rows that get overwritten. It is an append-only **log of operations** — "set field `/config/ssh/port` of host X to 2222 at time T" — that is materialized into documents. Each field is a _last-writer-wins register_ ordered by a hybrid logical clock, and deletions are tombstones.
+
+This is a [CRDT](https://crdt.tech/): any two devices that have seen the same set of operations hold exactly the same data, no matter in which order the operations arrived. That property is what lets Termwire sync through plain, untrusted storage — a folder, WebDAV, an S3 bucket or a Git repository — without a server to resolve conflicts. See [Sync, backup & pairing](/guide/sync) and the [sync protocol](/security/sync).

@@ -7,6 +7,14 @@ description: Keep a group of hosts in sync with AWS EC2 and Lightsail, DigitalOc
 
 A **cloud integration** keeps a group of hosts in line with the machines in a cloud account. There is no service in between: Termwire calls the provider's API **directly from your device**, with credentials that stay in your vault.
 
+## Add an integration
+
+1. **Hosts → Import → Cloud**.
+2. Choose the **Provider** ([supported providers](#supported-providers)), give the integration a label, and enter the credentials (and, for AWS, regions such as `us-east-1,eu-central-1`; for Azure, a comma-separated list of the subscription IDs to list VMs from).
+3. **Add and sync.** Termwire creates a group named after the integration and fills it with one host per instance.
+
+The sync runs once, when you add the integration. There is no button to sync an existing integration again. Cloud credentials are stored as vault secrets that **stay on this device**: they are not synced to your other devices.
+
 ## Supported providers
 
 | Provider        | Lists                                 | Credentials                                                                    |
@@ -16,14 +24,6 @@ A **cloud integration** keeps a group of hosts in line with the machines in a cl
 | Microsoft Azure | Virtual machines with a public IP     | Service principal (tenant ID, client ID, client secret) with the _Reader_ role |
 
 **Use read-only credentials.** Termwire only ever reads the inventory; a key that can do more is an unnecessary risk.
-
-## Adding an integration
-
-1. **Hosts → Import → Cloud**.
-2. Choose the provider, give the integration a label, and enter the credentials (and, for AWS, regions such as `us-east-1,eu-central-1`; for Azure, a comma-separated list of the subscription IDs to list VMs from).
-3. **Add and sync.** Termwire creates a group named after the integration and fills it with one host per instance.
-
-In the current build the sync runs when you add the integration; the core can re-sync an existing integration, but there is no button for it in the UI yet. Cloud credentials are stored as vault secrets that **stay on this device**: they are not synced to your other devices.
 
 ## What a sync changes
 
@@ -44,3 +44,5 @@ Because the integration owns a normal group, you can put shared settings on it �
 - Pagination links are followed only on the provider's own API origin, so tokens and signatures are never sent to another host.
 - AWS requests are signed with Signature Version 4 inside Termwire; no AWS SDK or CLI is needed.
 - Credentials are wiped from memory after use and redacted from logs.
+
+**See also:** [Groups & inheritance](/concepts/groups-and-inheritance) · [Importing](/guide/importing)
