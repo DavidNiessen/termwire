@@ -43,6 +43,23 @@ function letterOf(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
 }
 
 /**
+ * ⌘A on macOS: at a prompt it selects the command being typed (as Ctrl+A does elsewhere with
+ * the text-editor shortcuts), so that Delete or typing replaces it.
+ */
+export function isMacSelectAll(
+  e: Pick<KeyboardEvent, 'type' | 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+): boolean {
+  return (
+    e.type === 'keydown' &&
+    e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.shiftKey &&
+    letterOf(e) === 'a'
+  );
+}
+
+/**
  * Clipboard keys, as in Windows Terminal: outside macOS, Ctrl+C copies when text is selected
  * (and only then; otherwise it reaches the shell as ^C to interrupt), Ctrl+Shift+C copies too,
  * and Ctrl+V pastes. On macOS ⌘C copies and ⌘V pastes, so Ctrl+C always interrupts. A paste
