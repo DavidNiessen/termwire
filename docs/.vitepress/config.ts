@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { defineConfig, type HeadConfig } from 'vitepress';
 
+import { BOOT_CSS, BOOT_HTML, BOOT_SCRIPT } from './boot';
 import { generateAiFiles } from './llms';
 import { DESCRIPTION, NAME, REPO_URL, TAGLINE } from './site';
 
@@ -100,8 +101,15 @@ export default defineConfig({
     ];
     if (pageData.relativePath === 'index.md') {
       head.push(['script', { type: 'application/ld+json' }, JSON.stringify(jsonLd)]);
+      // The boot screen (see boot.ts): inline, so it is up with the first paint.
+      head.push(['style', {}, BOOT_CSS], ['script', {}, BOOT_SCRIPT]);
     }
     return head;
+  },
+
+  transformHtml(code, _id, { pageData }) {
+    if (pageData.relativePath !== 'index.md') return;
+    return code.replace(/<body([^>]*)>/, (body) => `${body}${BOOT_HTML}`);
   },
 
   async buildEnd(config) {

@@ -64,15 +64,16 @@ onMounted(() => {
   const ciphers = [...el.querySelectorAll<HTMLElement>('.cipher')];
   const ats = chars.value.filter((c) => c.c !== ' ').map((c) => c.at);
   const end = Math.max(...ats);
-  // The CSS clock: the moment the letters' animations began (their delays count from it).
+  // The CSS clock: how far the letters' animations have run (their delays count from their
+  // start, and it stands still while they are held, as under the boot screen).
   const anim = el.querySelector('.plain')?.getAnimations()[0];
-  const origin =
-    typeof anim?.startTime === 'number'
-      ? anim.startTime
-      : (document.timeline.currentTime as number);
+  const mountedAt = document.timeline.currentTime as number;
   let last = 0;
   const churn = (now: number) => {
-    const t = (document.timeline.currentTime as number) - origin;
+    const t =
+      typeof anim?.currentTime === 'number'
+        ? anim.currentTime
+        : (document.timeline.currentTime as number) - mountedAt;
     if (t > end + 80) return;
     raf = requestAnimationFrame(churn);
     if (now - last < 50) return;

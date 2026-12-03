@@ -10,6 +10,7 @@ import SearchPalette from './components/chrome/SearchPalette.vue';
 import SiteFooter from './components/chrome/SiteFooter.vue';
 import SiteNav from './components/chrome/SiteNav.vue';
 import DocLayout from './components/docs/DocLayout.vue';
+import { finishBoot } from './composables/boot';
 import { setSmoothScroll } from './composables/scroll';
 import { useTerminalTitle } from './composables/title';
 
@@ -27,6 +28,8 @@ useTerminalTitle();
 // Inertia scrolling belongs to the cinematic landing pages; docs scroll natively.
 onMounted(() => {
   watch(layout, (l) => void setSmoothScroll(l === 'landing'), { immediate: true });
+  // Hydrated: the landing page's boot screen can lift once the hero is ready to be seen.
+  void finishBoot();
 });
 </script>
 
