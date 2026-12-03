@@ -7,8 +7,8 @@
 use crate::error::{CmdError, CmdResult, JsonValue};
 use crate::state::AppState;
 use core_model::{
-    Group, GroupId, Host, HostId, Identity, KeyMeta, KnownHost, PortForwardRule, ResolvedConfig,
-    Resolver, Runbook, SecretRef, Snippet, SnippetPackage,
+    Group, GroupId, Host, HostId, Identity, KeyMeta, KnownHost, PackageId, PortForwardRule,
+    ResolvedConfig, Resolver, Runbook, SecretRef, Snippet, SnippetPackage,
 };
 use serde::Serialize;
 use specta::Type;
@@ -165,7 +165,7 @@ crud!(
     SnippetPackage,
     list_packages,
     save_package,
-    delete_package,
+    delete_package_record,
     "package",
     |e| {
         if e.created_at == 0 {
@@ -284,6 +284,33 @@ pub fn delete_host(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
     if deleted {
         notify(&app, "host");
         notify(&app, "forward");
+    }
+    Ok(deleted)
+}
+
+/// Deletes a snippet package. Its snippets stay and no longer belong to a package.
+#[tauri::command]
+#[specta::specta]
+pub fn delete_package(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
+    let pid: PackageId = id
+        .parse()
+        .map_err(|_| CmdError::invalid("invalid package id"))?;
+    let deleted = state.with_vault(|v| {
+        if v.get::<SnippetPackage>(&id)?.is_none() {
+            return Ok(false);
+        }
+        for mut s in v.list::<Snippet>()? {
+            if s.package == Some(pid) {
+                s.package = None;
+                s.updated_at = now_ms();
+                v.put(&s)?;
+            }
+        }
+        Ok(v.delete::<SnippetPackage>(&id)?)
+    })?;
+    if deleted {
+        notify(&app, "package");
+        notify(&app, "snippet");
     }
     Ok(deleted)
 }

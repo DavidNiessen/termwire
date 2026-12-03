@@ -134,6 +134,7 @@ export const commands = {
 	deleteSnippet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_snippet", { id }, options),
 	listPackages: (options?: InvokeOptions) => __TAURI_INVOKE<SnippetPackage_Serialize[]>("list_packages", undefined, options),
 	savePackage: (entity: SnippetPackage_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SnippetPackage_Serialize>("save_package", { entity }, options),
+	/**  Deletes a snippet package. Its snippets stay and no longer belong to a package. */
 	deletePackage: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_package", { id }, options),
 	listForwards: (options?: InvokeOptions) => __TAURI_INVOKE<PortForwardRule_Serialize[]>("list_forwards", undefined, options),
 	saveForward: (entity: PortForwardRule_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PortForwardRule_Serialize>("save_forward", { entity }, options),
