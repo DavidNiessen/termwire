@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The command at a bash or zsh prompt is edited by Termwire, not by the shell: what is typed
+ * The command at a bash, zsh or fish 3 prompt is edited by Termwire, not by the shell: what is typed
  * goes into a [`LineEditor`] and is drawn by the app, in the terminal, where the shell would
  * draw it. The shell gets the command only when it runs (Enter): the line it is told to empty
  * (`CLEAR_KEY`), the command as a bracketed paste, then Enter.

@@ -28,11 +28,12 @@ pub const LIST_VAR: &str = "TERMWIRE_LIST";
 /// prompt with an empty line above the line typed on, and report what the chips show
 /// (`OSC 633;P;User=…`, `Host=`, `Venv=`, `Conda=`, `Kube=`, `GitChanges=`).
 pub const PROMPT_VAR: &str = "TERMWIRE_PROMPT";
-/// Set when Termwire edits the command line itself (with block rendering): the bash and zsh
-/// scripts mark each drawing of the prompt (`OSC 133;P;k=i`), report `OSC 633;P;Editor=<nonce>`, and
-/// bind the keys that take what was typed ahead into the shell's line (`OSC 633;P;Line=…`), empty
-/// the line before a command is sent and run it. Enter in the shell's own line reports the line
-/// (`OSC 633;P;Line=…;run`) instead of running it, so the shell runs only what Termwire sends.
+/// Set when Termwire edits the command line itself (with block rendering): the bash, zsh and
+/// fish 3 scripts mark each drawing of the prompt (`OSC 133;P;k=i`), report
+/// `OSC 633;P;Editor=<nonce>`, and bind the keys that take what was typed ahead into the shell's
+/// line (`OSC 633;P;Line=…`), empty the line before a command is sent and run it. Enter in the
+/// shell's own line reports the line (`OSC 633;P;Line=…;run`) instead of running it, so the shell
+/// runs only what Termwire sends.
 pub const EDITOR_VAR: &str = "TERMWIRE_EDITOR";
 
 /// Whether `nonce` can be used as a session nonce: 16 to 64 ASCII letters and digits (the
@@ -531,7 +532,8 @@ mod tests {
             assert!(s.contains("__sshc_si"));
             assert!(s.contains("]7;file://"));
             assert!(s.contains("]133;A"));
-            // Typed into the shell (base64) when loaded over SSH: kept small.
+            // Typed into the shell (base64) when loaded over SSH: kept small (each byte is about
+            // 1.3 keys typed before the prompt shows).
             let typed = script_for(
                 sh,
                 crate::test_nonce(),
@@ -542,7 +544,7 @@ mod tests {
                 },
             );
             assert!(
-                typed.len() < 6144,
+                typed.len() < 6400,
                 "keep scripts small: {sh:?} is {}",
                 typed.len()
             );
