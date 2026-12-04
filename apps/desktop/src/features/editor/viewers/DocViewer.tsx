@@ -12,19 +12,26 @@ import { CodeEditor } from '../CodeEditor';
 import { ensureLoaded, reloadDoc } from '../documents';
 import { dataFlavour } from '../fileTypes';
 import type { EditorDoc } from '../store';
-import { ArchiveViewer } from './ArchiveViewer';
-import { DataView } from './DataView';
-import { DiffViewer } from './DiffViewer';
-import { HexViewer } from './HexViewer';
-import { LogViewer } from './LogViewer';
-import { ImageViewer } from './ImageViewer';
-import { MarkdownView } from './MarkdownView';
-import { MediaViewer } from './MediaViewer';
-import { NotebookView } from './NotebookView';
-import { TableView } from './TableView';
 
-// pdf.js is large: loaded with the first PDF.
+// Each viewer is loaded with the first file it shows: most sessions only ever need the code
+// editor, and pdf.js, the markdown renderer and the YAML parser are large.
+const ArchiveViewer = lazy(() =>
+  import('./ArchiveViewer').then((m) => ({ default: m.ArchiveViewer })),
+);
+const DataView = lazy(() => import('./DataView').then((m) => ({ default: m.DataView })));
+const DiffViewer = lazy(() => import('./DiffViewer').then((m) => ({ default: m.DiffViewer })));
+const HexViewer = lazy(() => import('./HexViewer').then((m) => ({ default: m.HexViewer })));
+const LogViewer = lazy(() => import('./LogViewer').then((m) => ({ default: m.LogViewer })));
+const ImageViewer = lazy(() => import('./ImageViewer').then((m) => ({ default: m.ImageViewer })));
+const MarkdownView = lazy(() =>
+  import('./MarkdownView').then((m) => ({ default: m.MarkdownView })),
+);
+const MediaViewer = lazy(() => import('./MediaViewer').then((m) => ({ default: m.MediaViewer })));
+const NotebookView = lazy(() =>
+  import('./NotebookView').then((m) => ({ default: m.NotebookView })),
+);
 const PdfViewer = lazy(() => import('./PdfViewer').then((m) => ({ default: m.PdfViewer })));
+const TableView = lazy(() => import('./TableView').then((m) => ({ default: m.TableView })));
 
 interface Props {
   paneId: string;
@@ -32,7 +39,21 @@ interface Props {
   visible: boolean;
 }
 
-export function DocViewer({ paneId, doc, visible }: Props) {
+export function DocViewer(props: Props) {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-full items-center justify-center">
+          <Spinner />
+        </div>
+      }
+    >
+      <Viewer {...props} />
+    </Suspense>
+  );
+}
+
+function Viewer({ paneId, doc, visible }: Props) {
   const { t } = useTranslation();
   // Restored documents are read when they are first shown.
   useEffect(() => ensureLoaded(doc.id), [doc.id]);
@@ -64,17 +85,7 @@ export function DocViewer({ paneId, doc, visible }: Props) {
     case 'audio':
       return <MediaViewer doc={doc} kind={doc.viewer} visible={visible} />;
     case 'pdf':
-      return (
-        <Suspense
-          fallback={
-            <div className="flex h-full items-center justify-center">
-              <Spinner />
-            </div>
-          }
-        >
-          <PdfViewer doc={doc} />
-        </Suspense>
-      );
+      return <PdfViewer doc={doc} />;
     case 'table':
       return <TableView doc={doc} />;
     case 'archive':
