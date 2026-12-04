@@ -607,6 +607,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (!deps.repaints?.()) return;
       repaintsDue = repainting() ? repaintsDue + 1 : 1;
       repaintUntil = Date.now() + REPAINT_MS;
+      // A frame painted before the resize (its rest still to be parsed) is not the screen
+      // painted again: that hides the cursor after it.
+      hides = 0;
     }),
   );
 
@@ -655,14 +658,17 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
             reanchor();
           }
         }
-        if (repainting() && placed) {
+        if (repainting() && placed && hides > 0) {
           // Not the line break after Enter (ConPTY passes it on as a frame of its own, the
           // cursor put on the next line): the prompt has not moved.
           if (!starting) reanchor();
           // Each painting hides the cursor while it lasts.
-          repaintsDue = Math.max(0, repaintsDue - Math.max(1, hides));
+          repaintsDue = Math.max(0, repaintsDue - hides);
         }
-        if (!starting) noteShape();
+        // While the screen is yet to be painted again after a resize, the prompt's shape is
+        // kept: the terminal's reflow moved its rows, not ConPTY (an empty write the app waits
+        // on can come before the painting). Unless it is of a prompt before this one.
+        if (!starting && (!repainting() || shape?.block !== current)) noteShape();
         placed = false;
         hides = 0;
       }
