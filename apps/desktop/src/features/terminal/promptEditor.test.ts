@@ -275,6 +275,27 @@ describe('attachPromptEditor', () => {
     expect(editor.line()).toEqual({ text: '', cursor: 0 });
   });
 
+  it('completes on Tab in the app, not in the shell', async () => {
+    const t = new Terminal({ cols: 40, rows: 10, allowProposedApi: true });
+    term = t;
+    const sent: string[] = [];
+    let completions = 0;
+    const editor = attachPromptEditor(t, {
+      send: (d) => sent.push(d),
+      nonce: () => NONCE,
+      allowed: () => true,
+      onPromptMoved: () => undefined,
+      onComplete: () => completions++,
+    });
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('git ch');
+    expect(editor.input('\t')).toBe(true);
+    expect(completions).toBe(1);
+    expect(sent).toEqual([]);
+    expect(editor.line()).toEqual({ text: 'git ch', cursor: 6 });
+  });
+
   it('puts a command in, and runs it', async () => {
     const { editor, sent } = setup();
     editor.write(ZSH_PROMPT);

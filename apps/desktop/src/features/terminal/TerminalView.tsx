@@ -1256,6 +1256,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (background) blockView.background();
       },
       onBackground: () => blockView.holdForBackground(),
+      onComplete: () => ac.open(),
       onSubmit: () => {
         aiArmedRef.current = false;
         jumpToPromptRef.current();

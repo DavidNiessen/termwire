@@ -65,6 +65,8 @@ export interface PromptEditorDeps {
    * moves under it, then `onPromptMoved` tells).
    */
   onBackground?: () => void;
+  /** Tab: the shell sees no keys, so completing is the app's. */
+  onComplete?: () => void;
   /** A command was sent to the shell. */
   onSubmit?: (text: string) => void;
   /** Editing started or ended, or the line changed. */
@@ -580,6 +582,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         // For the command running, or ahead into the shell's line (taken at its prompt).
         typedAhead = true;
         return false;
+      }
+      if (data === '\t') {
+        deps.onComplete?.();
+        return true;
       }
       handleKeys(data);
       redraw();
