@@ -19,7 +19,7 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { askText } from '@/components/ask';
@@ -31,19 +31,22 @@ import { EMPTY } from '@/lib/empty';
 import type { VaultStatus } from '@/lib/ipc';
 import { isApple, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useGroups, useHosts, useSettings } from '@/lib/queries';
-import { VAULT_TAB, isHiddenPane, isPinnedTab, useApp, type Tab } from '@/stores/app';
+import {
+  VAULT_TAB,
+  isHiddenPane,
+  isPinnedTab,
+  useApp,
+  type Tab,
+  type VaultSection,
+} from '@/stores/app';
 
-import { ForwardingView } from '../features/forwarding/ForwardingView';
 import { GuideHost } from '../features/guide/GuideHost';
 import { GroupInspector } from '../features/hosts/GroupInspector';
 import { HostInspector } from '../features/hosts/HostInspector';
 import { HostsView } from '../features/hosts/HostsView';
 import { ImportDialog } from '../features/import/ImportDialog';
 import { useLaunchRequests } from '../features/launch/launch';
-import { KeychainView } from '../features/keychain/KeychainView';
-import { KnownHostsView } from '../features/known-hosts/KnownHostsView';
 import { LogViewer } from '../features/logs/LogViewer';
-import { LogsView } from '../features/logs/LogsView';
 import { CommandPalette } from '../features/palette/CommandPalette';
 import { NewTabDialog } from '../features/palette/NewTabDialog';
 import {
@@ -53,10 +56,8 @@ import {
   useKeymap,
   type ShortcutOverrides,
 } from '../features/palette/shortcuts';
-import { SettingsView } from '../features/settings/SettingsView';
 import { ExplorerGlobals, ExplorerPane } from '../features/sftp/ExplorerView';
 import { LOCAL, openExplorer } from '../features/sftp/store';
-import { RunbooksView } from '../features/runbooks/RunbooksView';
 import { SnippetsView } from '../features/snippets/SnippetsView';
 import { ExplorerSidebar, ProjectExplorer } from '../features/explorer/ProjectExplorer';
 import { useExplorer } from '../features/explorer/store';
@@ -105,6 +106,27 @@ import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
 import { TitleBar, useTabMenu } from './TitleBar';
 import { SECTIONS, VaultBadge, VaultNav } from './VaultNav';
+
+// The vault's sections other than the hosts and snippets (which terminals use too): each is
+// loaded the first time it is opened, so they do not hold up the start.
+const ForwardingView = lazy(() =>
+  import('../features/forwarding/ForwardingView').then((m) => ({ default: m.ForwardingView })),
+);
+const KeychainView = lazy(() =>
+  import('../features/keychain/KeychainView').then((m) => ({ default: m.KeychainView })),
+);
+const KnownHostsView = lazy(() =>
+  import('../features/known-hosts/KnownHostsView').then((m) => ({ default: m.KnownHostsView })),
+);
+const LogsView = lazy(() =>
+  import('../features/logs/LogsView').then((m) => ({ default: m.LogsView })),
+);
+const RunbooksView = lazy(() =>
+  import('../features/runbooks/RunbooksView').then((m) => ({ default: m.RunbooksView })),
+);
+const SettingsView = lazy(() =>
+  import('../features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
 
 interface ShellProps {
   status: VaultStatus;
@@ -363,6 +385,26 @@ function SectionView({
   onVaultFlow: (start: LockScreenStart) => void;
 }) {
   const section = useApp((s) => s.section);
+  return (
+    <Suspense fallback={null}>
+      <Section section={section} {...{ status, onStatus, onImport, onVaultFlow }} />
+    </Suspense>
+  );
+}
+
+function Section({
+  section,
+  status,
+  onStatus,
+  onImport,
+  onVaultFlow,
+}: {
+  section: VaultSection;
+  status: VaultStatus;
+  onStatus: (s: VaultStatus) => void;
+  onImport: () => void;
+  onVaultFlow: (start: LockScreenStart) => void;
+}) {
   switch (section) {
     case 'hosts':
       return <HostsView onImport={onImport} />;
@@ -885,7 +927,9 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                 )}
               </div>
             ) : (
-              <SettingsView status={status} onStatus={onStatus} onVaultFlow={onVaultFlow} />
+              <Suspense fallback={null}>
+                <SettingsView status={status} onStatus={onStatus} onVaultFlow={onVaultFlow} />
+              </Suspense>
             )}
           </div>
         ) : null}
