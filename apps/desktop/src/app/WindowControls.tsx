@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { isTauri, type PlatformInfo } from '@/lib/ipc';
 import { cn } from '@/lib/cn';
+import { usePlatform } from '@/lib/platform';
 
 type Action = 'minimize' | 'maximize' | 'close';
 
@@ -194,4 +195,33 @@ export function useWindowControls(p: PlatformInfo): {
     return { start: [], end: ['minimize', 'maximize', 'close'], kind: 'windows' };
   const { left, right } = parseLayout(p.decorationLayout);
   return { start: left, end: right, kind: 'linux' };
+}
+
+/**
+ * The title bar without tabs or vault actions, for the screens shown before the vault is
+ * unlocked (create, unlock, restore, pairing): a window drag region (double-click toggles
+ * maximize) with the same window controls and macOS traffic-light inset as the main title bar (TitleBar.tsx).
+ * Renders nothing where the OS draws the window frame (mobile, native decorations).
+ */
+export function WindowBar() {
+  const platform = usePlatform();
+  const controls = useWindowControls(platform);
+  if (platform.mobile || platform.nativeDecorations) return null;
+  const mac = platform.kind === 'macos';
+  return (
+    <header
+      data-tauri-drag-region
+      className={cn(
+        'drag-region flex h-12 shrink-0 items-center gap-1 select-none',
+        mac ? 'pl-[84px]' : controls.start.length ? 'pl-0' : 'pl-2',
+      )}
+    >
+      {controls.kind === 'linux' && controls.start.length > 0 ? (
+        <LinuxControls actions={controls.start} />
+      ) : null}
+      <div data-tauri-drag-region className="h-full min-w-6 flex-1" />
+      {controls.kind === 'windows' ? <WindowsControls /> : null}
+      {controls.kind === 'linux' ? <LinuxControls actions={controls.end} /> : null}
+    </header>
+  );
 }

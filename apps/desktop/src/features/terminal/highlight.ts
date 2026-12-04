@@ -73,9 +73,9 @@ const MAX_DECORATIONS = 2000;
 const MAX_PER_LINE = 40;
 
 /**
- * Decorates lines written since the last call. Cheap enough to call after every write. Rows
- * for which `isPromptRow` holds are left alone: prompts and command lines are not output, and
- * the command-line highlighter colours those.
+ * Decorates lines written since the last call. Cheap enough to call after every write (once
+ * xterm has parsed it). Rows for which `isPromptRow` holds are left alone: prompts and command
+ * lines are not output, and the command-line highlighter colours those.
  */
 export function highlightKeywords(
   term: Terminal,
@@ -87,16 +87,16 @@ export function highlightKeywords(
   const start = Math.max(scanned.get(term) ?? 0, end - term.rows);
   scanned.set(term, end);
   const decorations = live.get(term) ?? [];
-  const rules = extra.length ? [...DEFAULT_RULES, ...extra] : DEFAULT_RULES;
+  // Later rules (the user's) win where matches overlap, so they are tried first.
+  const rules = (extra.length ? [...DEFAULT_RULES, ...extra] : [...DEFAULT_RULES]).reverse();
   for (let y = start; y < end; y++) {
     const line = buf.getLine(y);
     if (!line || line.isWrapped || isPromptRow(y)) continue;
     const text = line.translateToString(true);
     if (text.length === 0 || text.length > 2000) continue;
-    // Later rules (the user's) win where matches overlap.
     const taken: [number, number][] = [];
     let count = 0;
-    for (const rule of [...rules].reverse()) {
+    for (const rule of rules) {
       rule.re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = rule.re.exec(text)) !== null && count < MAX_PER_LINE) {

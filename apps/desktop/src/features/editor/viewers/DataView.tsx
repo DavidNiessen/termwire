@@ -33,7 +33,6 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { create } from 'zustand';
 
 import { IconSegmented } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
@@ -47,9 +46,10 @@ import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../dataCom
 import { modelOf } from '../documents';
 import type { DataFlavour } from '../fileTypes';
 import type { EditorDoc } from '../store';
-import { rememberViewMode, useRememberedViewMode } from '../viewModes';
+import { useRememberedViewMode } from '../viewModes';
 import { BarText, Gap, ToolButton } from './common';
 import { parseData } from './data';
+import { DATA_MODES, setDataMode, useModes, type DataMode } from './dataMode';
 import {
   copyValueText,
   defaultDepth,
@@ -65,19 +65,6 @@ import {
   type Match,
   type Row,
 } from './dataTree';
-
-export type DataMode = 'editor' | 'split' | 'tree';
-
-const DATA_MODES: readonly DataMode[] = ['editor', 'split', 'tree'];
-
-/** The mode of each data document (until it is closed). */
-const useModes = create<{ byDoc: Record<string, DataMode> }>()(() => ({ byDoc: {} }));
-
-/** Shows `doc` as source, split or tree; files of its type open that way from now on. */
-export function setDataMode(doc: Pick<EditorDoc, 'id' | 'name'>, mode: DataMode): void {
-  useModes.setState((s) => ({ byDoc: { ...s.byDoc, [doc.id]: mode } }));
-  void rememberViewMode('data', doc.name, mode);
-}
 
 const ROW = 24;
 const OVERSCAN = 12;

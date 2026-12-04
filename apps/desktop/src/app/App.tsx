@@ -7,8 +7,6 @@ import { AppContextMenu } from '@/components/AppContextMenu';
 import { AskHost } from '@/components/ask';
 import { TooltipProvider } from '@/components/ui/controls';
 import { Spinner } from '@/components/ui/controls';
-import { autoSaveAll } from '@/features/editor/documents';
-import { confirmUnsavedAll, guardWindowClose, resetEditorState } from '@/features/editor/lifecycle';
 import { commands, errorMessage, onVaultLocked, type VaultStatus } from '@/lib/ipc';
 import { useApplyTheme } from '@/features/appearance/apply';
 import { Backdrop } from '@/features/appearance/background/Backdrop';
@@ -23,8 +21,33 @@ import {
   type LockScreenStart,
 } from '../features/vault-lock/LockScreen';
 import { useBlockBrowserShortcuts } from './browserKeys';
-import { Shell } from './Shell';
-import { WindowBar } from './TitleBar';
+import type * as EditorHooksModule from './editorHooks';
+import type * as ShellModuleNs from './Shell';
+import { WindowBar } from './WindowControls';
+
+type EditorHooks = typeof EditorHooksModule;
+type ShellModule = typeof ShellModuleNs;
+
+/** The editor's hooks, once the unlocked app has loaded (no file can be open before). */
+let editor: EditorHooks | null = null;
+let loading: Promise<ShellModule> | null = null;
+/** The unlocked app, once loaded. */
+let shellModule: ShellModule | null = null;
+
+/**
+ * Loads the unlocked app: the shell with its views, terminals and editor. It is a chunk of its
+ * own, so the first screen (the lock screen, or a spinner while the vault opens) does not wait
+ * for all of it; it starts loading as soon as that screen is up.
+ */
+function loadShell(): Promise<ShellModule> {
+  loading ??= Promise.all([
+    import('./Shell'),
+    import('./editorHooks').then((m) => {
+      editor = m;
+    }),
+  ]).then(([m]) => (shellModule = m));
+  return loading;
+}
 
 /** Applies the theme and platform attributes to the document root; returns the scheme. */
 function useDocumentTheme() {
@@ -71,6 +94,11 @@ function useAutoLock(enabled: boolean, lock: () => void) {
   }, [enabled, lock, settings, platform.mobile]);
 }
 
+/** Asks about unsaved files (resolves `true` to go on). */
+function confirmUnsaved(): Promise<boolean> {
+  return editor?.confirmUnsavedAll() ?? Promise.resolve(true);
+}
+
 /** Plain toasts are frosted glass like the app's other floating layers. */
 const TOAST_GLASS = {
   '--normal-bg': 'var(--glass-pop)',
@@ -86,6 +114,7 @@ function Root() {
   // Startup: the core opens the last vault by itself if it has auto-unlock (once per run).
   const initial = useQuery({ queryKey: ['vaultStatus'], queryFn: () => commands.vaultStartup() });
   const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [shell, setShell] = useState(shellModule);
   const current = status ?? initial.data ?? null;
   const unlocked = Boolean(current && !current.locked && current.active);
   useVaultEvents(unlocked);
@@ -107,7 +136,7 @@ function Root() {
           predicate: (q) => q.queryKey[0] !== 'platform' && q.queryKey[0] !== 'vaultStatus',
         });
         clearTabs();
-        resetEditorState();
+        editor?.resetEditorState();
       }
       if (!s.locked) void qc.invalidateQueries();
     },
@@ -116,19 +145,38 @@ function Root() {
   // Locked by hand: auto-unlock stays off until another unlock method is used.
   // Locking by hand asks about unsaved files first; automatic locks do not wait.
   const lock = useCallback(() => {
-    void confirmUnsavedAll().then((go) => {
+    void confirmUnsaved().then((go) => {
       if (go) void commands.vaultLock('manual').then(onStatus);
     });
   }, [onStatus]);
-  useEffect(() => guardWindowClose(), []);
+  // Once the first screen is up: the unlocked app loads, and from then on closing the window
+  // asks about unsaved files.
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    const timer = setTimeout(() => {
+      void loadShell().then((m) => {
+        if (gone) return;
+        setShell(m);
+        off = editor?.guardWindowClose();
+      });
+    });
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+      off?.();
+    };
+  }, []);
   // Locked automatically (inactivity, background): auto-unlock reopens with one click. Auto
   // save gets a moment to save open files first; nothing else waits.
   const autoLock = useCallback(() => {
-    void autoSaveAll('focus', 3000).then(() => commands.vaultLock('auto').then(onStatus));
+    void (editor?.autoSaveAll('focus', 3000) ?? Promise.resolve()).then(() =>
+      commands.vaultLock('auto').then(onStatus),
+    );
   }, [onStatus]);
   const switchVault = useCallback(
     (name: string) => {
-      void confirmUnsavedAll().then((go) => {
+      void confirmUnsaved().then((go) => {
         if (!go) return;
         commands.vaultSelect(name).then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
       });
@@ -138,7 +186,7 @@ function Root() {
   /** Locks the open vault, then shows the create, restore or pairing screen. */
   const startFlow = useCallback(
     (start: LockScreenStart) => {
-      void confirmUnsavedAll().then((go) => {
+      void confirmUnsaved().then((go) => {
         if (!go) return;
         void commands.vaultLock('auto').then((s) => {
           setLockStart(start);
@@ -197,13 +245,17 @@ function Root() {
             </div>
           </div>
         ) : current && unlocked ? (
-          <Shell
-            status={current}
-            onStatus={onStatus}
-            onLock={lock}
-            onSwitchVault={switchVault}
-            onVaultFlow={startFlow}
-          />
+          shell ? (
+            <shell.Shell
+              status={current}
+              onStatus={onStatus}
+              onLock={lock}
+              onSwitchVault={switchVault}
+              onVaultFlow={startFlow}
+            />
+          ) : (
+            <Loading />
+          )
         ) : (
           // Before unlock there is no Shell, but the window must still be movable and
           // closable (decorations are off), so the bare title bar is shown.
@@ -238,6 +290,18 @@ function Root() {
         toastOptions={{ className: 'font-sans glass rounded-[16px]!' }}
       />
     </>
+  );
+}
+
+/** The bare title bar and a spinner (while the vault or the app loads). */
+function Loading() {
+  return (
+    <div className="flex h-full flex-col">
+      <WindowBar />
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <Spinner />
+      </div>
+    </div>
   );
 }
 

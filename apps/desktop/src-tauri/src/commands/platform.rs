@@ -81,10 +81,8 @@ const fn windows_build() -> Option<u32> {
     None
 }
 
-/// Returns information about the platform the app is running on.
-#[tauri::command]
-#[specta::specta]
-pub fn platform_info() -> PlatformInfo {
+/// The platform, worked out once: on Linux that runs `gsettings`, a process.
+static INFO: std::sync::LazyLock<PlatformInfo> = std::sync::LazyLock::new(|| {
     let k = kind();
     let mobile = matches!(k, PlatformKind::Ios | PlatformKind::Android);
     PlatformInfo {
@@ -97,4 +95,20 @@ pub fn platform_info() -> PlatformInfo {
         local_terminal: !mobile,
         windows_build: windows_build(),
     }
+});
+
+/// Works out the platform on a background thread, so it is ready when the UI first asks.
+pub fn prepare() {
+    std::thread::spawn(|| std::sync::LazyLock::force(&INFO));
+}
+
+/// Returns information about the platform the app is running on.
+///
+/// Asynchronous, so the main thread (which draws the window) never waits for it.
+#[tauri::command]
+#[specta::specta]
+pub async fn platform_info() -> PlatformInfo {
+    tauri::async_runtime::spawn_blocking(|| INFO.clone())
+        .await
+        .unwrap_or_else(|_| INFO.clone())
 }

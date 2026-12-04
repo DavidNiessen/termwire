@@ -62,7 +62,7 @@ import { editorOfPane } from '../editor/CodeEditor';
 import { openGuide } from '../guide/store';
 import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../editor/dataCommands';
 import { dataFlavour } from '../editor/fileTypes';
-import { setDataMode } from '../editor/viewers/DataView';
+import { setDataMode } from '../editor/viewers/dataMode';
 import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { openFileHistory } from '../editor/git/actions';

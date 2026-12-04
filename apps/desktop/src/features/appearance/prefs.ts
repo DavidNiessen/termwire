@@ -55,7 +55,8 @@ export const DEFAULT_PREFS: AppearancePrefs = {
   themeLight: DEFAULT_LIGHT,
   animate: true,
   frameRate: 'balanced',
-  pauseUnfocused: false,
+  // An animated background that nobody looks at only costs battery and GPU time.
+  pauseUnfocused: true,
   dimInactivePanes: false,
 };
 

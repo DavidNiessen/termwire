@@ -340,6 +340,8 @@ pub fn run() {
     .plugin(tauri_plugin_termwire_mobile::init())
     .invoke_handler(builder.invoke_handler())
     .setup(move |app| {
+        platform::prepare();
+        vault_cmd::prepare_capabilities();
         builder.mount_events(app);
         let data_dir = app.path().app_data_dir()?;
         std::fs::create_dir_all(&data_dir)?;

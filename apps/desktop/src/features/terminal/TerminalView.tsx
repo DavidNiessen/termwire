@@ -3040,6 +3040,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     pendingInputRef.current = [];
     updateTab(tab.id, { status: 'connecting' });
     splitterRef.current = new ControlSplitter();
+    /** Colours keywords in new output (see `showOutput`), at most once a frame. */
+    let highlightFrame = 0;
+    const highlightSoon = () => {
+      if (highlightFrame !== 0) return;
+      highlightFrame = requestAnimationFrame(() => {
+        highlightFrame = 0;
+        if (disposed || !settingsRef.current.highlightKeywords) return;
+        highlightKeywords(
+          term,
+          rulesRef.current,
+          (row) => blocksRef.current?.isPromptRow(row) ?? false,
+        );
+      });
+    };
     /** Output for the terminal itself (not tmux control mode). */
     const showOutput = (raw: Uint8Array) => {
       lastOutputRef.current = Date.now();
@@ -3056,14 +3070,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (!r.show) return;
         bytes = r.show;
       }
-      term.write(bytes);
-      if (settingsRef.current.highlightKeywords) {
-        highlightKeywords(
-          term,
-          rulesRef.current,
-          (row) => blocksRef.current?.isPromptRow(row) ?? false,
-        );
-      }
+      // Highlighting reads the buffer, so it waits until xterm has parsed the write (which
+      // it does in a later task), and runs at most once a frame however much output arrives.
+      term.write(bytes, settingsRef.current.highlightKeywords ? highlightSoon : undefined);
     };
     /** Loading integration is over: what the user typed meanwhile goes to the shell. */
     const endBoot = () => {
@@ -3268,6 +3277,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       });
     return () => {
       disposed = true;
+      cancelAnimationFrame(highlightFrame);
       pendingInputRef.current = null;
       tmuxRef.current?.dispose();
       tmuxRef.current = null;

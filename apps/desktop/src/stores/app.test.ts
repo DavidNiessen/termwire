@@ -54,6 +54,18 @@ describe('tab store', () => {
     useApp.setState({ tabs: [], activeTab: VAULT_TAB, closedTabs: [], renaming: null });
   });
 
+  it('keeps the same tabs when an update changes nothing', () => {
+    const s = useApp.getState();
+    s.openTab(term('a', { unread: true }));
+    const before = useApp.getState().tabs;
+    s.updateTab('a', { unread: true });
+    s.updateTab('missing', { unread: false });
+    expect(useApp.getState().tabs).toBe(before);
+    s.updateTab('a', { unread: false });
+    expect(useApp.getState().tabs).not.toBe(before);
+    expect(useApp.getState().tabs[0]).toMatchObject({ unread: false });
+  });
+
   it('reopens closed tabs newest first, as new connections', () => {
     const s = useApp.getState();
     s.openTab(term('a'));
