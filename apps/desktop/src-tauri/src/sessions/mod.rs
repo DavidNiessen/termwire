@@ -211,7 +211,7 @@ impl EventSink {
         let (tx, rx) = oneshot::channel();
         self.prompts.lock().insert(id.clone(), tx);
         self.event(make(id.clone()));
-        let answer = tokio::time::timeout(Duration::from_secs(600), rx).await;
+        let answer = tokio::time::timeout(Duration::from_mins(10), rx).await;
         self.prompts.lock().remove(&id);
         answer.ok().and_then(Result::ok)
     }

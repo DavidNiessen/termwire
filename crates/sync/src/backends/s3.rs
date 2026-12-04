@@ -117,7 +117,7 @@ impl S3Backend {
             .use_rustls_tls()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(300))
+            .timeout(Duration::from_mins(5))
             .user_agent(concat!("termwire/", env!("CARGO_PKG_VERSION")))
             .build()?;
         Ok(Self {

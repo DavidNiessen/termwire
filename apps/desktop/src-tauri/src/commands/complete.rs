@@ -22,7 +22,7 @@ use crate::error::CmdResult;
 use crate::state::AppState;
 
 /// How long a cached completer is trusted before it is rebuilt from the vault.
-const MAX_AGE: Duration = Duration::from_secs(60);
+const MAX_AGE: Duration = Duration::from_mins(1);
 /// How long a directory listing may take before suggestions go out without paths.
 const LIST_TIMEOUT: Duration = Duration::from_millis(400);
 /// Directory entries passed to the engine at most.
@@ -32,7 +32,7 @@ const MAX_RECENT: usize = 500;
 /// Longest input line that is completed.
 const MAX_LINE: usize = 4096;
 /// How long the commands found on a machine are trusted.
-const COMMANDS_MAX_AGE: Duration = Duration::from_secs(300);
+const COMMANDS_MAX_AGE: Duration = Duration::from_mins(5);
 /// How long to wait before searching a machine again after the search failed.
 const COMMANDS_RETRY: Duration = Duration::from_secs(30);
 /// How long generated values (branches, scripts, …) are reused.

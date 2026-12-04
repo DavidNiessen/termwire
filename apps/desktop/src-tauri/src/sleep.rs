@@ -21,7 +21,7 @@ const TICK: Duration = Duration::from_secs(5);
 /// Wall-clock time that may pass beyond the monotonic clock before we call it a suspend.
 const WALL_SLACK: Duration = Duration::from_secs(20);
 /// How late a tick may be before we call it a suspend.
-const LATE_TICK: Duration = Duration::from_secs(60);
+const LATE_TICK: Duration = Duration::from_mins(1);
 
 /// Whether the time between two ticks covers a system suspend.
 ///

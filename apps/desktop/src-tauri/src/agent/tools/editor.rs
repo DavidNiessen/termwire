@@ -35,9 +35,9 @@ pub const EDITOR_DONE_EVENT: &str = "agent://editor-done";
 /// How long the editor has to list, read or open (it answers at once unless it loads a file).
 const QUICK_TIMEOUT: Duration = Duration::from_secs(15);
 /// Loading a file that is not open yet (over SSH) before a proposal.
-const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
+const LOAD_TIMEOUT: Duration = Duration::from_mins(1);
 /// How long a proposal waits for the user.
-const PROPOSAL_TIMEOUT: Duration = Duration::from_secs(600);
+const PROPOSAL_TIMEOUT: Duration = Duration::from_mins(10);
 /// Largest proposal (the whole new text, or the text after the edits), in bytes.
 pub const MAX_PROPOSAL_BYTES: usize = 4 * 1024 * 1024;
 /// Search/replace pairs in one proposal.

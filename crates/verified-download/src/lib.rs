@@ -258,7 +258,7 @@ impl Downloader {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(user_agent)
             .connect_timeout(Duration::from_secs(30))
-            .read_timeout(Duration::from_secs(60))
+            .read_timeout(Duration::from_mins(1))
             .https_only(!policy.allow_loopback_http());
         let builder = if policy.allow_loopback_http() {
             builder.no_proxy()

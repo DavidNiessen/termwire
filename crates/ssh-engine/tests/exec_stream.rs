@@ -120,7 +120,7 @@ async fn echo_concurrently(stream: ExecStream, len: u32) -> ExecStream {
         read.read_to_end(&mut out).await.unwrap();
         out
     };
-    let ((), echoed) = tokio::time::timeout(Duration::from_secs(60), async {
+    let ((), echoed) = tokio::time::timeout(Duration::from_mins(1), async {
         tokio::join!(sending, receiving)
     })
     .await

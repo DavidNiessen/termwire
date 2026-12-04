@@ -329,7 +329,7 @@ async fn digitalocean_errors_and_foreign_links() {
     assert_eq!(
         client.list().await,
         Err(InventoryError::RateLimited {
-            retry_after: Some(Duration::from_secs(60))
+            retry_after: Some(Duration::from_mins(1))
         })
     );
     assert!(matches!(

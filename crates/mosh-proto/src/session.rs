@@ -15,7 +15,7 @@ use crate::key::MoshKey;
 use crate::transport::{CloseReason, Transport, TransportConfig, TransportEvent};
 
 /// How long a superseded socket keeps receiving after a rebind (mosh's `MAX_OLD_SOCKET_AGE`).
-const OLD_SOCKET_AGE: Duration = Duration::from_secs(60);
+const OLD_SOCKET_AGE: Duration = Duration::from_mins(1);
 const RECV_BUF: usize = 65_536;
 
 /// Session tunables.
