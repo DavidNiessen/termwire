@@ -5,6 +5,10 @@ name: Release
 # workflow still publishes unsigned artifacts, and every artifact is covered by SHA-256
 # checksums, a Sigstore signature, an SBOM and a GitHub build-provenance attestation.
 #
+# release-please creates the release as a draft (release-please-config.json), so neither the
+# download page nor the updater, which both read the latest published release, sees it before
+# its files are there. The last job publishes it once every build and the provenance succeeded.
+#
 # Secrets (all optional, see docs/development/releasing.md):
 #   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD, TAURI_UPDATER_PUBKEY
 #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID,
@@ -69,9 +73,47 @@ jobs:
             echo "::error::Tag $TAG is not on main ($STATUS)"; exit 1
           fi
 
+  # tauri-action gets only the id of the release, never its notes: action inputs reach every
+  # process of the build as environment variables, and on Windows a variable over 32,767
+  # characters makes MSBuild's worker nodes crash (the 0.2.0 notes are about 33,000). With an
+  # id, tauri-action uploads to the release and leaves the notes release-please wrote alone.
+  # One job finds the release, so parallel builds cannot each create a draft for the same tag.
+  draft:
+    name: Find or create the draft release
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      # `gh release view` also finds drafts, which the releases/tags endpoint does not return.
+      # A manually rebuilt tag without a release gets a draft with its changelog section; a
+      # release that is already published stays published and gets the new files.
+      - name: Find or create the release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! id=$(gh release view "$TAG" --repo "$REPO" --json databaseId --jq .databaseId 2>/dev/null); then
+            awk -v v="$VERSION" '
+              /^## / { if (found) exit; if (index($0, "[" v "]") || index($0, "## " v " ") == 1) { found = 1; next } }
+              found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+            id=$(gh api "repos/$REPO/releases" -X POST -f tag_name="$TAG" -f name="Termwire $VERSION" \
+              -F body=@"$RUNNER_TEMP/notes.md" -F draft=true --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   desktop:
     name: Desktop (${{ matrix.name }})
-    needs: verify
+    needs: draft
     # The signing secrets belong in the protected `release` environment, see
     # docs/development/releasing.md.
     environment: release
@@ -147,30 +189,6 @@ jobs:
             echo "::notice::Updater signing key not configured; building without updater artifacts."
             echo "json=false" >> "$GITHUB_OUTPUT"
           fi
-      # tauri-action gets only the id of the release, never its notes: action inputs reach every
-      # process of the build as environment variables, and on Windows a variable over 32,767
-      # characters makes MSBuild's worker nodes crash (the 0.2.0 notes are about 33,000). With an
-      # id, tauri-action uploads to the release and leaves the notes release-please wrote alone.
-      # A manually rebuilt tag without a release gets one with its changelog section.
-      - name: Find or create the release
-        id: release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          if ! id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id 2>/dev/null); then
-            awk -v v="$VERSION" '
-              /^## / { if (found) exit; if (index($0, "[" v "]") || index($0, "## " v " ") == 1) { found = 1; next } }
-              found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-            # Several build jobs may get here at once; whichever loses the race reads the winner's.
-            gh release create "$TAG" --repo "$REPO" --verify-tag --title "Termwire $VERSION" \
-              --notes-file "$RUNNER_TEMP/notes.md" || true
-            id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id)
-          fi
-          echo "id=$id" >> "$GITHUB_OUTPUT"
       # llama.cpp builds portably for Windows on ARM only with clang: MSVC needs GGML_NATIVE=ON,
       # which would tie the binary to the runner's CPU. Build it with clang-cl and Ninja in the
       # native ARM64 developer environment. llama-cpp-sys-2 forwards the CMAKE_* variables, and
@@ -300,7 +318,7 @@ jobs:
         with:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
-          releaseId: ${{ steps.release.outputs.id }}
+          releaseId: ${{ needs.draft.outputs.id }}
           # Only the update notice in latest.json uses this; the release keeps its own notes.
           releaseBody: Termwire ${{ inputs.version }} - https://github.com/${{ github.repository }}/releases/tag/${{ inputs.tag }}
           uploadUpdaterJson: ${{ steps.updater.outputs.json == 'true' }}
@@ -334,7 +352,7 @@ jobs:
 
   android:
     name: Android
-    needs: verify
+    needs: draft
     environment: release
     runs-on: ubuntu-24.04
     permissions:
@@ -446,7 +464,7 @@ jobs:
 
   ios:
     name: iOS
-    needs: verify
+    needs: draft
     environment: release
     runs-on: macos-15
     permissions:
@@ -580,3 +598,33 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           gh release upload "$TAG" dist/SHA256SUMS.txt dist/SHA256SUMS.txt.sigstore.json dist/sbom.spdx.json --clobber
+
+  # Only now does the release become visible: to the download page and llms.txt, to
+  # releases/latest/download/latest.json (the updater), and to anyone browsing the releases. A
+  # failed build leaves the draft in place; re-run the failed jobs and this one follows.
+  publish:
+    name: Publish the release
+    needs: [draft, desktop, android, ios, provenance]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          ID: ${{ needs.draft.outputs.id }}
+        run: |
+          if [ "$(gh api "repos/$REPO/releases/$ID" --jq .draft)" != true ]; then
+            echo "::notice::$TAG is already published."
+            exit 0
+          fi
+          # A rebuilt older tag must not take "latest" from a newer release.
+          latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null) || latest=
+          make_latest=true
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$TAG" | sort -V | tail -1)" != "$TAG" ]; then
+            make_latest=false
+          fi
+          gh api "repos/$REPO/releases/$ID" -X PATCH -F draft=false -f make_latest="$make_latest" \
+            --jq '"Published \(.tag_name): \(.html_url)"'
