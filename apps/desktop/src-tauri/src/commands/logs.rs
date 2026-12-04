@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use session_log::{LogId, LogMetadata, LogReader};
 use specta::Type;
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, Manager as _, State};
 
 pub const LOG_INDEX: &str = "logIndex";
 pub const LOG_KEY_PURPOSE: &str = "session-log";
@@ -195,12 +195,27 @@ fn open_reader(
         .map_err(|e| CmdError::new(ErrorCode::Authentication, e.to_string()))
 }
 
+/// Runs `f` on a blocking thread: decrypting or exporting a whole log takes a while, and
+/// the main thread (which draws the window) must not wait for it.
+async fn blocking<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(&AppState) -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(move || f(&app.state::<AppState>()))
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))?
+}
+
 /// Decrypts a log for replay in a read-only terminal tab.
 #[tauri::command]
 #[specta::specta]
-pub fn log_read(state: State<'_, AppState>, id: String) -> CmdResult<LogContent> {
+pub async fn log_read(app: AppHandle, id: String) -> CmdResult<LogContent> {
     let lid = parse_id(&id)?;
-    let reader = open_reader(&state, lid)?;
+    blocking(app, move |state| read_log(state, lid)).await
+}
+
+fn read_log(state: &AppState, lid: LogId) -> CmdResult<LogContent> {
+    let reader = open_reader(state, lid)?;
     let header = reader.header().clone();
     let complete = reader.is_complete();
     let mut events = Vec::new();
@@ -230,9 +245,13 @@ pub fn log_read(state: State<'_, AppState>, id: String) -> CmdResult<LogContent>
 /// `redact`, secrets the core recognises (tokens, keys, passwords) are masked in it.
 #[tauri::command]
 #[specta::specta]
-pub fn log_export(state: State<'_, AppState>, id: String, redact: bool) -> CmdResult<String> {
+pub async fn log_export(app: AppHandle, id: String, redact: bool) -> CmdResult<String> {
     let lid = parse_id(&id)?;
-    let reader = open_reader(&state, lid)?;
+    blocking(app, move |state| export_log(state, lid, redact)).await
+}
+
+fn export_log(state: &AppState, lid: LogId, redact: bool) -> CmdResult<String> {
+    let reader = open_reader(state, lid)?;
     let downloads = dirs::download_dir()
         .or_else(|| {
             std::env::var_os("HOME")
