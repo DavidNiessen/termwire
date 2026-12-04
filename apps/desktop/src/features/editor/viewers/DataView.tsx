@@ -35,7 +35,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 
-import { Segmented } from '@/components/ui/controls';
+import { IconSegmented } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
@@ -527,11 +527,11 @@ export function DataView({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto border-b border-[var(--border)] px-2">
         {leading}
-        <Segmented<DataMode>
+        <IconSegmented<DataMode>
           value={mode}
           onChange={setMode}
           ariaLabel={t('data.mode')}
-          className="shrink-0 p-0.5 [&>button]:h-6 [&>button]:px-2.5 [&>button]:text-[12px]"
+          className="shrink-0"
           options={[
             { value: 'editor', icon: <PenLine />, label: t('markdown.source') },
             ...(compact

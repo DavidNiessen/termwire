@@ -298,6 +298,23 @@
   }
 
   /*
+   * The app fills the window and scrolls inside its own panes, never as a page: content that
+   * overflows a pane (or a scrollIntoView reaching up to the document) must not scroll the
+   * window, which pulled the whole UI out of view with empty space below it. `clip` on #root
+   * keeps anything inside from adding to the page's height and, unlike `hidden`, can't be
+   * scrolled programmatically either.
+   */
+  html,
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  #root {
+    overflow: clip;
+  }
+
+  /*
    * Settings search: cards without a matching row (unless their title matches), sections
    * without such a card, and the "no results" note while there are results, are hidden.
    * `!important` because these sit in the base layer, below Tailwind's display utilities.
@@ -335,7 +352,6 @@
     @apply bg-bg text-text font-sans antialiased;
     font-weight: 500;
     font-feature-settings: 'cv11', 'ss01';
-    overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
     -webkit-user-select: none;
     user-select: none;

@@ -30,7 +30,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 
-import { Segmented, Tooltip } from '@/components/ui/controls';
+import { IconSegmented, Tooltip } from '@/components/ui/controls';
 import { DropdownMenu } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { useBreakpoint } from '@/lib/platform';
@@ -468,11 +468,11 @@ export function MarkdownView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[var(--border)] px-2">
-        <Segmented<MarkdownMode>
+        <IconSegmented<MarkdownMode>
           value={mode}
           onChange={setMode}
           ariaLabel={t('markdown.mode')}
-          className="shrink-0 p-0.5 [&>button]:h-6 [&>button]:px-2.5 [&>button]:text-[12px]"
+          className="shrink-0"
           options={[
             { value: 'editor', icon: <PenLine />, label: t('markdown.source') },
             ...(compact

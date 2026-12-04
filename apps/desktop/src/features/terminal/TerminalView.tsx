@@ -100,6 +100,7 @@ import {
 import {
   attachBlockView,
   answeredAt,
+  UNDRAWN_MS,
   type BlockView,
   type Card,
   type ViewMode,
@@ -1169,18 +1170,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }
             : { ...c, branch },
         );
-        // Output at the prompt while background jobs run goes to the job started last: it
-        // stays in that job's block (pinned while it runs), not between the commands.
+        // Output at the prompt while background jobs run goes to the job started last (or the
+        // one that just ended, see `jobs.ts`): it stays in that job's block (pinned while it
+        // runs), not between the commands.
         const tracker = jobTrackerRef.current;
-        if (tracker.running().length > 0) {
-          const taken = added.filter(
-            (c) => c.kind === 'background' && tracker.attach(c.output, c.outputText) !== null,
-          );
-          if (taken.length > 0) {
-            setJobs(tracker.running());
-            added = added.filter((c) => !taken.includes(c));
-            if (added.length === 0) return;
-          }
+        const taken = added.filter(
+          (c) => c.kind === 'background' && tracker.attach(c.output, c.outputText) !== null,
+        );
+        if (taken.length > 0) {
+          setJobs(tracker.pinned());
+          added = added.filter((c) => !taken.includes(c));
+          if (added.length === 0) return;
         }
         let next = [...cardsRef.current];
         // Background output in a row is one block (processes may mix in it).
@@ -1278,6 +1278,25 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         aiRef.current.enabled && (settingsRef.current.aiHashPrompt || aiArmedRef.current),
     });
     highlightRef.current = highlighter;
+    /**
+     * Jobs reported ended become blocks once what they wrote last settled (it comes before the
+     * report, but settles into a block a moment after it): after the write with the report,
+     * once no output at the prompt is settling, at most `UNDRAWN_MS`.
+     */
+    const closeJobs = (keys: number[], since: number) => {
+      setTimeout(() => {
+        if (blockViewRef.current?.settling() && Date.now() - since < UNDRAWN_MS) {
+          closeJobs(keys, since);
+          return;
+        }
+        const tracker = jobTrackerRef.current;
+        const closed = tracker.close(keys);
+        if (closed.length === 0) return;
+        // Their blocks go among the others as they leave the pinned ones.
+        setJobs(tracker.pinned());
+        endJobsRef.current(closed);
+      }, 50);
+    };
     // The answer to the shell integration bootstrap, and freezing colours of a line that runs.
     term.parser.registerOscHandler(633, (data) => {
       const reported = 'P;TermwireCommands=';
@@ -1306,8 +1325,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           jobStarterRef.current,
         );
         jobStarterRef.current = null;
-        if (started.length > 0 || ended.length > 0) setJobs(tracker.running());
-        if (ended.length > 0) endJobsRef.current(ended);
+        if (started.length > 0 || ended.length > 0) setJobs(tracker.pinned());
+        if (ended.length > 0)
+          closeJobs(
+            ended.map((j) => j.key),
+            Date.now(),
+          );
         return true;
       }
       const ready = 'P;TermwireReady=';
@@ -2408,7 +2431,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const powershell = dialectRef.current() === 'powerShell';
     void commands.sessionWrite(id, stopSequence(job.id, signal, powershell)).catch(() => undefined);
     jobTrackerRef.current.stopping(job.key, signal);
-    setJobs(jobTrackerRef.current.running());
+    setJobs(jobTrackerRef.current.pinned());
   }, []);
 
   const copyCard = (card: Card) => {
@@ -2799,6 +2822,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   // On whole device pixels: a terminal moved by a fraction of one is drawn blurred.
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const liveShift = blockMode && live.cell > 0 ? Math.round(live.skip * live.cell * dpr) / dpr : 0;
+  /**
+   * Where the rows shown end in the terminal: what is under them (a command's output while the
+   * prompt shows as it was after Enter) does not show in the padding under the last one.
+   */
+  const liveBottom =
+    blockMode && live.cell > 0 && live.skip + live.rows < live.total
+      ? Math.ceil(LIVE_TOP_PADDING + liveShift + live.rows * live.cell)
+      : null;
   /** Everything moves up to make room for a panel under the prompt (see `InlineRoom`). */
   const roomShift: CSSProperties | undefined = inlineRoom
     ? { transform: `translateY(${String(-inlineRoom)}px)` }
@@ -4308,11 +4339,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                     height: paneHeight ?? '100%',
                     // Under the held prompt (hidden, not removed: it keeps the keyboard).
                     opacity: held ? 0 : undefined,
-                    // Moved up by the rows that are cards, which are cut off above its top padding.
+                    // Moved up by the rows that are cards, which are cut off above its top padding,
+                    // and cut off under the rows shown (see `liveBottom`).
                     transform: liveShift ? `translateY(${String(-liveShift)}px)` : undefined,
-                    clipPath: liveShift
-                      ? `inset(${String(LIVE_TOP_PADDING + liveShift)}px 0 0 0)`
-                      : undefined,
+                    clipPath:
+                      liveShift || liveBottom !== null
+                        ? `inset(${String(LIVE_TOP_PADDING + liveShift)}px 0 ${
+                            liveBottom === null ? '0' : `calc(100% - ${String(liveBottom)}px)`
+                          } 0)`
+                        : undefined,
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();

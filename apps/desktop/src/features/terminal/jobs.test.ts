@@ -49,6 +49,31 @@ describe('jobs', () => {
     expect(second?.output).toHaveLength(2);
   });
 
+  it('gives output an ended job wrote last to it until it is closed', () => {
+    const t = createJobTracker();
+    t.report(['1'], dev);
+    t.attach([line('> turbo dev')], '> turbo dev');
+    // zsh reports the job ended before its last output settled into a block.
+    const { ended } = t.report([], null);
+    expect(ended.map((j) => j.id)).toEqual(['1']);
+    expect(t.running()).toEqual([]);
+    // Still pinned meanwhile, and it takes that output.
+    expect(t.pinned().map((j) => j.id)).toEqual(['1']);
+    expect(t.attach([line('ERROR')], 'ERROR')?.id).toBe('1');
+    // A job running takes output first.
+    t.report(['2'], { command: 'make watch &', blockId: 7, cwd: null });
+    expect(t.pinned().map((j) => j.id)).toEqual(['1', '2']);
+    expect(t.attach([line('built')], 'built')?.id).toBe('2');
+    const [closed] = t.close(ended.map((j) => j.key));
+    expect(closed?.outputText).toBe('> turbo dev\nERROR');
+    expect(t.pinned().map((j) => j.id)).toEqual(['2']);
+    // Closed, it takes nothing more: the job that ended since does.
+    t.report([], null);
+    expect(t.attach([line('late')], 'late')?.id).toBe('2');
+    expect(t.endAll().map((j) => j.id)).toEqual(['2']);
+    expect(t.attach([line('after')], 'after')).toBeNull();
+  });
+
   it('interrupts first, then kills', () => {
     const t = createJobTracker();
     const [job] = t.report(['4242'], dev).started;

@@ -36,6 +36,8 @@ interface FakeSession {
   jobs: Map<number, ReturnType<typeof setTimeout>>;
   /** After the key that stops a job: the id and signal read so far (`null`: not reading). */
   stopping: string | null;
+  /** Played by a test (see [`mockScriptedShell`]): what is typed, unanswered. */
+  scripted: string[] | null;
   /**
    * Whether the shell emits integration marks. [`PLAIN_SHELLS`] start without them until the
    * loader is typed: its start line, then script lines up to a lone `.`.
@@ -623,6 +625,7 @@ export function mockSessionOpen(
     follow: null,
     jobs: new Map(),
     stopping: null,
+    scripted: null,
     marks: !PLAIN_SHELLS.includes(host),
     loading: null,
     chips: termwirePrompt(),
@@ -674,6 +677,10 @@ export function slowOpen(): boolean {
 export function mockSessionWrite(args: Record<string, unknown>): null {
   const s = sessions.get(args.id as string);
   if (!s) return null;
+  if (s.scripted) {
+    s.scripted.push(args.data as string);
+    return null;
+  }
   if (s.query !== null) {
     // Read up to the answer, as `read` would: what was typed meanwhile goes with it.
     s.query += args.data as string;
@@ -879,6 +886,23 @@ let conptyPaints = 0;
 /** How often ConPTY painted a screen again (`window.__mockConptyPaints()` in tests). */
 export function mockConptyPaints(): number {
   return conptyPaints;
+}
+
+/**
+ * Hands the newest session to a test, which plays a shell's exact output (e.g. zsh's, which the
+ * fake shell does not imitate) with `write`; what is typed from then on collects in `keys`.
+ */
+export function mockScriptedShell(): { keys: string[]; write: (text: string) => void } | null {
+  const s = [...sessions.values()].at(-1);
+  if (!s) return null;
+  const keys: string[] = [];
+  s.scripted = keys;
+  return {
+    keys,
+    write: (text) => {
+      send(s, text);
+    },
+  };
 }
 
 /**

@@ -1162,3 +1162,29 @@ test('answers a shell that asks for the cursor before the session is ready', asy
   await page.keyboard.type('echo hi');
   await expect.poll(text).toMatch(/echo hi\s*$/);
 });
+
+test('keeps the window from scrolling past the app', async ({ page }) => {
+  await unlock(page);
+  // Content taller than the window inside the app, scrolled to and wheeled over, as a block
+  // or popup that overflows its pane can be: the app stays put, with nothing below it.
+  const offsets = await page.evaluate(async () => {
+    const main = document.querySelector('main');
+    if (!main) throw new Error('missing main');
+    const tall = document.createElement('div');
+    tall.style.height = '3000px';
+    main.append(tall);
+    tall.scrollIntoView({ block: 'end' });
+    window.scrollBy(0, 3000);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const root = document.getElementById('root');
+    const result = {
+      window: window.scrollY,
+      document: document.scrollingElement?.scrollTop ?? 0,
+      body: document.body.scrollTop,
+      root: root?.scrollTop ?? 0,
+    };
+    tall.remove();
+    return result;
+  });
+  expect(offsets).toEqual({ window: 0, document: 0, body: 0, root: 0 });
+});
