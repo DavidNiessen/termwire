@@ -7,7 +7,7 @@ description: Run a command in the background with & (or Start-Job in PowerShell)
 
 A command that ends with `&` runs **in the background**: the shell gives you the prompt back at once, and the command keeps running while you type other commands. That is handy for a dev server, a long build or a log you want to keep an eye on.
 
-Termwire pins every running background job at the top right of the pane, shows how long it has been running and lets you stop it with a click. In bash, zsh and fish 3, what it prints while you are at the prompt becomes a [background block](#background-blocks) between your commands, so it never runs through the line you are typing.
+Termwire pins every running background job at the top right of the pane, shows how long it has been running and lets you stop it with a click. In bash, zsh, fish and PowerShell 7 on Linux and macOS, what it prints while you are at the prompt becomes a [background block](#background-blocks) between your commands, so it never runs through the line you are typing.
 
 ::: info Needs shell integration
 The shell tells Termwire which jobs are running, so this needs [shell integration](/guide/shell-integration) (on by default). Background blocks need [block rendering](/guide/command-blocks#block-rendering) as well (also on by default). See [which shells](#shells-and-versions) support what.
@@ -46,29 +46,30 @@ When the session ends (the shell exits or the connection drops), its jobs end wi
 
 ## Background blocks
 
-At a bash, zsh or fish 3 prompt, Termwire edits the command you type itself (see [Shell integration](/guide/shell-integration#the-command-line-at-the-prompt)): the shell gets it only when you press <kbd>Enter</kbd>. So anything that appears at the prompt before then, from the moment the prompt starts, was printed by something else: a job started with `&`, a process started with `nohup` or `disown`, a program that forked itself into the background, or the shell's own "done" message when a job ends.
+At a bash, zsh or fish prompt, and in PowerShell 7 on Linux and macOS, Termwire edits the command you type itself (see [Shell integration](/guide/shell-integration#the-command-line-at-the-prompt)): the shell gets it only when you press <kbd>Enter</kbd>. So anything that appears at the prompt before then, from the moment the prompt starts, was printed by something else: a job started with `&`, a process started with `nohup` or `disown`, a program that forked itself into the background, or the shell's own "done" message when a job ends.
 
 Such output becomes a **background block**: a block of its own, without a command (pointing at it says **Background output**). It goes where your prompt was, and the prompt, with whatever you had typed on it, is drawn again under it. Everything printed this way until you run the next command goes into the same block; output after that command starts a new one. Termwire tells this output from the prompt by what the shell writes, not by timing, so it does not matter how fast or slow the output comes.
 
-In fish 4, PowerShell and cmd, the shell edits the line itself, so output from the background appears where it comes, as in any terminal.
+In PowerShell on Windows and in cmd, the shell edits the line itself, so output from the background appears where it comes, as in any terminal.
 
 ## Shells and versions
 
-| Shell                                                     | Pinned jobs and stop button | Background blocks |
-| --------------------------------------------------------- | --------------------------- | ----------------- |
-| bash 5.1 and later                                        | yes                         | yes               |
-| bash 4.4 and 5.0                                          | no                          | yes               |
-| zsh                                                       | yes                         | yes               |
-| fish 3                                                    | yes                         | yes               |
-| fish 4                                                    | no                          | no                |
-| PowerShell 7 and Windows PowerShell 5.1 (with PSReadLine) | yes                         | no                |
-| cmd                                                       | no                          | no                |
+| Shell                                             | Pinned jobs and stop button | Background blocks |
+| ------------------------------------------------- | --------------------------- | ----------------- |
+| bash 5.1 and later                                | yes                         | yes               |
+| bash 4.4 and 5.0                                  | no                          | yes               |
+| zsh                                               | yes                         | yes               |
+| fish 3                                            | yes                         | yes               |
+| fish 4                                            | no                          | yes               |
+| PowerShell 7 on Linux and macOS (with PSReadLine) | yes                         | yes               |
+| PowerShell on Windows (with PSReadLine)           | yes                         | no                |
+| cmd                                               | no                          | no                |
 
 - **bash, zsh and fish** report their processes started with `&` (by process group). Stopping a job signals its whole process group, so the programs it started stop with it.
 - **bash** before 5.1 cannot run Termwire's job report from a key, so its jobs are not pinned.
 - **fish 4** marks its prompts by itself, and Termwire's script leaves that to it, without the key that stops a job.
 - **PowerShell** reports its jobs (those `Get-Job` lists as running). Both the stop button and **Force quit** run `Stop-Job` on the job. This needs PSReadLine, which PowerShell loads by default.
-- Background blocks need the command line to be edited by Termwire, which it does in bash, zsh and fish 3, but not in a local terminal on Windows (through ConPTY, which paints the screen itself) or over [Mosh](/guide/mosh) (which predicts what you type).
+- Background blocks need the command line to be edited by Termwire, which it does in bash, zsh, fish and PowerShell 7 on Linux and macOS, but not in a local terminal on Windows, in PowerShell on a Windows machine (through ConPTY, which paints the screen itself) or over [Mosh](/guide/mosh) (which predicts what you type).
 
 ## PowerShell
 

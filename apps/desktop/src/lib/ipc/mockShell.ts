@@ -133,7 +133,8 @@ const promptText = (s: FakeSession) =>
   `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${mark(s, 'B')}`;
 /**
  * As the bash and zsh scripts in editor mode (`TERMWIRE_EDITOR=1`): Termwire edits the line,
- * each drawing of the prompt marked where it starts. PowerShell's script has no such mode.
+ * each drawing of the prompt marked where it starts. PowerShell's script has that mode only
+ * outside Windows, and the fake PowerShell runs in a local terminal on Windows.
  */
 const editorMode = (s: FakeSession) => !s.screen;
 const editorMark = (s: FakeSession) => (editorMode(s) ? OSC(`633;P;Editor=${s.nonce}`) : '');
