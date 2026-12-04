@@ -438,6 +438,7 @@ async fn jump_host_chain() {
     assert_eq!(conn.hop_info().len(), 2);
     assert!(
         kh.lookup(&env.b.host, 22)
+            .unwrap()
             .iter()
             .any(|e| e.pattern == env.b.host)
     );
