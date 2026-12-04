@@ -322,6 +322,23 @@ export interface LaidOutLine {
   starts: { row: number; col: number }[];
 }
 
+/**
+ * Where the lines of `line` start on screen when it is drawn from `first` with each line after
+ * the first at the start of a row (as the app draws a command it edits, see `drawLine`).
+ */
+export function layOut(line: string, first: { row: number; col: number }, cols: number) {
+  const starts = [first];
+  let at = first;
+  for (const part of line.split('\n').slice(0, -1)) {
+    const from = at.row * cols + at.col;
+    // A line that ends on the last column leaves the cursor there: the break is one row down.
+    const last = Math.max(from, from + cellWidth(part) - 1);
+    at = { row: Math.floor(last / cols) + 1, col: 0 };
+    starts.push(at);
+  }
+  return starts;
+}
+
 /** The cell (`row * cols + column`, absolute) where offset `offset` of the command is shown. */
 export function cellAt(input: LaidOutLine, offset: number, cols: number): number {
   const lineStart = input.line.lastIndexOf('\n', offset - 1) + 1;

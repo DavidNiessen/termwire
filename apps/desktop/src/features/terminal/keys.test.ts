@@ -11,6 +11,7 @@ import {
   historyOnArrowUp,
   indexAtCell,
   isMacSelectAll,
+  layOut,
   newlineKey,
   nextWordStart,
   offsetAt,
@@ -280,5 +281,22 @@ describe('↑ and the command history', () => {
     expect(historyOnArrowUp(key('ArrowUp', { shift: true }), '')).toBe(false);
     expect(historyOnArrowUp(key('ArrowUp', { alt: true }), '')).toBe(false);
     expect(historyOnArrowUp(key('ArrowDown'), '')).toBe(false);
+  });
+});
+
+describe('layOut', () => {
+  it('starts each line after the first at the start of the row after the one before', () => {
+    expect(layOut('ls', { row: 3, col: 5 }, 10)).toEqual([{ row: 3, col: 5 }]);
+    // "abcde" ends on the last column: the break goes one row down, not two.
+    expect(layOut('abcde\n\nx', { row: 3, col: 5 }, 10)).toEqual([
+      { row: 3, col: 5 },
+      { row: 4, col: 0 },
+      { row: 5, col: 0 },
+    ]);
+    // A line that wraps takes the rows it fills.
+    expect(layOut('abcdefg\nx', { row: 0, col: 5 }, 10)).toEqual([
+      { row: 0, col: 5 },
+      { row: 2, col: 0 },
+    ]);
   });
 });

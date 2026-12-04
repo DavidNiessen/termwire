@@ -733,9 +733,12 @@ test('an accent key on macOS sends its character once, and typing leaves nothing
     w.__TAURI_INTERNALS__.invoke = invoke;
     return writes;
   });
-  expect(sent).toEqual(['~7', '~7']);
+  // The app edits the line: the keys stay in it until Enter, which sends the command once.
+  expect(sent).toEqual([]);
   await expect.poll(() => textarea.inputValue()).toBe('');
   await expect.poll(text).toContain('echo HI ~7~7');
+  await page.keyboard.press('Enter');
+  await expect.poll(text).toContain('\nHI ~7~7\n');
 });
 
 test('Shift with the arrows selects in the typed command on macOS', async ({ page, isMobile }) => {

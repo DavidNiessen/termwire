@@ -181,6 +181,7 @@ import {
   editorKey,
   historyOnArrowUp,
   isMacSelectAll,
+  layOut,
   macEditingKeys,
   newlineKey,
   nextWordStart,
@@ -1513,9 +1514,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const promptLine = () => {
       const layout = ac.layout();
       if (!layout || term.buffer.active.type !== 'normal') return null;
-      // The cursor of the command edited in the app, which the terminal shows a moment later.
+      // The command edited in the app, which the terminal shows a moment later: laid out from
+      // where the prompt ends, as it will be drawn.
       const edited = promptEditorRef.current?.line();
-      const input = edited?.text === layout.line ? { ...layout, cursor: edited.cursor } : layout;
+      const first = layout.starts[0];
+      const input =
+        edited && first
+          ? {
+              line: edited.text,
+              cursor: edited.cursor,
+              starts: layOut(edited.text, first, term.cols),
+            }
+          : layout;
       return { input, cols: term.cols };
     };
     type PromptLine = NonNullable<ReturnType<typeof promptLine>>;
