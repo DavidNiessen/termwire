@@ -940,14 +940,18 @@ interface LiveSample {
   live: [number, number];
   /** Where the caret is drawn (its cell's top left), `null` where it is not to be seen. */
   caret: { x: number; y: number } | null;
+  /** Whether any of a row matching `unseen` is painted in the live part, if only a sliver. */
+  unseen: boolean;
 }
 
 /**
  * Samples the live part every frame (after layout, before paint): its lines, where the line
- * with `typed` and the caret are, and whether a card with `typed` exists yet.
+ * with `typed` and the caret are, whether a card with `typed` exists yet, and whether a row
+ * matching `unseen` (a regular expression) shows at all.
  */
-async function sampleLive(page: Page, typed: string) {
-  await page.evaluate((typed) => {
+async function sampleLive(page: Page, typed: string, unseen = '') {
+  const args = [typed, unseen] as const;
+  await page.evaluate(([typed, unseen]) => {
     const w = window as unknown as {
       __samples: LiveSample[];
       __sampling: boolean;
@@ -995,6 +999,22 @@ async function sampleLive(page: Page, typed: string) {
         screen.cursor >= 0 &&
         screen.cursor < screen.rows.length;
       const hit = typed ? lines.find((l) => l.text.includes(typed)) : undefined;
+      // `lines` has only rows wholly inside the live part; a row cut off by its edge or the
+      // terminal's clip can still peek out. Hit testing follows both clips (the terminal draws
+      // on a canvas), so probe every pixel row of each row matching `unseen`.
+      const cellWidth = box.width / screen.cols;
+      const painted =
+        shown &&
+        unseen !== '' &&
+        screen.rows.some((text, i) => {
+          const col = text.search(new RegExp(unseen));
+          if (col < 0) return false;
+          const x = box.left + (col + 0.5) * cellWidth;
+          for (let y = Math.floor(box.top + i * cell); y < box.top + (i + 1) * cell; y++) {
+            if (host.contains(document.elementFromPoint(x, y))) return true;
+          }
+          return false;
+        });
       const cards = [...document.querySelectorAll('[data-testid="block-card"]')];
       w.__samples.push({
         text: lines.map((l) => l.text).join('\n'),
@@ -1004,6 +1024,7 @@ async function sampleLive(page: Page, typed: string) {
         cards: cards.length,
         live: [part.top, part.bottom],
         caret: seen ? { x: Math.round(caretX), y: Math.round(caretY) } : null,
+        unseen: painted,
       });
     };
     const probe = document.createElement('div');
@@ -1023,7 +1044,7 @@ async function sampleLive(page: Page, typed: string) {
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
-  }, typed);
+  }, args);
   await expect
     .poll(() =>
       page.evaluate(() => (window as unknown as { __samples: unknown[] }).__samples.length),
@@ -1094,7 +1115,7 @@ for (const platform of ['linux', 'windows'] as const) {
     // `docker` is not installed: it fails right away, the next prompt a frame later.
     await page.keyboard.type('docker ps');
     await page.waitForTimeout(300);
-    const stop = await sampleLive(page, 'docker ps');
+    const stop = await sampleLive(page, 'docker ps', error);
     await page.keyboard.press('Enter');
     await expect(cards.filter({ hasText: 'docker ps' })).toHaveCount(1);
     await expect(cards.filter({ hasText: 'docker ps' })).toContainText(error);
@@ -1104,6 +1125,8 @@ for (const platform of ['linux', 'windows'] as const) {
     expect(before).toBeGreaterThan(2);
     // Its output never showed in the live part, nor the running header.
     expect(samples.filter((s) => s.text.includes(error))).toEqual([]);
+    // Not even a sliver of it under the line typed on, for a frame before the block took it.
+    expect(samples.filter((s) => s.unseen)).toEqual([]);
     expect(samples.slice(0, before).filter((s) => s.header)).toEqual([]);
     // The line typed on stayed where it was until the block took it.
     const y = samples[0]?.typedY ?? null;

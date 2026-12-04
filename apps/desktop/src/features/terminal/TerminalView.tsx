@@ -2799,6 +2799,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   // On whole device pixels: a terminal moved by a fraction of one is drawn blurred.
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const liveShift = blockMode && live.cell > 0 ? Math.round(live.skip * live.cell * dpr) / dpr : 0;
+  /**
+   * Where the rows shown end in the terminal: what is under them (a command's output while the
+   * prompt shows as it was after Enter) does not show in the padding under the last one.
+   */
+  const liveBottom =
+    blockMode && live.cell > 0 && live.skip + live.rows < live.total
+      ? Math.ceil(LIVE_TOP_PADDING + liveShift + live.rows * live.cell)
+      : null;
   /** Everything moves up to make room for a panel under the prompt (see `InlineRoom`). */
   const roomShift: CSSProperties | undefined = inlineRoom
     ? { transform: `translateY(${String(-inlineRoom)}px)` }
@@ -4308,11 +4316,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                     height: paneHeight ?? '100%',
                     // Under the held prompt (hidden, not removed: it keeps the keyboard).
                     opacity: held ? 0 : undefined,
-                    // Moved up by the rows that are cards, which are cut off above its top padding.
+                    // Moved up by the rows that are cards, which are cut off above its top padding,
+                    // and cut off under the rows shown (see `liveBottom`).
                     transform: liveShift ? `translateY(${String(-liveShift)}px)` : undefined,
-                    clipPath: liveShift
-                      ? `inset(${String(LIVE_TOP_PADDING + liveShift)}px 0 0 0)`
-                      : undefined,
+                    clipPath:
+                      liveShift || liveBottom !== null
+                        ? `inset(${String(LIVE_TOP_PADDING + liveShift)}px 0 ${
+                            liveBottom === null ? '0' : `calc(100% - ${String(liveBottom)}px)`
+                          } 0)`
+                        : undefined,
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();
