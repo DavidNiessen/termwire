@@ -5,15 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ConPtyScreen } from '@/lib/ipc/mockConpty';
 
 import { attachBlocks } from '../blocks';
-import {
-  answeredAt,
-  attachBlockView,
-  mayDrawBelow,
-  PROMPT_REDRAW_KEY,
-  REDRAW_KEY,
-  type Card,
-  type ViewMode,
-} from './controller';
+import { attachPromptEditor, CLEAR_KEY } from '../promptEditor';
+import { attachBlockView, type Card, type ViewMode } from './controller';
 
 const NONCE = 'abcdefghijklmnop0123';
 const A = '\x1b]133;A\x07';
@@ -31,8 +24,6 @@ afterEach(() => {
 function setup(
   rows = 8,
   extra: {
-    typedAt?: () => number;
-    redraws?: string[];
     /** A local terminal on Windows: through ConPTY, which paints the screen again on a resize. */
     conpty?: boolean;
     moved?: number[];
@@ -59,18 +50,20 @@ function setup(
     enabled: () => true,
     tracker,
     options: () => ({ brightBold: false }),
-    onCards: (c) => cards.push(...c),
+    // A card captured again replaces the one it was (as the view does).
+    onCards: (c) => {
+      for (const card of c) {
+        const at = cards.findIndex((x) => x.key === card.key);
+        if (at >= 0) cards[at] = card;
+        else cards.push(card);
+      }
+    },
     onClear: () => {
       cleared++;
       cards.length = 0;
     },
     onMode: (m) => modes.push(m),
     onChange: () => undefined,
-    typedAt: extra.typedAt ?? (() => 0),
-    redraw: (key) => {
-      extra.redraws?.push(key);
-      return true;
-    },
     repaints: () => Boolean(extra.conpty),
     onPromptMoved: (_, input) => extra.moved?.push(input),
     inputEnd: extra.inputEnd,
@@ -97,7 +90,18 @@ function setup(
     if (!b) throw new Error('no block');
     return b;
   };
-  return { t, view, cards, modes, write, shown, run, lastBlock, cleared: () => cleared };
+  return {
+    t,
+    tracker,
+    view,
+    cards,
+    modes,
+    write,
+    shown,
+    run,
+    lastBlock,
+    cleared: () => cleared,
+  };
 }
 
 describe('block view', () => {
@@ -388,165 +392,80 @@ const text = (lines: { runs: { text: string }[] }[]) =>
   lines.map((l) => l.runs.map((r) => r.text).join(''));
 
 describe('background blocks', () => {
-  const LINE = '\x1b]633;P;Redraw=line\x07';
-  const PROMPT = '\x1b]633;P;Redraw=prompt\x07';
+  const EDITOR = '\x1b]633;P;Editor=1\x07';
+  const P = '\x1b]133;P;k=i\x07';
+  const PROMPT = `${A}${EDITOR}${P}me$ ${B}`;
 
-  it('makes a block of output at the prompt and asks the shell to draw the line again (bash)', async () => {
-    const redraws: string[] = [];
-    const s = setup(10, { redraws });
-    await s.write(`${A}${LINE}user$ ${B}`);
-    await s.write('git st');
-    await s.write('BG1\r\nBG2\r\n');
-    // Meanwhile the prompt shows as it was, without the output that came through it.
-    expect(text(s.view.held() ?? [])).toEqual(['user$ git st']);
+  /** The block view with the command at the prompt edited in the app (see `promptEditor.ts`). */
+  function withEditor(rows = 12) {
+    const s = setup(rows);
+    const sent: string[] = [];
+    const editor = attachPromptEditor(s.t, {
+      send: (d) => sent.push(d),
+      nonce: () => NONCE,
+      allowed: () => true,
+      onPromptMoved: (line, input, background) => {
+        s.tracker.movePrompt(line, input);
+        if (background) s.view.background();
+      },
+    });
+    return { ...s, editor, sent };
+  }
+  const bgText = (cards: Card[]) =>
+    cards.filter((c) => c.kind === 'background').map((c) => c.outputText);
+
+  it('makes a block of output that comes while a command is typed, the prompt under it', async () => {
+    const s = withEditor();
+    s.editor.write(PROMPT);
     await settled();
-    expect(redraws).toEqual([REDRAW_KEY]);
-    expect(text(s.view.held() ?? [])).toEqual(['user$ git st']);
-    // bash draws the line again where the cursor is.
-    await s.write(`\r\x1b[K\ruser$ ${B}git st`);
-    expect(s.view.held()).toBeNull();
-    const bg = s.cards[s.cards.length - 1];
-    expect(bg?.kind).toBe('background');
-    expect(bg?.outputText).toBe('BG1\nBG2');
-    expect(s.shown()).toBe('user$ git st');
+    s.editor.input('git st');
+    s.editor.write('BG1\r\nBG2\r\n');
+    await settled();
+    expect(bgText(s.cards)).toEqual(['BG1\nBG2']);
+    expect(s.shown()).toBe('me$ git st');
     // The command typed meanwhile is a block of its own, without the background output.
-    await s.write(`atus\r\n${E('git status')}${C}fatal\r\n${D(128)}${A}${LINE}user$ ${B}`);
+    s.editor.input('atus\r');
+    await settled();
+    expect(s.sent).toEqual([`${CLEAR_KEY}git status\r`]);
+    s.editor.write(`git status\r\n${E('git status')}${C}fatal\r\n${D(128)}${PROMPT}`);
+    await settled();
     const cmd = s.cards[s.cards.length - 1];
     expect(cmd?.command).toBe('git status');
-    expect(text(cmd?.prompt ?? [])).toEqual(['user$ git status']);
+    expect(text(cmd?.prompt ?? [])).toEqual(['me$ git status']);
     expect(cmd?.outputText).toBe('fatal');
-    expect(s.shown()).toBe('user$');
+    expect(s.shown()).toBe('me$');
   });
 
-  it('keeps output that comes again soon after the line was drawn again in a block of its own', async () => {
-    const redraws: string[] = [];
-    const s = setup(12, { redraws });
-    await s.write(`${A}${LINE}user$ ${B}`);
-    await s.write('BG1\r\n');
+  it('keeps all output until the next command in one block, also a line written in parts', async () => {
+    const s = withEditor();
+    s.editor.write(PROMPT);
     await settled();
-    await s.write(`\r\x1b[K\ruser$ ${B}`);
-    expect(s.cards.map((c) => c.outputText)).toEqual(['BG1']);
-    // A dev server writes again a moment later: not an answer to the key asking for the line.
-    await s.write('BG2\r\n');
+    s.editor.write('BG1\r\n');
     await settled();
-    expect(redraws).toHaveLength(2);
-    await s.write(`\r\x1b[K\ruser$ ${B}`);
-    expect(s.cards.map((c) => c.outputText)).toEqual(['BG1', 'BG2']);
-    expect(s.shown()).toBe('user$');
+    s.editor.write('50%');
+    await settled();
+    s.editor.write('\r100%\r\n');
+    await settled();
+    expect(bgText(s.cards)).toEqual(['BG1\n100%']);
+    expect(s.shown()).toBe('me$');
+    // A command ran: output after it is a block of its own.
+    await s.run('ls', 'a.txt\r\n');
+    s.editor.write(`${EDITOR}${P}me$ ${B}`);
+    await settled();
+    s.editor.write('BG2\r\n');
+    await settled();
+    expect(bgText(s.cards)).toEqual(['BG1\n100%', 'BG2']);
   });
 
-  it('does not take what zsh draws for the key as output', async () => {
-    const redraws: string[] = [];
-    const s = setup(12, { redraws });
-    await s.write(`${A}${PROMPT}~/src\r\nuser$ ${B}`);
-    await s.write('BG1\r\n');
+  it('takes the prompt a shell draws again under a job’s report as the prompt (zsh)', async () => {
+    const s = withEditor();
+    s.editor.write(PROMPT);
     await settled();
-    expect(redraws).toHaveLength(1);
-    await s.write(`\r\x1b[A~/src\x1b[K\r\nuser$ ${B}\x1b[K`);
+    s.editor.input('git st');
+    s.editor.write(`hi\r\n\r\r\n[1]  + done       sleep 1\r\n\r\x1b[J${P}me$ ${B}\x1b[K`);
     await settled();
-    expect(redraws).toHaveLength(1);
-    expect(s.cards.map((c) => c.outputText)).toEqual(['BG1']);
-    expect(s.shown()).toBe('~/src\nuser$');
-  });
-
-  it('leaves room for all of a prompt that zsh draws again from its first row', async () => {
-    const redraws: string[] = [];
-    const s = setup(12, { redraws });
-    await s.write(`${A}${PROMPT}~/src\r\nuser$ ${B}`);
-    await s.write('BG1\r\nhalf');
-    await settled();
-    expect(redraws).toHaveLength(1);
-    // zsh goes up from the line typed on to the prompt's first row.
-    await s.write(`\r\x1b[A~/src\x1b[K\r\nuser$ ${B}\x1b[K`);
-    expect(s.cards[s.cards.length - 1]?.outputText).toBe('BG1\nhalf');
-    expect(s.shown()).toBe('~/src\nuser$');
-  });
-
-  it('does not ask a shell that drew its prompt again by itself (zsh after a job)', async () => {
-    const redraws: string[] = [];
-    const s = setup(12, { redraws });
-    await s.write(`${A}${PROMPT}user$ ${B}`);
-    await s.write('git st');
-    await s.write(
-      `BG1\r\nBG2\r\n\r\r\n[1]  + done       ( sleep 1 )\r\n\x1b[Juser$ ${B}git st\x1b[K`,
-    );
-    await settled();
-    expect(redraws).toEqual([]);
-    expect(s.cards[s.cards.length - 1]?.outputText).toBe(
-      'BG1\nBG2\n\n[1]  + done       ( sleep 1 )',
-    );
-    expect(s.shown()).toBe('user$ git st');
-  });
-
-  it('takes the new prompt of a shell that draws it with its marks (fish)', async () => {
-    const redraws: string[] = [];
-    const s = setup(12, { redraws });
-    await s.write(`${A}${PROMPT}user$ ${B}`);
-    await s.write('git st');
-    await s.write('BG1\r\n');
-    await s.write(`\r\nfish: Job 1 has ended\r\n\r${A}${PROMPT}user$ ${B}git st\x1b[K`);
-    await settled();
-    expect(redraws).toEqual([]);
-    expect(s.cards[s.cards.length - 1]?.outputText).toBe('BG1\n\nfish: Job 1 has ended');
-    expect(s.shown()).toBe('user$ git st');
-    await s.write(`atus\r\n${E('git status')}${C}ok\r\n${D(0)}${A}${PROMPT}user$ ${B}`);
-    expect(text(s.cards[s.cards.length - 1]?.prompt ?? [])).toEqual(['user$ git status']);
-  });
-
-  it('leaves output that answers a key alone (a list of completions)', async () => {
-    const redraws: string[] = [];
-    const s = setup(10, { redraws, typedAt: () => Date.now() });
-    await s.write(`${A}${LINE}user$ ${B}`);
-    await s.write('ls\r\na.txt  b.txt\r\nuser$ ls');
-    await settled();
-    expect(redraws).toEqual([]);
-    expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
-  });
-
-  it('waits for PowerShell to draw all of its prompt again under the output', async () => {
-    const FULL = '\x1b]633;P;Redraw=full\x07';
-    const redraws: string[] = [];
-    const s = setup(12, { redraws });
-    await s.write(`${A}${FULL}PS> ${B}`);
-    await s.write('git st');
-    await s.write('BG1\r\nBG2\r\n');
-    await settled();
-    // Asked once, and the terminal's cursor is not moved: PowerShell's console keeps its own.
-    expect(redraws).toEqual([PROMPT_REDRAW_KEY]);
-    expect(text(s.view.held() ?? [])).toEqual(['PS> git st']);
-    await settled();
-    expect(redraws).toHaveLength(1);
-    expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
-    // PSReadLine draws the prompt with its marks where the cursor is, then the line.
-    await s.write(`\x1b]633;D\x07${A}${FULL}PS> ${B}git st`);
-    expect(s.view.held()).toBeNull();
-    expect(s.cards.map((c) => `${c.kind}:${c.outputText}`)).toEqual(['background:BG1\nBG2']);
-    expect(s.shown()).toBe('PS> git st');
-    await s.write(`atus\r\n${E('git status')}${C}fatal\r\n${D(1)}${A}${FULL}PS> ${B}`);
-    const cmd = s.cards[s.cards.length - 1];
-    expect(text(cmd?.prompt ?? [])).toEqual(['PS> git status']);
-    expect(cmd?.outputText).toBe('fatal');
-  });
-
-  it('leaves the output where it is when PowerShell does not draw its prompt again', async () => {
-    const redraws: string[] = [];
-    const s = setup(12, { redraws });
-    await s.write(`${A}\x1b]633;P;Redraw=full\x07PS> ${B}`);
-    await s.write('BG1\r\n');
-    await new Promise((resolve) => setTimeout(resolve, 1800));
-    expect(redraws).toHaveLength(1);
-    expect(s.view.held()).toBeNull();
-    expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
-  });
-
-  it('needs a shell that can draw its prompt again', async () => {
-    const redraws: string[] = [];
-    const s = setup(10, { redraws });
-    await s.write(`${A}user$ ${B}`);
-    await s.write('BG1\r\n');
-    await settled();
-    expect(redraws).toEqual([]);
-    expect(s.cards.filter((c) => c.kind === 'background')).toEqual([]);
+    expect(bgText(s.cards)).toEqual(['hi\n\n[1]  + done       sleep 1']);
+    expect(s.shown()).toBe('me$ git st');
   });
 });
 
@@ -652,23 +571,5 @@ describe('block view through ConPTY', () => {
     await s.write(`\x1b[H\x1b[2J${PROMPT}`);
     expect(s.lastBlock().prompt.line).toBe(s.t.buffer.active.baseY);
     expect(s.shown()).toBe('\n\n');
-  });
-});
-
-describe('mayDrawBelow', () => {
-  it('tells keys a shell may answer under the line from text typed', () => {
-    expect(mayDrawBelow('a')).toBe(false);
-    expect(mayDrawBelow('git status')).toBe(false);
-    expect(mayDrawBelow('\x7f')).toBe(false);
-    expect(mayDrawBelow('\t')).toBe(true);
-    expect(mayDrawBelow('\r')).toBe(true);
-    expect(mayDrawBelow('\x12')).toBe(true);
-    expect(mayDrawBelow('\x1b[B')).toBe(true);
-  });
-
-  it('takes output soon after Enter only as its answer', () => {
-    expect(answeredAt('a', 5000)).toBeNull();
-    expect(answeredAt('\t', 5000)).toBe(5000);
-    expect(answeredAt('\r', 5000)).toBe(4300);
   });
 });

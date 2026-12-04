@@ -65,8 +65,8 @@ export interface PromptEditorDeps {
 }
 
 export interface PromptEditor {
-  /** Output of the session, for the terminal. */
-  write: (data: string) => void;
+  /** Output of the session, for the terminal (`done` once it is written). */
+  write: (data: string, done?: () => void) => void;
   /**
    * Keys for the shell. While a command is edited here they are kept (`true`); otherwise the
    * caller sends them on (`false`).
@@ -79,6 +79,8 @@ export interface PromptEditor {
   state: () => EditorState;
   /** Draws the line again (after a resize). */
   refresh: () => void;
+  /** The session ended: the line drawn goes, and nothing is edited until the next prompt. */
+  end: () => void;
   dispose: () => void;
 }
 
@@ -195,9 +197,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let chain: Promise<void> = Promise.resolve();
   let disposed = false;
 
-  const write = (data: string) => new Promise<void>((res) => term.write(data, res));
+  /** Writes to the terminal (in order; `settled` waits until it parsed what was written). */
+  const write = (data: string) => {
+    if (data) term.write(data);
+  };
   /** Waits until the terminal parsed everything written so far. */
-  const settled = () => write('');
+  const settled = () => new Promise<void>((res) => term.write('', res));
   const spotHere = (): Spot => ({ row: term.registerMarker(0), col: term.buffer.active.cursorX });
   const drop = (s: Spot | null) => s?.row.dispose();
   /** Moves the cursor to `s` (`null` when it is not on the screen). */
@@ -207,6 +212,20 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     const row = s.row.line - buf.baseY;
     if (row < 0 || row >= term.rows) return null;
     return `\x1b[${String(row + 1)};${String(s.col + 1)}H`;
+  };
+
+  /**
+   * Clears the screen from the cursor down, once the terminal parsed what came before. Not with
+   * `ESC [ J`: the terminal drops the markers of rows it clears that way (a block's prompt).
+   */
+  const eraseBelow = async () => {
+    await settled();
+    const buf = term.buffer.active;
+    let out = '\x1b7\x1b[K';
+    for (let row = buf.cursorY + 1; row < term.rows; row++) {
+      out += `\x1b[${String(row + 1)};1H\x1b[2K`;
+    }
+    write(`${out}\x1b8`);
   };
 
   // Where the prompt and its input start, as the terminal parses them.
@@ -233,7 +252,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     drawn = false;
     await settled();
     const to = goTo(inputAt);
-    if (to) await write(`${to}\x1b[J`);
+    if (!to) return;
+    write(to);
+    await eraseBelow();
   };
 
   /** Draws the line where input starts. */
@@ -252,7 +273,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         0,
       );
     drawn = true;
-    await write(to + drawLine(text, editor.cursor, Math.min(term.rows - 1, rows)));
+    write(to + drawLine(text, editor.cursor, Math.min(term.rows - 1, rows)));
     deps.onChange?.();
   };
 
@@ -274,14 +295,18 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   const placeBackground = async () => {
     await settled();
     const to = goTo(bgEnd ?? promptAt);
-    if (to) await write(`${to}\x1b[J`);
+    if (!to) return;
+    write(to);
+    await eraseBelow();
   };
 
   /** The prompt goes under the background output. */
   const placePrompt = async () => {
     await settled();
     const to = goTo(bgEnd);
-    if (to) await write(`${to}${bgEnd && bgEnd.col > 0 ? '\r\n' : ''}\x1b[J`);
+    if (!to) return;
+    write(`${to}${bgEnd && bgEnd.col > 0 ? '\r\n' : ''}`);
+    await eraseBelow();
   };
 
   /** A drawing of the prompt is through (its input mark): it may be elsewhere now. */
@@ -300,7 +325,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       }
       const back = goTo(keep);
       drop(keep);
-      if (out && back) await write(out + back);
+      if (out && back) write(out + back);
     }
     const background = bgSinceDraw;
     bgSinceDraw = false;
@@ -315,7 +340,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     // Only marks and reports (nothing that shows or moves the cursor): the line stays.
     const quiet = pieces.every((p) => 'text' in p && !stripOsc(p.text));
     if (state === 'editing' && quiet) {
-      for (const p of pieces) if ('text' in p) await write(p.text);
+      for (const p of pieces) if ('text' in p) write(p.text);
       return;
     }
     if (state === 'editing') await undraw();
@@ -323,16 +348,16 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       if ('text' in p) {
         if (drawing !== null) {
           drawing += p.text;
-          await write(p.text);
+          write(p.text);
         } else if (state === 'editing' && visible(p.text)) {
           await placeBackground();
-          await write(p.text);
+          write(p.text);
           await settled();
           drop(bgEnd);
           bgEnd = spotHere();
           bgPending = true;
           bgSinceDraw = true;
-        } else await write(p.text);
+        } else write(p.text);
         continue;
       }
       switch (p.mark) {
@@ -342,7 +367,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           if (state === 'submitted' && sent?.open) {
             await settled();
             const to = goTo(sent.from ? { row: sent.from, col: 0 } : null);
-            if (to) await write(`${to}\x1b[J`);
+            if (to) {
+              write(to);
+              await eraseBelow();
+            }
             restore = `${sent.text}\n`;
           }
           sent?.from?.dispose();
@@ -353,16 +381,16 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           bgEnd = null;
           bgPending = false;
           bgSinceDraw = false;
-          await write(p.raw);
+          write(p.raw);
           break;
         }
         case 'editor':
           if (state === 'prompt' && deps.allowed()) reported = true;
-          await write(p.raw);
+          write(p.raw);
           break;
         case 'P': {
           if (state === 'idle' || state === 'submitted') {
-            await write(p.raw);
+            write(p.raw);
             break;
           }
           if (state === 'editing' && bgPending) {
@@ -370,13 +398,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             bgPending = false;
           }
           drawing = p.raw;
-          await write(p.raw);
+          write(p.raw);
           break;
         }
         case 'B': {
           if (state === 'submitted') {
             // The shell asks for more of the command (a quote left open): it is given up.
-            await write(p.raw);
+            write(p.raw);
             if (sent && !sent.open) {
               sent.open = true;
               deps.send('\x03');
@@ -389,7 +417,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
               : null;
           const wasDrawing = drawing;
           drawing = null;
-          await write(p.raw);
+          write(p.raw);
           if (wasDrawing !== null) promptBytes = wasDrawing + p.raw;
           if (state === 'prompt') {
             await settled();
@@ -417,11 +445,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           sent?.from?.dispose();
           sent = null;
           state = 'idle';
-          await write(p.raw);
+          write(p.raw);
           deps.onChange?.();
           break;
         case 'D':
-          await write(p.raw);
+          write(p.raw);
           break;
         case 'line': {
           // What was typed ahead into the shell's line (only the scripts know the nonce).
@@ -445,7 +473,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       bgPending = false;
       const old =
         promptAt && inputAt ? { prompt: promptAt.row.line, input: inputAt.row.line } : null;
-      await write(promptBytes);
+      write(promptBytes);
       await afterDrawing(old);
     }
     if (state === 'editing') await draw();
@@ -505,10 +533,15 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   };
 
   return {
-    write: (data) => {
+    write: (data, done) => {
       const { pieces, rest } = splitMarks(carry + data);
       carry = rest;
-      enqueue(() => handle(pieces));
+      enqueue(async () => {
+        await handle(pieces);
+        if (!done) return;
+        await settled();
+        done();
+      });
     },
     input: (data) => {
       if (state === 'taking') {
@@ -536,6 +569,22 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     line: () => (state === 'editing' ? { text: editor.text, cursor: editor.cursor } : null),
     state: () => state,
     refresh: redraw,
+    end: () => {
+      if (takeTimer) clearTimeout(takeTimer);
+      takeTimer = null;
+      state = 'idle';
+      reported = false;
+      drawing = null;
+      typedAhead = false;
+      queued = '';
+      restore = null;
+      carry = '';
+      sent?.from?.dispose();
+      sent = null;
+      editor.reset();
+      enqueue(undraw);
+      deps.onChange?.();
+    },
     dispose: () => {
       disposed = true;
       if (takeTimer) clearTimeout(takeTimer);
