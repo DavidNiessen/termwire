@@ -392,4 +392,87 @@ describe('attachPromptEditor', () => {
     await settle();
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
   });
+
+  /** What PowerShell 7 writes for its prompt in editor mode (with OSC 633 marks). */
+  const PS_PROMPT = `${OSC('633;D;0')}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${OSC(`633;P;Editor=${NONCE};keys=ps`)}${P}\r\n\r\n${OSC('633;B')}`;
+  const F9 = '\x1b[20;8~';
+  const F10 = '\x1b[21;8~';
+  const F12 = '\x1b[24;8~';
+
+  it('puts the command into PowerShell’s line escaped, with the keys it binds', async () => {
+    const { t, editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(t.modes.bracketedPasteMode).toBe(false);
+    editor.put('echo "☃" \\x\n{\t}', true);
+    await settle();
+    expect(sent).toEqual([`${F10}echo "\\u{2603}" \\\\x\\u{a}{\\u{9}}\x07${F12}`]);
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('edits on a command PowerShell gave back as not complete', async () => {
+    const { editor, sent, screen } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    editor.input('if (1) {\r');
+    await settle();
+    expect(sent).toHaveLength(1);
+    // Its line editor showed it, and emptied it again.
+    editor.write(`if (1) {${OSC(`633;P;Line=${NONCE};if (1) {;open`)}\r        \r`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(editor.line()).toEqual({ text: 'if (1) {\n', cursor: 9 });
+    expect(screen()).toEqual(['', '', 'if (1) {']);
+  });
+
+  it('takes the line typed ahead with the keys PowerShell binds', async () => {
+    const { editor, sent } = setup();
+    expect(editor.input('ls')).toBe(false);
+    editor.write(`${PS_PROMPT}ls`);
+    await settle();
+    expect(sent).toEqual([F9]);
+  });
+
+  it('sends what the terminal answers to the shell while the line is edited', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    // Where the cursor is (PowerShell asks each time it shows its line), and focus.
+    expect(editor.input('\x1b[3;1R')).toBe(false);
+    expect(editor.input('\x1b[I')).toBe(false);
+    expect(editor.input('\x1b]11;rgb:0000/0000/0000\x07')).toBe(false);
+    expect(editor.line()).toEqual({ text: '', cursor: 0 });
+    // Not while a command runs either: it is not typed ahead.
+    editor.input('x\r');
+    await settle();
+    editor.write(OSC('633;C'));
+    await settle();
+    expect(editor.input('\x1b[5;1R')).toBe(false);
+    editor.write(PS_PROMPT);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('runs commands with fish 4’s keys, pasted', async () => {
+    const { editor, sent } = setup();
+    editor.write(
+      `${OSC('133;A;special_key=1')}${OSC(`633;P;Editor=${NONCE};keys=f`)}${P}\r\n\r\n${B}\x1b[?2004h`,
+    );
+    await settle();
+    editor.input('echo hi\r');
+    await settle();
+    expect(sent).toEqual([`${F10}\x1b[200~echo hi\x1b[201~${F12}`]);
+  });
+
+  it('keeps its own keys for a report of other keys without the nonce', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.write(OSC('633;P;Editor=forged;keys=ps'));
+    editor.input('ls\r');
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+  });
 });

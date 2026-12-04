@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The command at a bash, zsh or fish 3 prompt is edited by Termwire, not by the shell: what is typed
- * goes into a [`LineEditor`] and is drawn by the app, in the terminal, where the shell would
- * draw it. The shell gets the command only when it runs (Enter): the line it is told to empty
- * (`CLEAR_KEY`), the command as a bracketed paste, then Enter.
+ * The command at a bash, zsh, fish or PowerShell prompt is edited by Termwire, not by the shell:
+ * what is typed goes into a [`LineEditor`] and is drawn by the app, in the terminal, where the
+ * shell would draw it. The shell gets the command only when it runs (Enter): the line it is
+ * told to empty (`CLEAR_KEY`), the command as a bracketed paste, then the key that runs it
+ * (see `KEYS` for the shells that bind other keys).
  *
  * As the shell sees no keys while a command is edited, whatever it writes meanwhile is not
  * the line being typed: it draws its prompt again (each drawing marked `OSC 133;P;k=i` …
@@ -39,6 +40,39 @@ export const CLEAR_KEY = '\x1b[2430~';
  * editor (`TAKE_KEY`) never reaches a command instead.
  */
 export const ACCEPT_KEY = '\x1b[2432~';
+
+/**
+ * The keys a shell's integration binds, by what its `Editor=` report names (`;keys=`). fish 4
+ * and PowerShell read keys themselves, and only know keys a keyboard has: there they are
+ * Ctrl+Alt+Shift+F9 (take), F10 (empty, or put), F12 (run). PowerShell's line editor has no
+ * bracketed paste and may have keys of its own for quotes and brackets: its F10 is followed by
+ * the command, escaped (`escapePut`), and BEL, and it is put into the line as is.
+ */
+const KEYS = {
+  csi: { take: TAKE_KEY, clear: CLEAR_KEY, accept: ACCEPT_KEY, put: false },
+  f: { take: '\x1b[20;8~', clear: '\x1b[21;8~', accept: '\x1b[24;8~', put: false },
+  ps: { take: '\x1b[20;8~', clear: '\x1b[21;8~', accept: '\x1b[24;8~', put: true },
+} as const;
+type KeySet = (typeof KEYS)[keyof typeof KEYS];
+
+/**
+ * `text` escaped for `KEYS.ps`: `\` doubled, every character but printable ASCII as `\u{…}` (its
+ * code point in hex), so each key the shell reads is one it shows as it is.
+ */
+function escapePut(text: string): string {
+  return text.replace(/[^\x20-\x5b\x5d-\x7e]/gu, (c) =>
+    c === '\\' ? '\\\\' : `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`,
+  );
+}
+
+/**
+ * What the terminal answers a program with (where the cursor is, what it is), not keys: it goes
+ * to the shell even while its line is edited here (PowerShell asks where the cursor is each
+ * time it shows its line).
+ */
+// eslint-disable-next-line no-control-regex
+const REPORT =
+  /^(?:\x1b\[[IO]|\x1b\[\d+;\d+R|\x1b\[[?>]?[\d;]*c|\x1b\[\d*n|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
 /**
  * How long the shell's line is waited for after `TAKE_KEY` before the command is edited
  * without it (it is still taken when it comes later).
@@ -153,12 +187,10 @@ export function splitMarks(data: string): { pieces: Piece[]; rest: string } {
 }
 
 function markOf(code: string, body: string, raw: string): Piece | null {
-  if (code === '133') {
-    const kind = body.split(';')[0];
-    if (kind === 'A' || kind === 'B' || kind === 'C' || kind === 'D') return { mark: kind, raw };
-    if (body === 'P;k=i') return { mark: 'P', raw };
-    return null;
-  }
+  // PowerShell's integration marks prompts and commands with OSC 633, the others with OSC 133.
+  const kind = body.split(';')[0];
+  if (kind === 'A' || kind === 'B' || kind === 'C' || kind === 'D') return { mark: kind, raw };
+  if (code === '133') return body === 'P;k=i' ? { mark: 'P', raw } : null;
   if (body.startsWith('P;Editor=')) return { mark: 'editor', raw, value: body.slice(9) };
   if (body.startsWith('P;Line=')) return { mark: 'line', raw, value: body.slice(7) };
   return null;
@@ -188,6 +220,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let state: EditorState = 'idle';
   /** The shell reported `Editor=` (with the nonce) for the prompt being drawn. */
   let reported = false;
+  /** The keys the shell's integration binds (named in its last `Editor=` report). */
+  let keys: KeySet = KEYS.csi;
   /** Where the prompt starts (its last drawing) and where its input starts. */
   let promptAt: Spot | null = null;
   let inputAt: Spot | null = null;
@@ -260,18 +294,18 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   };
 
   // Where the prompt and its input start, as the terminal parses them.
-  disposables.push(
-    term.parser.registerOscHandler(133, (data) => {
-      if (data === 'P;k=i' || data === 'A') {
-        drop(promptAt);
-        promptAt = spotHere();
-      } else if (data === 'B' || data.startsWith('B;')) {
-        drop(inputAt);
-        inputAt = spotHere();
-      }
-      return false;
-    }),
-  );
+  const onMark = (data: string) => {
+    if (data === 'P;k=i' || data === 'A') {
+      drop(promptAt);
+      promptAt = spotHere();
+    } else if (data === 'B' || data.startsWith('B;')) {
+      drop(inputAt);
+      inputAt = spotHere();
+    }
+    return false;
+  };
+  disposables.push(term.parser.registerOscHandler(133, onMark));
+  disposables.push(term.parser.registerOscHandler(633, onMark));
 
   /** Jobs queued and not done yet. */
   let pending = 0;
@@ -442,7 +476,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         }
         case 'editor': {
           const nonce = deps.nonce();
-          if (state === 'prompt' && nonce && p.value === nonce && deps.allowed()) reported = true;
+          const [from, ...opts] = p.value.split(';');
+          if (nonce && from === nonce) {
+            // Also where the app does not edit the line: Enter in it is reported to be run.
+            const named = opts.find((o) => o.startsWith('keys='))?.slice(5);
+            keys = named === 'f' || named === 'ps' ? KEYS[named] : KEYS.csi;
+            if (state === 'prompt' && deps.allowed()) reported = true;
+          }
           write(p.raw);
           break;
         }
@@ -496,7 +536,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
               typedAhead = false;
               state = 'taking';
               awaitingTake = true;
-              deps.send(TAKE_KEY);
+              deps.send(keys.take);
               takeTimer = setTimeout(() => {
                 takeTimer = null;
                 enqueue(async () => {
@@ -530,6 +570,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           if (!nonce || from !== nonce || escaped === undefined) break;
           const taken = sanitize(unescapeCommand(escaped));
           if (flag === 'run') ranInShell(taken);
+          else if (flag === 'open') await reopen(taken);
           else if (flag === undefined) await took(taken);
           break;
         }
@@ -549,10 +590,27 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   /** Sends `text` to the shell to run (its line emptied first). */
   const sendCommand = (text: string) => {
+    if (keys.put) {
+      deps.send(`${keys.clear}${escapePut(text)}\x07${keys.accept}`);
+      return;
+    }
     const body = term.modes.bracketedPasteMode
       ? `\x1b[200~${text}\x1b[201~`
       : text.replace(/\n/g, NEWLINE_KEY);
-    deps.send(`${CLEAR_KEY}${body}${ACCEPT_KEY}`);
+    deps.send(`${keys.clear}${body}${keys.accept}`);
+  };
+
+  /**
+   * The command sent is not complete (PowerShell: a brace left open), and the shell gave it
+   * back instead of running it: it is edited on, on a new line.
+   */
+  const reopen = async (text: string) => {
+    if (state !== 'submitted') return;
+    sent?.from?.dispose();
+    sent = null;
+    restore = `${text}\n`;
+    startEditing();
+    await draw();
   };
 
   /** The keys held while the shell's line is taken, and what came before them, go on. */
@@ -694,6 +752,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       });
     },
     input: (data) => {
+      // The terminal answering the shell, not keys.
+      if (REPORT.test(data)) return false;
       if (state === 'taking' || awaitingTake) {
         queued += data;
         return true;
