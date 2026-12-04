@@ -21,9 +21,9 @@ fuzzing = []
 [dependencies]
 core-model = { path = "../core-model" }
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 ed25519-dalek = "3"
-getrandom = "0.3"
+getrandom = "0.4"
 hex = "0.4"
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 sha2 = "0.11"
