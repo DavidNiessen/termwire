@@ -24,7 +24,7 @@ Session logging is on by default. Open **Logs** in the vault to browse them.
 
 ## Retention
 
-- The **most recent session per host** is kept; older ones are deleted when a new session ends.
+- The **most recent session per host** is kept; older ones are deleted when a new session ends. Sessions without a saved host (local terminals, serial consoles, quick connections) count per device and name: each terminal profile, serial port or address keeps its own latest log.
 - **Bookmark** a log (**Keep this log**), optionally with a comment, to keep it permanently.
 - The total size of all logs is capped at 1 GB; the oldest unbookmarked logs go first.
 
