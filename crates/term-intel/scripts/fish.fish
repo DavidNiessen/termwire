@@ -37,13 +37,13 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
     # Git for the chips runs in whatever folder the user is in, which may be a repository from
     # anywhere (a download, a shared server): nothing in it may make git run a program. No
     # fsmonitor, hooks, external diff, lazy fetches or optional locks; filter drivers are turned
-    # off by name (__sshc_git_changes), and without that the changes are not counted.
+    # off by name (__sshc_gitc), and without that the changes are not counted.
     function __sshc_git
-        env GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 git --no-pager \
+        env GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 git --no-pager \
             --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null \
             -c protocol.allow=never -c diff.external= -c status.submoduleSummary=false $argv
     end
-    function __sshc_git_changes
+    function __sshc_gitc
         set -l off
         for f in (__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)
             set f (string replace -r -- '^filter\.(.*)\.[^.]*$' '$1' $f)
@@ -72,7 +72,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         set -l changes
         if command -q git; and __sshc_git rev-parse --is-inside-work-tree >/dev/null 2>&1
             set branch (__sshc_git symbolic-ref --short -q HEAD 2>/dev/null; or __sshc_git rev-parse --short HEAD 2>/dev/null)
-            set changes (__sshc_git_changes)
+            set changes (__sshc_gitc)
         end
         __sshc_prop Git "$branch"
         __sshc_prop GitChanges "$changes"

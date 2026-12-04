@@ -529,7 +529,7 @@ mod tests {
                     prompt: true,
                 },
             );
-            assert!(typed.len() < 6144, "keep scripts small");
+            assert!(typed.len() < 6144, "keep scripts small: {sh:?} is {}", typed.len());
         }
     }
 

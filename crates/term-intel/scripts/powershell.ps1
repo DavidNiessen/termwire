@@ -21,7 +21,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   # fsmonitor, hooks, external diff, lazy fetches or optional locks; filter drivers are turned
   # off by name (__VpGitChanges), and without that the changes are not counted.
   function Global:__VpGit {
-    $vars = @{ GIT_OPTIONAL_LOCKS = '0'; GIT_NO_LAZY_FETCH = '1'; GIT_TERMINAL_PROMPT = '0' }
+    $vars = @{ GIT_NO_LAZY_FETCH = '1'; GIT_TERMINAL_PROMPT = '0' }
     $old = @{}
     foreach ($n in $vars.Keys) { $old[$n] = [Environment]::GetEnvironmentVariable($n) }
     try {
