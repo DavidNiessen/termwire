@@ -257,8 +257,16 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     }),
   );
 
+  /** Jobs queued and not done yet. */
+  let pending = 0;
   const enqueue = (job: () => Promise<void> | void) => {
-    chain = chain.then(job).catch(() => undefined);
+    pending++;
+    chain = chain
+      .then(job)
+      .catch(() => undefined)
+      .finally(() => {
+        pending--;
+      });
   };
 
   /** Takes the drawn line away: the terminal shows what the shell believes it shows. */
@@ -598,6 +606,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   return {
     write: (data, done) => {
+      // Where the app cannot edit the line (ConPTY, Mosh, no block rendering), output goes to
+      // the terminal as it comes, without waiting for anything.
+      if (pending === 0 && !carry && state === 'idle' && !deps.allowed()) {
+        term.write(data, done);
+        return;
+      }
       const { pieces, rest } = splitMarks(carry + data);
       carry = rest;
       enqueue(async () => {
