@@ -70,9 +70,10 @@ function escapePut(text: string): string {
  * to the shell even while its line is edited here (PowerShell asks where the cursor is each
  * time it shows its line).
  */
-// eslint-disable-next-line no-control-regex
 const REPORT =
+  // eslint-disable-next-line no-control-regex
   /^(?:\x1b\[[IO]|\x1b\[\d+;\d+R|\x1b\[[?>]?[\d;]*c|\x1b\[\d*n|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
+
 /**
  * How long the shell's line is waited for after `TAKE_KEY` before the command is edited
  * without it (it is still taken when it comes later).
@@ -532,23 +533,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             }
             // Under output that came first: the rows above it are a background block.
             if (bgSinceDraw) await afterDrawing(null);
-            if (typedAhead) {
-              typedAhead = false;
-              state = 'taking';
-              awaitingTake = true;
-              deps.send(keys.take);
-              takeTimer = setTimeout(() => {
-                takeTimer = null;
-                enqueue(async () => {
-                  if (state === 'taking') {
-                    awaitingTake = false;
-                    takeLate = true;
-                    startEditing();
-                    await draw();
-                  } else if (awaitingTake) passOn('');
-                });
-              }, TAKE_MS);
-            } else startEditing();
+            if (typedAhead) beginTake();
+            else startEditing();
           } else if (atPrompt() && wasDrawing !== null) await afterDrawing(old);
           break;
         }
@@ -588,6 +574,25 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (state === 'editing') await draw();
   };
 
+  /** Asks for what was typed ahead into the shell's line; editing starts with it. */
+  const beginTake = () => {
+    typedAhead = false;
+    state = 'taking';
+    awaitingTake = true;
+    deps.send(keys.take);
+    takeTimer = setTimeout(() => {
+      takeTimer = null;
+      enqueue(async () => {
+        if (state === 'taking') {
+          awaitingTake = false;
+          takeLate = true;
+          startEditing();
+          await draw();
+        } else if (awaitingTake) passOn('');
+      });
+    }, TAKE_MS);
+  };
+
   /** Sends `text` to the shell to run (its line emptied first). */
   const sendCommand = (text: string) => {
     if (keys.put) {
@@ -602,13 +607,18 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   /**
    * The command sent is not complete (PowerShell: a brace left open), and the shell gave it
-   * back instead of running it: it is edited on, on a new line.
+   * back instead of running it: it is edited on, on a new line, with what was typed into the
+   * shell's line meanwhile.
    */
   const reopen = async (text: string) => {
     if (state !== 'submitted') return;
     sent?.from?.dispose();
     sent = null;
     restore = `${text}\n`;
+    if (typedAhead) {
+      beginTake();
+      return;
+    }
     startEditing();
     await draw();
   };
@@ -653,9 +663,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       // Typed ahead with Enter: it runs now. The rest of the shell's line, and the keys held
       // since, follow once the line is taken (`took`).
       if (state === 'editing') takeLate = false;
-      if (text.trim()) {
+      // After a command given back (see `reopen`): its next lines.
+      const full = state === 'taking' ? `${restore ?? ''}${text}` : text;
+      if (full.trim()) {
+        if (state === 'taking') restore = null;
         awaitingTake = state === 'taking' || awaitingTake;
-        submit(text);
+        submit(full);
       }
     } else if (awaitingTake) {
       // More lines typed ahead: after the one sent, in turn.

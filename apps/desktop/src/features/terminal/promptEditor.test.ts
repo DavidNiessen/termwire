@@ -426,6 +426,25 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['', '', 'if (1) {']);
   });
 
+  it('runs the next line typed into PowerShell’s line before it gave a command back with it', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    editor.input('if (1) {\r');
+    await settle();
+    // Typed on before the command came back: it goes to the shell's line, Enter too.
+    expect(editor.input('"x"}')).toBe(false);
+    expect(editor.input('\r')).toBe(false);
+    editor.write(`if (1) {${OSC(`633;P;Line=${NONCE};if (1) {;open`)}\r        \r`);
+    await settle();
+    expect(editor.state()).toBe('taking');
+    expect(sent.at(-1)).toBe(F9);
+    editor.write(OSC(`633;P;Line=${NONCE};"x"};run`));
+    await settle();
+    expect(sent.at(-1)).toBe(`${F10}if (1) {\\u{a}"x"}\x07${F12}`);
+    expect(editor.state()).toBe('submitted');
+  });
+
   it('takes the line typed ahead with the keys PowerShell binds', async () => {
     const { editor, sent } = setup();
     expect(editor.input('ls')).toBe(false);
