@@ -24,27 +24,12 @@ impl Watcher {
         if self.bus.is_none() {
             self.bus = zbus::blocking::Connection::system().ok();
         }
-        let bus = self.bus.as_ref()?;
-        // "auto" is the caller's session (systemd 243+), "self" before that.
-        for path in [
-            "/org/freedesktop/login1/session/auto",
-            "/org/freedesktop/login1/session/self",
-        ] {
-            let Ok(proxy) = zbus::blocking::Proxy::new(
-                bus,
-                "org.freedesktop.login1",
-                path,
-                "org.freedesktop.login1.Session",
-            ) else {
-                continue;
-            };
-            if let Ok(locked) = proxy.get_property::<bool>("LockedHint") {
-                return Some(locked);
-            }
+        let locked = self.bus.as_ref().and_then(session_locked);
+        if locked.is_none() {
+            // The bus may have gone away: reconnect on the next poll.
+            self.bus = None;
         }
-        // The bus may have gone away: reconnect on the next poll.
-        self.bus = None;
-        None
+        locked
     }
 
     /// Whether the screen is locked now.
@@ -67,6 +52,32 @@ impl Watcher {
     pub fn locked(&mut self) -> Option<bool> {
         None
     }
+}
+
+/// The `LockedHint` of the caller's logind session on `bus`.
+#[cfg(target_os = "linux")]
+fn session_locked(bus: &zbus::blocking::Connection) -> Option<bool> {
+    // "auto" is the caller's session (systemd 243+), "self" before that.
+    for path in [
+        "/org/freedesktop/login1/session/auto",
+        "/org/freedesktop/login1/session/self",
+    ] {
+        // One property read per poll: a caching proxy would also subscribe to the session's
+        // signals and fetch all its properties, every time.
+        let Ok(proxy) = zbus::blocking::proxy::Builder::<zbus::blocking::Proxy<'_>>::new(bus)
+            .destination("org.freedesktop.login1")
+            .and_then(|b| b.path(path))
+            .and_then(|b| b.interface("org.freedesktop.login1.Session"))
+            .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
+            .and_then(zbus::blocking::proxy::Builder::build)
+        else {
+            continue;
+        };
+        if let Ok(locked) = proxy.get_property::<bool>("LockedHint") {
+            return Some(locked);
+        }
+    }
+    None
 }
 
 /// Whether the screen just locked: it is locked now and was not at the previous poll.
@@ -154,6 +165,50 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::just_locked;
+
+    /// A logind session that is locked or not, at `/org/freedesktop/login1/session/auto`.
+    #[cfg(target_os = "linux")]
+    struct FakeSession(bool);
+
+    #[cfg(target_os = "linux")]
+    #[zbus::interface(name = "org.freedesktop.login1.Session")]
+    impl FakeSession {
+        #[zbus(property)]
+        fn locked_hint(&self) -> bool {
+            self.0
+        }
+    }
+
+    /// Reads the lock state from a fake logind on the session bus (skipped without one, e.g.
+    /// run it with `dbus-run-session -- cargo test -p termwire screen_lock`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_the_locked_hint_of_the_session() {
+        let Ok(bus) = zbus::blocking::Connection::session() else {
+            eprintln!("no session bus: skipped");
+            return;
+        };
+        let path = "/org/freedesktop/login1/session/auto";
+        bus.object_server()
+            .at(path, FakeSession(true))
+            .expect("serve");
+        if bus.request_name("org.freedesktop.login1").is_err() {
+            eprintln!("cannot own the logind name on this bus: skipped");
+            return;
+        }
+        assert_eq!(super::session_locked(&bus), Some(true));
+        bus.object_server()
+            .remove::<FakeSession, _>(path)
+            .expect("remove");
+        bus.object_server()
+            .at(path, FakeSession(false))
+            .expect("serve");
+        assert_eq!(super::session_locked(&bus), Some(false));
+        bus.object_server()
+            .remove::<FakeSession, _>(path)
+            .expect("remove");
+        assert_eq!(super::session_locked(&bus), None);
+    }
 
     #[test]
     fn only_the_transition_to_locked_counts() {

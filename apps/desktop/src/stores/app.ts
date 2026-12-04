@@ -188,6 +188,12 @@ export type ClosedTab = TerminalTab | ExplorerTab | ClosedEditor;
 /** Closed tabs and panes remembered for "Reopen closed tab". */
 const MAX_CLOSED = 20;
 
+/** Whether `patch` changes any field of `tab`. */
+function changes(tab: Tab, patch: Partial<Tab>): boolean {
+  const current = tab as unknown as Record<string, unknown>;
+  return Object.entries(patch).some(([k, v]) => !Object.is(current[k], v));
+}
+
 /** Opens the files of a reopened editor (`id`); set by the editor (see `setEditorReopener`). */
 let reopenEditor: ((id: string, closed: ClosedEditor) => void) | null = null;
 
@@ -317,9 +323,13 @@ export const useApp = create<AppState>()(
           newTabOpen: false,
         })),
       updateTab: (id, patch) =>
-        set((s) => ({
-          tabs: s.tabs.map((t) => (t.id === id ? ({ ...t, ...patch } as Tab) : t)),
-        })),
+        set((s) => {
+          const tab = s.tabs.find((t) => t.id === id);
+          // Nothing changes: the same state, so nothing that reads the tabs renders again
+          // (terminal output marks a background tab unread with every batch).
+          if (!tab || !changes(tab, patch)) return s;
+          return { tabs: s.tabs.map((t) => (t === tab ? ({ ...t, ...patch } as Tab) : t)) };
+        }),
       closeTab: (id) => {
         const { tabs, activeTab } = get();
         const idx = tabs.findIndex((t) => t.id === id);

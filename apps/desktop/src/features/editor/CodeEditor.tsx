@@ -387,8 +387,11 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
     ed.setPosition(pos);
     ed.revealPositionInCenter(pos);
     if (mayTakeFocus(ed)) ed.focus();
+    // The status bar's cursor: the cursor listener (below) may not be subscribed yet when the
+    // document was ready before the editor was (it is subscribed later in the same commit).
+    trackCursor(ed, paneId);
     updateDoc(docId, { reveal: null });
-  }, [ed, ready, reveal, docId]);
+  }, [ed, ready, reveal, docId, paneId]);
 
   // Focus, cursor and auto save on focus change.
   useEffect(() => {

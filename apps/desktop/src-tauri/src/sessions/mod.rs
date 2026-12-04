@@ -128,9 +128,49 @@ pub struct SessionManager {
     sessions: Mutex<HashMap<String, Handle>>,
 }
 
-/// Output batching: coalesce small writes into at most one IPC message per 8 ms.
+/// Output batching: while output keeps coming, at most one IPC message per 8 ms.
 const FLUSH_INTERVAL: Duration = Duration::from_millis(8);
 const MAX_BATCH: usize = 64 * 1024;
+
+/// Forwards terminal output from `rx` to `send` (which returns `false` once the UI is gone).
+///
+/// Output after a quiet spell, such as the echo of a keystroke, goes out at once together with
+/// whatever is already queued: waiting for more would only delay what the user sees. While
+/// output keeps coming, it is coalesced into at most one message per [`FLUSH_INTERVAL`] (and
+/// [`MAX_BATCH`] bytes), so a flood does not turn into thousands of IPC messages.
+async fn forward_output(
+    mut rx: mpsc::UnboundedReceiver<Vec<u8>>,
+    mut send: impl FnMut(&[u8]) -> bool,
+) {
+    let mut buf: Vec<u8> = Vec::with_capacity(MAX_BATCH);
+    let mut last_flush: Option<tokio::time::Instant> = None;
+    loop {
+        let Some(first) = rx.recv().await else { break };
+        buf.extend_from_slice(&first);
+        while buf.len() < MAX_BATCH {
+            match rx.try_recv() {
+                Ok(more) => buf.extend_from_slice(&more),
+                Err(_) => break,
+            }
+        }
+        // Busy: the previous message went out less than an interval ago, so this one collects
+        // what arrives until the interval is over.
+        if let Some(prev) = last_flush {
+            let deadline = prev + FLUSH_INTERVAL;
+            while buf.len() < MAX_BATCH {
+                match tokio::time::timeout_at(deadline, rx.recv()).await {
+                    Ok(Some(more)) => buf.extend_from_slice(&more),
+                    Ok(None) | Err(_) => break,
+                }
+            }
+        }
+        if !send(&buf) {
+            break;
+        }
+        buf.clear();
+        last_flush = Some(tokio::time::Instant::now());
+    }
+}
 
 /// What a protocol backend uses to talk back to the UI.
 #[derive(Clone)]
@@ -149,27 +189,12 @@ impl EventSink {
         blocks: Blocks,
         nonce: Arc<str>,
     ) -> Self {
-        let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let out_channel = channel.clone();
-        tauri::async_runtime::spawn(async move {
-            let mut buf: Vec<u8> = Vec::with_capacity(MAX_BATCH);
-            loop {
-                let Some(first) = rx.recv().await else { break };
-                buf.extend_from_slice(&first);
-                let deadline = tokio::time::Instant::now() + FLUSH_INTERVAL;
-                while buf.len() < MAX_BATCH {
-                    match tokio::time::timeout_at(deadline, rx.recv()).await {
-                        Ok(Some(more)) => buf.extend_from_slice(&more),
-                        Ok(None) | Err(_) => break,
-                    }
-                }
-                let data = STANDARD.encode(&buf);
-                buf.clear();
-                if out_channel.send(SessionEvent::Output { data }).is_err() {
-                    break;
-                }
-            }
-        });
+        tauri::async_runtime::spawn(forward_output(rx, move |buf| {
+            let data = STANDARD.encode(buf);
+            out_channel.send(SessionEvent::Output { data }).is_ok()
+        }));
         Self {
             channel,
             output: tx,
@@ -394,4 +419,62 @@ pub fn finish(app: &tauri::AppHandle, id: &str) {
         c.detach(id);
     }
     crate::mobile::update_keep_alive(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FLUSH_INTERVAL, forward_output};
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+    use tokio::time::Instant;
+
+    /// Runs [`forward_output`]; returns its input and what it sends.
+    fn forwarder() -> (
+        mpsc::UnboundedSender<Vec<u8>>,
+        mpsc::UnboundedReceiver<Vec<u8>>,
+    ) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (out_tx, out_rx) = mpsc::unbounded_channel();
+        tokio::spawn(forward_output(rx, move |b| out_tx.send(b.to_vec()).is_ok()));
+        (tx, out_rx)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sends_output_after_a_quiet_spell_at_once() {
+        let (tx, mut out) = forwarder();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        for echo in [b"l".to_vec(), b"s".to_vec()] {
+            let start = Instant::now();
+            tx.send(echo.clone()).expect("send");
+            assert_eq!(out.recv().await, Some(echo));
+            // (Time is paused: any timer would have moved it on.)
+            assert_eq!(Instant::now(), start);
+            tokio::time::sleep(FLUSH_INTERVAL * 4).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn coalesces_a_flood() {
+        let (tx, mut out) = forwarder();
+        tx.send(b"a".to_vec()).expect("send");
+        tx.send(b"b".to_vec()).expect("send");
+        assert_eq!(out.recv().await, Some(b"ab".to_vec()));
+        let first = Instant::now();
+        tx.send(b"c".to_vec()).expect("send");
+        tokio::time::sleep(Duration::from_millis(3)).await;
+        tx.send(b"d".to_vec()).expect("send");
+        assert_eq!(out.recv().await, Some(b"cd".to_vec()));
+        assert_eq!(Instant::now(), first + FLUSH_INTERVAL);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sends_what_is_left_when_the_session_ends() {
+        let (tx, mut out) = forwarder();
+        tx.send(b"a".to_vec()).expect("send");
+        assert_eq!(out.recv().await, Some(b"a".to_vec()));
+        tx.send(b"bye".to_vec()).expect("send");
+        drop(tx);
+        assert_eq!(out.recv().await, Some(b"bye".to_vec()));
+        assert_eq!(out.recv().await, None);
+    }
 }

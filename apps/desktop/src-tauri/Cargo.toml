@@ -123,6 +123,8 @@ sha2 = "0.10"
 url = "2"
 verified-download = { path = "../../../crates/verified-download", features = ["test-util"] }
 wiremock = "0.6"
+# Paused time in the output batching tests.
+tokio = { version = "1", features = ["test-util"] }
 
 [features]
 default = ["local-ai"]
