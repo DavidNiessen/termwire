@@ -126,6 +126,13 @@ const OSC = (body: string) => `\x1b]${body}\x07`;
 
 const promptText = (s: FakeSession) =>
   `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${OSC('133;B')}`;
+/**
+ * As the bash and zsh scripts in editor mode (`TERMWIRE_EDITOR=1`): Termwire edits the line,
+ * each drawing of the prompt marked where it starts. PowerShell's script has no such mode.
+ */
+const editorMode = (s: FakeSession) => !s.screen;
+const editorMark = (s: FakeSession) => (editorMode(s) ? OSC(`633;P;Editor=${s.nonce}`) : '');
+const drawMark = (s: FakeSession) => (editorMode(s) ? OSC('133;P;k=i') : '');
 /** The prompt as it shows (without colours and marks). */
 const visiblePrompt = (s: FakeSession) => `${s.user}@${s.host}:${s.cwd}$ `;
 /**
@@ -233,23 +240,21 @@ function prompt(s: FakeSession) {
       .join('');
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
-    // PowerShell's script names the shell again after the prompt mark (which forgets it), and
-    // draws all of its prompt again on its key.
-    const marks = `${OSC('133;A')}${s.screen ? `${OSC('633;P;Shell=powershell')}${OSC('633;P;Redraw=full')}` : OSC('633;P;Redraw=line')}${jobsMark(s)}${lineMarks(s)}`;
+    // PowerShell's script names the shell again after the prompt mark (which forgets it).
+    const marks = `${OSC('133;A')}${s.screen ? OSC('633;P;Shell=powershell') : editorMark(s)}${jobsMark(s)}${lineMarks(s)}`;
     // What the chips show comes after the prompt mark (git takes a while): in PowerShell once
     // reading the line starts.
     const bash = s.screen ? '' : report;
     const after = s.screen ? report : '';
     out(
       s,
-      `${OSC(`7;file://${s.host}${path}`)}${conpty ? `\r\n\r\n${marks}${bash}` : `${marks}${bash}\r\n\r\n`}${OSC('133;B')}${after}`,
+      `${OSC(`7;file://${s.host}${path}`)}${conpty ? `\r\n\r\n${marks}${bash}` : `${marks}${bash}${drawMark(s)}\r\n\r\n`}${OSC('133;B')}${after}`,
     );
     return;
   }
-  // As bash's script: its line can be drawn again (readline's redraw-current-line).
   out(
     s,
-    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${OSC('633;P;Redraw=line')}${jobsMark(s)}${lineMarks(s)}${promptText(s)}`,
+    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${editorMark(s)}${jobsMark(s)}${lineMarks(s)}${drawMark(s)}${promptText(s)}`,
   );
 }
 
@@ -270,20 +275,27 @@ function stopJob(s: FakeSession, payload: string) {
   framed(s, () => out(s, jobsMark(s)));
 }
 
+/** The prompt drawn again where the line starts, with the line (readline's redraw). */
+function drawPromptAgain(s: FakeSession) {
+  // Termwire's prompt in editor mode: all of it, from its first row (the chips' rows above).
+  if (s.chips && editorMode(s)) {
+    out(s, `\x1b[2A\r${drawMark(s)}\x1b[K\r\n\x1b[K\r\n\x1b[K${OSC('133;B')}${s.line}`);
+    return;
+  }
+  out(s, `\r\x1b[K${drawMark(s)}${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
+}
+
 /**
- * PowerShell's script on its key (`PROMPT_REDRAW_KEY`): PSReadLine's `InvokePrompt` draws all of
- * the prompt, marks included, on a line of its own where the console's cursor is, then the line.
+ * The key the scripts in editor mode bind to reporting the line (`TAKE_KEY`): its text, with
+ * the nonce, then the line emptied and the prompt drawn again (as bash does).
  */
-function redrawPrompt(s: FakeSession) {
-  framed(s, () => {
-    if ((s.screen?.cursor().x ?? 0) > 0) out(s, '\r\n');
-    const at = s.cursor;
-    out(s, OSC('633;D'));
-    prompt(s);
-    s.cursor = s.line.length;
-    if (s.line) redrawLine(s);
-    if (at < s.line.length) moveTo(s, at);
-  });
+function takeLine(s: FakeSession) {
+  const text = s.line.replace(/\\/g, '\\x5c').replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a');
+  s.line = '';
+  s.cursor = 0;
+  s.row = 0;
+  out(s, `\r\x1b[K\r${OSC(`633;P;Line=${s.nonce};${text}`)}`);
+  drawPromptAgain(s);
 }
 
 /** Hosts whose shell has no integration of its own (a quick connection and a saved host). */
@@ -823,14 +835,17 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (/[A-Za-z~]/.test(ch) && ch !== '[') {
         s.escape = false;
         const editing = s.sudo === null && !s.follow;
-        // The key PowerShell's integration binds to drawing the prompt again.
-        if (s.seq === '[24;8~' && s.marks && s.screen && s.prompted) redrawPrompt(s);
         // The key that stops a background job: its id and signal follow.
-        else if (s.seq === (s.screen ? '[23;8~' : '[2428~') && s.marks && s.prompted)
-          s.stopping = '';
-        // The key the integration binds to drawing the line again.
-        else if (s.seq === '[2425~' && s.marks)
-          out(s, `\r\x1b[K\r${jobsMark(s)}${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
+        if (s.seq === (s.screen ? '[23;8~' : '[2428~') && s.marks && s.prompted) s.stopping = '';
+        // The keys of editor mode: the line reported and emptied, or emptied.
+        else if (s.seq === '[2429~' && s.marks && editorMode(s) && editing) takeLine(s);
+        else if (s.seq === '[2430~' && s.marks && editorMode(s) && editing) {
+          if (s.line) {
+            s.line = '';
+            s.cursor = 0;
+            redrawLine(s);
+          }
+        }
         // The key bash's integration binds to a new line in the command (quoted-insert).
         else if (s.seq === '[2426~' && s.marks && !s.screen && editing) insert(s, '\n');
         else if (s.seq === '[D' && editing && s.cursor > 0) moveTo(s, s.cursor - 1);
@@ -892,13 +907,18 @@ export function mockConptyPaints(): number {
  * Hands the newest session to a test, which plays a shell's exact output (e.g. zsh's, which the
  * fake shell does not imitate) with `write`; what is typed from then on collects in `keys`.
  */
-export function mockScriptedShell(): { keys: string[]; write: (text: string) => void } | null {
+export function mockScriptedShell(): {
+  keys: string[];
+  write: (text: string) => void;
+  nonce: string;
+} | null {
   const s = [...sessions.values()].at(-1);
   if (!s) return null;
   const keys: string[] = [];
   s.scripted = keys;
   return {
     keys,
+    nonce: s.nonce,
     write: (text) => {
       send(s, text);
     },
@@ -926,7 +946,7 @@ export function mockSessionResize(args: Record<string, unknown>): null {
   }
   setTimeout(() => {
     if (!alive() || !s.prompted || !s.marks || s.tmux || s.follow || s.sudo !== null) return;
-    out(s, `\r\x1b[K${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
+    drawPromptAgain(s);
   }, 30);
   return null;
 }

@@ -190,18 +190,19 @@ test('↑ at an empty prompt opens the command history above it', async ({ page,
   const options = popup.getByRole('option');
   const live = page.locator('.vp-live');
 
-  // With a command typed, ↑ stays the shell's.
+  // With a command typed, ↑ steps back through the commands run, as in bash.
   await page.keyboard.type('ls');
   await page.keyboard.press('ArrowUp');
   await expect(popup).toBeHidden();
-  await expect.poll(() => promptLine(page)).toBe('ls');
+  await expect.poll(() => promptLine(page)).toBe('echo beta');
   await page.keyboard.press('Control+u');
   await expect.poll(() => promptLine(page)).toBe('');
-  // Nor in a command of several lines, even with its lines empty.
+  // Nor in a command of several lines, even with its lines empty (↑ goes up a line in it).
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.press('ArrowUp');
   await expect(popup).toBeHidden();
-  await page.keyboard.press('Control+u');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Backspace');
   await expect.poll(() => promptLine(page)).toBe('');
 
   // At an empty prompt it opens the history above the prompt (pinned to the bottom), the
@@ -1193,14 +1194,14 @@ for (const platform of ['linux', 'windows'] as const) {
     expect(moved).toEqual([]);
     expectCaretStill(samples, (s) => s.card);
 
-    // Enter on an empty line (PowerShell's integration marks it as a command): the caret is
-    // back where it was, the live part as it was.
+    // Enter on an empty line (PowerShell's integration marks it as a command; at bash's prompt,
+    // edited in the app, it does nothing): the caret is back where it was, the live part as it
+    // was.
     const count = await cards.count();
     stop = await sampleLive(page, '');
     await page.keyboard.press('Enter');
-    // bash keeps the prompt as a card of its own.
-    if (platform === 'linux') await expect(cards).toHaveCount(count + 1);
     await page.waitForTimeout(400);
+    if (platform === 'linux') await expect(cards).toHaveCount(count);
     samples = await stop();
     const before = samples[0];
     expect(before.caret).not.toBeNull();
@@ -1345,12 +1346,9 @@ test('output of a background job is a block of its own', async ({ page, isMobile
   await expect(cards.filter({ hasText: '(sleep 1; echo build finished) &' })).toHaveCount(1);
   // Typed before the job prints: the line stays at the prompt, under the job's block.
   await page.keyboard.type('git st');
-  // The job's block (it ended as it printed: reported right after its output).
   const background = page.locator('[data-kind="background"]');
-  await expect(background).toHaveText(
-    /^\(sleep 1; echo build finished\)Background job.*build finished$/,
-  );
-  // The shell drew the line again under the job's output.
+  await expect(background).toHaveText('build finished');
+  // The prompt was drawn again under the job's output, with the line typed.
   await expect.poll(() => text(page)).toMatch(/build finished\n\S*deploy@router:~\$ git st\s*$/);
   await page.screenshot({ path: 'test-results/background-block.png' });
   await page.keyboard.type('atus\r');
@@ -1363,13 +1361,11 @@ test('output of a background job is a block of its own', async ({ page, isMobile
     els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
   );
   expect(kinds[0]).toMatch(/^command:.*echo build finished/);
-  expect(kinds[1]).toMatch(
-    /^background:\(sleep 1; echo build finished\)Background job.*build finished$/,
-  );
+  expect(kinds[1]).toBe('background:build finished');
   expect(kinds[2]).toMatch(/^command:.*git status/);
 });
 
-test('output of a background job is a block of its own in PowerShell', async ({
+test('PowerShell shows output of a background job where it comes, as a terminal does', async ({
   page,
   isMobile,
 }) => {
@@ -1378,29 +1374,14 @@ test('output of a background job is a block of its own in PowerShell', async ({
   const cards = page.getByTestId('block-card');
   await page.keyboard.type('(sleep 1; echo build finished) &\r');
   await expect(cards.filter({ hasText: 'echo build finished' })).toHaveCount(1);
-  await page.keyboard.type('git st');
-  const background = page.locator('[data-kind="background"]');
-  await expect(background).toHaveText(
-    /^\(sleep 1; echo build finished\)Background job.*build finished$/,
-  );
-  // PowerShell drew its prompt again under the job's output, with the line typed.
-  await expect.poll(() => text(page)).toMatch(/build finished\n[\s\S]*git st\s*$/);
-  await page.keyboard.type('atus\r');
-  const command = cards.filter({ hasText: 'git status' });
-  await expect(command).toHaveCount(1);
-  await expect(command).not.toContainText('build finished');
-  const kinds = await cards.evaluateAll((els) =>
-    els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
-  );
-  expect(kinds[0]).toMatch(/^command:.*echo build finished/);
-  expect(kinds[1]).toMatch(
-    /^background:\(sleep 1; echo build finished\)Background job.*build finished$/,
-  );
-  expect(kinds[2]).toMatch(/^command:.*git status/);
+  await expect.poll(() => text(page)).toContain('build finished');
+  await page.keyboard.type('git status\r');
+  await expect(cards.filter({ hasText: 'git status' })).toHaveCount(1);
+  await expect(page.locator('[data-kind="background"]')).toHaveCount(0);
 });
 
 for (const platform of ['linux', 'windows'] as const) {
-  test(`a running background job is pinned with its output and can be stopped (${platform})`, async ({
+  test(`a running background job is pinned and can be stopped (${platform})`, async ({
     page,
     isMobile,
   }) => {
@@ -1412,35 +1393,28 @@ for (const platform of ['linux', 'windows'] as const) {
     const job = page.getByTestId('job');
     await expect(job).toHaveCount(1);
     await expect(job).toContainText('dev-server');
-    // Its output stays in its block: none between the commands, also a line written while a
-    // command is typed. (Not timed to come just as Enter is pressed: then it lands on the line
-    // typed on, as in any terminal.)
     await expect.poll(() => text(page), { intervals: [20] }).toContain('dev server ready');
-    await page.waitForTimeout(300);
-    await page.keyboard.type('echo');
-    await expect.poll(() => text(page), { intervals: [5] }).toContain('GET /page/2');
-    await page.keyboard.type(' hi\r');
-    await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
-    await page.waitForTimeout(2500);
-    await expect(page.locator('[data-kind="background"]')).toHaveCount(0);
-    await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('GET /page');
-    // Opened, it shows what the job wrote.
-    await job.getByTestId('job-toggle').click();
-    await expect(job.getByTestId('job-output')).toContainText('dev server ready on :5173');
-    await expect(job.getByTestId('job-output')).toContainText('GET /page/4 200');
+    if (platform === 'linux') {
+      // What it writes until the next command is one block, also a line written while a
+      // command is typed; none of it in the command's block.
+      await page.waitForTimeout(300);
+      await page.keyboard.type('echo');
+      await expect.poll(() => text(page), { intervals: [5] }).toContain('GET /page/2');
+      await page.keyboard.type(' hi\r');
+      await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
+      await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('GET /page');
+      const kinds = await cards.evaluateAll((els) =>
+        els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
+      );
+      const at = kinds.findIndex((k) => /^command:.*dev-server &/.test(k));
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(kinds[at + 1]).toMatch(/^background:dev server ready on :5173.*GET \/page\/2 200/);
+      expect(kinds[at + 2]).toMatch(/^command:.*echo hi/);
+    }
     await page.screenshot({ path: `test-results/background-job-${platform}.png` });
-    // Stopped: no longer pinned, and its block follows the command that started it.
+    // Stopped: no longer pinned.
     await job.getByTestId('job-stop').click();
     await expect(job).toHaveCount(0);
-    const kinds = await cards.evaluateAll((els) =>
-      els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
-    );
-    const at = kinds.findIndex((k) => /^command:.*dev-server &/.test(k));
-    expect(at).toBeGreaterThanOrEqual(0);
-    expect(kinds[at + 1]).toMatch(/^background:dev-server.*dev server ready on :5173/);
-    expect(kinds[at + 2]).toMatch(/^command:.*echo hi/);
-    expect(kinds.filter((k) => k.includes('GET /page'))).toHaveLength(1);
-    // The line typed meanwhile is kept.
     await page.keyboard.type('echo done\r');
     await expect(cards.filter({ hasText: 'echo done' })).toHaveCount(1);
   });
@@ -1448,9 +1422,10 @@ for (const platform of ['linux', 'windows'] as const) {
 
 /**
  * Plays zsh with Termwire's scripts (`crates/term-intel/scripts/zsh.zsh`), which the fake shell
- * does not imitate, in a local terminal on macOS: its prompt (empty lines, then the line typed
- * on), the redraw key's answer, and `pnpm dev &`, whose job prints while the next prompt is
- * still being drawn, again at that prompt, and then ends, reported by zsh's notice.
+ * does not imitate, in a local terminal on macOS, in editor mode: its prompt (empty lines, then
+ * the line typed on, each drawing marked), the keys the app sends, and `pnpm dev &`, whose job
+ * prints while the next prompt is still being worked out, again at that prompt, and then ends,
+ * reported by zsh's notice with the prompt drawn again under it.
  */
 async function playZsh(page: Page) {
   await page.goto('/?platform=macos&prompt=termwire');
@@ -1461,29 +1436,41 @@ async function playZsh(page: Page) {
   await page.evaluate(() => {
     const shell = (
       window as unknown as {
-        __mockScriptedShell: () => { keys: string[]; write: (text: string) => void } | null;
+        __mockScriptedShell: () => {
+          keys: string[];
+          write: (text: string) => void;
+          nonce: string;
+        } | null;
       }
     ).__mockScriptedShell();
     if (!shell) throw new Error('no session');
-    const { keys, write } = shell;
+    const { keys, write, nonce } = shell;
     const ESC = '\x1b';
     const OSC = (body: string) => `${ESC}]${body}\x07`;
     let jobs = '';
-    // The prompt: Termwire's (two empty lines for its chips), drawn with `ESC[J` from its start.
-    const ps1 = () => `\r${ESC}[0m${ESC}[J\r\n\r\n${OSC('133;B')}${ESC}[K`;
+    // The prompt: Termwire's (two empty lines for its chips), drawn with `ESC[J` from its start,
+    // each drawing marked.
+    const ps1 = () => `\r${ESC}[0m${ESC}[J${OSC('133;P;k=i')}\r\n\r\n${OSC('133;B')}${ESC}[K`;
     // precmd: the end of the command and the prompt's marks; the context (git) comes last, and
     // takes a while in a large repository.
     const precmd = (exit?: number) =>
-      `${exit === undefined ? '' : OSC(`133;D;${String(exit)}`)}${OSC('7;file://localhost/Users/you')}${OSC('133;A')}${OSC('633;P;Redraw=prompt')}${OSC('633;P;Newline=key')}${OSC(`633;P;Jobs=${jobs}`)}${OSC('633;P;Shell=zsh')}`;
+      `${exit === undefined ? '' : OSC(`133;D;${String(exit)}`)}${OSC('7;file://localhost/Users/you')}${OSC('133;A')}${OSC(`633;P;Editor=${nonce}`)}${OSC('633;P;Newline=key')}${OSC(`633;P;Jobs=${jobs}`)}${OSC('633;P;Shell=zsh')}`;
     const context = OSC('633;P;Git=main');
     write(`\r\n${precmd()}${context}${ps1()}`);
     let line = '';
     const later = (ms: number, text: string) => setTimeout(() => write(text), ms);
+    // What the app sends, a key or a sequence at a time.
+    // eslint-disable-next-line no-control-regex
+    const split = (data: string) => data.match(/\x1b\[\d+~|[\s\S]/g) ?? [];
     setInterval(() => {
-      for (const key of keys.splice(0)) {
-        if (key === '\x1b[2425~') {
-          // The scripts' widget: the jobs, then `zle reset-prompt`, up to the prompt's start.
-          write(`${OSC(`633;P;Jobs=${jobs}`)}\r${ESC}[2A${ps1().slice(1)}${line}`);
+      for (const key of keys.splice(0).flatMap(split)) {
+        if (key === '\x1b[2430~') {
+          // The scripts' key that empties the line (nothing to draw: it is empty here).
+          line = '';
+        } else if (key === '\x1b[2429~') {
+          // The line reported and emptied, the prompt drawn again.
+          write(`${OSC(`633;P;Line=${nonce};${line}`)}\r${ESC}[2A${ps1().slice(1)}`);
+          line = '';
         } else if (key === '\r') {
           const cmd = line;
           line = '';
@@ -1708,9 +1695,9 @@ test('the prompt never covers the output of the blocks above it', async ({ page,
   const live = page.locator('.vp-live');
   await expect(live).not.toHaveClass(/vp-live-floating/);
 
-  // Enter on an empty line makes a block of its own each time; the prompt stays clear of them.
+  // A few short commands, each a block of its own; the prompt stays clear of them.
   const count = await cards.count();
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
+  for (let i = 0; i < 3; i++) await page.keyboard.type(`echo ${String(i)}\r`);
   await expect(cards).toHaveCount(count + 3);
   await expect.poll(() => promptClear(page)).toBe('');
 
@@ -2303,6 +2290,7 @@ test('a click in the command moves the cursor there; dragging still selects', as
   await openRouter(page);
   const row = async (match: RegExp) => (await screenRows(page)).find((r) => match.test(r));
   await page.keyboard.type('echo abcdef');
+  await expect.poll(() => row(/echo abcdef/)).toBeTruthy();
   // Between `c` and `d`.
   let p = await cellPoint(page, 'abcdef', 3);
   await page.mouse.click(p.x, p.y);
@@ -2327,6 +2315,7 @@ test('a click in the command moves the cursor there; dragging still selects', as
 
   // A drag selects (typing then replaces the selection); a click after it moves the cursor.
   await page.keyboard.type('echo selectme');
+  await expect.poll(() => row(/echo selectme/)).toBeTruthy();
   const from = await cellPoint(page, 'selectme', 0);
   const to = await cellPoint(page, 'selectme', 8);
   await page.mouse.move(from.x - from.cell * 0.1, from.y);
@@ -2336,6 +2325,7 @@ test('a click in the command moves the cursor there; dragging still selects', as
   await page.keyboard.type('Y');
   await expect.poll(() => row(/echo [YQ]/)).toMatch(/echo Y\s*$/);
   await page.keyboard.type('ok');
+  await expect.poll(() => row(/echo Yok/)).toBeTruthy();
   const sel = await cellPoint(page, 'Yok', 1);
   await page.mouse.move(sel.x - sel.cell * 0.1, sel.y);
   await page.mouse.down();
@@ -2400,7 +2390,7 @@ async function livePart(page: Page) {
   });
 }
 
-test('Enter on an empty line of Termwire’s prompt is a block of its own (bash)', async ({
+test('Enter on an empty line of Termwire’s prompt does nothing (bash)', async ({
   page,
   isMobile,
 }) => {
@@ -2412,9 +2402,9 @@ test('Enter on an empty line of Termwire’s prompt is a block of its own (bash)
   await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
   const before = await cards.count();
   await page.keyboard.press('Enter');
-  await expect(cards).toHaveCount(before + 1);
   await page.keyboard.press('Enter');
-  await expect(cards).toHaveCount(before + 2);
+  await page.waitForTimeout(300);
+  await expect(cards).toHaveCount(before);
   // The prompt keeps its chips.
   await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
 });
