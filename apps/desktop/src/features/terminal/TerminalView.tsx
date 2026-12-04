@@ -118,6 +118,7 @@ import {
 } from './blocks';
 import { Composer } from './Composer';
 import { attachPromptEditor, type PromptEditor } from './promptEditor';
+import { selectKey } from './lineEditor';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
 import { EditBellFilter } from './bell';
 import { isZoomWheel, WheelZoom } from './wheelZoom';
@@ -1227,6 +1228,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       onPromptMoved: (b, input) => moveChips(b, input),
     });
     blockViewRef.current = blockView;
+    /** Shows the selection of the command edited in the app (set below, with the keys). */
+    let showEditorSelection: () => void = () => undefined;
     const promptEditor = attachPromptEditor(term, {
       send: sendRaw,
       nonce: () => nonceRef.current,
@@ -1262,6 +1265,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         aiArmedRef.current = false;
         jumpToPromptRef.current();
       },
+      onChange: () => showEditorSelection(),
     });
     promptEditorRef.current = promptEditor;
     // Block rendering hides the caret where it does not belong (see `BlockView.caretHidden`).
@@ -1532,9 +1536,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     /** A selection made with the keyboard: its fixed and moving ends, as offsets into the line. */
     let keySel: { anchor: number; focus: number } | null = null;
     let selecting = false;
+    /** The terminal shows the selection of the command edited in the app. */
+    let editorSelShown = false;
     term.onSelectionChange(() => {
-      if (!selecting) keySel = null;
+      if (selecting) return;
+      keySel = null;
+      // Selected with the mouse: the command's own selection goes.
+      editorSelShown = false;
+      promptEditorRef.current?.deselect();
     });
+    /** The command is edited in the app, or is about to be (what was typed ahead is taken). */
+    const appEdits = () => {
+      const state = promptEditorRef.current?.state();
+      return state === 'editing' || state === 'taking';
+    };
     /** Shows the part of the command between offsets `a` and `b` as selected. */
     const showSelection = (p: PromptLine, a: number, b: number) => {
       const from = Math.min(a, b);
@@ -1548,8 +1563,28 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       selecting = false;
     };
+    showEditorSelection = () => {
+      const sel = promptEditorRef.current?.selection();
+      const p = sel ? promptLine() : null;
+      if (sel && p) {
+        showSelection(p, sel.anchor, sel.focus);
+        editorSelShown = true;
+      } else if (editorSelShown) {
+        editorSelShown = false;
+        selecting = true;
+        term.clearSelection();
+        selecting = false;
+      }
+    };
     /** The selected part of the command, if the selection (keyboard or mouse) lies inside it. */
     const selectionInLine = (p: PromptLine): LineSelection | null => {
+      const edited = promptEditorRef.current?.selection();
+      if (edited) {
+        return {
+          start: Math.min(edited.anchor, edited.focus),
+          end: Math.max(edited.anchor, edited.focus),
+        };
+      }
       if (!term.hasSelection()) return null;
       if (keySel) {
         const start = Math.min(keySel.anchor, keySel.focus);
@@ -1570,6 +1605,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
     /** Selects the command being typed, or everything when there is none. */
     const selectInput = () => {
+      if (appEdits()) {
+        send(selectKey('all'));
+        return;
+      }
       const p = promptLine();
       // A command of empty lines is one too (Delete takes them away).
       if (!p?.input.line) {
@@ -1586,11 +1625,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const editing = () => useKeymap.getState().apple || settingsRef.current.editorShortcuts;
     /** Deletes the selected part of the command (as Backspace presses). */
     const deleteSelection = (p: PromptLine, sel: LineSelection) => {
-      const keys = deleteSelectionKeys(p.input, sel);
+      // The command edited in the app deletes its own selection with Backspace.
+      const keys = promptEditorRef.current?.selection()
+        ? '\x7f'
+        : deleteSelectionKeys(p.input, sel);
       keySel = null;
-      term.clearSelection();
       ac.noteInput(keys, { toEnd: sel.end >= p.input.line.length });
       send(keys);
+      // After the keys: clearing it drops the line editor's selection too.
+      term.clearSelection();
     };
     term.attachCustomKeyEventHandler((e) => {
       // Hint mode or copy mode: every key is theirs.
@@ -1742,11 +1785,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // The command at the prompt edits like a text field: Shift with the arrows, Home and End
       // selects in it (see selectionKey); typing replaces the selection, Backspace and Delete
       // remove it, Ctrl+X (⌘X) cuts it and Escape drops it.
+      const step = editing() ? selectionKey(e, apple) : null;
+      if (step && appEdits()) {
+        // Selected by the line editor, in order with the keys before it (even those it has
+        // not seen yet), and shown once it has (`showEditorSelection`).
+        send(selectKey(step.by, step.dir));
+        e.preventDefault();
+        return false;
+      }
       const p = editing() ? promptLine() : null;
       if (p) {
         const { line, cursor } = p.input;
         const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-        const step = selectionKey(e, apple);
         if (step) {
           const anchor = keySel?.anchor ?? cursor;
           const from = keySel?.focus ?? cursor;

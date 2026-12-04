@@ -33,6 +33,21 @@ const PASTE_END = '\x1b[201~';
 /** The key the app sends on Shift+Enter (see `NEWLINE_KEY`). */
 const NEWLINE = '\x1b[2426~';
 
+/** How far a selection key moves the cursor (`all` selects the whole command). */
+export type SelectBy = 'char' | 'word' | 'line' | 'all';
+
+/**
+ * The key the app sends to select in the command (Shift with an arrow, Home or End, select
+ * all): `ESC [2431;<n>~`, which no keyboard sends. Only the line editor reads it, so the
+ * selection is made in order with the keys around it, even before the line is known.
+ */
+export function selectKey(by: SelectBy, dir: -1 | 1 = 1): string {
+  const n = { char: 1, word: 3, line: 5, all: 7 }[by] + (by === 'all' || dir < 0 ? 0 : 1);
+  return `\x1b[2431;${String(n)}~`;
+}
+// eslint-disable-next-line no-control-regex
+const SELECT = /^\x1b\[2431;([1-7])~$/;
+
 interface Snapshot {
   text: string;
   cursor: number;
@@ -50,6 +65,8 @@ export class LineEditor {
   private goal: number | null = null;
   /** In a bracketed paste: what came of it so far (it may come in several writes). */
   private pasting: string | null = null;
+  /** The fixed end of the selection (the cursor is the other), if there is one. */
+  private anchor: number | null = null;
 
   constructor(private readonly opts: LineEditorOptions = {}) {}
 
@@ -61,6 +78,18 @@ export class LineEditor {
     this.cursor = Math.max(0, Math.min(cursor, text.length));
     this.back = 0;
     this.draft = null;
+    this.anchor = null;
+  }
+
+  /** The selected part of the command: where it was started and where the cursor is. */
+  selection(): { anchor: number; focus: number } | null {
+    const { anchor, cursor } = this;
+    return anchor === null || anchor === cursor ? null : { anchor, focus: cursor };
+  }
+
+  /** Drops the selection (another one was made with the mouse). */
+  deselect(): void {
+    this.anchor = null;
   }
 
   /** Empties the line (Ctrl+C, a command sent). */
@@ -72,6 +101,7 @@ export class LineEditor {
     this.draft = null;
     this.goal = null;
     this.pasting = null;
+    this.anchor = null;
   }
 
   /** Handles keys as a terminal sends them; returns what else they asked for. */
@@ -93,12 +123,21 @@ export class LineEditor {
       if (ch === '\x1b') {
         const seq = escapeAt(data, i);
         i += seq.length;
-        this.escape(seq);
+        const select = SELECT.exec(seq);
+        if (select) this.select(Number(select[1]));
+        else if (seq === '\x1b[3~' && this.dropSelected()) continue;
+        else {
+          // A paste or a new line replaces the selection (see `insert`); other keys end it.
+          if (seq !== PASTE_START && seq !== NEWLINE) this.anchor = null;
+          this.escape(seq);
+        }
         continue;
       }
       const code = ch.charCodeAt(0);
       if (code < 0x20 || code === 0x7f) {
         i++;
+        if ((ch === '\x7f' || ch === '\b') && this.dropSelected()) continue;
+        this.anchor = null;
         const before = actions.length;
         this.control(ch, actions);
         const done = actions[before];
@@ -143,8 +182,41 @@ export class LineEditor {
   private insert(raw: string): void {
     const s = sanitize(raw);
     if (!s) return;
+    const sel = this.selection();
+    this.anchor = null;
     const { text, cursor } = this;
+    if (sel) {
+      // Typing over a selection replaces it.
+      const a = Math.min(sel.anchor, sel.focus);
+      const b = Math.max(sel.anchor, sel.focus);
+      this.edit(text.slice(0, a) + s + text.slice(b), a + s.length);
+      return;
+    }
     this.edit(text.slice(0, cursor) + s + text.slice(cursor), cursor + s.length);
+  }
+
+  /** A selection key (see `selectKey`): the cursor moves, the selection's start stays. */
+  private select(n: number): void {
+    const { text, cursor } = this;
+    if (n === 7) {
+      this.anchor = 0;
+      this.move(text.length);
+      return;
+    }
+    this.anchor ??= cursor;
+    const forward = n % 2 === 0;
+    if (n <= 2) this.move(stepGrapheme(text, cursor, forward ? 1 : -1));
+    else if (n <= 4) this.move(forward ? nextWordStart(text, cursor) : prevWordStart(text, cursor));
+    else this.move(forward ? text.length : 0);
+  }
+
+  /** Deletes the selection, if there is one (Backspace or Delete over it). */
+  private dropSelected(): boolean {
+    const sel = this.selection();
+    this.anchor = null;
+    if (!sel) return false;
+    this.deleteRange(sel.anchor, sel.focus);
+    return true;
   }
 
   private deleteRange(from: number, to: number, keep = false): void {

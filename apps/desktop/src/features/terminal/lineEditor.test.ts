@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { acceptKeys } from './autocomplete/controller';
 import { deleteSelectionKeys, NEWLINE_KEY } from './keys';
-import { drawLine, LineEditor } from './lineEditor';
+import { drawLine, LineEditor, selectKey } from './lineEditor';
 
 const typed = (keys: string, history?: string[]) => {
   const e = new LineEditor(history ? { history: () => history } : {});
@@ -125,6 +125,40 @@ describe('LineEditor', () => {
     e.set('x\x1b[201~\ry');
     expect(e.text).toBe('x[201~y');
     expect(drawLine('a\x1b]0;t\x07\x9bb', 0, 0)).toBe('\x1b[J\x1b7a]0;tb\x1b8');
+  });
+});
+
+describe('LineEditor selection', () => {
+  it('selects with the keys the app sends, and typing or Backspace replaces what is selected', () => {
+    let r = typed(`echo hello${selectKey('char', -1)}${selectKey('char', -1)}`);
+    expect(r.e.selection()).toEqual({ anchor: 10, focus: 8 });
+    r.e.feed('p!');
+    expect(r.e.text).toBe('echo help!');
+    expect(r.e.selection()).toBeNull();
+
+    r = typed(`echo hello world${selectKey('word', -1)}\x7f`);
+    expect(r.e.text).toBe('echo hello ');
+    r = typed(`echo hi\x01${selectKey('word', 1)}\x1b[3~`);
+    expect(r.e.text).toBe('hi');
+    r = typed(`echo hi${selectKey('line', -1)}ls`);
+    expect(r.e.text).toBe('ls');
+    r = typed(`a${NEWLINE_KEY}b${selectKey('all')}`);
+    expect(r.e.selection()).toEqual({ anchor: 0, focus: 3 });
+  });
+
+  it('replaces the selection with a paste or a new line, and drops it on other keys', () => {
+    let r = typed(`echo hi${selectKey('char', -1)}${selectKey('char', -1)}\x1b[200~yo\x1b[201~`);
+    expect(r.e.text).toBe('echo yo');
+    r = typed(`echo hi${selectKey('line', -1)}${NEWLINE_KEY}`);
+    expect(r.e.text).toBe('\n');
+    r = typed(`echo hi${selectKey('char', -1)}\x1b[D`);
+    expect(r.e.selection()).toBeNull();
+    r.e.feed('x');
+    expect(r.e.text).toBe('echo xhi');
+    r = typed(`echo hi${selectKey('char', -1)}`);
+    r.e.deselect();
+    r.e.feed('\x7f');
+    expect(r.e.text).toBe('echo i');
   });
 });
 

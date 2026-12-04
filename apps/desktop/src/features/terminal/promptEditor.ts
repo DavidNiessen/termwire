@@ -85,6 +85,10 @@ export interface PromptEditor {
   put: (text: string, run: boolean) => boolean;
   /** The command being edited here, or `null` when the shell has the keys. */
   line: () => { text: string; cursor: number } | null;
+  /** The selected part of the command edited (made with `selectKey`), as offsets. */
+  selection: () => { anchor: number; focus: number } | null;
+  /** Drops that selection. */
+  deselect: () => void;
   state: () => EditorState;
   /** Draws the line again (after a resize). */
   refresh: () => void;
@@ -609,6 +613,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       return true;
     },
     line: () => (state === 'editing' ? { text: editor.text, cursor: editor.cursor } : null),
+    selection: () => (state === 'editing' ? editor.selection() : null),
+    deselect: () => editor.deselect(),
     state: () => state,
     refresh: redraw,
     end: () => {
