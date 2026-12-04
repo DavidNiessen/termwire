@@ -127,6 +127,14 @@ describe('block view', () => {
     expect(s.t.buffer.active.getLine(0)?.translateToString(true)).toBe('Welcome');
   });
 
+  it('shows cards for prompts marked with OSC 633, as PowerShell marks them', async () => {
+    const s = setup();
+    await s.write(`Welcome\r\n\x1b]633;A\x07PS> \x1b]633;B\x07`);
+    expect(s.view.mode()).toBe('blocks');
+    expect(s.cards.map((c) => [c.kind, c.outputText])).toEqual([['text', 'Welcome']]);
+    expect(s.shown()).toBe('PS>');
+  });
+
   it('shows the empty lines of the command under the cursor gone up', async () => {
     let end: number | null = null;
     const s = setup(8, { inputEnd: () => end });

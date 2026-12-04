@@ -453,7 +453,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     }
     return false;
   };
+  // PowerShell's integration marks its prompts with OSC 633, bash's and zsh's with OSC 133.
   disposables.push(term.parser.registerOscHandler(133, onMark));
+  disposables.push(term.parser.registerOscHandler(633, onMark));
   disposables.push(
     term.parser.registerCsiHandler({ final: 'J' }, (params) => {
       if (params[0] === 3 && mode() === 'blocks') clear();
