@@ -874,6 +874,55 @@
   top: var(--vp-cover, 0px);
 }
 
+/*
+ * The command edited in the app (features/terminal/inputBox.ts): a layer over the terminal's
+ * cells, not part of its grid. Clicks and selections go to the terminal under it.
+ */
+.tw-input-box {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: visible;
+  white-space: pre;
+}
+.tw-input-box-cell,
+.tw-input-box-caret {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: visible;
+}
+.tw-input-box-caret.tw-caret-block {
+  background: var(--tw-caret);
+  color: var(--tw-caret-accent);
+}
+.tw-input-box-caret.tw-caret-outline {
+  outline: 1px solid var(--tw-caret);
+  outline-offset: -1px;
+}
+.tw-input-box-caret.tw-caret-bar {
+  border-left: 2px solid var(--tw-caret);
+}
+.tw-input-box-caret.tw-caret-underline {
+  border-bottom: 2px solid var(--tw-caret);
+}
+.tw-input-box-caret.tw-caret-none {
+  display: none;
+}
+.tw-input-box-caret.tw-caret-blink {
+  animation: tw-caret-blink 1.2s step-end infinite;
+}
+@keyframes tw-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tw-input-box-caret.tw-caret-blink {
+    animation: none;
+  }
+}
+
 /* A command that does not exist: a dashed red underline (inputHighlight.ts). */
 .terminal-host .tw-input-error {
   pointer-events: none;
