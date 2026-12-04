@@ -507,6 +507,22 @@ fn rebuild_from_stored_metadata() {
     assert_eq!(key_flags::from_requirements(false, true), 0x04);
 }
 
+/// A certificate whose type is `-cert-v01@...` parses, but ssh-key panics when it encodes it
+/// again (found by the `fido2_auth_data` fuzz target).
+#[test]
+fn public_key_with_an_invalid_certificate_type_is_rejected() {
+    let blob = BASE64
+        .decode(
+            "AAAAEC1jZXJ0LXYwMUAMAAAAAzoAAAAAAAAAAAAAAAAmAAAAAAAAAQAAAAQAAAAAAAAAAAAAtwAAALSLi4uL\
+             AAAAAAAAAAAAAAAAAAAAAAAAAAAmAAAACgBydC1ADAAAAAAAAAAAAAAAAAAACAWAAAAAAAAAAAEAAAAAAABh\
+             AAAAB3NzaC1yc2EAAAAAAAsiysrKysrKysrKZWNkc2Etc2hhMi1uaXN0cDM4NC1jZXJ0LXYwMUBvcGVuc3No\
+             LmNvbcrKysrKysrKysrKysrKysrK4wYQ6P8AAAAAbWNlcg==",
+        )
+        .unwrap();
+    let public = PublicKey::from_bytes(&blob).unwrap();
+    assert!(SkKey::from_public_key(&public, 1, vec![1]).is_err());
+}
+
 /// Emulates a WebAuthn client + authenticator: signs `authData || SHA256(clientData)`.
 fn emulate_webauthn_assertion(
     signing_key: &p256::ecdsa::SigningKey,

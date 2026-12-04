@@ -42,6 +42,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use sha2::{Digest as _, Sha256};
 use ssh_key::PublicKey;
+use ssh_key::public::KeyData;
 use zeroize::Zeroizing;
 
 use crate::ecdsa::EcdsaP256Signature;
@@ -236,6 +237,14 @@ impl SkKey {
     /// [`PublicKey::from_openssh`]), flags and the key handle stored in the vault.
     pub fn from_public_key(public_key: &PublicKey, flags: u8, key_handle: Vec<u8>) -> Result<Self> {
         const WHAT: &str = "security key public key";
+        // Check the key type before encoding: ssh-key 0.7.0-rc.12 parses certificates with an
+        // invalid type name (`-cert-v01@...`) and then panics when it encodes them again.
+        if !matches!(
+            public_key.key_data(),
+            KeyData::SkEd25519(_) | KeyData::SkEcdsaSha2NistP256(_)
+        ) {
+            return Err(Error::malformed(WHAT, "not a security key (sk-*) key"));
+        }
         let blob = public_key.to_bytes()?;
         let mut r = Reader::new(&blob, WHAT);
         let algorithm = SkAlgorithm::from_ssh_name(r.string()?)
