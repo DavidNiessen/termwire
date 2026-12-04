@@ -66,7 +66,8 @@ export function SettingsView({
   const { t } = useTranslation();
   const bp = useBreakpoint();
   const platform = usePlatform();
-  // Over an effect or a picture the list sits on a panel, like the cards beside it.
+  // Over an effect or a picture the list sits on a panel, like the cards beside it. Its corners
+  // are as round as the pills inside (18px) plus its padding (8px), so they nest evenly.
   const busy = isBusy(useActiveTheme());
   const [section, setSection] = useState<Section>(
     () => useSettingsTarget.getState().target?.section ?? 'appearance',
@@ -179,7 +180,7 @@ export function SettingsView({
             bp === 'phone'
               ? 'flex gap-1 overflow-x-auto px-4 pt-4'
               : busy
-                ? 'bg-surface-2 border-border glass glass-edge mt-6 ml-4 flex max-h-[calc(100%-3rem)] w-56 shrink-0 flex-col gap-1 self-start overflow-y-auto rounded-[var(--radius-card)] border p-2 pt-3 sm:ml-6'
+                ? 'bg-surface-2 border-border glass glass-edge mt-6 ml-4 flex max-h-[calc(100%-3rem)] w-56 shrink-0 flex-col gap-1 self-start overflow-y-auto rounded-[26px] border p-2 sm:ml-6'
                 : 'flex w-56 shrink-0 flex-col gap-1 pt-6 pr-2 pl-4 sm:pl-6',
           )}
         >
