@@ -154,7 +154,8 @@ export class LineEditor {
   }
 
   private lineStart(at = this.cursor): number {
-    return this.text.lastIndexOf('\n', at - 1) + 1;
+    // Not `lastIndexOf` from -1: that still looks at the first character.
+    return at <= 0 ? 0 : this.text.lastIndexOf('\n', at - 1) + 1;
   }
 
   private lineEnd(at = this.cursor): number {

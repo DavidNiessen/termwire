@@ -850,6 +850,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       onView: setAcView,
       onGhost: setGhost,
       root: () => rootRef.current,
+      edited: () => {
+        const l = promptEditorRef.current?.line();
+        return l ? { line: l.text, cursor: l.cursor } : null;
+      },
     });
     acRef.current = ac;
     // The line editor beeping at a key that had nothing to do (Backspace on an empty line) is
@@ -1251,6 +1255,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (b && !b.output) moveChips(b, input);
         if (background) blockView.background();
       },
+      onBackground: () => blockView.holdForBackground(),
       onSubmit: () => {
         aiArmedRef.current = false;
         jumpToPromptRef.current();
@@ -1505,8 +1510,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
      * text-field style selections. `null` when there is no prompt line to edit.
      */
     const promptLine = () => {
-      const input = ac.layout();
-      if (!input || term.buffer.active.type !== 'normal') return null;
+      const layout = ac.layout();
+      if (!layout || term.buffer.active.type !== 'normal') return null;
+      // The cursor of the command edited in the app, which the terminal shows a moment later.
+      const edited = promptEditorRef.current?.line();
+      const input = edited?.text === layout.line ? { ...layout, cursor: edited.cursor } : layout;
       return { input, cols: term.cols };
     };
     type PromptLine = NonNullable<ReturnType<typeof promptLine>>;

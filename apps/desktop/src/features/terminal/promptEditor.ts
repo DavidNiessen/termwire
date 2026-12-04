@@ -60,6 +60,11 @@ export interface PromptEditorDeps {
    * above it.
    */
   onPromptMoved: (line: number, input: number, background: boolean) => void;
+  /**
+   * Output of a process in the background is about to be written where the prompt is (it
+   * moves under it, then `onPromptMoved` tells).
+   */
+  onBackground?: () => void;
   /** A command was sent to the shell. */
   onSubmit?: (text: string) => void;
   /** Editing started or ended, or the line changed. */
@@ -281,8 +286,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   const startEditing = () => {
     state = 'editing';
+    // After what is in the line already (typed before the shell started this prompt): what
+    // was typed since, or a command given up.
     if (restore !== null) {
-      editor.set(restore + editor.text);
+      editor.set(editor.text + restore);
       restore = null;
     }
     if (queued) {
@@ -352,6 +359,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           drawing += p.text;
           write(p.text);
         } else if (state === 'editing' && visible(p.text)) {
+          if (!bgSinceDraw) {
+            await settled();
+            deps.onBackground?.();
+          }
           await placeBackground();
           write(p.text);
           await settled();
@@ -359,7 +370,17 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           bgEnd = spotHere();
           bgPending = true;
           bgSinceDraw = true;
-        } else write(p.text);
+        } else {
+          // Before the prompt is drawn (after its start mark, while the scripts work out what
+          // it shows): output of a background process too, unless keys typed meanwhile may be
+          // its echo. The prompt is drawn under it.
+          if (state === 'prompt' && reported && !typedAhead && visible(p.text) && !bgSinceDraw) {
+            await settled();
+            deps.onBackground?.();
+            bgSinceDraw = true;
+          }
+          write(p.text);
+        }
         continue;
       }
       switch (p.mark) {
@@ -429,6 +450,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
               state = 'idle';
               break;
             }
+            // Under output that came first: the rows above it are a background block.
+            if (bgSinceDraw) await afterDrawing(null);
             if (typedAhead) {
               typedAhead = false;
               state = 'taking';
@@ -500,13 +523,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           : null,
       open: false,
     };
-    enqueue(async () => {
-      await undraw();
-      const body = term.modes.bracketedPasteMode
-        ? `\x1b[200~${text}\x1b[201~`
-        : text.replace(/\n/g, NEWLINE_KEY);
-      deps.send(`${CLEAR_KEY}${body}\r`);
-    });
+    // The drawn line goes before anything the shell writes back is shown (queued first), and
+    // the command is sent right away, before any key typed after it.
+    enqueue(undraw);
+    const body = term.modes.bracketedPasteMode
+      ? `\x1b[200~${text}\x1b[201~`
+      : text.replace(/\n/g, NEWLINE_KEY);
+    deps.send(`${CLEAR_KEY}${body}\r`);
     deps.onSubmit?.(text);
     deps.onChange?.();
   };

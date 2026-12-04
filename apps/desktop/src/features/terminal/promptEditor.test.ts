@@ -148,6 +148,25 @@ describe('attachPromptEditor', () => {
     expect(editor.line()).toEqual({ text: 'ls', cursor: 2 });
   });
 
+  it('takes output that comes before the prompt is drawn as background output', async () => {
+    const { editor, moves } = setup();
+    editor.write(`${A}${EDITOR}> turbo dev\r\n`);
+    await settle();
+    editor.write(`\r\x1b[J${P}me$ ${B}`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(moves).toEqual([{ line: 1, input: 1, background: true }]);
+  });
+
+  it('sends keys typed after Enter after the command', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('ls\r');
+    expect(editor.input('x')).toBe(false);
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~\r`]);
+  });
+
   it('takes a job report with the prompt drawn again under it as one', async () => {
     const { editor, screen, cursor, moves } = setup();
     editor.write(ZSH_PROMPT);

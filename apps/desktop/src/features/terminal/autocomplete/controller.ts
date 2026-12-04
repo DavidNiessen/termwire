@@ -80,6 +80,11 @@ export interface AutocompleteDeps {
   onView: (view: PopupView | null) => void;
   onGhost: (ghost: GhostView | null) => void;
   root: () => HTMLElement | null;
+  /**
+   * The command being edited in the app (see `promptEditor.ts`), which the terminal shows only
+   * once it drew it; `null` when the shell edits it.
+   */
+  edited?: () => InputLine | null;
 }
 
 /** Where the shell is, from its integration marks. */
@@ -517,6 +522,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     return m ? readLayout(term.buffer.active, m, { continuation, rows: reach }) : null;
   };
   const fullInput = (): InputLine | null => {
+    const edited = deps.edited?.();
+    if (edited) return edited;
     if (phase === 'running' || phase === 'prompt') return null;
     const l = layoutNow();
     if (l) return { line: l.line, cursor: l.cursor };

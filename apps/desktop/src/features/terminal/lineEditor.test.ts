@@ -60,6 +60,15 @@ describe('LineEditor', () => {
     expect(e.cursor).toBe(e.text.length);
   });
 
+  it('goes up to a first line that is empty', () => {
+    const { e } = typed(NEWLINE_KEY, ['ls']);
+    e.feed('\x1b[A');
+    expect(e.cursor).toBe(0);
+    e.feed('\x1b[B');
+    expect(e.text).toBe('\n');
+    expect(e.cursor).toBe(1);
+  });
+
   it('steps through the history and back to what was typed', () => {
     const { e } = typed('git', ['ls', 'pwd']);
     e.feed('\x1b[A');

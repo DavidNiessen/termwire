@@ -147,6 +147,11 @@ export interface BlockView {
    * next command replaces that card (`onCards` with the same key).
    */
   background: () => void;
+  /**
+   * Output of a process in the background is about to be written where the prompt is: the
+   * live part shows the prompt as it is now (`held`) until it is a card (`background`).
+   */
+  holdForBackground: () => void;
   /** A finished command was reported (kept for cards whose prompt left the scrollback). */
   finished: (b: Block) => void;
   /** Clears the cards (the clear action). */
@@ -404,7 +409,16 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     for (const b of deps.tracker.blocks()) carded.add(b.id);
     finishedBlocks.clear();
     closeBackground();
+    hold = null;
     deps.onClear();
+  };
+
+  /** The live part as it was before background output came (see `holdForBackground`). */
+  let hold: StyledLine[] | null = null;
+  const release = () => {
+    if (!hold) return;
+    hold = null;
+    changed();
   };
 
   /**
@@ -422,10 +436,12 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       promptSeen = true;
       pendingCapture = true;
       closeBackground();
+      release();
     } else if (data.startsWith('B')) {
       inputAt?.dispose();
       inputAt = term.registerMarker(0);
     } else if (data.startsWith('C')) {
+      release();
       // Shown in full once it has run for a moment (see `START_MS`).
       if (startTimer) clearTimeout(startTimer);
       startTimer = setTimeout(() => {
@@ -700,6 +716,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     },
     firstLiveRow: floorLine,
     held: () => {
+      if (hold) return hold;
       // Just after Enter, with the prompt scrolled out of the terminal's view by what came.
       const buf = term.buffer.active;
       if (starting && buf.type === 'normal' && floorLine() < buf.viewportY) return starting.lines;
@@ -718,6 +735,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     },
     starting: () => starting?.block ?? null,
     background: () => {
+      release();
       const buf = term.buffer.active;
       const current = deps.tracker.blocks().at(-1);
       if (buf.type !== 'normal' || mode() !== 'blocks') return;
@@ -758,6 +776,13 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       }
       if (!carded.has(b.id)) finishedBlocks.set(b.id, b);
     },
+    holdForBackground: () => {
+      const buf = term.buffer.active;
+      if (hold || buf.type !== 'normal' || mode() !== 'blocks') return;
+      const cursor = buf.baseY + buf.cursorY;
+      hold = trimEnd(snap(Math.min(floorLine(), cursor), cursor + 1));
+      changed();
+    },
     clearCards: clear,
     sessionEnded: () => {
       const buf = term.buffer.active;
@@ -786,7 +811,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     const buf = term.buffer.active;
     if (buf.type !== 'normal' || mode() !== 'blocks') return false;
     // Just after Enter: the prompt stays as it was, without the caret going down a row in it.
-    if (starting) return true;
+    if (starting || hold) return true;
     // Not on the chips' row before the prompt's lines are drawn.
     if (promptUndrawn(deps.tracker.blocks().at(-1))) return true;
     const { skip, rows } = view.window();
