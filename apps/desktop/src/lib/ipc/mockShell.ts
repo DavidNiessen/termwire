@@ -59,6 +59,11 @@ interface FakeSession {
    */
   late: number;
   /**
+   * PowerShell's Clear-Host ran: ConPTY passes the next prompt's marks on first and paints the
+   * cleared screen after them (escape sequences go through at once, the screen in its next frame).
+   */
+  cleared: boolean;
+  /**
    * Through ConPTY: what the shell writes is collected here and passed on as one frame (see
    * `framed`); `null` otherwise.
    */
@@ -258,6 +263,12 @@ function drawPrompt(s: FakeSession) {
     // reading the line starts.
     const bash = s.screen ? '' : report;
     const after = s.screen ? report : '';
+    if (s.screen && s.cleared) {
+      s.cleared = false;
+      out(s, `${OSC(`7;file://${s.host}${path}`)}${marks}${mark(s, 'B')}`);
+      out(s, `\x1b[H\x1b[2J\r\n\r\n${after}`);
+      return;
+    }
     out(
       s,
       `${OSC(`7;file://${s.host}${path}`)}${conpty ? `\r\n\r\n${marks}${bash}` : `${marks}${bash}${drawMark(s)}\r\n\r\n`}${mark(s, 'B')}${after}`,
@@ -538,8 +549,10 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       );
       break;
     case 'clear':
-      // As ncurses' clear does for xterm: the screen and the scrollback.
-      out(s, '\x1b[H\x1b[2J\x1b[3J');
+      // As ncurses' clear does for xterm: the screen and the scrollback. PowerShell's
+      // Clear-Host through ConPTY only clears the screen, after the next prompt's marks.
+      if (s.screen) s.cleared = true;
+      else out(s, '\x1b[H\x1b[2J\x1b[3J');
       break;
     case 'pwd':
       out(s, `${absolute(s, '.')}\r\n`);
@@ -661,6 +674,7 @@ export function mockSessionOpen(
     screen: local && windows() ? new ConPtyScreen(req.cols ?? 80, req.rows ?? 24) : null,
     prompted: false,
     late: 0,
+    cleared: false,
     query: null,
     frame: null,
     cursor: 0,

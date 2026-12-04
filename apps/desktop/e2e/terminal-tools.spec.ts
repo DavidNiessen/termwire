@@ -2534,6 +2534,29 @@ test('the live part hugs Termwire’s prompt on Windows', async ({ page, isMobil
     .toEqual({ rows: 4, scrolls: false });
 });
 
+test('the prompt and its chips stay after Clear-Host on Windows', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'local terminals are a desktop feature');
+  await page.goto('/?platform=windows&prompt=termwire');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.keyboard.press('Control+Shift+t');
+  const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+  await expect(chips).toBeVisible({ timeout: 10_000 });
+  await page.keyboard.type('ls\r');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'ls' })).toHaveCount(1);
+  // ConPTY passes the next prompt's marks on before it paints the cleared screen.
+  await page.keyboard.type('clear\r');
+  await expect(page.getByTestId('block-card')).toHaveCount(0);
+  await expect(chips).toBeVisible();
+  // The chips' row, the empty one under it and the line typed on (and the padding).
+  await expect
+    .poll(async () => {
+      const l = await livePart(page);
+      return l && { rows: Math.round(l.rows), cursorInView: l.cursorInView };
+    })
+    .toEqual({ rows: 4, cursorInView: true });
+});
+
 test('keys the shell edits with go to the shell, the app keeps Ctrl+Shift and Ctrl+W', async ({
   page,
   isMobile,
