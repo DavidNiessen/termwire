@@ -206,6 +206,15 @@ pub(crate) fn create_vaults_dir(dir: &std::path::Path) -> std::io::Result<()> {
     builder.create(dir)
 }
 
+/// Asks the system once, in the background as the app starts, what it can unlock with: the
+/// first answer can take a while (Windows Hello, the macOS keychain), and the first screen
+/// waits for it. Only queries: nothing is prompted for or stored.
+pub fn prepare_capabilities() {
+    tauri::async_runtime::spawn(async {
+        let _ = capabilities().await;
+    });
+}
+
 async fn capabilities() -> UnlockCapabilities {
     let device = platform::device();
     let passkeys = platform::passkeys();
