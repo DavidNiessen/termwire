@@ -2,7 +2,9 @@
 # Termwire shell integration for Windows PowerShell 5.1 and PowerShell 7 (opt-in).
 # Emits OSC 633 A/B/C/D (prompt and command marks), E (command line, with the nonce from
 # TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell, Jobs and, once, the aliases and
-# functions the session knows). Safe to load twice.
+# functions the session knows). Safe to load twice. With TERMWIRE_EDITOR=1 (PowerShell 7 with
+# PSReadLine, not on Windows) Termwire edits the command line itself: PowerShell runs what it is
+# sent, and each drawing of the prompt is marked where it starts (OSC 133;P;k=i).
 if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
   $Global:__VpSi = $true
   $Global:__VpHist = -1
@@ -127,6 +129,64 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     $Global:__VpStops = $true
   } catch {}
+  # Termwire edits the line (TERMWIRE_EDITOR=1). Not on Windows, whose console redraws what it
+  # shows on its own. Keys it sends (Ctrl+Alt+Shift+F9, F10, F12): take what was typed ahead
+  # into PSReadLine's line (reported, and taken out of it); put a command into the line (F10,
+  # then the command escaped: `\\` and `\u{code point}`, then BEL); run it (F12) or, when it is
+  # not complete (a brace left open), report it back (`;open`). Enter in PSReadLine's own line
+  # runs nothing: the line is reported to run (`;run`), and Termwire sends it back.
+  $Global:__VpEditor = $false
+  if ($env:TERMWIRE_EDITOR -eq '1' -and $PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) {
+    function Global:__VpLine([string]$flag) {
+      $l = $null
+      $c = $null
+      [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$l, [ref]$c)
+      $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+      [Console]::Write("$([char]27)]633;P;Line=$n;$(__VpEsc $l)$flag$([char]7)")
+      [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
+    }
+    try {
+      Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F9' -ErrorAction Stop -ScriptBlock { __VpLine '' }
+      Set-PSReadLineKeyHandler -Chord 'Enter' -ErrorAction Stop -ScriptBlock { __VpLine ';run' }
+      # The command is read up to BEL; nothing comes of it unless all of it came.
+      Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F10' -ErrorAction Stop -ScriptBlock {
+        $Global:__VpPut = $null
+        $s = [Text.StringBuilder]::new()
+        $t = [Diagnostics.Stopwatch]::StartNew()
+        while ($t.ElapsedMilliseconds -lt 1000) {
+          if (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 1; continue }
+          $k = [Console]::ReadKey($true).KeyChar
+          if ($k -eq [char]7) {
+            try {
+              $Global:__VpPut = [regex]::Replace($s.ToString(), '\\(\\|u\{([0-9a-f]{1,6})\})', {
+                param($m)
+                if ($m.Groups[2].Success) { [char]::ConvertFromUtf32([Convert]::ToInt32($m.Groups[2].Value, 16)) } else { '\' }
+              })
+            } catch {}
+            break
+          }
+          [void]$s.Append($k)
+          $t.Restart()
+        }
+        [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
+      }
+      Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F12' -ErrorAction Stop -ScriptBlock {
+        $p = $Global:__VpPut
+        $Global:__VpPut = $null
+        [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
+        if ($null -eq $p) { return }
+        [Microsoft.PowerShell.PSConsoleReadLine]::Insert($p)
+        $a = $null
+        $tk = $null
+        $er = $null
+        $c = $null
+        [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$a, [ref]$tk, [ref]$er, [ref]$c)
+        if (@($er | Where-Object IncompleteInput).Count) { __VpLine ';open' }
+        else { [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine() }
+      }
+      $Global:__VpEditor = $true
+    } catch {}
+  }
   # `command &` runs it as a job in PowerShell 7. Windows PowerShell 5.1 does not know it: there
   # it runs as `Start-Job` in the current folder (history keeps the line as typed).
   function Global:__VpBackground([string]$line) {
@@ -151,6 +211,12 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $code = $global:LASTEXITCODE
     $e = [char]27
     $a = [char]7
+    # Drawn again while the line is read (Ctrl+L): only the prompt, marked where it starts.
+    if ($Global:__VpReading) {
+      $text = if ($env:TERMWIRE_PROMPT -eq '1') { "`n`n" } elseif ($Global:__VpPrompt) { (& $Global:__VpPrompt) -join '' } else { "PS $($executionContext.SessionState.Path.CurrentLocation)> " }
+      $global:LASTEXITCODE = $code
+      return "$e]133;P;k=i$a$text$e]633;B$a"
+    }
     $out = ''
     # What the chips show (git takes a while on Windows) comes once the prompt is drawn, as
     # reading the line starts (`PSConsoleHostReadLine` below): the command that ran goes to its
@@ -175,6 +241,9 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $out += "$e]633;A$a$e]633;P;Shell=powershell$a"
     if ($Global:__VpNewline) { $out += "$e]633;P;Newline=alt$a" }
     if ($Global:__VpStops) { $out += __VpJobs }
+    if ($Global:__VpEditor) {
+      $out += "$e]633;P;Editor=$($env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', '');keys=ps$a$e]133;P;k=i$a"
+    }
     # Where the lines after the first of a command start (PSReadLine's continuation prompt).
     try { $out += "$e]633;P;Continuation=$(__VpEsc (Get-PSReadLineOption).ContinuationPrompt)$a" } catch {}
     $loc = $executionContext.SessionState.Path.CurrentLocation
@@ -204,7 +273,8 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
         $Global:__VpCtxAt = $k
         try { [Console]::Write((__VpCtx)) } catch {}
       }
-      $line = (& $Global:__VpReadLine) -join ''
+      $Global:__VpReading = $true
+      try { $line = (& $Global:__VpReadLine) -join '' } finally { $Global:__VpReading = $false }
       $Global:__VpExit = $global:LASTEXITCODE
       $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
       [Console]::Write("$([char]27)]633;E;$(__VpEsc $line);$n$([char]7)$([char]27)]633;C$([char]7)")

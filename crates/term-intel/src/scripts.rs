@@ -28,12 +28,13 @@ pub const LIST_VAR: &str = "TERMWIRE_LIST";
 /// prompt with an empty line above the line typed on, and report what the chips show
 /// (`OSC 633;P;User=…`, `Host=`, `Venv=`, `Conda=`, `Kube=`, `GitChanges=`).
 pub const PROMPT_VAR: &str = "TERMWIRE_PROMPT";
-/// Set when Termwire edits the command line itself (with block rendering): the bash, zsh and
-/// fish 3 scripts mark each drawing of the prompt (`OSC 133;P;k=i`), report
-/// `OSC 633;P;Editor=<nonce>`, and bind the keys that take what was typed ahead into the shell's
-/// line (`OSC 633;P;Line=…`), empty the line before a command is sent and run it. Enter in the
-/// shell's own line reports the line (`OSC 633;P;Line=…;run`) instead of running it, so the shell
-/// runs only what Termwire sends.
+/// Set when Termwire edits the command line itself (with block rendering): the bash, zsh, fish
+/// and PowerShell 7 scripts (PowerShell not on Windows) mark each drawing of the prompt
+/// (`OSC 133;P;k=i`), report `OSC 633;P;Editor=<nonce>` (with `;keys=f` or `;keys=ps` where
+/// they bind other keys), and bind the keys that take what was typed ahead into the shell's line
+/// (`OSC 633;P;Line=…`), empty the line before a command is sent (or put it in) and run it.
+/// Enter in the shell's own line reports the line (`OSC 633;P;Line=…;run`) instead of running
+/// it, so the shell runs only what Termwire sends.
 pub const EDITOR_VAR: &str = "TERMWIRE_EDITOR";
 
 /// Whether `nonce` can be used as a session nonce: 16 to 64 ASCII letters and digits (the

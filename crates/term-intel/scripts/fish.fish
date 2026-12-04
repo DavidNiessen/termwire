@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Termwire shell integration for fish >= 3.1 (opt-in).
 # OSC 7, OSC 633 (nonce-tagged) and, on fish 3, OSC 133 A/B/C/D. Safe to source twice. With
-# TERMWIRE_EDITOR=1 (fish 3) Termwire edits the command line itself: fish runs what it is sent,
-# and each drawing of the prompt is marked where it starts (OSC 133;P;k=i).
+# TERMWIRE_EDITOR=1 Termwire edits the command line itself: fish runs what it is sent, and each
+# drawing of the prompt is marked where it starts (OSC 133;P;k=i).
 if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q __sshc_si
     set -g __sshc_si 1
     # fish 3 (fish 4 marks its prompts itself).
@@ -142,36 +142,40 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         end
         __sshc_jobs
     end
+    # Termwire edits the line (TERMWIRE_EDITOR=1): keys it sends take what was typed ahead into
+    # fish's line (reported, and taken out of it), empty the line before a command is sent and
+    # run it. Enter in fish's own line runs nothing: the line is reported to run (`;run`), and
+    # Termwire sends it back with the key that runs it.
+    test "$TERMWIRE_EDITOR" = 1; and set -g __sshc_editor 1
+    function __sshc_take
+        set -l c (__sshc_esc (commandline))
+        printf '\e]633;P;Line=%s;%s%s\a' "$__sshc_n" "$c" "$argv[1]"
+        commandline ''
+    end
+    # The keys the app sends, those above. fish 4 reads keys itself and knows only keys a
+    # keyboard has: Ctrl+Alt+Shift+F9, F10 and F12 (`keys=f` in the report).
+    set -g __sshc_k ctrl-alt-shift-f{9,10,12} enter ctrl-j
     if set -q __sshc_f3
+        set __sshc_k \e\[2429~ \e\[2430~ \e\[2432~ \r \n
         function __sshc_postexec --on-event fish_postexec
             printf '\e]133;D;%s\a' $status
         end
-        # Termwire edits the line (TERMWIRE_EDITOR=1): keys it sends take what was typed ahead
-        # into fish's line (reported, and taken out of it), empty the line before a command is
-        # sent and run it. Enter in fish's own line runs nothing: the line is reported to run
-        # (`;run`), and Termwire sends it back with the key that runs it.
-        test "$TERMWIRE_EDITOR" = 1; and set -g __sshc_editor 1
-        function __sshc_take
-            set -l c (__sshc_esc (commandline))
-            printf '\e]633;P;Line=%s;%s%s\a' "$__sshc_n" "$c" "$argv[1]"
-            commandline ''
-        end
-        # Keys the app sends: to stop a background job (fish 3 only), and those above.
-        for m in default insert
-            bind -M $m \e\[2428~ __sshc_stop
-            set -q __sshc_editor; or continue
-            bind -M $m \e\[2429~ __sshc_take
-            bind -M $m \e\[2430~ 'commandline ""'
-            bind -M $m \e\[2432~ execute
-            bind -M $m \r '__sshc_take \;run'
-            bind -M $m \n '__sshc_take \;run'
-        end
         # Once for each prompt (fish_prompt runs again each time the prompt is drawn): where it
-        # starts, the jobs, and whether Termwire edits its line (with the session's nonce).
+        # starts, and the jobs.
         function __sshc_prompt_start --on-event fish_prompt
             printf '\e]133;A\a'
             __sshc_jobs
-            set -q __sshc_editor; and printf '\e]633;P;Editor=%s\a' "$__sshc_n"
+        end
+    end
+    for m in default insert
+        # To stop a background job (fish 3 only).
+        set -q __sshc_f3; and bind -M $m \e\[2428~ __sshc_stop
+        set -q __sshc_editor; or continue
+        bind -M $m $__sshc_k[1] __sshc_take
+        bind -M $m $__sshc_k[2] 'commandline ""'
+        bind -M $m $__sshc_k[3] execute
+        for k in $__sshc_k[4..5]
+            bind -M $m $k '__sshc_take \;run'
         end
     end
     if functions -q fish_prompt
@@ -191,8 +195,11 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             __sshc_ctx
             # Alt+Enter (the app's Shift+Enter) adds a line.
             printf '\e]633;P;Newline=alt\a'
-            # Termwire edits the line: each drawing of the prompt is marked where it starts.
-            set -q __sshc_editor; and printf '\e]133;P;k=i\a'
+            # Termwire edits the line (with the session's nonce, and fish 4's keys): each drawing
+            # of the prompt is marked where it starts.
+            if set -q __sshc_editor
+                printf '\e]633;P;Editor=%s%s\a\e]133;P;k=i\a' "$__sshc_n" (set -q __sshc_f3; or echo ';keys=f')
+            end
             __sshc_restore_status $ec
             if test "$TERMWIRE_PROMPT" = 1
                 # A line for the chips and one of space, then the line typed on.
@@ -200,7 +207,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             else
                 __sshc_orig_prompt
             end
-            set -q __sshc_f3; and printf '\e]133;B\a'
+            set -q __sshc_f3; or set -q __sshc_editor; and printf '\e]133;B\a'
         end
     end
     # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder|diff|log …`.
