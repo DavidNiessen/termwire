@@ -7,6 +7,8 @@
  * (`pnpm dev &`). Output of background processes that comes at the prompt while jobs run
  * goes to the job started last, so it stays in that job's block instead of between the
  * commands; the view pins running jobs, and puts a job's block among the others once it ended.
+ * A job's last output can still be settling into a block when the shell reports it ended (zsh
+ * and fish report it as soon as it exits): an ended job takes output until it is closed.
  * A job is stopped with a key the scripts bind (`STOP_KEY`), followed by its id and the signal.
  */
 import type { StyledLine } from './blockView/snapshot';
@@ -73,24 +75,34 @@ export function jobLabel(job: Pick<Job, 'command'>): string {
 export interface JobTracker {
   /** The jobs still running, oldest first. */
   running: () => readonly Job[];
+  /** The jobs to pin: those running, and those ended but not closed yet (oldest first). */
+  pinned: () => readonly Job[];
   /**
    * A report of the jobs still running: jobs not known yet started (by `starter`, if given),
    * known ones missing from it ended.
    */
   report: (ids: string[], starter: JobStarter | null) => { started: Job[]; ended: Job[] };
-  /** Output that came at the prompt: the job started last takes it (`false`: none runs). */
+  /**
+   * Output that came at the prompt: the job started last takes it, else the one that ended last
+   * and is not closed yet (`null`: none).
+   */
   attach: (output: StyledLine[], outputText: string) => Job | null;
+  /** Ended jobs take no more output: as they are now (with what they took since they ended). */
+  close: (keys: number[]) => Job[];
   /** A signal was sent to a job. */
   stopping: (key: number, signal: StopSignal) => void;
-  /** The session ended: every job with it. */
+  /** The session ended: every job with it (those not closed yet too). */
   endAll: () => Job[];
 }
 
 export function createJobTracker(now: () => number = Date.now): JobTracker {
   let jobs: Job[] = [];
+  /** Ended, not closed yet. */
+  let ending: Job[] = [];
   let nextKey = 1;
   return {
     running: () => jobs,
+    pinned: () => (ending.length > 0 ? [...ending, ...jobs] : jobs),
     report: (ids, starter) => {
       const ended = jobs.filter((j) => !ids.includes(j.id));
       const known = new Set(jobs.map((j) => j.id));
@@ -109,26 +121,35 @@ export function createJobTracker(now: () => number = Date.now): JobTracker {
         }));
       if (ended.length > 0 || started.length > 0) {
         jobs = [...jobs.filter((j) => ids.includes(j.id)), ...started];
+        ending = [...ending, ...ended];
       }
       return { started, ended };
     },
     attach: (output, outputText) => {
-      const last = jobs[jobs.length - 1];
+      const list = jobs.length > 0 ? jobs : ending;
+      const last = list[list.length - 1];
       if (!last || output.length === 0) return null;
       const job: Job = {
         ...last,
         output: [...last.output, ...output],
         outputText: last.outputText ? `${last.outputText}\n${outputText}` : outputText,
       };
-      jobs = [...jobs.slice(0, -1), job];
+      if (list === jobs) jobs = [...jobs.slice(0, -1), job];
+      else ending = [...ending.slice(0, -1), job];
       return job;
+    },
+    close: (keys) => {
+      const closed = ending.filter((j) => keys.includes(j.key));
+      ending = ending.filter((j) => !keys.includes(j.key));
+      return closed;
     },
     stopping: (key, signal) => {
       jobs = jobs.map((j) => (j.key === key ? { ...j, stopping: signal } : j));
     },
     endAll: () => {
-      const ended = jobs;
+      const ended = [...ending, ...jobs];
       jobs = [];
+      ending = [];
       return ended;
     },
   };

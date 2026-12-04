@@ -140,6 +140,11 @@ const QUIET_MS = 150;
 /** The prompt is held at most this long for the shell to draw it again. */
 const HOLD_MS = 1500;
 /**
+ * Output that came before the prompt was drawn waits this long at most for the shell to draw
+ * it (the integration scripts work out what the chips show first: git can take a while).
+ */
+export const UNDRAWN_MS = 5000;
+/**
  * A command that just started, or just began to write, shows only its command line for this
  * long: one that finishes meanwhile goes straight to its block, without its rows showing for a
  * frame or two first (its end mark and the next prompt can come a frame after its output).
@@ -175,6 +180,17 @@ interface Background {
   timer: ReturnType<typeof setTimeout> | null;
   /** When the shell was asked to draw its prompt again (`full`: it is waited for). */
   askedAt: number | null;
+  /**
+   * Where the output ended (the cursor's row and column after it): keys typed meanwhile are
+   * echoed after it, and the shell draws them again with its prompt.
+   */
+  end: IMarker | null;
+  endCol: number;
+  /**
+   * It came before the prompt's input mark (see `startsBackground`), and when: the shell draws
+   * its prompt under it by itself.
+   */
+  undrawn: number | null;
 }
 
 /** The part of the terminal's viewport to show in block rendering. */
@@ -212,6 +228,8 @@ export interface BlockView {
   caretHidden: () => boolean;
   /** The prompt and command line of a block, as shown. */
   promptOf: (b: Block) => StyledLine[];
+  /** Output at the prompt is settling into a block (see `onCards`). */
+  settling: () => boolean;
   /** A finished command was reported (kept for cards whose prompt left the scrollback). */
   finished: (b: Block) => void;
   /** Clears the cards (the clear action). */
@@ -257,6 +275,13 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   let writeInput: IMarker | null = null;
   /** The write being parsed drew the input mark of a prompt asked for (see `redrawUntil`). */
   let redrawnInWrite = false;
+  /** The block whose input mark was drawn by the end of the last write (its prompt is there). */
+  let drawnFor: Block | null = null;
+  /** When the last prompt mark (A) came, and when a key was last sent. */
+  let promptMarkAt = 0;
+  let keyAt = 0;
+  /** A key was sent since the last write (what comes next may be its echo). */
+  let keyed = false;
   let background: Background | null = null;
   /** The prompt shown while background output settles (see `held`). */
   let hold: { lines: StyledLine[]; timer: ReturnType<typeof setTimeout> | null } | null = null;
@@ -296,6 +321,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   let shape: { block: Block; depth: number; offset: number } | null = null;
   /** Rows from the last prompt drawn to its line typed on (`shape.depth`, kept). */
   let promptDepth = 0;
+  let depthKnown = false;
   /** Blocks Enter was pressed on at their prompt (an empty line is a card of its own). */
   const entered = new Set<number>();
   /**
@@ -517,6 +543,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     b.start.dispose();
     b.prompt?.dispose();
     b.input?.dispose();
+    b.end?.dispose();
   };
 
   /** Background output is quiet: it becomes a card, and the prompt starts under it. */
@@ -543,8 +570,11 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     const settle = (top: number, redrawn: boolean) => {
       const from = b.start.line;
       const col = b.col;
+      // Not the keys typed after it (the shell draws them again with its prompt).
+      const end =
+        b.end && !b.end.isDisposed ? Math.min(top, b.end.line + (b.endCol > 0 ? 1 : 0)) : top;
       dropBackground(!redrawn);
-      const card = top > from ? textCard(from, top, 'background', col) : null;
+      const card = end > from ? textCard(from, end, 'background', col) : null;
       deps.tracker.movePrompt(top);
       floor?.dispose();
       floor = term.registerMarker(top - cursor());
@@ -559,6 +589,12 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     }
     if (b.input && !b.input.isDisposed) {
       settle(Math.max(b.start.line, b.input.line - b.depth), true);
+      return;
+    }
+    // The prompt is still to come (the shell reads no keys meanwhile): it is waited for.
+    if (b.undrawn !== null) {
+      if (Date.now() - b.undrawn >= UNDRAWN_MS) dropBackground();
+      else b.timer = setTimeout(settleBackground, QUIET_MS);
       return;
     }
     // The shell draws all of its prompt where it likes: it is waited for (see `onWriteParsed`).
@@ -586,42 +622,80 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     // its prompt goes up to its first row from the line typed on.
     const depth = redrawKind === 'prompt' ? b.depth : 0;
     const room = (buf.cursorX > 0 ? '\r\n' : '') + '\n'.repeat(depth);
-    const ask = () => {
-      if (background !== b) return;
-      if (!deps.redraw?.(REDRAW_KEY)) {
-        dropBackground();
-        return;
-      }
-      awaitingRedraw = true;
-      redrawUntil = Date.now() + HOLD_MS;
-      if (hold) {
-        if (hold.timer) clearTimeout(hold.timer);
-        hold.timer = setTimeout(release, HOLD_MS);
-      }
-      settle(cursor() - depth, false);
+    const made = () => {
+      if (background === b) settle(cursor() - depth, false);
     };
-    if (room) term.write(room, ask);
-    else ask();
+    // The room goes first (the answer is written after it, the mock's at once), then the shell
+    // is asked right away: a key typed next (Enter) goes after it.
+    if (room) term.write(room, made);
+    if (!deps.redraw?.(REDRAW_KEY)) {
+      dropBackground();
+      return;
+    }
+    awaitingRedraw = true;
+    redrawUntil = Date.now() + HOLD_MS;
+    if (hold) {
+      if (hold.timer) clearTimeout(hold.timer);
+      hold.timer = setTimeout(release, HOLD_MS);
+    }
+    if (!room) made();
   };
 
   /** Whether the write just parsed is output at the prompt that nothing typed asked for. */
-  const startsBackground = (): boolean => {
-    if (!redrawKind || !deps.redraw || feeds === 0 || commandMarked) return false;
+  const startsBackground = (): 'drawn' | 'undrawn' | null => {
+    if (!redrawKind || !deps.redraw || feeds === 0 || commandMarked) return null;
     // The shell drawing its prompt again, as asked.
-    if (Date.now() < redrawUntil) return false;
-    if (!lastCursor || lastCursor.isDisposed) return false;
-    if (term.buffer.active.type !== 'normal' || mode() !== 'blocks') return false;
-    if (Date.now() - (deps.typedAt?.() ?? 0) < TYPED_MS) return false;
+    if (Date.now() < redrawUntil) return null;
+    if (!lastCursor || lastCursor.isDisposed) return null;
+    if (term.buffer.active.type !== 'normal' || mode() !== 'blocks') return null;
     const blocks = deps.tracker.blocks();
     const current = blocks[blocks.length - 1];
-    if (!current || current.output || current.prompt.isDisposed) return false;
-    // Only once the prompt is drawn: input starts on it or below.
-    return !!inputAt && !inputAt.isDisposed && inputAt.line >= current.prompt.line;
+    if (!current || current.output || current.prompt.isDisposed) return null;
+    // The prompt was drawn before this write (its input mark): not the rest of it drawn now,
+    // after what its chips show was worked out.
+    if (drawnFor === current) {
+      // Not an answer to a key that a new prompt answered since (`pnpm dev &`, Enter: the
+      // job writes at the prompt drawn after it, soon).
+      const typed = deps.typedAt?.() ?? 0;
+      const answered = promptMarkAt > keyAt && promptMarkAt > typed;
+      return !answered && Date.now() - typed < TYPED_MS ? null : 'drawn';
+    }
+    // Between the prompt's mark and its input mark (the scripts work out what the chips show
+    // in between, git can take a while): output of a process in the background, unless keys
+    // were typed since the mark (echoed meanwhile). PowerShell's prompt comes through ConPTY,
+    // which passes its lines on as it likes.
+    if (redrawKind === 'full' || writePrompt || keyAt > promptMarkAt) return null;
+    if (!writeInput) return 'undrawn';
+    // The prompt is drawn in this write too: output came before it if there is text above it
+    // (where the prompt starts if it is as tall as the last one; Termwire's has empty rows).
+    if (!depthKnown || writeInput.isDisposed) return null;
+    const buf = term.buffer.active;
+    for (let y = lastCursor.line; y < writeInput.line - promptDepth; y++) {
+      const from = y === lastCursor.line ? lastCol : 0;
+      if (buf.getLine(y)?.translateToString(true, from).trim()) return 'undrawn';
+    }
+    return null;
+  };
+
+  /** The shell drew its prompt again under background output: its marks in this write. */
+  const takeRedrawn = (b: Background) => {
+    const start = b.start.line;
+    if (writePrompt && writePrompt.line > start) {
+      b.prompt?.dispose();
+      b.prompt = writePrompt;
+      writePrompt = null;
+    }
+    if (writeInput && writeInput.line > start) {
+      b.input?.dispose();
+      b.input = writeInput;
+      writeInput = null;
+    }
   };
 
   const onMark = (data: string) => {
     if (data.startsWith('A')) {
       promptSeen = true;
+      promptMarkAt = Date.now();
       pendingCapture = true;
       writePrompt?.dispose();
       writePrompt = term.registerMarker(0);
@@ -641,8 +715,16 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
           changed();
         }, START_MS);
       }
-      // A command started: what came at the prompt stays with it.
+      // A command started: what came at the prompt stays with it. Unless the shell drew its
+      // prompt again under it first, as asked on Enter, in this same write (see `onData`).
       commandMarked = true;
+      if (data.startsWith('C') && background && background.askedAt !== null) {
+        takeRedrawn(background);
+        if (background.input) {
+          if (background.timer) clearTimeout(background.timer);
+          settleBackground();
+        }
+      }
       if (data.startsWith('C')) dropBackground();
     } else if (data.startsWith('P;Redraw=')) {
       const kind = data.slice('P;Redraw='.length);
@@ -706,6 +788,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       offset: (row - inputAt.line) * term.cols + buf.cursorX,
     };
     promptDepth = shape.depth;
+    depthKnown = true;
   };
   /**
    * The prompt is marked but its lines are not drawn yet (bash draws them after it reported
@@ -784,10 +867,18 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       const buf = term.buffer.active;
       const blocks = deps.tracker.blocks();
       const current = blocks[blocks.length - 1];
+      const starts = background || !lastCursor ? null : startsBackground();
       if (background) {
-        if (background.timer) clearTimeout(background.timer);
-        background.timer = setTimeout(settleBackground, QUIET_MS);
-      } else if (lastCursor && startsBackground()) {
+        // Keys typed meanwhile, echoed after the output, are not more of it: they do not keep
+        // it from settling (Enter would run the line with the output in it).
+        if (feeds > 0 || !keyed) {
+          if (background.timer) clearTimeout(background.timer);
+          background.timer = setTimeout(settleBackground, QUIET_MS);
+          background.end?.dispose();
+          background.end = term.registerMarker(0);
+          background.endCol = buf.cursorX;
+        }
+      } else if (lastCursor && starts) {
         background = {
           start: lastCursor,
           col: lastCol,
@@ -796,6 +887,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
           input: null,
           timer: setTimeout(settleBackground, QUIET_MS),
           askedAt: null,
+          end: term.registerMarker(0),
+          endCol: buf.cursorX,
+          undrawn: starts === 'undrawn' ? Date.now() : null,
         };
         // The prompt as it was: its rows up to where the output began.
         if (current) {
@@ -816,19 +910,10 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       // The shell drew its prompt again after background output (zsh and fish do when a job
       // finished), in this write or a later one.
       if (background) {
-        const start = background.start.line;
-        if (writePrompt && writePrompt.line > start) {
-          background.prompt?.dispose();
-          background.prompt = writePrompt;
-          writePrompt = null;
-        }
-        if (writeInput && writeInput.line > start) {
-          background.input?.dispose();
-          background.input = writeInput;
-          writeInput = null;
-        }
-        // Drawn as asked (`full`): the output is a block now, before the prompt shows under it.
-        if (background.askedAt !== null && background.input) {
+        takeRedrawn(background);
+        // Drawn as asked (`full`), or for the first time under output that came before it: the
+        // output is a block now, before the prompt shows under it.
+        if ((background.askedAt !== null || background.undrawn !== null) && background.input) {
           if (background.timer) clearTimeout(background.timer);
           settleBackground();
         }
@@ -845,14 +930,22 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
           lastCursor = term.registerMarker(0);
         }
         lastCol = buf.cursorX;
+        // Not drawn yet: as tall as the last prompt (its input mark is still the one before).
         lastDepth =
-          inputAt && !inputAt.isDisposed ? Math.max(0, inputAt.line - current.prompt.line) : 0;
+          inputAt && !inputAt.isDisposed && inputAt.line >= current.prompt.line
+            ? inputAt.line - current.prompt.line
+            : promptDepth;
       } else {
         lastCursor?.dispose();
         lastCursor = null;
       }
+      drawnFor =
+        current && inputAt && !inputAt.isDisposed && inputAt.line >= current.prompt.line
+          ? current
+          : null;
       feeds = 0;
       commandMarked = false;
+      keyed = false;
       if (redrawnInWrite) {
         redrawnInWrite = false;
         redrawUntil = 0;
@@ -1013,6 +1106,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       return b.prompt.line < buf.viewportY ? b : null;
     },
     starting: () => starting?.block ?? null,
+    settling: () => background !== null,
     promptOf: (b) => {
       if (b.prompt.isDisposed) return [];
       const end = b.output && !b.output.isDisposed ? b.output.line : b.prompt.line + 1;
@@ -1067,10 +1161,20 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   // Enter at the prompt: the live part stays as it is for a moment (see `starting`).
   disposables.push(
     term.onData((data) => {
+      keyAt = Date.now();
+      keyed = true;
       // Not Alt+Enter (a new line in the command) or a key sequence with a CR in it.
       if (!data.endsWith('\r') || data.includes('\x1b')) return;
       const at = deps.tracker.blocks().at(-1);
       if (at && !at.output) entered.add(at.id);
+      // Enter while background output settles: the shell is asked to draw its line again under
+      // the output first, so the output is a block of its own and not in the command's. (This
+      // runs before the view sends the key: it listens from before.)
+      const b = background;
+      if (b?.timer && b.undrawn === null && b.askedAt === null && !b.prompt && !b.input) {
+        clearTimeout(b.timer);
+        settleBackground();
+      }
       if (starting || hold || background) return;
       const buf = term.buffer.active;
       if (buf.type !== 'normal' || mode() !== 'blocks') return;
