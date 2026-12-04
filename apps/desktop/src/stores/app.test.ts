@@ -63,9 +63,7 @@ describe('tab store', () => {
     expect(useApp.getState().tabs).toBe(before);
     s.updateTab('a', { unread: false });
     expect(useApp.getState().tabs).not.toBe(before);
-    expect(useApp.getState().tabs[0]?.kind === 'terminal' && useApp.getState().tabs[0].unread).toBe(
-      false,
-    );
+    expect(useApp.getState().tabs[0]).toMatchObject({ unread: false });
   });
 
   it('reopens closed tabs newest first, as new connections', () => {
