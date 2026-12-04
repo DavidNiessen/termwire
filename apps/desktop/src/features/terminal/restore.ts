@@ -14,6 +14,7 @@ import { useEffect, useRef } from 'react';
 import { commands, newId } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
 import {
+  clearingTabs,
   useApp,
   type EditorTab,
   type ExplorerTab,
@@ -291,6 +292,11 @@ export function savedLogs(saved: SavedTabs | null): string[] {
   return terminals.flatMap((p) => (!('kind' in p) && typeof p.log === 'string' ? [p.log] : []));
 }
 
+/** Which tabs are open (their ids), to tell opening and closing from other changes. */
+function opened(tabs: Tab[]): string {
+  return tabs.map((t) => t.id).join(' ');
+}
+
 /** Saves the open tabs while "Restore tabs" is on, and reopens them once after unlocking. */
 export function useTabRestore(): void {
   const { settings, loading } = useSettings<TerminalSettings>(
@@ -351,13 +357,25 @@ export function useTabRestore(): void {
     const unsubscribe = useApp.subscribe((s, prev) => {
       if (s.tabs === prev.tabs && s.activeTab === prev.activeTab) return;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(save, 1000);
+      timer = null;
+      // Locking empties the tab list: those tabs are to come back.
+      if (clearingTabs()) return;
+      // A tab opened or closed is saved at once, as the app may be quit right after (a tab
+      // closed just before would come back); titles and the active tab can wait a moment.
+      if (opened(s.tabs) !== opened(prev.tabs)) save();
+      else timer = setTimeout(save, 1000);
     });
     // Working directories change without a tab change; pick them up now and then.
     const interval = setInterval(save, 30_000);
+    // Quitting: what is still waiting is saved now.
+    const flush = () => {
+      if (timer) save();
+    };
+    window.addEventListener('pagehide', flush);
     return () => {
       unsubscribe();
       clearInterval(interval);
+      window.removeEventListener('pagehide', flush);
       if (timer) clearTimeout(timer);
     };
   }, [loading, enabled]);

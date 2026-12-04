@@ -5,16 +5,23 @@ description: How Termwire verifies host keys, what the trust prompts mean, stric
 
 # Known hosts & host-key verification
 
-A server proves its identity with its **host key**. Checking that key is what protects you from someone intercepting the connection (a man-in-the-middle attack). Termwire verifies the host key of **every hop** of every connection — the target and each jump host — against the **Known Hosts** list in your vault.
+A server proves its identity with its **host key**. Checking that key is what protects you from someone intercepting the connection (a man-in-the-middle attack). Termwire verifies the host key of **every hop** of every connection (the target and each jump host) against the **Known Hosts** list in your vault. Usually you only see this the first time you connect to a server, when Termwire asks whether to trust it.
+
+## Common tasks
+
+- **First connection to a server:** compare the fingerprint in **Verify host key** with the server's (see [The prompts](#the-prompts)), then choose **Trust and connect**.
+- **Bring over the servers you already trust:** **Import known_hosts** in **Known Hosts**. See [Managing known hosts](#managing-known-hosts).
+- **Stop trusting a key:** remove its entry in **Known Hosts**.
+- **Never connect to unknown servers:** turn on **Strict host key checking** for a host or group (**SSH** card → **Show more**). See [Policies](#policies).
 
 ## The prompts
 
-| Situation                       | What you see                                                                                                                        |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| First connection to a server    | **Verify host key** with the key type and SHA-256 fingerprint: _Trust and connect_, _Connect once_ or _Disconnect_                  |
-| The key matches a trusted entry | Nothing — you are connected                                                                                                         |
-| The server presents another key | **Host key changed!** with the previous and the new fingerprint: _Replace and connect_ or _Disconnect_ (there is no _Connect once_) |
-| The key is marked `@revoked`    | **Revoked host key** — the connection is blocked without asking                                                                     |
+| Situation                       | What you see                                                                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| First connection to a server    | **Verify host key** with the key type and SHA-256 fingerprint: **Trust and connect**, **Connect once** or **Disconnect**                  |
+| The key matches a trusted entry | Nothing, you are connected                                                                                                                |
+| The server presents another key | **Host key changed!** with the previous and the new fingerprint: **Replace and connect** or **Disconnect** (there is no **Connect once**) |
+| The key is marked `@revoked`    | **Revoked host key**: the connection is blocked without asking                                                                            |
 
 To check a fingerprint, ask the administrator or run on the server:
 
@@ -26,13 +33,13 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 A changed key means either the server was reinstalled or someone is intercepting your connection. Only continue if you can verify the new fingerprint through another channel.
 :::
 
-_Replace and connect_ removes only the entries written for exactly this host (or its hashed name). Entries that also name other hosts (`a,b`) or use wildcards (`*.corp`) stay as they are, since they vouch for those hosts too; the new key is added next to them.
+**Replace and connect** removes only the entries written for exactly this host (or its hashed name). Entries that also name other hosts (`a,b`) or use wildcards (`*.corp`) stay as they are, since they vouch for those hosts too; the new key is added next to them.
 
 ## Policies
 
-Per host or group (inherited like any other setting):
+Per host or group, in the **SSH** card under **Show more** ([inherited](/concepts/groups-and-inheritance) like any other setting):
 
-- **Ask** (default): ask on first use. A changed key is refused unless you deliberately choose _Replace and connect_, which saves the new key in place of the old one.
+- **Ask** (default): ask on first use. A changed key is refused unless you deliberately choose **Replace and connect**, which saves the new key in place of the old one.
 - **Strict host key checking**: only connect to hosts already in Known Hosts; unknown hosts and changed keys are refused instead of asking. Good for automation-like workflows and production groups whose keys you imported in advance.
 
 ## Managing known hosts
@@ -62,8 +69,10 @@ No per-host prompt is needed for servers with valid certificates.
 
 ## Revoked keys
 
-Entries marked `@revoked` block a key everywhere — including a certificate's signing CA. Use them to retire a compromised key without waiting for every server to be fixed.
+Entries marked `@revoked` block a key everywhere, including a certificate's signing CA. Use them to retire a compromised key without waiting for every server to be fixed.
 
 ## Algorithm preferences and key changes
 
 When a host is already known, Termwire prefers the host-key algorithms it already trusts for that host during negotiation. If a server then presents a key of a different type, that is treated as a **change** rather than silently accepted. See [Host-key policy](/security/host-keys) for the full decision order.
+
+**See also:** [Jump hosts & proxies](/guide/jump-hosts-and-proxies) · [Importing](/guide/importing#openssh-known-hosts) · [Host-key policy](/security/host-keys)

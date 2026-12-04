@@ -52,7 +52,7 @@ The UI also runs in a plain browser (`pnpm --filter @termwire/desktop dev`) agai
 
 ### Without local AI
 
-The `local-ai` cargo feature (default) compiles llama.cpp from source. To build without it — for example when CMake is not available — disable the app's default features:
+The `local-ai` cargo feature (default) compiles llama.cpp from source. To build without it (for example when CMake is not available), disable the app's default features:
 
 ```bash
 cargo build -p termwire --no-default-features

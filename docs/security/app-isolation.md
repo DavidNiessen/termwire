@@ -1,6 +1,6 @@
 ---
 title: App isolation
-description: How the Tauri shell isolates the web UI from secrets — typed IPC with opaque ids, the isolation pattern, a strict content security policy and least-privilege capabilities.
+description: 'How the Tauri shell isolates the web UI from secrets: typed IPC with opaque ids, the isolation pattern, a strict content security policy and least-privilege capabilities.'
 ---
 
 # App isolation
@@ -9,7 +9,7 @@ Termwire's UI is a web application (React) running in the system webview through
 
 ## Secrets stay in the core
 
-The most important rule: **secrets never cross the IPC boundary**. The UI works with opaque identifiers — "connect host `0190…`", "use key `0191…`" — and the Rust core resolves them, decrypts what it needs, and wipes it after use. Passwords you type into a prompt are handed to the core and not kept by the UI. Even a fully compromised UI cannot read your private keys or saved passwords out of the vault through IPC, because no command returns them.
+The most important rule: **secrets never cross the IPC boundary**. The UI works with opaque identifiers ("connect host `0190…`", "use key `0191…`") and the Rust core resolves them, decrypts what it needs, and wipes it after use. Passwords you type into a prompt are handed to the core and not kept by the UI. Even a fully compromised UI cannot read your private keys or saved passwords out of the vault through IPC, because no command returns them.
 
 Files that hold secrets are handled the same way. When you import a key file, the core opens the native file dialog, reads and parses the file and stores the key in the vault; the UI only learns the file name and whether the key is encrypted. A vault export is written to a destination you choose in a native save dialog opened by the core, so the UI cannot direct it elsewhere. Text you type or paste yourself (a password prompt, a pasted private key) necessarily passes through the UI once on its way to the core.
 
@@ -34,7 +34,7 @@ connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none';
 form-action 'none'; frame-ancestors 'none'; worker-src 'self' blob:
 ```
 
-Notably, `connect-src` only allows IPC: **the UI cannot talk to the internet at all**. Every network connection — SSH, sync, cloud APIs, the model and language server downloads — is made by the Rust core. Scripts can only come from the app bundle; there is no remote code.
+Notably, `connect-src` only allows IPC: **the UI cannot talk to the internet at all**. Every network connection (SSH, sync, cloud APIs, the model and language server downloads) is made by the Rust core. Scripts can only come from the app bundle; there is no remote code.
 
 `freezePrototype` is enabled, which freezes JavaScript built-in prototypes against prototype-pollution attacks.
 

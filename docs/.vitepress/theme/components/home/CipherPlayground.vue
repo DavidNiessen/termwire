@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 /**
- * A live XChaCha20-Poly1305 playground — the cipher that seals every vault record — running in
+ * A live XChaCha20-Poly1305 playground (the cipher that seals every vault record), running in
  * the visitor's browser with @noble/ciphers. Typing re-encrypts with a fresh nonce; "Tamper"
  * flips one bit to show the Poly1305 tag rejecting it. Nothing leaves the page.
  */
@@ -95,8 +95,8 @@ const bodyHex = computed(() => shown.value.slice(0, -32));
           Seal something. <span class="h-soft">Then break it.</span>
         </h2>
         <p class="lede" v-reveal="160">
-          This is XChaCha20-Poly1305 — the same authenticated cipher that seals every record in your
-          vault — running right here in your browser. Type to re-encrypt, then flip a single bit and
+          This is XChaCha20-Poly1305, the same authenticated cipher that seals every record in your
+          vault, running right here in your browser. Type to re-encrypt, then flip a single bit and
           watch the authentication tag refuse it.
         </p>
         <p class="note" v-reveal="220">Nothing you type leaves this page.</p>

@@ -52,19 +52,19 @@ The AAD authenticates the slot's kind, KDF parameters, metadata (credential ids,
 
 | Kind               | Password input  | Factor                                                                       | Where it can be set up                |
 | ------------------ | --------------- | ---------------------------------------------------------------------------- | ------------------------------------- |
-| `password`         | master password | —                                                                            | everywhere                            |
+| `password`         | master password | none                                                                         | everywhere                            |
 | `password-passkey` | master password | FIDO2 `hmac-secret` / WebAuthn PRF output (two-factor unlock)                | desktop                               |
-| `device`           | —               | Windows Hello signature · Secure Enclave-unwrapped secret · OS key-store key | Windows · macOS · Linux, iOS, Android |
+| `device`           | none            | Windows Hello signature · Secure Enclave-unwrapped secret · OS key-store key | Windows · macOS · Linux, iOS, Android |
 | `pin`              | PIN             | 32 random bytes in the OS key store                                          | everywhere                            |
-| `passkey`          | —               | FIDO2 `hmac-secret` / WebAuthn PRF output                                    | desktop                               |
-| `auto-unlock`      | —               | 32 random bytes in the OS key store, opened without a prompt (opt-in)        | everywhere                            |
-| `recovery-code`    | —               | a single-use recovery code (100 random bits)                                 | everywhere                            |
+| `passkey`          | none            | FIDO2 `hmac-secret` / WebAuthn PRF output                                    | desktop                               |
+| `auto-unlock`      | none            | 32 random bytes in the OS key store, opened without a prompt (opt-in)        | everywhere                            |
+| `recovery-code`    | none            | a single-use recovery code (100 random bits)                                 | everywhere                            |
 
 Rules enforced by the core:
 
 - At least one slot that can **stand alone** always remains. A PIN slot deletes itself after too many wrong PINs, and a recovery code when it is used, so they never count. Neither does auto-unlock: alone, the vault would depend on one key-store entry that every program of the user can read, and be lost with it. The same goes for device unlock on Linux, iOS and Android, whose factor is a plain key in the OS key store opened without a prompt of its own (`meta.type = "keyStore"`). You cannot remove the last other method, and a vault cannot be created with only these.
 - Slot changes need the unlocked vault (the VK). Removing a slot also deletes its key-store entry and its Windows Hello or Secure Enclave key.
-- Every change that adds a way in — setting or changing the master password or the PIN, adding a security key, turning two-factor unlock on with an existing key set or off, turning on device unlock or auto-unlock, letting PIN and device unlock work right after a restart, creating recovery codes — and everything that hands out the VK — exporting a `.termwire` backup, offering the vault to a new device — also needs **fresh proof** that you can open the vault (any of its unlock methods except auto-unlock and device unlock through the system key store, which ask nothing; a recovery code is used up), like deleting the vault. An unlocked vault left alone does not let someone at the keyboard add their own way in. Right after unlocking with a recovery code, the code counts as that proof for the new master password. Removing a method needs no proof.
+- Every change that adds a way in (setting or changing the master password or the PIN, adding a security key, turning two-factor unlock on with an existing key set or off, turning on device unlock or auto-unlock, letting PIN and device unlock work right after a restart, creating recovery codes) and everything that hands out the VK (exporting a `.termwire` backup, offering the vault to a new device) also needs **fresh proof** that you can open the vault (any of its unlock methods except auto-unlock and device unlock through the system key store, which ask nothing; a recovery code is used up), like deleting the vault. An unlocked vault left alone does not let someone at the keyboard add their own way in. Right after unlocking with a recovery code, the code counts as that proof for the new master password. Removing a method needs no proof.
 - Header changes run in one SQLite write transaction that re-reads the stored header, so two handles of the same file (the app and the delete dialog's check, for example) neither lose nor undo each other's changes.
 - With two-factor unlock on, the password-only slot is **replaced** by a `password-passkey` slot, so the password alone no longer opens the vault. Several security keys can be added for two-factor unlock (each its own combined slot).
 
@@ -115,7 +115,7 @@ A per-vault Windows Hello key is created with `KeyCredentialManager` (RSA-2048, 
 - Why a signature rather than decryption: `KeyCredentialManager` (the public, safe WinRT API for Hello) can only sign. NCrypt's Passport key storage provider could decrypt, but only through undocumented UI policies and raw FFI.
 - Setting it up shows two Hello prompts (create the key, then sign once to derive the factor).
 
-Threat model: protects against copying the vault file and against other programs reading Credential Manager. Malware running as you can still ask for a Hello signature (Windows then shows the prompt, which you would have to approve) or wait for you to unlock and read memory. If Windows Hello is reset or the TPM is cleared, the key is gone — keep another method.
+Threat model: protects against copying the vault file and against other programs reading Credential Manager. Malware running as you can still ask for a Hello signature (Windows then shows the prompt, which you would have to approve) or wait for you to unlock and read memory. If Windows Hello is reset or the TPM is cleared, the key is gone, so keep another method.
 
 ### Touch ID (`device`, macOS)
 
@@ -158,11 +158,11 @@ The KEK combines `Argon2id(PIN)` with a random 32-byte device secret. PINs have 
 - **Elsewhere, and on Windows without a TPM:** in the OS key store (Keychain, Secret Service, Android Keystore, Credential Manager).
 
 - The **attempt limit is enforced by the app**: the failure counter is raised in the vault file in one write transaction _before_ each attempt (so killing the app mid-attempt does not save a guess, and every handle of the file counts against the same limit), reset on success, and the 5th wrong PIN deletes the slot and its device secret.
-- That limit protects against someone at the keyboard. Where the device secret is in the OS key store, someone with full access to your user account can copy the vault file **and** the device secret before trying, and then guess offline. Against that, only Argon2id helps: PINs use 512 MiB and 4 passes on desktop (128 MiB on phones), roughly a second per guess on a fast CPU — a 4-digit PIN falls within hours, a 6-character alphanumeric PIN takes far longer. Use a longer PIN, or no PIN, if that matters to you.
+- That limit protects against someone at the keyboard. Where the device secret is in the OS key store, someone with full access to your user account can copy the vault file **and** the device secret before trying, and then guess offline. Against that, only Argon2id helps: PINs use 512 MiB and 4 passes on desktop (128 MiB on phones), roughly a second per guess on a fast CPU: a 4-digit PIN falls within hours, a 6-character alphanumeric PIN takes far longer. Use a longer PIN, or no PIN, if that matters to you.
 
 ### Passkeys and security keys (`passkey`)
 
-A non-resident ES256 credential is registered under the dedicated relying party id `termwire-vault` (never `ssh:`) with the CTAP2 `hmac-secret` extension. The slot stores the credential id and a random 32-byte PRF input; the factor is `HMAC-SHA-256(CredRandom, SHA-256("WebAuthn PRF" ‖ 0x00 ‖ input))` — the WebAuthn PRF mapping, so the raw HID path and the Windows WebAuthn API give the same output.
+A non-resident ES256 credential is registered under the dedicated relying party id `termwire-vault` (never `ssh:`) with the CTAP2 `hmac-secret` extension. The slot stores the credential id and a random 32-byte PRF input; the factor is `HMAC-SHA-256(CredRandom, SHA-256("WebAuthn PRF" ‖ 0x00 ‖ input))`, the WebAuthn PRF mapping, so the raw HID path and the Windows WebAuthn API give the same output.
 
 - **User verification is always required** (the key's PIN or fingerprint): `hmac-secret` derives a different value with and without UV, so a fixed choice keeps the output stable, and it adds the key's PIN as a factor.
 - Several passkeys can be added. At unlock, every registered credential is offered; the key you touch answers for its own.
@@ -173,11 +173,11 @@ Threat model: the PRF output never leaves the authenticator without a touch and 
 
 ### Two-factor unlock (`password-passkey`)
 
-`ikm = Argon2id(password) ‖ PRF output`, so neither the password nor the security key alone decrypts the vault — this holds for a stolen copy of the file too. TOTP codes are deliberately not offered: a code from an authenticator app cannot take part in encrypting a file, so it would only be a check the app performs, which an offline attacker simply skips.
+`ikm = Argon2id(password) ‖ PRF output`, so neither the password nor the security key alone decrypts the vault; this holds for a stolen copy of the file too. TOTP codes are deliberately not offered: a code from an authenticator app cannot take part in encrypting a file, so it would only be a check the app performs, which an offline attacker simply skips.
 
 ### Auto-unlock (`auto-unlock`)
 
-An opt-in, **no-prompt** device slot: 32 random bytes in the OS key store. Anyone who can use your OS account — and on Windows any program running as you, since Credential Manager entries are readable by the user's processes — can open the vault without a password. It is off by default, and turning it off deletes the key-store entry.
+An opt-in, **no-prompt** device slot: 32 random bytes in the OS key store. Anyone who can use your OS account (and on Windows any program running as you, since Credential Manager entries are readable by the user's processes) can open the vault without a password. It is off by default, and turning it off deletes the key-store entry.
 
 Auto-unlock is used when Termwire starts (for the last selected vault), when you switch to a vault, and as a one-click button on the lock screen after an automatic lock (inactivity, sleep, the screen locking). A vault you lock by hand is recorded as such in `vaults.json` (in the app's data folder): auto-unlock then stays off, also across restarts, until the vault is unlocked with another method. That record is a guard against someone at the keyboard; programs running as you can change it, as they can read the key. Auto-unlock never counts as proof before a change.
 
@@ -193,7 +193,7 @@ Slots are per device, so recovery always goes through something you have elsewhe
 
 ### Format versions
 
-Format version 2 introduced key slots. Version 1 headers (one password wrap, one device wrap, AAD `termwire/vk-wrap/v1|<method>|<vault id>`) are still read: the password wrap becomes a version 2 password slot (fresh salt) on the first unlock with the password, and the old device wrap — a key in the OS key store opened without a prompt — becomes an **auto-unlock** slot with a new key on its first use. Pairing and encrypted backups keep their own transfer wrap of the VK, unchanged.
+Format version 2 introduced key slots. Version 1 headers (one password wrap, one device wrap, AAD `termwire/vk-wrap/v1|<method>|<vault id>`) are still read: the password wrap becomes a version 2 password slot (fresh salt) on the first unlock with the password, and the old device wrap (a key in the OS key store opened without a prompt) becomes an **auto-unlock** slot with a new key on its first use. Pairing and encrypted backups keep their own transfer wrap of the VK, unchanged.
 
 ## Argon2id parameters
 
@@ -204,7 +204,7 @@ Format version 2 introduced key slots. Version 1 headers (one password wrap, one
 | PIN, desktop             | 512 MiB | 4          | 1           |
 | PIN, phones              | 128 MiB | 4          | 1           |
 
-Parameters and the random 16-byte salt are stored in each slot (and authenticated with it). Before Argon2id runs, parameters read from a file (a slot, a `.termwire` export) are checked against hard bounds (at least 19 MiB and at most 1 GiB of memory, 1–16 iterations, 1–8 lanes), so an attacker who modifies the file cannot downgrade the KDF to make guessing cheap — or upgrade it to exhaust memory and time before the password is even checked.
+Parameters and the random 16-byte salt are stored in each slot (and authenticated with it). Before Argon2id runs, parameters read from a file (a slot, a `.termwire` export) are checked against hard bounds (at least 19 MiB and at most 1 GiB of memory, 1–16 iterations, 1–8 lanes), so an attacker who modifies the file cannot downgrade the KDF to make guessing cheap, or upgrade it to exhaust memory and time before the password is even checked.
 
 ## Records, ops and associated data
 
@@ -217,18 +217,18 @@ documents:  termwire/doc/v1|<vault id>|<record id>
 
 A ciphertext copied to another record, another op or another vault fails authentication.
 
-The CRDT is a per-field last-writer-wins document: every leaf path (for example `/config/ssh/port`) is a register ordered by a hybrid logical clock `(wall ms, counter, device)`, and record deletion is a tombstone. Applying the same set of operations in any order yields the same documents. Operations from another device dated more than a day ahead of this device's clock are rejected — sync reports the segment and tries it again later — so a device with a wrong (or hostile) clock cannot win every later conflict.
+The CRDT is a per-field last-writer-wins document: every leaf path (for example `/config/ssh/port`) is a register ordered by a hybrid logical clock `(wall ms, counter, device)`, and record deletion is a tombstone. Applying the same set of operations in any order yields the same documents. Operations from another device dated more than a day ahead of this device's clock are rejected (sync reports the segment and tries it again later), so a device with a wrong (or hostile) clock cannot win every later conflict.
 
 ## Secrets
 
-Passwords, private keys and tokens are separate secret records. They are decrypted only when the core needs them — for example to authenticate a connection — and never cached in memory. Secrets can be marked **local-only** (sync-target and cloud credentials are), in which case they are not replicated to other devices.
+Passwords, private keys and tokens are separate secret records. They are decrypted only when the core needs them, for example to authenticate a connection, and never cached in memory. Secrets can be marked **local-only** (sync-target and cloud credentials are), in which case they are not replicated to other devices.
 
 ## Subkeys
 
 Other components never use the VK directly. They derive domain-separated subkeys with HKDF-SHA256 (`info = "termwire/subkey/v1|<purpose>"` or `"termwire/sync/<purpose>/v1"`, `salt = vault id`):
 
-- **session logs** — see [Session logs](/guide/session-logs),
-- **sync segments** and **exports** — see [Sync protocol](/security/sync).
+- **session logs**: see [Session logs](/guide/session-logs),
+- **sync segments** and **exports**: see [Sync protocol](/security/sync).
 
 [Device pairing](/security/sync#device-pairing) sends the VK itself to the new device, inside a channel keyed by SPAKE2 over the pairing code (an export carries it wrapped with the passphrase).
 

@@ -89,14 +89,25 @@ mod runtime {
     #[cfg(windows)]
     fn bare_launch(argv: &[String], cwd: &str) -> Option<LaunchRequest> {
         let exe = std::env::current_exe().ok();
-        let own_dir = exe
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        // A development build (`pnpm dev`) starts in its source folder, not in its own.
+        let dev = if cfg!(debug_assertions) {
+            vec![Some(src), src.parent()]
+        } else {
+            Vec::new()
+        };
+        let own_dirs: Vec<String> = exe
             .as_deref()
             .and_then(std::path::Path::parent)
-            .map(|d| d.to_string_lossy().into_owned());
+            .into_iter()
+            .chain(dev.into_iter().flatten())
+            .map(|d| d.to_string_lossy().into_owned())
+            .collect();
+        let own_dirs: Vec<&str> = own_dirs.iter().map(String::as_str).collect();
         let system_dir = std::env::var("SystemRoot")
             .or_else(|_| std::env::var("windir"))
             .ok();
-        super::args::bare_launch(argv, cwd, own_dir.as_deref(), system_dir.as_deref())
+        super::args::bare_launch(argv, cwd, &own_dirs, system_dir.as_deref())
     }
 
     /// Handles URLs macOS opened the app with: `ssh://` links and Finder files and folders.

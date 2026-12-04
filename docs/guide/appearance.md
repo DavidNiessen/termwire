@@ -1,6 +1,6 @@
 ---
 title: Themes & appearance
-description: Choose, edit, import and export themes for the whole app — colours, glass or flat panels, gradients, images and animated backgrounds, fonts, and the terminal's and editor's colours.
+description: "Choose, edit, import and export themes for the whole app: colours, glass or flat panels, gradients, images and animated backgrounds, fonts, and the terminal's and editor's colours."
 ---
 
 # Themes & appearance
@@ -34,7 +34,7 @@ Change anything in the **Colours**, **Background**, **Terminal**, **Editor** or 
 
 ### Colours and surfaces
 
-- **Start from one colour**: pick a colour and **Generate** a whole theme around it — background, panels and text tinted with its hue, the accent and glow in it, and every text colour made readable on the background.
+- **Start from one colour**: pick a colour and **Generate** a whole theme around it: background, panels and text tinted with its hue, the accent and glow in it, and every text colour made readable on the background.
 - Every colour of the theme can be set on its own. Text colours show their contrast with the background (green when easy to read).
 - **Panels**: **Glass** lets the background show through, blurred (set **Translucency** and **Blur**); **Solid** is flat and opaque, for a quiet look and the least work for the graphics card. **Borders** and **Shadows** too.
 - **Dim inactive panes** dims the panes of a [split](/guide/workspaces) that do not have the keyboard.
@@ -50,13 +50,13 @@ If your system asks for reduced transparency, or the system's web view cannot bl
 - **Vignette** darkens the edges; **film grain** adds texture. Both work over any background.
 - **Keep text readable** (on by default) stops animated effects and gradients from getting as bright as the text, or, in a light theme, as dark: body text keeps a contrast of at least 4.5:1 and secondary text 3:1, wherever it lies. Turn it off to see an effect's colours exactly as chosen.
 
-Over an animated background or a picture, cards take a tinted shade of the panel colour, and page and section titles get a soft shadow of the background behind them, so they stay readable as the picture moves.
+Over an animated background or a picture, cards take a tinted shade of the panel colour, the settings list sits on a panel like the cards beside it, and page and section titles get a soft outline in the background colour, so they stay readable as the picture moves.
 
-**Motion** decides how animated backgrounds run. Every frame frosts each glass panel again, so they are drawn slowly and at a fraction of the screen's resolution: **Frame rate** is **Smooth** (about 30 frames a second), **Balanced** (15, the default) or **Saver** (6). They hold still while the window is hidden or a divider is dragged, and with **Pause when in the background**, while another window is focused. Turn **Animated background** off — or ask your system for reduced motion — and they show one still frame. Without WebGL, an effect falls back to a soft gradient in its colours.
+**Motion** decides how animated backgrounds run. Every frame frosts each glass panel again, so they are drawn slowly and at a fraction of the screen's resolution: **Frame rate** is **Smooth** (about 30 frames a second), **Balanced** (15, the default) or **Saver** (6). They hold still while the window is hidden or a divider is dragged, and with **Pause when in the background**, while another window is focused. Turn **Animated background** off (or ask your system for reduced motion) and they show one still frame. Without WebGL, an effect falls back to a soft gradient in its colours.
 
 ### Terminal
 
-- **Colour scheme**: **Theme** uses the theme's own palette, which you can **Edit colours** (all 16 ANSI colours, text, background and selection). Or choose one of the included schemes (Midnight, Daylight, Dracula, Nord, One Dark, Rosé Pine, …), drawn on its own background. [Hosts, groups](/guide/hosts-and-groups#terminal-features) and [terminal profiles](/guide/terminal#terminal-profiles) can still choose their own.
+- **Colour scheme**: **Theme** uses the theme's own palette, which you can **Edit colours** (all 16 ANSI colours, text, background and selection). Or choose one of the included schemes (Midnight, Daylight, Dracula, Nord, One Dark, Rosé Pine, …), drawn on its own background. [Hosts, groups](/guide/hosts-and-groups#in-the-terminal) and [terminal profiles](/guide/terminal#terminal-profiles) can still choose their own.
 - **Behind the text**: **Transparent** (the window's background shows through), **Tinted** (with an **Opacity**) or **Solid**. **Cursor colour** and **Minimum contrast** (text a program colours too faintly is made lighter or darker to reach it) belong to the theme too.
 - **Font**, size, **line height**, **letter spacing**, cursor style and blink, and bright colours for bold text. Without a font of its own, the terminal uses the theme's monospace font.
 
@@ -65,7 +65,7 @@ Over an animated background or a picture, cards take a tinted shade of the panel
 A preview shows a piece of code as the editor will, with every change.
 
 - **Syntax colours**: **Start from** the terminal's colours (code looks like code in the terminal) or the app's colours. Then give any kind of code its own colour, **bold** or _italics_: comments, keywords, strings, numbers, constants, types, functions, variables, parameters, properties, tags, attributes, regular expressions, operators, punctuation and errors. Each shows its contrast with what is behind the code; **↺** lets it follow the theme again.
-- **Background and highlights**: what is **behind the code** — **like the terminal**, **transparent**, **tinted** (with an opacity) or **solid**, each with a colour of its own — and the colours of the cursor, selection, current line, line numbers, indent guides, search matches and the matching bracket. Give a highlight eight digits (`#rrggbbaa`) to choose how see-through it is.
+- **Background and highlights**: what is **behind the code** (**like the terminal**, **transparent**, **tinted** (with an opacity) or **solid**, each with a colour of its own) and the colours of the cursor, selection, current line, line numbers, indent guides, search matches and the matching bracket. Give a highlight eight digits (`#rrggbbaa`) to choose how see-through it is.
 - **Bracket pairs**: colour nested pairs of brackets, in the syntax colours or six of your own.
 - **Font and cursor**: the font (by default the terminal's), size, line height, ligatures, cursor style and animation.
 

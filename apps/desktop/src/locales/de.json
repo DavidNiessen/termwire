@@ -446,6 +446,8 @@
     "newVault": "Neuen Tresor erstellen",
     "pair": "Koppeln",
     "pairDescription": "Öffne auf deinem anderen Gerät Einstellungen → Sync & Backup → Gerät koppeln und gib den dort angezeigten Kopplungstext und Code ein. Beide Geräte müssen im selben Netzwerk sein (WLAN oder LAN).",
+    "otherDeviceHint": "Du nutzt Termwire schon auf einem anderen Gerät? Erstelle hier keinen neuen Tresor: Ein neuer Tresor ist leer und wird nie mit deinem bestehenden zusammengeführt.",
+    "otherDevicePair": "Stattdessen dieses Gerät koppeln",
     "pairDevice": "Mit anderem Gerät koppeln",
     "pairPayload": "Kopplungstext",
     "pairPayloadHint": "Kopiere den Text unter dem QR-Code oder scanne ihn mit der Kamera und füge ihn hier ein.",
@@ -2625,5 +2627,146 @@
     "undo": "Rückgängig",
     "vignette": "Vignette",
     "wasReset": "Auf {{name}} zurückgesetzt"
+  },
+  "guide": {
+    "title": "Termwire-Leitfaden",
+    "progress": "Kapitel {{current}} von {{total}}",
+    "chapters": "Kapitel",
+    "back": "Zurück",
+    "next": "Weiter",
+    "done": "Los geht’s",
+    "learnMore": "Mehr dazu online",
+    "reopen": "Du kannst diesen Leitfaden jederzeit wieder öffnen: **Einstellungen → Leitfaden** oder mit der Suche nach „Leitfaden“ in der Befehlspalette.",
+    "mention": "Neu: ein kurzer Leitfaden zu den Grundlagen von Termwire und den praktischen Funktionen, die man leicht übersieht.",
+    "open": "Leitfaden öffnen",
+    "paletteOpen": "Leitfaden öffnen",
+    "settingsLabel": "Leitfaden",
+    "settingsTitle": "Leitfaden",
+    "settingsDescription": "Eine kurze Tour durch Termwire in einfachen Worten: wie dein Tresor funktioniert, wie er auf deine anderen Geräte kommt, und die praktischen Funktionen, die man leicht übersieht.",
+    "takeTour": "Tour starten",
+    "readOnline": "Leitfaden online lesen",
+    "art": {
+      "terminal": "Terminal",
+      "editor": "Editor",
+      "vault": "Verschlüsselter Tresor",
+      "pressEnter": "Enter drücken, um dich mit {{target}} zu verbinden",
+      "hasVault": "Hat deinen Tresor",
+      "newDevice": "Neues Gerät",
+      "sameWifi": "Selbes WLAN",
+      "yourStorage": "Dein Speicher",
+      "stop": "Stoppen",
+      "paletteSearch": "Hosts, Tabs und Aktionen suchen…"
+    },
+    "welcome": {
+      "short": "Willkommen",
+      "title": "Willkommen bei Termwire",
+      "summary": "Was Termwire ist und wie dieser Leitfaden funktioniert.",
+      "lead": "Mit Termwire arbeitest du auf deinen Computern und Servern, indem du Befehle in ein Terminal tippst. Deine Server, Passwörter und Schlüssel liegen an einem sicheren Ort: deinem Tresor.",
+      "points": [
+        "Diese Tour dauert etwa zwei Minuten. Sie zeigt die Grundlagen und die praktischen Funktionen, die man leicht übersieht.",
+        "Blättere mit **Weiter** und **Zurück** oder den Tasten ← und →. Du kannst sie jederzeit schließen.",
+        "Jedes Kapitel hat eine Schaltfläche, um es gleich auszuprobieren, und einen Link zu mehr Details."
+      ]
+    },
+    "vault": {
+      "short": "Dein Tresor",
+      "title": "Dein Tresor",
+      "summary": "Wo deine Server, Passwörter und Schlüssel liegen und wie du sie schützt.",
+      "action": "Sicherheitseinstellungen öffnen",
+      "lead": "Alles, was du in Termwire speicherst, liegt in deinem Tresor: Server, Passwörter, Schlüssel, Snippets und Einstellungen. Er ist verschlüsselt und liegt auf diesem Gerät, nicht in einer Cloud.",
+      "points": [
+        "Es gibt kein Konto zum Anmelden. Dein Master-Passwort öffnet den Tresor, ebenso dein Fingerabdruck, dein Gesicht oder die Geräte-PIN.",
+        "Der Tresor sperrt sich nach 15 Minuten ohne Benutzung selbst. Sperren kannst du ihn jederzeit mit {{lock}}.",
+        "Ein vergessenes Master-Passwort kann niemand zurücksetzen, auch nicht die Entwickler von Termwire. Richte unter **Einstellungen → Sicherheit** eine zweite Entsperrmethode ein und bewahre ein verschlüsseltes Backup auf."
+      ]
+    },
+    "connect": {
+      "short": "Mit einem Server verbinden",
+      "title": "Mit einem Server verbinden",
+      "summary": "Speichere einen Server einmal oder tippe einfach, wohin du willst.",
+      "action": "Zu den Hosts",
+      "lead": "Speichere einen Server einmal und verbinde dich per Doppelklick, oder tippe einfach, wohin du willst.",
+      "points": [
+        "Wähle unter **Hosts** **Neuer Host** und gib die Adresse des Servers, deinen Benutzernamen und, falls du eines nutzt, das Passwort ein.",
+        "Eilig? Tippe `ssh`, gefolgt von Benutzername und Server, etwa `ssh alice@example.com`, in das Suchfeld oben in den Hosts und drücke Enter.",
+        "Beim ersten Verbinden zeigt Termwire den Fingerabdruck des Servers und fragt, ob du ihm vertraust. Ändert sich der Fingerabdruck eines bekannten Servers, warnt Termwire dich und bricht ab."
+      ]
+    },
+    "devices": {
+      "short": "Andere Geräte",
+      "title": "Dein Tresor auf einem anderen Gerät",
+      "summary": "Es gibt kein Konto: Bring den Tresor zuerst auf das neue Gerät, zum Beispiel durch Koppeln.",
+      "action": "Sync & Backup öffnen",
+      "lead": "Weil es kein Konto gibt, meldest du dich auf einem neuen Handy oder Computer nicht an. Stattdessen muss dein Tresor erst auf dieses Gerät kommen. Am einfachsten geht das durch Koppeln.",
+      "points": [
+        "Öffne auf dem Gerät mit deinem Tresor **Einstellungen → Sync & Backup → Gerät koppeln**. Ein QR-Code und ein Kopplungscode erscheinen.",
+        "Wähle auf dem neuen Gerät im Startbildschirm **Mit anderem Gerät koppeln**. Scanne den QR-Code oder füge den Kopplungstext ein und gib den Code ein. Beide Geräte müssen im selben WLAN sein.",
+        "Erstelle auf dem zweiten Gerät keinen neuen Tresor. Zwei Tresore bleiben immer getrennt, auch wenn du sie an denselben Ort synchronisierst: Nur Kopien desselben Tresors tauschen ihre Änderungen aus.",
+        "Nicht im selben Netzwerk? Exportiere hier ein verschlüsseltes Backup und wähle auf dem neuen Gerät **Aus Backup wiederherstellen**."
+      ]
+    },
+    "sync": {
+      "short": "Geräte synchron halten",
+      "title": "Geräte synchron halten",
+      "summary": "Koppeln kopiert einmal; ein Sync-Ziel hält deine Geräte aktuell.",
+      "action": "Sync einrichten",
+      "lead": "Koppeln kopiert deinen Tresor einmal. Damit deine Geräte danach aktuell bleiben, brauchen sie einen Ort, an dem sie Änderungen austauschen: Speicher, den du schon hast.",
+      "points": [
+        "Füge unter **Einstellungen → Sync & Backup** ein Sync-Ziel hinzu: einen Ordner, den eine andere App synchronisiert (iCloud Drive, Dropbox, Syncthing…), einen WebDAV-Server wie Nextcloud, S3-Speicher oder ein Git-Repository.",
+        "Richtest du es vor dem Koppeln ein, bekommt das neue Gerät es automatisch. Sonst füge auf jedem Gerät denselben Speicher hinzu.",
+        "Änderungen werden ausgetauscht, wenn du auf **Jetzt synchronisieren** drückst: Termwire holt, was deine anderen Geräte geändert haben, und sendet, was dieses geändert hat.",
+        "Alles wird verschlüsselt, bevor es das Gerät verlässt. Änderungen auf mehreren Geräten, auch offline, werden von selbst zusammengeführt, ohne dass du etwas auflösen musst."
+      ]
+    },
+    "files": {
+      "short": "Dateien mit tw bearbeiten",
+      "title": "Dateien direkt aus dem Terminal bearbeiten",
+      "summary": "Tippe tw und einen Dateinamen, um die Datei in einem Editor neben dem Terminal zu öffnen.",
+      "lead": "Tippe `tw`, gefolgt von einem Dateinamen, um die Datei in einem Editor neben dem Terminal zu öffnen. Das funktioniert auf diesem Computer genauso wie auf deinen Servern.",
+      "points": [
+        "`tw notizen.txt` öffnet eine Datei. `tw app.py:42` springt direkt in Zeile 42.",
+        "Auf einem Server wird die Datei direkt auf dem Server geöffnet und gespeichert, ohne Herunter- oder Hochladen. Speichern mit {{save}}.",
+        "`tw folder` zeigt den Ordner, in dem du bist, und `tw diff alt.txt neu.txt` vergleicht zwei Dateien nebeneinander.",
+        "Dateinamen in der Ausgabe des Terminals sind Links: {{click}} öffnet sie.",
+        "`tw` braucht die Shell-Integration. Auf diesem Computer ist sie an; bei einem Server fragt Termwire einmal nach dem Verbinden. Wähle **Aktivieren**."
+      ]
+    },
+    "background": {
+      "short": "Hintergrund-Jobs",
+      "title": "Befehle im Hintergrund laufen lassen",
+      "summary": "Beende einen Befehl mit &, damit er weiterläuft, während du weiterarbeitest.",
+      "lead": "Setze `&` ans Ende eines Befehls, und er läuft im Hintergrund weiter, während du andere Befehle ausführst.",
+      "points": [
+        "Zum Beispiel `./backup.sh &` oder `npm run build &`.",
+        "Laufende Jobs werden oben rechts im Terminal angeheftet, mit ihrer bisherigen Laufzeit. Klicke einen an, um zu sehen, was er ausgibt.",
+        "Die Stopp-Schaltfläche beendet einen Job. Hält er nicht an, wird daraus **Beenden erzwingen**.",
+        "Ist ein Job fertig, wird seine Ausgabe zu einem Block zwischen deinen anderen Befehlen. So gerät nichts in das, was du gerade tippst."
+      ]
+    },
+    "blocks": {
+      "short": "Befehlsblöcke",
+      "title": "Befehle werden zu Blöcken",
+      "summary": "Jeder Befehl bildet mit seiner Ausgabe einen Block, den du einklappen, kopieren und durchsuchen kannst.",
+      "lead": "Jeder Befehl, den du ausführst, wird zusammen mit seiner Ausgabe zu einem Block. So bleiben auch lange Sitzungen übersichtlich.",
+      "points": [
+        "Ein fehlgeschlagener Befehl ist rot markiert.",
+        "Klicke auf die Befehlszeile eines Blocks, um ihn einzuklappen, und noch einmal, um ihn aufzuklappen.",
+        "Fahre mit der Maus über einen Block, um ihn zu kopieren, oder klicke ihn mit rechts an für mehr: nur die Ausgabe kopieren, den Befehl als Snippet speichern, darin suchen…",
+        "Drücke ↑ an einem leeren Prompt, um aus deinen bisherigen Befehlen zu wählen."
+      ]
+    },
+    "shortcuts": {
+      "short": "Kürzel & Tipps",
+      "title": "Alles schnell finden",
+      "summary": "Die Befehlspalette und ein paar Tastenkürzel bringen dich fast überallhin.",
+      "action": "Befehlspalette öffnen",
+      "lead": "Drücke {{palette}}, um die Befehlspalette zu öffnen: Suche nach einem Host, einem Tab, einem Snippet oder allem, was du tun möchtest.",
+      "points": [
+        "{{newTab}} öffnet einen neuen Terminal-Tab, {{settings}} die Einstellungen.",
+        "Die Einstellungen haben ein Suchfeld: Tippe, was du suchst, etwa „Schrift“ oder „Sperren“.",
+        "Gestalte Termwire unter **Einstellungen → Darstellung** nach deinem Geschmack: Themes, Schriften und Hintergründe.",
+        "Auf Handys hat die Tastenleiste über der Tastatur die Tasten, die Touch-Tastaturen fehlen, etwa Esc, Tab, Strg und die Pfeiltasten."
+      ]
+    }
   }
 }

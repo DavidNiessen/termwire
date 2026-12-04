@@ -218,23 +218,20 @@
 
 /*
  * Text that lies straight on the window's background (page titles, section headings, the
- * settings list): over a busy picture (an effect or an image, `data-busy`) a soft pad of the
- * background colour lies behind it, keeping it apart from the pattern.
+ * settings list): over a busy picture (an effect or an image, `data-busy`) the letters and icons
+ * get a soft outline of the background colour, keeping them apart from the pattern. It follows
+ * the glyphs, so it never shows as a box (the picture is already kept dim enough for the text,
+ * see "Keep text readable").
  */
 @utility on-backdrop {
   :root[data-busy] & {
-    position: relative;
-    isolation: isolate;
-    text-shadow: 0 0 8px var(--bg);
-    &::before {
-      content: '';
-      position: absolute;
-      inset: -8px -14px;
-      z-index: -1;
-      pointer-events: none;
-      border-radius: 20px;
-      background: color-mix(in oklab, var(--bg) 80%, transparent);
-      filter: blur(12px);
+    text-shadow:
+      0 0 1px var(--bg),
+      0 0 4px var(--bg),
+      0 0 10px var(--bg),
+      0 0 18px var(--bg);
+    & svg {
+      filter: drop-shadow(0 0 2px var(--bg)) drop-shadow(0 0 6px var(--bg));
     }
   }
 }

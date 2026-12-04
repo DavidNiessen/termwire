@@ -1,6 +1,6 @@
 ---
 title: Supply chain
-description: How Termwire keeps its dependencies and releases trustworthy — license and advisory checks, pinned toolchains and actions, signed and attested releases with SBOMs.
+description: 'How Termwire keeps its dependencies and releases trustworthy: license and advisory checks, pinned toolchains and actions, signed and attested releases with SBOMs.'
 ---
 
 # Supply chain

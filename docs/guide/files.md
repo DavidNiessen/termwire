@@ -1,18 +1,20 @@
 ---
 title: Project explorer
-description: A panel beside the terminal and the editor that follows the folder you are in, on this device or over SSH — open files beside the terminal, search the folder, see and commit git changes, the problems of open files and the outline of a file, cd and insert paths.
+description: 'A panel beside the terminal and the editor that follows the folder you are in, on this device or over SSH: open files beside the terminal, search the folder, see and commit git changes, the problems of open files and the outline of a file, cd and insert paths.'
 ---
 
 # Project explorer
 
-The project explorer is a panel on the left of your terminal and editor tabs. It shows the folder the terminal is in and follows it as you `cd` around: on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal — an editor on its own — it shows the editor's folder.
+The project explorer is a folder tree on the left of your terminal, like the sidebar of a code editor. It shows the folder the terminal is in and follows it as you `cd` around, so the files you are working on are always one click away, on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal (an editor on its own) it shows the editor's folder.
 
-Its top bar switches between its views — **Files**, **Source control**, **Problems** and **Outline** — and closes it (**✕**). The files view has a search field above the folder. Source control counts the changed files of the folder's repository, Problems the errors and warnings of the open files.
+Click a file to open it in the [editor](/guide/editor) beside the terminal. Its top bar switches between four views: **Files** (with a search field above the folder), **Source control** (which counts the changed files of the folder's repository), **Problems** (which counts the errors and warnings of the open files) and **Outline**; the **✕** closes it.
+
+On this page <kbd>Mod</kbd> means <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.
 
 ## Show and hide it
 
 - The **Project explorer** button at the left end of the tab bar.
-- <kbd>⌘</kbd>+<kbd>\\</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> on Windows and Linux (plain <kbd>Ctrl</kbd>+<kbd>\\</kbd> stays the terminal's quit signal). The key works from the terminal and from inside the panel; change it in **Settings → Keyboard shortcuts**.
+- <kbd>⌘</kbd>+<kbd>\\</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> on Windows and Linux (plain <kbd>Ctrl</kbd>+<kbd>\\</kbd> stays the terminal's quit signal). The key works from the terminal and from inside the panel; change it in **Settings → Shortcuts**.
 - In an editor: <kbd>Mod</kbd>+<kbd>B</kbd> (files), <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> (source control) and <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> (problems) open it on that view, or close it when it shows the view already. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> opens it on the files with the keyboard in the [search field](#search).
 - **Toggle project explorer** in the command palette.
 - The **✕** at the top of the panel.
@@ -23,13 +25,26 @@ It stays open (with its width and view) across tabs and restarts. Drag its right
 
 The top node is the terminal's folder; its contents are listed below it.
 
-- **Click** a file to look at it in the [editor](./editor.md): it opens in an editor pane beside the terminal (a split of the tab), or in the split's editor pane if it has one, as a preview replaced by the next file you click. **Double-click** it (or edit it) to keep it open. **Click** a folder to expand it. Arrow keys move and expand, <kbd>Enter</kbd> opens.
-- The file the editor shows is selected in the tree. **Reveal in project explorer** in an editor pane's menu opens the panel on a file.
-- **Up one folder** shows the parent instead; **Follow the terminal's folder** goes back. The terminal's next `cd` also follows it again. `tw files [DIR]` in a terminal with [shell integration](./terminal.md#shell-integration), and **Open folder…** in the command palette, open the panel at a folder.
-- In a git repository, changed files show their status as in the [editor](./editor.md#git): **M** modified, **A** added, **U** untracked, **D** deleted; folders with changes are coloured.
-- **Refresh**, **Collapse all** and **More actions** (new file or folder, show it in a [file explorer tab](./sftp.md), copy its path, `cd` to it) appear when you point at the top node.
-- Hidden files (names that start with a dot, and on Windows files with the hidden attribute) are listed, dimmed. To leave them out here and in [file explorer tabs](./sftp.md), turn off **Settings → Editor → Show hidden files**.
+### Open a file
+
+- **Click** a file to look at it in the [editor](/guide/editor): it opens in an editor pane beside the terminal (a split of the tab), or in the split's editor pane if it has one, as a preview replaced by the next file you click.
+- **Double-click** it (or edit it) to keep it open.
+- **Click** a folder to expand it. Arrow keys move and expand, <kbd>Enter</kbd> opens.
+
+The file the editor shows is selected in the tree. **Reveal in project explorer** in an editor pane's menu opens the panel on a file.
+
+### Choose the folder
+
+- **Up one folder** shows the parent instead; **Follow the terminal's folder** goes back. The terminal's next `cd` also follows it again.
+- **Show only this folder** (right-click a folder) makes it the top node.
+- `tw files [DIR]` in a terminal with [shell integration](/guide/shell-integration) (see [the `tw` command](/guide/opening-files#the-tw-command)), and **Open folder…** in the command palette, open the panel at a folder.
+
+### Work with files and folders
+
+- **Refresh**, **Collapse all** and **More actions** (new file or folder, show it in a [file explorer tab](/guide/sftp), copy its path, `cd` to it) appear when you point at the top node.
 - Drag an entry onto a folder to move it there.
+- In a git repository, changed files show their status as in the [editor](/guide/editor#git): **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict; folders with changes inside are coloured and get a dot.
+- Hidden files (names that start with a dot, and on Windows files with the hidden attribute) are listed, dimmed. To leave them out here and in [file explorer tabs](/guide/sftp), turn off **Settings → Editor → Show hidden files**.
 
 ## With the terminal
 
@@ -51,6 +66,8 @@ The search field above the folder (**Search in** _folder_) searches the folder a
 - <kbd>Esc</kbd> or **✕** clears the field and shows the tree again, with its folders expanded as they were. <kbd>Esc</kbd> in the empty field gives the keyboard back to the terminal (or the editor).
 - While it has text, the buttons under the field switch **Match case**, **Match whole word** and **Use regular expression**, and **Files to include or exclude** (patterns such as `*.ts, src/` or `dist/`).
 
+The search, and whether the replace field shows, stay while you switch views. On servers the contents are searched there (`ripgrep`, else `grep`).
+
 ### Replace
 
 As in VS Code, the chevron (**›**) at the left of the search field expands a **Replace** field under it; the chevron turns down while it shows, and folds it away again (or <kbd>Esc</kbd> in the replace field). Type the replacement, then:
@@ -60,15 +77,13 @@ As in VS Code, the chevron (**›**) at the left of the search field expands a *
 
 The files change in the editor, unsaved, so you can review the change (the files open as tabs beside the terminal) and undo it before saving. Replaced files leave the results. With **Use regular expression** on, the replacement can use the groups of the match (`$1`). Read-only files are left as they are.
 
-The search, and whether the replace field shows, stay while you switch views. On servers the contents are searched there (`ripgrep`, else `grep`).
-
 ## Source control
 
-The branch of the folder's repository, the commits to pull and to push, and its changed files, staged and not staged: compare, stage, discard and commit them. Click the branch to switch to another one, check out a remote branch or create a branch; when your changes are in the way, Termwire offers to stash them first. See [The editor → Git](./editor.md#git) and [Switching branches](./editor.md#switching-branches).
+The branch of the folder's repository, the commits to pull and to push, and its changed files, staged and not staged: compare, stage, discard and commit them. Click the branch to switch to another one, check out a remote branch or create a branch; when your changes are in the way, Termwire offers to stash them first. See [The editor → Git](/guide/editor#git) and [Switching branches](/guide/editor#switching-branches).
 
 ## Problems
 
-The errors and warnings of the open files, grouped by file: click one to go there. With the [local AI](./local-ai.md), **Fix with AI** proposes a fix.
+The errors and warnings of the open files, grouped by file: click one to go there. With the [local AI](/guide/local-ai), **Fix with AI** proposes a fix.
 
 ## Outline
 
@@ -76,4 +91,8 @@ The classes, functions and variables of the file the editor pane shows (or the h
 
 ## What it can't browse
 
-Telnet and serial sessions have no files to show; nor does an ad-hoc connection whose session has no SFTP channel. For moving files between two places, use a [file explorer tab](./sftp.md) split into two panes.
+Telnet and serial sessions have no files to show; nor does an ad-hoc connection whose session has no SFTP channel. For moving files between two places, use a [file explorer tab](/guide/sftp) split into two panes.
+
+---
+
+**Related:** [Opening files](/guide/opening-files) · [The editor](/guide/editor) · [File explorer & SFTP](/guide/sftp)

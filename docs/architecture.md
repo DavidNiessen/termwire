@@ -1,6 +1,6 @@
 ---
 title: Architecture
-description: A tour of the Termwire code base — the Tauri app, the React UI and the Rust crates for the vault, protocols, sync, importers, cloud inventory and local AI.
+description: 'A tour of the Termwire code base: the Tauri app, the React UI and the Rust crates for the vault, protocols, sync, importers, cloud inventory and local AI.'
 ---
 
 # Architecture
@@ -57,7 +57,7 @@ The crates are **app-agnostic**: storage, prompts and platform services are inje
 
 ### `core-model`
 
-Hosts, groups, identities, keys, snippets, port-forward rules, known hosts, cloud integrations and their validation. Groups carry a sparse `HostConfig`; `resolve` computes a host's effective configuration per parameter from the closest ancestor. Pure data and logic — no I/O, no crypto, no secrets (those are referenced through `SecretRef`). See [Groups & inheritance](/concepts/groups-and-inheritance).
+Hosts, groups, identities, keys, snippets, port-forward rules, known hosts, cloud integrations and their validation. Groups carry a sparse `HostConfig`; `resolve` computes a host's effective configuration per parameter from the closest ancestor. Pure data and logic: no I/O, no crypto, no secrets (those are referenced through `SecretRef`). See [Groups & inheritance](/concepts/groups-and-inheritance).
 
 ### `vault`
 

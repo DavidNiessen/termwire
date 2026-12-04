@@ -14,7 +14,7 @@ import { useApplyTheme } from '@/features/appearance/apply';
 import { Backdrop } from '@/features/appearance/background/Backdrop';
 import { useBreakpoint, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
-import { useApp } from '@/stores/app';
+import { clearTabs, useApp } from '@/stores/app';
 
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from '../features/settings/security';
 import {
@@ -106,7 +106,7 @@ function Root() {
         qc.removeQueries({
           predicate: (q) => q.queryKey[0] !== 'platform' && q.queryKey[0] !== 'vaultStatus',
         });
-        useApp.setState({ tabs: [], activeTab: 'vault', selected: null, closedTabs: [] });
+        clearTabs();
         resetEditorState();
       }
       if (!s.locked) void qc.invalidateQueries();

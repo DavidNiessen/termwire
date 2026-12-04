@@ -446,6 +446,8 @@
     "newVault": "Create a new vault",
     "pair": "Pair",
     "pairDescription": "On your other device open Settings → Sync & backup → Pair a device, then enter the pairing text and code shown there. Both devices must be on the same network (Wi-Fi or LAN).",
+    "otherDeviceHint": "Already use Termwire on another device? Don’t create a new vault here: a new vault starts empty and never merges with the one you have.",
+    "otherDevicePair": "Pair this device instead",
     "pairDevice": "Pair with another device",
     "pairPayload": "Pairing text",
     "pairPayloadHint": "Copy the text under the QR code, or scan it with your phone camera and paste it here.",
@@ -457,7 +459,7 @@
     "pairReceiving": "Receiving the vault… {{percent}}%",
     "pairSaving": "Saving the vault on this device…",
     "pairUnreachable": "Couldn’t reach the other device. Make sure both devices are on the same network, the pairing window is still open there, and no firewall blocks Termwire. Copying the pairing text to another network does not work: to set up a device elsewhere, use sync storage or restore an encrypted backup instead.",
-    "pairWrongCode": "The pairing code is wrong. Check it and try again — after three wrong codes the other device stops pairing.",
+    "pairWrongCode": "The pairing code is wrong. Check it and try again. After three wrong codes, the other device stops pairing.",
     "pairTitle": "Pair with another device",
     "passwordHint": "At least 8 characters. A long passphrase is best.",
     "restore": "Restore from backup",
@@ -2359,8 +2361,8 @@
     "stop": "Stop broadcasting",
     "toggle": "Broadcast input",
     "badge": "Broadcast",
-    "stopHint_one": "Typing goes to {{count}} terminal — click to stop",
-    "stopHint_other": "Typing goes to {{count}} terminals — click to stop"
+    "stopHint_one": "Typing goes to {{count}} terminal. Click to stop",
+    "stopHint_other": "Typing goes to {{count}} terminals. Click to stop"
   },
   "appearance": {
     "accent": "Accent",
@@ -2625,5 +2627,146 @@
     "undo": "Undo",
     "vignette": "Vignette",
     "wasReset": "Reset to {{name}}"
+  },
+  "guide": {
+    "title": "Termwire guide",
+    "progress": "Chapter {{current}} of {{total}}",
+    "chapters": "Chapters",
+    "back": "Back",
+    "next": "Next",
+    "done": "Get started",
+    "learnMore": "Read more online",
+    "reopen": "You can open this guide again at any time: **Settings → Guide**, or search for “guide” in the command palette.",
+    "mention": "New: a short guide to Termwire’s basics and the handy features that are easy to miss.",
+    "open": "Open guide",
+    "paletteOpen": "Open the guide",
+    "settingsLabel": "Guide",
+    "settingsTitle": "User guide",
+    "settingsDescription": "A short tour of Termwire in plain language: how your vault works, how to get it onto your other devices, and the handy features that are easy to miss.",
+    "takeTour": "Take the tour",
+    "readOnline": "Read the guide online",
+    "art": {
+      "terminal": "Terminal",
+      "editor": "Editor",
+      "vault": "Encrypted vault",
+      "pressEnter": "Press Enter to connect to {{target}}",
+      "hasVault": "Has your vault",
+      "newDevice": "New device",
+      "sameWifi": "Same Wi-Fi",
+      "yourStorage": "Your storage",
+      "stop": "Stop",
+      "paletteSearch": "Search hosts, tabs and actions…"
+    },
+    "welcome": {
+      "short": "Welcome",
+      "title": "Welcome to Termwire",
+      "summary": "What Termwire is and how this guide works.",
+      "lead": "Termwire lets you work on your computers and servers by typing commands in a terminal. Your servers, passwords and keys are kept in one safe place: your vault.",
+      "points": [
+        "This tour takes about two minutes. It shows the basics and the handy features that are easy to miss.",
+        "Move through it with **Next** and **Back**, or the ← and → keys. You can close it at any time.",
+        "Each chapter has a button to try it right away, and a link to read more."
+      ]
+    },
+    "vault": {
+      "short": "Your vault",
+      "title": "Your vault",
+      "summary": "Where your servers, passwords and keys are kept, and how to keep them safe.",
+      "action": "Open security settings",
+      "lead": "Everything you save in Termwire is kept in your vault: servers, passwords, keys, snippets and settings. It is encrypted and lives on this device, not in a cloud.",
+      "points": [
+        "There is no account to sign in to. Your master password, or your fingerprint, face or device PIN, opens the vault.",
+        "The vault locks itself after 15 minutes without use. Lock it yourself at any time with {{lock}}.",
+        "Nobody can reset a forgotten master password, not even the people who make Termwire. Add a second way to unlock in **Settings → Security**, and keep an encrypted backup."
+      ]
+    },
+    "connect": {
+      "short": "Connect to a server",
+      "title": "Connect to a server",
+      "summary": "Save a server once, or just type where you want to go.",
+      "action": "Go to Hosts",
+      "lead": "Save a server once and connect to it with a double-click, or just type where you want to go.",
+      "points": [
+        "In **Hosts**, choose **New host** and enter the server’s address, your user name and, if you use one, the password.",
+        "In a hurry? Type `ssh` followed by your user name and the server, such as `ssh alice@example.com`, into the search field at the top of Hosts and press Enter.",
+        "The first time you connect, Termwire shows the server’s fingerprint and asks whether to trust it. If a known server’s fingerprint ever changes, Termwire warns you and stops."
+      ]
+    },
+    "devices": {
+      "short": "Other devices",
+      "title": "Your vault on another device",
+      "summary": "There is no account: first put the vault on the new device, for example by pairing.",
+      "action": "Open Sync & backup",
+      "lead": "Because there is no account, you don’t sign in on a new phone or computer. Instead, your vault first has to get onto that device. The easiest way is pairing.",
+      "points": [
+        "On the device that has your vault, open **Settings → Sync & backup → Pair a device**. A QR code and a pairing code appear.",
+        "On the new device, choose **Pair with another device** on the start screen. Scan the QR code or paste the pairing text, then enter the code. Both devices must be on the same Wi-Fi.",
+        "Don’t create a new vault on the second device. Two vaults always stay separate, even if you sync them to the same place: only copies of the same vault share their changes.",
+        "Not on the same network? Export an encrypted backup here and choose **Restore from backup** on the new device."
+      ]
+    },
+    "sync": {
+      "short": "Keep devices in step",
+      "title": "Keeping devices in step",
+      "summary": "Pairing copies once; a sync target keeps your devices up to date.",
+      "action": "Set up sync",
+      "lead": "Pairing copies your vault once. To keep your devices up to date afterwards, give them a place to exchange changes: storage you already have.",
+      "points": [
+        "In **Settings → Sync & backup**, add a sync target: a folder another app keeps in sync (iCloud Drive, Dropbox, Syncthing…), a WebDAV server such as Nextcloud, S3 storage or a Git repository.",
+        "Add it before you pair, and the new device gets it automatically. Otherwise, add the same storage on each device.",
+        "Changes are exchanged when you press **Sync now**: it fetches what your other devices changed and sends what this one changed.",
+        "Everything is encrypted before it leaves the device. Changes made on several devices, even offline, merge by themselves, with nothing to resolve."
+      ]
+    },
+    "files": {
+      "short": "Edit files with tw",
+      "title": "Edit files right from the terminal",
+      "summary": "Type tw and a file name to open it in an editor beside the terminal.",
+      "lead": "Type `tw` followed by a file name to open the file in an editor beside the terminal. It works on this computer and on your servers alike.",
+      "points": [
+        "`tw notes.txt` opens a file. `tw app.py:42` jumps straight to line 42.",
+        "On a server, the file is opened and saved right on the server, with nothing to download or upload. Save with {{save}}.",
+        "`tw folder` shows the folder you are in, and `tw diff old.txt new.txt` compares two files side by side.",
+        "File names in the terminal’s output are links: {{click}} one to open it.",
+        "`tw` needs shell integration. It is on for this computer; for a server, Termwire asks once after you connect. Choose **Enable**."
+      ]
+    },
+    "background": {
+      "short": "Background jobs",
+      "title": "Run things in the background",
+      "summary": "End a command with & to keep it running while you go on working.",
+      "lead": "Put `&` at the end of a command and it keeps running in the background, while you go on with other commands.",
+      "points": [
+        "For example `./backup.sh &` or `npm run build &`.",
+        "Running jobs are pinned in the top right corner of the terminal, with how long they have been running. Click one to see what it prints.",
+        "The stop button ends a job. If it doesn’t stop, the button turns into **Force quit**.",
+        "When a job finishes, its output becomes a block among your other commands, so nothing gets mixed into what you are typing."
+      ]
+    },
+    "blocks": {
+      "short": "Command blocks",
+      "title": "Commands become blocks",
+      "summary": "Each command and its output form a block you can fold, copy and search.",
+      "lead": "Each command you run, together with its output, becomes a block. Long sessions stay easy to read.",
+      "points": [
+        "A command that failed is marked in red.",
+        "Click a block’s command line to fold it away, and again to unfold it.",
+        "Hover over a block to copy it, or right-click it for more: copy only the output, save the command as a snippet, search inside it…",
+        "Press ↑ at an empty prompt to pick from the commands you ran before."
+      ]
+    },
+    "shortcuts": {
+      "short": "Shortcuts & tips",
+      "title": "Find everything quickly",
+      "summary": "The command palette and a few shortcuts get you almost anywhere.",
+      "action": "Open the command palette",
+      "lead": "Press {{palette}} to open the command palette: search for a host, a tab, a snippet or anything you want to do.",
+      "points": [
+        "{{newTab}} opens a new terminal tab, and {{settings}} opens Settings.",
+        "Settings has a search field: type what you are looking for, such as “font” or “lock”.",
+        "Make Termwire yours in **Settings → Appearance**: themes, fonts and backgrounds.",
+        "On phones, the key bar above the keyboard has the keys touch keyboards lack, such as Esc, Tab, Ctrl and the arrows."
+      ]
+    }
   }
 }
