@@ -485,15 +485,3 @@ export function sanitize(s: string): string {
   // eslint-disable-next-line no-control-regex
   return s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 }
-
-/**
- * What draws `text` with the cursor at `cursor`, from where the cursor is (the start of the
- * line typed on): as a shell's line editor draws it, its lines after a line break from the
- * first column. `room` rows are made below first (at the bottom of the screen they scroll it),
- * so that the cursor, saved where it goes, is still there once everything after it is drawn.
- */
-export function drawLine(text: string, cursor: number, room: number): string {
-  const lines = (s: string) => sanitize(s).replace(/\n/g, '\r\n');
-  const make = room > 0 ? `${'\n'.repeat(room)}\x1b[${String(room)}A` : '';
-  return `${make}\x1b[J${lines(text.slice(0, cursor))}\x1b7${lines(text.slice(cursor))}\x1b8`;
-}

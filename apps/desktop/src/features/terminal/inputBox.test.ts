@@ -54,9 +54,14 @@ describe('overlayRow', () => {
     expect(overlayRow(prompt, cells, 20)).toBe('me$ ls -l');
   });
 
-  it('keeps what is past the box and drops trailing blanks', () => {
-    const row = 'abcdefgh  '.split('');
+  it('keeps what is past the box and drops empty cells at the end', () => {
+    const row = [...'abcdefgh'.split(''), null, null];
     const cells = boxCells('XY', { line: 0, col: 2 }, 20);
     expect(overlayRow(row, cells, 20)).toBe('abXYefgh');
+  });
+
+  it('keeps a space typed at the end of the command', () => {
+    const cells = boxCells('ls ', { line: 0, col: 4 }, 20);
+    expect(overlayRow(['m', 'e', '$', ' ', null, null], cells, 20)).toBe('me$ ls ');
   });
 });

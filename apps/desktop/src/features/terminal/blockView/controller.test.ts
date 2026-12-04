@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ConPtyScreen } from '@/lib/ipc/mockConpty';
 
 import { attachBlocks } from '../blocks';
+import { boxCells, overlayRow } from '../inputBox';
 import { ACCEPT_KEY, attachPromptEditor, CLEAR_KEY } from '../promptEditor';
 import { attachBlockView, type Card, type ViewMode } from './controller';
 
@@ -436,7 +437,26 @@ describe('background blocks', () => {
         if (background) s.view.background();
       },
     });
-    return { ...s, editor, sent };
+    /** The rows shown, with the input box over them (see `inputBox.ts`). */
+    const shown = () => {
+      const buf = s.t.buffer.active;
+      const v = editor.view();
+      const cells = v ? boxCells(v.text, v.anchor, s.t.cols) : [];
+      const { skip, rows } = s.view.window();
+      const out: string[] = [];
+      for (let y = skip; y < skip + rows; y++) {
+        const line = buf.getLine(buf.viewportY + y);
+        const chars: (string | null)[] = [];
+        for (let x = 0; x < s.t.cols; x++) {
+          const ch = line?.getCell(x)?.getChars() ?? '';
+          chars.push(ch === '' ? null : ch);
+        }
+        const over = cells.filter((c) => c.row === buf.viewportY + y);
+        out.push(over.length > 0 ? overlayRow(chars, over, s.t.cols) : chars.join('').trimEnd());
+      }
+      return out.join('\n');
+    };
+    return { ...s, editor, sent, shown };
   }
   const bgText = (cards: Card[]) =>
     cards.filter((c) => c.kind === 'background').map((c) => c.outputText);

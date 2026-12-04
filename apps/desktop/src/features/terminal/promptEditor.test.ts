@@ -2,6 +2,7 @@
 import { Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { boxCells, caretCell, overlayRow } from './inputBox';
 import {
   ACCEPT_KEY,
   attachPromptEditor,
@@ -35,7 +36,7 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 5));
 }
 
-function setup() {
+function setup(opts: { repaints?: boolean } = {}) {
   const t = new Terminal({ cols: 40, rows: 10, allowProposedApi: true });
   term = t;
   const sent: string[] = [];
@@ -46,8 +47,10 @@ function setup() {
     allowed: () => true,
     history: () => ['ls -l'],
     onPromptMoved: (line, input, background) => moves.push({ line, input, background }),
+    repaints: () => opts.repaints ?? false,
   });
-  const screen = () => {
+  /** The terminal's rows as they are, without the input box. */
+  const grid = () => {
     const buf = t.buffer.active;
     const rows: string[] = [];
     for (let y = 0; y <= buf.baseY + buf.cursorY; y++) {
@@ -56,11 +59,38 @@ function setup() {
     while (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
     return rows;
   };
+  /** The rows as they show, with the input box over them. */
+  const screen = () => {
+    const buf = t.buffer.active;
+    const view = editor.view();
+    const cells = view ? boxCells(view.text, view.anchor, t.cols) : [];
+    const last = cells.reduce((n, c) => Math.max(n, c.row), buf.baseY + buf.cursorY);
+    const rows: string[] = [];
+    for (let y = 0; y <= last; y++) {
+      const line = buf.getLine(y);
+      const over = cells.filter((c) => c.row === y);
+      if (over.length === 0) {
+        rows.push(line?.translateToString(true) ?? '');
+        continue;
+      }
+      const chars: (string | null)[] = [];
+      for (let x = 0; x < t.cols; x++) {
+        const ch = line?.getCell(x)?.getChars() ?? '';
+        chars.push(ch === '' ? null : ch);
+      }
+      rows.push(overlayRow(chars, over, t.cols));
+    }
+    while (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
+    return rows;
+  };
+  /** Where the caret shows: the input box's, or the terminal's. */
   const cursor = () => {
+    const view = editor.view();
+    if (view && view.cursor !== null) return caretCell(view.text, view.cursor, view.anchor, t.cols);
     const buf = t.buffer.active;
     return { row: buf.baseY + buf.cursorY, col: buf.cursorX };
   };
-  return { t, editor, sent, moves, screen, cursor };
+  return { t, editor, sent, moves, screen, grid, cursor };
 }
 
 describe('splitMarks', () => {
@@ -95,7 +125,7 @@ describe('visible', () => {
 
 describe('attachPromptEditor', () => {
   it('keeps the keys at a prompt and draws the line where the shell would', async () => {
-    const { editor, sent, screen, cursor } = setup();
+    const { editor, sent, screen, grid, cursor } = setup();
     editor.write(ZSH_PROMPT);
     await settle();
     expect(editor.state()).toBe('editing');
@@ -104,12 +134,15 @@ describe('attachPromptEditor', () => {
     await settle();
     expect(sent).toEqual([]);
     expect(screen()).toEqual(['me$ echo hi']);
+    // Shown by the input box, over the terminal: nothing of it in the terminal's grid.
+    expect(grid()).toEqual(['me$ ']);
+    expect(editor.view()).toEqual({ text: 'echo hi', cursor: 5, anchor: { line: 0, col: 4 } });
     expect(cursor()).toEqual({ row: 0, col: 9 });
     expect(editor.line()).toEqual({ text: 'echo hi', cursor: 5 });
   });
 
   it('runs the command by sending all of it at once', async () => {
-    const { t, editor, sent, screen } = setup();
+    const { t, editor, sent, screen, grid } = setup();
     editor.write(ZSH_PROMPT);
     await settle();
     editor.input('echo hi\r');
@@ -117,12 +150,15 @@ describe('attachPromptEditor', () => {
     expect(t.modes.bracketedPasteMode).toBe(true);
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo hi\x1b[201~${ACCEPT_KEY}`]);
     expect(editor.state()).toBe('submitted');
-    // The drawn line went: the shell draws what it was sent.
-    expect(screen()).toEqual(['me$ ']);
+    // The command stays in the input box (without a caret) until the shell draws it.
+    expect(screen()).toEqual(['me$ echo hi']);
+    expect(grid()).toEqual(['me$ ']);
+    expect(editor.view()?.cursor).toBeNull();
     editor.write(`echo hi\r\r\n${C}hi\r\n`);
     await settle();
     expect(editor.state()).toBe('idle');
-    expect(screen()).toEqual(['me$ echo hi', 'hi']);
+    expect(editor.view()).toBeNull();
+    expect(grid()).toEqual(['me$ echo hi', 'hi']);
     // Keys go to the command now.
     expect(editor.input('y')).toBe(false);
   });
@@ -409,6 +445,62 @@ describe('attachPromptEditor', () => {
     await settle();
     expect(sent).toEqual([`${F10}echo "\\u{2603}" \\\\x\\u{a}{\\u{9}}\x07${F12}`]);
     expect(editor.state()).toBe('submitted');
+  });
+
+  it('through ConPTY writes nothing of its own and edits where the cursor waits', async () => {
+    const { t, editor, sent, screen, grid, cursor } = setup({ repaints: true });
+    const row = (y: number) => t.buffer.active.getLine(y)?.translateToString(true);
+    // ConPTY passes the marks on at once, and paints the prompt in a frame after them.
+    editor.write(`${A}${OSC(`633;P;Editor=${NONCE};keys=ps`)}${P}${OSC('633;B')}`);
+    await settle();
+    editor.write('\x1b[?25l\x1b[1;1HPS C:\\> \x1b[?25h');
+    await settle();
+    expect(editor.state()).toBe('editing');
+    editor.input('dir');
+    await settle();
+    expect(screen()).toEqual(['PS C:\\> dir']);
+    expect(grid()).toEqual(['PS C:\\> ']);
+    expect(cursor()).toEqual({ row: 0, col: 11 });
+    // Halfway through a frame (the cursor hidden), the box stays where it is.
+    editor.write('\x1b[?25l\x1b[3;1H');
+    await settle();
+    expect(editor.view()?.anchor).toEqual({ line: 0, col: 8 });
+    // Output that comes meanwhile shows where ConPTY put it; the prompt is not moved.
+    editor.write('\x1b[2;1Hjob done\x1b[1;9H\x1b[?25h');
+    await settle();
+    expect(grid()).toEqual(['PS C:\\> ']);
+    expect(row(1)).toBe('job done');
+    expect(screen()).toEqual(['PS C:\\> dir']);
+    expect(sent).toEqual([]);
+    editor.input('\r');
+    await settle();
+    expect(sent).toEqual(['\x1b[21;8~dir\x07\x1b[24;8~']);
+    // Its start mark comes before ConPTY paints the command: it shows until then.
+    editor.write(OSC('633;C'));
+    await settle();
+    expect(screen()[0]).toBe('PS C:\\> dir');
+    expect(editor.view()?.cursor).toBeNull();
+    editor.write('\x1b[?25l\x1b[1;9Hdir\x1b[3;1H\x1b[?25h');
+    await settle();
+    expect(editor.view()).toBeNull();
+    expect(grid()[0]).toBe('PS C:\\> dir');
+  });
+
+  it('writes nothing of its own where the shell says its console paints the screen', async () => {
+    const { t, editor, sent } = setup();
+    const row = (y: number) => t.buffer.active.getLine(y)?.translateToString(true);
+    // PowerShell on a Windows server, over SSH: the app cannot tell, the script says so.
+    editor.write(`${A}${OSC(`633;P;Editor=${NONCE};keys=ps;paints`)}${P}PS C:\\> ${OSC('633;B')}`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    editor.input('dir');
+    editor.write('\r\nlater\x1b[1A\x1b[9G');
+    await settle();
+    // Where the console put it: the prompt was not moved under it.
+    expect(row(0)).toBe('PS C:\\> ');
+    expect(row(1)).toBe('later');
+    expect(editor.view()).toEqual({ text: 'dir', cursor: 3, anchor: { line: 0, col: 8 } });
+    expect(sent).toEqual([]);
   });
 
   it('edits on a command PowerShell gave back as not complete', async () => {

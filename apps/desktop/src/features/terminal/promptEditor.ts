@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The command at a bash, zsh, fish or PowerShell prompt is edited by Termwire, not by the shell:
- * what is typed goes into a [`LineEditor`] and is drawn by the app, in the terminal, where the
- * shell would draw it. The shell gets the command only when it runs (Enter): the line it is
+ * what is typed goes into a [`LineEditor`] and is shown by the app (`view`, drawn by
+ * `inputBox.ts` over the terminal, where the shell's cursor waits), never written into the
+ * terminal's grid. The shell gets the command only when it runs (Enter): the line it is
  * told to empty (`CLEAR_KEY`), the command as a bracketed paste, then the key that runs it
  * (see `KEYS` for the shells that bind other keys).
  *
@@ -11,7 +12,9 @@
  * `OSC 133;B` by the integration scripts), and anything else that shows is output of a process
  * in the background (`cmd &`, a job's "done" report). That output goes where the prompt was,
  * and the prompt is drawn again under it, as the shell drew it: rows above the prompt are a
- * background block, by what the shell wrote and not by when it wrote it.
+ * background block, by what the shell wrote and not by when it wrote it. Where another program
+ * paints the screen between the shell and the app (`repaints`: ConPTY on Windows, Mosh), the
+ * app writes nothing of its own into the terminal: output shows where that program put it.
  *
  * Each prompt the shell draws after reporting `OSC 633;P;Editor=<nonce>` is edited this way
  * (the scripts do with `TERMWIRE_EDITOR=1`, set when commands show as blocks). The nonce is the
@@ -27,7 +30,8 @@ import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import { unescapeCommand } from './blocks';
 import { NEWLINE_KEY } from './keys';
-import { drawLine, LineEditor, sanitize } from './lineEditor';
+import { programHidesCaret } from './blockView/caret';
+import { LineEditor, sanitize } from './lineEditor';
 
 /** The key the scripts bind to reporting the shell's line and emptying it. */
 export const TAKE_KEY = '\x1b[2429~';
@@ -97,8 +101,13 @@ export interface PromptEditorDeps {
   nonce: () => string | null;
   /** Commands run before, oldest first (↑ steps through them). */
   history?: () => readonly string[];
-  /** Whether this session may have its line edited here (not through ConPTY or Mosh). */
+  /** Whether this session may have its line edited here (commands show as blocks). */
   allowed: () => boolean;
+  /**
+   * Another program paints the screen between the shell and the app (ConPTY, Mosh): nothing
+   * but the session's output is written into the terminal, and the prompt is not moved.
+   */
+  repaints?: () => boolean;
   /**
    * The prompt being typed at was drawn again from absolute row `line`, its input on row
    * `input`; `background`: under output of a process in the background, which is on the rows
@@ -130,6 +139,11 @@ export interface PromptEditor {
   put: (text: string, run: boolean) => boolean;
   /** The command being edited here, or `null` when the shell has the keys. */
   line: () => { text: string; cursor: number } | null;
+  /**
+   * What the input box shows: the command edited and where it starts (where the shell's cursor
+   * waits); after Enter, the command sent (without a caret) until the shell shows it itself.
+   */
+  view: () => EditorView | null;
   /** The selected part of the command edited (made with `selectKey`), as offsets. */
   selection: () => { anchor: number; focus: number } | null;
   /** Drops that selection. */
@@ -141,6 +155,21 @@ export interface PromptEditor {
   end: () => void;
   dispose: () => void;
 }
+
+/** What the input box shows (see `PromptEditor.view`). */
+export interface EditorView {
+  text: string;
+  /** `null` once the command was sent. */
+  cursor: number | null;
+  /** Absolute buffer row and column where the command starts. */
+  anchor: { line: number; col: number };
+}
+
+/**
+ * How long the command sent stays in the input box at most, where the screen is painted by
+ * another program (see `repaints`) and the shell's own drawing of it may come late.
+ */
+const ECHO_MS = 1000;
 
 /** A position in the terminal: its row (a marker) and column. */
 interface Spot {
@@ -235,8 +264,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let bgPending = false;
   /** Background output came since the prompt was last drawn. */
   let bgSinceDraw = false;
-  /** The line is drawn in the terminal (and has to be taken away before the shell writes). */
-  let drawn = false;
+  /** Where the command edited starts: where the shell's cursor waits (see `pin`). */
+  let anchor: Spot | null = null;
+  /** The command sent, shown where it was edited until the shell shows it (see `view`). */
+  let echo: { text: string; at: Spot; timer: ReturnType<typeof setTimeout> | null } | null = null;
   /** Keys went to the shell since its last prompt (it may have them in its line). */
   let typedAhead = false;
   /** After Enter, the shell drew its prompt again (see the `P` mark). */
@@ -259,6 +290,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let restore: string | null = null;
   /** A drawing of the line is queued. */
   let drawQueued = false;
+  /** The shell's integration said that its console paints the screen (`;paints`). */
+  let painted = false;
+  const repaints = () => painted || (deps.repaints?.() ?? false);
   let carry = '';
   let chain: Promise<void> = Promise.resolve();
   let disposed = false;
@@ -320,39 +354,56 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       });
   };
 
-  /** Takes the drawn line away: the terminal shows what the shell believes it shows. */
-  const undraw = async () => {
-    if (!drawn) return;
-    drawn = false;
-    await settled();
-    const to = goTo(inputAt);
-    if (!to) return;
-    write(to);
-    await eraseBelow();
+  /**
+   * The command edited starts where the shell's cursor is: it waits after the prompt, as the
+   * shell sees no keys. Not while the program hides the cursor (ConPTY does while it paints a
+   * frame, which can come in several writes): then it is not where it will be.
+   */
+  const pin = () => {
+    if (disposed || programHidesCaret(term)) return;
+    const buf = term.buffer.active;
+    const line = buf.baseY + buf.cursorY;
+    if (
+      anchor &&
+      !anchor.row.isDisposed &&
+      anchor.row.line === line &&
+      anchor.col === buf.cursorX
+    ) {
+      return;
+    }
+    drop(anchor);
+    anchor = spotHere();
   };
 
-  /** Draws the line where input starts. */
+  /** The line changed or may show elsewhere: once the terminal parsed what came before. */
   const draw = async () => {
     if (state !== 'editing' || disposed) return;
     await settled();
-    const to = goTo(inputAt);
-    if (!to) return;
-    const cols = Math.max(1, term.cols);
-    const text = editor.text;
-    // The rows it takes (a guess: wide characters count once), and one more.
-    const rows = text
-      .split('\n')
-      .reduce(
-        (n, l, i) => n + Math.floor(((i === 0 ? (inputAt?.col ?? 0) : 0) + l.length) / cols) + 1,
-        0,
-      );
-    drawn = true;
-    write(to + drawLine(text, editor.cursor, Math.min(term.rows - 1, rows)));
+    pin();
     deps.onChange?.();
+  };
+
+  /** The command sent no longer shows in the input box. */
+  const dropEcho = () => {
+    if (!echo) return;
+    if (echo.timer) clearTimeout(echo.timer);
+    echo.at.row.dispose();
+    echo = null;
+    deps.onChange?.();
+  };
+  /** The terminal shows the command sent where it was edited (the shell drew it). */
+  const echoed = (): boolean => {
+    if (!echo || echo.at.row.isDisposed) return true;
+    const first = echo.text.split('\n')[0]?.trimEnd() ?? '';
+    const shown = term.buffer.active
+      .getLine(echo.at.row.line)
+      ?.translateToString(true, echo.at.col);
+    return Boolean(shown?.startsWith(first.slice(0, Math.max(1, term.cols - echo.at.col))));
   };
 
   const startEditing = () => {
     state = 'editing';
+    pin();
     // After what is in the line already (typed before the shell started this prompt): what
     // was typed since, or a command given up.
     if (restore !== null) {
@@ -419,13 +470,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       for (const p of pieces) if ('text' in p) write(p.text);
       return;
     }
-    if (state === 'editing') await undraw();
+    const own = !repaints();
     for (const p of pieces) {
       if ('text' in p) {
         if (drawing !== null) {
           drawing += p.text;
           write(p.text);
-        } else if (state === 'editing' && visible(p.text)) {
+        } else if (own && state === 'editing' && visible(p.text)) {
           if (!bgSinceDraw) {
             await settled();
             deps.onBackground?.();
@@ -441,7 +492,14 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           // Before the prompt is drawn (after its start mark, while the scripts work out what
           // it shows): output of a background process too, unless keys typed meanwhile may be
           // its echo. The prompt is drawn under it.
-          if (state === 'prompt' && reported && !typedAhead && visible(p.text) && !bgSinceDraw) {
+          if (
+            own &&
+            state === 'prompt' &&
+            reported &&
+            !typedAhead &&
+            visible(p.text) &&
+            !bgSinceDraw
+          ) {
             await settled();
             deps.onBackground?.();
             bgSinceDraw = true;
@@ -455,14 +513,17 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           // A command sent that the shell asked more of was given up: its rows go, and it is
           // edited on, on a new line.
           if (state === 'submitted' && sent?.open) {
-            await settled();
-            const to = goTo(sent.from ? { row: sent.from, col: 0 } : null);
-            if (to) {
-              write(to);
-              await eraseBelow();
+            if (own) {
+              await settled();
+              const to = goTo(sent.from ? { row: sent.from, col: 0 } : null);
+              if (to) {
+                write(to);
+                await eraseBelow();
+              }
             }
             restore = `${sent.text}\n`;
           }
+          dropEcho();
           sent?.from?.dispose();
           sent = null;
           state = 'prompt';
@@ -482,6 +543,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             // Also where the app does not edit the line: Enter in it is reported to be run.
             const named = opts.find((o) => o.startsWith('keys='))?.slice(5);
             keys = named === 'f' || named === 'ps' ? KEYS[named] : KEYS.csi;
+            // The console paints the screen where the shell runs (Windows, over SSH too).
+            painted = opts.includes('paints');
             if (state === 'prompt' && deps.allowed()) reported = true;
           }
           write(p.raw);
@@ -535,7 +598,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             if (bgSinceDraw) await afterDrawing(null);
             if (typedAhead) beginTake();
             else startEditing();
-          } else if (atPrompt() && wasDrawing !== null) await afterDrawing(old);
+          } else if (own && atPrompt() && wasDrawing !== null) await afterDrawing(old);
           break;
         }
         case 'C':
@@ -543,6 +606,15 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           sent = null;
           state = 'idle';
           write(p.raw);
+          // The shell drew the command before it started it: once the terminal parsed that far
+          // (through ConPTY or Mosh maybe not yet: there, once the terminal shows it, see the
+          // end of `handle`).
+          if (own && echo) {
+            const shown = echo;
+            void settled().then(() => {
+              if (echo === shown) dropEcho();
+            });
+          }
           deps.onChange?.();
           break;
         case 'D':
@@ -571,7 +643,14 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       write(promptBytes);
       await afterDrawing(old);
     }
-    if (state === 'editing') await draw();
+    if (atPrompt()) {
+      await settled();
+      pin();
+      deps.onChange?.();
+    } else if (echo && state === 'idle') {
+      await settled();
+      if (echoed()) dropEcho();
+    }
   };
 
   /** Asks for what was typed ahead into the shell's line; editing starts with it. */
@@ -674,7 +753,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       // More lines typed ahead: after the one sent, in turn.
       heldRuns += `${text}\r`;
     } else if (state !== 'editing' && text.trim()) {
-      // The app does not edit this prompt (ConPTY, Mosh): the shell runs it as typed.
+      // The app does not edit this prompt (no block rendering): the shell runs it as typed.
       sendCommand(text);
     }
   };
@@ -698,9 +777,21 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           : null,
       open: false,
     };
-    // The drawn line goes before anything the shell writes back is shown (queued first), and
-    // the command is sent right away, before any key typed after it.
-    enqueue(undraw);
+    // Shown where it was edited until the shell shows it, and sent right away, before any key
+    // typed after it.
+    dropEcho();
+    if (anchor && !anchor.row.isDisposed) {
+      echo = {
+        text,
+        at: {
+          row: term.registerMarker(
+            anchor.row.line - (term.buffer.active.baseY + term.buffer.active.cursorY),
+          ),
+          col: anchor.col,
+        },
+        timer: setTimeout(() => dropEcho(), ECHO_MS),
+      };
+    }
     sendCommand(text);
     deps.onSubmit?.(text);
     deps.onChange?.();
@@ -743,7 +834,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   return {
     write: (data, done) => {
       const { pieces, rest } = splitMarks(carry + data);
-      // Where the app cannot edit the line (ConPTY, Mosh, no block rendering), output goes to
+      // Where the app does not edit the line (no block rendering), output goes to
       // the terminal as it comes, without waiting for anything; only the shell's line is
       // looked at (Enter in it, see `ranInShell`).
       if (
@@ -794,6 +885,23 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       return true;
     },
     line: () => (state === 'editing' ? { text: editor.text, cursor: editor.cursor } : null),
+    view: () => {
+      if (state === 'editing' && anchor && !anchor.row.isDisposed) {
+        return {
+          text: editor.text,
+          cursor: editor.cursor,
+          anchor: { line: anchor.row.line, col: anchor.col },
+        };
+      }
+      if (echo && !echo.at.row.isDisposed && echo.text) {
+        return {
+          text: echo.text,
+          cursor: null,
+          anchor: { line: echo.at.row.line, col: echo.at.col },
+        };
+      }
+      return null;
+    },
     selection: () => (state === 'editing' ? editor.selection() : null),
     deselect: () => editor.deselect(),
     state: () => state,
@@ -814,7 +922,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       sent?.from?.dispose();
       sent = null;
       editor.reset();
-      enqueue(undraw);
+      dropEcho();
+      drop(anchor);
+      anchor = null;
       deps.onChange?.();
     },
     dispose: () => {
@@ -824,6 +934,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       drop(promptAt);
       drop(inputAt);
       drop(bgEnd);
+      drop(anchor);
+      if (echo?.timer) clearTimeout(echo.timer);
     },
   };
 }

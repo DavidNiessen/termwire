@@ -14,6 +14,7 @@ import type { IDecoration, ITheme, Terminal } from '@xterm/xterm';
 import type { ShellDialect } from '@/lib/ipc';
 
 import type { Autocomplete } from './autocomplete/controller';
+import type { BoxStyle } from './inputBox';
 import { TOKEN_STYLE, tokenizeLine, type AnsiColor, type Known, type Shapes } from './syntax';
 
 /** Decorations kept for command lines that already ran. */
@@ -38,6 +39,11 @@ export interface InputHighlighter {
   clear: () => void;
   /** Repaints, e.g. after the subcommand specs loaded. */
   refresh: () => void;
+  /**
+   * The colours of one line of the command edited in the app (`cursor` in that line, -1: not
+   * in it), which the input box draws (see `inputBox.ts`): the terminal's cells are empty there.
+   */
+  styles: (line: string, cursor: number) => BoxStyle[];
   dispose: () => void;
 }
 
@@ -111,6 +117,10 @@ export function attachInputHighlight(
     shapes?: Shapes;
     /** Whether `# …` asks the AI (otherwise it is a shell comment). */
     aiPrompt?: () => boolean;
+    /** The input box shows the command (it is coloured there, see `styles`). */
+    boxed?: () => boolean;
+    /** The colours of the input box changed (a word was finished, the specs loaded). */
+    onBoxStyles?: () => void;
   },
 ): InputHighlighter {
   /** A decoration with the text it covers, to tell when that text is gone. */
@@ -156,6 +166,11 @@ export function attachInputHighlight(
     frame = 0;
     if (!deps.enabled()) {
       clear();
+      return;
+    }
+    if (deps.boxed?.()) {
+      clear();
+      deps.onBoxStyles?.();
       return;
     }
     // Only a line the shell marked as input; anything else may be program output.
@@ -294,6 +309,25 @@ export function attachInputHighlight(
     refresh: () => {
       lastKey = '';
       schedule();
+    },
+    styles: (line, cursor) => {
+      if (!deps.enabled() || !line.trim()) return [];
+      const theme: ITheme = term.options.theme ?? {};
+      const color = (name: AnsiColor | null) => (name ? solidColor(theme[name]) : null);
+      const tokens = tokenizeLine(
+        line,
+        deps.known,
+        settled ? -1 : cursor,
+        deps.dialect?.() ?? 'posix',
+        { shapes: deps.shapes, aiPrompt: deps.aiPrompt?.() ?? false },
+      );
+      return tokens.flatMap((t) => {
+        const style = TOKEN_STYLE[t.kind];
+        const fg = color(style.color);
+        return fg || style.error
+          ? [{ start: t.start, end: t.end, color: fg, error: Boolean(style.error) }]
+          : [];
+      });
     },
     dispose: () => {
       if (frame) cancelAnimationFrame(frame);

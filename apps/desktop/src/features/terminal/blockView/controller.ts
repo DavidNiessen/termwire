@@ -29,6 +29,7 @@
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import type { Block, BlockTracker } from '../blocks';
+import { overlayLines, type BoxCell } from '../inputBox';
 import { isPasswordPrompt } from '../passwordPrompt';
 import type { PromptContext } from '../promptContext';
 import {
@@ -82,6 +83,13 @@ export interface BlockViewDeps {
    * included (they show though only the cursor went there).
    */
   inputEnd?: () => number | null;
+  /**
+   * The last row (absolute) of the input box (see `inputBox.ts`) while it shows: it may reach
+   * below the terminal's last row, and the rows shown do too.
+   */
+  boxEnd?: () => number | null;
+  /** The input box's characters, shown over the rows in snapshots of the prompt. */
+  inputBox?: () => readonly BoxCell[];
   /** The PTY paints the whole screen again after a resize (Windows' ConPTY). */
   repaints?: () => boolean;
   /**
@@ -268,7 +276,14 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   const floorLine = () => (floor && !floor.isDisposed ? floor.line : 0);
 
   const snap = (from: number, to: number) =>
-    snapshotLines(term.buffer.active, from, to, deps.options());
+    overlayLines(
+      snapshotLines(term.buffer.active, from, to, deps.options()),
+      from,
+      to,
+      deps.inputBox?.() ?? [],
+      term.cols,
+      (y) => term.buffer.active.getLine(y)?.isWrapped ?? false,
+    );
 
   const meta = (b: Block) => ({
     command: b.command,
@@ -696,6 +711,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       const end = shown && !shown.output ? (deps.inputEnd?.() ?? null) : null;
       if (end !== null) last = Math.max(last, end - buf.viewportY);
       last = Math.min(term.rows - 1, last);
+      // The input box past the terminal's last row.
+      const boxEnd = shown && !shown.output ? (deps.boxEnd?.() ?? null) : null;
+      if (boxEnd !== null) last = Math.max(last, boxEnd - buf.viewportY);
       const blocks = deps.tracker.blocks();
       const b = blocks[blocks.length - 1];
       // A running command: not the empty line its next output goes to, with only the cursor
@@ -862,7 +880,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       const cursor = buf.baseY + buf.cursorY;
       starting = {
         block: current,
-        end: term.registerMarker(end - cursor),
+        // Not past the terminal's last row (the input box may reach below it).
+        end: term.registerMarker(Math.min(end, buf.baseY + term.rows - 1) - cursor),
         lines: trimEnd(snap(Math.max(floorLine(), from), end + 1)),
         timer: setTimeout(started, ENTER_HOLD_MS),
       };

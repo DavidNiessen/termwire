@@ -324,7 +324,8 @@ export interface LaidOutLine {
 
 /**
  * Where the lines of `line` start on screen when it is drawn from `first` with each line after
- * the first at the start of a row (as the app draws a command it edits, see `drawLine`).
+ * the first at the start of a row (as the input box lays out the command edited in the app,
+ * see `inputBox.ts`).
  */
 export function layOut(line: string, first: { row: number; col: number }, cols: number) {
   const starts = [first];

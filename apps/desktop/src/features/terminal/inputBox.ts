@@ -15,6 +15,7 @@
  */
 import type { ITheme, Terminal } from '@xterm/xterm';
 
+import type { RunStyle, StyledLine, StyledRun } from './blockView/snapshot';
 import { cellWidth, layOut } from './keys';
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -46,6 +47,8 @@ export interface BoxCell {
   width: number;
   /** Offset in the command. */
   offset: number;
+  /** Its colour, when the command is coloured there. */
+  color?: string;
 }
 
 /** The cells the characters of `text` take when it starts at `anchor` (see `layOut`). */
@@ -99,16 +102,136 @@ export function caretCell(
 
 /**
  * A row of the terminal as it shows with the box over it: `cells` are the row's characters
- * (`''` for the second half of a wide one), and the box's cells on that row replace them.
+ * (`null` for an empty cell, `''` for the second half of a wide character), and the box's cells
+ * on that row replace them. Empty cells at the end are left out (as the terminal does), not
+ * what the box shows there (a space typed at the end of the command).
  */
-export function overlayRow(cells: string[], over: readonly BoxCell[], cols: number): string {
+export function overlayRow(
+  cells: readonly (string | null)[],
+  over: readonly BoxCell[],
+  cols: number,
+): string {
   const row = cells.slice(0, cols);
   for (const c of over) {
-    while (row.length < c.col + c.width) row.push(' ');
+    while (row.length < c.col + c.width) row.push(null);
     row[c.col] = c.text;
     for (let k = 1; k < c.width; k++) row[c.col + k] = '';
   }
-  return row.join('').replace(/\s+$/u, '');
+  while (row.length > 0 && row[row.length - 1] === null) row.pop();
+  return row.map((c) => c ?? ' ').join('');
+}
+
+/**
+ * The selected text of the terminal (`term.getSelection()`) with the box over the cells it
+ * covers: those are empty in the grid.
+ */
+export function boxedSelection(term: Terminal, cells: readonly BoxCell[], text: string): string {
+  const pos = term.getSelectionPosition();
+  if (!pos || cells.length === 0) return term.getSelection();
+  const first = cells.reduce((n, c) => Math.min(n, c.row), Infinity);
+  const last = cells.reduce((n, c) => Math.max(n, c.row), -Infinity);
+  if (pos.end.y < first || pos.start.y > last) return term.getSelection();
+  const buf = term.buffer.active;
+  const cols = term.cols;
+  /** Whether row `y + 1` goes on from row `y` (wrapped, not a new line). */
+  const wraps = (y: number) => {
+    if (buf.getLine(y + 1)?.isWrapped) return true;
+    const a = cells.filter((c) => c.row === y).at(-1);
+    const b = cells.find((c) => c.row === y + 1);
+    return Boolean(a && b && !text.slice(a.offset, b.offset).includes('\n'));
+  };
+  let out = '';
+  for (let y = pos.start.y; y <= pos.end.y; y++) {
+    const line = buf.getLine(y);
+    const chars: string[] = [];
+    for (let x = 0; x < cols; x++) {
+      const cell = line?.getCell(x);
+      // The second half of a wide character has no text of its own.
+      chars.push(cell ? cell.getChars() || (cell.getWidth() === 0 ? '' : ' ') : ' ');
+    }
+    for (const c of cells) {
+      if (c.row !== y) continue;
+      chars[c.col] = c.text;
+      for (let k = 1; k < c.width && c.col + k < cols; k++) chars[c.col + k] = '';
+    }
+    const from = y === pos.start.y ? pos.start.x : 0;
+    const to = y === pos.end.y ? pos.end.x : cols;
+    const part = chars.slice(from, to).join('');
+    const more = y < pos.end.y && wraps(y);
+    out += more ? part : part.replace(/\s+$/u, '');
+    if (y < pos.end.y && !more) out += '\n';
+  }
+  return out;
+}
+
+/**
+ * Snapshot `lines` of the rows from absolute row `from` to `to` (a wrapped row goes on the line
+ * of the row above it, `wrapped`) with the box's `cells` over them: the prompt as it shows, for
+ * a card or a view held still. Rows the box reaches past the lines given are added.
+ */
+export function overlayLines(
+  lines: StyledLine[],
+  from: number,
+  to: number,
+  cells: readonly BoxCell[],
+  cols: number,
+  wrapped: (row: number) => boolean = () => false,
+): StyledLine[] {
+  const shown = cells.filter((c) => c.row >= from && c.row < to);
+  if (shown.length === 0) return lines;
+  const out = [...lines];
+  const lastRow = shown.reduce((n, c) => Math.max(n, c.row), from);
+  // The line each row is on, and the column of that line the row starts at.
+  const place = new Map<number, { index: number; base: number }>();
+  let index = -1;
+  let base = 0;
+  for (let y = from; y <= lastRow; y++) {
+    if (index < 0 || !wrapped(y)) {
+      index++;
+      base = 0;
+    } else base += cols;
+    place.set(y, { index, base });
+  }
+  const edits = new Map<number, BoxCell[]>();
+  for (const c of shown) {
+    const p = place.get(c.row);
+    if (!p) continue;
+    const list = edits.get(p.index) ?? [];
+    list.push({ ...c, col: p.base + c.col });
+    edits.set(p.index, list);
+  }
+  for (const [at, on] of edits) {
+    while (out.length <= at) out.push({ runs: [] });
+    const line = out[at] ?? { runs: [] };
+    // The line cell by cell (`''` for the second half of a wide character), with its style.
+    const row: { text: string; style: RunStyle }[] = [];
+    for (const run of line.runs) {
+      for (const { segment } of graphemes.segment(run.text)) {
+        const w = cellWidth(segment);
+        if (w === 0 && row.length > 0) {
+          const prev = row[row.length - 1];
+          if (prev) prev.text += segment;
+          continue;
+        }
+        row.push({ text: segment, style: run.style });
+        for (let k = 1; k < w; k++) row.push({ text: '', style: run.style });
+      }
+    }
+    for (const c of on) {
+      while (row.length < c.col + c.width) row.push({ text: ' ', style: {} });
+      const style: RunStyle = c.color ? { fg: c.color } : {};
+      row[c.col] = { text: c.text, style };
+      for (let k = 1; k < c.width; k++) row[c.col + k] = { text: '', style };
+    }
+    const runs: StyledRun[] = [];
+    for (const cell of row) {
+      const prev = runs[runs.length - 1];
+      if (prev && JSON.stringify(prev.style) === JSON.stringify(cell.style)) prev.text += cell.text;
+      else runs.push({ text: cell.text, style: cell.style });
+    }
+    out[at] = { ...line, runs: runs.filter((r) => r.text) };
+  }
+  return out;
 }
 
 export interface InputBoxDeps {
@@ -116,6 +239,8 @@ export interface InputBoxDeps {
   content: () => BoxContent | null;
   /** Colours of one line of the command; `cursor` is in that line (-1: not in it). */
   styles?: (line: string, cursor: number) => BoxStyle[];
+  /** The caret is not to be drawn now (block rendering holds the view still). */
+  caretHidden?: () => boolean;
 }
 
 export interface InputBox {
@@ -123,8 +248,10 @@ export interface InputBox {
   render: () => void;
   /** Something is shown. */
   shown: () => boolean;
-  /** The content shown and where its characters are. */
+  /** The content shown and where its characters are (with their colours). */
   cells: () => BoxCell[];
+  /** The text shown. */
+  text: () => string;
   /** The caret's cell (absolute row), when one is drawn. */
   caret: () => { row: number; col: number } | null;
   /** The last row the box takes (absolute), with the caret's. */
@@ -157,8 +284,23 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
   const caret = () => {
     const c = content();
     if (!c) return null;
-    if (c.cursor === null) return null;
+    if (c.cursor === null || deps.caretHidden?.()) return null;
     return caretCell(c.text, Math.min(c.cursor, c.text.length), c.anchor, term.cols);
+  };
+
+  /** The colours of the command (offsets in all of it). */
+  const stylesOf = (c: BoxContent): BoxStyle[] => {
+    const cursor = c.cursor === null ? -1 : Math.min(c.cursor, c.text.length);
+    const styled: BoxStyle[] = [];
+    let at = 0;
+    for (const line of c.text.split('\n')) {
+      const inLine = cursor >= at && cursor <= at + line.length ? cursor - at : -1;
+      for (const s of deps.styles?.(line, inLine) ?? []) {
+        styled.push({ ...s, start: s.start + at, end: s.end + at });
+      }
+      at += line.length + 1;
+    }
+    return styled;
   };
 
   const render = () => {
@@ -181,22 +323,13 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
     const cw = host.clientWidth / term.cols;
     const ch = host.clientHeight / term.rows;
     const theme = term.options.theme ?? {};
-    const lines = c.text.split('\n');
     const cursor = c.cursor === null ? -1 : Math.min(c.cursor, c.text.length);
-    // Colours of each line (offsets made absolute).
-    const styled: BoxStyle[] = [];
-    let at = 0;
-    for (const line of lines) {
-      const inLine = cursor >= at && cursor <= at + line.length ? cursor - at : -1;
-      for (const s of deps.styles?.(line, inLine) ?? []) {
-        styled.push({ ...s, start: s.start + at, end: s.end + at });
-      }
-      at += line.length + 1;
-    }
+    const styled = stylesOf(c);
     const buf = term.buffer.active;
     const key = JSON.stringify([
       c.text,
       cursor,
+      deps.caretHidden?.() ?? false,
       c.anchor,
       buf.viewportY,
       term.cols,
@@ -211,6 +344,14 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
       theme,
       styled,
     ]);
+    // The keyboard's text field goes to the caret (where an input method shows what it
+    // composes); the terminal puts it back at its cursor when that moves.
+    const at = caret();
+    const ta = term.textarea;
+    if (at && ta) {
+      ta.style.left = `${String(at.col * cw)}px`;
+      ta.style.top = `${String((at.row - buf.baseY) * ch)}px`;
+    }
     if (key === lastKey) return;
     lastKey = key;
     layer.hidden = false;
@@ -300,9 +441,15 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
     shown: () => content() !== null,
     cells: () => {
       const c = content();
-      return c ? boxCells(c.text, c.anchor, term.cols) : [];
+      if (!c) return [];
+      const styled = stylesOf(c);
+      return boxCells(c.text, c.anchor, term.cols).map((cell) => {
+        const color = styled.find((s) => cell.offset >= s.start && cell.offset < s.end)?.color;
+        return color ? { ...cell, color } : cell;
+      });
     },
     caret,
+    text: () => content()?.text ?? '',
     lastRow: () => {
       const c = content();
       if (!c) return null;

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { acceptKeys } from './autocomplete/controller';
 import { deleteSelectionKeys, NEWLINE_KEY } from './keys';
-import { drawLine, LineEditor, selectKey } from './lineEditor';
+import { LineEditor, selectKey } from './lineEditor';
 
 const typed = (keys: string, history?: string[]) => {
   const e = new LineEditor(history ? { history: () => history } : {});
@@ -124,7 +124,6 @@ describe('LineEditor', () => {
     expect(e.text).toBe('echo ]52;c;eA==hi');
     e.set('x\x1b[201~\ry');
     expect(e.text).toBe('x[201~y');
-    expect(drawLine('a\x1b]0;t\x07\x9bb', 0, 0)).toBe('\x1b[J\x1b7a]0;tb\x1b8');
   });
 });
 
@@ -159,12 +158,5 @@ describe('LineEditor selection', () => {
     r.e.deselect();
     r.e.feed('\x7f');
     expect(r.e.text).toBe('echo i');
-  });
-});
-
-describe('drawLine', () => {
-  it('draws the line from the cursor and puts the cursor back where it edits', () => {
-    expect(drawLine('echo hi', 4, 0)).toBe('\x1b[Jecho\x1b7 hi\x1b8');
-    expect(drawLine('a\nb', 3, 2)).toBe('\n\n\x1b[2A\x1b[Ja\r\nb\x1b7\x1b8');
   });
 });
