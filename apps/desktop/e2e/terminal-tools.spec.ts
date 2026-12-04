@@ -1660,6 +1660,37 @@ test('PowerShell on Linux runs the command the app edited, sent as its keys', as
   ).toBeGreaterThanOrEqual(3);
 });
 
+test('PowerShell on Windows: the command is edited in the input box, ConPTY’s screen untouched', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'local terminals are a desktop feature');
+  await openPowerShell(page);
+  const cards = page.getByTestId('block-card');
+  const grid = () =>
+    page.evaluate(() => (window as unknown as { __terminalGrid: () => string }).__terminalGrid());
+  await page.keyboard.type('echo "it\'s ☃"');
+  // Shown by the input box over the terminal, and nowhere in the terminal's own cells.
+  const box = page.getByTestId('input-box');
+  await expect(box).toHaveText('echo "it\'s ☃"');
+  await expect(page.getByTestId('input-box-caret')).toHaveCount(1);
+  await expect.poll(() => text(page)).toContain('echo "it\'s ☃"');
+  expect(await grid()).not.toContain('echo');
+  await page.keyboard.press('Enter');
+  await expect(cards.filter({ hasText: 'echo "it' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'echo "it' })).toContainText("it's ☃");
+  // A brace left open: PowerShell gives it back, and it is edited on, on a new line.
+  await page.keyboard.type('if ($true) {');
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveText('if ($true) {');
+  await page.keyboard.type('echo done }');
+  await expect(box).toHaveText('if ($true) {echo done }');
+  await page.keyboard.press('Enter');
+  await expect(cards.filter({ hasText: 'if ($true)' })).toHaveCount(1);
+  // The greeting, then the two commands.
+  await expect(cards).toHaveCount(3);
+});
+
 test('a reopened terminal shows the blocks of its last session', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page, { restoreTabs: true });
@@ -2474,12 +2505,13 @@ test('Shift+Enter and clicks in the command in PowerShell (Windows)', async ({
   await page.keyboard.type('echo one');
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.type('echo two');
-  // PSReadLine's continuation prompt before the second line.
-  await expect.poll(() => screenRows(page)).toContainEqual('>> echo two');
-  const p = await cellPoint(page, '>> echo two', 8);
+  // Edited in the app: its second line starts a row, as at bash's prompt (PSReadLine's
+  // continuation prompt is not drawn).
+  await expect.poll(() => screenRows(page)).toContainEqual('echo two');
+  const p = await cellPoint(page, 'echo two', 5);
   await page.mouse.click(p.x, p.y);
   await page.keyboard.type('X');
-  await expect.poll(() => screenRows(page)).toContainEqual('>> echo Xtwo');
+  await expect.poll(() => screenRows(page)).toContainEqual('echo Xtwo');
   await page.keyboard.press('Enter');
   const card = page.getByTestId('block-card').filter({ hasText: 'echo Xtwo' });
   await expect(card).toHaveCount(1);

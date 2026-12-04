@@ -73,8 +73,11 @@ export function sendInput(tabIds: string[], data: string): void {
   for (const id of tabIds) terminalRegistry.get(id)?.write(data);
 }
 
-/** Plain text of a terminal buffer (used by end-to-end tests in mock builds). */
-export function terminalText(tabId?: string): string {
+/**
+ * Plain text of a terminal buffer (used by end-to-end tests in mock builds), with the input box
+ * over it unless `grid` (the terminal's own cells only).
+ */
+export function terminalText(tabId?: string, grid = false): string {
   const handles = tabId ? [terminalRegistry.get(tabId)] : [...terminalRegistry.values()];
   return handles
     .map((h) => {
@@ -82,7 +85,7 @@ export function terminalText(tabId?: string): string {
       const buf = h.term.buffer.active;
       const cards = h.cardsText?.() ?? '';
       const lines: string[] = cards ? [cards] : [];
-      const cells = h.inputBox?.()?.cells ?? [];
+      const cells = grid ? [] : (h.inputBox?.()?.cells ?? []);
       const last = cells.reduce((n, c) => Math.max(n, c.row), buf.length - 1);
       for (let i = 0; i <= last; i++) lines.push(shownRow(h.term, i, cells));
       return lines.join('\n');
@@ -135,5 +138,9 @@ export function terminalScreen(tabId?: string): {
 }
 
 if (import.meta.env.DEV || import.meta.env.VITE_MOCK_IPC === '1') {
-  Object.assign(window, { __terminalText: terminalText, __terminalScreen: terminalScreen });
+  Object.assign(window, {
+    __terminalText: terminalText,
+    __terminalGrid: (tabId?: string) => terminalText(tabId, true),
+    __terminalScreen: terminalScreen,
+  });
 }
