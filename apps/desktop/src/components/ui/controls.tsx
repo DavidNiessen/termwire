@@ -95,6 +95,46 @@ export function Segmented<T extends string>({
   );
 }
 
+/**
+ * A `Segmented` that shows only the icons, for toolbars short of room (an editor's view
+ * switcher): each option's label names it for screen readers and shows on hover.
+ */
+export function IconSegmented<T extends string>({
+  value,
+  onChange,
+  options,
+  className,
+  ariaLabel,
+}: Omit<SegmentedProps<T>, 'options'> & {
+  options: { value: T; label: string; icon: ReactNode }[];
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className={cn('bg-text/[0.07] inline-flex items-center rounded-full p-0.5', className)}
+    >
+      {options.map((o) => (
+        <Tooltip key={o.value} content={o.label}>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            aria-label={o.label}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              'flex h-6 w-7 items-center justify-center rounded-full transition-colors duration-150 pointer-coarse:h-10 pointer-coarse:w-11 [&>svg]:size-3.5',
+              value === o.value ? 'bg-accent text-accent-fg' : 'text-muted hover:text-text',
+            )}
+          >
+            {o.icon}
+          </button>
+        </Tooltip>
+      ))}
+    </div>
+  );
+}
+
 export function Badge({
   children,
   tone = 'neutral',

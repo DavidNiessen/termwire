@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 
 import { Button } from '@/components/ui/button';
-import { Segmented, Spinner } from '@/components/ui/controls';
+import { IconSegmented, Spinner } from '@/components/ui/controls';
 import { EmptyState } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 
@@ -419,11 +419,11 @@ function ModeSwitch({
 }) {
   const { t } = useTranslation();
   return (
-    <Segmented<NotebookMode>
+    <IconSegmented<NotebookMode>
       value={mode}
       onChange={onChange}
       ariaLabel={t('notebook.mode')}
-      className="shrink-0 p-0.5 [&>button]:h-6 [&>button]:px-2.5 [&>button]:text-[12px]"
+      className="shrink-0"
       options={[
         { value: 'notebook', icon: <BookOpen />, label: t('notebook.notebook') },
         { value: 'json', icon: <Braces />, label: t('notebook.json') },
