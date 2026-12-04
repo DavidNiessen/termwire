@@ -510,6 +510,19 @@ async fn system_agent(
     };
     let mut last = Outcome::Skipped;
     for id in identities {
+        // A malformed identity would panic when russh encodes it for the server.
+        let encodable = match &id {
+            russh::keys::agent::AgentIdentity::Certificate { certificate, .. } => {
+                crate::keys::certificate_is_encodable(certificate)
+            }
+            russh::keys::agent::AgentIdentity::PublicKey { key, .. } => {
+                crate::keys::is_encodable(key.key_data())
+            }
+        };
+        if !encodable {
+            tracing::warn!("skipping a malformed key offered by the SSH agent");
+            continue;
+        }
         let pk = id.public_key().into_owned();
         let hashes = if pk.algorithm().is_rsa() {
             rsa_hashes(handle, rsa_hash, ctx.legacy).await

@@ -15,7 +15,9 @@ use russh::keys::ssh_encoding::Decode;
 use russh::keys::ssh_key::certificate::CertType;
 use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
 use russh::keys::ssh_key::public::KeyData;
-use russh::keys::ssh_key::{Algorithm, Certificate, EcdsaCurve, LineEnding, PrivateKey, PublicKey};
+use russh::keys::ssh_key::{
+    Algorithm, AlgorithmName, Certificate, EcdsaCurve, LineEnding, PrivateKey, PublicKey,
+};
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
@@ -110,7 +112,7 @@ pub fn decode_private_key(text: &str, passphrase: Option<&str>) -> Result<Privat
     if encrypted && passphrase.is_none() {
         return Err(KeyError::NeedsPassphrase);
     }
-    match format {
+    let key = match format {
         KeyFormat::OpenSsh => {
             let key =
                 PrivateKey::from_openssh(text).map_err(|e| KeyError::Invalid(e.to_string()))?;
@@ -151,7 +153,11 @@ pub fn decode_private_key(text: &str, passphrase: Option<&str>) -> Result<Privat
                 other => KeyError::Invalid(other.to_string()),
             })
         }
+    }?;
+    if !is_encodable(key.public_key().key_data()) {
+        return Err(malformed());
     }
+    Ok(key)
 }
 
 /// Public information about a private key.
@@ -184,7 +190,8 @@ pub fn inspect_private_key(text: &str, passphrase: Option<&str>) -> Result<KeyIn
                 .map(|k| k.public_key().clone()),
             KeyFormat::PuttyPpk { .. } => ppk_public_key(text),
             _ => None,
-        },
+        }
+        .filter(|pk| is_encodable(pk.key_data())),
         Err(e) => return Err(e),
     };
     Ok(match public {
@@ -282,8 +289,68 @@ pub fn public_key_info(pk: &PublicKey) -> PublicKeyInfo {
 
 /// Parses an `authorized_keys`-style public key line (`type base64 [comment]`).
 pub fn parse_public_key(line: &str) -> Result<PublicKeyInfo, KeyError> {
-    let pk = PublicKey::from_openssh(line.trim()).map_err(|e| KeyError::Invalid(e.to_string()))?;
+    let pk = public_key_from_openssh(line.trim())?;
     Ok(public_key_info(&pk))
+}
+
+/// Whether `key` can be encoded again: fingerprinted, written as an OpenSSH line or sent.
+///
+/// ssh-key 0.7.0-rc.12 decodes a certificate whose type has no algorithm name
+/// (`-cert-v01@domain`) and panics when it encodes it again, which aborts the app (release
+/// builds use `panic = "abort"`). Every key decoded from outside data is checked with this
+/// before anything encodes it. Fixed in ssh-key 0.7.0-rc.13, which russh 0.65 does not allow
+/// yet.
+#[must_use]
+pub fn is_encodable(key: &KeyData) -> bool {
+    match key {
+        KeyData::Certificate(cert) => certificate_is_encodable(cert),
+        _ => true,
+    }
+}
+
+/// [`is_encodable`] for a certificate.
+#[must_use]
+pub fn certificate_is_encodable(cert: &Certificate) -> bool {
+    match cert.algorithm() {
+        Algorithm::Other(name) => AlgorithmName::new(name.as_str()).is_ok(),
+        _ => true,
+    }
+}
+
+fn malformed() -> KeyError {
+    KeyError::Invalid("malformed key: invalid certificate type".into())
+}
+
+/// [`PublicKey::from_openssh`] that rejects keys [`is_encodable`] refuses.
+pub fn public_key_from_openssh(line: &str) -> Result<PublicKey, KeyError> {
+    let pk = PublicKey::from_openssh(line).map_err(|e| KeyError::Invalid(e.to_string()))?;
+    if !is_encodable(pk.key_data()) {
+        return Err(malformed());
+    }
+    Ok(pk)
+}
+
+/// [`Certificate::from_openssh`], which itself encodes the certificate type it decoded, behind
+/// the [`certificate_is_encodable`] check.
+fn certificate_from_openssh(text: &str) -> Result<Certificate, KeyError> {
+    use base64::Engine as _;
+    // ssh-key splits `type base64 [comment]` at single spaces and only accepts base64
+    // characters in the second field, so this sees the same blob whenever it would. Anything
+    // this cannot decode is refused rather than handed to ssh-key unchecked.
+    let invalid = |e: &dyn fmt::Display| KeyError::Invalid(e.to_string());
+    let b64 = text
+        .trim_end()
+        .split(' ')
+        .nth(1)
+        .ok_or_else(|| invalid(&"missing certificate data"))?;
+    let blob = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| invalid(&e))?;
+    let cert = Certificate::from_bytes(&blob).map_err(|e| invalid(&e))?;
+    if !certificate_is_encodable(&cert) {
+        return Err(malformed());
+    }
+    Certificate::from_openssh(text).map_err(|e| invalid(&e))
 }
 
 /// Parameters of [`generate`].
@@ -448,8 +515,7 @@ impl CertificateInfo {
 
 /// Parses an OpenSSH certificate (`*-cert.pub` contents).
 pub fn parse_certificate(text: &str) -> Result<CertificateInfo, KeyError> {
-    let cert =
-        Certificate::from_openssh(text.trim()).map_err(|e| KeyError::Invalid(e.to_string()))?;
+    let cert = certificate_from_openssh(text.trim())?;
     Ok(certificate_info(&cert))
 }
 
@@ -482,8 +548,7 @@ pub fn certificate_info(cert: &Certificate) -> CertificateInfo {
 
 /// Parses a certificate and checks it certifies `key`.
 pub fn certificate_for_key(text: &str, key: &PublicKey) -> Result<Certificate, KeyError> {
-    let cert =
-        Certificate::from_openssh(text.trim()).map_err(|e| KeyError::Invalid(e.to_string()))?;
+    let cert = certificate_from_openssh(text.trim())?;
     if cert.public_key() != key.key_data() {
         return Err(KeyError::Invalid(
             "the certificate does not belong to this private key".into(),
@@ -521,8 +586,7 @@ pub fn authorized_keys_command(public_line: &str, path: Option<&str>) -> Result<
             "control characters in public key line".into(),
         ));
     }
-    let pk = PublicKey::from_openssh(public_line.trim())
-        .map_err(|e| KeyError::Invalid(e.to_string()))?;
+    let pk = public_key_from_openssh(public_line.trim())?;
     let line = pk
         .to_openssh()
         .map_err(|e| KeyError::Invalid(e.to_string()))?
@@ -595,9 +659,88 @@ pub async fn export_to_host(
     }
 }
 
+/// A certificate of type `-cert-v01@x`, which ssh-key 0.7.0-rc.12 decodes and then panics on
+/// when it encodes it again (see [`is_encodable`]).
+#[cfg(test)]
+pub(crate) fn malformed_certificate_blob() -> Vec<u8> {
+    fn string(out: &mut Vec<u8>, s: &[u8]) {
+        out.extend(u32::try_from(s.len()).expect("short").to_be_bytes());
+        out.extend(s);
+    }
+    let mut ca_key = Vec::new();
+    string(&mut ca_key, b"a@b");
+    string(&mut ca_key, b"");
+    let mut signature = Vec::new();
+    string(&mut signature, b"a@b");
+    string(&mut signature, b"x");
+    let mut v = Vec::new();
+    string(&mut v, b"-cert-v01@x");
+    string(&mut v, b""); // nonce
+    string(&mut v, b""); // opaque public key
+    v.extend(0u64.to_be_bytes()); // serial
+    v.extend(2u32.to_be_bytes()); // host certificate
+    string(&mut v, b""); // key id
+    string(&mut v, b""); // principals
+    v.extend(0u64.to_be_bytes());
+    v.extend(u64::MAX.to_be_bytes());
+    string(&mut v, b""); // critical options
+    string(&mut v, b""); // extensions
+    string(&mut v, b""); // reserved
+    string(&mut v, &ca_key);
+    string(&mut v, &signature);
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ssh_string(out: &mut Vec<u8>, s: &[u8]) {
+        out.extend(u32::try_from(s.len()).expect("short").to_be_bytes());
+        out.extend(s);
+    }
+
+    #[test]
+    fn malformed_certificates_are_rejected_instead_of_panicking() {
+        use base64::Engine as _;
+        let blob = malformed_certificate_blob();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&blob);
+        let line = format!("@x {b64}");
+        assert!(parse_public_key(&line).is_err());
+        assert!(authorized_keys_command(&line, None).is_err());
+        assert!(parse_certificate(&format!("-cert-v01@x {b64}")).is_err());
+        assert!(parse_certificate(&line).is_err());
+
+        // Encrypted private keys whose clear public part is the certificate.
+        let ppk = format!(
+            "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: aes256-cbc\nComment: x\n\
+             Public-Lines: 1\n{b64}\nPrivate-Lines: 1\nAAAA\nPrivate-MAC: 00\n"
+        );
+        assert_eq!(
+            inspect_private_key(&ppk, None).expect("ppk").fingerprint,
+            None
+        );
+        let mut kdf = Vec::new();
+        ssh_string(&mut kdf, &[0; 16]);
+        kdf.extend(16u32.to_be_bytes());
+        let mut body = b"openssh-key-v1\0".to_vec();
+        ssh_string(&mut body, b"aes256-ctr");
+        ssh_string(&mut body, b"bcrypt");
+        ssh_string(&mut body, &kdf);
+        body.extend(1u32.to_be_bytes());
+        ssh_string(&mut body, &blob);
+        ssh_string(&mut body, &[0; 32]);
+        let pem = format!(
+            "-----BEGIN OPENSSH PRIVATE KEY-----\n{}\n-----END OPENSSH PRIVATE KEY-----\n",
+            base64::engine::general_purpose::STANDARD.encode(&body)
+        );
+        assert_eq!(
+            inspect_private_key(&pem, None)
+                .expect("openssh")
+                .fingerprint,
+            None
+        );
+    }
 
     #[test]
     fn generate_and_reimport_all_algorithms() {

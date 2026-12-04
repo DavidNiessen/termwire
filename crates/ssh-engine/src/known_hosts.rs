@@ -218,7 +218,7 @@ fn names_only(entry: &KnownHost, host: &str, port: u16) -> bool {
 
 fn entry_key(entry: &KnownHost) -> Option<KeyData> {
     let line = format!("{} {}", entry.key_type, entry.public_key);
-    PublicKey::from_openssh(&line)
+    crate::keys::public_key_from_openssh(&line)
         .ok()
         .map(|k| k.key_data().clone())
 }
@@ -460,7 +460,7 @@ pub fn parse_known_hosts_line(line: &str) -> Option<KnownHost> {
     let key_type = fields.next()?;
     let blob = fields.next()?;
     let comment: Vec<&str> = fields.collect();
-    let key = PublicKey::from_openssh(&format!("{key_type} {blob}")).ok()?;
+    let key = crate::keys::public_key_from_openssh(&format!("{key_type} {blob}")).ok()?;
     Some(KnownHost {
         id: KnownHostId::new(),
         pattern: first.to_owned(),
@@ -478,6 +478,15 @@ mod tests {
     use super::*;
     use russh::keys::ssh_key::PrivateKey;
     use russh::keys::ssh_key::certificate::Builder;
+
+    #[test]
+    fn malformed_certificate_lines_are_skipped() {
+        use base64::Engine as _;
+        let b64 = base64::engine::general_purpose::STANDARD
+            .encode(crate::keys::malformed_certificate_blob());
+        assert!(parse_known_hosts_line(&format!("example.com @x {b64}")).is_none());
+        assert!(parse_known_hosts_line(&format!("@cert-authority example.com @x {b64}")).is_none());
+    }
 
     fn rng() -> impl russh::keys::ssh_key::rand_core::CryptoRng {
         russh::keys::key::safe_rng()
