@@ -20,9 +20,9 @@ async-trait = "0.1"
 base64 = "0.22"
 # Pairing channel: per-direction AEAD frames after the SPAKE2 handshake.
 chacha20poly1305 = "0.10"
-gix = { version = "0.90", default-features = false, features = ["sha1"] }
+gix = { version = "0.91", default-features = false, features = ["sha1"] }
 # Indexing received packs (the same version gix uses; `streaming-input` adds the writer).
-gix-pack = { version = "0.77", default-features = false, features = ["sha1", "streaming-input"] }
+gix-pack = { version = "0.78", default-features = false, features = ["sha1", "streaming-input"] }
 hex = "0.4"
 hkdf = "0.12"
 # Local-network addresses offered for pairing.
@@ -37,7 +37,7 @@ sha2 = "0.10"
 spake2 = "0.4"
 subtle = "2"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 tracing = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
