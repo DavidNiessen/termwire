@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.5.0](https://github.com/DavidNiessen/termwire/compare/v0.4.0...v0.5.0) (2026-12-04)
+
+
+### Features
+
+* **editor:** show the view switcher as icons only ([dc869ad](https://github.com/DavidNiessen/termwire/commit/dc869adb4d798dc280f75c609d7a5ac5c5a29ba5))
+
+
+### Bug Fixes
+
+* **desktop:** keep the window from scrolling past the app ([b33dc13](https://github.com/DavidNiessen/termwire/commit/b33dc133fff246fa67657e4868cdac3af2572e86))
+* **hw-keys:** reject non-sk public keys before encoding them ([ff9294f](https://github.com/DavidNiessen/termwire/commit/ff9294f5f8f245b0efbb981d03979564127dae56))
+* record session logs for local terminals and Telnet ([f759abf](https://github.com/DavidNiessen/termwire/commit/f759abfd7f3b9a0492f3b5a5a0ba361975d63884))
+* scrolling, terminal job output and flicker; compact editor view switcher ([838ba13](https://github.com/DavidNiessen/termwire/commit/838ba13bb31feefaf598423864579e59df56a0e1))
+* **session-log:** group logs without a host by device and label for retention ([1d6a612](https://github.com/DavidNiessen/termwire/commit/1d6a6125aedf2856aff54b3fcc301221a497421f))
+* **ssh:** refuse malformed certificates before encoding them ([cc5fbab](https://github.com/DavidNiessen/termwire/commit/cc5fbab5f88028291703b789b0fd3445148116c1))
+* **ssh:** refuse malformed certificates before encoding them ([050c452](https://github.com/DavidNiessen/termwire/commit/050c452b5c5c3b38f21cba01e55fa5522c90cf65))
+* **telnet:** record session logs for Telnet sessions ([c0d23d4](https://github.com/DavidNiessen/termwire/commit/c0d23d4f4feb63098811729247df4942899f80b8))
+* **terminal:** keep a command's output from flashing under the prompt ([0ab58c5](https://github.com/DavidNiessen/termwire/commit/0ab58c52fe90ddfa98cded65ce880885a39a1a89))
+* **terminal:** keep background job output out of the prompt in zsh ([ba2cbb5](https://github.com/DavidNiessen/termwire/commit/ba2cbb522d8493389f01223f289be94a9c14c746))
+* **terminal:** record session logs for local terminals ([1e6ec7f](https://github.com/DavidNiessen/termwire/commit/1e6ec7faecdf98e9de1aa43e8daf54c315f4272d))
+
+
+### Documentation
+
+* **session-logs:** explain retention for sessions without a saved host ([f8ee44b](https://github.com/DavidNiessen/termwire/commit/f8ee44bcf42c0b70dede6cd969591c6b360b3d0a))
+
 ## [0.4.0](https://github.com/DavidNiessen/termwire/compare/v0.3.0...v0.4.0) (2026-12-04)
 
 
