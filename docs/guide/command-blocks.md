@@ -43,7 +43,7 @@ With **block rendering** (on by default), finished commands leave the terminal: 
 - **Hover** a card for its actions at the top right: **copy** the command and its output, or open the [block menu](#block-menu) (`⋮`). Right-clicking a card opens the menu too.
 - **Click a card's command line** to collapse it to that line (it then shows how many lines it holds), and again to expand it.
 - To see each card's **exit status and duration** at its right (`✗ 1 · 82ms`), turn on **Exit status and duration on blocks**. Failed commands are tinted red either way.
-- **Enter on an empty line** makes a card of its own (just the prompt), to set off what comes next.
+- **Enter on an empty line** does nothing where Termwire [edits the command line](/guide/shell-integration#the-command-line-at-the-prompt).
 - **Long output**: outputs longer than 2,000 lines show their first and last 500 lines, with a button for the rest. The cards keep as many lines as the terminal's scrollback setting; the oldest go first.
 - **Inline images** go along into their card.
 
@@ -78,7 +78,7 @@ With **block rendering** (on by default), finished commands leave the terminal: 
 
 ### Background output
 
-Output that arrives at the prompt while no command runs, for example from a command you started with `&`, becomes a block of its own instead of landing in the middle of your prompt. Running background jobs are pinned at the top right of the pane, with a stop button. See [Background jobs](/guide/background-jobs).
+In bash, zsh, fish and PowerShell 7 on Linux and macOS, output that arrives at the prompt while no command runs, for example from a command you started with `&`, becomes a block of its own instead of landing in the middle of your prompt. Running background jobs are pinned at the top right of the pane, with a stop button. See [Background jobs](/guide/background-jobs).
 
 ### Clearing, themes and full-screen programs
 

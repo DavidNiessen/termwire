@@ -2,10 +2,13 @@
 # Termwire shell integration for bash >= 4.4 (opt-in).
 # Emits OSC 7 (cwd), OSC 133 A/B/C/D (prompt / command marks) and OSC 633;E (command line,
 # with the nonce from TERMWIRE_SHELL_INTEGRATION so other output cannot forge it).
-# Safe to source twice.
+# Safe to source twice. With TERMWIRE_EDITOR=1 Termwire edits the command line itself: the
+# shell runs what it is sent, and each drawing of the prompt is marked where it starts
+# (OSC 133;P;k=i), so that output of a process in the background is told from it.
 if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; then
   __sshc_si=1
   __sshc_first=1
+  __sshc_n=${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}
   __sshc_osc7() {
     local LC_ALL=C s=$PWD out= c i
     # Git Bash may report C:/Users/…: the path of a file URL starts with a slash.
@@ -33,14 +36,27 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     [[ $h =~ ^[[:space:]]*([0-9]+)[*]?[[:space:]]+(.*)$ ]] || return 0
     n=${BASH_REMATCH[1]} c=${BASH_REMATCH[2]}
     [[ $n == "${__sshc_hn-}" ]] && return 0
-    c=${c//\\/\\\\}
-    c=${c//;/\\x3b}
-    c=${c//$'\n'/\\x0a}
-    c=${c//$'\r'/\\x0d}
-    c=${c//$'\a'/\\x07}
-    c=${c//$'\e'/\\x1b}
-    printf '\e]633;E;%s;%s\a' "$c" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
+    __sshc_cmdesc "$c"
+    printf '\e]633;E;%s;%s\a' "$REPLY" "$__sshc_n"
   }
+  # A command line escaped for a mark (in REPLY): `\`, `;` and control characters as \xHH.
+  __sshc_cmdesc() {
+    REPLY=${1//\\/\\\\}
+    REPLY=${REPLY//;/\\x3b}
+    REPLY=${REPLY//$'\n'/\\x0a}
+    REPLY=${REPLY//$'\r'/\\x0d}
+    REPLY=${REPLY//$'\a'/\\x07}
+    REPLY=${REPLY//$'\e'/\\x1b}
+  }
+  # Termwire edits the line (TERMWIRE_EDITOR=1): a key it sends takes what was typed ahead
+  # into the shell's line (reported, and taken out of the line). Enter there runs nothing: the
+  # line is reported to run (`;run`), and Termwire sends it back with the key that runs it.
+  __sshc_take() {
+    __sshc_cmdesc "$READLINE_LINE"
+    printf '\e]633;P;Line=%s;%s%s\a' "$__sshc_n" "$REPLY" "${1-}"
+    READLINE_LINE= READLINE_POINT=0
+  }
+  __sshc_enter() { __sshc_take ';run'; }
   # A name escaped for a mark (in REPLY): backslash doubled, `;` as \x3b.
   __sshc_esc() {
     REPLY=${1//\\/\\\\}
@@ -63,7 +79,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     local dir home
     __sshc_esc "$PWD"; dir=$REPLY
     __sshc_esc "${HOME-}"; home=$REPLY
-    printf '\e]633;P;Files=%s;%s;%s%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" \
+    printf '\e]633;P;Files=%s;%s;%s%s\a' "$__sshc_n" \
       "$dir" "$home" "$out"
   }
   # Termwire draws the prompt (TERMWIRE_PROMPT=1): what its context chips show.
@@ -117,9 +133,13 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   }
   # Last in PROMPT_COMMAND (after themes): a line for the chips and one of space, then the line
   # typed on. PS2 (a command left open) marks its input too; Termwire's prompt shows none.
+  # When Termwire edits the line, every drawing of the prompt is marked where it starts.
   __sshc_ps1() {
     [[ ${TERMWIRE_PROMPT-} == 1 ]] && PS1='\n\n\[\e]133;B\a\]' PS2='\[\e]133;B\a\]'
     [[ $PS2 == *'\e]133;B'* ]] || PS2+='\[\e]133;B\a\]'
+    if [[ -n ${__sshc_editor-} && $PS1 != *'\e]133;P;k=i'* ]]; then
+      PS1='\[\e]133;P;k=i\a\]'$PS1
+    fi
     return 0
   }
   # The background jobs still running (their process group ids), for Termwire to pin.
@@ -149,8 +169,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_first=
     __sshc_osc7
     printf '\e]133;A\a'
-    # The prompt's line can be drawn again under output of a background process.
-    [[ -n ${__sshc_redraw-} ]] && printf '\e]633;P;Redraw=line\a'
+    [[ -n ${__sshc_editor-} ]] && printf '\e]633;P;Editor=%s\a' "$__sshc_n"
     [[ -n ${__sshc_stops-} ]] && __sshc_jobs
     [[ -n ${__sshc_nl-} ]] && printf '\e]633;P;Newline=key\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
@@ -160,20 +179,22 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_ctx
     return "$ec"
   }
-  # Keys no keyboard sends, which the app sends to draw the line again (background output),
-  # on Shift+Enter to put a line feed into the line (quoted-insert), and to stop a background
-  # job. From bash 5.1, a command bound to a key draws just the line again after it ran (not
-  # the prompt on a new line): drawing the line again also reports the jobs.
+  # Keys no keyboard sends, which the app sends: on Shift+Enter to put a line feed into the
+  # line (quoted-insert), to stop a background job, and while it edits the line itself, to
+  # take what was typed ahead into the shell's line, to empty the line before a command is
+  # sent and to run it. From bash 5.1, a command bound to a key draws just the line again after it ran (not
+  # the prompt on a new line), which stopping a job needs.
   for __sshc_km in emacs vi-insert vi-command; do
-    if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501)); then
-      bind -m "$__sshc_km" -x '"\e[2425~": __sshc_jobs' 2>/dev/null && __sshc_redraw=1
-      bind -m "$__sshc_km" -x '"\e[2428~": __sshc_stop' 2>/dev/null && __sshc_stops=1
-    else
-      bind -m "$__sshc_km" '"\e[2425~": redraw-current-line' 2>/dev/null && __sshc_redraw=1
-    fi
-    bind -m "$__sshc_km" '"\e[2427~": quoted-insert' 2>/dev/null &&
-      bind -m "$__sshc_km" '"\e[2426~": "\e[2427~\C-j"' 2>/dev/null && __sshc_nl=1
-  done
+    ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501)) &&
+      bind -m $__sshc_km -x '"\e[2428~": __sshc_stop' && __sshc_stops=1
+    [[ ${TERMWIRE_EDITOR-} == 1 ]] &&
+      bind -m $__sshc_km -x '"\e[2429~": __sshc_take' &&
+      bind -m $__sshc_km -x '"\C-m": __sshc_enter' &&
+      bind -m $__sshc_km '"\e[2430~": kill-whole-line' '"\e[2432~": accept-line' \
+        '"\C-j": "\C-m"' && __sshc_editor=1
+    bind -m $__sshc_km '"\e[2427~": quoted-insert' '"\e[2426~": "\e[2427~\C-j"' &&
+      __sshc_nl=1
+  done 2>/dev/null
   unset __sshc_km
   # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder|diff|log …`: opened in Termwire.
   # With --wait, returns once the files are closed there (Termwire deletes the marker).
@@ -188,7 +209,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     fi
     __sshc_esc "$PWD"; o="$c;$REPLY"
     for f in ${m:+"$m"} "$@"; do __sshc_esc "$f"; o+=";$REPLY"; done
-    printf '\e]633;P;TermwireOpen=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$o"
+    printf '\e]633;P;TermwireOpen=%s;%s\a' "$__sshc_n" "$o"
     [[ -z $m ]] && return 0
     while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
   }

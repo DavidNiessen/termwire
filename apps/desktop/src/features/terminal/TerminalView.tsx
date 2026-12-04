@@ -97,14 +97,7 @@ import {
   type CardActions,
   type CardMatch,
 } from './blockView/BlockList';
-import {
-  attachBlockView,
-  answeredAt,
-  UNDRAWN_MS,
-  type BlockView,
-  type Card,
-  type ViewMode,
-} from './blockView/controller';
+import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
 import { searchCards, searchRows, type RowMatch } from './blockView/search';
 import { colourCommand } from './blockView/commandColour';
 import {
@@ -124,6 +117,8 @@ import {
   type BlockTracker,
 } from './blocks';
 import { Composer } from './Composer';
+import { attachPromptEditor, type PromptEditor } from './promptEditor';
+import { selectKey } from './lineEditor';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
 import { EditBellFilter } from './bell';
 import { isZoomWheel, WheelZoom } from './wheelZoom';
@@ -164,6 +159,7 @@ import { CopyModeOverlay } from './CopyModeOverlay';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
+import { attachInputBox, boxedSelection, type InputBox } from './inputBox';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
@@ -187,6 +183,7 @@ import {
   editorKey,
   historyOnArrowUp,
   isMacSelectAll,
+  layOut,
   macEditingKeys,
   newlineKey,
   nextWordStart,
@@ -470,8 +467,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** The shell reports its jobs, so it binds the key that stops one. */
   const jobsReportedRef = useRef(false);
   const [jobsReported, setJobsReported] = useState(false);
-  /** Jobs ended: their output goes among the blocks (see `endJobs` below). */
-  const endJobsRef = useRef<(ended: Job[]) => void>(() => undefined);
   /** The selected card (click, or Ctrl/⌘+Shift+↑/↓), which the keyboard acts on. */
   const [selectedCard, setSelectedCard] = useState<number | null>(null);
   const selectedCardRef = useRef<number | null>(null);
@@ -587,11 +582,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const bootRef = useRef<{ mute: BootstrapMute; queue: string[] } | null>(null);
   /** When the user last typed and output last arrived, to load integration only when idle. */
   const lastTypedRef = useRef(0);
-  /**
-   * When something the shell may answer below the line was last sent to it (keys other than
-   * text typed, a placed command, a resize), in ms.
-   */
-  const lastSentRef = useRef(0);
+  /** The command at a bash or zsh prompt, edited in the app (see `promptEditor.ts`). */
+  const promptEditorRef = useRef<PromptEditor | null>(null);
+  /** The terminal's selected text, with the input box over it (see `inputBox.ts`). */
+  const selectionTextRef = useRef<() => string>(() => '');
   const lastOutputRef = useRef(0);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
   const aiRef = useRef(ai);
@@ -812,28 +806,39 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           : null;
       if (ws?.kind === 'workspace' && ws.focused !== tab.id) updateTab(ws.id, { focused: tab.id });
     });
+    /** The command edited in the app, drawn over the terminal (set below). */
+    let box: InputBox | null = null;
+    /** The selected text: the input box's cells are empty in the terminal's grid. */
+    const selectionText = () =>
+      box?.shown() ? boxedSelection(term, box.cells(), box.text()) : term.getSelection();
+    selectionTextRef.current = selectionText;
     term.onSelectionChange(() => {
       if (settingsRef.current.copyOnSelect && term.hasSelection()) {
-        void writeText(term.getSelection());
+        void writeText(selectionText());
       }
     });
     const broadcastPanes = () => broadcastTargets(tab.id);
+    /** Sends to the session as it is. */
+    const sendRaw = (data: string) => {
+      const id = sessionRef.current;
+      if (id) void commands.sessionWrite(id, data).catch(() => undefined);
+      else pendingInputRef.current?.push(data);
+    };
+    /** Keys for the shell: the command edited at the prompt takes them, else the session. */
+    const typeKeys = (data: string) => {
+      if (!promptEditorRef.current?.input(data)) sendRaw(data);
+    };
     // Sends input to the session, or to every terminal of the split when broadcasting.
     const send = (data: string) => {
       const panes = broadcastPanes();
       if (panes) {
         for (const pane of panes) {
-          const sid =
-            pane === tab.id
-              ? sessionRef.current
-              : (terminalRegistry.get(pane)?.sessionId() ?? null);
-          if (sid) void commands.sessionWrite(sid, data).catch(() => undefined);
+          if (pane === tab.id) typeKeys(data);
+          else terminalRegistry.get(pane)?.write(data);
         }
         return;
       }
-      const id = sessionRef.current;
-      if (id) void commands.sessionWrite(id, data).catch(() => undefined);
-      else pendingInputRef.current?.push(data);
+      typeKeys(data);
     };
     const ac = attachAutocomplete(term, {
       // Other panes have different lines, so completing while broadcasting would garble them.
@@ -856,6 +861,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       onView: setAcView,
       onGhost: setGhost,
       root: () => rootRef.current,
+      edited: () => {
+        const l = promptEditorRef.current?.line();
+        return l ? { line: l.text, cursor: l.cursor } : null;
+      },
+      caret: () => box?.caret() ?? null,
     });
     acRef.current = ac;
     // The line editor beeping at a key that had nothing to do (Backspace on an empty line) is
@@ -1023,6 +1033,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         return row ? new Map(m).set(b.id, { ...row, ctx }) : m;
       });
     };
+    /** The chips go with the prompt, `CHIP_ROWS` above the line typed on (as in `onInput`). */
+    const moveChips = (b: Block, input: number) => {
+      if (!promptReported) return;
+      const row = input - CHIP_ROWS;
+      if (row < 0 || chipDecos.get(b.id)?.marker.line === row) return;
+      const buf = term.buffer.active;
+      snapshotContext(b, promptCtx);
+      drawChips(b, term.registerMarker(row - (buf.baseY + buf.cursorY)));
+    };
     const blocks = attachBlocks(term, {
       // Block rendering draws its own cards: no decorations in the terminal meanwhile.
       enabled: () => settingsRef.current.commandBlocks && blockViewRef.current?.mode() !== 'blocks',
@@ -1056,7 +1075,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           prompt: () => promptText(blockViewRef.current?.promptOf(b) ?? [], b.command),
           branch: contextViewRef.current?.gitHead ?? null,
           card: null,
-          selection: term.getSelection(),
+          selection: selectionText(),
         });
       },
     });
@@ -1122,19 +1141,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
      * on stays in view.
      */
     const revealCursor = () => {
-      const box = liveRef.current;
+      const part = liveRef.current;
       const screen = term.element?.querySelector('.xterm-screen');
       const view = blockViewRef.current;
-      if (!box || !screen || !view || !term.rows) return;
-      if (box.scrollHeight <= box.clientHeight + 1) return;
+      if (!part || !screen || !view || !term.rows) return;
+      if (part.scrollHeight <= part.clientHeight + 1) return;
       const buf = term.buffer.active;
       const cell = screen.clientHeight / term.rows;
-      const row = buf.baseY + buf.cursorY - buf.viewportY - view.window().skip;
+      // The input box's caret, which may be below the terminal's last row.
+      const caret = box?.caret();
+      const row =
+        (caret ? caret.row : buf.baseY + buf.cursorY) - buf.viewportY - view.window().skip;
       const top = LIVE_TOP_PADDING + row * cell;
       const bottom = top + cell + (LIVE_PADDING - LIVE_TOP_PADDING);
-      if (top - LIVE_TOP_PADDING < box.scrollTop) box.scrollTop = top - LIVE_TOP_PADDING;
-      else if (bottom > box.scrollTop + box.clientHeight) {
-        box.scrollTop = bottom - box.clientHeight;
+      if (top - LIVE_TOP_PADDING < part.scrollTop) part.scrollTop = top - LIVE_TOP_PADDING;
+      else if (bottom > part.scrollTop + part.clientHeight) {
+        part.scrollTop = bottom - part.clientHeight;
       }
     };
     term.onRender(() => {
@@ -1159,7 +1181,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const context = c.blockId === null ? undefined : promptContextsRef.current.get(c.blockId);
           return context ? { ...c, context } : c;
         };
-        let added = captured.map(withContext).map((c) =>
+        const added = captured.map(withContext).map((c) =>
           c.kind === 'command' && settingsRef.current.syntaxHighlight
             ? {
                 ...c,
@@ -1170,30 +1192,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }
             : { ...c, branch },
         );
-        // Output at the prompt while background jobs run goes to the job started last (or the
-        // one that just ended, see `jobs.ts`): it stays in that job's block (pinned while it
-        // runs), not between the commands.
-        const tracker = jobTrackerRef.current;
-        const taken = added.filter(
-          (c) => c.kind === 'background' && tracker.attach(c.output, c.outputText) !== null,
-        );
-        if (taken.length > 0) {
-          setJobs(tracker.pinned());
-          added = added.filter((c) => !taken.includes(c));
-          if (added.length === 0) return;
-        }
         let next = [...cardsRef.current];
-        // Background output in a row is one block (processes may mix in it).
-        const prev = next[next.length - 1];
-        const [first, ...others] = added;
-        if (prev?.kind === 'background' && first?.kind === 'background') {
-          next[next.length - 1] = {
-            ...prev,
-            output: [...prev.output, ...first.output],
-            outputText: `${prev.outputText}\n${first.outputText}`,
-          };
-          next.push(...others);
-        } else next.push(...added);
+        // A card captured again (background output that grew) replaces the one it was.
+        for (const c of added) {
+          const at = next.findIndex((x) => x.key === c.key);
+          if (at >= 0) next[at] = c;
+          else next.push(c);
+        }
         // The cards keep as many lines as the terminal's scrollback would.
         let lines = next.reduce((n, c) => n + c.output.length + c.prompt.length, 0);
         while (next.length > 1 && lines > limit) {
@@ -1227,36 +1232,78 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           heldChips = null;
           if (liveChips.has(b.id)) setLiveChips(null);
         }
+        box?.render();
         measureLive();
         followBottomRef.current();
       },
-      typedAt: () => lastSentRef.current,
-      inputEnd: () => ac.lastRow(),
-      redraw: (key) => {
-        const id = sessionRef.current;
-        if (!id) return false;
-        // What the shell draws for it is told from output by the block view, not as typing:
-        // output a moment later is a block of its own.
-        void commands.sessionWrite(id, key).catch(() => undefined);
-        return true;
-      },
+      inputEnd: () => box?.lastRow() ?? ac.lastRow(),
+      boxEnd: () => box?.lastRow() ?? null,
+      inputBox: () => box?.cells() ?? [],
       // A local terminal on Windows (see `conPty`).
       repaints: () => term.options.windowsPty?.backend === 'conpty',
-      // The chips go with the prompt, `CHIP_ROWS` above the line typed on (as in `onInput`).
-      onPromptMoved: (b, input) => {
-        if (!promptReported) return;
-        const row = input - CHIP_ROWS;
-        if (row < 0 || chipDecos.get(b.id)?.marker.line === row) return;
-        const buf = term.buffer.active;
-        snapshotContext(b, promptCtx);
-        drawChips(b, term.registerMarker(row - (buf.baseY + buf.cursorY)));
-      },
+      onPromptMoved: (b, input) => moveChips(b, input),
     });
     blockViewRef.current = blockView;
+    /** Shows the selection of the command edited in the app (set below, with the keys). */
+    let showEditorSelection: () => void = () => undefined;
+    const promptEditor = attachPromptEditor(term, {
+      send: sendRaw,
+      nonce: () => nonceRef.current,
+      history: () => {
+        // The commands of the cards, then those of blocks not cards yet.
+        const carded = new Set<number>();
+        const list: string[] = [];
+        for (const c of cardsRef.current) {
+          if (c.kind !== 'command' || !c.command) continue;
+          list.push(c.command);
+          if (c.blockId !== null) carded.add(c.blockId);
+        }
+        for (const b of blocks.blocks()) {
+          if (b.command && b.output && !carded.has(b.id)) list.push(b.command);
+        }
+        return list;
+      },
+      allowed: () => settingsRef.current.blockRendering && settingsRef.current.shellIntegration,
+      // The screen is painted by the PTY (ConPTY) or by Mosh: the app writes nothing into it.
+      repaints: () => term.options.windowsPty?.backend === 'conpty' || tab.protocol === 'mosh',
+      onPromptMoved: (line, input, background) => {
+        blocks.movePrompt(line, input);
+        const b = blocks.blocks().at(-1);
+        if (b && !b.output) moveChips(b, input);
+        if (background) blockView.background();
+      },
+      onBackground: () => blockView.holdForBackground(),
+      onComplete: () => ac.open(),
+      onSubmit: () => {
+        aiArmedRef.current = false;
+        jumpToPromptRef.current();
+      },
+      onChange: () => {
+        showEditorSelection();
+        box?.render();
+        // The terminal's caret hides while the input box shows (see `hideCaretWhen` below).
+        const shown = box?.shown() ?? false;
+        if (shown !== boxShown) {
+          boxShown = shown;
+          const buf = term.buffer.active;
+          const row = buf.baseY + buf.cursorY - buf.viewportY;
+          if (row >= 0 && row < term.rows) term.refresh(row, row);
+        }
+        ac.changed();
+        // The live part as tall as the command, the line typed on in view (as after a write).
+        requestAnimationFrame(() => {
+          if (layoutRef.current === 'classic') return;
+          flushSync(measureNow);
+          revealCursor();
+        });
+      },
+    });
+    let boxShown = false;
+    promptEditorRef.current = promptEditor;
     // Block rendering hides the caret where it does not belong (see `BlockView.caretHidden`).
     const showCaret = hideCaretWhen(
       term,
-      () => layoutRef.current === 'blocks' && blockView.caretHidden(),
+      () => boxShown || (layoutRef.current === 'blocks' && blockView.caretHidden()),
     );
     term.onResize(measureLive);
     let reloadingKnown = false;
@@ -1276,27 +1323,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       shapes: (name) => commandShapes(dialectRef.current(), () => highlighter.refresh())?.[name],
       aiPrompt: () =>
         aiRef.current.enabled && (settingsRef.current.aiHashPrompt || aiArmedRef.current),
+      boxed: () => box?.shown() ?? false,
+      onBoxStyles: () => box?.render(),
     });
     highlightRef.current = highlighter;
-    /**
-     * Jobs reported ended become blocks once what they wrote last settled (it comes before the
-     * report, but settles into a block a moment after it): after the write with the report,
-     * once no output at the prompt is settling, at most `UNDRAWN_MS`.
-     */
-    const closeJobs = (keys: number[], since: number) => {
-      setTimeout(() => {
-        if (blockViewRef.current?.settling() && Date.now() - since < UNDRAWN_MS) {
-          closeJobs(keys, since);
-          return;
-        }
-        const tracker = jobTrackerRef.current;
-        const closed = tracker.close(keys);
-        if (closed.length === 0) return;
-        // Their blocks go among the others as they leave the pinned ones.
-        setJobs(tracker.pinned());
-        endJobsRef.current(closed);
-      }, 50);
-    };
+    box = attachInputBox(term, {
+      content: () => promptEditor.view(),
+      styles: (line, cursor) => highlighter.styles(line, cursor),
+      caretHidden: () => layoutRef.current === 'blocks' && blockView.caretHidden(),
+    });
     // The answer to the shell integration bootstrap, and freezing colours of a line that runs.
     term.parser.registerOscHandler(633, (data) => {
       const reported = 'P;TermwireCommands=';
@@ -1325,12 +1360,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           jobStarterRef.current,
         );
         jobStarterRef.current = null;
-        if (started.length > 0 || ended.length > 0) setJobs(tracker.pinned());
-        if (ended.length > 0)
-          closeJobs(
-            ended.map((j) => j.key),
-            Date.now(),
-          );
+        if (started.length > 0 || ended.length > 0) setJobs(tracker.running());
         return true;
       }
       const ready = 'P;TermwireReady=';
@@ -1411,17 +1441,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onWriteParsed(scheduleSticky);
     term.onCursorMove(scheduleSticky);
     term.onResize(scheduleSticky);
-    // Shells draw their prompt again on a resize: that is not output of a background process.
-    term.onResize(() => {
-      lastSentRef.current = Date.now();
-    });
+    // The command edited at the prompt is drawn again where the terminal put its prompt.
+    term.onResize(() => promptEditor.refresh());
 
     term.onData((data) => {
       lastTypedRef.current = Date.now();
-      // Output after a letter typed is not an answer to it, nor long after Enter (see
-      // `answeredAt`).
-      const answered = answeredAt(data, lastTypedRef.current);
-      if (answered !== null) lastSentRef.current = Math.max(lastSentRef.current, answered);
       // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
       // bottom.
       if (selectedCardRef.current !== null) {
@@ -1531,17 +1555,43 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
      * text-field style selections. `null` when there is no prompt line to edit.
      */
     const promptLine = () => {
-      const input = ac.layout();
-      if (!input || term.buffer.active.type !== 'normal') return null;
-      return { input, cols: term.cols };
+      if (term.buffer.active.type !== 'normal') return null;
+      // The command edited in the app: laid out as the input box shows it (see `inputBox.ts`).
+      const edited = promptEditorRef.current?.line();
+      const view = edited ? promptEditorRef.current?.view() : null;
+      if (edited && view) {
+        const first = { row: view.anchor.line, col: view.anchor.col };
+        return {
+          input: {
+            line: edited.text,
+            cursor: edited.cursor,
+            starts: layOut(edited.text, first, term.cols),
+          },
+          cols: term.cols,
+        };
+      }
+      const layout = ac.layout();
+      if (!layout) return null;
+      return { input: layout, cols: term.cols };
     };
     type PromptLine = NonNullable<ReturnType<typeof promptLine>>;
     /** A selection made with the keyboard: its fixed and moving ends, as offsets into the line. */
     let keySel: { anchor: number; focus: number } | null = null;
     let selecting = false;
+    /** The terminal shows the selection of the command edited in the app. */
+    let editorSelShown = false;
     term.onSelectionChange(() => {
-      if (!selecting) keySel = null;
+      if (selecting) return;
+      keySel = null;
+      // Selected with the mouse: the command's own selection goes.
+      editorSelShown = false;
+      promptEditorRef.current?.deselect();
     });
+    /** The command is edited in the app, or is about to be (what was typed ahead is taken). */
+    const appEdits = () => {
+      const state = promptEditorRef.current?.state();
+      return state === 'editing' || state === 'taking';
+    };
     /** Shows the part of the command between offsets `a` and `b` as selected. */
     const showSelection = (p: PromptLine, a: number, b: number) => {
       const from = Math.min(a, b);
@@ -1555,8 +1605,28 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       selecting = false;
     };
+    showEditorSelection = () => {
+      const sel = promptEditorRef.current?.selection();
+      const p = sel ? promptLine() : null;
+      if (sel && p) {
+        showSelection(p, sel.anchor, sel.focus);
+        editorSelShown = true;
+      } else if (editorSelShown) {
+        editorSelShown = false;
+        selecting = true;
+        term.clearSelection();
+        selecting = false;
+      }
+    };
     /** The selected part of the command, if the selection (keyboard or mouse) lies inside it. */
     const selectionInLine = (p: PromptLine): LineSelection | null => {
+      const edited = promptEditorRef.current?.selection();
+      if (edited) {
+        return {
+          start: Math.min(edited.anchor, edited.focus),
+          end: Math.max(edited.anchor, edited.focus),
+        };
+      }
       if (!term.hasSelection()) return null;
       if (keySel) {
         const start = Math.min(keySel.anchor, keySel.focus);
@@ -1564,7 +1634,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         return start === end ? null : { start, end };
       }
       const pos = term.getSelectionPosition();
-      const text = term.getSelection();
+      const text = selectionText();
       if (!pos || !text) return null;
       const { line } = p.input;
       // xterm has reported these positions both 0- and 1-based: accept the one that matches.
@@ -1577,6 +1647,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
     /** Selects the command being typed, or everything when there is none. */
     const selectInput = () => {
+      if (appEdits()) {
+        send(selectKey('all'));
+        return;
+      }
       const p = promptLine();
       // A command of empty lines is one too (Delete takes them away).
       if (!p?.input.line) {
@@ -1593,11 +1667,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const editing = () => useKeymap.getState().apple || settingsRef.current.editorShortcuts;
     /** Deletes the selected part of the command (as Backspace presses). */
     const deleteSelection = (p: PromptLine, sel: LineSelection) => {
-      const keys = deleteSelectionKeys(p.input, sel);
+      // The command edited in the app deletes its own selection with Backspace.
+      const keys = promptEditorRef.current?.selection()
+        ? '\x7f'
+        : deleteSelectionKeys(p.input, sel);
       keySel = null;
-      term.clearSelection();
       ac.noteInput(keys, { toEnd: sel.end >= p.input.line.length });
       send(keys);
+      // After the keys: clearing it drops the line editor's selection too.
+      term.clearSelection();
     };
     term.attachCustomKeyEventHandler((e) => {
       // Hint mode or copy mode: every key is theirs.
@@ -1726,12 +1804,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       // Only a selection with text in it counts: a click that moved a little selects a few
       // blank cells, and Ctrl+C would then copy nothing instead of interrupting.
-      const selected = term.hasSelection() && /\S/.test(term.getSelection());
+      const selected = term.hasSelection() && /\S/.test(selectionText());
       switch (clipboardKey(e, apple, selected)) {
         case 'copy':
           // Never also sent to the shell; without a selection the next Ctrl+C interrupts.
           e.preventDefault();
-          void writeText(term.getSelection());
+          void writeText(selectionText());
           term.clearSelection();
           return false;
         case 'paste': {
@@ -1749,11 +1827,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // The command at the prompt edits like a text field: Shift with the arrows, Home and End
       // selects in it (see selectionKey); typing replaces the selection, Backspace and Delete
       // remove it, Ctrl+X (⌘X) cuts it and Escape drops it.
+      const step = editing() ? selectionKey(e, apple) : null;
+      if (step && appEdits()) {
+        // Selected by the line editor, in order with the keys before it (even those it has
+        // not seen yet), and shown once it has (`showEditorSelection`).
+        send(selectKey(step.by, step.dir));
+        e.preventDefault();
+        return false;
+      }
       const p = editing() ? promptLine() : null;
       if (p) {
         const { line, cursor } = p.input;
         const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-        const step = selectionKey(e, apple);
         if (step) {
           const anchor = keySel?.anchor ?? cursor;
           const from = keySel?.focus ?? cursor;
@@ -1872,10 +1957,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     searchRef.current = search;
     terminalRegistry.set(tab.id, {
       term,
-      write: (data) => {
-        const id = sessionRef.current;
-        if (id) void commands.sessionWrite(id, data);
-      },
+      write: typeKeys,
       focus: () => term.focus(),
       sessionId: () => sessionRef.current,
       cwd: () => ac.cwd(),
@@ -1883,6 +1965,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         runActionRef.current(a);
       },
       cardsText: () => cardsRef.current.map(cardText).join('\n'),
+      inputBox: () => (box?.shown() ? { cells: box.cells(), caret: box.caret() } : null),
       keepsKey: (e) =>
         programKeeps(e, {
           apple: useKeymap.getState().apple,
@@ -1937,7 +2020,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       window.removeEventListener('mouseup', onClickUp, true);
       cancelAnimationFrame(stickyFrame);
       cancelAnimationFrame(liveFrame);
+      box?.dispose();
+      box = null;
       highlighter.dispose();
+      promptEditor.dispose();
+      promptEditorRef.current = null;
       showCaret();
       blockView.dispose();
       blockViewRef.current = null;
@@ -1954,10 +2041,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // eslint-disable-next-line react-hooks/exhaustive-deps -- created once per tab
   }, [tab.id]);
 
-  /** Writes to this terminal's session only (never broadcast). */
+  /**
+   * Writes to this terminal's session only (never broadcast): to the command edited at the
+   * prompt, if one is.
+   */
   const writeSession = useCallback((data: string) => {
+    if (promptEditorRef.current?.input(data)) return;
     const id = sessionRef.current;
-    lastSentRef.current = Date.now();
     if (id) void commands.sessionWrite(id, data).catch(() => undefined);
     else pendingInputRef.current?.push(data);
   }, []);
@@ -1977,6 +2067,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       term?.focus();
       const lines = raw.replace(/\r\n?/g, '\n').trim();
       const text = run ? lines : stripControls(lines.replace(/\s*\n\s*/g, ' '));
+      // The command edited at the prompt is replaced in the app.
+      const edited = run ? text.split('\n').map(stripControls).join('\n') : text;
+      if (promptEditorRef.current?.put(edited, run)) {
+        if (run) jumpToPromptRef.current();
+        return;
+      }
       const dialect = dialectRef.current();
       writeSession(clearLineKeys(dialect));
       const type = () => {
@@ -2304,40 +2400,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
   /** Copies a card: its command line and output (a text card: its text). */
   /**
-   * Ended jobs with output become blocks among the others, right after the command that
-   * started them (where their output would have been), else at the end.
-   */
-  useEffect(() => {
-    endJobsRef.current = (ended: Job[]) => {
-      let next = [...cardsRef.current];
-      const finishedAt = Date.now();
-      for (const job of ended) {
-        if (job.output.length === 0) continue;
-        const card: Card = {
-          // The block view numbers its cards from 1: these do not meet them.
-          key: -job.key,
-          blockId: null,
-          kind: 'background',
-          command: job.command,
-          cwd: job.cwd,
-          exit: null,
-          startedAt: job.startedAt,
-          finishedAt,
-          prompt: [],
-          output: job.output,
-          outputText: job.outputText,
-        };
-        const at = job.blockId === null ? -1 : next.findIndex((c) => c.blockId === job.blockId);
-        if (at < 0) next.push(card);
-        else next = [...next.slice(0, at + 1), card, ...next.slice(at + 1)];
-      }
-      if (next.length === cardsRef.current.length) return;
-      cardsRef.current = next;
-      setCards(next);
-    };
-  }, []);
-
-  /**
    * The output of the session this tab was restored from: its blocks above the new session,
    * under a line telling when it was (see `savedLog.ts`).
    */
@@ -2431,7 +2493,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const powershell = dialectRef.current() === 'powerShell';
     void commands.sessionWrite(id, stopSequence(job.id, signal, powershell)).catch(() => undefined);
     jobTrackerRef.current.stopping(job.key, signal);
-    setJobs(jobTrackerRef.current.pinned());
+    setJobs(jobTrackerRef.current.running());
   }, []);
 
   const copyCard = (card: Card) => {
@@ -2824,10 +2886,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const liveShift = blockMode && live.cell > 0 ? Math.round(live.skip * live.cell * dpr) / dpr : 0;
   /**
    * Where the rows shown end in the terminal: what is under them (a command's output while the
-   * prompt shows as it was after Enter) does not show in the padding under the last one.
+   * prompt shows as it was after Enter) does not show in the padding under the last one. Rows
+   * of the input box past the terminal's last one show (the clip reaches below it).
    */
   const liveBottom =
-    blockMode && live.cell > 0 && live.skip + live.rows < live.total
+    blockMode && live.cell > 0 && live.skip + live.rows !== live.total
       ? Math.ceil(LIVE_TOP_PADDING + liveShift + live.rows * live.cell)
       : null;
   /** Everything moves up to make room for a panel under the prompt (see `InlineRoom`). */
@@ -3040,6 +3103,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     pendingInputRef.current = [];
     updateTab(tab.id, { status: 'connecting' });
     splitterRef.current = new ControlSplitter();
+    /** UTF-8 of the session, read as it comes (a character can be split between writes). */
+    const decoder = new TextDecoder();
     /** Colours keywords in new output (see `showOutput`), at most once a frame. */
     let highlightFrame = 0;
     const highlightSoon = () => {
@@ -3070,9 +3135,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (!r.show) return;
         bytes = r.show;
       }
-      // Highlighting reads the buffer, so it waits until xterm has parsed the write (which
-      // it does in a later task), and runs at most once a frame however much output arrives.
-      term.write(bytes, settingsRef.current.highlightKeywords ? highlightSoon : undefined);
+      // Through the command edited at the prompt (see `promptEditor.ts`). Highlighting reads the
+      // buffer, so it waits until xterm has parsed the write (which it does in a later task),
+      // and runs at most once a frame however much output arrives.
+      const highlighted = settingsRef.current.highlightKeywords ? highlightSoon : undefined;
+      const editor = promptEditorRef.current;
+      if (editor) editor.write(decoder.decode(bytes, { stream: true }), highlighted);
+      else term.write(bytes, highlighted);
     };
     /** Loading integration is over: what the user typed meanwhile goes to the shell. */
     const endBoot = () => {
@@ -3159,10 +3228,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             if (initial?.kind === 'terminal' && initial.initialInput) {
               const text = initial.initialInput;
               updateTab(tab.id, { initialInput: undefined });
-              setTimeout(() => {
-                const id = sessionRef.current;
-                if (id) void commands.sessionWrite(id, text);
-              }, 400);
+              // As typed: to the command edited at the prompt, if one is.
+              setTimeout(() => writeSession(text), 400);
             }
           }
           break;
@@ -3201,25 +3268,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           sessionRef.current = null;
           updateTab(tab.id, { status: ev.error ? 'error' : 'disconnected', sessionId: null });
           // Its jobs ended with it.
-          {
-            const ended = jobTrackerRef.current.endAll();
-            jobsReportedRef.current = false;
-            setJobsReported(false);
-            if (ended.length > 0) {
-              setJobs([]);
-              endJobsRef.current(ended);
-            }
-          }
+          if (jobTrackerRef.current.endAll().length > 0) setJobs([]);
+          jobsReportedRef.current = false;
+          setJobsReported(false);
           setClosedReason(ev.reason ?? null);
           {
             // Block rendering closes off what the session printed.
             const ended = () => blockViewRef.current?.sessionEnded();
-            if (ev.error) {
-              term.write(
-                `\r\n\x1b[31m${ev.reason ?? t('terminal.connectionFailed')}\x1b[0m\r\n`,
-                ended,
-              );
-            } else term.write(`\r\n\x1b[2m${t('terminal.sessionClosed')}\x1b[0m\r\n`, ended);
+            const text = ev.error
+              ? `\r\n\x1b[31m${ev.reason ?? t('terminal.connectionFailed')}\x1b[0m\r\n`
+              : `\r\n\x1b[2m${t('terminal.sessionClosed')}\x1b[0m\r\n`;
+            // After what the session wrote last, the line edited at its prompt gone.
+            const editor = promptEditorRef.current;
+            if (editor) {
+              editor.end();
+              editor.write(text, ended);
+            } else term.write(text, ended);
           }
           if (!ev.error && settingsRef.current.autoReconnect && ev.reason === 'network') {
             setTimeout(() => setAttempt((a) => a + 1), 1500);
@@ -4382,8 +4446,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           </div>
           <JobsBar
             jobs={jobs}
-            font={cardFont}
-            scheme={cardScheme}
             canStop={atPrompt && jobsReported}
             onStop={stopJob}
             offset={searchOpen ? 44 : 0}
@@ -4416,7 +4478,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 icon: <Copy />,
                 disabled: !termMenu.selection,
                 onSelect: () => {
-                  const text = termMenu.text ?? termRef.current?.getSelection();
+                  const text = termMenu.text ?? selectionTextRef.current();
                   if (text) void writeText(text);
                 },
               },
@@ -4774,8 +4836,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         {bp === 'phone' || (bp === 'tablet' && !isTauri()) ? (
           <AccessoryBar
             onKey={(seq) => {
-              const id = sessionRef.current;
-              if (id) void commands.sessionWrite(id, seq);
+              writeSession(seq);
               termRef.current?.focus();
             }}
             onFontSize={(delta) => setZoom((z) => z + delta)}

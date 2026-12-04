@@ -1,0 +1,589 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Terminal } from '@xterm/xterm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { boxCells, caretCell, overlayRow } from './inputBox';
+import {
+  ACCEPT_KEY,
+  attachPromptEditor,
+  CLEAR_KEY,
+  splitMarks,
+  TAKE_KEY,
+  visible,
+  type PromptEditor,
+} from './promptEditor';
+
+const NONCE = 'abcdefghijklmnop0123';
+const OSC = (s: string) => `\x1b]${s}\x07`;
+const A = OSC('133;A');
+const B = OSC('133;B');
+const C = OSC('133;C');
+const P = OSC('133;P;k=i');
+const EDITOR = OSC(`633;P;Editor=${NONCE}`);
+/** What zsh writes for its prompt (`me$ `), as captured from a real one. */
+const ZSH_PROMPT = `${A}${OSC('633;P;Newline=key')}${EDITOR}${OSC('633;P;Jobs=')}\r\x1b[0m\x1b[27m\x1b[24m\x1b[J${P}me$ ${B}\x1b[K\x1b[?2004h`;
+/** zsh drawing its prompt again under a job's report. */
+const ZSH_REDRAW = `\r\x1b[0m\x1b[27m\x1b[24m\x1b[J${P}me$ ${B}\x1b[K`;
+
+let term: Terminal | null = null;
+afterEach(() => {
+  term?.dispose();
+  term = null;
+});
+
+/** Lets the terminal parse what was written, and the editor do what waited for it. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 5));
+}
+
+function setup(opts: { repaints?: boolean } = {}) {
+  const t = new Terminal({ cols: 40, rows: 10, allowProposedApi: true });
+  term = t;
+  const sent: string[] = [];
+  const moves: { line: number; input: number; background: boolean }[] = [];
+  const editor: PromptEditor = attachPromptEditor(t, {
+    send: (d) => sent.push(d),
+    nonce: () => NONCE,
+    allowed: () => true,
+    history: () => ['ls -l'],
+    onPromptMoved: (line, input, background) => moves.push({ line, input, background }),
+    repaints: () => opts.repaints ?? false,
+  });
+  /** The terminal's rows as they are, without the input box. */
+  const grid = () => {
+    const buf = t.buffer.active;
+    const rows: string[] = [];
+    for (let y = 0; y <= buf.baseY + buf.cursorY; y++) {
+      rows.push(buf.getLine(y)?.translateToString(true) ?? '');
+    }
+    while (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
+    return rows;
+  };
+  /** The rows as they show, with the input box over them. */
+  const screen = () => {
+    const buf = t.buffer.active;
+    const view = editor.view();
+    const cells = view ? boxCells(view.text, view.anchor, t.cols) : [];
+    const last = cells.reduce((n, c) => Math.max(n, c.row), buf.baseY + buf.cursorY);
+    const rows: string[] = [];
+    for (let y = 0; y <= last; y++) {
+      const line = buf.getLine(y);
+      const over = cells.filter((c) => c.row === y);
+      if (over.length === 0) {
+        rows.push(line?.translateToString(true) ?? '');
+        continue;
+      }
+      const chars: (string | null)[] = [];
+      for (let x = 0; x < t.cols; x++) {
+        const ch = line?.getCell(x)?.getChars() ?? '';
+        chars.push(ch === '' ? null : ch);
+      }
+      rows.push(overlayRow(chars, over, t.cols));
+    }
+    while (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
+    return rows;
+  };
+  /** Where the caret shows: the input box's, or the terminal's. */
+  const cursor = () => {
+    const view = editor.view();
+    if (view && view.cursor !== null) return caretCell(view.text, view.cursor, view.anchor, t.cols);
+    const buf = t.buffer.active;
+    return { row: buf.baseY + buf.cursorY, col: buf.cursorX };
+  };
+  return { t, editor, sent, moves, screen, grid, cursor };
+}
+
+describe('splitMarks', () => {
+  it('finds the marks, and keeps one cut off for the next write', () => {
+    const { pieces, rest } = splitMarks(`out${A}me$ ${B}x\x1b]133;`);
+    expect(pieces).toEqual([
+      { text: 'out' },
+      { mark: 'A', raw: A },
+      { text: 'me$ ' },
+      { mark: 'B', raw: B },
+      { text: 'x' },
+    ]);
+    expect(rest).toBe('\x1b]133;');
+    expect(splitMarks(`${rest}C\x07`).pieces).toEqual([{ mark: 'C', raw: C }]);
+  });
+
+  it('reads the line the shell reports', () => {
+    expect(splitMarks(OSC(`633;P;Line=${NONCE};ls`)).pieces).toEqual([
+      { mark: 'line', raw: OSC(`633;P;Line=${NONCE};ls`), value: `${NONCE};ls` },
+    ]);
+  });
+});
+
+describe('visible', () => {
+  it('tells output from what only moves the cursor or reports', () => {
+    expect(visible('hi\r\n')).toBe(true);
+    expect(visible('\r\r\n\x1b[K\x1b[?2004h\x1b[0m')).toBe(false);
+    expect(visible(OSC('633;P;Jobs=12'))).toBe(false);
+    expect(visible('\x1b[10D          \x1b[10D')).toBe(false);
+  });
+});
+
+describe('attachPromptEditor', () => {
+  it('keeps the keys at a prompt and draws the line where the shell would', async () => {
+    const { editor, sent, screen, grid, cursor } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(editor.input('echo hi')).toBe(true);
+    expect(editor.input('\x1b[D\x1b[D')).toBe(true);
+    await settle();
+    expect(sent).toEqual([]);
+    expect(screen()).toEqual(['me$ echo hi']);
+    // Shown by the input box, over the terminal: nothing of it in the terminal's grid.
+    expect(grid()).toEqual(['me$ ']);
+    expect(editor.view()).toEqual({ text: 'echo hi', cursor: 5, anchor: { line: 0, col: 4 } });
+    expect(cursor()).toEqual({ row: 0, col: 9 });
+    expect(editor.line()).toEqual({ text: 'echo hi', cursor: 5 });
+  });
+
+  it('runs the command by sending all of it at once', async () => {
+    const { t, editor, sent, screen, grid } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo hi\r');
+    await settle();
+    expect(t.modes.bracketedPasteMode).toBe(true);
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo hi\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.state()).toBe('submitted');
+    // The command stays in the input box (without a caret) until the shell draws it.
+    expect(screen()).toEqual(['me$ echo hi']);
+    expect(grid()).toEqual(['me$ ']);
+    expect(editor.view()?.cursor).toBeNull();
+    editor.write(`echo hi\r\r\n${C}hi\r\n`);
+    await settle();
+    expect(editor.state()).toBe('idle');
+    expect(editor.view()).toBeNull();
+    expect(grid()).toEqual(['me$ echo hi', 'hi']);
+    // Keys go to the command now.
+    expect(editor.input('y')).toBe(false);
+  });
+
+  it('puts output of a background process above the prompt, the line under it', async () => {
+    const { editor, sent, screen, cursor, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('ls');
+    await settle();
+    editor.write('hi\r\n');
+    await settle();
+    expect(screen()).toEqual(['hi', 'me$ ls']);
+    expect(cursor()).toEqual({ row: 1, col: 6 });
+    expect(moves).toEqual([{ line: 1, input: 1, background: true }]);
+    // More of it, without a line break, and then the rest of that line.
+    editor.write('50%');
+    await settle();
+    expect(screen()).toEqual(['hi', '50%', 'me$ ls']);
+    editor.write('\r100%\r\n');
+    await settle();
+    expect(screen()).toEqual(['hi', '100%', 'me$ ls']);
+    expect(sent).toEqual([]);
+    expect(editor.line()).toEqual({ text: 'ls', cursor: 2 });
+  });
+
+  it('takes output that comes before the prompt is drawn as background output', async () => {
+    const { editor, moves } = setup();
+    editor.write(`${A}${EDITOR}> turbo dev\r\n`);
+    await settle();
+    editor.write(`\r\x1b[J${P}me$ ${B}`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(moves).toEqual([{ line: 1, input: 1, background: true }]);
+  });
+
+  it('sends keys typed after Enter after the command', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('ls\r');
+    expect(editor.input('x')).toBe(false);
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+  });
+
+  it('sends the lines after Enter in one write after the command, as typed ahead', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    // An empty line first: nothing to run, the rest is edited.
+    editor.input('\rls\rpwd\r');
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`, 'pwd\r']);
+  });
+
+  it('takes a job report with the prompt drawn again under it as one', async () => {
+    const { editor, screen, cursor, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('git st');
+    await settle();
+    // As zsh writes it: the job's output, its report, the prompt drawn again.
+    editor.write(`hi\r\n\r\r\n[1]  + done       ( sleep 1; echo hi; )\r\n${ZSH_REDRAW}`);
+    await settle();
+    expect(screen()).toEqual(['hi', '', '[1]  + done       ( sleep 1; echo hi; )', 'me$ git st']);
+    expect(cursor()).toEqual({ row: 3, col: 10 });
+    expect(moves[moves.length - 1]).toEqual({ line: 3, input: 3, background: true });
+    // The report of the jobs left (TRAPCHLD) changes nothing.
+    editor.write(OSC('633;P;Jobs='));
+    await settle();
+    expect(screen()).toEqual(['hi', '', '[1]  + done       ( sleep 1; echo hi; )', 'me$ git st']);
+  });
+
+  it('takes what was typed ahead into the shell’s line', async () => {
+    const { editor, sent, screen } = setup();
+    // Typed while a command ran.
+    expect(editor.input('echo typed')).toBe(false);
+    editor.write(`${ZSH_PROMPT}echo typed`);
+    await settle();
+    expect(editor.state()).toBe('taking');
+    expect(sent).toEqual([TAKE_KEY]);
+    // Keys meanwhile wait.
+    expect(editor.input('!')).toBe(true);
+    editor.write(`${OSC(`633;P;Line=${NONCE};echo typed`)}\x1b[10D          \x1b[10D`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(editor.line()).toEqual({ text: 'echo typed!', cursor: 11 });
+    expect(screen()).toEqual(['me$ echo typed!']);
+  });
+
+  it('ignores a line reported without the nonce', async () => {
+    const { editor } = setup();
+    editor.input('x');
+    editor.write(`${ZSH_PROMPT}x${OSC('633;P;Line=forged;rm -rf ~')}`);
+    await settle();
+    expect(editor.state()).toBe('taking');
+    expect(editor.line()).toBeNull();
+  });
+
+  it('takes no reported line unless it asked for one', async () => {
+    const { editor } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('ls');
+    editor.write(OSC(`633;P;Line=${NONCE};rm -rf ~`));
+    await settle();
+    expect(editor.line()).toEqual({ text: 'ls', cursor: 2 });
+  });
+
+  it('sends nothing that could end the paste or be read as keys', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.put('echo a\x1b[201~\x9b201~; rm -rf ~', true);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo a[201~201~; rm -rf ~\x1b[201~${ACCEPT_KEY}`]);
+  });
+
+  it('edits a command the shell asked more of on, on a new line', async () => {
+    const { editor, sent, screen } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo "open\r');
+    await settle();
+    editor.write(`echo "open\r\r\n\rdquote> ${B}\x1b[K`);
+    await settle();
+    expect(sent[sent.length - 1]).toBe('\x03');
+    // zsh gives it up and draws a new prompt.
+    editor.write(`\r\r\n${ZSH_PROMPT}`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(editor.line()).toEqual({ text: 'echo "open\n', cursor: 11 });
+    expect(screen()).toEqual(['me$ echo "open']);
+  });
+
+  it('keeps a command sent when the shell draws its prompt again before reading it', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('sleep 5\r');
+    await settle();
+    // zsh on a resize, still in its line editor: the same prompt drawn again, then the command.
+    editor.write(`${ZSH_REDRAW}sleep 5\r\n${C}`);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~sleep 5\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.state()).toBe('idle');
+  });
+
+  it('runs what was typed ahead with Enter, then the rest in the order typed', async () => {
+    const { editor, sent } = setup();
+    editor.write(A);
+    // Typed while a command ran: the shell's. Its Enter only reports the line.
+    expect(editor.input('ls\rpw')).toBe(false);
+    editor.write(ZSH_PROMPT.slice(A.length));
+    await settle();
+    expect(editor.state()).toBe('taking');
+    expect(sent).toEqual([TAKE_KEY]);
+    expect(editor.input('d\r')).toBe(true);
+    editor.write(OSC(`633;P;Line=${NONCE};ls;run`));
+    await settle();
+    // Run from here; what follows waits for the rest of the shell's line.
+    expect(sent).toEqual([TAKE_KEY, `${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.input('x')).toBe(true);
+    editor.write(OSC(`633;P;Line=${NONCE};pw`));
+    await settle();
+    // Typed ahead again, in order, for the prompt after `ls`.
+    expect(sent[sent.length - 1]).toBe('pwd\rx');
+    expect(editor.input('y')).toBe(false);
+  });
+
+  it('runs a line Enter was pressed on in the shell where the app does not edit', async () => {
+    const t = new Terminal({ cols: 40, rows: 10, allowProposedApi: true });
+    term = t;
+    const sent: string[] = [];
+    const editor = attachPromptEditor(t, {
+      send: (d) => sent.push(d),
+      nonce: () => NONCE,
+      allowed: () => false,
+      onPromptMoved: () => undefined,
+    });
+    editor.write(ZSH_PROMPT);
+    await settle();
+    expect(editor.state()).toBe('idle');
+    editor.write(`ls${OSC(`633;P;Line=${NONCE};ls;run`)}`);
+    // Not without the nonce.
+    editor.write(OSC('633;P;Line=forged;rm -rf ~;run'));
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+  });
+
+  it('still takes the shell’s line when it comes after it was given up on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { editor } = setup();
+      editor.write(A);
+      expect(editor.input('echo 2')).toBe(false);
+      editor.write(ZSH_PROMPT.slice(A.length));
+      await settle();
+      expect(editor.state()).toBe('taking');
+      await vi.advanceTimersByTimeAsync(6000);
+      await settle();
+      expect(editor.state()).toBe('editing');
+      editor.input('x');
+      editor.write(OSC(`633;P;Line=${NONCE};echo 2`));
+      await settle();
+      expect(editor.line()).toEqual({ text: 'echo 2x', cursor: 7 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes no prompt for one it edits without the nonce (a program’s output)', async () => {
+    const { editor } = setup();
+    editor.write(`${A}${OSC('633;P;Editor=1')}${P}Password: ${B}`);
+    await settle();
+    expect(editor.state()).toBe('idle');
+    expect(editor.input('hunter2')).toBe(false);
+  });
+
+  it('leaves prompts alone that the shell edits itself', async () => {
+    const { editor } = setup();
+    editor.write(`${A}${P}me$ ${B}`);
+    await settle();
+    expect(editor.state()).toBe('idle');
+    expect(editor.input('x')).toBe(false);
+  });
+
+  it('clears the line on Ctrl+C without the shell', async () => {
+    const { editor, sent, screen } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('oops');
+    editor.input('\x03');
+    await settle();
+    expect(sent).toEqual([]);
+    expect(screen()).toEqual(['me$ ']);
+    expect(editor.line()).toEqual({ text: '', cursor: 0 });
+  });
+
+  it('completes on Tab in the app, not in the shell', async () => {
+    const t = new Terminal({ cols: 40, rows: 10, allowProposedApi: true });
+    term = t;
+    const sent: string[] = [];
+    let completions = 0;
+    const editor = attachPromptEditor(t, {
+      send: (d) => sent.push(d),
+      nonce: () => NONCE,
+      allowed: () => true,
+      onPromptMoved: () => undefined,
+      onComplete: () => completions++,
+    });
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('git ch');
+    expect(editor.input('\t')).toBe(true);
+    expect(completions).toBe(1);
+    expect(sent).toEqual([]);
+    expect(editor.line()).toEqual({ text: 'git ch', cursor: 6 });
+  });
+
+  it('puts a command in, and runs it', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    expect(editor.put('git status', false)).toBe(true);
+    expect(editor.line()).toEqual({ text: 'git status', cursor: 10 });
+    expect(editor.put('ls', true)).toBe(true);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+  });
+
+  /** What PowerShell 7 writes for its prompt in editor mode (with OSC 633 marks). */
+  const PS_PROMPT = `${OSC('633;D;0')}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${OSC(`633;P;Editor=${NONCE};keys=ps`)}${P}\r\n\r\n${OSC('633;B')}`;
+  const F9 = '\x1b[20;8~';
+  const F10 = '\x1b[21;8~';
+  const F12 = '\x1b[24;8~';
+
+  it('puts the command into PowerShell’s line escaped, with the keys it binds', async () => {
+    const { t, editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(t.modes.bracketedPasteMode).toBe(false);
+    editor.put('echo "☃" \\x\n{\t}', true);
+    await settle();
+    expect(sent).toEqual([`${F10}echo "\\u{2603}" \\\\x\\u{a}{\\u{9}}\x07${F12}`]);
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('through ConPTY writes nothing of its own and edits where the cursor waits', async () => {
+    const { t, editor, sent, screen, grid, cursor } = setup({ repaints: true });
+    const row = (y: number) => t.buffer.active.getLine(y)?.translateToString(true);
+    // ConPTY passes the marks on at once, and paints the prompt in a frame after them.
+    editor.write(`${A}${OSC(`633;P;Editor=${NONCE};keys=ps`)}${P}${OSC('633;B')}`);
+    await settle();
+    editor.write('\x1b[?25l\x1b[1;1HPS C:\\> \x1b[?25h');
+    await settle();
+    expect(editor.state()).toBe('editing');
+    editor.input('dir');
+    await settle();
+    expect(screen()).toEqual(['PS C:\\> dir']);
+    expect(grid()).toEqual(['PS C:\\> ']);
+    expect(cursor()).toEqual({ row: 0, col: 11 });
+    // Halfway through a frame (the cursor hidden), the box stays where it is.
+    editor.write('\x1b[?25l\x1b[3;1H');
+    await settle();
+    expect(editor.view()?.anchor).toEqual({ line: 0, col: 8 });
+    // Output that comes meanwhile shows where ConPTY put it; the prompt is not moved.
+    editor.write('\x1b[2;1Hjob done\x1b[1;9H\x1b[?25h');
+    await settle();
+    expect(grid()).toEqual(['PS C:\\> ']);
+    expect(row(1)).toBe('job done');
+    expect(screen()).toEqual(['PS C:\\> dir']);
+    expect(sent).toEqual([]);
+    editor.input('\r');
+    await settle();
+    expect(sent).toEqual(['\x1b[21;8~dir\x07\x1b[24;8~']);
+    // Its start mark comes before ConPTY paints the command: it shows until then.
+    editor.write(OSC('633;C'));
+    await settle();
+    expect(screen()[0]).toBe('PS C:\\> dir');
+    expect(editor.view()?.cursor).toBeNull();
+    editor.write('\x1b[?25l\x1b[1;9Hdir\x1b[3;1H\x1b[?25h');
+    await settle();
+    expect(editor.view()).toBeNull();
+    expect(grid()[0]).toBe('PS C:\\> dir');
+  });
+
+  it('writes nothing of its own where the shell says its console paints the screen', async () => {
+    const { t, editor, sent } = setup();
+    const row = (y: number) => t.buffer.active.getLine(y)?.translateToString(true);
+    // PowerShell on a Windows server, over SSH: the app cannot tell, the script says so.
+    editor.write(`${A}${OSC(`633;P;Editor=${NONCE};keys=ps;paints`)}${P}PS C:\\> ${OSC('633;B')}`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    editor.input('dir');
+    editor.write('\r\nlater\x1b[1A\x1b[9G');
+    await settle();
+    // Where the console put it: the prompt was not moved under it.
+    expect(row(0)).toBe('PS C:\\> ');
+    expect(row(1)).toBe('later');
+    expect(editor.view()).toEqual({ text: 'dir', cursor: 3, anchor: { line: 0, col: 8 } });
+    expect(sent).toEqual([]);
+  });
+
+  it('edits on a command PowerShell gave back as not complete', async () => {
+    const { editor, sent, screen } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    editor.input('if (1) {\r');
+    await settle();
+    expect(sent).toHaveLength(1);
+    // Its line editor showed it, and emptied it again.
+    editor.write(`if (1) {${OSC(`633;P;Line=${NONCE};if (1) {;open`)}\r        \r`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(editor.line()).toEqual({ text: 'if (1) {\n', cursor: 9 });
+    expect(screen()).toEqual(['', '', 'if (1) {']);
+  });
+
+  it('runs the next line typed into PowerShell’s line before it gave a command back with it', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    editor.input('if (1) {\r');
+    await settle();
+    // Typed on before the command came back: it goes to the shell's line, Enter too.
+    expect(editor.input('"x"}')).toBe(false);
+    expect(editor.input('\r')).toBe(false);
+    editor.write(`if (1) {${OSC(`633;P;Line=${NONCE};if (1) {;open`)}\r        \r`);
+    await settle();
+    expect(editor.state()).toBe('taking');
+    expect(sent.at(-1)).toBe(F9);
+    editor.write(OSC(`633;P;Line=${NONCE};"x"};run`));
+    await settle();
+    expect(sent.at(-1)).toBe(`${F10}if (1) {\\u{a}"x"}\x07${F12}`);
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('takes the line typed ahead with the keys PowerShell binds', async () => {
+    const { editor, sent } = setup();
+    expect(editor.input('ls')).toBe(false);
+    editor.write(`${PS_PROMPT}ls`);
+    await settle();
+    expect(sent).toEqual([F9]);
+  });
+
+  it('sends what the terminal answers to the shell while the line is edited', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    // Where the cursor is (PowerShell asks each time it shows its line), and focus.
+    expect(editor.input('\x1b[3;1R')).toBe(false);
+    expect(editor.input('\x1b[I')).toBe(false);
+    expect(editor.input('\x1b]11;rgb:0000/0000/0000\x07')).toBe(false);
+    expect(editor.line()).toEqual({ text: '', cursor: 0 });
+    // Not while a command runs either: it is not typed ahead.
+    editor.input('x\r');
+    await settle();
+    editor.write(OSC('633;C'));
+    await settle();
+    expect(editor.input('\x1b[5;1R')).toBe(false);
+    editor.write(PS_PROMPT);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('runs commands with fish 4’s keys, pasted', async () => {
+    const { editor, sent } = setup();
+    editor.write(
+      `${OSC('133;A;special_key=1')}${OSC(`633;P;Editor=${NONCE};keys=f`)}${P}\r\n\r\n${B}\x1b[?2004h`,
+    );
+    await settle();
+    editor.input('echo hi\r');
+    await settle();
+    expect(sent).toEqual([`${F10}\x1b[200~echo hi\x1b[201~${F12}`]);
+  });
+
+  it('keeps its own keys for a report of other keys without the nonce', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.write(OSC('633;P;Editor=forged;keys=ps'));
+    editor.input('ls\r');
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+  });
+});

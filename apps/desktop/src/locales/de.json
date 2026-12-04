@@ -1460,13 +1460,9 @@
     "jobs": {
       "label": "Hintergrundjobs",
       "running": "Läuft im Hintergrund",
-      "open": "Ausgabe zeigen",
-      "close": "Ausgabe ausblenden",
       "interrupt": "Unterbrechen (Strg+C)",
       "forceQuit": "Beenden erzwingen",
-      "atPrompt": "Lässt sich anhalten, sobald der Prompt wieder da ist",
-      "noOutput": "Noch keine Ausgabe",
-      "ended": "Hintergrundjob"
+      "atPrompt": "Lässt sich anhalten, sobald der Prompt wieder da ist"
     },
     "blockMenu": {
       "copy": "Kopieren",

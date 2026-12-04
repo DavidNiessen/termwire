@@ -21,12 +21,16 @@ function coreService(term: Terminal): CursorFlag | null {
   return service && typeof service.isCursorHidden === 'boolean' ? service : null;
 }
 
+/** What the programs in patched terminals asked for (see `programHidesCaret`). */
+const asked = new WeakMap<Terminal, () => boolean>();
+
 /** Hides the caret while `hidden()` holds; returns the undo. */
 export function hideCaretWhen(term: Terminal, hidden: () => boolean): () => void {
   const service = coreService(term);
   if (!service) return () => undefined;
   // What the program asked for (`CSI ?25l` / `?25h`).
   let program = service.isCursorHidden;
+  asked.set(term, () => program);
   Object.defineProperty(service, 'isCursorHidden', {
     configurable: true,
     enumerable: true,
@@ -36,6 +40,7 @@ export function hideCaretWhen(term: Terminal, hidden: () => boolean): () => void
     },
   });
   return () => {
+    asked.delete(term);
     Object.defineProperty(service, 'isCursorHidden', {
       configurable: true,
       enumerable: true,
@@ -48,4 +53,9 @@ export function hideCaretWhen(term: Terminal, hidden: () => boolean): () => void
 /** Whether the terminal's caret is hidden now, by the program or by `hideCaretWhen` (tests). */
 export function caretHidden(term: Terminal): boolean {
   return coreService(term)?.isCursorHidden ?? false;
+}
+
+/** Whether the program hid the cursor (`CSI ?25l`), whatever else hides the caret. */
+export function programHidesCaret(term: Terminal): boolean {
+  return asked.get(term)?.() ?? coreService(term)?.isCursorHidden ?? false;
 }

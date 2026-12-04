@@ -3,6 +3,7 @@
 import type { Terminal } from '@xterm/xterm';
 
 import { caretHidden } from './blockView/caret';
+import { overlayRow, type BoxCell } from './inputBox';
 
 export interface TerminalHandle {
   term: Terminal;
@@ -17,6 +18,25 @@ export interface TerminalHandle {
   cardsText?: () => string;
   /** Whether key `e` goes to the shell or program in the terminal, not to an app shortcut. */
   keepsKey?: (e: KeyboardEvent) => boolean;
+  /**
+   * The input box over the terminal (see `inputBox.ts`): its characters and its caret (absolute
+   * rows), or `null` when it shows nothing.
+   */
+  inputBox?: () => { cells: BoxCell[]; caret: { row: number; col: number } | null } | null;
+}
+
+/** Row `y` of the buffer as it shows, with the input box's cells over it. */
+function shownRow(term: Terminal, y: number, cells: readonly BoxCell[]): string {
+  const line = term.buffer.active.getLine(y);
+  const over = cells.filter((c) => c.row === y);
+  if (over.length === 0) return line?.translateToString(true) ?? '';
+  const chars: (string | null)[] = [];
+  for (let x = 0; x < term.cols; x++) {
+    const cell = line?.getCell(x);
+    const ch = cell?.getChars() ?? '';
+    chars.push(ch !== '' ? ch : cell?.getWidth() === 0 ? '' : null);
+  }
+  return overlayRow(chars, over, term.cols);
 }
 
 /** Actions a terminal pane performs itself. */
@@ -53,8 +73,11 @@ export function sendInput(tabIds: string[], data: string): void {
   for (const id of tabIds) terminalRegistry.get(id)?.write(data);
 }
 
-/** Plain text of a terminal buffer (used by end-to-end tests in mock builds). */
-export function terminalText(tabId?: string): string {
+/**
+ * Plain text of a terminal buffer (used by end-to-end tests in mock builds), with the input box
+ * over it unless `grid` (the terminal's own cells only).
+ */
+export function terminalText(tabId?: string, grid = false): string {
   const handles = tabId ? [terminalRegistry.get(tabId)] : [...terminalRegistry.values()];
   return handles
     .map((h) => {
@@ -62,8 +85,9 @@ export function terminalText(tabId?: string): string {
       const buf = h.term.buffer.active;
       const cards = h.cardsText?.() ?? '';
       const lines: string[] = cards ? [cards] : [];
-      for (let i = 0; i < buf.length; i++)
-        lines.push(buf.getLine(i)?.translateToString(true) ?? '');
+      const cells = grid ? [] : (h.inputBox?.()?.cells ?? []);
+      const last = cells.reduce((n, c) => Math.max(n, c.row), buf.length - 1);
+      for (let i = 0; i <= last; i++) lines.push(shownRow(h.term, i, cells));
       return lines.join('\n');
     })
     .join('\n');
@@ -72,6 +96,8 @@ export function terminalText(tabId?: string): string {
 /** The rows on a terminal's screen and where its cursor is on it (end-to-end tests). */
 export function terminalScreen(tabId?: string): {
   rows: string[];
+  /** Rows of the input box below the terminal's last one. */
+  below: string[];
   cursor: number;
   cursorX: number;
   cols: number;
@@ -82,11 +108,28 @@ export function terminalScreen(tabId?: string): {
   if (!h) return null;
   const { term } = h;
   const buf = term.buffer.active;
+  const box = h.inputBox?.() ?? null;
+  const cells = box?.cells ?? [];
   const rows: string[] = [];
-  for (let y = 0; y < term.rows; y++)
-    rows.push(buf.getLine(buf.viewportY + y)?.translateToString(true) ?? '');
+  for (let y = 0; y < term.rows; y++) rows.push(shownRow(term, buf.viewportY + y, cells));
+  // Rows of the input box past the terminal's last one.
+  const last = cells.reduce((n, c) => Math.max(n, c.row - buf.viewportY), term.rows - 1);
+  const below: string[] = [];
+  for (let y = term.rows; y <= last; y++) below.push(shownRow(term, buf.viewportY + y, cells));
+  // The input box draws its own caret (the terminal's is hidden meanwhile).
+  if (box) {
+    return {
+      rows,
+      below,
+      cursor: (box.caret?.row ?? buf.baseY + buf.cursorY) - buf.viewportY,
+      cursorX: box.caret?.col ?? buf.cursorX,
+      cols: term.cols,
+      caretHidden: box.caret === null,
+    };
+  }
   return {
     rows,
+    below,
     cursor: buf.baseY + buf.cursorY - buf.viewportY,
     cursorX: buf.cursorX,
     cols: term.cols,
@@ -95,5 +138,9 @@ export function terminalScreen(tabId?: string): {
 }
 
 if (import.meta.env.DEV || import.meta.env.VITE_MOCK_IPC === '1') {
-  Object.assign(window, { __terminalText: terminalText, __terminalScreen: terminalScreen });
+  Object.assign(window, {
+    __terminalText: terminalText,
+    __terminalGrid: (tabId?: string) => terminalText(tabId, true),
+    __terminalScreen: terminalScreen,
+  });
 }

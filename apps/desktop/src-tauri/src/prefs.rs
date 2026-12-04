@@ -38,6 +38,8 @@ pub struct TerminalPrefs {
     pub autocomplete: bool,
     /// Who draws the prompt: Termwire (its context chips) or the shell (`PS1`).
     pub prompt: PromptStyle,
+    /// Commands show as blocks: Termwire edits the command line itself (bash and zsh).
+    pub block_rendering: bool,
 }
 
 /// Who draws the prompt (`features/terminal/settings.ts`).
@@ -59,6 +61,7 @@ impl Default for TerminalPrefs {
             detect_os: true,
             autocomplete: true,
             prompt: PromptStyle::Termwire,
+            block_rendering: true,
         }
     }
 }

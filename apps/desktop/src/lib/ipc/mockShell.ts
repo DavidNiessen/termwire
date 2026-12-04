@@ -59,6 +59,11 @@ interface FakeSession {
    */
   late: number;
   /**
+   * PowerShell's Clear-Host ran: ConPTY passes the next prompt's marks on first and paints the
+   * cleared screen after them (escape sequences go through at once, the screen in its next frame).
+   */
+  cleared: boolean;
+  /**
    * Through ConPTY: what the shell writes is collected here and passed on as one frame (see
    * `framed`); `null` otherwise.
    */
@@ -71,6 +76,12 @@ interface FakeSession {
    * its first prompt: what came so far (`null`: not asking).
    */
   query: string | null;
+  /**
+   * PowerShell in editor mode: the command the app puts into the line (after Ctrl+Alt+Shift+F10,
+   * escaped, up to BEL) while it comes, then once it came (run with F12).
+   */
+  putting: string | null;
+  put: string | null;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -125,7 +136,19 @@ function send(s: FakeSession, text: string) {
 const OSC = (body: string) => `\x1b]${body}\x07`;
 
 const promptText = (s: FakeSession) =>
-  `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${OSC('133;B')}`;
+  `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${mark(s, 'B')}`;
+/**
+ * As the scripts in editor mode (`TERMWIRE_EDITOR=1`): Termwire edits the line, each drawing of
+ * the prompt marked where it starts. PowerShell's script binds keys a keyboard has
+ * (`;keys=ps`, see `promptEditor.ts`). `?editor=0`: without it.
+ */
+const editorMode = (_s: FakeSession) =>
+  new URLSearchParams(window.location.search).get('editor') !== '0';
+const editorMark = (s: FakeSession) =>
+  editorMode(s) ? OSC(`633;P;Editor=${s.nonce}${s.screen ? ';keys=ps;paints' : ''}`) : '';
+/** A prompt or command mark: OSC 633 from PowerShell's integration, OSC 133 from the others. */
+const mark = (s: FakeSession, kind: string) => OSC(`${s.screen ? '633' : '133'};${kind}`);
+const drawMark = (s: FakeSession) => (editorMode(s) ? OSC('133;P;k=i') : '');
 /** The prompt as it shows (without colours and marks). */
 const visiblePrompt = (s: FakeSession) => `${s.user}@${s.host}:${s.cwd}$ `;
 /**
@@ -216,6 +239,16 @@ function remove(s: FakeSession, at: number) {
 }
 
 function prompt(s: FakeSession) {
+  // What was typed before the prompt (while the shell started or a command ran) waits for
+  // readline, which reads it once its prompt is drawn: the line then, the cursor at its end.
+  const ahead = s.line;
+  s.line = '';
+  drawPrompt(s);
+  if (ahead) insert(s, ahead);
+}
+
+/** The prompt, with the marks and reports of the integration where the shell has it. */
+function drawPrompt(s: FakeSession) {
   s.prompted = true;
   s.cursor = 0;
   s.row = 0;
@@ -233,23 +266,27 @@ function prompt(s: FakeSession) {
       .join('');
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
-    // PowerShell's script names the shell again after the prompt mark (which forgets it), and
-    // draws all of its prompt again on its key.
-    const marks = `${OSC('133;A')}${s.screen ? `${OSC('633;P;Shell=powershell')}${OSC('633;P;Redraw=full')}` : OSC('633;P;Redraw=line')}${jobsMark(s)}${lineMarks(s)}`;
+    // PowerShell's script names the shell again after the prompt mark (which forgets it).
+    const marks = `${mark(s, 'A')}${s.screen ? `${OSC('633;P;Shell=powershell')}${editorMark(s)}` : editorMark(s)}${jobsMark(s)}${lineMarks(s)}`;
     // What the chips show comes after the prompt mark (git takes a while): in PowerShell once
     // reading the line starts.
     const bash = s.screen ? '' : report;
     const after = s.screen ? report : '';
+    if (s.screen && s.cleared) {
+      s.cleared = false;
+      out(s, `${OSC(`7;file://${s.host}${path}`)}${marks}${drawMark(s)}${mark(s, 'B')}`);
+      out(s, `\x1b[H\x1b[2J\r\n\r\n${after}`);
+      return;
+    }
     out(
       s,
-      `${OSC(`7;file://${s.host}${path}`)}${conpty ? `\r\n\r\n${marks}${bash}` : `${marks}${bash}\r\n\r\n`}${OSC('133;B')}${after}`,
+      `${OSC(`7;file://${s.host}${path}`)}${conpty ? `\r\n\r\n${marks}${bash}` : `${marks}${bash}${drawMark(s)}\r\n\r\n`}${mark(s, 'B')}${after}`,
     );
     return;
   }
-  // As bash's script: its line can be drawn again (readline's redraw-current-line).
   out(
     s,
-    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${OSC('633;P;Redraw=line')}${jobsMark(s)}${lineMarks(s)}${promptText(s)}`,
+    `${OSC(`7;file://${s.host}${path}`)}${mark(s, 'A')}${editorMark(s)}${jobsMark(s)}${lineMarks(s)}${drawMark(s)}${promptText(s)}`,
   );
 }
 
@@ -270,21 +307,44 @@ function stopJob(s: FakeSession, payload: string) {
   framed(s, () => out(s, jobsMark(s)));
 }
 
-/**
- * PowerShell's script on its key (`PROMPT_REDRAW_KEY`): PSReadLine's `InvokePrompt` draws all of
- * the prompt, marks included, on a line of its own where the console's cursor is, then the line.
- */
-function redrawPrompt(s: FakeSession) {
-  framed(s, () => {
-    if ((s.screen?.cursor().x ?? 0) > 0) out(s, '\r\n');
-    const at = s.cursor;
-    out(s, OSC('633;D'));
-    prompt(s);
-    s.cursor = s.line.length;
-    if (s.line) redrawLine(s);
-    if (at < s.line.length) moveTo(s, at);
-  });
+/** The prompt drawn again where the line starts, with the line (readline's redraw). */
+function drawPromptAgain(s: FakeSession) {
+  // Termwire's prompt in editor mode: all of it, from its first row (the chips' rows above).
+  if (s.chips && editorMode(s)) {
+    out(s, `\x1b[2A\r${drawMark(s)}\x1b[K\r\n\x1b[K\r\n\x1b[K${mark(s, 'B')}${s.line}`);
+    return;
+  }
+  out(s, `\r\x1b[K${drawMark(s)}${s.chips ? mark(s, 'B') : promptText(s)}${s.line}`);
 }
+
+/**
+ * The key the scripts in editor mode bind to reporting the line (`TAKE_KEY`): its text, with
+ * the nonce, then the line emptied and the prompt drawn again (as bash does).
+ */
+function takeLine(s: FakeSession, run = false, flag = run ? ';run' : '') {
+  const text = s.line.replace(/\\/g, '\\x5c').replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a');
+  if (s.screen) {
+    // PowerShell's script reports it and empties PSReadLine's line (RevertLine), which draws
+    // the line again: the prompt stays.
+    out(s, OSC(`633;P;Line=${s.nonce};${text}${flag}`));
+    s.line = '';
+    s.cursor = 0;
+    redrawLine(s);
+    return;
+  }
+  s.line = '';
+  s.cursor = 0;
+  s.row = 0;
+  out(s, `\r\x1b[K\r${OSC(`633;P;Line=${s.nonce};${text}${flag}`)}`);
+  drawPromptAgain(s);
+}
+
+/** The key the scripts in editor mode bind to running the line (Enter only reports it). */
+const ACCEPT_SEQ = '\x1b[2432~';
+/** PowerShell's: Ctrl+Alt+Shift+F12 (it runs the command put into the line, see `put`). */
+const PS_ACCEPT_SEQ = '\x1b[24;8~';
+/** It, as one character while the keys are read (from the Unicode private use area). */
+const ACCEPT_CHAR = '\uf8ff';
 
 /** Hosts whose shell has no integration of its own (a quick connection and a saved host). */
 const PLAIN_SHELLS = ['gateway', 'raspberry-pi'];
@@ -509,8 +569,10 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       );
       break;
     case 'clear':
-      // As ncurses' clear does for xterm: the screen and the scrollback.
-      out(s, '\x1b[H\x1b[2J\x1b[3J');
+      // As ncurses' clear does for xterm: the screen and the scrollback. PowerShell's
+      // Clear-Host through ConPTY only clears the screen, after the next prompt's marks.
+      if (s.screen) s.cleared = true;
+      else out(s, '\x1b[H\x1b[2J\x1b[3J');
       break;
     case 'pwd':
       out(s, `${absolute(s, '.')}\r\n`);
@@ -632,7 +694,10 @@ export function mockSessionOpen(
     screen: local && windows() ? new ConPtyScreen(req.cols ?? 80, req.rows ?? 24) : null,
     prompted: false,
     late: 0,
+    cleared: false,
     query: null,
+    putting: null,
+    put: null,
     frame: null,
     cursor: 0,
     row: 0,
@@ -697,7 +762,51 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     }
     return null;
   }
-  for (const ch of args.data as string) {
+  const data = (args.data as string).replaceAll(s.screen ? PS_ACCEPT_SEQ : ACCEPT_SEQ, ACCEPT_CHAR);
+  for (const typed of data) {
+    if (s.putting !== null) {
+      // The command PowerShell's script reads after F10, up to BEL.
+      if (typed === '\x07') {
+        s.put = s.putting.replace(/\\(\\|u\{([0-9a-f]{1,6})\})/g, (_m, _e, hex?: string) =>
+          hex ? String.fromCodePoint(parseInt(hex, 16)) : '\\',
+        );
+        s.putting = null;
+      } else s.putting += typed;
+      continue;
+    }
+    // The app's key that runs the line, or Enter, which in editor mode only reports it.
+    const accept = typed === ACCEPT_CHAR;
+    if (accept && s.screen) {
+      // F12: the line emptied, the command put in, and run unless a brace is left open.
+      const put = s.put;
+      s.put = null;
+      if (s.line) {
+        s.line = '';
+        s.cursor = 0;
+        redrawLine(s);
+      }
+      if (put === null) continue;
+      insert(s, put);
+      if ((put.match(/\{/g) ?? []).length > (put.match(/\}/g) ?? []).length) {
+        takeLine(s, false, ';open');
+        continue;
+      }
+    }
+    const ch = accept ? '\r' : typed;
+    if (
+      !accept &&
+      (ch === '\r' || ch === '\n') &&
+      !s.escape &&
+      s.marks &&
+      editorMode(s) &&
+      s.prompted &&
+      s.sudo === null &&
+      !s.follow &&
+      s.loading === null
+    ) {
+      takeLine(s, true);
+      continue;
+    }
     if (s.stopping !== null) {
       // The id and signal after the key that stops a job.
       s.stopping += ch;
@@ -745,7 +854,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.line = '';
       const exit = ok ? run(s, command, 'root').exit : 1;
       if (!ok) out(s, 'Sorry, try again.\r\nsudo: 1 incorrect password attempt\r\n');
-      out(s, OSC(`133;D;${String(exit)}`));
+      out(s, mark(s, `D;${String(exit)}`));
       prompt(s);
     } else if (ch === '\r' && s.follow) {
       // Typed while `tail -f` runs: it reads nothing.
@@ -767,7 +876,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       const report = (cmd: string) =>
         out(
           s,
-          `${OSC(`633;E;${cmd.replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a')};${s.nonce}`)}${OSC('133;C')}`,
+          `${OSC(`633;E;${cmd.replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a')};${s.nonce}`)}${mark(s, 'C')}`,
         );
       // A command with several lines: bash runs (and reports) them one after the other,
       // PowerShell as one.
@@ -777,7 +886,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (/^tmux\s+-CC\b/.test(line.trim())) {
         // Control mode: the rest of the input goes to the mock tmux.
         s.line = '';
-        out(s, OSC('133;D;0'));
+        out(s, mark(s, 'D;0'));
         // Set before it speaks: the client answers right away.
         s.tmux = new MockTmux((text) => out(s, text), s.user);
         s.tmux.start();
@@ -801,20 +910,20 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         setTimeout(() => {
           if (![...sessions.values()].includes(s)) return;
           framed(s, () => {
-            if (marked) out(s, OSC(`133;D;${String(exit)}`));
+            if (marked) out(s, mark(s, `D;${String(exit)}`));
             prompt(s);
           });
         }, ms);
         continue;
       }
       if (!alive) {
-        if (marked) out(s, OSC(`133;D;${String(exit)}`));
+        if (marked) out(s, mark(s, `D;${String(exit)}`));
         sessions.delete(args.id as string);
         s.channel.onmessage({ type: 'closed', reason: null, error: false });
         return null;
       }
       framed(s, () => {
-        if (marked) out(s, OSC(`133;D;${String(exit)}`));
+        if (marked) out(s, mark(s, `D;${String(exit)}`));
         prompt(s);
       });
     } else if (s.escape) {
@@ -823,14 +932,20 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (/[A-Za-z~]/.test(ch) && ch !== '[') {
         s.escape = false;
         const editing = s.sudo === null && !s.follow;
-        // The key PowerShell's integration binds to drawing the prompt again.
-        if (s.seq === '[24;8~' && s.marks && s.screen && s.prompted) redrawPrompt(s);
         // The key that stops a background job: its id and signal follow.
-        else if (s.seq === (s.screen ? '[23;8~' : '[2428~') && s.marks && s.prompted)
-          s.stopping = '';
-        // The key the integration binds to drawing the line again.
-        else if (s.seq === '[2425~' && s.marks)
-          out(s, `\r\x1b[K\r${jobsMark(s)}${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
+        if (s.seq === (s.screen ? '[23;8~' : '[2428~') && s.marks && s.prompted) s.stopping = '';
+        // The keys of editor mode: the line reported and emptied, or emptied.
+        else if (s.seq === (s.screen ? '[20;8~' : '[2429~') && s.marks && editorMode(s) && editing)
+          takeLine(s);
+        else if (s.seq === '[21;8~' && s.screen && s.marks && editorMode(s) && editing) {
+          s.putting = '';
+        } else if (s.seq === '[2430~' && s.marks && editorMode(s) && editing) {
+          if (s.line) {
+            s.line = '';
+            s.cursor = 0;
+            redrawLine(s);
+          }
+        }
         // The key bash's integration binds to a new line in the command (quoted-insert).
         else if (s.seq === '[2426~' && s.marks && !s.screen && editing) insert(s, '\n');
         else if (s.seq === '[D' && editing && s.cursor > 0) moveTo(s, s.cursor - 1);
@@ -867,7 +982,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     } else if (ch === '\x03' && s.follow) {
       clearInterval(s.follow);
       s.follow = null;
-      out(s, `^C\r\n${OSC('133;D;130')}`);
+      out(s, `^C\r\n${mark(s, 'D;130')}`);
       prompt(s);
     } else if (ch === '\x03') {
       out(s, '^C\r\n');
@@ -892,13 +1007,18 @@ export function mockConptyPaints(): number {
  * Hands the newest session to a test, which plays a shell's exact output (e.g. zsh's, which the
  * fake shell does not imitate) with `write`; what is typed from then on collects in `keys`.
  */
-export function mockScriptedShell(): { keys: string[]; write: (text: string) => void } | null {
+export function mockScriptedShell(): {
+  keys: string[];
+  write: (text: string) => void;
+  nonce: string;
+} | null {
   const s = [...sessions.values()].at(-1);
   if (!s) return null;
   const keys: string[] = [];
   s.scripted = keys;
   return {
     keys,
+    nonce: s.nonce,
     write: (text) => {
       send(s, text);
     },
@@ -926,7 +1046,7 @@ export function mockSessionResize(args: Record<string, unknown>): null {
   }
   setTimeout(() => {
     if (!alive() || !s.prompted || !s.marks || s.tmux || s.follow || s.sudo !== null) return;
-    out(s, `\r\x1b[K${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
+    drawPromptAgain(s);
   }, 30);
   return null;
 }

@@ -75,6 +75,11 @@ async fn run(
                 env.retain(|(k, _)| k != term_intel::scripts::PROMPT_VAR);
                 env.push((term_intel::scripts::PROMPT_VAR.to_owned(), "1".to_owned()));
             }
+            // Commands show as blocks: Termwire edits the command line itself.
+            if prefs.shell_integration && prefs.block_rendering {
+                env.retain(|(k, _)| k != term_intel::scripts::EDITOR_VAR);
+                env.push((term_intel::scripts::EDITOR_VAR.to_owned(), "1".to_owned()));
+            }
             env
         },
         agent_forwarding: plan.agent_forwarding,

@@ -80,13 +80,28 @@ At the shell's prompt Termwire types a one-line loader that turns echo off, asks
 - At a PowerShell prompt (`PS …>`, Windows PowerShell or `pwsh` on any system) it types a PowerShell loader instead, and at a cmd prompt (`C:\…>`) it adds the marks to the prompt with `prompt`. PowerShell is recognised by that default prompt; with a prompt of your own, load the script from your profile.
 - PowerShell keeps the loader line in its history.
 
+## The command line at the prompt
+
+At a bash, zsh, fish or PowerShell prompt, with block rendering on, Termwire edits the command line itself, and the shell gets the command only when you press <kbd>Enter</kbd>. The command shows in Termwire's own input box, laid over the terminal right after the prompt, with its colours and its cursor; the terminal's own screen keeps what the shell drew. The shell then runs it as if you had typed it, and it goes into the shell's history as usual. This keeps the prompt and the line you type in one piece, whatever else writes to the terminal meanwhile: output from a background command becomes a [background block](/guide/background-jobs#background-blocks) above the prompt instead of running through your line.
+
+- The keys are the ones you know from the shell: <kbd>Ctrl</kbd>+<kbd>A</kbd> / <kbd>Ctrl</kbd>+<kbd>E</kbd>, <kbd>Alt</kbd>+<kbd>B</kbd> / <kbd>Alt</kbd>+<kbd>F</kbd>, <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>U</kbd>, <kbd>Ctrl</kbd>+<kbd>K</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd>, <kbd>Ctrl</kbd>+<kbd>T</kbd>, <kbd>Ctrl</kbd>+<kbd>\_</kbd> to undo, <kbd>Ctrl</kbd>+<kbd>L</kbd> to clear the screen, and <kbd>Ctrl</kbd>+<kbd>D</kbd> on an empty line to end the shell. Clicking in the line moves the cursor there.
+- <kbd>Ctrl</kbd>+<kbd>C</kbd> drops the line without bothering the shell, and <kbd>Enter</kbd> on an empty line does nothing.
+- A command that is not complete yet (a quote or, in PowerShell, a brace left open) does not run: you go on typing it on a new line.
+- <kbd>Tab</kbd> opens Termwire's [completions](/guide/autocomplete) (with Autocomplete on) instead of the shell's.
+- What you type while a command finishes is not lost: it is taken over into the line once the prompt is back.
+- The shell runs only what Termwire sends it with <kbd>Enter</kbd>. A line you typed into the shell itself (while a command was finishing) is handed over to Termwire when you press <kbd>Enter</kbd> there, and Termwire runs it, so lines typed ahead run one after another in the order you typed them.
+- The shell's vi mode, its own key bindings (PSReadLine's too) and a right-hand prompt (`RPROMPT`, fish's `fish_right_prompt`) do not apply while Termwire edits the line.
+- Termwire edits the line only when the shell says so with the session's nonce, so a program's output cannot switch it on and catch what you type. Every text that comes into the line (a paste, a history entry, what you typed ahead) is stripped of control characters, so it cannot carry escape sequences into the terminal or out of the command.
+- In a local terminal on Windows, in PowerShell on a Windows machine (over SSH too) and over [Mosh](/guide/mosh), another program paints the screen (Windows' console, or Mosh). Termwire then writes nothing into the terminal: it only shows the input box over it, so what that program paints never differs from what you see.
+- It does not with block rendering off, without PSReadLine in PowerShell, or in cmd. There the shell edits the line, as in any terminal.
+
 ## Supported shells
 
 | Shell      | Versions                             | Notes                                                                                      |
 | ---------- | ------------------------------------ | ------------------------------------------------------------------------------------------ |
 | bash       | 4.4 and later                        | Git Bash included. [Background jobs](/guide/background-jobs#shells-and-versions) need 5.1. |
 | zsh        | 5.1 and later                        |                                                                                            |
-| fish       | 3.1 and later                        | fish 4 marks its prompts itself, without background jobs and background blocks.            |
+| fish       | 3.1 and later                        | fish 4 marks its prompts itself; its background jobs are not pinned.                       |
 | PowerShell | Windows PowerShell 5.1, PowerShell 7 | In a console window (not the ISE); several features need PSReadLine (loaded by default).   |
 | cmd        | any                                  | Prompt marks and working directory only; no command blocks.                                |
 
@@ -97,7 +112,8 @@ What the scripts do:
 - They mark prompts, command lines and output with `OSC 133` and `OSC 633` sequences, and report the working directory with `OSC 7`. Each command line carries the session's nonce (the value of `TERMWIRE_SHELL_INTEGRATION`), so other output cannot fake one.
 - With the Termwire prompt (`TERMWIRE_PROMPT`), they replace the shell's prompt with two empty lines and report what the chips show.
 - Over SSH (`TERMWIRE_LIST`), they report the names in the working directory at a prompt (at most 500), for completing file names where the server has no SFTP.
-- They report the running [background jobs](/guide/background-jobs), and bind a few keys that no keyboard sends, for drawing the prompt again under background output, stopping a job and adding a line with <kbd>Shift</kbd>+<kbd>Enter</kbd>.
+- They report the running [background jobs](/guide/background-jobs), and bind a few keys that no keyboard sends, for stopping a job and adding a line with <kbd>Shift</kbd>+<kbd>Enter</kbd>.
+- When Termwire edits the command line, they mark each time the prompt is drawn, tell Termwire with the nonce that it may edit the line, and bind keys for handing over what was typed ahead, for emptying the shell's line before a command is sent and for running it. <kbd>Enter</kbd> in the shell's own line hands the line over instead of running it. bash and zsh use keys that no keyboard sends; fish 4 and PowerShell only read keys a keyboard has, so there they are <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F9</kbd>, <kbd>F10</kbd> and <kbd>F12</kbd>. PowerShell has no bracketed paste: it reads the command Termwire sends after <kbd>F10</kbd> in one piece, and runs it only if all of it came. On Windows, PowerShell's script also tells Termwire that the console paints the screen.
 - In PowerShell they turn PSReadLine's own predictions off for the session (Termwire shows its own inline suggestion), bind <kbd>Alt</kbd>+<kbd>Enter</kbd> to `AddLine` unless you bound it yourself, and run a trailing `&` as `Start-Job` in Windows PowerShell 5.1.
 - They define `termwire-open`, and `tw` as a short name for it unless a `tw` command exists already, for [opening files](/guide/opening-files) in Termwire.
 - They are safe to load twice, and do nothing unless `TERMWIRE_SHELL_INTEGRATION` is set.

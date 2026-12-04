@@ -80,6 +80,16 @@ export interface AutocompleteDeps {
   onView: (view: PopupView | null) => void;
   onGhost: (ghost: GhostView | null) => void;
   root: () => HTMLElement | null;
+  /**
+   * The command being edited in the app (see `promptEditor.ts`), which the terminal's grid does
+   * not show (`inputBox.ts` does); `null` when the shell edits it.
+   */
+  edited?: () => InputLine | null;
+  /**
+   * Where the caret of the command edited in the app is (absolute row, column; see
+   * `inputBox.ts`): the suggestion and the list go there, not to the terminal's cursor.
+   */
+  caret?: () => { row: number; col: number } | null;
 }
 
 /** Where the shell is, from its integration marks. */
@@ -122,6 +132,11 @@ export interface Autocomplete {
    * prompt, empty lines under the cursor included (see `readLayout`).
    */
   lastRow: () => number | null;
+  /**
+   * The command edited in the app changed (the terminal shows nothing of it, so no write
+   * tells): what follows a write the shell made follows this.
+   */
+  changed: () => void;
   dispose: () => void;
 }
 
@@ -441,10 +456,19 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     return { sr, rr, cw: sr.width / term.cols, ch: sr.height / term.rows };
   };
 
+  /** Where the caret is on the terminal's screen (its row may be below the last one). */
+  const caretAt = () => {
+    const buf = term.buffer.active;
+    const c = deps.caret?.();
+    return c
+      ? { cursorX: c.col, cursorY: c.row - buf.baseY }
+      : { cursorX: buf.cursorX, cursorY: buf.cursorY };
+  };
+
   const cellPosition = (): Omit<GhostView, 'text'> | null => {
     const m = metrics();
     if (!m) return null;
-    const { cursorX, cursorY } = term.buffer.active;
+    const { cursorX, cursorY } = caretAt();
     return {
       left: m.sr.left - m.rr.left + cursorX * m.cw,
       top: m.sr.top - m.rr.top + cursorY * m.ch,
@@ -467,7 +491,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     const m = metrics();
     if (!m) return { left: 0, top: 0, above: false, maxHeight: height };
     const { sr, rr, cw, ch } = m;
-    const { cursorX, cursorY } = term.buffer.active;
+    const { cursorX, cursorY } = caretAt();
     const top = sr.top - rr.top + cursorY * ch;
     return placePopup({
       cursor: { left: sr.left - rr.left + cursorX * cw, top, bottom: top + ch },
@@ -517,6 +541,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     return m ? readLayout(term.buffer.active, m, { continuation, rows: reach }) : null;
   };
   const fullInput = (): InputLine | null => {
+    const edited = deps.edited?.();
+    if (edited) return edited;
     if (phase === 'running' || phase === 'prompt') return null;
     const l = layoutNow();
     if (l) return { line: l.line, cursor: l.cursor };
@@ -580,6 +606,14 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     timer = setTimeout(() => void run(), DEBOUNCE_MS);
   };
 
+  /** The input may have changed: suggestions follow it. */
+  const afterChange = () => {
+    trackEcho();
+    if (ghostLine !== null) syncGhost();
+    if (!pending && Date.now() - typedAt > ECHO_WINDOW_MS) return;
+    pending = false;
+    schedule();
+  };
   disposables.push(
     term.onWriteParsed(() => {
       // How far down the command reaches: rows the cursor was on (see `readLayout`).
@@ -588,11 +622,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
         const row = buf.baseY + buf.cursorY - marker.line;
         reach = Date.now() < shrinkUntil ? Math.max(0, row) : Math.max(reach, row);
       }
-      trackEcho();
-      if (ghostLine !== null) syncGhost();
-      if (!pending && Date.now() - typedAt > ECHO_WINDOW_MS) return;
-      pending = false;
-      schedule();
+      afterChange();
     }),
   );
   disposables.push(term.onResize(close));
@@ -755,6 +785,7 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     newline: () => newline,
     inputMark: mark,
     lastRow: () => (phase === 'input' && marker && !marker.isDisposed ? marker.line + reach : null),
+    changed: afterChange,
     dispose: () => {
       close();
       marker?.dispose();
