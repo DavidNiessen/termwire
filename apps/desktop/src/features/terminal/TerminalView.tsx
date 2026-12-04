@@ -3112,10 +3112,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             if (initial?.kind === 'terminal' && initial.initialInput) {
               const text = initial.initialInput;
               updateTab(tab.id, { initialInput: undefined });
-              setTimeout(() => {
-                const id = sessionRef.current;
-                if (id) void commands.sessionWrite(id, text);
-              }, 400);
+              // As typed: to the command edited at the prompt, if one is.
+              setTimeout(() => writeSession(text), 400);
             }
           }
           break;
