@@ -1542,6 +1542,124 @@ test('output of a background job in zsh goes to its block, its end report too', 
   expect(kinds[2]).toMatch(/^command:.*ls.*file-a {2}file-b/);
 });
 
+/**
+ * Plays PowerShell 7 on Linux with Termwire's script (`crates/term-intel/scripts/powershell.ps1`)
+ * in editor mode, as captured from a real one: OSC 633 marks, PSReadLine asking where the cursor
+ * is once the prompt shows, and the keys its script binds (Ctrl+Alt+Shift+F9, F10 with the
+ * command escaped up to BEL, F12). A command with a brace left open is given back (`;open`).
+ * `window.__pwshReplies` counts the terminal's answers that reached it.
+ */
+async function playPwsh(page: Page) {
+  await page.goto('/?platform=linux&prompt=termwire');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.keyboard.press('Control+Shift+t');
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to');
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __mockScriptedShell: () => {
+        keys: string[];
+        write: (text: string) => void;
+        nonce: string;
+      } | null;
+      __pwshReplies: number;
+    };
+    const shell = w.__mockScriptedShell();
+    if (!shell) throw new Error('no session');
+    const { keys, write, nonce } = shell;
+    w.__pwshReplies = 0;
+    const ESC = '\x1b';
+    const OSC = (body: string) => `${ESC}]${body}\x07`;
+    // As the script escapes a line for a mark.
+    const esc = (t: string) =>
+      // eslint-disable-next-line no-control-regex
+      t.replace(/[\\;\x00-\x1f]/g, (c) =>
+        c === '\\' ? '\\\\' : `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
+      );
+    const prompt = (exit: number | null) =>
+      `${exit === null ? '' : OSC(`633;D;${String(exit)}`)}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${OSC('633;P;Newline=alt')}${OSC('633;P;Jobs=')}${OSC(`633;P;Editor=${nonce};keys=ps`)}${OSC('133;P;k=i')}${OSC('633;P;Continuation=')}${OSC('633;P;Cwd=/home/you')}\r\n\r\n${OSC('633;B')}`;
+    // Once reading the line starts: what the chips show, then where the cursor is.
+    const reading = `${OSC('633;P;User=you')}${OSC('633;P;Git=main')}${ESC}[6n`;
+    write(`\r\n${prompt(null)}${reading}`);
+    let line = '';
+    let put: string | null = null;
+    let reading_put: string | null = null;
+    // eslint-disable-next-line no-control-regex
+    const split = (data: string) => data.match(/\x1b\[\d+;\d+[~R]|[\s\S]/g) ?? [];
+    setInterval(() => {
+      for (const key of keys.splice(0).flatMap(split)) {
+        if (reading_put !== null) {
+          if (key === '\x07') {
+            put = reading_put.replace(/\\(\\|u\{([0-9a-f]+)\})/g, (_, k: string, cp?: string) =>
+              cp ? String.fromCodePoint(parseInt(cp, 16)) : k,
+            );
+            reading_put = null;
+          } else reading_put += key;
+          // eslint-disable-next-line no-control-regex
+        } else if (/^\x1b\[\d+;\d+R$/.test(key)) {
+          w.__pwshReplies += 1;
+        } else if (key === '\x1b[21;8~') {
+          reading_put = '';
+          put = null;
+          line = '';
+        } else if (key === '\x1b[20;8~') {
+          write(OSC(`633;P;Line=${nonce};${esc(line)}`));
+          line = '';
+        } else if (key === '\r') {
+          write(OSC(`633;P;Line=${nonce};${esc(line)};run`));
+          line = '';
+        } else if (key === '\x1b[24;8~') {
+          const cmd = put;
+          put = null;
+          if (cmd === null) continue;
+          // PSReadLine shows what was put in, as it is drawn.
+          write(`${cmd.replace(/\n/g, '\r\n')}${ESC}[6n`);
+          if ((cmd.match(/\{/g) ?? []).length > (cmd.match(/\}/g) ?? []).length) {
+            write(`${OSC(`633;P;Line=${nonce};${esc(cmd)};open`)}\r${ESC}[J`);
+            continue;
+          }
+          write(`\r\n${OSC(`633;E;${esc(cmd)};${nonce}`)}${OSC('633;C')}`);
+          const said = /"([^"]*)"/.exec(cmd)?.[1] ?? '';
+          write(`${said}\r\n${prompt(0)}${reading}`);
+        } else if (key.length === 1 && key >= ' ') {
+          line += key;
+          write(key);
+        }
+      }
+    }, 2);
+  });
+  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
+}
+
+test('PowerShell on Linux runs the command the app edited, sent as its keys', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await playPwsh(page);
+  const cards = page.getByTestId('block-card');
+  // PSReadLine's question where the cursor is was answered, past the line edited here.
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __pwshReplies: number }).__pwshReplies))
+    .toBe(1);
+  await page.keyboard.type('Write-Output "it\'s ☃ \\o/"');
+  await page.keyboard.press('Enter');
+  await expect(cards.filter({ hasText: 'Write-Output' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'Write-Output' })).toContainText("it's ☃ \\o/");
+  // A brace left open: edited on, on a new line.
+  await page.keyboard.type('if ($true) {');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('"done"}');
+  await page.keyboard.press('Enter');
+  await expect(cards.filter({ hasText: 'if ($true)' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'if ($true)' })).toContainText('done');
+  // The greeting, then the two commands: nothing ran on its own.
+  await expect(cards).toHaveCount(3);
+  expect(
+    await page.evaluate(() => (window as unknown as { __pwshReplies: number }).__pwshReplies),
+  ).toBeGreaterThanOrEqual(3);
+});
+
 test('a reopened terminal shows the blocks of its last session', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page, { restoreTabs: true });
