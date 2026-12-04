@@ -2,6 +2,11 @@ packages:
   - apps/*
   - docs
 
+# monaco-editor pins dompurify 3.4.17 (GHSA-hrxw-jjj6-2g2j). It bundles its own copy and never
+# imports the package, so this only keeps the declared dependency on a patched release.
+overrides:
+  monaco-editor>dompurify: ^3.5.0
+
 onlyBuiltDependencies:
   - esbuild
 
