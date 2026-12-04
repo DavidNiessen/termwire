@@ -9,7 +9,11 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
-	/**  Returns information about the platform the app is running on. */
+	/**
+	 *  Returns information about the platform the app is running on.
+	 * 
+	 *  Asynchronous, so the main thread (which draws the window) never waits for it.
+	 */
 	platformInfo: (options?: InvokeOptions) => __TAURI_INVOKE<PlatformInfo_Serialize>("platform_info", undefined, options),
 	/**
 	 *  Lists the font families installed on this computer (none on mobile). Runs off the main
