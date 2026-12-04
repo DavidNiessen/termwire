@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Terminal } from '@xterm/xterm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ACCEPT_KEY,
   attachPromptEditor,
   CLEAR_KEY,
   splitMarks,
@@ -114,7 +115,7 @@ describe('attachPromptEditor', () => {
     editor.input('echo hi\r');
     await settle();
     expect(t.modes.bracketedPasteMode).toBe(true);
-    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo hi\x1b[201~\r`]);
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo hi\x1b[201~${ACCEPT_KEY}`]);
     expect(editor.state()).toBe('submitted');
     // The drawn line went: the shell draws what it was sent.
     expect(screen()).toEqual(['me$ ']);
@@ -164,7 +165,7 @@ describe('attachPromptEditor', () => {
     await settle();
     editor.input('ls\r');
     expect(editor.input('x')).toBe(false);
-    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~\r`]);
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
   });
 
   it('sends the lines after Enter in one write after the command, as typed ahead', async () => {
@@ -173,7 +174,7 @@ describe('attachPromptEditor', () => {
     await settle();
     // An empty line first: nothing to run, the rest is edited.
     editor.input('\rls\rpwd\r');
-    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~\r`, 'pwd\r']);
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`, 'pwd\r']);
   });
 
   it('takes a job report with the prompt drawn again under it as one', async () => {
@@ -236,7 +237,7 @@ describe('attachPromptEditor', () => {
     await settle();
     editor.put('echo a\x1b[201~\x9b201~; rm -rf ~', true);
     await settle();
-    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo a[201~201~; rm -rf ~\x1b[201~\r`]);
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo a[201~201~; rm -rf ~\x1b[201~${ACCEPT_KEY}`]);
   });
 
   it('edits a command the shell asked more of on, on a new line', async () => {
@@ -265,24 +266,71 @@ describe('attachPromptEditor', () => {
     // zsh on a resize, still in its line editor: the same prompt drawn again, then the command.
     editor.write(`${ZSH_REDRAW}sleep 5\r\n${C}`);
     await settle();
-    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~sleep 5\x1b[201~\r`]);
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~sleep 5\x1b[201~${ACCEPT_KEY}`]);
     expect(editor.state()).toBe('idle');
   });
 
-  it('sends the keys typed while it waited for the line on when that line ran', async () => {
+  it('runs what was typed ahead with Enter, then the rest in the order typed', async () => {
     const { editor, sent } = setup();
     editor.write(A);
-    // Typed before the prompt was drawn: the shell's.
-    expect(editor.input('ls\r')).toBe(false);
+    // Typed while a command ran: the shell's. Its Enter only reports the line.
+    expect(editor.input('ls\rpw')).toBe(false);
     editor.write(ZSH_PROMPT.slice(A.length));
     await settle();
     expect(editor.state()).toBe('taking');
-    expect(editor.input('pw')).toBe(true);
-    // The shell ran it as it was typed.
-    editor.write(`ls\r\n${C}`);
+    expect(sent).toEqual([TAKE_KEY]);
+    expect(editor.input('d\r')).toBe(true);
+    editor.write(OSC(`633;P;Line=${NONCE};ls;run`));
+    await settle();
+    // Run from here; what follows waits for the rest of the shell's line.
+    expect(sent).toEqual([TAKE_KEY, `${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.input('x')).toBe(true);
+    editor.write(OSC(`633;P;Line=${NONCE};pw`));
+    await settle();
+    // Typed ahead again, in order, for the prompt after `ls`.
+    expect(sent[sent.length - 1]).toBe('pwd\rx');
+    expect(editor.input('y')).toBe(false);
+  });
+
+  it('runs a line Enter was pressed on in the shell where the app does not edit', async () => {
+    const t = new Terminal({ cols: 40, rows: 10, allowProposedApi: true });
+    term = t;
+    const sent: string[] = [];
+    const editor = attachPromptEditor(t, {
+      send: (d) => sent.push(d),
+      nonce: () => NONCE,
+      allowed: () => false,
+      onPromptMoved: () => undefined,
+    });
+    editor.write(ZSH_PROMPT);
     await settle();
     expect(editor.state()).toBe('idle');
-    expect(sent).toEqual([TAKE_KEY, 'pw']);
+    editor.write(`ls${OSC(`633;P;Line=${NONCE};ls;run`)}`);
+    // Not without the nonce.
+    editor.write(OSC('633;P;Line=forged;rm -rf ~;run'));
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+  });
+
+  it('still takes the shell’s line when it comes after it was given up on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { editor } = setup();
+      editor.write(A);
+      expect(editor.input('echo 2')).toBe(false);
+      editor.write(ZSH_PROMPT.slice(A.length));
+      await settle();
+      expect(editor.state()).toBe('taking');
+      await vi.advanceTimersByTimeAsync(6000);
+      await settle();
+      expect(editor.state()).toBe('editing');
+      editor.input('x');
+      editor.write(OSC(`633;P;Line=${NONCE};echo 2`));
+      await settle();
+      expect(editor.line()).toEqual({ text: 'echo 2x', cursor: 7 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('takes no prompt for one it edits without the nonce (a program’s output)', async () => {
@@ -342,6 +390,6 @@ describe('attachPromptEditor', () => {
     expect(editor.line()).toEqual({ text: 'git status', cursor: 10 });
     expect(editor.put('ls', true)).toBe(true);
     await settle();
-    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~\r`]);
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
   });
 });

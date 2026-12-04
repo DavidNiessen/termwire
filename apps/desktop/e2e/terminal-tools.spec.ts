@@ -1472,6 +1472,10 @@ async function playZsh(page: Page) {
           write(`${OSC(`633;P;Line=${nonce};${line}`)}\r${ESC}[2A${ps1().slice(1)}`);
           line = '';
         } else if (key === '\r') {
+          // Enter in the line only reports it (the app runs it with its own key).
+          write(`${OSC(`633;P;Line=${nonce};${line};run`)}\r${ESC}[2A${ps1().slice(1)}`);
+          line = '';
+        } else if (key === '\x1b[2432~') {
           const cmd = line;
           line = '';
           write(`\r\n${OSC(`633;E;${cmd}`)}${OSC('133;C')}`);

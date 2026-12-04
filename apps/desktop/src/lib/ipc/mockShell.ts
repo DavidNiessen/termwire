@@ -289,14 +289,19 @@ function drawPromptAgain(s: FakeSession) {
  * The key the scripts in editor mode bind to reporting the line (`TAKE_KEY`): its text, with
  * the nonce, then the line emptied and the prompt drawn again (as bash does).
  */
-function takeLine(s: FakeSession) {
+function takeLine(s: FakeSession, run = false) {
   const text = s.line.replace(/\\/g, '\\x5c').replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a');
   s.line = '';
   s.cursor = 0;
   s.row = 0;
-  out(s, `\r\x1b[K\r${OSC(`633;P;Line=${s.nonce};${text}`)}`);
+  out(s, `\r\x1b[K\r${OSC(`633;P;Line=${s.nonce};${text}${run ? ';run' : ''}`)}`);
   drawPromptAgain(s);
 }
+
+/** The key the scripts in editor mode bind to running the line (Enter only reports it). */
+const ACCEPT_SEQ = '\x1b[2432~';
+/** It, as one character while the keys are read (from the Unicode private use area). */
+const ACCEPT_CHAR = '\uf8ff';
 
 /** Hosts whose shell has no integration of its own (a quick connection and a saved host). */
 const PLAIN_SHELLS = ['gateway', 'raspberry-pi'];
@@ -709,7 +714,24 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     }
     return null;
   }
-  for (const ch of args.data as string) {
+  for (const typed of (args.data as string).replaceAll(ACCEPT_SEQ, ACCEPT_CHAR)) {
+    // The app's key that runs the line, or Enter, which in editor mode only reports it.
+    const accept = typed === ACCEPT_CHAR;
+    const ch = accept ? '\r' : typed;
+    if (
+      !accept &&
+      (ch === '\r' || ch === '\n') &&
+      !s.escape &&
+      s.marks &&
+      editorMode(s) &&
+      s.prompted &&
+      s.sudo === null &&
+      !s.follow &&
+      s.loading === null
+    ) {
+      takeLine(s, true);
+      continue;
+    }
     if (s.stopping !== null) {
       // The id and signal after the key that stops a job.
       s.stopping += ch;

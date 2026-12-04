@@ -32,8 +32,18 @@ import { drawLine, LineEditor, sanitize } from './lineEditor';
 export const TAKE_KEY = '\x1b[2429~';
 /** The key the scripts bind to emptying the shell's line. */
 export const CLEAR_KEY = '\x1b[2430~';
-/** How long the shell's line is waited for after `TAKE_KEY`. */
-const TAKE_MS = 1500;
+/**
+ * The key the scripts bind to running the shell's line. Enter there only reports the line
+ * (`OSC 633;P;Line=<nonce>;<line>;run`), so the shell runs nothing the app did not send:
+ * what was typed ahead into it is run from here, and a key the app sends to the shell's line
+ * editor (`TAKE_KEY`) never reaches a command instead.
+ */
+export const ACCEPT_KEY = '\x1b[2432~';
+/**
+ * How long the shell's line is waited for after `TAKE_KEY` before the command is edited
+ * without it (it is still taken when it comes later).
+ */
+const TAKE_MS = 5000;
 
 /**
  * Where the shell is:
@@ -196,6 +206,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let typedAhead = false;
   /** After Enter, the shell drew its prompt again (see the `P` mark). */
   let redrawnAfterSend = false;
+  /** The shell's line was not waited for any longer (see `TAKE_MS`): it may still come. */
+  let takeLate = false;
+  /** `TAKE_KEY` was sent and not answered yet; keys typed meanwhile are held (`queued`). */
+  let awaitingTake = false;
+  /** Lines typed ahead with Enter after the one sent, held until the line is taken. */
+  let heldRuns = '';
   /** Keys typed while the shell's line is waited for. */
   let queued = '';
   let takeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -416,6 +432,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           sent = null;
           state = 'prompt';
           reported = false;
+          takeLate = false;
           drop(bgEnd);
           bgEnd = null;
           bgPending = false;
@@ -478,13 +495,17 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             if (typedAhead) {
               typedAhead = false;
               state = 'taking';
+              awaitingTake = true;
               deps.send(TAKE_KEY);
               takeTimer = setTimeout(() => {
                 takeTimer = null;
-                if (state !== 'taking') return;
                 enqueue(async () => {
-                  startEditing();
-                  await draw();
+                  if (state === 'taking') {
+                    awaitingTake = false;
+                    takeLate = true;
+                    startEditing();
+                    await draw();
+                  } else if (awaitingTake) passOn('');
                 });
               }, TAKE_MS);
             } else startEditing();
@@ -494,18 +515,6 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         case 'C':
           sent?.from?.dispose();
           sent = null;
-          if (state === 'taking') {
-            // What was typed ahead ran (it had Enter in it): the keys typed since are for the
-            // command, or the next prompt.
-            if (takeTimer) clearTimeout(takeTimer);
-            takeTimer = null;
-            if (queued) {
-              deps.send(queued);
-              typedAhead = true;
-            }
-            queued = '';
-            restore = null;
-          }
           state = 'idle';
           write(p.raw);
           deps.onChange?.();
@@ -514,16 +523,14 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           write(p.raw);
           break;
         case 'line': {
-          // What was typed ahead into the shell's line (only the scripts know the nonce).
+          // The shell's line, reported by the scripts (only they know the nonce): answering
+          // `TAKE_KEY`, or on Enter in it (`run`).
           const nonce = deps.nonce();
-          const sep = p.value.indexOf(';');
-          if (state === 'taking' && nonce && sep >= 0 && p.value.slice(0, sep) === nonce) {
-            if (takeTimer) clearTimeout(takeTimer);
-            takeTimer = null;
-            const taken = unescapeCommand(p.value.slice(sep + 1));
-            restore = `${restore ?? ''}${sanitize(taken)}`;
-            startEditing();
-          }
+          const [from, escaped, flag] = p.value.split(';');
+          if (!nonce || from !== nonce || escaped === undefined) break;
+          const taken = sanitize(unescapeCommand(escaped));
+          if (flag === 'run') ranInShell(taken);
+          else if (flag === undefined) await took(taken);
           break;
         }
       }
@@ -538,6 +545,67 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       await afterDrawing(old);
     }
     if (state === 'editing') await draw();
+  };
+
+  /** Sends `text` to the shell to run (its line emptied first). */
+  const sendCommand = (text: string) => {
+    const body = term.modes.bracketedPasteMode
+      ? `\x1b[200~${text}\x1b[201~`
+      : text.replace(/\n/g, NEWLINE_KEY);
+    deps.send(`${CLEAR_KEY}${body}${ACCEPT_KEY}`);
+  };
+
+  /** The keys held while the shell's line is taken, and what came before them, go on. */
+  const passOn = (text: string) => {
+    if (takeTimer) clearTimeout(takeTimer);
+    takeTimer = null;
+    awaitingTake = false;
+    const keys = `${heldRuns}${text}${queued}`;
+    heldRuns = '';
+    queued = '';
+    if (keys) {
+      // Typed ahead again, in the order typed, for the prompt after the command sent.
+      typedAhead = true;
+      deps.send(keys);
+    }
+  };
+
+  /** The shell's line, answering `TAKE_KEY`. */
+  const took = async (text: string) => {
+    if (state === 'taking') {
+      if (takeTimer) clearTimeout(takeTimer);
+      takeTimer = null;
+      awaitingTake = false;
+      restore = `${restore ?? ''}${text}`;
+      startEditing();
+    } else if (state === 'editing' && takeLate) {
+      // It came after it was given up on: it goes before what was typed since.
+      takeLate = false;
+      editor.set(text + editor.text, text.length + editor.cursor);
+      await draw();
+    } else if (awaitingTake) {
+      // A line run from what was typed ahead went first (see `ranInShell`).
+      passOn(text);
+    }
+  };
+
+  /** Enter in the shell's own line: what was typed ahead into it, or typed where it edits. */
+  const ranInShell = (text: string) => {
+    if (state === 'taking' || (state === 'editing' && takeLate)) {
+      // Typed ahead with Enter: it runs now. The rest of the shell's line, and the keys held
+      // since, follow once the line is taken (`took`).
+      if (state === 'editing') takeLate = false;
+      if (text.trim()) {
+        awaitingTake = state === 'taking' || awaitingTake;
+        submit(text);
+      }
+    } else if (awaitingTake) {
+      // More lines typed ahead: after the one sent, in turn.
+      heldRuns += `${text}\r`;
+    } else if (state !== 'editing' && text.trim()) {
+      // The app does not edit this prompt (ConPTY, Mosh): the shell runs it as typed.
+      sendCommand(text);
+    }
   };
 
   const submit = (raw: string) => {
@@ -562,10 +630,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     // The drawn line goes before anything the shell writes back is shown (queued first), and
     // the command is sent right away, before any key typed after it.
     enqueue(undraw);
-    const body = term.modes.bracketedPasteMode
-      ? `\x1b[200~${text}\x1b[201~`
-      : text.replace(/\n/g, NEWLINE_KEY);
-    deps.send(`${CLEAR_KEY}${body}\r`);
+    sendCommand(text);
     deps.onSubmit?.(text);
     deps.onChange?.();
   };
@@ -606,13 +671,21 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   return {
     write: (data, done) => {
+      const { pieces, rest } = splitMarks(carry + data);
       // Where the app cannot edit the line (ConPTY, Mosh, no block rendering), output goes to
-      // the terminal as it comes, without waiting for anything.
-      if (pending === 0 && !carry && state === 'idle' && !deps.allowed()) {
+      // the terminal as it comes, without waiting for anything; only the shell's line is
+      // looked at (Enter in it, see `ranInShell`).
+      if (
+        pending === 0 &&
+        !carry &&
+        !rest &&
+        state === 'idle' &&
+        !deps.allowed() &&
+        !pieces.some((p) => 'mark' in p && p.mark === 'line')
+      ) {
         term.write(data, done);
         return;
       }
-      const { pieces, rest } = splitMarks(carry + data);
       carry = rest;
       enqueue(async () => {
         await handle(pieces);
@@ -622,7 +695,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       });
     },
     input: (data) => {
-      if (state === 'taking') {
+      if (state === 'taking' || awaitingTake) {
         queued += data;
         return true;
       }
@@ -660,6 +733,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       reported = false;
       drawing = null;
       typedAhead = false;
+      takeLate = false;
+      awaitingTake = false;
+      heldRuns = '';
       queued = '';
       restore = null;
       carry = '';

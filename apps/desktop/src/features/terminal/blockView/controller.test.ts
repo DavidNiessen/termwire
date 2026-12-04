@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ConPtyScreen } from '@/lib/ipc/mockConpty';
 
 import { attachBlocks } from '../blocks';
-import { attachPromptEditor, CLEAR_KEY } from '../promptEditor';
+import { ACCEPT_KEY, attachPromptEditor, CLEAR_KEY } from '../promptEditor';
 import { attachBlockView, type Card, type ViewMode } from './controller';
 
 const NONCE = 'abcdefghijklmnop0123';
@@ -426,7 +426,7 @@ describe('background blocks', () => {
     // The command typed meanwhile is a block of its own, without the background output.
     s.editor.input('atus\r');
     await settled();
-    expect(s.sent).toEqual([`${CLEAR_KEY}git status\r`]);
+    expect(s.sent).toEqual([`${CLEAR_KEY}git status${ACCEPT_KEY}`]);
     s.editor.write(`git status\r\n${E('git status')}${C}fatal\r\n${D(128)}${PROMPT}`);
     await settled();
     const cmd = s.cards[s.cards.length - 1];
