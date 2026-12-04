@@ -17,6 +17,7 @@ export type SettingsSection =
   | 'agents'
   | 'general'
   | 'shortcuts'
+  | 'guide'
   | 'about';
 
 interface SettingsTarget {

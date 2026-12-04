@@ -1,6 +1,6 @@
 ---
 title: Phones & tablets
-description: Using Termwire on iPhone, iPad and Android — the phone and tablet layouts, the terminal key bar, locking, and what differs from desktop.
+description: 'Using Termwire on iPhone, iPad and Android: the phone and tablet layouts, the terminal key bar, locking, and what differs from desktop.'
 ---
 
 # Phones & tablets
@@ -42,7 +42,7 @@ Mobile systems suspend apps in the background, which drops network connections. 
 - **Android:** while at least one session or port forward is open, Termwire runs a foreground service with a persistent notification ("1 connection is open"). Tapping it returns to the app; it disappears when the last connection closes. On Android 13 and newer, allow notifications for the service to be shown.
 - **iOS and iPadOS:** the app asks the system for extra background time when it leaves the foreground. iOS still suspends it after a short while, so long-running work is best done in a [Mosh](/guide/mosh) session, which survives suspension and network changes.
 
-This only helps when **Lock when the app is in the background** is turned off — locking closes all sessions. Decide per device which matters more to you.
+This only helps when **Lock when the app is in the background** is turned off; locking closes all sessions. Decide per device which matters more to you.
 
 ::: info New on mobile
 The Android Keystore integration, the keep-alive service and screen privacy are new and have not yet been tested on many real devices. Please [report problems](https://github.com/DavidNiessen/termwire/issues) with your device model and OS version.
@@ -67,7 +67,7 @@ The Android Keystore integration, the keep-alive service and screen privacy are 
 | AI agents (MCP)          | Desktop only                                                      |
 | Language servers         | Desktop only; the editor keeps its built-in language features     |
 
-Everything else — SSH, SFTP, Mosh, Telnet, port forwarding, split panes, the editor and the project explorer, snippets, sync and pairing, session logs and cloud inventory — works the same.
+Everything else (SSH, SFTP, Mosh, Telnet, port forwarding, split panes, the editor and the project explorer, snippets, sync and pairing, session logs and cloud inventory) works the same.
 
 ## Serial consoles on Android
 
@@ -78,5 +78,7 @@ Termwire has its own drivers for USB CDC-ACM devices and for FTDI, Silicon Labs 
 iPhone and iPad cannot use USB serial adapters: iOS lets apps talk only to accessories certified for Apple's MFi program, and serial adapters are not among them.
 
 ## Getting your vault onto the phone
+
+There is no account to sign in to: the phone needs a copy of the vault you already have. Don't create a new vault on the phone; it would start empty and never merge with your other one. [Using several devices](/basics/devices) explains the options in plain words.
 
 The quickest way is [pairing](/guide/sync#pair-a-new-device): on your computer open **Settings → Sync & backup → Pair a device**, then on the phone choose **I already have a vault → Pair with another device** and scan the QR code. Both devices must be on the same Wi-Fi; the vault is copied directly between them. On iOS, allow Termwire to find devices on the local network when asked.

@@ -5,7 +5,7 @@ description: How Termwire replicates the vault through untrusted user-owned stor
 
 # Sync protocol
 
-The `sync` crate replicates a vault through **storage the user owns** — a synced folder, WebDAV, an S3-compatible bucket, or a Git branch. The storage is treated as **untrusted**: it may read, delete, replay or modify anything it stores.
+The `sync` crate replicates a vault through **storage the user owns**: a synced folder, WebDAV, an S3-compatible bucket, or a Git branch. The storage is treated as **untrusted**: it may read, delete, replay or modify anything it stores.
 
 ## Layers
 
@@ -34,7 +34,7 @@ body  = { vault, device, counter, kind, prev = SHA-256(previous file of this dev
 
 ## Integrity checks
 
-For each device, the engine remembers the newest verified `(counter, hash)`. While syncing it reports — and does not apply anything suspicious from that device:
+For each device, the engine remembers the newest verified `(counter, hash)`. While syncing it reports, and does not apply, anything suspicious from that device:
 
 | Issue        | Meaning                                                                                           |
 | ------------ | ------------------------------------------------------------------------------------------------- |
@@ -112,7 +112,7 @@ A → B  DONE
 B → A  ACK
 ```
 
-The ops are the vault's own sealed operations — the same format as sync segments and `.termwire` exports, still encrypted with the vault key — so B becomes a replica of the same vault (same vault id, its own device id) that can sync with A through any target later. Only syncable operations are sent: data marked device-local (device-local secrets and settings, such as each device's sync targets and their credentials) never leaves A, except the sync target secret the app includes explicitly.
+The ops are the vault's own sealed operations (the same format as sync segments and `.termwire` exports, still encrypted with the vault key), so B becomes a replica of the same vault (same vault id, its own device id) that can sync with A through any target later. Only syncable operations are sent: data marked device-local (device-local secrets and settings, such as each device's sync targets and their credentials) never leaves A, except the sync target secret the app includes explicitly.
 
 B treats everything as untrusted, also after authentication: frames are at most 1 MiB, the manifest at most 256 KiB and the transfer at most 256 MiB (10 million ops), checked before allocating; the vault id must match the QR payload; byte and op counts must match the manifest exactly; duplicate ops are refused; the data counts only after `DONE`. Building the replica authenticates every op with the vault key, and nothing is stored if any check fails.
 

@@ -530,3 +530,23 @@ export const useApp = create<AppState>()(
     },
   ),
 );
+
+let clearing = false;
+
+/**
+ * Empties the tab list because the vault locked or another one opened. Subscribers can tell
+ * this from the user closing their tabs with `clearingTabs()` (it holds while they are called).
+ */
+export function clearTabs(): void {
+  clearing = true;
+  try {
+    useApp.setState({ tabs: [], activeTab: VAULT_TAB, selected: null, closedTabs: [] });
+  } finally {
+    clearing = false;
+  }
+}
+
+/** Whether the tab list is being emptied by `clearTabs` (not by the user). */
+export function clearingTabs(): boolean {
+  return clearing;
+}

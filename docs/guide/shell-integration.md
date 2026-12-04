@@ -1,0 +1,107 @@
+---
+title: Shell integration
+description: 'The few lines of shell script that let Termwire tell prompts, commands and output apart: what it enables, how it loads into local shells and SSH sessions without changing your dotfiles, how to see exactly what runs, and how to turn it off.'
+---
+
+# Shell integration
+
+**Shell integration** is a few lines of shell script that tell Termwire where each prompt, command and output starts, and which folder the shell is in. Most of what makes Termwire's terminal more than a plain terminal builds on it: command blocks, exit codes, background jobs, the history list at the prompt and the best suggestions.
+
+It is on by default. Local shells load it by themselves; over SSH, Termwire asks once per host. Nothing is installed or changed on the server, and your dotfiles are left alone.
+
+## What it gives you
+
+- [Command blocks](/guide/command-blocks), with each command's **exit status** and **duration**, and notifications when long commands finish.
+- [Background jobs](/guide/background-jobs) pinned with a stop button, and background output kept out of your prompt.
+- The [Termwire prompt](/guide/prompt-and-history#prompt) with its chips, the [command history](/guide/prompt-and-history#command-history) list at the prompt, [fixes for mistyped commands](/guide/prompt-and-history#mistyped-commands) and the context bar.
+- The best [autocomplete](/guide/autocomplete): where your input starts, which folder you are in, and when a command is running. Also [syntax highlighting](/guide/autocomplete#syntax-highlighting) of the command line and [editing the command like text](/guide/autocomplete#edit-the-command-like-text).
+- The **working directory**: new tabs and splits open in it, [dropped files](/guide/terminal#drop-files-to-upload) upload to it, and the [tab title](/guide/terminal#tabs) can show it.
+- The `tw` command for [opening files](/guide/opening-files) from the prompt, also over SSH.
+- Safety checks: [saved passwords](/guide/terminal#password-prompts) are only typed while a command runs, [triggers](/guide/terminal#triggers) never match the prompt or your command line, `#` questions for the [AI](/guide/terminal#ai-in-the-terminal) only count at a real prompt, and closing a tab in which a command still runs asks first.
+
+## Local shells
+
+On desktop, local shells load it automatically when they start, whichever [terminal profile](/guide/terminal#terminal-profiles) starts them: PowerShell (5.1 and 7), cmd, bash (Git Bash included), zsh and fish. Termwire passes the script when it starts the shell (bash's `--rcfile`, a temporary `ZDOTDIR` for zsh that reads your own startup files, fish's `--init-command`), so your dotfiles are not changed.
+
+- A profile whose arguments already run a script or command (e.g. `bash -c …` or `pwsh -File …`) starts without it. A PowerShell `-Command` (like Developer PowerShell's) is kept, and the integration runs after it.
+- **WSL** shells run inside Linux, so Termwire types the loader at the first prompt instead, as it does over SSH, and completes paths in the distribution (`/mnt/c/…` and `\\wsl.localhost\<name>\…`).
+- **cmd** has no script: Termwire adds the marks to its `PROMPT`, which gives the working directory and prompt marks. cmd reports neither command lines nor exit codes, so it has no command blocks.
+
+## SSH sessions
+
+SSH sessions follow the host's **Shell integration** setting, in the host's SSH settings (also on a group, so hosts can inherit it):
+
+| Setting                                     | What happens                                      |
+| ------------------------------------------- | ------------------------------------------------- |
+| **Default (ask)** / **Ask when connecting** | Termwire asks once the shell's first prompt shows |
+| **On**                                      | Loaded on every connection, without asking        |
+| **Off**                                     | Never loaded                                      |
+
+### The question
+
+With **Ask**, a dialog **Enable shell integration for _host_?** appears once the shell's first prompt shows:
+
+- **Enable** keeps **On** for the host and loads it right away.
+- **Not for this host** keeps **Off**.
+- Closing the dialog keeps asking on the next connection.
+- A quick connection (`ssh user@host` without a saved host) asks every time, and the answer (**Enable** or **Not now**) applies to that session only.
+- Nothing is asked when the shell has integration already, from your own dotfiles.
+
+### See exactly what runs
+
+Click **Show what runs** in the dialog to see, before you agree, everything Termwire would send to the shell. Choose the shell (bash, zsh, fish or PowerShell) at the top; for each you see:
+
+1. **the line typed at the prompt** (its echo is hidden): it turns echo off, reports which shell is running and reads the script for that shell;
+2. **the integration script** it then reads (sent as base64 lines, shown decoded) and runs in the same shell.
+
+Each has a copy button, so you can read the script in an editor or keep it for your own dotfiles.
+
+## Load it into one session
+
+Whatever the settings say, the command palette (<kbd>Mod</kbd>+<kbd>K</kbd>; <kbd>Mod</kbd> is <kbd>⌘</kbd> on macOS, <kbd>Ctrl</kbd> elsewhere) loads it into the session you are in: **Enable command blocks in this session**. Run it at a shell prompt, while no command runs and the command line is empty. It works with bash, zsh, fish, PowerShell and cmd.
+
+## Turn it off
+
+- **Everywhere**: turn off **Shell integration** in **Settings → Terminal → Command blocks**. New local shells start without it, and nothing is loaded over SSH or into WSL.
+- **For one host or group**: set its **Shell integration** to **Off**.
+
+## Load it from your dotfiles
+
+To have it permanently on a server, source the [script for your shell](https://github.com/DavidNiessen/termwire/tree/main/crates/term-intel/scripts) from your remote dotfile (in PowerShell, dot-source it from `$PROFILE`). It only activates when `TERMWIRE_SHELL_INTEGRATION` is set, which Termwire sends with every SSH session, so it does nothing in other terminals. Termwire then sees that the shell has integration already and does not ask.
+
+This is also the way for a PowerShell with a prompt of your own, which Termwire cannot recognize (see below).
+
+## How loading works
+
+At the shell's prompt Termwire types a one-line loader that turns echo off, asks the shell which one it is (bash, zsh, fish or PowerShell), reads the script for that shell and runs it in the shell you are in.
+
+- The shell is not restarted, the login message stays, and nothing on the server is installed or changed.
+- Its echo is hidden, what you type meanwhile waits until the integration's prompt appears, and it is never typed into a line you have started.
+- At a PowerShell prompt (`PS …>`, Windows PowerShell or `pwsh` on any system) it types a PowerShell loader instead, and at a cmd prompt (`C:\…>`) it adds the marks to the prompt with `prompt`. PowerShell is recognised by that default prompt; with a prompt of your own, load the script from your profile.
+- PowerShell keeps the loader line in its history.
+
+## Supported shells
+
+| Shell      | Versions                             | Notes                                                                                      |
+| ---------- | ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| bash       | 4.4 and later                        | Git Bash included. [Background jobs](/guide/background-jobs#shells-and-versions) need 5.1. |
+| zsh        | 5.1 and later                        |                                                                                            |
+| fish       | 3.1 and later                        | fish 4 marks its prompts itself, without background jobs and background blocks.            |
+| PowerShell | Windows PowerShell 5.1, PowerShell 7 | In a console window (not the ISE); several features need PSReadLine (loaded by default).   |
+| cmd        | any                                  | Prompt marks and working directory only; no command blocks.                                |
+
+## Details
+
+What the scripts do:
+
+- They mark prompts, command lines and output with `OSC 133` and `OSC 633` sequences, and report the working directory with `OSC 7`. Each command line carries the session's nonce (the value of `TERMWIRE_SHELL_INTEGRATION`), so other output cannot fake one.
+- With the Termwire prompt (`TERMWIRE_PROMPT`), they replace the shell's prompt with two empty lines and report what the chips show.
+- Over SSH (`TERMWIRE_LIST`), they report the names in the working directory at a prompt (at most 500), for completing file names where the server has no SFTP.
+- They report the running [background jobs](/guide/background-jobs), and bind a few keys that no keyboard sends, for drawing the prompt again under background output, stopping a job and adding a line with <kbd>Shift</kbd>+<kbd>Enter</kbd>.
+- In PowerShell they turn PSReadLine's own predictions off for the session (Termwire shows its own inline suggestion), bind <kbd>Alt</kbd>+<kbd>Enter</kbd> to `AddLine` unless you bound it yourself, and run a trailing `&` as `Start-Job` in Windows PowerShell 5.1.
+- They define `termwire-open`, and `tw` as a short name for it unless a `tw` command exists already, for [opening files](/guide/opening-files) in Termwire.
+- They are safe to load twice, and do nothing unless `TERMWIRE_SHELL_INTEGRATION` is set.
+
+The [local AI](/guide/local-ai) is told which shell a tab's profile runs.
+
+See also: [Command blocks](/guide/command-blocks) · [Hosts & groups](/guide/hosts-and-groups) · [The terminal](/guide/terminal)

@@ -55,4 +55,4 @@ New dependencies must use a license compatible with GPL-3.0-or-later; `cargo den
 
 ## Governance
 
-Maintainers review and merge pull requests, triage issues, cut releases and handle security reports. Larger changes — new protocols, storage format changes, cryptography, new network-facing features — start as an Architecture Decision Record and need maintainer approval. See [`GOVERNANCE.md`](https://github.com/DavidNiessen/termwire/blob/main/GOVERNANCE.md).
+Maintainers review and merge pull requests, triage issues, cut releases and handle security reports. Larger changes (new protocols, storage format changes, cryptography, new network-facing features) start as an Architecture Decision Record and need maintainer approval. See [`GOVERNANCE.md`](https://github.com/DavidNiessen/termwire/blob/main/GOVERNANCE.md).

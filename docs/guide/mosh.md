@@ -1,21 +1,27 @@
 ---
 title: Mosh
-description: Use the built-in Mosh client for sessions that survive network changes, roaming and sleep — bootstrapped over SSH, no mosh-client binary required.
+description: Use the built-in Mosh client for sessions that survive network changes, roaming and sleep, bootstrapped over SSH, no mosh-client binary required.
 ---
 
 # Mosh
 
-[Mosh](https://mosh.org/) (mobile shell) keeps a session alive when your network changes — switching from Wi-Fi to mobile data, closing the laptop lid, roaming between access points. Termwire contains a **native Mosh client** written in Rust, wire-compatible with `mosh-server` 1.3 and 1.4. You do not need to install `mosh-client` locally.
+[Mosh](https://mosh.org/) (mobile shell) keeps a session alive when your network changes: switching from Wi-Fi to mobile data, closing the laptop lid, roaming between access points. Termwire contains a **native Mosh client** written in Rust, wire-compatible with `mosh-server` 1.3 and 1.4. You do not need to install `mosh-client` locally.
+
+## Turn on Mosh for a host
+
+1. Make sure `mosh-server` is installed on the server and UDP is allowed (see [Requirements](#requirements)).
+2. Open the host (or a group, for all its hosts) and turn on **Use Mosh** in the **Mosh** card.
+3. Connect as usual. Termwire logs in over SSH, starts `mosh-server`, and switches to Mosh.
 
 ## Requirements
 
 - `mosh-server` installed on the host (`apt install mosh`, `dnf install mosh`, `brew install mosh` …).
-- UDP traffic to the server allowed — by default `mosh-server` picks a port between 60000 and 61000.
+- UDP traffic to the server allowed, by default `mosh-server` picks a port between 60000 and 61000.
 - Working SSH access: Mosh starts through SSH.
 
-## Enabling Mosh
+## Server command
 
-In the host (or group) editor, enable **Use Mosh**. Optionally change the **server command**; the default is:
+Optionally change the **Server command** in the **Mosh** card; the default is:
 
 ```bash
 mosh-server new -s -l LANG=en_US.UTF-8
@@ -23,7 +29,7 @@ mosh-server new -s -l LANG=en_US.UTF-8
 
 ## How a Mosh session starts
 
-1. Termwire connects over SSH as usual — with your keys, jump hosts, proxy and host-key checks.
+1. Termwire connects over SSH as usual: with your keys, jump hosts, proxy and host-key checks.
 2. It runs the server command, which prints `MOSH CONNECT <port> <key>` and detaches.
 3. The SSH connection is no longer needed; the session continues over **UDP**, encrypted and authenticated with **AES-128-OCB3** using the session key from step 2.
 
@@ -36,4 +42,6 @@ mosh-server new -s -l LANG=en_US.UTF-8
 
 ## Limitations
 
-Mosh carries an interactive terminal only. Port forwarding, agent forwarding and SFTP need an SSH connection — use a regular SSH tab or a [file explorer tab](/guide/sftp) for those. Scrollback is what Termwire's terminal has received; Mosh itself does not resend history.
+Mosh carries an interactive terminal only. Port forwarding, agent forwarding and SFTP need an SSH connection; use a regular SSH tab or a [file explorer tab](/guide/sftp) for those. Scrollback is what Termwire's terminal has received; Mosh itself does not resend history.
+
+**See also:** [Hosts & groups](/guide/hosts-and-groups) · [Jump hosts & proxies](/guide/jump-hosts-and-proxies)

@@ -5,12 +5,12 @@ description: Open serial consoles over USB adapters and console cables with conf
 
 # Serial consoles
 
-Connect to network gear, single-board computers, microcontrollers and servers over a **serial console** — a USB-to-serial adapter, a USB console port or a built-in COM port.
+Connect to network gear, single-board computers, microcontrollers and servers over a **serial console**: a USB-to-serial adapter, a USB console port or a built-in COM port. You need this when a device has no network access yet, or to reach its console when the network is down.
 
 ## Opening a console
 
 1. In the **Hosts** view, click **Serial** in the toolbar.
-2. **Choose a port** from the list — USB adapters show their vendor and product — or **enter a device path** such as `/dev/ttyUSB0`, `/dev/tty.usbserial-1410` or `COM3`. On Android, pick the adapter from the list.
+2. **Choose a port** from the list (USB adapters show their vendor and product) or **enter a device path** such as `/dev/ttyUSB0`, `/dev/tty.usbserial-1410` or `COM3`. On Android, pick the adapter from the list.
 3. Set the line parameters and connect.
 
 | Setting      | Typical value  | Options                                       |
@@ -49,7 +49,7 @@ Android phones and tablets with USB host support (nearly all of them; you may ne
 - **Permission:** the first time you connect, Android asks whether Termwire may use the USB device. The permission lasts until the adapter is unplugged.
 - **Settings an adapter cannot do** (for example flow control on a CH340, or 5 data bits on an FTDI chip) are refused when you connect, with a message saying why, instead of being silently ignored. Older PL2303 chips round non-standard baud rates to the nearest standard one.
 - **Unplugging** the adapter ends the session.
-- As for other sessions, keep the app open or turn off **Lock when the app is in the background** — see [Phones & tablets](/guide/mobile#staying-connected-in-the-background).
+- As for other sessions, keep the app open or turn off **Lock when the app is in the background**; see [Phones & tablets](/guide/mobile#staying-connected-in-the-background).
 
 ::: info New on Android
 USB serial on Android is new and has not yet been tested with many adapters and devices. Please [report problems](https://github.com/DavidNiessen/termwire/issues) with the adapter's chip and your device model.
@@ -58,3 +58,5 @@ USB serial on Android is new and has not yet been tested with many adapters and 
 ## Logging
 
 Serial sessions are recorded to [encrypted session logs](/guide/session-logs), which is useful for keeping a record of console work on network equipment.
+
+**See also:** [Telnet](/guide/telnet) · [Session logs](/guide/session-logs) · [Installation](/guide/installation#security-keys-and-serial-ports)

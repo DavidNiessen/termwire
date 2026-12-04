@@ -765,7 +765,22 @@ export function LockScreen({
           {extra ? (
             <RestoreOrPair mode={extra} onDone={onChange} onBack={() => setExtra(null)} />
           ) : mode === 'create' ? (
-            <CreateForm status={status} onChange={onChange} />
+            <>
+              <CreateForm status={status} onChange={onChange} />
+              {creating ? (
+                // A second device needs the same vault, not a new one: two vaults never merge.
+                <p className="text-muted mt-4 text-center text-[13px] text-pretty">
+                  {t('lock.otherDeviceHint')}{' '}
+                  <button
+                    type="button"
+                    className="text-accent-text font-bold hover:underline"
+                    onClick={() => setExtra('pair')}
+                  >
+                    {t('lock.otherDevicePair')}
+                  </button>
+                </p>
+              ) : null}
+            </>
           ) : (
             <UnlockForm status={status} onChange={onChange} />
           )}

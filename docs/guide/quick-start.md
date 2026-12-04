@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: Create your encrypted vault, add a host, verify its host key and connect — then generate a key and install it on the server.
+description: Create your encrypted vault, add a host, verify its host key and connect, then generate a key and install it on the server.
 ---
 
 # Quick start
@@ -15,13 +15,17 @@ On first launch Termwire asks you to **Create your vault**. The vault is the enc
 2. Choose a **master password** of at least 8 characters. A long passphrase is best; the strength meter helps.
 3. Optionally enable **Unlock with Windows Hello** (Windows), **Unlock with Touch ID** (macOS) or **Unlock with this device** (Linux, iPhone/iPad, Android). On Windows and macOS this creates a key in the TPM or Secure Enclave and asks for your face, fingerprint or device PIN/password to confirm; on the other platforms it keeps an unlock key in the system key store.
 
-You need at least one of the two: a master password, or device unlock. Later, in **Settings → Security**, you can add a short **PIN**, **security keys / passkeys**, **two-factor unlock** (password and security key together) or, if you accept the risk, **auto-unlock** — see [The vault](/concepts/vault#unlocking).
+You need at least one of the two: a master password, or device unlock. Later, in **Settings → Security**, you can add a short **PIN**, **security keys / passkeys**, **two-factor unlock** (password and security key together) or, if you accept the risk, **auto-unlock**; see [The vault](/concepts/vault#unlocking).
 
 ::: warning There is no password recovery
 Nobody, including the Termwire developers, can recover a forgotten master password. Keep a second unlock method (Windows Hello / Touch ID, a security key, another synced device) or an [encrypted backup](/guide/sync#encrypted-backups).
 :::
 
-Already use Termwire on another device? Choose **I already have a vault** to [pair this device](/guide/sync#pair-a-new-device) or restore a `.termwire` backup.
+::: tip Already use Termwire on another device?
+Don't create a vault: choose **Pair this device instead** (or **Pair with another device**) to [copy your vault over](/basics/devices), or **Restore from backup** for a `.termwire` file. A newly created vault starts empty and never merges with your other one.
+:::
+
+Once the vault is open, Termwire shows a short tour of the basics. You can take it again any time from **Settings → Guide**.
 
 ## 2. Add a host
 
@@ -31,7 +35,7 @@ Open the **Hosts** section of the vault and choose **New host**:
 - **Port**: `22` unless your server uses another one.
 - **Username** and, if you use one, a **password** (stored encrypted in your vault).
 
-Changes are saved automatically. To bring in many hosts at once, use **Import** — for example from `~/.ssh/config` — see [Importing](/guide/importing).
+Changes are saved automatically. To bring in many hosts at once, use **Import**, for example from `~/.ssh/config`; see [Importing](/guide/importing).
 
 ::: tip Quick connect
 You do not have to save a host first. Type into the search field at the top of the Hosts view (or in a new tab) using familiar syntax, then press <kbd>Enter</kbd>:
@@ -64,12 +68,13 @@ If a known server ever presents a _different_ key, Termwire blocks the connectio
 2. Choose **Install on host…** and select your server. Termwire appends the public key to `~/.ssh/authorized_keys` with safe permissions.
 3. Edit the host and add the key under **Keys**. You can now remove the stored password.
 
-Prefer hardware? Create a **FIDO2 security key** or a **device key** instead — see [SSH keys & hardware keys](/guide/keys).
+Prefer hardware? Create a **FIDO2 security key** or a **device key** instead; see [SSH keys & hardware keys](/guide/keys).
 
 ## 5. Keep going
 
 - Press <kbd>Mod</kbd>+<kbd>K</kbd> for the command palette (<kbd>Mod</kbd> is <kbd>⌘</kbd> on Apple devices and <kbd>Ctrl</kbd> elsewhere). All shortcuts are listed in [Keyboard shortcuts](/guide/keyboard-shortcuts).
-- <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the terminal, or run `tw open FILE`, to open it in the [editor](/guide/editor) beside the terminal — on this device or on the server you are connected to.
+- <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the terminal, or run [`tw FILE`](/guide/opening-files), to open it in the [editor](/guide/editor) beside the terminal, on this device or on the server you are connected to.
+- End a long command with `&` to keep it running while you work: it is [pinned at the top right](/guide/background-jobs) of the terminal with a stop button.
 - Show the [project explorer](/guide/files) with the **Project explorer** button at the left of the tab bar: it follows the folder the terminal is in, with search, git changes you can stage and commit, problems and an outline.
 - Organize hosts in [groups](/concepts/groups-and-inheritance) so they share settings such as the username or a jump host.
 - Open a **file explorer** tab (the **▾** next to **+**) to [transfer files](/guide/sftp).

@@ -201,7 +201,7 @@ const serviceName = computed(() => SERVICES[service.value]);
           <div class="text">
             <h3><SquareTerminal :size="18" /> Every protocol</h3>
             <p>
-              SSH, SFTP, Mosh, Telnet, serial consoles and a local shell. Mosh is built in — no
+              SSH, SFTP, Mosh, Telnet, serial consoles and a local shell. Mosh is built in, with no
               external binary.
             </p>
           </div>

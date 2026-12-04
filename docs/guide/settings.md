@@ -1,0 +1,55 @@
+---
+title: Settings
+description: Where to find Termwire's settings, how to search them, which settings travel with your vault to other devices, the app language, tabs and notifications, and the in-app guide.
+---
+
+# Settings
+
+Open **Settings** from the sidebar, with <kbd>Mod</kbd>+<kbd>,</kbd>, or from the command palette (<kbd>Mod</kbd> is <kbd>⌘</kbd> on Apple devices and <kbd>Ctrl</kbd> elsewhere). On phones, Settings is a tab of its own at the bottom of the screen.
+
+## Find a setting
+
+The **Search settings** field at the top of the settings sidebar searches every section at once: type "font", "lock" or "bell" and only the settings whose name or description matches stay visible, grouped by section. <kbd>Esc</kbd> clears the search.
+
+## The sections
+
+| Section           | What you set there                                                                                                          | Details                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| **Appearance**    | Themes, colours, fonts, backgrounds, glass, pane dimming                                                                    | [Themes & appearance](/guide/appearance)                                 |
+| **Terminal**      | Suggestions, command blocks, prompt, cursor, scrollback, profiles, output highlighting, tmux, paste guard, default terminal | [The terminal](/guide/terminal), [Command blocks](/guide/command-blocks) |
+| **Editor**        | Font, tabs and indentation, auto save, Vim mode, file names in terminals, file associations, language servers               | [The editor](/guide/editor)                                              |
+| **General**       | Language, reopening tabs, tab titles, notifications, the bell                                                               | [below](#general)                                                        |
+| **Shortcuts**     | Every keyboard shortcut, and changing it                                                                                    | [Keyboard shortcuts](/guide/keyboard-shortcuts)                          |
+| **Local AI**      | The on-device model for turning plain language into commands                                                                | [Local AI](/guide/local-ai)                                              |
+| **AI agents**     | Letting AI tools work with your hosts over MCP, with your approval                                                          | [AI agents](/guide/ai-agents)                                            |
+| **Security**      | Unlock methods, auto-lock, recovery codes, session logs, vault key rotation, deleting the vault                             | [The vault](/concepts/vault)                                             |
+| **Sync & backup** | Sync targets, pairing a device, encrypted backups                                                                           | [Sync, backup & pairing](/guide/sync)                                    |
+| **Guide**         | The in-app tour                                                                                                             | [below](#the-in-app-guide)                                               |
+| **About**         | Version, updates, source code                                                                                               |                                                                          |
+
+## Which settings travel to your other devices
+
+Settings are stored encrypted in your vault. Most of them are part of the vault itself, so they [sync](/guide/sync) to your other devices with everything else: appearance, terminal and editor settings, shortcuts, security preferences such as the auto-lock time.
+
+Some belong to one device and never leave it:
+
+- the **language** of the app;
+- **unlock methods** (master password, Windows Hello / Touch ID, PIN, security keys);
+- **terminal profiles** (the shells installed on this computer) and installed **language servers**;
+- the **tabs to reopen** and their saved output;
+- the credentials of this device's **sync targets**.
+
+## General
+
+- **Language**: English or German. By default Termwire follows your system's language.
+- **Reopen tabs on start**: after you unlock, the terminal tabs and splits that were open come back. With **Keep their output**, each reopened terminal also shows the blocks of its last session (the newest 5000 lines) above the new one, under a "Restored from the session of …" line. Both are kept encrypted in this device's vault.
+- **Tab title**: what a terminal tab is called: the host or profile name, the working directory, the title the shell sets, or the running program. A tab you renamed keeps its name.
+- **Notifications from programs**: lets programs raise a notification with `OSC 9` or `OSC 777`, such as `printf '\e]9;Build done\a'`.
+- **Notify when long commands finish**: when a command that ran at least this many seconds finishes while you are in another tab or app. `0` turns it off.
+- **Bell**: a flash, a sound or nothing when a program rings the terminal bell.
+
+## The in-app guide
+
+Termwire shows a short tour the first time you unlock a new vault: what the vault is, how to get it onto another device, and the features that are easy to miss, such as [`tw`](/guide/opening-files) and [background jobs](/guide/background-jobs). A vault that is already in use gets a short notice with an **Open guide** button instead.
+
+To see it again, open **Settings → Guide**: **Take the tour** starts from the beginning, and each chapter can be opened on its own. The command palette has **Open the guide** too. In the tour, **Next** / **Back** or <kbd>←</kbd> / <kbd>→</kbd> move between chapters, and each chapter has a button that takes you where it happens and a link to [the basics](/basics/) in these docs.
