@@ -129,9 +129,8 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         function __sshc_postexec --on-event fish_postexec
             printf '\e]133;D;%s\a' $status
         end
-        # A key the app sends to redraw the prompt under background output (fish 3 only).
+        # A key the app sends to stop a background job (fish 3 only).
         for m in default insert
-            bind -M $m \e\[2425~ 'commandline -f repaint'
             bind -M $m \e\[2428~ __sshc_stop
         end
     end
@@ -151,7 +150,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             __sshc_list
             __sshc_ctx
             if not string match -qr '^[4-9]' -- $version
-                printf '\e]133;A\a\e]633;P;Redraw=prompt\a'
+                printf '\e]133;A\a'
                 __sshc_jobs
             end
             # Alt+Enter (the app's Shift+Enter) adds a line.

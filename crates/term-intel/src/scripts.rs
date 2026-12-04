@@ -28,6 +28,11 @@ pub const LIST_VAR: &str = "TERMWIRE_LIST";
 /// prompt with an empty line above the line typed on, and report what the chips show
 /// (`OSC 633;P;User=…`, `Host=`, `Venv=`, `Conda=`, `Kube=`, `GitChanges=`).
 pub const PROMPT_VAR: &str = "TERMWIRE_PROMPT";
+/// Set when Termwire edits the command line itself (with block rendering): the bash and zsh
+/// scripts mark each drawing of the prompt (`OSC 133;P;k=i`), report `OSC 633;P;Editor=1`, and
+/// bind the keys that take what was typed ahead into the shell's line (`OSC 633;P;Line=…`) and
+/// empty the line before a command is sent.
+pub const EDITOR_VAR: &str = "TERMWIRE_EDITOR";
 
 /// Whether `nonce` can be used as a session nonce: 16 to 64 ASCII letters and digits (the
 /// scripts drop every other character).
@@ -51,6 +56,8 @@ pub struct ScriptOptions {
     pub list: bool,
     /// Termwire draws the prompt ([`PROMPT_VAR`]).
     pub prompt: bool,
+    /// Termwire edits the command line ([`EDITOR_VAR`]).
+    pub editor: bool,
 }
 
 /// [`script_with_nonce`], with `options` set as variables before the script.
@@ -66,6 +73,9 @@ pub fn script_for(shell: Shell, nonce: &str, options: ScriptOptions) -> String {
     }
     if options.prompt {
         vars.push((PROMPT_VAR, "1"));
+    }
+    if options.editor {
+        vars.push((EDITOR_VAR, "1"));
     }
     let set = match shell {
         Shell::Bash | Shell::Zsh => {
@@ -527,6 +537,7 @@ mod tests {
                 ScriptOptions {
                     list: true,
                     prompt: true,
+                    editor: true,
                 },
             );
             assert!(
@@ -572,24 +583,26 @@ mod tests {
             ZSH
         );
         assert_eq!(script_with_nonce(Shell::Cmd, crate::test_nonce()), "");
-        // Listings and Termwire's prompt are switched on with variables before the script.
-        let both = ScriptOptions {
+        // Listings, Termwire's prompt and its line editor are switched on with variables
+        // before the script.
+        let all = ScriptOptions {
             list: true,
             prompt: true,
+            editor: true,
         };
         let n = crate::test_nonce();
         assert_eq!(
-            script_for(Shell::Bash, n, both),
+            script_for(Shell::Bash, n, all),
             format!(
-                "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1\n{}",
+                "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1 {EDITOR_VAR}=1\n{}",
                 compact(BASH)
             )
         );
-        assert!(script_for(Shell::Fish, n, both).starts_with(&format!(
-            "set -gx {ENABLE_VAR} {n}; set -gx {LIST_VAR} 1; set -gx {PROMPT_VAR} 1\n"
+        assert!(script_for(Shell::Fish, n, all).starts_with(&format!(
+            "set -gx {ENABLE_VAR} {n}; set -gx {LIST_VAR} 1; set -gx {PROMPT_VAR} 1; set -gx {EDITOR_VAR} 1\n"
         )));
-        assert!(script_for(Shell::PowerShell, n, both).starts_with(&format!(
-            "$env:{ENABLE_VAR} = '{n}'; $env:{LIST_VAR} = '1'; $env:{PROMPT_VAR} = '1'\n"
+        assert!(script_for(Shell::PowerShell, n, all).starts_with(&format!(
+            "$env:{ENABLE_VAR} = '{n}'; $env:{LIST_VAR} = '1'; $env:{PROMPT_VAR} = '1'; $env:{EDITOR_VAR} = '1'\n"
         )));
         let l = local_launch(
             Shell::Bash,

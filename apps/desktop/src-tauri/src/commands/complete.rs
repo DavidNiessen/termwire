@@ -1231,7 +1231,11 @@ pub fn term_integration_bootstrap(
     let prompt = prefs.prompt == crate::prefs::PromptStyle::Termwire;
     bootstrap(
         &sessions.nonce(&session_id).unwrap_or_default(),
-        term_intel::scripts::ScriptOptions { list: ssh, prompt },
+        term_intel::scripts::ScriptOptions {
+            list: ssh,
+            prompt,
+            editor: prefs.block_rendering,
+        },
     )
 }
 
@@ -1486,6 +1490,7 @@ mod tests {
             term_intel::scripts::ScriptOptions {
                 list: false,
                 prompt: true,
+                editor: true,
             },
         );
         assert!(b.start.starts_with(' '));
@@ -1502,7 +1507,11 @@ mod tests {
             assert!(start.len() < 1024, "fits a terminal line");
         }
         let typed = |shell, list| {
-            let options = term_intel::scripts::ScriptOptions { list, prompt: true };
+            let options = term_intel::scripts::ScriptOptions {
+                list,
+                prompt: true,
+                editor: true,
+            };
             let script = term_intel::scripts::script_for(shell, nonce, options);
             script.split_once('\n').unwrap_or_default().1.to_owned()
         };
@@ -1521,8 +1530,9 @@ mod tests {
             // The nonce goes in the script, never in the echoed start line.
             let (set, rest) = decoded.split_once('\n').unwrap_or_default();
             assert!(set.contains(term_intel::scripts::ENABLE_VAR) && set.contains(nonce));
-            // Termwire draws the prompt: the scripts are told so.
+            // Termwire draws the prompt and edits the line: the scripts are told so.
             assert!(set.contains(term_intel::scripts::PROMPT_VAR));
+            assert!(set.contains(term_intel::scripts::EDITOR_VAR));
             assert_eq!(rest, script);
         }
         assert!(!b.start.contains(nonce) && !b.powershell_start.contains(nonce));
