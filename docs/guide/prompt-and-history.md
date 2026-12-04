@@ -67,7 +67,7 @@ Press <kbd>↑</kbd> at an empty prompt and the commands you ran open in a list 
 
 ### Use the shell's own ↑
 
-With a command typed, or in a command of several lines (<kbd>Shift</kbd>+<kbd>Enter</kbd>), <kbd>↑</kbd> moves to the line above, or steps through the history line by line. Where Termwire [edits the line itself](/guide/shell-integration#the-command-line-at-the-prompt) (bash, zsh, fish, and PowerShell 7 on Linux and macOS), that is this session's history; elsewhere it is the shell's own. While a command or a full-screen program runs, <kbd>↑</kbd> and <kbd>Ctrl</kbd>+<kbd>R</kbd> go to it as usual.
+With a command typed, or in a command of several lines (<kbd>Shift</kbd>+<kbd>Enter</kbd>), <kbd>↑</kbd> moves to the line above, or steps through the history line by line. Where Termwire [edits the line itself](/guide/shell-integration#the-command-line-at-the-prompt) (bash, zsh, fish and PowerShell), that is this session's history; elsewhere it is the shell's own. While a command or a full-screen program runs, <kbd>↑</kbd> and <kbd>Ctrl</kbd>+<kbd>R</kbd> go to it as usual.
 
 If you prefer the shell's <kbd>↑</kbd> everywhere, turn off **↑ opens history** in **Settings → Terminal → Suggestions**. <kbd>Ctrl</kbd>+<kbd>R</kbd> still opens the list.
 
