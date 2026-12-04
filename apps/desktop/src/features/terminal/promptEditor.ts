@@ -486,6 +486,18 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         case 'C':
           sent?.from?.dispose();
           sent = null;
+          if (state === 'taking') {
+            // What was typed ahead ran (it had Enter in it): the keys typed since are for the
+            // command, or the next prompt.
+            if (takeTimer) clearTimeout(takeTimer);
+            takeTimer = null;
+            if (queued) {
+              deps.send(queued);
+              typedAhead = true;
+            }
+            queued = '';
+            restore = null;
+          }
           state = 'idle';
           write(p.raw);
           deps.onChange?.();

@@ -269,6 +269,22 @@ describe('attachPromptEditor', () => {
     expect(editor.state()).toBe('idle');
   });
 
+  it('sends the keys typed while it waited for the line on when that line ran', async () => {
+    const { editor, sent } = setup();
+    editor.write(A);
+    // Typed before the prompt was drawn: the shell's.
+    expect(editor.input('ls\r')).toBe(false);
+    editor.write(ZSH_PROMPT.slice(A.length));
+    await settle();
+    expect(editor.state()).toBe('taking');
+    expect(editor.input('pw')).toBe(true);
+    // The shell ran it as it was typed.
+    editor.write(`ls\r\n${C}`);
+    await settle();
+    expect(editor.state()).toBe('idle');
+    expect(sent).toEqual([TAKE_KEY, 'pw']);
+  });
+
   it('takes no prompt for one it edits without the nonce (a program’s output)', async () => {
     const { editor } = setup();
     editor.write(`${A}${OSC('633;P;Editor=1')}${P}Password: ${B}`);
