@@ -127,6 +127,25 @@ describe('block view', () => {
     expect(s.t.buffer.active.getLine(0)?.translateToString(true)).toBe('Welcome');
   });
 
+  it('finds the prompt after Clear-Host through ConPTY, which marks it before it clears', async () => {
+    const moved: number[] = [];
+    const s = setup(8, { conpty: true, moved });
+    // Termwire's prompt in PowerShell: two empty rows (the chips', then a gap), then the line.
+    const prompt = `${A}\r\n\r\n${B}`;
+    await s.write(`Welcome\r\n${prompt}`);
+    await s.write(`ls\r\n${E('ls')}${C}a.txt\r\n${D(0)}${prompt}`);
+    // `clear`: its end and the next prompt's marks first, on rows the clear then empties; the
+    // prompt painted on the cleared screen after them.
+    await s.write(`clear\r\n${E('clear')}${C}${D(0)}${A}${B}`);
+    await s.write('\x1b[?25l\x1b[H\x1b[2J\r\n\r\n\x1b[?25h');
+    const buf = s.t.buffer.active;
+    const b = s.lastBlock();
+    expect(b.command).toBe('');
+    expect([b.prompt.line - buf.baseY, buf.cursorY]).toEqual([0, 2]);
+    expect(moved.at(-1)).toBe(buf.baseY + 2);
+    expect(s.view.window().rows).toBe(3);
+  });
+
   it('shows cards for prompts marked with OSC 633, as PowerShell marks them', async () => {
     const s = setup();
     await s.write(`Welcome\r\n\x1b]633;A\x07PS> \x1b]633;B\x07`);

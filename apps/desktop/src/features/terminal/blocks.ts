@@ -124,6 +124,8 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
   let selected: Block | null = null;
   /** A running block whose rows were cleared: it still has to finish (tab activity). */
   let orphan: Block | null = null;
+  /** The prompt block kept while the screen is erased under its marker (see the `J` handler). */
+  let rescued: Block | null = null;
   let flash: IDecoration | null = null;
   const disposables: IDisposable[] = [];
 
@@ -156,7 +158,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     const old = b.prompt;
     b.prompt = marker;
     marker.onDispose(() => {
-      if (b.prompt !== marker) return;
+      if (b.prompt !== marker || b === rescued) return;
       const i = blocks.indexOf(b);
       if (i >= 0) blocks.splice(i, 1);
       forget(b);
@@ -415,6 +417,9 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     term.parser.registerCsiHandler({ final: 'J' }, (params) => {
       const mode = params[0];
       if (mode === 2 || mode === 3) erased = true;
+      // The prompt being drawn is marked on a row the screen's erase empties (ConPTY passes the
+      // marks on before it paints Clear-Host): it stays, put where the cursor is afterwards.
+      if (mode === 2 && current && !current.output) rescued = current;
       return false;
     }),
   );
@@ -422,6 +427,9 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
     term.onWriteParsed(() => {
       if (!erased) return;
       erased = false;
+      const kept = rescued;
+      rescued = null;
+      if (kept?.prompt.isDisposed && blocks.includes(kept)) anchor(kept, term.registerMarker(0));
       for (const b of [...blocks]) {
         // A prompt being drawn has no output yet; its row may still be empty.
         if (b === current && !b.output) continue;

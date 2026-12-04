@@ -217,6 +217,13 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   let repaintUntil = 0;
   /** The cursor is hidden (ConPTY hides it while it paints), and how often it was hidden. */
   let cursorHidden = false;
+  /** The screen was cleared at the prompt through ConPTY: the prompt is where the cursor ends. */
+  let clearedAtPrompt = false;
+  /**
+   * How tall the last prompt was when the next one was marked (its marks can come before its
+   * rows are drawn, see `clearedAtPrompt`).
+   */
+  let depthAtMark = 0;
   let hides = 0;
   /**
    * The cursor was put at an absolute position since the last write that ended with it shown
@@ -434,6 +441,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   const onMark = (data: string) => {
     if (data.startsWith('A')) {
       promptSeen = true;
+      depthAtMark = promptDepth;
       pendingCapture = true;
       closeBackground();
       release();
@@ -459,6 +467,12 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   disposables.push(
     term.parser.registerCsiHandler({ final: 'J' }, (params) => {
       if (params[0] === 3 && mode() === 'blocks') clear();
+      // ConPTY passes the prompt's marks on at once and paints the screen in its next frame:
+      // after Clear-Host the marks come first, on rows the clear then empties.
+      if (params[0] === 2 && deps.repaints?.()) {
+        const b = deps.tracker.blocks().at(-1);
+        if (b && !b.output && !b.prompt.isDisposed) clearedAtPrompt = true;
+      }
       return false;
     }),
   );
@@ -618,6 +632,14 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       }
       // Not halfway through ConPTY painting the screen (it hides the cursor meanwhile).
       if (!cursorHidden) {
+        if (clearedAtPrompt) {
+          clearedAtPrompt = false;
+          // The line typed on is the cursor's, the rows of the prompt's shape above it.
+          if (current && !current.output && !starting) {
+            shape = { block: current, depth: depthAtMark, offset: buf.cursorX };
+            reanchor();
+          }
+        }
         if (repainting() && placed) {
           // Not the line break after Enter (ConPTY passes it on as a frame of its own, the
           // cursor put on the next line): the prompt has not moved.
