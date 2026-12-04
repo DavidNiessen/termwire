@@ -125,13 +125,15 @@ function send(s: FakeSession, text: string) {
 const OSC = (body: string) => `\x1b]${body}\x07`;
 
 const promptText = (s: FakeSession) =>
-  `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${OSC('133;B')}`;
+  `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${mark(s, 'B')}`;
 /**
  * As the bash and zsh scripts in editor mode (`TERMWIRE_EDITOR=1`): Termwire edits the line,
  * each drawing of the prompt marked where it starts. PowerShell's script has no such mode.
  */
 const editorMode = (s: FakeSession) => !s.screen;
 const editorMark = (s: FakeSession) => (editorMode(s) ? OSC(`633;P;Editor=${s.nonce}`) : '');
+/** A prompt or command mark: OSC 633 from PowerShell's integration, OSC 133 from the others. */
+const mark = (s: FakeSession, kind: string) => OSC(`${s.screen ? '633' : '133'};${kind}`);
 const drawMark = (s: FakeSession) => (editorMode(s) ? OSC('133;P;k=i') : '');
 /** The prompt as it shows (without colours and marks). */
 const visiblePrompt = (s: FakeSession) => `${s.user}@${s.host}:${s.cwd}$ `;
@@ -251,20 +253,20 @@ function drawPrompt(s: FakeSession) {
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
     // PowerShell's script names the shell again after the prompt mark (which forgets it).
-    const marks = `${OSC('133;A')}${s.screen ? OSC('633;P;Shell=powershell') : editorMark(s)}${jobsMark(s)}${lineMarks(s)}`;
+    const marks = `${mark(s, 'A')}${s.screen ? OSC('633;P;Shell=powershell') : editorMark(s)}${jobsMark(s)}${lineMarks(s)}`;
     // What the chips show comes after the prompt mark (git takes a while): in PowerShell once
     // reading the line starts.
     const bash = s.screen ? '' : report;
     const after = s.screen ? report : '';
     out(
       s,
-      `${OSC(`7;file://${s.host}${path}`)}${conpty ? `\r\n\r\n${marks}${bash}` : `${marks}${bash}${drawMark(s)}\r\n\r\n`}${OSC('133;B')}${after}`,
+      `${OSC(`7;file://${s.host}${path}`)}${conpty ? `\r\n\r\n${marks}${bash}` : `${marks}${bash}${drawMark(s)}\r\n\r\n`}${mark(s, 'B')}${after}`,
     );
     return;
   }
   out(
     s,
-    `${OSC(`7;file://${s.host}${path}`)}${OSC('133;A')}${editorMark(s)}${jobsMark(s)}${lineMarks(s)}${drawMark(s)}${promptText(s)}`,
+    `${OSC(`7;file://${s.host}${path}`)}${mark(s, 'A')}${editorMark(s)}${jobsMark(s)}${lineMarks(s)}${drawMark(s)}${promptText(s)}`,
   );
 }
 
@@ -289,10 +291,10 @@ function stopJob(s: FakeSession, payload: string) {
 function drawPromptAgain(s: FakeSession) {
   // Termwire's prompt in editor mode: all of it, from its first row (the chips' rows above).
   if (s.chips && editorMode(s)) {
-    out(s, `\x1b[2A\r${drawMark(s)}\x1b[K\r\n\x1b[K\r\n\x1b[K${OSC('133;B')}${s.line}`);
+    out(s, `\x1b[2A\r${drawMark(s)}\x1b[K\r\n\x1b[K\r\n\x1b[K${mark(s, 'B')}${s.line}`);
     return;
   }
-  out(s, `\r\x1b[K${drawMark(s)}${s.chips ? OSC('133;B') : promptText(s)}${s.line}`);
+  out(s, `\r\x1b[K${drawMark(s)}${s.chips ? mark(s, 'B') : promptText(s)}${s.line}`);
 }
 
 /**
@@ -789,7 +791,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.line = '';
       const exit = ok ? run(s, command, 'root').exit : 1;
       if (!ok) out(s, 'Sorry, try again.\r\nsudo: 1 incorrect password attempt\r\n');
-      out(s, OSC(`133;D;${String(exit)}`));
+      out(s, mark(s, `D;${String(exit)}`));
       prompt(s);
     } else if (ch === '\r' && s.follow) {
       // Typed while `tail -f` runs: it reads nothing.
@@ -811,7 +813,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       const report = (cmd: string) =>
         out(
           s,
-          `${OSC(`633;E;${cmd.replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a')};${s.nonce}`)}${OSC('133;C')}`,
+          `${OSC(`633;E;${cmd.replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a')};${s.nonce}`)}${mark(s, 'C')}`,
         );
       // A command with several lines: bash runs (and reports) them one after the other,
       // PowerShell as one.
@@ -821,7 +823,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (/^tmux\s+-CC\b/.test(line.trim())) {
         // Control mode: the rest of the input goes to the mock tmux.
         s.line = '';
-        out(s, OSC('133;D;0'));
+        out(s, mark(s, 'D;0'));
         // Set before it speaks: the client answers right away.
         s.tmux = new MockTmux((text) => out(s, text), s.user);
         s.tmux.start();
@@ -845,20 +847,20 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         setTimeout(() => {
           if (![...sessions.values()].includes(s)) return;
           framed(s, () => {
-            if (marked) out(s, OSC(`133;D;${String(exit)}`));
+            if (marked) out(s, mark(s, `D;${String(exit)}`));
             prompt(s);
           });
         }, ms);
         continue;
       }
       if (!alive) {
-        if (marked) out(s, OSC(`133;D;${String(exit)}`));
+        if (marked) out(s, mark(s, `D;${String(exit)}`));
         sessions.delete(args.id as string);
         s.channel.onmessage({ type: 'closed', reason: null, error: false });
         return null;
       }
       framed(s, () => {
-        if (marked) out(s, OSC(`133;D;${String(exit)}`));
+        if (marked) out(s, mark(s, `D;${String(exit)}`));
         prompt(s);
       });
     } else if (s.escape) {
@@ -914,7 +916,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     } else if (ch === '\x03' && s.follow) {
       clearInterval(s.follow);
       s.follow = null;
-      out(s, `^C\r\n${OSC('133;D;130')}`);
+      out(s, `^C\r\n${mark(s, 'D;130')}`);
       prompt(s);
     } else if (ch === '\x03') {
       out(s, '^C\r\n');
