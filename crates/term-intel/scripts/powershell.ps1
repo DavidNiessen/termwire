@@ -2,9 +2,9 @@
 # Termwire shell integration for Windows PowerShell 5.1 and PowerShell 7 (opt-in).
 # Emits OSC 633 A/B/C/D (prompt and command marks), E (command line, with the nonce from
 # TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell, Jobs and, once, the aliases and
-# functions the session knows). Safe to load twice. With TERMWIRE_EDITOR=1 (PowerShell 7 with
-# PSReadLine, not on Windows) Termwire edits the command line itself: PowerShell runs what it is
-# sent, and each drawing of the prompt is marked where it starts (OSC 133;P;k=i).
+# functions the session knows). Safe to load twice. With TERMWIRE_EDITOR=1 (with PSReadLine)
+# Termwire edits the command line itself: PowerShell runs what it is sent, and each drawing of
+# the prompt is marked where it starts (OSC 133;P;k=i).
 if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
   $Global:__VpSi = $true
   $Global:__VpHist = -1
@@ -129,14 +129,15 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     $Global:__VpStops = $true
   } catch {}
-  # Termwire edits the line (TERMWIRE_EDITOR=1). Not on Windows, whose console redraws what it
-  # shows on its own. Keys it sends (Ctrl+Alt+Shift+F9, F10, F12): take what was typed ahead
-  # into PSReadLine's line (reported, and taken out of it); put a command into the line (F10,
-  # then the command escaped: `\\` and `\u{code point}`, then BEL); run it (F12) or, when it is
-  # not complete (a brace left open), report it back (`;open`). Enter in PSReadLine's own line
-  # runs nothing: the line is reported to run (`;run`), and Termwire sends it back.
+  # Termwire edits the line (TERMWIRE_EDITOR=1), in a box of its own over the terminal: the
+  # console's screen stays as PowerShell drew it. Keys it sends (Ctrl+Alt+Shift+F9, F10, F12):
+  # take what was typed ahead into PSReadLine's line (reported, and taken out of it); put a
+  # command into the line (F10, then the command escaped: `\\` and `\u{code point}`, then BEL);
+  # run it (F12) or, when it is not complete (a brace left open), report it back (`;open`).
+  # Enter in PSReadLine's own line runs nothing: the line is reported to run (`;run`), and
+  # Termwire sends it back.
   $Global:__VpEditor = $false
-  if ($env:TERMWIRE_EDITOR -eq '1' -and $PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) {
+  if ($env:TERMWIRE_EDITOR -eq '1') {
     function Global:__VpLine([string]$flag) {
       $l = $null
       $c = $null
@@ -185,6 +186,9 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
         else { [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine() }
       }
       $Global:__VpEditor = $true
+      # On Windows the console paints the screen (ConPTY, also on an SSH server): Termwire
+      # writes nothing into it, and leaves the prompt where the console draws it.
+      $Global:__VpPaints = if ([Environment]::OSVersion.Platform -eq 'Win32NT') { ';paints' } else { '' }
     } catch {}
   }
   # `command &` runs it as a job in PowerShell 7. Windows PowerShell 5.1 does not know it: there
@@ -242,7 +246,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     if ($Global:__VpNewline) { $out += "$e]633;P;Newline=alt$a" }
     if ($Global:__VpStops) { $out += __VpJobs }
     if ($Global:__VpEditor) {
-      $out += "$e]633;P;Editor=$($env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', '');keys=ps$a$e]133;P;k=i$a"
+      $out += "$e]633;P;Editor=$($env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', '');keys=ps$Global:__VpPaints$a$e]133;P;k=i$a"
     }
     # Where the lines after the first of a command start (PSReadLine's continuation prompt).
     try { $out += "$e]633;P;Continuation=$(__VpEsc (Get-PSReadLineOption).ContinuationPrompt)$a" } catch {}

@@ -29,7 +29,7 @@ pub const LIST_VAR: &str = "TERMWIRE_LIST";
 /// (`OSC 633;P;User=…`, `Host=`, `Venv=`, `Conda=`, `Kube=`, `GitChanges=`).
 pub const PROMPT_VAR: &str = "TERMWIRE_PROMPT";
 /// Set when Termwire edits the command line itself (with block rendering): the bash, zsh, fish
-/// and PowerShell 7 scripts (PowerShell not on Windows) mark each drawing of the prompt
+/// and PowerShell scripts (PowerShell with PSReadLine) mark each drawing of the prompt
 /// (`OSC 133;P;k=i`), report `OSC 633;P;Editor=<nonce>` (with `;keys=f` or `;keys=ps` where
 /// they bind other keys), and bind the keys that take what was typed ahead into the shell's line
 /// (`OSC 633;P;Line=…`), empty the line before a command is sent (or put it in) and run it.

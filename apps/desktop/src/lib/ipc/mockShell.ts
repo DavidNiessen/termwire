@@ -76,6 +76,12 @@ interface FakeSession {
    * its first prompt: what came so far (`null`: not asking).
    */
   query: string | null;
+  /**
+   * PowerShell in editor mode: the command the app puts into the line (after Ctrl+Alt+Shift+F10,
+   * escaped, up to BEL) while it comes, then once it came (run with F12).
+   */
+  putting: string | null;
+  put: string | null;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -132,12 +138,14 @@ const OSC = (body: string) => `\x1b]${body}\x07`;
 const promptText = (s: FakeSession) =>
   `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${mark(s, 'B')}`;
 /**
- * As the bash and zsh scripts in editor mode (`TERMWIRE_EDITOR=1`): Termwire edits the line,
- * each drawing of the prompt marked where it starts. PowerShell's script has that mode only
- * outside Windows, and the fake PowerShell runs in a local terminal on Windows.
+ * As the scripts in editor mode (`TERMWIRE_EDITOR=1`): Termwire edits the line, each drawing of
+ * the prompt marked where it starts. PowerShell's script binds keys a keyboard has
+ * (`;keys=ps`, see `promptEditor.ts`). `?editor=0`: without it.
  */
-const editorMode = (s: FakeSession) => !s.screen;
-const editorMark = (s: FakeSession) => (editorMode(s) ? OSC(`633;P;Editor=${s.nonce}`) : '');
+const editorMode = (_s: FakeSession) =>
+  new URLSearchParams(window.location.search).get('editor') !== '0';
+const editorMark = (s: FakeSession) =>
+  editorMode(s) ? OSC(`633;P;Editor=${s.nonce}${s.screen ? ';keys=ps;paints' : ''}`) : '';
 /** A prompt or command mark: OSC 633 from PowerShell's integration, OSC 133 from the others. */
 const mark = (s: FakeSession, kind: string) => OSC(`${s.screen ? '633' : '133'};${kind}`);
 const drawMark = (s: FakeSession) => (editorMode(s) ? OSC('133;P;k=i') : '');
@@ -259,14 +267,14 @@ function drawPrompt(s: FakeSession) {
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
     // PowerShell's script names the shell again after the prompt mark (which forgets it).
-    const marks = `${mark(s, 'A')}${s.screen ? OSC('633;P;Shell=powershell') : editorMark(s)}${jobsMark(s)}${lineMarks(s)}`;
+    const marks = `${mark(s, 'A')}${s.screen ? `${OSC('633;P;Shell=powershell')}${editorMark(s)}` : editorMark(s)}${jobsMark(s)}${lineMarks(s)}`;
     // What the chips show comes after the prompt mark (git takes a while): in PowerShell once
     // reading the line starts.
     const bash = s.screen ? '' : report;
     const after = s.screen ? report : '';
     if (s.screen && s.cleared) {
       s.cleared = false;
-      out(s, `${OSC(`7;file://${s.host}${path}`)}${marks}${mark(s, 'B')}`);
+      out(s, `${OSC(`7;file://${s.host}${path}`)}${marks}${drawMark(s)}${mark(s, 'B')}`);
       out(s, `\x1b[H\x1b[2J\r\n\r\n${after}`);
       return;
     }
@@ -313,17 +321,28 @@ function drawPromptAgain(s: FakeSession) {
  * The key the scripts in editor mode bind to reporting the line (`TAKE_KEY`): its text, with
  * the nonce, then the line emptied and the prompt drawn again (as bash does).
  */
-function takeLine(s: FakeSession, run = false) {
+function takeLine(s: FakeSession, run = false, flag = run ? ';run' : '') {
   const text = s.line.replace(/\\/g, '\\x5c').replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a');
+  if (s.screen) {
+    // PowerShell's script reports it and empties PSReadLine's line (RevertLine), which draws
+    // the line again: the prompt stays.
+    out(s, OSC(`633;P;Line=${s.nonce};${text}${flag}`));
+    s.line = '';
+    s.cursor = 0;
+    redrawLine(s);
+    return;
+  }
   s.line = '';
   s.cursor = 0;
   s.row = 0;
-  out(s, `\r\x1b[K\r${OSC(`633;P;Line=${s.nonce};${text}${run ? ';run' : ''}`)}`);
+  out(s, `\r\x1b[K\r${OSC(`633;P;Line=${s.nonce};${text}${flag}`)}`);
   drawPromptAgain(s);
 }
 
 /** The key the scripts in editor mode bind to running the line (Enter only reports it). */
 const ACCEPT_SEQ = '\x1b[2432~';
+/** PowerShell's: Ctrl+Alt+Shift+F12 (it runs the command put into the line, see `put`). */
+const PS_ACCEPT_SEQ = '\x1b[24;8~';
 /** It, as one character while the keys are read (from the Unicode private use area). */
 const ACCEPT_CHAR = '\uf8ff';
 
@@ -677,6 +696,8 @@ export function mockSessionOpen(
     late: 0,
     cleared: false,
     query: null,
+    putting: null,
+    put: null,
     frame: null,
     cursor: 0,
     row: 0,
@@ -741,9 +762,36 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     }
     return null;
   }
-  for (const typed of (args.data as string).replaceAll(ACCEPT_SEQ, ACCEPT_CHAR)) {
+  const data = (args.data as string).replaceAll(s.screen ? PS_ACCEPT_SEQ : ACCEPT_SEQ, ACCEPT_CHAR);
+  for (const typed of data) {
+    if (s.putting !== null) {
+      // The command PowerShell's script reads after F10, up to BEL.
+      if (typed === '\x07') {
+        s.put = s.putting.replace(/\\(\\|u\{([0-9a-f]{1,6})\})/g, (_m, _e, hex?: string) =>
+          hex ? String.fromCodePoint(parseInt(hex, 16)) : '\\',
+        );
+        s.putting = null;
+      } else s.putting += typed;
+      continue;
+    }
     // The app's key that runs the line, or Enter, which in editor mode only reports it.
     const accept = typed === ACCEPT_CHAR;
+    if (accept && s.screen) {
+      // F12: the line emptied, the command put in, and run unless a brace is left open.
+      const put = s.put;
+      s.put = null;
+      if (s.line) {
+        s.line = '';
+        s.cursor = 0;
+        redrawLine(s);
+      }
+      if (put === null) continue;
+      insert(s, put);
+      if ((put.match(/\{/g) ?? []).length > (put.match(/\}/g) ?? []).length) {
+        takeLine(s, false, ';open');
+        continue;
+      }
+    }
     const ch = accept ? '\r' : typed;
     if (
       !accept &&
@@ -887,8 +935,11 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         // The key that stops a background job: its id and signal follow.
         if (s.seq === (s.screen ? '[23;8~' : '[2428~') && s.marks && s.prompted) s.stopping = '';
         // The keys of editor mode: the line reported and emptied, or emptied.
-        else if (s.seq === '[2429~' && s.marks && editorMode(s) && editing) takeLine(s);
-        else if (s.seq === '[2430~' && s.marks && editorMode(s) && editing) {
+        else if (s.seq === (s.screen ? '[20;8~' : '[2429~') && s.marks && editorMode(s) && editing)
+          takeLine(s);
+        else if (s.seq === '[21;8~' && s.screen && s.marks && editorMode(s) && editing) {
+          s.putting = '';
+        } else if (s.seq === '[2430~' && s.marks && editorMode(s) && editing) {
           if (s.line) {
             s.line = '';
             s.cursor = 0;
