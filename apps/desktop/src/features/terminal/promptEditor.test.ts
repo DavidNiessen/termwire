@@ -167,6 +167,15 @@ describe('attachPromptEditor', () => {
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~\r`]);
   });
 
+  it('sends the lines after Enter in one write after the command, as typed ahead', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    // An empty line first: nothing to run, the rest is edited.
+    editor.input('\rls\rpwd\r');
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~\r`, 'pwd\r']);
+  });
+
   it('takes a job report with the prompt drawn again under it as one', async () => {
     const { editor, screen, cursor, moves } = setup();
     editor.write(ZSH_PROMPT);

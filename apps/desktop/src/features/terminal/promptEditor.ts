@@ -553,12 +553,20 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       return;
     }
     for (const a of editor.feed(data)) {
-      if (a.type === 'submit') {
-        submit(a.text);
-        return;
-      }
+      if (a.type === 'submit') submit(a.text);
       if (a.type === 'eof') deps.send('\x04');
       else if (a.type === 'clear') deps.send('\x0c');
+      if (a.type === 'submit' || a.type === 'eof') {
+        // Keys after Enter (several lines run in turn): edited on if the line was empty, else
+        // for the command or the next prompt, as typed ahead.
+        if (!a.rest) return;
+        if (state === 'editing' && a.type === 'submit') handleKeys(a.rest);
+        else {
+          typedAhead = true;
+          deps.send(a.rest);
+        }
+        return;
+      }
     }
   };
 

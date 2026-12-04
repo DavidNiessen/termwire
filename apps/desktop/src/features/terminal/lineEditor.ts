@@ -14,10 +14,10 @@ import { nextWordStart, prevWordStart, stepGrapheme } from './keys';
 
 /** What a key did besides changing the line. */
 export type EditorAction =
-  /** Run the command (Enter). */
-  | { type: 'submit'; text: string }
-  /** Ctrl+D on an empty line: the shell is sent end of input. */
-  | { type: 'eof' }
+  /** Run the command (Enter). `rest`: the keys after it, which are not read here. */
+  | { type: 'submit'; text: string; rest: string }
+  /** Ctrl+D on an empty line: the shell is sent end of input (`rest` as for `submit`). */
+  | { type: 'eof'; rest: string }
   /** Ctrl+L: clear the screen. */
   | { type: 'clear' }
   /** A key with nothing to do (Backspace at the start). */
@@ -99,7 +99,14 @@ export class LineEditor {
       const code = ch.charCodeAt(0);
       if (code < 0x20 || code === 0x7f) {
         i++;
+        const before = actions.length;
         this.control(ch, actions);
+        const done = actions[before];
+        // The line is gone to the shell: what follows is for it (or the command it runs).
+        if (done && (done.type === 'submit' || done.type === 'eof')) {
+          done.rest = data.slice(i);
+          return actions;
+        }
         continue;
       }
       // A run of plain text is one change (and one undo step).
@@ -168,7 +175,7 @@ export class LineEditor {
     switch (ch) {
       case '\r':
       case '\n':
-        actions.push({ type: 'submit', text });
+        actions.push({ type: 'submit', text, rest: '' });
         return;
       case '\x01': // beginning-of-line
         this.move(this.lineStart());
@@ -188,7 +195,7 @@ export class LineEditor {
         else this.deleteRange(stepGrapheme(text, cursor, -1), cursor);
         return;
       case '\x04': // delete-char, or end of input on an empty line
-        if (!text) actions.push({ type: 'eof' });
+        if (!text) actions.push({ type: 'eof', rest: '' });
         else this.deleteRange(cursor, stepGrapheme(text, cursor, 1));
         return;
       case '\x0b': // kill-line

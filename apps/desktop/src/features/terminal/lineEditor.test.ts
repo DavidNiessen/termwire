@@ -35,8 +35,12 @@ describe('LineEditor', () => {
   });
 
   it('runs the line on Enter, and asks for the end of input on Ctrl+D only when empty', () => {
-    expect(typed('ls -l\r').actions).toEqual([{ type: 'submit', text: 'ls -l' }]);
-    expect(typed('\x04').actions).toEqual([{ type: 'eof' }]);
+    expect(typed('ls -l\r').actions).toEqual([{ type: 'submit', text: 'ls -l', rest: '' }]);
+    expect(typed('\x04').actions).toEqual([{ type: 'eof', rest: '' }]);
+    // What follows Enter is not read: it is for the shell.
+    const { e, actions } = typed('ls\rpwd\r');
+    expect(actions).toEqual([{ type: 'submit', text: 'ls', rest: 'pwd\r' }]);
+    expect(e.text).toBe('ls');
     expect(typed('ab\x01\x04').line).toBe('|b');
     expect(typed('\x0c').actions).toEqual([{ type: 'clear' }]);
     expect(typed('\x7f').actions).toEqual([{ type: 'bell' }]);
@@ -48,7 +52,7 @@ describe('LineEditor', () => {
     expect(e.text).toBe('');
     e.feed(' $f\ndone\x1b[201~');
     expect(e.text).toBe('for f in *; do\n  echo $f\ndone');
-    expect(e.feed('\r')).toEqual([{ type: 'submit', text: e.text }]);
+    expect(e.feed('\r')).toEqual([{ type: 'submit', text: e.text, rest: '' }]);
   });
 
   it('puts a line break in on Shift+Enter, and moves between the lines', () => {
