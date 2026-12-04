@@ -1,0 +1,548 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * The command at a bash or zsh prompt is edited by Termwire, not by the shell: what is typed
+ * goes into a [`LineEditor`] and is drawn by the app, in the terminal, where the shell would
+ * draw it. The shell gets the command only when it runs (Enter): the line it is told to empty
+ * (`CLEAR_KEY`), the command as a bracketed paste, then Enter.
+ *
+ * As the shell sees no keys while a command is edited, whatever it writes meanwhile is not
+ * the line being typed: it draws its prompt again (each drawing marked `OSC 133;P;k=i` …
+ * `OSC 133;B` by the integration scripts), and anything else that shows is output of a process
+ * in the background (`cmd &`, a job's "done" report). That output goes where the prompt was,
+ * and the prompt is drawn again under it, as the shell drew it: rows above the prompt are a
+ * background block, by what the shell wrote and not by when it wrote it.
+ *
+ * Each prompt the shell draws after reporting `OSC 633;P;Editor=1` is edited this way
+ * (the scripts do with `TERMWIRE_EDITOR=1`, set when commands show as blocks). Keys typed while
+ * a command runs go to it as before; what is left of them in the shell's line when the next
+ * prompt shows is taken into the editor (`TAKE_KEY`, answered with `OSC 633;P;Line=`).
+ *
+ * Shell output is written to the terminal in order, through `write`; what depends on where
+ * the cursor ended up waits until the terminal has parsed what came before it.
+ */
+import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
+
+import { unescapeCommand } from './blocks';
+import { NEWLINE_KEY } from './keys';
+import { drawLine, LineEditor } from './lineEditor';
+
+/** The key the scripts bind to reporting the shell's line and emptying it. */
+export const TAKE_KEY = '\x1b[2429~';
+/** The key the scripts bind to emptying the shell's line. */
+export const CLEAR_KEY = '\x1b[2430~';
+/** How long the shell's line is waited for after `TAKE_KEY`. */
+const TAKE_MS = 1500;
+
+/**
+ * Where the shell is:
+ * - `idle`: no prompt (a command runs, or nothing was marked yet);
+ * - `prompt`: drawing a prompt (OSC 133;A seen, its input mark not yet);
+ * - `taking`: at a prompt, waiting for what was typed ahead into the shell's line;
+ * - `editing`: at a prompt, the command edited here;
+ * - `submitted`: the command was sent, its start mark (OSC 133;C) not seen yet.
+ */
+export type EditorState = 'idle' | 'prompt' | 'taking' | 'editing' | 'submitted';
+
+export interface PromptEditorDeps {
+  /** Sends to the shell. */
+  send: (data: string) => void;
+  /** The session's integration nonce (reported lines carry it). */
+  nonce: () => string | null;
+  /** Commands run before, oldest first (↑ steps through them). */
+  history?: () => readonly string[];
+  /** Whether this session may have its line edited here (not through ConPTY or Mosh). */
+  allowed: () => boolean;
+  /**
+   * The prompt being typed at was drawn again from absolute row `line`, its input on row
+   * `input`; `background`: under output of a process in the background, which is on the rows
+   * above it.
+   */
+  onPromptMoved: (line: number, input: number, background: boolean) => void;
+  /** A command was sent to the shell. */
+  onSubmit?: (text: string) => void;
+  /** Editing started or ended, or the line changed. */
+  onChange?: () => void;
+}
+
+export interface PromptEditor {
+  /** Output of the session, for the terminal. */
+  write: (data: string) => void;
+  /**
+   * Keys for the shell. While a command is edited here they are kept (`true`); otherwise the
+   * caller sends them on (`false`).
+   */
+  input: (data: string) => boolean;
+  /** Replaces the command being edited (and runs it); `false` when none is. */
+  put: (text: string, run: boolean) => boolean;
+  /** The command being edited here, or `null` when the shell has the keys. */
+  line: () => { text: string; cursor: number } | null;
+  state: () => EditorState;
+  /** Draws the line again (after a resize). */
+  refresh: () => void;
+  dispose: () => void;
+}
+
+/** A position in the terminal: its row (a marker) and column. */
+interface Spot {
+  row: IMarker;
+  col: number;
+}
+
+/** A piece of shell output: text, or one of the marks this follows. */
+type Piece =
+  | { text: string }
+  | { mark: 'A' | 'B' | 'C' | 'D' | 'P' | 'editor'; raw: string }
+  | { mark: 'line'; raw: string; value: string };
+
+// eslint-disable-next-line no-control-regex
+const MARK = /\x1b\](133|633);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+
+/** Splits shell output at the marks this follows; `rest` is an unfinished sequence at its end. */
+export function splitMarks(data: string): { pieces: Piece[]; rest: string } {
+  let rest = '';
+  let s = data;
+  // An OSC sequence cut off at the end waits for the rest of it.
+  const esc = s.lastIndexOf('\x1b');
+  if (esc >= 0 && esc >= s.length - 512) {
+    const tail = s.slice(esc);
+    const open =
+      tail === '\x1b' ||
+      (tail.startsWith('\x1b]') && !tail.includes('\x07') && !tail.includes('\x1b\\'));
+    if (open) {
+      rest = tail;
+      s = s.slice(0, esc);
+    }
+  }
+  const pieces: Piece[] = [];
+  let at = 0;
+  for (const m of s.matchAll(MARK)) {
+    const [raw, code, body = ''] = m;
+    const piece = markOf(code ?? '', body, raw);
+    if (!piece) continue;
+    if (m.index > at) pieces.push({ text: s.slice(at, m.index) });
+    pieces.push(piece);
+    at = m.index + raw.length;
+  }
+  if (at < s.length) pieces.push({ text: s.slice(at) });
+  return { pieces, rest };
+}
+
+function markOf(code: string, body: string, raw: string): Piece | null {
+  if (code === '133') {
+    const kind = body.split(';')[0];
+    if (kind === 'A' || kind === 'B' || kind === 'C' || kind === 'D') return { mark: kind, raw };
+    if (body === 'P;k=i') return { mark: 'P', raw };
+    return null;
+  }
+  if (body === 'P;Editor=1') return { mark: 'editor', raw };
+  if (body.startsWith('P;Line=')) return { mark: 'line', raw, value: body.slice(7) };
+  return null;
+}
+
+/** `text` without OSC sequences (titles, reports, marks). */
+function stripOsc(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '');
+}
+
+/** Whether `text` shows anything (more than control sequences and white space). */
+export function visible(text: string): boolean {
+  const bare = text
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[[\d;?>=!]*[ -/]*[@-~]/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b[()][\dA-Za-z]|\x1b[@-~]/g, '');
+  return /\S/.test(bare.replace(/\p{Cc}/gu, ' '));
+}
+
+export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): PromptEditor {
+  const editor = new LineEditor({ history: () => deps.history?.() ?? [] });
+  const disposables: IDisposable[] = [];
+  let state: EditorState = 'idle';
+  /** The shell reported `Editor=1` for the prompt being drawn. */
+  let reported = false;
+  /** Where the prompt starts (its last drawing) and where its input starts. */
+  let promptAt: Spot | null = null;
+  let inputAt: Spot | null = null;
+  /** What drew the prompt last (`OSC 133;P;k=i` up to its input mark), drawn again as is. */
+  let promptBytes = '';
+  /** Between a prompt's start and input marks, and what came of it so far. */
+  let drawing: string | null = null;
+  /** Where background output ended (more continues there), and whether the prompt is over it. */
+  let bgEnd: Spot | null = null;
+  let bgPending = false;
+  /** Background output came since the prompt was last drawn. */
+  let bgSinceDraw = false;
+  /** The line is drawn in the terminal (and has to be taken away before the shell writes). */
+  let drawn = false;
+  /** Keys went to the shell since its last prompt (it may have them in its line). */
+  let typedAhead = false;
+  /** Keys typed while the shell's line is waited for. */
+  let queued = '';
+  let takeTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The command sent last, and where its prompt started: when the shell asks for more of it
+   * (a quote left open, `open`), it is given up, its rows go, and it is edited on.
+   */
+  let sent: { text: string; from: IMarker | null; open: boolean } | null = null;
+  /** What goes into the line when editing starts (a command given up, what was typed ahead). */
+  let restore: string | null = null;
+  /** A drawing of the line is queued. */
+  let drawQueued = false;
+  let carry = '';
+  let chain: Promise<void> = Promise.resolve();
+  let disposed = false;
+
+  const write = (data: string) => new Promise<void>((res) => term.write(data, res));
+  /** Waits until the terminal parsed everything written so far. */
+  const settled = () => write('');
+  const spotHere = (): Spot => ({ row: term.registerMarker(0), col: term.buffer.active.cursorX });
+  const drop = (s: Spot | null) => s?.row.dispose();
+  /** Moves the cursor to `s` (`null` when it is not on the screen). */
+  const goTo = (s: Spot | null): string | null => {
+    if (!s || s.row.isDisposed) return null;
+    const buf = term.buffer.active;
+    const row = s.row.line - buf.baseY;
+    if (row < 0 || row >= term.rows) return null;
+    return `\x1b[${String(row + 1)};${String(s.col + 1)}H`;
+  };
+
+  // Where the prompt and its input start, as the terminal parses them.
+  disposables.push(
+    term.parser.registerOscHandler(133, (data) => {
+      if (data === 'P;k=i' || data === 'A') {
+        drop(promptAt);
+        promptAt = spotHere();
+      } else if (data === 'B' || data.startsWith('B;')) {
+        drop(inputAt);
+        inputAt = spotHere();
+      }
+      return false;
+    }),
+  );
+
+  const enqueue = (job: () => Promise<void> | void) => {
+    chain = chain.then(job).catch(() => undefined);
+  };
+
+  /** Takes the drawn line away: the terminal shows what the shell believes it shows. */
+  const undraw = async () => {
+    if (!drawn) return;
+    drawn = false;
+    await settled();
+    const to = goTo(inputAt);
+    if (to) await write(`${to}\x1b[J`);
+  };
+
+  /** Draws the line where input starts. */
+  const draw = async () => {
+    if (state !== 'editing' || disposed) return;
+    await settled();
+    const to = goTo(inputAt);
+    if (!to) return;
+    const cols = Math.max(1, term.cols);
+    const text = editor.text;
+    // The rows it takes (a guess: wide characters count once), and one more.
+    const rows = text
+      .split('\n')
+      .reduce(
+        (n, l, i) => n + Math.floor(((i === 0 ? (inputAt?.col ?? 0) : 0) + l.length) / cols) + 1,
+        0,
+      );
+    drawn = true;
+    await write(to + drawLine(text, editor.cursor, Math.min(term.rows - 1, rows)));
+    deps.onChange?.();
+  };
+
+  const startEditing = () => {
+    state = 'editing';
+    if (restore !== null) {
+      editor.set(restore + editor.text);
+      restore = null;
+    }
+    if (queued) {
+      const keys = queued;
+      queued = '';
+      handleKeys(keys);
+    }
+    deps.onChange?.();
+  };
+
+  /** Output of a background process is about to be written: where it goes. */
+  const placeBackground = async () => {
+    await settled();
+    const to = goTo(bgEnd ?? promptAt);
+    if (to) await write(`${to}\x1b[J`);
+  };
+
+  /** The prompt goes under the background output. */
+  const placePrompt = async () => {
+    await settled();
+    const to = goTo(bgEnd);
+    if (to) await write(`${to}${bgEnd && bgEnd.col > 0 ? '\r\n' : ''}\x1b[J`);
+  };
+
+  /** A drawing of the prompt is through (its input mark): it may be elsewhere now. */
+  const afterDrawing = async (old: { prompt: number; input: number } | null) => {
+    await settled();
+    if (!promptAt || !inputAt) return;
+    const line = promptAt.row.line;
+    // Drawn again lower down (not over the old one): the old rows are blanked.
+    if (old && !bgSinceDraw && old.prompt < line) {
+      const keep = spotHere();
+      let out = '';
+      const buf = term.buffer.active;
+      for (let y = old.prompt; y <= Math.min(old.input, line - 1); y++) {
+        const row = y - buf.baseY;
+        if (row >= 0 && row < term.rows) out += `\x1b[${String(row + 1)};1H\x1b[2K`;
+      }
+      const back = goTo(keep);
+      drop(keep);
+      if (out && back) await write(out + back);
+    }
+    const background = bgSinceDraw;
+    bgSinceDraw = false;
+    if (old?.prompt !== line || background) {
+      deps.onPromptMoved(line, inputAt.row.line, background);
+    }
+  };
+
+  const atPrompt = () => state === 'editing' || state === 'taking';
+
+  const handle = async (pieces: Piece[]) => {
+    // Only marks and reports (nothing that shows or moves the cursor): the line stays.
+    const quiet = pieces.every((p) => 'text' in p && !stripOsc(p.text));
+    if (state === 'editing' && quiet) {
+      for (const p of pieces) if ('text' in p) await write(p.text);
+      return;
+    }
+    if (state === 'editing') await undraw();
+    for (const p of pieces) {
+      if ('text' in p) {
+        if (drawing !== null) {
+          drawing += p.text;
+          await write(p.text);
+        } else if (state === 'editing' && visible(p.text)) {
+          await placeBackground();
+          await write(p.text);
+          await settled();
+          drop(bgEnd);
+          bgEnd = spotHere();
+          bgPending = true;
+          bgSinceDraw = true;
+        } else await write(p.text);
+        continue;
+      }
+      switch (p.mark) {
+        case 'A': {
+          // A command sent that the shell asked more of was given up: its rows go, and it is
+          // edited on, on a new line.
+          if (state === 'submitted' && sent?.open) {
+            await settled();
+            const to = goTo(sent.from ? { row: sent.from, col: 0 } : null);
+            if (to) await write(`${to}\x1b[J`);
+            restore = `${sent.text}\n`;
+          }
+          sent?.from?.dispose();
+          sent = null;
+          state = 'prompt';
+          reported = false;
+          drop(bgEnd);
+          bgEnd = null;
+          bgPending = false;
+          bgSinceDraw = false;
+          await write(p.raw);
+          break;
+        }
+        case 'editor':
+          if (state === 'prompt' && deps.allowed()) reported = true;
+          await write(p.raw);
+          break;
+        case 'P': {
+          if (state === 'idle' || state === 'submitted') {
+            await write(p.raw);
+            break;
+          }
+          if (state === 'editing' && bgPending) {
+            await placePrompt();
+            bgPending = false;
+          }
+          drawing = p.raw;
+          await write(p.raw);
+          break;
+        }
+        case 'B': {
+          if (state === 'submitted') {
+            // The shell asks for more of the command (a quote left open): it is given up.
+            await write(p.raw);
+            if (sent && !sent.open) {
+              sent.open = true;
+              deps.send('\x03');
+            }
+            break;
+          }
+          const old =
+            promptAt && inputAt && !promptAt.row.isDisposed && !inputAt.row.isDisposed
+              ? { prompt: promptAt.row.line, input: inputAt.row.line }
+              : null;
+          const wasDrawing = drawing;
+          drawing = null;
+          await write(p.raw);
+          if (wasDrawing !== null) promptBytes = wasDrawing + p.raw;
+          if (state === 'prompt') {
+            await settled();
+            if (!reported || wasDrawing === null) {
+              state = 'idle';
+              break;
+            }
+            if (typedAhead) {
+              typedAhead = false;
+              state = 'taking';
+              deps.send(TAKE_KEY);
+              takeTimer = setTimeout(() => {
+                takeTimer = null;
+                if (state !== 'taking') return;
+                enqueue(async () => {
+                  startEditing();
+                  await draw();
+                });
+              }, TAKE_MS);
+            } else startEditing();
+          } else if (atPrompt() && wasDrawing !== null) await afterDrawing(old);
+          break;
+        }
+        case 'C':
+          sent?.from?.dispose();
+          sent = null;
+          state = 'idle';
+          await write(p.raw);
+          deps.onChange?.();
+          break;
+        case 'D':
+          await write(p.raw);
+          break;
+        case 'line': {
+          // What was typed ahead into the shell's line (only the scripts know the nonce).
+          const nonce = deps.nonce();
+          const sep = p.value.indexOf(';');
+          if (state === 'taking' && nonce && sep >= 0 && p.value.slice(0, sep) === nonce) {
+            if (takeTimer) clearTimeout(takeTimer);
+            takeTimer = null;
+            const taken = unescapeCommand(p.value.slice(sep + 1));
+            // eslint-disable-next-line no-control-regex
+            restore = `${restore ?? ''}${taken.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')}`;
+            startEditing();
+          }
+          break;
+        }
+      }
+    }
+    if (state === 'editing' && bgPending && drawing === null) {
+      // The prompt as it was drawn, under the background output.
+      await placePrompt();
+      bgPending = false;
+      const old =
+        promptAt && inputAt ? { prompt: promptAt.row.line, input: inputAt.row.line } : null;
+      await write(promptBytes);
+      await afterDrawing(old);
+    }
+    if (state === 'editing') await draw();
+  };
+
+  const submit = (text: string) => {
+    if (!text.trim()) return;
+    state = 'submitted';
+    typedAhead = false;
+    editor.reset();
+    sent?.from?.dispose();
+    sent = {
+      text,
+      from:
+        promptAt && !promptAt.row.isDisposed
+          ? term.registerMarker(
+              promptAt.row.line - (term.buffer.active.baseY + term.buffer.active.cursorY),
+            )
+          : null,
+      open: false,
+    };
+    enqueue(async () => {
+      await undraw();
+      const body = term.modes.bracketedPasteMode
+        ? `\x1b[200~${text}\x1b[201~`
+        : text.replace(/\n/g, NEWLINE_KEY);
+      deps.send(`${CLEAR_KEY}${body}\r`);
+    });
+    deps.onSubmit?.(text);
+    deps.onChange?.();
+  };
+
+  /** Draws the line again once what is queued before it is through (once for many keys). */
+  function redraw() {
+    if (state !== 'editing' || drawQueued) return;
+    drawQueued = true;
+    enqueue(async () => {
+      drawQueued = false;
+      await draw();
+    });
+  }
+
+  const handleKeys = (data: string) => {
+    if (data === '\x03') {
+      // Ctrl+C: the line goes, the shell is not bothered.
+      editor.reset();
+      return;
+    }
+    for (const a of editor.feed(data)) {
+      if (a.type === 'submit') {
+        submit(a.text);
+        return;
+      }
+      if (a.type === 'eof') deps.send('\x04');
+      else if (a.type === 'clear') deps.send('\x0c');
+    }
+  };
+
+  return {
+    write: (data) => {
+      const { pieces, rest } = splitMarks(carry + data);
+      carry = rest;
+      enqueue(() => handle(pieces));
+    },
+    input: (data) => {
+      if (state === 'taking') {
+        queued += data;
+        return true;
+      }
+      if (state !== 'editing') {
+        // For the command running, or ahead into the shell's line (taken at its prompt).
+        typedAhead = true;
+        return false;
+      }
+      handleKeys(data);
+      redraw();
+      deps.onChange?.();
+      return true;
+    },
+    put: (text, run) => {
+      if (state !== 'editing') return false;
+      editor.set(text.replace(/\r\n?/g, '\n'));
+      if (run) submit(editor.text);
+      else redraw();
+      deps.onChange?.();
+      return true;
+    },
+    line: () => (state === 'editing' ? { text: editor.text, cursor: editor.cursor } : null),
+    state: () => state,
+    refresh: redraw,
+    dispose: () => {
+      disposed = true;
+      if (takeTimer) clearTimeout(takeTimer);
+      for (const d of disposables) d.dispose();
+      drop(promptAt);
+      drop(inputAt);
+      drop(bgEnd);
+    },
+  };
+}
