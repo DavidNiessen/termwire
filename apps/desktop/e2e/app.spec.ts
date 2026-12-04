@@ -21,6 +21,23 @@ async function unlock(page: Page) {
   await expect(page.getByRole('button', { name: /api-prod-eu-1/ }).first()).toBeVisible();
 }
 
+/**
+ * Reads the text of the selected tab's terminal (`__terminalText()` with no tab joins every
+ * terminal's). Empty until that terminal (and the app chunk that reads it) has loaded.
+ */
+function activeTerminalText(page: Page) {
+  return () =>
+    page.evaluate(() => {
+      const tab = document.querySelector<HTMLElement>(
+        '[data-tab-strip] [role="tab"][aria-selected="true"]',
+      );
+      const read = (window as unknown as { __terminalText?: (tabId: string) => string })
+        .__terminalText;
+      const id = tab?.dataset.tabId;
+      return id && read ? read(id) : '';
+    });
+}
+
 /** Turns the context bar on (it is off by default). */
 async function contextBarOn(page: Page) {
   await page.evaluate(() =>
@@ -196,11 +213,13 @@ test('opens, closes and reopens terminal tabs from the keyboard', async ({ page,
   // the split tab keeps running (its output stays) instead of reconnecting.
   const text = () =>
     page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
-  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to localhost');
+  // The reopened tab's shell starts a moment after the first one: wait for its own prompt (not
+  // another tab's greeting), or the first keys typed land before the shell reads them.
+  await expect.poll(activeTerminalText(page), { timeout: 10_000 }).toContain('you@localhost:~$');
   await page.keyboard.type('whoami\r');
   // The output of whoami on a line of its own (the prompt line may wrap on narrow screens).
   // This device's mock user is `you` (home /home/you).
-  await expect.poll(text).toContain('\nyou\n');
+  await expect.poll(activeTerminalText(page)).toContain('\nyou\n');
   await page.keyboard.press('Control+Shift+d');
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(2);
   await page.keyboard.press('Control+Shift+w');
@@ -1154,6 +1173,11 @@ test('answers a shell that asks for the cursor before the session is ready', asy
   await page.goto('/?platform=macos&prompt=termwire&slowOpen=1');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  // The unlocked app is a chunk loaded after the unlock: it defines `__terminalText` (and
+  // handles the key that opens a tab).
+  await page.waitForFunction(
+    () => typeof (window as { __terminalText?: unknown }).__terminalText === 'function',
+  );
   await page.keyboard.press('Meta+t');
   const text = () =>
     page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
