@@ -689,9 +689,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       carry = rest;
       enqueue(async () => {
         await handle(pieces);
-        if (!done) return;
-        await settled();
-        done();
+        // Once the terminal parsed it, without holding up the output after it.
+        if (done) void settled().then(done);
       });
     },
     input: (data) => {
