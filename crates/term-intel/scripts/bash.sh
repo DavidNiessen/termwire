@@ -49,12 +49,14 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     REPLY=${REPLY//$'\e'/\\x1b}
   }
   # Termwire edits the line (TERMWIRE_EDITOR=1): a key it sends takes what was typed ahead
-  # into the shell's line (it is reported, and taken out of the line).
+  # into the shell's line (reported, and taken out of the line). Enter there runs nothing: the
+  # line is reported to run (`;run`), and Termwire sends it back with the key that runs it.
   __sshc_take() {
     __sshc_cmdesc "$READLINE_LINE"
-    printf '\e]633;P;Line=%s;%s\a' "$__sshc_n" "$REPLY"
+    printf '\e]633;P;Line=%s;%s%s\a' "$__sshc_n" "$REPLY" "${1-}"
     READLINE_LINE= READLINE_POINT=0
   }
+  __sshc_enter() { __sshc_take ';run'; }
   # A name escaped for a mark (in REPLY): backslash doubled, `;` as \x3b.
   __sshc_esc() {
     REPLY=${1//\\/\\\\}
@@ -179,18 +181,20 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   }
   # Keys no keyboard sends, which the app sends: on Shift+Enter to put a line feed into the
   # line (quoted-insert), to stop a background job, and while it edits the line itself, to
-  # take what was typed ahead into the shell's line and to empty the line before a command is
-  # sent. From bash 5.1, a command bound to a key draws just the line again after it ran (not
+  # take what was typed ahead into the shell's line, to empty the line before a command is
+  # sent and to run it. From bash 5.1, a command bound to a key draws just the line again after it ran (not
   # the prompt on a new line), which stopping a job needs.
   for __sshc_km in emacs vi-insert vi-command; do
     ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501)) &&
-      bind -m "$__sshc_km" -x '"\e[2428~": __sshc_stop' 2>/dev/null && __sshc_stops=1
+      bind -m $__sshc_km -x '"\e[2428~": __sshc_stop' && __sshc_stops=1
     [[ ${TERMWIRE_EDITOR-} == 1 ]] &&
-      bind -m "$__sshc_km" -x '"\e[2429~": __sshc_take' 2>/dev/null &&
-      bind -m "$__sshc_km" '"\e[2430~": kill-whole-line' 2>/dev/null && __sshc_editor=1
-    bind -m "$__sshc_km" '"\e[2427~": quoted-insert' 2>/dev/null &&
-      bind -m "$__sshc_km" '"\e[2426~": "\e[2427~\C-j"' 2>/dev/null && __sshc_nl=1
-  done
+      bind -m $__sshc_km -x '"\e[2429~": __sshc_take' &&
+      bind -m $__sshc_km -x '"\C-m": __sshc_enter' &&
+      bind -m $__sshc_km '"\e[2430~": kill-whole-line' '"\e[2432~": accept-line' \
+        '"\C-j": "\C-m"' && __sshc_editor=1
+    bind -m $__sshc_km '"\e[2427~": quoted-insert' '"\e[2426~": "\e[2427~\C-j"' &&
+      __sshc_nl=1
+  done 2>/dev/null
   unset __sshc_km
   # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder|diff|log …`: opened in Termwire.
   # With --wait, returns once the files are closed there (Termwire deletes the marker).

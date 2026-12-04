@@ -150,19 +150,22 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   }
   # Keys no keyboard sends, which the app sends: on Shift+Enter to put a new line into the
   # command, to stop a background job, and while it edits the command line itself, to take
-  # what was typed ahead into the shell's line (reported, and taken out of the line) and to
-  # empty the line before a command is sent.
+  # what was typed ahead into the shell's line (reported, and taken out of the line), to
+  # empty the line before a command is sent and to run it. Enter in the shell's own line then
+  # runs nothing: the line is reported to run (`;run`), and Termwire sends it back to run.
   __sshc_newline() { LBUFFER+=$'\n'; }
   __sshc_take() {
     emulate -L zsh
     local REPLY
     __sshc_cmdesc "$BUFFER"
-    printf '\e]633;P;Line=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$REPLY"
+    printf '\e]633;P;Line=%s;%s%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$REPLY" "${1-}"
     BUFFER=
   }
+  __sshc_enter() { __sshc_take ';run'; }
   zle -N __sshc_newline
   zle -N __sshc_stop
   zle -N __sshc_take
+  zle -N __sshc_enter
   () {
     local km
     for km in emacs viins vicmd; do
@@ -170,6 +173,11 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
       bindkey -M $km '\e[2428~' __sshc_stop
       bindkey -M $km '\e[2429~' __sshc_take
       bindkey -M $km '\e[2430~' kill-buffer
+      if [[ ${TERMWIRE_EDITOR-} == 1 ]]; then
+        bindkey -M $km '\e[2432~' accept-line
+        bindkey -M $km '^M' __sshc_enter
+        bindkey -M $km '^J' __sshc_enter
+      fi
     done
   }
   __sshc_mark_b() {
