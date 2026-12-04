@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { describe, expect, it } from 'vitest';
+
+import { acceptKeys } from './autocomplete/controller';
+import { deleteSelectionKeys, NEWLINE_KEY } from './keys';
+import { drawLine, LineEditor } from './lineEditor';
+
+const typed = (keys: string, history?: string[]) => {
+  const e = new LineEditor(history ? { history: () => history } : {});
+  const actions = e.feed(keys);
+  return { e, actions, line: `${e.text.slice(0, e.cursor)}|${e.text.slice(e.cursor)}` };
+};
+
+describe('LineEditor', () => {
+  it('types, moves and deletes as readline does', () => {
+    expect(typed('echo hi').line).toBe('echo hi|');
+    expect(typed('echo hi\x1b[D\x1b[D\x7f').line).toBe('echo|hi');
+    expect(typed('echo hi\x01').line).toBe('|echo hi');
+    expect(typed('echo hi\x01\x05').line).toBe('echo hi|');
+    expect(typed('echo hi\x1b[H\x1b[3~').line).toBe('|cho hi');
+    expect(typed('echo hi there\x17').line).toBe('echo hi |');
+    expect(typed('echo hi there\x15').line).toBe('|');
+    expect(typed('echo hi there\x01\x0b').line).toBe('|');
+    expect(typed('echo hi there\x01\x0b\x19').line).toBe('echo hi there|');
+    expect(typed('echo hi\x1bb').line).toBe('echo |hi');
+    expect(typed('echo hi\x01\x1bf').line).toBe('echo| hi');
+    expect(typed('echo hi\x1b\x7f').line).toBe('echo |');
+    expect(typed('echo hi\x1b[1;5D').line).toBe('echo |hi');
+    expect(typed('ab\x14').line).toBe('ba|');
+  });
+
+  it('steps over a character as it shows, not UTF-16 units', () => {
+    expect(typed('a👍🏽b\x1b[D\x1b[D').line).toBe('a|👍🏽b');
+    expect(typed('a👍🏽\x7f').line).toBe('a|');
+  });
+
+  it('runs the line on Enter, and asks for the end of input on Ctrl+D only when empty', () => {
+    expect(typed('ls -l\r').actions).toEqual([{ type: 'submit', text: 'ls -l' }]);
+    expect(typed('\x04').actions).toEqual([{ type: 'eof' }]);
+    expect(typed('ab\x01\x04').line).toBe('|b');
+    expect(typed('\x0c').actions).toEqual([{ type: 'clear' }]);
+    expect(typed('\x7f').actions).toEqual([{ type: 'bell' }]);
+  });
+
+  it('takes a pasted text as it is, line breaks too, also in pieces', () => {
+    const e = new LineEditor();
+    e.feed('\x1b[200~for f in *; do\r\n  echo');
+    expect(e.text).toBe('');
+    e.feed(' $f\ndone\x1b[201~');
+    expect(e.text).toBe('for f in *; do\n  echo $f\ndone');
+    expect(e.feed('\r')).toEqual([{ type: 'submit', text: e.text }]);
+  });
+
+  it('puts a line break in on Shift+Enter, and moves between the lines', () => {
+    const { e, line } = typed(`echo a${NEWLINE_KEY}echo bc`);
+    expect(line).toBe('echo a\necho bc|');
+    e.feed('\x1b[A');
+    expect(e.cursor).toBe(6);
+    e.feed('\x1b[B');
+    expect(e.cursor).toBe(e.text.length);
+  });
+
+  it('steps through the history and back to what was typed', () => {
+    const { e } = typed('git', ['ls', 'pwd']);
+    e.feed('\x1b[A');
+    expect(e.text).toBe('pwd');
+    e.feed('\x1b[A\x1b[A');
+    expect(e.text).toBe('ls');
+    e.feed('\x1b[B');
+    expect(e.text).toBe('pwd');
+    e.feed('\x1b[B');
+    expect(e.text).toBe('git');
+  });
+
+  it('undoes a change with Ctrl+_', () => {
+    const { e } = typed('echo hi');
+    e.feed('\x17');
+    expect(e.text).toBe('echo ');
+    e.feed('\x1f');
+    expect(e.text).toBe('echo hi');
+  });
+
+  it('understands the keys the app sends to edit a line', () => {
+    // A completion replaces the word before the cursor.
+    const { e } = typed('git chec');
+    e.feed(
+      acceptKeys({
+        text: 'checkout',
+        label: 'checkout',
+        kind: 'subcommand',
+        deleteBefore: 4,
+        deleteAfter: 0,
+      } as Parameters<typeof acceptKeys>[0]),
+    );
+    expect(e.text).toBe('git checkout ');
+    // A selection is deleted with arrows and Backspace.
+    e.feed(deleteSelectionKeys({ line: e.text, cursor: e.cursor }, { start: 0, end: 4 }));
+    expect(e.text).toBe('checkout ');
+  });
+
+  it('leaves out control characters from a paste', () => {
+    expect(typed('\x1b[200~a\x1b[31mb\x07c\x1b[201~').e.text).toBe('a[31mbc');
+  });
+});
+
+describe('drawLine', () => {
+  it('draws the line from the cursor and puts the cursor back where it edits', () => {
+    expect(drawLine('echo hi', 4, 0)).toBe('\x1b[Jecho\x1b7 hi\x1b8');
+    expect(drawLine('a\nb', 3, 2)).toBe('\n\n\x1b[2A\x1b[Ja\r\nb\x1b7\x1b8');
+  });
+});
