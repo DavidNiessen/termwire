@@ -223,6 +223,16 @@ function remove(s: FakeSession, at: number) {
 }
 
 function prompt(s: FakeSession) {
+  // What was typed before the prompt (while the shell started or a command ran) waits for
+  // readline, which reads it once its prompt is drawn: the line then, the cursor at its end.
+  const ahead = s.line;
+  s.line = '';
+  drawPrompt(s);
+  if (ahead) insert(s, ahead);
+}
+
+/** The prompt, with the marks and reports of the integration where the shell has it. */
+function drawPrompt(s: FakeSession) {
   s.prompted = true;
   s.cursor = 0;
   s.row = 0;
