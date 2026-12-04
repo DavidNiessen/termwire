@@ -524,6 +524,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             restore = `${sent.text}\n`;
           }
           dropEcho();
+          // The command is edited where the shell's cursor waits after this prompt, not after
+          // the last one (through ConPTY it shows there once the frame is painted).
+          drop(anchor);
+          anchor = null;
           sent?.from?.dispose();
           sent = null;
           state = 'prompt';
