@@ -130,7 +130,8 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     [[ -n $__sshc_ran ]] && printf '\e]133;D;%s\a' "$ec"
     __sshc_osc7
     printf '\e]133;A\a\e]633;P;Newline=key\a'
-    [[ ${TERMWIRE_EDITOR-} == 1 ]] && printf '\e]633;P;Editor=1\a'
+    [[ ${TERMWIRE_EDITOR-} == 1 ]] &&
+      printf '\e]633;P;Editor=%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
     __sshc_jobs
     # Slow (git): after the prompt mark, not holding up the card of the command.
     __sshc_list "$__sshc_ran"

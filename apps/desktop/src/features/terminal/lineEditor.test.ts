@@ -101,6 +101,18 @@ describe('LineEditor', () => {
   it('leaves out control characters from a paste', () => {
     expect(typed('\x1b[200~a\x1b[31mb\x07c\x1b[201~').e.text).toBe('a[31mbc');
   });
+
+  it('never lets an escape sequence into the line, from wherever its text comes', () => {
+    // C1 controls are escape sequences to the terminal too (CSI, OSC, ST).
+    expect(typed('\x1b[200~a\x9b31mb\x9d52;c;eA==\x9c\x1b[201~').e.text).toBe('a31mb52;c;eA==');
+    expect(typed('a\x9bb').e.text).toBe('ab');
+    const e = new LineEditor({ history: () => ['echo \x1b]52;c;eA==\x07hi'] });
+    e.feed('\x1b[A');
+    expect(e.text).toBe('echo ]52;c;eA==hi');
+    e.set('x\x1b[201~\ry');
+    expect(e.text).toBe('x[201~y');
+    expect(drawLine('a\x1b]0;t\x07\x9bb', 0, 0)).toBe('\x1b[J\x1b7a]0;tb\x1b8');
+  });
 });
 
 describe('drawLine', () => {

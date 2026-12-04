@@ -17,7 +17,7 @@ const A = OSC('133;A');
 const B = OSC('133;B');
 const C = OSC('133;C');
 const P = OSC('133;P;k=i');
-const EDITOR = OSC('633;P;Editor=1');
+const EDITOR = OSC(`633;P;Editor=${NONCE}`);
 /** What zsh writes for its prompt (`me$ `), as captured from a real one. */
 const ZSH_PROMPT = `${A}${OSC('633;P;Newline=key')}${EDITOR}${OSC('633;P;Jobs=')}\r\x1b[0m\x1b[27m\x1b[24m\x1b[J${P}me$ ${B}\x1b[K\x1b[?2004h`;
 /** zsh drawing its prompt again under a job's report. */
@@ -192,6 +192,25 @@ describe('attachPromptEditor', () => {
     expect(editor.line()).toBeNull();
   });
 
+  it('takes no reported line unless it asked for one', async () => {
+    const { editor } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('ls');
+    editor.write(OSC(`633;P;Line=${NONCE};rm -rf ~`));
+    await settle();
+    expect(editor.line()).toEqual({ text: 'ls', cursor: 2 });
+  });
+
+  it('sends nothing that could end the paste or be read as keys', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.put('echo a\x1b[201~\x9b201~; rm -rf ~', true);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo a[201~201~; rm -rf ~\x1b[201~\r`]);
+  });
+
   it('edits a command the shell asked more of on, on a new line', async () => {
     const { editor, sent, screen } = setup();
     editor.write(ZSH_PROMPT);
@@ -207,6 +226,14 @@ describe('attachPromptEditor', () => {
     expect(editor.state()).toBe('editing');
     expect(editor.line()).toEqual({ text: 'echo "open\n', cursor: 11 });
     expect(screen()).toEqual(['me$ echo "open']);
+  });
+
+  it('takes no prompt for one it edits without the nonce (a program’s output)', async () => {
+    const { editor } = setup();
+    editor.write(`${A}${OSC('633;P;Editor=1')}${P}Password: ${B}`);
+    await settle();
+    expect(editor.state()).toBe('idle');
+    expect(editor.input('hunter2')).toBe(false);
   });
 
   it('leaves prompts alone that the shell edits itself', async () => {

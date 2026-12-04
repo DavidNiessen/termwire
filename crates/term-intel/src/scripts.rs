@@ -29,7 +29,7 @@ pub const LIST_VAR: &str = "TERMWIRE_LIST";
 /// (`OSC 633;P;User=…`, `Host=`, `Venv=`, `Conda=`, `Kube=`, `GitChanges=`).
 pub const PROMPT_VAR: &str = "TERMWIRE_PROMPT";
 /// Set when Termwire edits the command line itself (with block rendering): the bash and zsh
-/// scripts mark each drawing of the prompt (`OSC 133;P;k=i`), report `OSC 633;P;Editor=1`, and
+/// scripts mark each drawing of the prompt (`OSC 133;P;k=i`), report `OSC 633;P;Editor=<nonce>`, and
 /// bind the keys that take what was typed ahead into the shell's line (`OSC 633;P;Line=…`) and
 /// empty the line before a command is sent.
 pub const EDITOR_VAR: &str = "TERMWIRE_EDITOR";

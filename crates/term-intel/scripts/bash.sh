@@ -8,6 +8,7 @@
 if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; then
   __sshc_si=1
   __sshc_first=1
+  __sshc_n=${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}
   __sshc_osc7() {
     local LC_ALL=C s=$PWD out= c i
     # Git Bash may report C:/Users/…: the path of a file URL starts with a slash.
@@ -36,7 +37,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     n=${BASH_REMATCH[1]} c=${BASH_REMATCH[2]}
     [[ $n == "${__sshc_hn-}" ]] && return 0
     __sshc_cmdesc "$c"
-    printf '\e]633;E;%s;%s\a' "$REPLY" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
+    printf '\e]633;E;%s;%s\a' "$REPLY" "$__sshc_n"
   }
   # A command line escaped for a mark (in REPLY): `\`, `;` and control characters as \xHH.
   __sshc_cmdesc() {
@@ -51,7 +52,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   # into the shell's line (it is reported, and taken out of the line).
   __sshc_take() {
     __sshc_cmdesc "$READLINE_LINE"
-    printf '\e]633;P;Line=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$REPLY"
+    printf '\e]633;P;Line=%s;%s\a' "$__sshc_n" "$REPLY"
     READLINE_LINE= READLINE_POINT=0
   }
   # A name escaped for a mark (in REPLY): backslash doubled, `;` as \x3b.
@@ -76,7 +77,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     local dir home
     __sshc_esc "$PWD"; dir=$REPLY
     __sshc_esc "${HOME-}"; home=$REPLY
-    printf '\e]633;P;Files=%s;%s;%s%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" \
+    printf '\e]633;P;Files=%s;%s;%s%s\a' "$__sshc_n" \
       "$dir" "$home" "$out"
   }
   # Termwire draws the prompt (TERMWIRE_PROMPT=1): what its context chips show.
@@ -166,7 +167,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_first=
     __sshc_osc7
     printf '\e]133;A\a'
-    [[ -n ${__sshc_editor-} ]] && printf '\e]633;P;Editor=1\a'
+    [[ -n ${__sshc_editor-} ]] && printf '\e]633;P;Editor=%s\a' "$__sshc_n"
     [[ -n ${__sshc_stops-} ]] && __sshc_jobs
     [[ -n ${__sshc_nl-} ]] && printf '\e]633;P;Newline=key\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
@@ -204,7 +205,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     fi
     __sshc_esc "$PWD"; o="$c;$REPLY"
     for f in ${m:+"$m"} "$@"; do __sshc_esc "$f"; o+=";$REPLY"; done
-    printf '\e]633;P;TermwireOpen=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "$o"
+    printf '\e]633;P;TermwireOpen=%s;%s\a' "$__sshc_n" "$o"
     [[ -z $m ]] && return 0
     while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
   }

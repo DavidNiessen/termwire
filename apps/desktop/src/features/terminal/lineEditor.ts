@@ -54,8 +54,9 @@ export class LineEditor {
   constructor(private readonly opts: LineEditorOptions = {}) {}
 
   /** Puts `text` in the line, the cursor at its end (a command taken back, typed ahead). */
-  set(text: string, cursor = text.length): void {
+  set(raw: string, cursor = raw.length): void {
     this.remember();
+    const text = sanitize(raw);
     this.text = text;
     this.cursor = Math.max(0, Math.min(cursor, text.length));
     this.back = 0;
@@ -132,7 +133,8 @@ export class LineEditor {
     this.goal = null;
   }
 
-  private insert(s: string): void {
+  private insert(raw: string): void {
+    const s = sanitize(raw);
     if (!s) return;
     const { text, cursor } = this;
     this.edit(text.slice(0, cursor) + s + text.slice(cursor), cursor + s.length);
@@ -336,7 +338,7 @@ export class LineEditor {
     if (this.back >= list.length) return;
     if (this.back === 0) this.draft = { text: this.text, cursor: this.cursor };
     this.back++;
-    const entry = list[list.length - this.back] ?? '';
+    const entry = sanitize(list[list.length - this.back] ?? '');
     this.text = entry;
     this.cursor = entry.length;
     this.goal = null;
@@ -355,7 +357,7 @@ export class LineEditor {
     const next =
       this.back === 0
         ? (this.draft ?? { text: '', cursor: 0 })
-        : { text: list[list.length - this.back] ?? '', cursor: -1 };
+        : { text: sanitize(list[list.length - this.back] ?? ''), cursor: -1 };
     this.text = next.text;
     this.cursor = next.cursor < 0 ? next.text.length : next.cursor;
     if (this.back === 0) this.draft = null;
@@ -394,10 +396,14 @@ function escapeAt(data: string, i: number): string {
   return data.slice(i, i + 2);
 }
 
-/** Text that goes into the line: tabs and line breaks stay, other control characters go. */
-function sanitize(s: string): string {
+/**
+ * Text that goes into the line: tabs and line breaks stay, other control characters go (C1
+ * too, which the terminal reads as escape sequences: the line is drawn in it, and sent to the
+ * shell as a bracketed paste it must not end).
+ */
+export function sanitize(s: string): string {
   // eslint-disable-next-line no-control-regex
-  return s.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
+  return s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 }
 
 /**
@@ -407,7 +413,7 @@ function sanitize(s: string): string {
  * so that the cursor, saved where it goes, is still there once everything after it is drawn.
  */
 export function drawLine(text: string, cursor: number, room: number): string {
-  const lines = (s: string) => s.replace(/\n/g, '\r\n');
+  const lines = (s: string) => sanitize(s).replace(/\n/g, '\r\n');
   const make = room > 0 ? `${'\n'.repeat(room)}\x1b[${String(room)}A` : '';
   return `${make}\x1b[J${lines(text.slice(0, cursor))}\x1b7${lines(text.slice(cursor))}\x1b8`;
 }

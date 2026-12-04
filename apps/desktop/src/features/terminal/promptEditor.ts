@@ -12,8 +12,10 @@
  * and the prompt is drawn again under it, as the shell drew it: rows above the prompt are a
  * background block, by what the shell wrote and not by when it wrote it.
  *
- * Each prompt the shell draws after reporting `OSC 633;P;Editor=1` is edited this way
- * (the scripts do with `TERMWIRE_EDITOR=1`, set when commands show as blocks). Keys typed while
+ * Each prompt the shell draws after reporting `OSC 633;P;Editor=<nonce>` is edited this way
+ * (the scripts do with `TERMWIRE_EDITOR=1`, set when commands show as blocks). The nonce is the
+ * session's: output of a program cannot pass itself off as a prompt and take the keys meant
+ * for the program (a password). Keys typed while
  * a command runs go to it as before; what is left of them in the shell's line when the next
  * prompt shows is taken into the editor (`TAKE_KEY`, answered with `OSC 633;P;Line=`).
  *
@@ -24,7 +26,7 @@ import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import { unescapeCommand } from './blocks';
 import { NEWLINE_KEY } from './keys';
-import { drawLine, LineEditor } from './lineEditor';
+import { drawLine, LineEditor, sanitize } from './lineEditor';
 
 /** The key the scripts bind to reporting the shell's line and emptying it. */
 export const TAKE_KEY = '\x1b[2429~';
@@ -93,8 +95,8 @@ interface Spot {
 /** A piece of shell output: text, or one of the marks this follows. */
 type Piece =
   | { text: string }
-  | { mark: 'A' | 'B' | 'C' | 'D' | 'P' | 'editor'; raw: string }
-  | { mark: 'line'; raw: string; value: string };
+  | { mark: 'A' | 'B' | 'C' | 'D' | 'P'; raw: string }
+  | { mark: 'editor' | 'line'; raw: string; value: string };
 
 // eslint-disable-next-line no-control-regex
 const MARK = /\x1b\](133|633);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
@@ -136,7 +138,7 @@ function markOf(code: string, body: string, raw: string): Piece | null {
     if (body === 'P;k=i') return { mark: 'P', raw };
     return null;
   }
-  if (body === 'P;Editor=1') return { mark: 'editor', raw };
+  if (body.startsWith('P;Editor=')) return { mark: 'editor', raw, value: body.slice(9) };
   if (body.startsWith('P;Line=')) return { mark: 'line', raw, value: body.slice(7) };
   return null;
 }
@@ -163,7 +165,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   const editor = new LineEditor({ history: () => deps.history?.() ?? [] });
   const disposables: IDisposable[] = [];
   let state: EditorState = 'idle';
-  /** The shell reported `Editor=1` for the prompt being drawn. */
+  /** The shell reported `Editor=` (with the nonce) for the prompt being drawn. */
   let reported = false;
   /** Where the prompt starts (its last drawing) and where its input starts. */
   let promptAt: Spot | null = null;
@@ -384,10 +386,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           write(p.raw);
           break;
         }
-        case 'editor':
-          if (state === 'prompt' && deps.allowed()) reported = true;
+        case 'editor': {
+          const nonce = deps.nonce();
+          if (state === 'prompt' && nonce && p.value === nonce && deps.allowed()) reported = true;
           write(p.raw);
           break;
+        }
         case 'P': {
           if (state === 'idle' || state === 'submitted') {
             write(p.raw);
@@ -459,8 +463,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             if (takeTimer) clearTimeout(takeTimer);
             takeTimer = null;
             const taken = unescapeCommand(p.value.slice(sep + 1));
-            // eslint-disable-next-line no-control-regex
-            restore = `${restore ?? ''}${taken.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')}`;
+            restore = `${restore ?? ''}${sanitize(taken)}`;
             startEditing();
           }
           break;
@@ -479,7 +482,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (state === 'editing') await draw();
   };
 
-  const submit = (text: string) => {
+  const submit = (raw: string) => {
+    // Nothing that could end the bracketed paste, or be read as keys by the shell.
+    const text = sanitize(raw);
     if (!text.trim()) return;
     state = 'submitted';
     typedAhead = false;

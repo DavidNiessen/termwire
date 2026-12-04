@@ -392,7 +392,7 @@ const text = (lines: { runs: { text: string }[] }[]) =>
   lines.map((l) => l.runs.map((r) => r.text).join(''));
 
 describe('background blocks', () => {
-  const EDITOR = '\x1b]633;P;Editor=1\x07';
+  const EDITOR = `\x1b]633;P;Editor=${NONCE}\x07`;
   const P = '\x1b]133;P;k=i\x07';
   const PROMPT = `${A}${EDITOR}${P}me$ ${B}`;
 
