@@ -13,8 +13,8 @@ Releases are fully automated by GitHub Actions. This page describes the workflow
 | ----------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ci.yml`                      | pushes to `main`, pull requests, merge queue                         | Prettier, ESLint, `tsc`, Vitest, Playwright (mocked core), `cargo fmt`/`clippy`/`test` and the generated bindings check (on pull requests only when they change Rust), `cargo deny`, `pnpm audit`, gitleaks, dependency review, Conventional Commits check |
 | `build.yml`                   | pushes to `main`, app pull requests                                  | Unsigned test bundles (Linux x64, Windows x64, macOS arm64), a debug Android APK and an unsigned iOS IPA as workflow artifacts (kept 7 days)                                                                                                               |
-| `release-please.yml`          | pushes to `main`, manual                                             | Maintains the release pull request; when it is merged, tags the release and calls `release.yml`                                                                                                                                                            |
-| `release.yml`                 | called by release-please, or manual with an existing tag             | Builds, signs and uploads all platforms, then publishes checksums, signature, SBOM and attestations                                                                                                                                                        |
+| `release-please.yml`          | pushes to `main`, manual                                             | Maintains the release pull request; when it is merged, tags the release, creates it as a draft and calls `release.yml`                                                                                                                                     |
+| `release.yml`                 | called by release-please, or manual with an existing tag             | Builds, signs and uploads all platforms to the draft, adds checksums, signature, SBOM and attestations, then publishes the release                                                                                                                         |
 | `docs.yml`                    | `docs/` changes on `main`, pull requests, releases, manual, callable | Builds this website and deploys it to GitHub Pages                                                                                                                                                                                                         |
 | `integration.yml`             | protocol pull requests, nightly, manual                              | SSH/SFTP engine tests against OpenSSH in Docker, Telnet and Mosh protocol tests                                                                                                                                                                            |
 | `fuzz.yml`                    | parser pull requests, nightly, manual                                | `cargo-fuzz` targets for the parsers, four per job                                                                                                                                                                                                         |
@@ -29,9 +29,9 @@ Releases are fully automated by GitHub Actions. This page describes the workflow
 - The version is written to the root `Cargo.toml` (`workspace.package.version`), `apps/desktop/package.json` (which `tauri.conf.json` reads) and `docs/package.json`.
 - Changelog sections: Features, Bug Fixes, Performance, Security and Documentation; other types are hidden.
 
-Merging the release pull request creates the tag and GitHub release, and the `release` job of `release-please.yml` calls `release.yml` with the tag and version.
+Merging the release pull request creates the tag and a **draft** GitHub release (`draft` and `force-tag-creation` in the configuration: GitHub would otherwise create a draft's tag only when it is published), and the `release` job of `release-please.yml` calls `release.yml` with the tag and version. The release stays a draft until every file is uploaded, so the download page, the updater's `latest.json` and the releases page never show a release without its downloads.
 
-To rebuild an existing tag by hand, run **Actions → Release → Run workflow** with the tag (for example `v0.1.0`) and the version (`0.1.0`).
+To rebuild an existing tag by hand, run **Actions → Release → Run workflow** with the tag (for example `v0.1.0`) and the version (`0.1.0`). A tag without a release gets a draft with its changelog section, published at the end like any other; a release that is already published stays published and gets the rebuilt files.
 
 ## What `release.yml` builds
 
@@ -48,9 +48,9 @@ To rebuild an existing tag by hand, run **Actions → Release → Run workflow**
 
 The desktop jobs use [`tauri-action`](https://github.com/tauri-apps/tauri-action), which uploads the bundles to the release under the names above. When updater signing is configured they also produce updater bundles with `.sig` files (for example `termwire_universal.app.tar.gz.sig`) and a `latest.json` manifest; the Windows entries in `latest.json` point to the NSIS installer.
 
-Before anything is built, a `verify` job checks that the tag is `v<version>` and exists. The build jobs check out `refs/tags/<tag>`, build without caches, and record the SHA-256 digest of every file they produce as a workflow artifact.
+Before anything is built, a `verify` job checks that the tag is `v<version>` and exists, and a `draft` job finds the release (drafts included) or creates a draft, and hands its id to the build jobs. The build jobs check out `refs/tags/<tag>`, build without caches, and record the SHA-256 digest of every file they produce as a workflow artifact.
 
-The final job runs once the desktop builds succeed (mobile failures do not block it). It downloads every release asset, refuses to continue if any asset (other than `latest.json`) has a digest no build job of this run recorded, then:
+The provenance job runs once the desktop builds succeed (mobile failures do not block it). It downloads every release asset, refuses to continue if any asset (other than `latest.json`) has a digest no build job of this run recorded, then:
 
 1. generates an SPDX **SBOM** of the source tree with Syft (`anchore/sbom-action`) → `sbom.spdx.json`;
 2. writes **`SHA256SUMS.txt`** for every asset except `latest.json`;
@@ -59,6 +59,8 @@ The final job runs once the desktop builds succeed (mobile failures do not block
 5. uploads the checksums, the signature bundle and the SBOM to the release.
 
 The [download page](/download) recognizes exactly these file names, so keep them stable. Users verify a download as described in [Verify your download](/download#verify-your-download).
+
+Last, a `publish` job publishes the draft, once every build job and the provenance job succeeded. It marks the release as latest unless a release with a higher version is already published (a rebuilt older tag). If a build fails, the release stays a draft: re-run the failed jobs, and the provenance and publish jobs run again after them. To publish without a platform, publish the draft by hand on the releases page.
 
 ## Repository secrets
 
@@ -145,7 +147,7 @@ Releases built without these secrets have no `latest.json`, and **Check for upda
 
 ## Publishing the website
 
-`docs.yml` deploys this site to GitHub Pages on pushes to `main` that touch `docs/`, on manual runs and on `release: published`. Releases created by release-please with the default `GITHUB_TOKEN` do not trigger other workflows, so the workflow can also be called from another workflow (`workflow_call`), for example as a job after `release` in `release-please.yml`. The download page fetches release data live in the browser, so it is current even without a redeploy.
+`docs.yml` deploys this site to GitHub Pages on pushes to `main` that touch `docs/`, on manual runs and on `release: published`. Releases published with the default `GITHUB_TOKEN` do not trigger other workflows, so the workflow can also be called from another workflow (`workflow_call`), as the `docs` job of `release-please.yml` does once `release.yml` has published the release. The download page fetches release data live in the browser, so it is current even without a redeploy.
 
 Enable Pages once under **Settings → Pages → Source: GitHub Actions**.
 
