@@ -88,6 +88,7 @@ At a bash or zsh prompt, with block rendering on, Termwire edits the command lin
 - <kbd>Ctrl</kbd>+<kbd>C</kbd> drops the line without bothering the shell, and <kbd>Enter</kbd> on an empty line does nothing.
 - <kbd>Tab</kbd> opens Termwire's [completions](/guide/autocomplete) (with Autocomplete on) instead of the shell's.
 - What you type while a command finishes is not lost: it is taken over into the line once the prompt is back.
+- The shell runs only what Termwire sends it with <kbd>Enter</kbd>. A line you typed into the shell itself (while a command was finishing) is handed over to Termwire when you press <kbd>Enter</kbd> there, and Termwire runs it, so lines typed ahead run one after another in the order you typed them.
 - The shell's vi mode, its own key bindings and a right-hand prompt (`RPROMPT`) do not apply while Termwire edits the line.
 - Termwire edits the line only when the shell says so with the session's nonce, so a program's output cannot switch it on and catch what you type. Every text that comes into the line (a paste, a history entry, what you typed ahead) is stripped of control characters, so it cannot carry escape sequences into the terminal or out of the command.
 - It does not in a local terminal on Windows (through ConPTY, which paints the screen itself), over [Mosh](/guide/mosh) (which predicts what you type), with block rendering off, or in fish, PowerShell and cmd. There the shell edits the line, as in any terminal.
@@ -110,7 +111,7 @@ What the scripts do:
 - With the Termwire prompt (`TERMWIRE_PROMPT`), they replace the shell's prompt with two empty lines and report what the chips show.
 - Over SSH (`TERMWIRE_LIST`), they report the names in the working directory at a prompt (at most 500), for completing file names where the server has no SFTP.
 - They report the running [background jobs](/guide/background-jobs), and bind a few keys that no keyboard sends, for stopping a job and adding a line with <kbd>Shift</kbd>+<kbd>Enter</kbd>.
-- In bash and zsh, when Termwire edits the command line, they mark each time the prompt is drawn, tell Termwire with the nonce that it may edit the line, and bind keys for handing over what was typed ahead and for emptying the shell's line before a command is sent.
+- In bash and zsh, when Termwire edits the command line, they mark each time the prompt is drawn, tell Termwire with the nonce that it may edit the line, and bind keys for handing over what was typed ahead, for emptying the shell's line before a command is sent and for running it. <kbd>Enter</kbd> in the shell's own line hands the line over instead of running it.
 - In PowerShell they turn PSReadLine's own predictions off for the session (Termwire shows its own inline suggestion), bind <kbd>Alt</kbd>+<kbd>Enter</kbd> to `AddLine` unless you bound it yourself, and run a trailing `&` as `Start-Job` in Windows PowerShell 5.1.
 - They define `termwire-open`, and `tw` as a short name for it unless a `tw` command exists already, for [opening files](/guide/opening-files) in Termwire.
 - They are safe to load twice, and do nothing unless `TERMWIRE_SHELL_INTEGRATION` is set.
