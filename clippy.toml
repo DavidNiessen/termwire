@@ -1,2 +1,2 @@
-msrv = "1.90"
+msrv = "1.95"
 avoid-breaking-exported-api = false

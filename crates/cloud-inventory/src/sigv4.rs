@@ -355,7 +355,7 @@ mod tests {
 
     /// 2015-08-30T12:36:00Z, the date used by the AWS SigV4 test suite.
     fn suite_time() -> SystemTime {
-        UNIX_EPOCH + Duration::from_secs(1_440_938_160)
+        UNIX_EPOCH + Duration::from_mins(24_015_636)
     }
 
     fn suite_creds() -> Credentials {
@@ -391,7 +391,7 @@ mod tests {
             ("20150830".to_owned(), "20150830T123600Z".to_owned())
         );
         // 2000-02-29 (leap day) 00:00:00
-        let t = UNIX_EPOCH + Duration::from_secs(951_782_400);
+        let t = UNIX_EPOCH + Duration::from_hours(264_384);
         assert_eq!(format_time(t).unwrap().0, "20000229");
     }
 
@@ -460,7 +460,7 @@ mod tests {
             "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
         );
         // 2013-05-24T00:00:00Z
-        let t = UNIX_EPOCH + Duration::from_secs(1_369_353_600);
+        let t = UNIX_EPOCH + Duration::from_hours(380_376);
         let params = SigningParams::s3(&creds, "us-east-1").at(t);
         let added = sign(
             "GET",

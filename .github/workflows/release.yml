@@ -59,6 +59,15 @@ jobs:
           if ! gh api "repos/$REPO/git/ref/tags/$TAG" --silent; then
             echo "::error::Tag $TAG does not exist"; exit 1
           fi
+          # The signing secrets must only ever build reviewed code: run from main, and only
+          # for a tag whose commit is on main (not one pushed on a side commit).
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases run from main, not $GITHUB_REF"; exit 1
+          fi
+          STATUS=$(gh api "repos/$REPO/compare/$TAG...main" --jq .status)
+          if [ "$STATUS" != "ahead" ] && [ "$STATUS" != "identical" ]; then
+            echo "::error::Tag $TAG is not on main ($STATUS)"; exit 1
+          fi
 
   desktop:
     name: Desktop (${{ matrix.name }})
@@ -368,6 +377,8 @@ jobs:
         working-directory: apps/desktop
         run: |
           if [ ! -d src-tauri/gen/android ]; then pnpm tauri android init --ci; fi
+          # No app data in Android backups or device-to-device transfers.
+          node scripts/harden-android.mjs
       - name: Build APK and AAB
         working-directory: apps/desktop
         # Default features include local AI; it is compiled for the 64-bit ABIs only

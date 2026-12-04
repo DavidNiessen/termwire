@@ -51,7 +51,13 @@ Some features exist precisely to act on your behalf on this device, and the UI d
 - **open URLs** in your browser and use the clipboard,
 - start connections and transfers to hosts saved in your vault, and type into those sessions.
 
-What it still cannot do is read **vault secrets, private keys or saved passwords**: they never cross IPC, so a compromised UI cannot copy them off the device through Termwire. (Through a local shell it could, of course, run any program you could run, so treat a compromised UI like a compromised application running as your user.)
+What it still cannot do is read **vault secrets, private keys or saved passwords**: they never cross IPC, so a compromised UI cannot copy them off the device through Termwire. It cannot get them sent elsewhere by editing hosts either:
+
+- A host, group or identity can only use a password typed for it in this session, or one already used as a password. Private keys, passphrases and cloud or sync credentials are never sent as a password.
+- This device remembers which saved password went to which server (address and port). Before a saved password goes to a server it was not sent to before (a changed address, or another host using the same identity or password), Termwire asks in a **native dialog** that the UI cannot answer. Passwords typed for a host go to that host without asking. The first time the list is needed, every pairing in use then is taken as approved.
+- The settings documents that hold sync targets, sync state and this list belong to the core; the UI cannot read or write them.
+
+(Through a local shell it could, of course, run any program you could run, so treat a compromised UI like a compromised application running as your user.)
 
 ## Other safeguards
 

@@ -27,7 +27,7 @@ pub fn update_history(
 ) -> CmdResult<()> {
     let name = history_doc(host_id);
     let mut index: term_intel::history::HistoryIndex = v
-        .get_settings(&name)?
+        .get_device_settings(&name)?
         .and_then(|j| serde_json::from_value(j).ok())
         .unwrap_or_default();
     change(&mut index);
@@ -89,7 +89,7 @@ pub fn logs_dir(state: &AppState) -> PathBuf {
 
 /// [`load_index`], but an index that cannot be read is an error rather than empty.
 pub fn load_index_strict(v: &vault::Vault) -> CmdResult<LogIndex> {
-    match v.get_settings(LOG_INDEX)? {
+    match v.get_device_settings(LOG_INDEX)? {
         None => Ok(LogIndex::default()),
         Some(j) => serde_json::from_value(j)
             .map_err(|e| CmdError::internal(format!("the session log index is unreadable: {e}"))),
@@ -97,7 +97,7 @@ pub fn load_index_strict(v: &vault::Vault) -> CmdResult<LogIndex> {
 }
 
 pub fn load_index(v: &vault::Vault) -> CmdResult<LogIndex> {
-    Ok(v.get_settings(LOG_INDEX)?
+    Ok(v.get_device_settings(LOG_INDEX)?
         .and_then(|j| serde_json::from_value(j).ok())
         .unwrap_or_default())
 }
@@ -326,7 +326,7 @@ pub fn history_list(
         .collect();
     state.with_vault(|v| {
         let mut index: term_intel::history::HistoryIndex = v
-            .get_settings(&name)?
+            .get_device_settings(&name)?
             .and_then(|j| serde_json::from_value(j).ok())
             .unwrap_or_default();
         for (cmd, ts) in &recent {

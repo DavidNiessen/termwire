@@ -22,7 +22,7 @@ use crate::error::CmdResult;
 use crate::state::AppState;
 
 /// How long a cached completer is trusted before it is rebuilt from the vault.
-const MAX_AGE: Duration = Duration::from_secs(60);
+const MAX_AGE: Duration = Duration::from_mins(1);
 /// How long a directory listing may take before suggestions go out without paths.
 const LIST_TIMEOUT: Duration = Duration::from_millis(400);
 /// Directory entries passed to the engine at most.
@@ -32,7 +32,7 @@ const MAX_RECENT: usize = 500;
 /// Longest input line that is completed.
 const MAX_LINE: usize = 4096;
 /// How long the commands found on a machine are trusted.
-const COMMANDS_MAX_AGE: Duration = Duration::from_secs(300);
+const COMMANDS_MAX_AGE: Duration = Duration::from_mins(5);
 /// How long to wait before searching a machine again after the search failed.
 const COMMANDS_RETRY: Duration = Duration::from_secs(30);
 /// How long generated values (branches, scripts, …) are reused.
@@ -275,7 +275,7 @@ impl CompletionState {
         }
         let (history, snippets) = state.with_vault(|v| {
             let history: term_intel::HistoryIndex = v
-                .get_settings(&history_doc(host_id))?
+                .get_device_settings(&history_doc(host_id))?
                 .and_then(|j| serde_json::from_value(j).ok())
                 .unwrap_or_default();
             let snippets = v.list::<core_model::Snippet>()?;
@@ -460,7 +460,7 @@ fn is_unc(p: &str) -> bool {
 
 /// Whether `p` is in a WSL distribution (`\\\\wsl.localhost\\<distro>\\…`, `\\\\wsl$\\…`): the
 /// UNC paths the app itself makes for a WSL terminal (see [`wsl_to_windows`]).
-fn is_wsl_unc(p: &str) -> bool {
+pub(crate) fn is_wsl_unc(p: &str) -> bool {
     let n = p.replace('/', "\\").to_ascii_lowercase();
     (n.starts_with(r"\\wsl.localhost\") || n.starts_with(r"\\wsl$\"))
         && !n.split('\\').any(|c| c == "..")
@@ -1501,11 +1501,17 @@ mod tests {
             assert!(!start.contains('\n'));
             assert!(start.len() < 1024, "fits a terminal line");
         }
+        let typed = |shell, list| {
+            let options = term_intel::scripts::ScriptOptions { list, prompt: true };
+            let script = term_intel::scripts::script_for(shell, nonce, options);
+            script.split_once('\n').unwrap_or_default().1.to_owned()
+        };
+        use term_intel::scripts::Shell;
         for (lines, script) in [
-            (&b.bash, term_intel::scripts::BASH),
-            (&b.zsh, term_intel::scripts::ZSH),
-            (&b.fish, term_intel::scripts::FISH),
-            (&b.powershell, term_intel::scripts::POWERSHELL),
+            (&b.bash, typed(Shell::Bash, false)),
+            (&b.zsh, typed(Shell::Zsh, false)),
+            (&b.fish, typed(Shell::Fish, false)),
+            (&b.powershell, typed(Shell::PowerShell, false)),
         ] {
             assert!(lines.iter().all(|l| l.len() <= BOOTSTRAP_CHUNK && l != "."));
             let decoded = base64::engine::general_purpose::STANDARD

@@ -183,6 +183,11 @@ export const commands = {
 	 *  its last line is a password prompt (`[sudo] password for me:`). The password goes from
 	 *  the vault straight to the session and never reaches the web UI. Refused at the shell's
 	 *  own prompt (with shell integration), where it would end up on the command line.
+	 * 
+	 *  The prompt is only text in the terminal, which the server (or a compromised UI, by typing
+	 *  `printf 'Password: '; cat`) can print, and whatever reads the terminal gets the password:
+	 *  another server after `ssh`, or a program that echoes it. So the user confirms each fill in a
+	 *  native dialog that names the host, the prompt and the command running.
 	 */
 	sessionFillPassword: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_fill_password", { id }, options),
 	/**  Resizes the remote pseudo terminal. */

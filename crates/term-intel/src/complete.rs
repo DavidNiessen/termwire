@@ -1308,6 +1308,16 @@ fn quote_word(dialect: Dialect, open: Option<char>, value: &str, keep_open: bool
     }
 }
 
+/// The characters PowerShell takes as a single quote: `'` and its typographic forms.
+fn is_ps_single_quote(c: char) -> bool {
+    matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}')
+}
+
+/// The characters PowerShell takes as a double quote: `"` and its typographic forms.
+fn is_ps_double_quote(c: char) -> bool {
+    matches!(c, '"' | '\u{201C}' | '\u{201D}' | '\u{201E}')
+}
+
 /// PowerShell: single quotes (a quote inside doubled) when the word needs any; `~` at the
 /// start stays outside so it still means the home directory.
 fn ps_quote(open: Option<char>, value: &str) -> String {
@@ -1332,16 +1342,28 @@ fn ps_quote(open: Option<char>, value: &str) -> String {
                     | ','
                     | '['
                     | ']'
-                    | '\u{2018}'
-                    | '\u{2019}'
             )
+            || is_ps_single_quote(c)
+            || is_ps_double_quote(c)
     };
-    let single = |v: &str| format!("'{}'", v.replace('\'', "''"));
+    // PowerShell ends a quoted string at any of its quote characters, typographic ones
+    // included, so each of them is escaped (doubled, or after a backtick), not just the ASCII one.
+    let single = |v: &str| {
+        let mut s = String::from("'");
+        for c in v.chars() {
+            if is_ps_single_quote(c) {
+                s.push(c);
+            }
+            s.push(c);
+        }
+        s.push('\'');
+        s
+    };
     match open {
         Some('"') => {
             let mut s = String::from("\"");
             for c in value.chars() {
-                if matches!(c, '"' | '`' | '$') {
+                if matches!(c, '`' | '$') || is_ps_double_quote(c) {
                     s.push('`');
                 }
                 s.push(c);
@@ -1814,6 +1836,26 @@ mod tests {
         assert_eq!(ps_quote(None, "it's"), "'it''s'");
         assert_eq!(ps_quote(None, r"~\a b"), r"~'\a b'");
         assert_eq!(cmd_quote(None, "a b"), "\"a b\"");
+    }
+
+    #[test]
+    fn powershell_quoting_escapes_typographic_quotes() {
+        // PowerShell ends a quoted string at any of these: each must be escaped.
+        for q in ['\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'] {
+            let name = format!("a{q};calc;{q}.txt");
+            assert_eq!(ps_quote(None, &name), format!("'a{q}{q};calc;{q}{q}.txt'"));
+            assert_eq!(
+                ps_quote(Some('\''), &name),
+                format!("'a{q}{q};calc;{q}{q}.txt'")
+            );
+        }
+        for q in ['\u{201C}', '\u{201D}', '\u{201E}'] {
+            let name = format!("x{q};calc;{q}");
+            assert_eq!(ps_quote(Some('"'), &name), format!("\"x`{q};calc;`{q}\""));
+            // A bare word with one of them is quoted.
+            assert_eq!(ps_quote(None, &format!("a{q}b")), format!("'a{q}b'"));
+        }
+        assert_eq!(ps_quote(Some('"'), "a\"$b`"), "\"a`\"`$b``\"");
     }
 
     #[test]

@@ -80,7 +80,7 @@ const MAX_MESSAGE: usize = 64 * 1024;
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(15);
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(20);
 /// For writes (staging large files, a commit waiting for a signing agent).
-const SLOW_TIMEOUT: Duration = Duration::from_secs(60);
+const SLOW_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// What happened to a file, in the index (staged) or in the working tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]

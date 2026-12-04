@@ -75,7 +75,7 @@ impl Asker {
                         event: make(id.clone()),
                     },
                 );
-                let answer = tokio::time::timeout(Duration::from_secs(600), rx).await;
+                let answer = tokio::time::timeout(Duration::from_mins(10), rx).await;
                 broker.pending.lock().remove(&id);
                 answer.ok().and_then(Result::ok)
             }
@@ -267,11 +267,22 @@ pub struct VaultKnownHosts {
 }
 
 impl KnownHosts for VaultKnownHosts {
-    fn lookup(&self, _host: &str, _port: u16) -> Vec<KnownHost> {
+    fn lookup(&self, _host: &str, _port: u16) -> Result<Vec<KnownHost>, String> {
         let state = self.app.state::<AppState>();
+        // No vault (locked, or borrowed by a sync that is running) means no known hosts to
+        // check against: the connection stops rather than calling the host unknown.
         state
             .with_vault(|v| Ok(v.list::<KnownHost>()?))
-            .unwrap_or_default()
+            .map_err(|e| {
+                if state
+                    .sync_borrowed
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                {
+                    "the vault is busy syncing; connect again when the sync is done".to_owned()
+                } else {
+                    e.message
+                }
+            })
     }
 
     fn save(&self, entry: KnownHost) {
@@ -470,6 +481,7 @@ pub fn connect_options(
 
 /// Connects according to `plan`, asking the user through `asker`.
 pub async fn connect(app: &AppHandle, plan: &SshPlan, asker: Asker) -> CmdResult<Connection> {
+    crate::password_routes::ensure(app, plan).await?;
     let opts = connect_options(app, plan, &asker)?;
     connect_with(app, opts, asker).await.map_err(map_ssh)
 }

@@ -65,8 +65,8 @@ impl Default for EngineOptions {
             code_max_tokens: 1280,
             explain_max_tokens: 384,
             temperature: 0.2,
-            timeout: Duration::from_secs(60),
-            code_timeout: Duration::from_secs(180),
+            timeout: Duration::from_mins(1),
+            code_timeout: Duration::from_mins(3),
             seed: 0x5eed,
         }
     }

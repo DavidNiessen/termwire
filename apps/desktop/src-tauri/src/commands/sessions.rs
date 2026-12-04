@@ -102,17 +102,22 @@ pub fn session_has_password(
 /// its last line is a password prompt (`[sudo] password for me:`). The password goes from
 /// the vault straight to the session and never reaches the web UI. Refused at the shell's
 /// own prompt (with shell integration), where it would end up on the command line.
+///
+/// The prompt is only text in the terminal, which the server (or a compromised UI, by typing
+/// `printf 'Password: '; cat`) can print, and whatever reads the terminal gets the password:
+/// another server after `ssh`, or a program that echoes it. So the user confirms each fill in a
+/// native dialog that names the host, the prompt and the command running.
 #[tauri::command]
 #[specta::specta]
-pub fn session_fill_password(
+pub async fn session_fill_password(
     app: AppHandle,
     manager: State<'_, SessionManager>,
     id: String,
 ) -> CmdResult<()> {
-    let (info, blocks) = manager
-        .get(&id)
-        .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "session not found"))?;
-    {
+    let waiting = |manager: &SessionManager| -> CmdResult<(String, Option<String>)> {
+        let (_, blocks) = manager
+            .get(&id)
+            .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "session not found"))?;
         let b = blocks.lock();
         if b.has_integration() && !b.is_running() {
             return Err(CmdError::invalid("no command is waiting for a password"));
@@ -123,9 +128,40 @@ pub fn session_fill_password(
                 "the terminal is not asking for a password",
             ));
         }
-    }
+        Ok((last, b.running().map(|r| r.command)))
+    };
+    let (prompt, command) = waiting(&manager)?;
+    let (info, _) = manager
+        .get(&id)
+        .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "session not found"))?;
     let secret = saved_password(&app, &info)?
         .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "no password is saved for this host"))?;
+    let mut message = format!(
+        "Type the saved password of “{}” into this terminal?\n\nThe terminal shows: {}",
+        crate::confirm::shown(&info.label, 80),
+        crate::confirm::shown(&prompt, 120),
+    );
+    if let Some(command) = command.filter(|c| !c.trim().is_empty()) {
+        message.push_str("\nRunning: ");
+        message.push_str(&crate::confirm::shown(&command, 160));
+    }
+    message.push_str(
+        "\n\nThe password goes to whatever reads the terminal now, which may be another \
+         server (after ssh to it) or a program that shows what it reads.",
+    );
+    if !crate::confirm::native_confirm(&app, "Type the saved password?", &message, "Type it").await
+    {
+        return Err(CmdError::new(
+            ErrorCode::Cancelled,
+            "the password was not typed",
+        ));
+    }
+    // Still the same prompt: nothing ran meanwhile that the user did not see.
+    if waiting(&manager)?.0 != prompt {
+        return Err(CmdError::invalid(
+            "the terminal changed; offer the password again",
+        ));
+    }
     let mut data = app
         .state::<crate::state::AppState>()
         .with_vault(|v| Ok(v.get_secret(secret)?))?;

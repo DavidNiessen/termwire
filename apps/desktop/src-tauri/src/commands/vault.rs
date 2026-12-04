@@ -288,15 +288,28 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
 
 /// Records a successful unlock (or a new vault) in the registry.
 pub fn record_opened(state: &AppState, name: &str, id: Uuid) {
+    record_opened_by(state, name, id, false);
+}
+
+/// [`record_opened`], for an unlock that may (`by_auto`: auto-unlock) not count as an unlock
+/// with another method.
+fn record_opened_by(state: &AppState, name: &str, id: Uuid, by_auto: bool) {
     if let Err(e) = state.update_registry(|r| r.opened(name, id, now_ms())) {
         tracing::warn!(error = %e, "could not update the vault registry");
     }
-    start_session(state, name, id);
+    start_session(state, name, id, by_auto);
 }
 
 /// Remembers that vault `id` was unlocked in this process (see [`AppState::sessions`]) and
 /// prepares its session PIN.
-fn start_session(state: &AppState, name: &str, id: Uuid) {
+///
+/// Auto-unlock asks nothing, so it keeps a session that exists: otherwise locking and
+/// auto-unlocking again would reset the count of wrong session PINs (and bring back a PIN
+/// turned off after too many), and give unlimited guesses at the PIN.
+fn start_session(state: &AppState, name: &str, id: Uuid, by_auto: bool) {
+    if by_auto && state.sessions.lock().contains_key(&(name.to_owned(), id)) {
+        return;
+    }
     let session = state
         .vault
         .lock()
@@ -729,7 +742,7 @@ async fn unlock_with(
             }
         }
     }
-    record_opened(state, name, vault_id);
+    record_opened_by(state, name, vault_id, matches!(request, Method::Auto));
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         crate::commands::forwarding::autostart(&app2).await;
@@ -969,15 +982,23 @@ async fn lock_inner(app: &tauri::AppHandle) {
     app.state::<crate::lsp::LspState>().stop_all();
     app.state::<crate::commands::complete::CompletionState>()
         .clear();
+    crate::commands::keys::forget_picked_on_lock();
     {
         let state = app.state::<AppState>();
         let mut slot = state.vault.lock();
-        match slot.as_mut() {
-            Some(open) => open.vault.lock(),
-            // Sync has borrowed the vault: it is locked when it comes back.
-            None => state
+        if let Some(open) = slot.as_mut() {
+            open.vault.lock();
+        }
+        // Sync has borrowed the vault (the slot may be empty, or hold a locked handle the lock
+        // screen opened meanwhile): it is locked when it comes back.
+        if slot.is_none()
+            || state
+                .sync_borrowed
+                .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            state
                 .lock_pending
-                .store(true, std::sync::atomic::Ordering::SeqCst),
+                .store(true, std::sync::atomic::Ordering::SeqCst);
         }
     }
     // Until a new password is set, the next unlock needs a recovery code again anyway.
@@ -1018,6 +1039,19 @@ pub(crate) async fn prove(state: &AppState, proof: Option<UnlockRequest>) -> Cmd
             .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
         Snapshot::of(&open.name, &open.vault)
     };
+    // Device unlock through the system key store (Linux, iOS, Android) asks nothing: like
+    // auto-unlock, it would let anyone at an unlocked app confirm.
+    if matches!(proof, UnlockRequest::Device)
+        && snap.slots.iter().any(|s| {
+            s.kind == SlotKind::Device
+                && unlock::meta_str(&s.meta, "type").ok() == Some(vault::KEY_STORE_DEVICE)
+        })
+    {
+        return Err(CmdError::invalid(
+            "device unlock through the system key store asks nothing, so it cannot confirm \
+             this; use another unlock method",
+        ));
+    }
     let vault_id = snap.vault_id;
     let slot = state.vault.clone();
     if snap.is_session_pin(&proof) {

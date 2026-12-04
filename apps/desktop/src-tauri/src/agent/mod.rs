@@ -47,7 +47,7 @@ pub const AUDIT_EVENT: &str = "agent://audit";
 /// Event asking the UI to open a terminal tab for a host.
 pub const OPEN_TERMINAL_EVENT: &str = "agent://open-terminal";
 
-const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
+const APPROVAL_TIMEOUT: Duration = Duration::from_mins(5);
 const AUDIT_CAPACITY: usize = 500;
 /// Approval requests one connection may have open at once.
 const MAX_PENDING_PER_CONNECTION: usize = 4;

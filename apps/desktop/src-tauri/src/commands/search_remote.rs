@@ -46,7 +46,7 @@ const POLL: Duration = Duration::from_millis(100);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 /// "Go to file" cannot be cancelled: it stops here with what it has.
-const LIST_TIMEOUT: Duration = Duration::from_secs(60);
+const LIST_TIMEOUT: Duration = Duration::from_mins(1);
 /// Connections whose tools are remembered.
 const MAX_CACHED: usize = 64;
 

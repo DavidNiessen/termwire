@@ -39,8 +39,8 @@ const MAX_REFS: usize = 10_000;
 /// Most bytes accepted in an advertisement or a push report.
 const MAX_LISTING_BYTES: usize = 8 << 20;
 /// Time allowed for the advertisement, and for a whole fetch or push.
-const ADVERTISEMENT_TIMEOUT: Duration = Duration::from_secs(120);
-const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const ADVERTISEMENT_TIMEOUT: Duration = Duration::from_mins(2);
+const EXCHANGE_TIMEOUT: Duration = Duration::from_mins(30);
 const ZERO_ID: &str = "0000000000000000000000000000000000000000";
 
 /// The two Git services used by sync.

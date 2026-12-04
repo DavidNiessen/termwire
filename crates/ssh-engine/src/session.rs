@@ -228,6 +228,7 @@ impl Connection {
         }
         // Replies arrive in request order, so the X11 reply comes before the shell's.
         let mut early = Vec::new();
+        let mut early_bytes = 0;
         let mut x11_refused = false;
         if let Some(x11) = req.x11 {
             let x11 = std::sync::Arc::new(x11);
@@ -256,7 +257,7 @@ impl Connection {
                     Some(ChannelMsg::Close) | None => {
                         return Err(SshError::Refused("the channel was closed".into()));
                     }
-                    Some(msg) => early.extend(to_event(msg)),
+                    Some(msg) => keep_early(&mut early, &mut early_bytes, to_event(msg))?,
                 }
             }
         }
@@ -278,9 +279,7 @@ impl Connection {
                 }
                 Some(msg) => {
                     let closed = matches!(msg, ChannelMsg::Close);
-                    if let Some(e) = to_event(msg) {
-                        early.push(e);
-                    }
+                    keep_early(&mut early, &mut early_bytes, to_event(msg))?;
                     if closed {
                         return Err(SshError::Refused("the channel was closed".into()));
                     }
@@ -458,6 +457,7 @@ impl Connection {
         let mut channel = self.handle().channel_open_session().await?;
         channel.exec(true, cmd.as_bytes()).await?;
         let mut early = std::collections::VecDeque::new();
+        let mut early_bytes = 0;
         loop {
             match channel.wait().await {
                 Some(ChannelMsg::Success) => break,
@@ -470,7 +470,12 @@ impl Connection {
                 Some(ChannelMsg::Close) | None => {
                     return Err(SshError::Refused("the channel was closed".into()));
                 }
-                Some(msg) => early.extend(to_event(msg)),
+                Some(msg) => {
+                    if let Err(e) = keep_early(&mut early, &mut early_bytes, to_event(msg)) {
+                        let _ = channel.close().await;
+                        return Err(e);
+                    }
+                }
             }
         }
         let events = ExecEvents {
@@ -603,7 +608,12 @@ impl Connection {
                         "the server refused to execute the command".into(),
                     ));
                 }
-                Some(ChannelMsg::Data { data }) => early.extend_from_slice(&data),
+                Some(ChannelMsg::Data { data }) => {
+                    if early.len() + data.len() > MAX_EARLY {
+                        return Err(too_much_early());
+                    }
+                    early.extend_from_slice(&data);
+                }
                 Some(ChannelMsg::ExtendedData { data, .. }) => lock(&diagnostics).stderr(&data),
                 Some(ChannelMsg::Close) | None => {
                     return Err(SshError::Refused("the channel was closed".into()));
@@ -661,6 +671,34 @@ impl Connection {
     }
 }
 
+/// The most output kept from a channel before the server answers the request to start it:
+/// a server that keeps sending without answering cannot use up the memory.
+const MAX_EARLY: usize = 1024 * 1024;
+
+fn too_much_early() -> SshError {
+    SshError::Refused("the server sent too much output before it started the command".into())
+}
+
+/// Keeps `event`, received before the server answered, unless that is too much.
+fn keep_early(
+    early: &mut impl Extend<ShellEvent>,
+    bytes: &mut usize,
+    event: Option<ShellEvent>,
+) -> Result<(), SshError> {
+    let Some(event) = event else {
+        return Ok(());
+    };
+    *bytes += match &event {
+        ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. } => d.len(),
+        _ => 64,
+    };
+    if *bytes > MAX_EARLY {
+        return Err(too_much_early());
+    }
+    early.extend(Some(event));
+    Ok(())
+}
+
 fn to_event(msg: ChannelMsg) -> Option<ShellEvent> {
     Some(match msg {
         ChannelMsg::Data { data } => ShellEvent::Data(data.to_vec()),
@@ -683,4 +721,25 @@ fn to_event(msg: ChannelMsg) -> Option<ShellEvent> {
         ChannelMsg::Close => ShellEvent::Closed,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn early_output_is_capped() {
+        let mut early = Vec::new();
+        let mut bytes = 0;
+        let chunk = || Some(ShellEvent::Data(vec![0; 64 * 1024]));
+        for _ in 0..16 {
+            assert!(keep_early(&mut early, &mut bytes, chunk()).is_ok());
+        }
+        assert!(keep_early(&mut early, &mut bytes, None).is_ok());
+        assert!(matches!(
+            keep_early(&mut early, &mut bytes, chunk()),
+            Err(SshError::Refused(_))
+        ));
+        assert_eq!(early.len(), 16);
+    }
 }

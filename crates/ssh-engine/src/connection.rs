@@ -167,7 +167,12 @@ async fn connect_hop(
     is_target: bool,
 ) -> Result<HopSession, SshError> {
     let label = hop.label();
-    let entries = known_hosts.lookup(&hop.host, hop.port);
+    let entries = known_hosts.lookup(&hop.host, hop.port).map_err(|e| {
+        SshError::Closed(CloseReason::new(
+            CloseCategory::Local,
+            format!("cannot check the host key of {label}: {e}"),
+        ))
+    })?;
     let known = known_algorithms(&entries, &hop.host, hop.port);
     let want_certs = has_cert_authority(&entries, &hop.host, hop.port);
     let config = Arc::new(client::Config {

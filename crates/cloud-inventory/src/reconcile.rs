@@ -207,7 +207,13 @@ fn new_host(inst: &CloudInstance, group: GroupId, now: Millis) -> Host {
     h.cloud_id = Some(inst.cloud_id.clone());
     h.created_at = now;
     h.updated_at = now;
-    if let Some(user) = &inst.username_hint {
+    // The provider's user name is a hint from the cloud account: one that is not a valid
+    // login name (an option, control characters) is left out rather than failing the sync.
+    if let Some(user) = inst
+        .username_hint
+        .as_ref()
+        .filter(|u| core_model::validate_username(u).is_ok())
+    {
         h.config.ssh.credential = Some(core_model::Credential::Inline {
             username: Some(user.clone()),
             password: None,
@@ -242,6 +248,22 @@ mod tests {
             instances,
             warnings: vec![],
         }
+    }
+
+    #[test]
+    fn invalid_username_hints_are_left_out() {
+        let user = |hint: &str| {
+            let mut i = inst("i-1", "web", "10.0.0.1", &[]);
+            i.username_hint = Some(hint.into());
+            match new_host(&i, GroupId::new(), 0).config.ssh.credential {
+                Some(core_model::Credential::Inline { username, .. }) => username,
+                _ => None,
+            }
+        };
+        assert_eq!(user("ubuntu"), Some("ubuntu".into()));
+        assert_eq!(user("-oProxyCommand=sh"), None);
+        assert_eq!(user("root\nx"), None);
+        assert_eq!(user("a\u{1b}[2J"), None);
     }
 
     #[test]

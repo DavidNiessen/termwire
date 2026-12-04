@@ -345,6 +345,19 @@ impl Connection {
                 });
             }
         };
+        // The reply carries a 32-bit number; a port past 65535 is not one.
+        let Ok(bound_port) = u16::try_from(bound) else {
+            if let Ok(mut m) = self.inner.shared.remote_forwards.lock() {
+                m.remove(&(bind_addr.clone(), requested));
+            }
+            let _ = self
+                .handle()
+                .cancel_tcpip_forward(bind_addr.clone(), bound)
+                .await;
+            return Err(SshError::Refused(format!(
+                "the server reported listening on port {bound}, which does not exist"
+            )));
+        };
         if bound != requested
             && let Ok(mut m) = self.inner.shared.remote_forwards.lock()
         {
@@ -390,7 +403,7 @@ impl Connection {
         Ok(ForwardHandle {
             kind: ForwardKind::Remote,
             local_addr: None,
-            remote: Some((bind_addr, bound as u16)),
+            remote: Some((bind_addr, bound_port)),
             stats,
             stop,
             task: Some(task),

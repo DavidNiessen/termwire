@@ -711,6 +711,7 @@ impl Vault {
             docs.insert(record, doc);
         }
         drop(stmt);
+        self.mark_local_docs(&key, &mut docs)?;
         self.clock.observe(max_hlc);
         self.state = Some(Unlocked { key, docs });
         // Check the header as stored now, undo foreign changes and seal it. If that fails,
@@ -1280,6 +1281,18 @@ impl Vault {
         Ok(self.unlocked()?.docs.get(&record).and_then(Doc::to_value))
     }
 
+    /// Reads a settings document stored for this device only (with `local`): one that synced
+    /// from another device under the same name is not returned.
+    pub fn get_device_settings(&self, name: &str) -> Result<Option<Value>, VaultError> {
+        let record = format!("{SETTINGS_KIND}:{name}");
+        Ok(self
+            .unlocked()?
+            .docs
+            .get(&record)
+            .filter(|d| d.local)
+            .and_then(Doc::to_value))
+    }
+
     // ----- secrets ------------------------------------------------------------------------
 
     /// Stores a secret blob (password, private key, token). Secrets are decrypted only on
@@ -1299,9 +1312,10 @@ impl Vault {
     ) -> Result<(), VaultError> {
         let record = format!("{SECRET_KIND}:{id}");
         let value = serde_json::json!({ "v": B64.encode(secret) });
-        let old = self.read_doc(&record)?;
+        let old = self.read_doc(&record)?.filter(|d| d.local || !local_only);
         let hlc = self.clock.tick();
         let mut doc = old.unwrap_or_else(|| Doc::new(SECRET_KIND));
+        doc.local = local_only;
         let change = Change::Set {
             path: "/v".into(),
             value: value["v"].clone(),
@@ -1426,12 +1440,17 @@ impl Vault {
                 None => read_doc_raw(&tx, &key, vault_id, &op.record)?
                     .unwrap_or_else(|| Doc::new(op.kind.clone())),
             };
-            let before = doc.to_value();
-            doc.apply(op.hlc, &op.change);
             tx.execute(
                 "INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 1, ?2)",
                 params![sealed.id.to_string(), sealed.blob],
             )?;
+            // This device's own records (its sync targets and state, consent lists, local
+            // secrets) are never synced, so no other device may write them.
+            if doc.local {
+                continue;
+            }
+            let before = doc.to_value();
+            doc.apply(op.hlc, &op.change);
             let blob = key.seal(
                 doc_aad(vault_id, &op.record).as_bytes(),
                 &serde_json::to_vec(&doc)?,
@@ -1459,7 +1478,100 @@ impl Vault {
         Ok(events)
     }
 
+    /// Makes the vault file look as if written before [`Doc::local`] existed.
+    #[cfg(test)]
+    pub(crate) fn forget_local_flags(&mut self) -> Result<(), VaultError> {
+        let vault_id = self.header.vault_id;
+        let key = self.unlocked()?.key.clone();
+        let records: Vec<String> = {
+            let mut stmt = self.conn.prepare("SELECT record FROM docs")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for record in records {
+            let Some(mut doc) = read_doc_raw(&self.conn, &key, vault_id, &record)? else {
+                continue;
+            };
+            doc.local = false;
+            let blob = key.seal(
+                doc_aad(vault_id, &record).as_bytes(),
+                &serde_json::to_vec(&doc)?,
+            )?;
+            self.conn.execute(
+                "UPDATE docs SET blob = ?1 WHERE record = ?2",
+                params![blob, record],
+            )?;
+        }
+        self.conn
+            .execute("DELETE FROM meta WHERE key = 'localDocs'", [])?;
+        Ok(())
+    }
+
     // ----- internals ----------------------------------------------------------------------
+
+    /// Once per vault file: flags the records last written for this device only as local
+    /// (documents written before [`Doc::local`] existed carry no flag; their operations do).
+    fn mark_local_docs(
+        &self,
+        key: &SymmetricKey,
+        docs: &mut HashMap<String, Doc>,
+    ) -> Result<(), VaultError> {
+        const DONE: &str = "localDocs";
+        let done: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key = ?1)",
+            [DONE],
+            |r| r.get(0),
+        )?;
+        if done {
+            return Ok(());
+        }
+        let vault_id = self.header.vault_id;
+        let mut latest: HashMap<String, Hlc> = HashMap::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, blob FROM ops WHERE local = 1")?;
+            let rows = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })?;
+            for row in rows {
+                let (id, blob) = row?;
+                let id = Uuid::parse_str(&id).map_err(|e| VaultError::Corrupt(e.to_string()))?;
+                let op: Op =
+                    serde_json::from_slice(&key.open(op_aad(vault_id, id).as_bytes(), &blob)?)?;
+                let hlc = latest.entry(op.record).or_insert(Hlc::ZERO);
+                *hlc = (*hlc).max(op.hlc);
+            }
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        for (record, hlc) in latest {
+            let cached = docs.get_mut(&record);
+            let mut raw = None;
+            let doc = match cached {
+                Some(d) => d,
+                None => match read_doc_raw(&tx, key, vault_id, &record)? {
+                    Some(d) => raw.insert(d),
+                    None => continue,
+                },
+            };
+            // Written later by another device, or synced since: not this device's own.
+            if doc.local || doc.latest() > hlc {
+                continue;
+            }
+            doc.local = true;
+            let blob = key.seal(
+                doc_aad(vault_id, &record).as_bytes(),
+                &serde_json::to_vec(&*doc)?,
+            )?;
+            tx.execute(
+                "UPDATE docs SET blob = ?1 WHERE record = ?2",
+                params![blob, record],
+            )?;
+        }
+        tx.execute("INSERT INTO meta (key, value) VALUES (?1, '1')", [DONE])?;
+        tx.commit()?;
+        Ok(())
+    }
 
     fn read_doc(&self, record: &str) -> Result<Option<Doc>, VaultError> {
         let state = self.unlocked()?;
@@ -1476,17 +1588,21 @@ impl Vault {
         value: &Value,
         local: bool,
     ) -> Result<bool, VaultError> {
-        let old = self.read_doc(record)?;
+        // A record kept on this device does not build on what other devices synced to it.
+        let old = self.read_doc(record)?.filter(|d| d.local || !local);
         let old_value = old.as_ref().and_then(Doc::to_value);
         let changes = diff(old_value.as_ref(), value);
         let resurrect = old.as_ref().is_some_and(Doc::is_deleted);
-        if changes.is_empty() && !resurrect {
+        // A record that starts to sync is sent whole: other devices have none of it.
+        let shared = !local && old.as_ref().is_some_and(|d| d.local);
+        if changes.is_empty() && !resurrect && !shared {
             return Ok(false);
         }
         let hlc = self.clock.tick();
         let mut doc = old.unwrap_or_else(|| Doc::new(kind));
+        doc.local = local;
         // When resurrecting a deleted record, rewrite every field so it beats the tombstone.
-        let changes = if resurrect {
+        let changes = if resurrect || shared {
             diff(None, value)
         } else {
             changes
@@ -1523,7 +1639,8 @@ impl Vault {
             change: Change::Delete,
         };
         let cache = !record.starts_with("secret:");
-        self.persist(&[op], record, &doc, false, cache)?;
+        let local = doc.local;
+        self.persist(&[op], record, &doc, local, cache)?;
         Ok(true)
     }
 

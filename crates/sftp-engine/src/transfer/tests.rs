@@ -46,7 +46,7 @@ async fn single_file_with_progress_and_mtime() {
     let src = d.path().join("src.bin");
     let dst = d.path().join("dst.bin");
     std::fs::write(&src, data(1_000_000)).expect("write");
-    let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_500_000_000);
+    let t = SystemTime::UNIX_EPOCH + Duration::from_mins(25_000_000);
     Local.set_times(&s(&src), t, None).await.expect("times");
 
     let (q, mut rx) = TransferQueue::new(2, None);

@@ -39,6 +39,11 @@ pub struct AppState {
     /// Set by a lock that found the vault's slot empty because sync has borrowed the vault
     /// (`commands::sync::Borrowed`): the vault is locked when it is put back.
     pub lock_pending: Arc<std::sync::atomic::AtomicBool>,
+    /// Set while sync has borrowed the unlocked vault out of the slot. Changed only with the
+    /// slot's mutex held, so a lock always sees it: whatever the slot holds meanwhile (the
+    /// lock screen may open a locked handle of the same vault), a lock sets
+    /// [`Self::lock_pending`] so the borrowed vault is locked when it comes back.
+    pub sync_borrowed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -52,6 +57,7 @@ impl AppState {
             deleting: Mutex::new(std::collections::HashSet::new()),
             sessions: Mutex::new(std::collections::HashMap::new()),
             lock_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            sync_borrowed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 

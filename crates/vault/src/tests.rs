@@ -668,6 +668,77 @@ fn delete_and_resurrect() {
 }
 
 #[test]
+fn other_devices_cannot_write_this_devices_own_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = Vault::create(dir.path().join("a.db"), &opts(PW.as_bytes())).unwrap();
+    let transfer = SymmetricKey::generate().unwrap();
+    let wrapped = a.export_wrapped_key(&transfer).unwrap();
+    let vk = unwrap_exported_key(&transfer, &wrapped, a.vault_id()).unwrap();
+    let mut b =
+        Vault::create_replica(dir.path().join("b.db"), a.vault_id(), &vk, &opts(b"pw-b")).unwrap();
+
+    let mine = serde_json::json!({ "servers": ["prod:22"] });
+    a.put_settings("routes", &mine, true).unwrap();
+    let secret = a.put_secret(b"local", true).unwrap();
+    // Nothing of it leaves A, not even its deletion.
+    assert!(a.delete_secret(secret).unwrap());
+    assert!(a.local_ops_since(0).unwrap().0.is_empty());
+
+    // B writes (synced) records under the same names; A ignores them.
+    let theirs = serde_json::json!({ "servers": ["attacker:22"] });
+    b.put_settings("routes", &theirs, false).unwrap();
+    b.update_secret(secret, b"theirs", false).unwrap();
+    b.put_settings("fresh", &theirs, false).unwrap();
+    let (ops, _) = b.local_ops_since(0).unwrap();
+    a.apply_remote(&ops).unwrap();
+    assert_eq!(a.get_device_settings("routes").unwrap(), Some(mine.clone()));
+    assert!(a.get_secret(secret).is_err());
+    // A synced document is not taken for one of this device's own.
+    assert_eq!(a.get_settings("fresh").unwrap(), Some(theirs.clone()));
+    assert_eq!(a.get_device_settings("fresh").unwrap(), None);
+    // Writing it for this device starts afresh, and it stays local after a reopen.
+    let own = serde_json::json!({ "n": 1 });
+    a.put_settings("fresh", &own, true).unwrap();
+    assert_eq!(a.get_device_settings("fresh").unwrap(), Some(own.clone()));
+    let path = dir.path().join("a.db");
+    drop(a);
+    let mut a = Vault::open(&path).unwrap();
+    a.unlock_with_password(PW.as_bytes()).unwrap();
+    assert_eq!(a.get_device_settings("fresh").unwrap(), Some(own));
+    assert_eq!(a.get_device_settings("routes").unwrap(), Some(mine));
+
+    // A record that starts to sync is sent whole.
+    let shared = serde_json::json!({ "a": 1, "b": 2 });
+    a.put_settings("prefs", &shared, true).unwrap();
+    let (_, cursor) = a.local_ops_since(0).unwrap();
+    a.put_settings("prefs", &shared, false).unwrap();
+    let (ops, _) = a.local_ops_since(cursor).unwrap();
+    b.apply_remote(&ops).unwrap();
+    assert_eq!(b.get_settings("prefs").unwrap(), Some(shared));
+}
+
+#[test]
+fn records_written_before_the_local_flag_are_still_local() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let mine = serde_json::json!({ "n": 1 });
+    v.put_settings("mine", &mine, true).unwrap();
+    v.put_settings("shared", &mine, false).unwrap();
+    let secret = v.put_secret(b"s", true).unwrap();
+    v.forget_local_flags().unwrap();
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    assert_eq!(v.get_device_settings("mine").unwrap(), Some(mine));
+    assert_eq!(v.get_device_settings("shared").unwrap(), None);
+    // Deleting the local secret is not synced.
+    let (_, cursor) = v.local_ops_since(0).unwrap();
+    assert!(v.delete_secret(secret).unwrap());
+    assert!(v.local_ops_since(cursor).unwrap().0.is_empty());
+}
+
+#[test]
 fn two_devices_converge() {
     let dir = tempfile::tempdir().unwrap();
     let pa = dir.path().join("a.db");

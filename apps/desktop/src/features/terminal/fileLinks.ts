@@ -21,7 +21,7 @@ import { isMarker, waitForClose } from '../editor/waiters';
 import { useExplorer } from '../explorer/store';
 import { terminalCwd } from './cwdStore';
 import { findPaths } from './hints';
-import { unescape633 } from './shellDialect';
+import { isUncPath, unescape633 } from './shellDialect';
 import { terminalRegistry } from './registry';
 
 export interface Candidate {
@@ -52,7 +52,10 @@ export function findCandidates(text: string): Candidate[] {
   const taken: [number, number][] = [];
   const free = (a: number, b: number) => taken.every(([x, y]) => b <= x || a >= y);
   const add = (c: Candidate) => {
-    if (!c.path || !free(c.start, c.end)) return;
+    // `\\host\share\…` in output must not become a link: resolving it on Windows connects to
+    // that host (and signs in with the user's Windows credentials).
+    if (!c.path || isUncPath(c.path) || c.path.startsWith('\\??\\')) return;
+    if (!free(c.start, c.end)) return;
     taken.push([c.start, c.end]);
     out.push(c);
   };

@@ -28,6 +28,16 @@ describe('file names in terminal output', () => {
     expect(paths('and/or GNU/Linux')).toEqual([]);
   });
 
+  it('never links network shares, which Windows would connect to', () => {
+    for (const line of [
+      String.raw`  File "\\evil\s\x.py", line 1, in <module>`,
+      String.raw`//evil/share/a.c(1,2): error`,
+      String.raw`\\evil@SSL\dav\b.cs(3): warning`,
+    ]) {
+      expect(paths(line).filter(([p]) => String(p).includes('evil'))).toEqual([]);
+    }
+  });
+
   it('reports where each candidate is', () => {
     const [c] = findCandidates('x  app.ts:3');
     expect(c).toMatchObject({ start: 3, end: 11, path: 'app.ts', line: 3 });

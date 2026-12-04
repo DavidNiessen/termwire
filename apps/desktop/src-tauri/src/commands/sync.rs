@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, State};
 use vault::{CreateOptions, KdfParams, Vault};
 use zeroize::Zeroizing;
 
-const TARGETS: &str = "syncTargets";
+pub(crate) const TARGETS: &str = "syncTargets";
 /// Field of a pairing offer's backend configuration carrying the Git server's host keys.
 const PAIRED_KNOWN_HOSTS: &str = "knownHosts";
 
@@ -119,7 +119,7 @@ pub fn target_ids(v: &Vault) -> Vec<String> {
 }
 
 fn load_targets(v: &Vault) -> CmdResult<TargetList> {
-    let Some(mut raw) = v.get_settings(TARGETS)? else {
+    let Some(mut raw) = v.get_device_settings(TARGETS)? else {
         return Ok(TargetList::default());
     };
     if let Some(targets) = raw.get_mut("targets").and_then(|t| t.as_array_mut()) {
@@ -295,18 +295,21 @@ struct Borrowed<'a> {
 
 impl<'a> Borrowed<'a> {
     fn take(state: &'a AppState) -> CmdResult<Self> {
-        let open = state
-            .vault
-            .lock()
-            .take()
-            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
-        if open.vault.is_locked() {
-            *state.vault.lock() = Some(open);
+        // The slot stays locked until the flags are set, so a lock cannot slip in between.
+        let mut slot = state.vault.lock();
+        if slot.as_ref().is_some_and(|o| o.vault.is_locked()) {
             return Err(CmdError::new(ErrorCode::Locked, "the vault is locked"));
         }
+        let open = slot
+            .take()
+            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
         state
             .lock_pending
             .store(false, std::sync::atomic::Ordering::SeqCst);
+        state
+            .sync_borrowed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(slot);
         Ok(Self {
             slot: state,
             open: Some(open),
@@ -325,6 +328,9 @@ impl Drop for Borrowed<'_> {
             return;
         };
         let mut slot = self.slot.vault.lock();
+        self.slot
+            .sync_borrowed
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         if self
             .slot
             .lock_pending
@@ -353,11 +359,13 @@ async fn run_engine(
 ) -> CmdResult<Result<SyncReport, SyncError>> {
     let slot = state.vault.clone();
     let lock_pending = state.lock_pending.clone();
+    let sync_borrowed = state.sync_borrowed.clone();
     let id = id.to_owned();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<Result<SyncReport, SyncError>> {
         let mut state_ref = AppState::new(std::path::PathBuf::new());
         state_ref.vault = slot;
         state_ref.lock_pending = lock_pending;
+        state_ref.sync_borrowed = sync_borrowed;
         let mut borrowed = Borrowed::take(&state_ref)?;
         let vault = borrowed.vault();
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -1023,6 +1031,32 @@ mod tests {
                 .lock_pending
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }
+        assert!(state.vault.lock().as_ref().unwrap().vault.is_locked());
+
+        // The lock screen opened a locked handle of the same vault meanwhile, and the vault
+        // was locked then: it still comes back locked.
+        *state.vault.lock() = Some(open_vault(dir.path(), "d"));
+        {
+            let _borrowed = Borrowed::take(&state).unwrap();
+            assert!(
+                state
+                    .sync_borrowed
+                    .load(std::sync::atomic::Ordering::SeqCst)
+            );
+            let mut handle = open_vault(dir.path(), "d2");
+            handle.name = "d".into();
+            handle.vault.lock();
+            *state.vault.lock() = Some(handle);
+            // What `lock_inner` does while sync has borrowed the vault.
+            state
+                .lock_pending
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        assert!(
+            !state
+                .sync_borrowed
+                .load(std::sync::atomic::Ordering::SeqCst)
+        );
         assert!(state.vault.lock().as_ref().unwrap().vault.is_locked());
 
         // Not requested: it comes back unlocked.

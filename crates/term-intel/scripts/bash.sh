@@ -72,6 +72,26 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_esc "$2"
     printf '\e]633;P;%s=%s\a' "$1" "$REPLY"
   }
+  # Git for the chips runs in whatever folder the user is in, which may be a repository from
+  # anywhere (a download, a shared server): nothing in it may make git run a program. No
+  # fsmonitor, hooks, external diff, lazy fetches or optional locks; filter drivers are turned
+  # off by name (__sshc_gitc), and without that the changes are not counted.
+  __sshc_git() {
+    GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 command git --no-pager \
+      --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null \
+      -c protocol.allow=never -c diff.external= -c status.submoduleSummary=false "$@"
+  }
+  __sshc_gitc() {
+    local -a off=()
+    local f
+    while IFS= read -r f; do
+      f=${f#filter.} f=${f%.*}
+      [[ $f == *[=\"[:space:]]* ]] && return 0
+      off+=(-c "filter.$f.clean=" -c "filter.$f.smudge=" -c "filter.$f.process=" \
+        -c "filter.$f.required=false")
+    done < <(__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)
+    __sshc_git "${off[@]}" status --porcelain --ignore-submodules=all 2>/dev/null | wc -l
+  }
   __sshc_ctx() {
     [[ ${TERMWIRE_PROMPT-} == 1 ]] || return 0
     [[ -n ${__sshc_user-} ]] || __sshc_user=${USER:-$(id -un 2>/dev/null)}
@@ -87,9 +107,9 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
       kube=${kube%%$'\n'*} kube=${kube//\"/}
     fi
     __sshc_prop Kube "$kube"
-    if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-      branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)
-      changes=$(git status --porcelain 2>/dev/null | wc -l)
+    if command -v git >/dev/null 2>&1 && __sshc_git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      branch=$(__sshc_git symbolic-ref --short -q HEAD 2>/dev/null || __sshc_git rev-parse --short HEAD 2>/dev/null)
+      changes=$(__sshc_gitc)
       changes=${changes//[^0-9]/}
     fi
     __sshc_prop Git "$branch"
