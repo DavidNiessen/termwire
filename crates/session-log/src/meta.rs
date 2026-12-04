@@ -84,13 +84,36 @@ pub struct LogMetadata {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetentionPolicy {
-    /// Keep at most this many non-bookmarked logs per host (logs without a host form one
-    /// group).
+    /// Keep at most this many non-bookmarked logs per host. Logs without a saved host (local
+    /// terminals, serial consoles) are grouped by the device that recorded them and their label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_per_host: Option<usize>,
     /// Delete the oldest non-bookmarked logs until the total size fits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_total_bytes: Option<u64>,
+}
+
+/// What `keep_per_host` counts logs by.
+#[derive(PartialEq, Eq, Hash)]
+enum Group<'a> {
+    Host(HostId),
+    /// A session without a saved host: on this device, under this label.
+    Unsaved {
+        device: &'a str,
+        label: &'a str,
+    },
+}
+
+impl<'a> Group<'a> {
+    fn of(m: &'a LogMetadata) -> Self {
+        m.host_id.map_or(
+            Self::Unsaved {
+                device: &m.device_name,
+                label: &m.host_label,
+            },
+            Self::Host,
+        )
+    }
 }
 
 /// Returns the ids of logs to delete under `policy`, oldest first. Deterministic: ties on
@@ -105,9 +128,9 @@ pub fn select_for_deletion(logs: &[LogMetadata], policy: &RetentionPolicy) -> Ve
 
     let mut delete: HashSet<LogId> = HashSet::new();
     if let Some(keep) = policy.keep_per_host {
-        let mut seen: HashMap<Option<HostId>, usize> = HashMap::new();
+        let mut seen: HashMap<Group<'_>, usize> = HashMap::new();
         for m in sorted.iter().filter(|m| !m.bookmarked) {
-            let n = seen.entry(m.host_id).or_insert(0);
+            let n = seen.entry(Group::of(m)).or_insert(0);
             *n += 1;
             if *n > keep {
                 delete.insert(m.id);
@@ -185,6 +208,29 @@ mod tests {
             max_total_bytes: None,
         };
         assert_eq!(select_for_deletion(&logs, &policy), [id(1), id(6), id(3)]);
+    }
+
+    #[test]
+    fn logs_without_a_host_are_grouped_by_device_and_label() {
+        let mut logs = vec![
+            log(1, None, 1_000, 10, false),
+            log(2, None, 2_000, 10, false),
+            log(3, None, 3_000, 10, false),
+            log(4, None, 4_000, 10, false),
+            log(5, None, 5_000, 10, false),
+        ];
+        logs[0].host_label = "zsh".into();
+        logs[1].host_label = "/dev/ttyUSB0".into();
+        logs[2].host_label = "zsh".into();
+        logs[3].host_label = "zsh".into();
+        logs[3].device_name = "desktop".into();
+        logs[4].host_label = "/dev/ttyUSB0".into();
+        let policy = RetentionPolicy {
+            keep_per_host: Some(1),
+            max_total_bytes: None,
+        };
+        // A shell does not push out a serial console's log, nor one from another device.
+        assert_eq!(select_for_deletion(&logs, &policy), [id(1), id(2)]);
     }
 
     #[test]

@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Telnet sessions (plaintext; the UI warns before enabling Telnet on a host).
 
+use super::record::Recorder;
 use super::{EventSink, Input, SessionPhase};
+use core_model::HostId;
 use std::time::Duration;
 use telnet_proto::{CloseReason, Event, Session, SessionConfig};
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone)]
 pub struct TelnetTarget {
+    /// The saved host the session was opened from, if any.
+    pub host_id: Option<HostId>,
+    /// Display label, for the session log.
+    pub label: String,
     pub host: String,
     pub port: u16,
     pub username: Option<String>,
@@ -43,10 +49,21 @@ pub fn spawn(
             }
         };
         sink.status(SessionPhase::Connected);
+        let mut rec = Recorder::start(
+            &app,
+            target.host_id,
+            &target.label,
+            cols,
+            rows,
+            sink.nonce(),
+        );
         loop {
             tokio::select! {
                 ev = events.recv() => match ev {
-                    Some(Event::Output(data)) => sink.output(&data),
+                    Some(Event::Output(data)) => {
+                        rec.output(&data);
+                        sink.output(&data);
+                    }
                     Some(Event::Status(_)) => {}
                     Some(Event::Closed { reason }) => {
                         let (msg, error) = match reason {
@@ -63,7 +80,10 @@ pub fn spawn(
                 },
                 msg = input.recv() => match msg {
                     Some(Input::Data(d)) => { let _ = session.write(&d).await; }
-                    Some(Input::Resize { cols, rows }) => { let _ = session.resize(cols, rows).await; }
+                    Some(Input::Resize { cols, rows }) => {
+                        rec.resize(cols, rows);
+                        let _ = session.resize(cols, rows).await;
+                    }
                     Some(Input::Close) | None => {
                         let _ = session.close().await;
                         sink.closed(None, false);
@@ -72,6 +92,7 @@ pub fn spawn(
                 }
             }
         }
+        rec.finish();
         super::finish(&app, &id);
     });
 }

@@ -5,8 +5,10 @@ use super::profiles::{self, ProfilesPrefs, TerminalProfile};
 use super::{EventSink, Input, LocalCommand, SessionPhase};
 use crate::error::{CmdError, CmdResult};
 use crate::prefs::TerminalPrefs;
+use parking_lot::Mutex;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::io::{Read, Write};
+use std::sync::Arc;
 use term_intel::scripts::Shell;
 use tokio::sync::mpsc;
 
@@ -440,8 +442,17 @@ fn spawn_pty(
     // Blocking reader thread → sink.
     let out = sink.clone();
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-    // Commands run here go to the history, like those of SSH sessions.
-    let mut rec = super::record::Recorder::history_only(app, label, sink.nonce());
+    // Recorded like SSH sessions: a session log (if enabled) and the command history. The
+    // reader thread writes output to it and the input task resizes; the reader finishes it.
+    let rec = Arc::new(Mutex::new(Some(super::record::Recorder::start(
+        app,
+        None,
+        label,
+        cols,
+        rows,
+        sink.nonce(),
+    ))));
+    let reader_rec = Arc::clone(&rec);
     std::thread::spawn(move || {
         let mut buf = [0u8; 16 * 1024];
         // ConPTY asks for the cursor position first and blocks until it is answered.
@@ -457,12 +468,16 @@ fn spawn_pty(
                     } else {
                         buf[..n].to_vec()
                     };
-                    rec.output(&data);
+                    if let Some(r) = reader_rec.lock().as_mut() {
+                        r.output(&data);
+                    }
                     out.output(&data);
                 }
             }
         }
-        rec.finish();
+        if let Some(r) = reader_rec.lock().take() {
+            r.finish();
+        }
     });
 
     let app = app.clone();
@@ -488,6 +503,9 @@ fn spawn_pty(
                     }
                     Some(Input::Resize { cols, rows }) => {
                         let _ = master.resize(PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 });
+                        if let Some(r) = rec.lock().as_mut() {
+                            r.resize(cols, rows);
+                        }
                     }
                     Some(Input::Close) | None => {
                         let _ = killer.kill();

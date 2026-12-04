@@ -187,6 +187,8 @@ pub fn plan_for_host(app: &tauri::AppHandle, host_id: &str) -> CmdResult<Plan> {
     let telnet_only = cfg.telnet.enabled.unwrap_or(false) && !cfg.ssh.enabled.unwrap_or(true);
     if telnet_only {
         return Ok(Plan::Telnet(TelnetTarget {
+            host_id: Some(host.id),
+            label: host.label.clone(),
             host: host.address.clone(),
             port: cfg.telnet.port.unwrap_or(Defaults::TELNET_PORT),
             username: cfg.telnet.username.clone(),
