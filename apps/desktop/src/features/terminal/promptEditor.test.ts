@@ -256,6 +256,19 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['me$ echo "open']);
   });
 
+  it('keeps a command sent when the shell draws its prompt again before reading it', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('sleep 5\r');
+    await settle();
+    // zsh on a resize, still in its line editor: the same prompt drawn again, then the command.
+    editor.write(`${ZSH_REDRAW}sleep 5\r\n${C}`);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~sleep 5\x1b[201~\r`]);
+    expect(editor.state()).toBe('idle');
+  });
+
   it('takes no prompt for one it edits without the nonce (a program’s output)', async () => {
     const { editor } = setup();
     editor.write(`${A}${OSC('633;P;Editor=1')}${P}Password: ${B}`);

@@ -194,6 +194,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let drawn = false;
   /** Keys went to the shell since its last prompt (it may have them in its line). */
   let typedAhead = false;
+  /** After Enter, the shell drew its prompt again (see the `P` mark). */
+  let redrawnAfterSend = false;
   /** Keys typed while the shell's line is waited for. */
   let queued = '';
   let takeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -421,6 +423,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         }
         case 'P': {
           if (state === 'idle' || state === 'submitted') {
+            // After Enter: the prompt drawn again before the shell read the command (zsh on a
+            // resize), not the prompt of a command left open (PS2 has no such mark).
+            if (state === 'submitted') redrawnAfterSend = true;
             write(p.raw);
             break;
           }
@@ -434,8 +439,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         }
         case 'B': {
           if (state === 'submitted') {
-            // The shell asks for more of the command (a quote left open): it is given up.
             write(p.raw);
+            if (redrawnAfterSend) {
+              redrawnAfterSend = false;
+              break;
+            }
+            // The shell asks for more of the command (a quote left open): it is given up.
             if (sent && !sent.open) {
               sent.open = true;
               deps.send('\x03');
@@ -516,6 +525,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     const text = sanitize(raw);
     if (!text.trim()) return;
     state = 'submitted';
+    redrawnAfterSend = false;
     typedAhead = false;
     editor.reset();
     sent?.from?.dispose();
