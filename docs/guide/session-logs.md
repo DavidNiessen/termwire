@@ -1,18 +1,18 @@
 ---
 title: Session logs
-description: Encrypted, tamper-evident recordings of SSH, Telnet, serial and local sessions in asciicast v2 format, with search, filters, replay, bookmarks and export.
+description: Encrypted, tamper-evident recordings of SSH, Mosh, Telnet, serial and local sessions in asciicast v2 format, with search, filters, replay, bookmarks and export.
 ---
 
 # Session logs
 
-Termwire records the output of your terminal sessions (SSH, Telnet, serial and local) into **encrypted session logs**, so you can look up what a command printed yesterday or keep a record of maintenance work.
+Termwire records the output of your terminal sessions (SSH, Mosh, Telnet, serial and local) into **encrypted session logs**, so you can look up what a command printed yesterday or keep a record of maintenance work.
 
 Session logging is on by default. Open **Logs** in the vault to browse them. A session's log is listed as soon as the session starts, marked **Recording** until it ends.
 
 ## Common tasks
 
 - **Find something a command printed:** type in the search box on the Logs page. It searches the names, comments and the recorded output of all logs and shows the matching lines under each log; click one to open the log at that match. Inside an open log, use **Search in log**.
-- **Narrow the list down:** filter by type (SSH, Telnet, serial, local terminal), host or terminal, device, time or bookmarked logs, and choose **Sort by** to list them newest or oldest first, by host or terminal, type, device or size.
+- **Narrow the list down:** filter by type (SSH, Mosh, Telnet, serial, local terminal), host or terminal, device, time or bookmarked logs, and choose **Sort by** to list them newest or oldest first, by host or terminal, type, device or size.
 - **Watch a session again:** open the log and choose **Replay**; **Pause** stops it at any point.
 - **Keep a log for good:** **Keep this log** (bookmark it), optionally with a comment. Otherwise only the most recent logs are kept; see [Retention](#retention).
 - **Delete logs:** right-click a log and choose **Delete**, or **Delete all logs** on the Logs page. Bookmarked logs and sessions that are still running are kept.
