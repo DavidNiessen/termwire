@@ -74,14 +74,14 @@ The pinned Home tab counts as tab 1. **New terminal tab** opens a local shell (i
 
 While typing a command:
 
-| Key                                                               | Action                                                                       |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| <kbd>Tab</kbd>                                                    | Insert the selected suggestion                                               |
-| <kbd>↑</kbd> / <kbd>↓</kbd>                                       | Choose a suggestion (while the list shows)                                   |
-| <kbd>↑</kbd> at an empty prompt                                   | Open the command history ([more](/guide/prompt-and-history#command-history)) |
-| <kbd>→</kbd> or <kbd>End</kbd>                                    | Accept the grey inline suggestion                                            |
-| <kbd>Ctrl</kbd>+<kbd>→</kbd> (<kbd>⌥</kbd>+<kbd>→</kbd> on macOS) | Accept its next word                                                         |
-| `# what you want` + <kbd>Enter</kbd>                              | Ask the local AI for a command                                               |
+| Key                                                               | Action                                                                                                               |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| <kbd>Tab</kbd>                                                    | Insert the selected suggestion                                                                                       |
+| <kbd>↑</kbd> / <kbd>↓</kbd>                                       | Choose a suggestion (while the list shows)                                                                           |
+| <kbd>↑</kbd> at an empty prompt                                   | Put your last command on the prompt and open the command history ([more](/guide/prompt-and-history#command-history)) |
+| <kbd>→</kbd> or <kbd>End</kbd>                                    | Accept the grey inline suggestion                                                                                    |
+| <kbd>Ctrl</kbd>+<kbd>→</kbd> (<kbd>⌥</kbd>+<kbd>→</kbd> on macOS) | Accept its next word                                                                                                 |
+| `# what you want` + <kbd>Enter</kbd>                              | Ask the local AI for a command                                                                                       |
 
 macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (start / end of line), <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (previous / next word), <kbd>⌘</kbd>+<kbd>⌫</kbd> (delete to the start of the line) and <kbd>⌥</kbd>+<kbd>⌫</kbd> (delete a word).
 
