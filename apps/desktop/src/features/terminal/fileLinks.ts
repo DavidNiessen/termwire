@@ -222,7 +222,59 @@ interface Resolved {
 }
 
 const cache = new Map<string, { at: number; value: Promise<Resolved | null> }>();
+const listings = new Map<string, { at: number; value: Promise<Listing | null> }>();
+/**
+ * How long a lookup holds. A shell with integration says when a command starts and ends, which
+ * may change files, and the lookups of its terminal are forgotten then (see
+ * [`forgetLookups`]); without, they expire after this.
+ */
 const TTL = 15_000;
+
+/** Remembers `value` under `key` in `map` (the oldest goes past `max` entries). */
+function remember<T>(
+  map: Map<string, { at: number; value: T }>,
+  key: string,
+  value: T,
+  max: number,
+) {
+  map.set(key, { at: Date.now(), value });
+  if (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+/** Forgets what was looked up for terminal `tabId`: its files may have changed. */
+export function forgetLookups(tabId: string): void {
+  const prefix = `${tabId}\n`;
+  for (const map of [cache, listings]) {
+    for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
+  }
+}
+
+/**
+ * The entries of `cwd` (the home directory if `null`) on the terminal's machine, to find names
+ * in its output by (see [`Listing`]); `null` if it cannot be read.
+ */
+export function listingOf(tab: TerminalTab, cwd: string | null): Promise<Listing | null> {
+  const key = `${tab.id}\n${cwd ?? ''}`;
+  const hit = listings.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.value;
+  const value = (async () => {
+    for (const source of sourcesOf(tab)) {
+      try {
+        const l = await commands.fsList(source, cwd);
+        return makeListing(source, l.path, l.entries);
+      } catch {
+        // No file channel on the session (or it is gone, or the folder cannot be read): try
+        // the next way in.
+      }
+    }
+    return null;
+  })();
+  remember(listings, key, value, 50);
+  return value;
+}
 
 /** Finds `path` (relative to `cwd`) on the terminal's machine; `null` if it does not exist. */
 export function resolveFile(
@@ -245,12 +297,21 @@ export function resolveFile(
     }
     return null;
   })();
-  cache.set(key, { at: Date.now(), value });
-  if (cache.size > 500) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
+  remember(cache, key, value, 500);
   return value;
+}
+
+/**
+ * What `entry` of `listing` is to open: itself, or for a symbolic link what it points at
+ * (`null` if that is gone).
+ */
+function resolveListed(
+  tab: TerminalTab,
+  listing: Listing,
+  entry: FileEntry,
+): Promise<Resolved | null> {
+  if (entry.kind !== 'symlink') return Promise.resolve({ source: listing.source, entry });
+  return resolveFile(tab, entry.path, null);
 }
 
 function tabOf(id: string): TerminalTab | null {
@@ -301,10 +362,11 @@ export async function openFromTerminal(
 
 /**
  * Adds a link provider to `term` (terminal tab `tabId`): file names that exist become links,
- * opened with Ctrl/⌘ + click (or a plain click, as set).
+ * opened with Ctrl/⌘ + click (or a plain click, as set). Names are read against the entries of
+ * the terminal's working directory too (see [`Listing`]).
  */
 export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
-  return term.registerLinkProvider({
+  const provider = term.registerLinkProvider({
     provideLinks(y, callback) {
       const mode = currentEditorSettings().terminalLinks;
       const tab = tabOf(tabId);
@@ -325,13 +387,17 @@ export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
         cols.push(...Array.from({ length: c.length }, () => x + 1));
         text += c;
       }
-      const candidates = findCandidates(text);
-      if (candidates.length === 0) {
-        callback(undefined);
-        return;
-      }
       const cwd = terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null;
-      void Promise.all(candidates.map((c) => resolveFile(tab, c.path, cwd))).then((found) => {
+      void (async () => {
+        const listing = await listingOf(tab, cwd);
+        const candidates = findCandidates(text, listing);
+        const found = await Promise.all(
+          candidates.map((c) =>
+            c.entry && listing
+              ? resolveListed(tab, listing, c.entry)
+              : resolveFile(tab, c.path, cwd),
+          ),
+        );
         const links: ILink[] = [];
         candidates.forEach((c, i) => {
           const r = found[i];
@@ -350,9 +416,24 @@ export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
           });
         });
         callback(links.length > 0 ? links : undefined);
-      });
+      })();
     },
   });
+  // A command that starts or ends may add, remove or rename files: look again.
+  const onMark = (data: string) => {
+    if (/^[CD](?:;|$)/.test(data)) forgetLookups(tabId);
+    return false;
+  };
+  const marks = [
+    term.parser.registerOscHandler(633, onMark),
+    term.parser.registerOscHandler(133, onMark),
+  ];
+  return {
+    dispose() {
+      provider.dispose();
+      for (const m of marks) m.dispose();
+    },
+  };
 }
 
 /** What `tw` asked for (see the shell integration scripts). */
