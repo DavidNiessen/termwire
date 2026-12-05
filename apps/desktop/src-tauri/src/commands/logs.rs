@@ -3,9 +3,11 @@
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::AppState;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use session_log::{LogId, LogMetadata, LogReader};
 use specta::Type;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager as _, State};
 
@@ -51,6 +53,147 @@ pub fn update_history(
     Ok(())
 }
 
+/// Session logs of this process: which are being recorded now, and for which vaults the logs
+/// directory was already searched for logs missing from the index.
+#[derive(Debug, Default)]
+pub struct LogState {
+    recording: Mutex<HashSet<LogId>>,
+    scanned: Mutex<HashSet<uuid::Uuid>>,
+}
+
+impl LogState {
+    /// Marks `id` as being recorded: it is listed as recording, kept out of retention and
+    /// cannot be deleted until [`Self::stop`].
+    pub fn start(&self, id: LogId) {
+        self.recording.lock().insert(id);
+    }
+
+    /// Marks `id` as no longer being recorded.
+    pub fn stop(&self, id: LogId) {
+        self.recording.lock().remove(&id);
+    }
+
+    /// The logs being recorded now.
+    pub fn recording(&self) -> HashSet<LogId> {
+        self.recording.lock().clone()
+    }
+
+    /// Whether the logs directory still has to be searched for logs of vault `vault_id` that
+    /// are missing from its index (once per vault and process). Marks it as searched.
+    fn first_scan(&self, vault_id: uuid::Uuid) -> bool {
+        self.scanned.lock().insert(vault_id)
+    }
+}
+
+/// Name of this device, stored with the logs it records.
+pub fn device_name() -> String {
+    std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .unwrap_or_else(|_| std::env::consts::OS.to_owned())
+}
+
+/// Path of the file of log `id` in `dir`.
+pub fn log_path(dir: &Path, id: LogId) -> PathBuf {
+    dir.join(format!("{}.sshlog", id.0))
+}
+
+fn millis(t: std::time::SystemTime) -> Option<i64> {
+    t.duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+}
+
+/// Repairs the index after sessions that did not end cleanly (the app quit or crashed, or
+/// the vault locked before the end was saved), and adds logs that are missing from it.
+///
+/// * A log that is listed as recording although `recording` does not hold it ended when its
+///   file was last written; one whose file is gone is removed from the index.
+/// * With `key`, every log file in `dir` that is not in the index and opens with `key` (so it
+///   belongs to this vault) is added, labelled with the title it was recorded under.
+///
+/// Returns whether the index changed.
+pub fn reconcile_index(
+    index: &mut LogIndex,
+    dir: &Path,
+    recording: &HashSet<LogId>,
+    key: Option<&vault::SymmetricKey>,
+    device: &str,
+) -> bool {
+    let mut changed = false;
+    index.logs.retain_mut(|m| {
+        if m.ended_at.is_some() || recording.contains(&m.id) {
+            return true;
+        }
+        changed = true;
+        let Ok(meta) = std::fs::metadata(log_path(dir, m.id)) else {
+            return false;
+        };
+        m.bytes = meta.len();
+        m.ended_at = Some(
+            meta.modified()
+                .ok()
+                .and_then(millis)
+                .map_or(m.started_at, |t| t.max(m.started_at)),
+        );
+        true
+    });
+    let Some(key) = key else { return changed };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return changed;
+    };
+    let known: HashSet<LogId> = index.logs.iter().map(|m| m.id).collect();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("sshlog") {
+            continue;
+        }
+        let Some(id) = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.parse::<LogId>().ok())
+        else {
+            continue;
+        };
+        if known.contains(&id) || recording.contains(&id) {
+            continue;
+        }
+        let Ok(file) = std::fs::File::open(&path) else {
+            continue;
+        };
+        // Logs of other vaults on this device do not open with this vault's key.
+        let Ok(reader) = LogReader::open_recovering(std::io::BufReader::new(file), key, id) else {
+            continue;
+        };
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        let header = reader.header();
+        let modified = meta.modified().ok().and_then(millis);
+        let started_at = header
+            .timestamp
+            .and_then(|s| s.checked_mul(1000))
+            .or(modified)
+            .unwrap_or(0);
+        index.logs.push(LogMetadata {
+            id,
+            host_id: None,
+            host_label: header
+                .title
+                .clone()
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| "Unknown session".to_owned()),
+            started_at,
+            ended_at: Some(modified.map_or(started_at, |t| t.max(started_at))),
+            bytes: meta.len(),
+            bookmarked: false,
+            comment: None,
+            device_name: device.to_owned(),
+        });
+        changed = true;
+    }
+    changed
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct LogIndex {
     pub logs: Vec<LogMetadata>,
@@ -68,6 +211,8 @@ pub struct LogInfo {
     pub bookmarked: bool,
     pub comment: Option<String>,
     pub device_name: String,
+    /// The session is still running: the log grows and has no end yet.
+    pub recording: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -84,7 +229,10 @@ pub struct LogContent {
     pub cols: u16,
     pub rows: u16,
     pub duration: f64,
+    /// The log ends with its end record: the session ended and everything was saved.
     pub complete: bool,
+    /// The session is still running: what was recorded until now.
+    pub recording: bool,
     pub events: Vec<LogEventDto>,
 }
 
@@ -122,7 +270,7 @@ pub fn save_index(v: &mut vault::Vault, index: &LogIndex) -> CmdResult<()> {
     Ok(())
 }
 
-fn info(m: &LogMetadata) -> LogInfo {
+fn info(m: &LogMetadata, recording: &HashSet<LogId>) -> LogInfo {
     LogInfo {
         id: m.id.0.to_string(),
         host_id: m.host_id.map(|h| h.to_string()),
@@ -133,6 +281,7 @@ fn info(m: &LogMetadata) -> LogInfo {
         bookmarked: m.bookmarked,
         comment: m.comment.clone(),
         device_name: m.device_name.clone(),
+        recording: recording.contains(&m.id),
     }
 }
 
@@ -142,14 +291,27 @@ fn parse_id(id: &str) -> CmdResult<LogId> {
         .map_err(|_| CmdError::invalid("invalid log id"))
 }
 
-/// Lists recorded session logs (newest first).
+/// Lists recorded session logs (newest first). Logs of sessions that did not end cleanly
+/// get their end, and logs missing from the index are added first.
 #[tauri::command]
 #[specta::specta]
-pub fn list_logs(state: State<'_, AppState>) -> CmdResult<Vec<LogInfo>> {
+pub fn list_logs(state: State<'_, AppState>, logs: State<'_, LogState>) -> CmdResult<Vec<LogInfo>> {
+    let dir = logs_dir(&state);
     state.with_vault(|v| {
-        let mut logs: Vec<LogInfo> = load_index(v)?.logs.iter().map(info).collect();
-        logs.sort_by(|a, b| b.started_at.total_cmp(&a.started_at));
-        Ok(logs)
+        // Taken with the vault held: a recording that starts now is not in the index yet.
+        let recording = logs.recording();
+        let mut idx = load_index(v)?;
+        let key = if logs.first_scan(v.vault_id()) {
+            Some(v.derive_subkey(LOG_KEY_PURPOSE)?)
+        } else {
+            None
+        };
+        if reconcile_index(&mut idx, &dir, &recording, key.as_ref(), &device_name()) {
+            save_index(v, &idx)?;
+        }
+        let mut list: Vec<LogInfo> = idx.logs.iter().map(|m| info(m, &recording)).collect();
+        list.sort_by(|a, b| b.started_at.total_cmp(&a.started_at));
+        Ok(list)
     })
 }
 
@@ -184,8 +346,18 @@ pub fn log_bookmark(
 /// Deletes a log that is not bookmarked.
 #[tauri::command]
 #[specta::specta]
-pub fn log_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub fn log_delete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    logs: State<'_, LogState>,
+    id: String,
+) -> CmdResult<()> {
     let lid = parse_id(&id)?;
+    if logs.recording().contains(&lid) {
+        return Err(CmdError::invalid(
+            "this session is still being recorded: close it before deleting its log",
+        ));
+    }
     let dir = logs_dir(&state);
     state.with_vault(|v| {
         let mut idx = load_index(v)?;
@@ -195,7 +367,7 @@ pub fn log_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> Cmd
             ));
         }
         idx.logs.retain(|m| m.id != lid);
-        let _ = std::fs::remove_file(dir.join(format!("{lid}.sshlog", lid = lid.0)));
+        let _ = std::fs::remove_file(log_path(&dir, lid));
         save_index(v, &idx)
     })?;
     notify_changed(&app);
@@ -207,7 +379,7 @@ fn open_reader(
     id: LogId,
 ) -> CmdResult<LogReader<std::io::BufReader<std::fs::File>>> {
     let key = state.with_vault(|v| Ok(v.derive_subkey(LOG_KEY_PURPOSE)?))?;
-    let path = logs_dir(state).join(format!("{}.sshlog", id.0));
+    let path = log_path(&logs_dir(state), id);
     let file =
         std::fs::File::open(&path).map_err(|_| CmdError::not_found("the log file is missing"))?;
     LogReader::open_recovering(std::io::BufReader::new(file), &key, id)
@@ -230,10 +402,11 @@ async fn blocking<T: Send + 'static>(
 #[specta::specta]
 pub async fn log_read(app: AppHandle, id: String) -> CmdResult<LogContent> {
     let lid = parse_id(&id)?;
-    blocking(app, move |state| read_log(state, lid)).await
+    let recording = app.state::<LogState>().recording().contains(&lid);
+    blocking(app, move |state| read_log(state, lid, recording)).await
 }
 
-fn read_log(state: &AppState, lid: LogId) -> CmdResult<LogContent> {
+fn read_log(state: &AppState, lid: LogId, recording: bool) -> CmdResult<LogContent> {
     let reader = open_reader(state, lid)?;
     let header = reader.header().clone();
     let complete = reader.is_complete();
@@ -255,6 +428,7 @@ fn read_log(state: &AppState, lid: LogId) -> CmdResult<LogContent> {
         rows: header.height,
         duration,
         complete,
+        recording,
         events,
     })
 }
@@ -415,6 +589,133 @@ pub fn history_remove(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    fn write_log(dir: &Path, key: &vault::SymmetricKey, title: &str, finish: bool) -> LogId {
+        let id = LogId::new();
+        let file = std::fs::File::create(log_path(dir, id)).unwrap();
+        let mut header = session_log::CastHeader::new(80, 24, Some(1_700_000_000));
+        header.title = Some(title.to_owned());
+        let mut w = session_log::LogWriter::create(
+            file,
+            key,
+            id,
+            &header,
+            session_log::WriterOptions::default(),
+        )
+        .unwrap();
+        w.output(b"hello\r\n").unwrap();
+        w.flush().unwrap();
+        if finish {
+            w.finish().unwrap();
+        }
+        id
+    }
+
+    fn meta(id: LogId, ended_at: Option<i64>) -> LogMetadata {
+        LogMetadata {
+            id,
+            host_id: None,
+            host_label: "pwsh".into(),
+            started_at: 1_000,
+            ended_at,
+            bytes: 0,
+            bookmarked: false,
+            comment: None,
+            device_name: "laptop".into(),
+        }
+    }
+
+    #[test]
+    fn logs_left_recording_by_an_earlier_run_are_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = vault::SymmetricKey::generate().unwrap();
+        let interrupted = write_log(dir.path(), &key, "pwsh", false);
+        let live = write_log(dir.path(), &key, "pwsh", false);
+        let gone = LogId::new();
+        let done = write_log(dir.path(), &key, "pwsh", true);
+        let mut idx = LogIndex {
+            logs: vec![
+                meta(interrupted, None),
+                meta(live, None),
+                meta(gone, None),
+                meta(done, Some(2_000)),
+            ],
+        };
+        let recording = HashSet::from([live]);
+        assert!(reconcile_index(
+            &mut idx,
+            dir.path(),
+            &recording,
+            None,
+            "laptop"
+        ));
+        let ids: Vec<LogId> = idx.logs.iter().map(|m| m.id).collect();
+        // A log whose file is gone is dropped; the others stay.
+        assert_eq!(ids, [interrupted, live, done]);
+        let size = std::fs::metadata(log_path(dir.path(), interrupted))
+            .unwrap()
+            .len();
+        assert!(idx.logs[0].ended_at.unwrap() >= 1_000);
+        assert_eq!(idx.logs[0].bytes, size);
+        // A log being recorded and a finished one are left as they are.
+        assert_eq!(idx.logs[1].ended_at, None);
+        assert_eq!(idx.logs[2].ended_at, Some(2_000));
+        assert!(!reconcile_index(
+            &mut idx,
+            dir.path(),
+            &recording,
+            None,
+            "laptop"
+        ));
+    }
+
+    #[test]
+    fn log_files_missing_from_the_index_are_added_if_they_belong_to_the_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = vault::SymmetricKey::generate().unwrap();
+        let other = vault::SymmetricKey::generate().unwrap();
+        let known = write_log(dir.path(), &key, "zsh", true);
+        let lost = write_log(dir.path(), &key, "Windows PowerShell", false);
+        let live = write_log(dir.path(), &key, "pwsh", false);
+        let foreign = write_log(dir.path(), &other, "other vault", true);
+        std::fs::write(dir.path().join("notes.txt"), "x").unwrap();
+        std::fs::write(dir.path().join("not-a-uuid.sshlog"), "x").unwrap();
+        let mut idx = LogIndex {
+            logs: vec![meta(known, Some(2_000))],
+        };
+        let recording = HashSet::from([live]);
+        // Without the key nothing is searched for.
+        assert!(!reconcile_index(
+            &mut idx,
+            dir.path(),
+            &recording,
+            None,
+            "laptop"
+        ));
+        assert!(reconcile_index(
+            &mut idx,
+            dir.path(),
+            &recording,
+            Some(&key),
+            "laptop"
+        ));
+        assert_eq!(idx.logs.len(), 2);
+        let added = &idx.logs[1];
+        assert_eq!(added.id, lost);
+        assert_eq!(added.host_label, "Windows PowerShell");
+        assert_eq!(added.started_at, 1_700_000_000_000);
+        assert!(added.ended_at.is_some());
+        assert_eq!(added.device_name, "laptop");
+        assert!(added.bytes > 0);
+        assert!(!idx.logs.iter().any(|m| m.id == foreign || m.id == live));
+        assert!(!reconcile_index(
+            &mut idx,
+            dir.path(),
+            &recording,
+            Some(&key),
+            "laptop"
+        ));
+    }
 
     #[test]
     fn exports_are_new_private_files() {

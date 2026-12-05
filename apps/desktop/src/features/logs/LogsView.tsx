@@ -121,7 +121,7 @@ export function LogsView() {
                       label: t('common.delete'),
                       icon: <Trash2 />,
                       danger: true,
-                      disabled: l.bookmarked,
+                      disabled: l.bookmarked || l.recording,
                       onSelect: () => void commands.logDelete(l.id).then(refresh),
                     },
                   ]}
@@ -141,7 +141,12 @@ export function LogsView() {
                       </div>
                     </div>
                     <div className="text-subtle hidden truncate text-xs sm:block">
-                      {formatRange(l.startedAt ?? 0, l.endedAt)} · {l.deviceName}
+                      {l.recording ? (
+                        <span className="text-accent-text">{t('logs.recording')}</span>
+                      ) : (
+                        formatRange(l.startedAt ?? 0, l.endedAt)
+                      )}{' '}
+                      · {l.deviceName}
                     </div>
                     <span
                       role="button"

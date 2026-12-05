@@ -113,7 +113,7 @@ async fn run(
     if prefs.autocomplete {
         attach_files(app, id, &conn);
     }
-    let mut rec = Recorder::start(app, plan.host_id, &plan.label, cols, rows, sink.nonce());
+    let rec = Recorder::start(app, plan.host_id, &plan.label, cols, rows, sink.nonce());
     // Directory listings the shell reports (for completing file names without SFTP) go to
     // the completer, not to the screen or the recording.
     let mut listings = term_intel::listing::ListingFilter::new();

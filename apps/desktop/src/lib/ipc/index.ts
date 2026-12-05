@@ -10,6 +10,7 @@ import type * as B from './bindings';
 export { commands } from './bindings';
 
 export type Host = B.Host_Serialize;
+export type LogContent = B.LogContent;
 export type Group = B.Group_Serialize;
 export type HostConfig = B.HostConfig_Serialize;
 export type SshConfig = B.SshConfig_Serialize;

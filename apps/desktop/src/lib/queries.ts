@@ -20,6 +20,7 @@ import {
   type Identity,
   type KeyMeta,
   type KnownHost,
+  type LogContent,
   type PortForwardRule,
   type Runbook,
   type RunbookRun,
@@ -65,6 +66,13 @@ export function useVaultEvents(enabled: boolean): void {
     void onVaultChanged((e) => {
       const key = kindToKey[e.kind];
       void qc.invalidateQueries(key ? { queryKey: key } : undefined);
+      // Open logs that were still being recorded may have ended or grown.
+      if (e.kind === 'log') {
+        void qc.invalidateQueries({
+          queryKey: ['log'],
+          predicate: (q) => (q.state.data as LogContent | undefined)?.recording === true,
+        });
+      }
     }).then((u) => {
       if (cancelled) u();
       else unlisten = u;

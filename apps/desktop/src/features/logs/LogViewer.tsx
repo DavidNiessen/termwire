@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Terminal } from '@xterm/xterm';
-import { Pause, Play, Search } from 'lucide-react';
+import { Pause, Play, RefreshCw, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -119,6 +119,24 @@ export function LogViewer({ tab }: { tab: LogTab }) {
       </div>
       {log.isError ? (
         <p className="text-danger p-4 text-[13px]">{errorMessage(log.error)}</p>
+      ) : null}
+      {log.data?.recording ? (
+        <div className="border-border text-subtle flex items-center gap-2 border-b px-3 py-1.5 text-xs">
+          <span className="min-w-0 flex-1">{t('logs.recordingNote')}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void log.refetch()}
+            disabled={log.isFetching}
+          >
+            <RefreshCw className="size-4" />
+            {t('logs.refresh')}
+          </Button>
+        </div>
+      ) : log.data && !log.data.complete ? (
+        <p className="border-border text-subtle border-b px-3 py-1.5 text-xs">
+          {t('logs.incompleteNote')}
+        </p>
       ) : null}
       <div
         ref={ref}

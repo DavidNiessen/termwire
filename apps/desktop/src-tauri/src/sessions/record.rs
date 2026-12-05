@@ -1,18 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Per-session side channels: encrypted session logs, shell-integration tracking and command
 //! history. Failures here never interrupt the terminal session.
+//!
+//! A log is added to the index when its session starts (without an end), so it is listed, can
+//! be opened while it is recorded and is found again if the app quits or crashes before the
+//! session ends (see [`crate::commands::logs::reconcile_index`]). Buffered output is sealed
+//! into the file every few seconds even while the session is idle, and the end is saved when
+//! the session ends.
 
 use crate::commands::complete::CompletionState;
-use crate::commands::logs::{LOG_KEY_PURPOSE, load_index, logs_dir, save_index, update_history};
+use crate::commands::logs::{
+    LOG_KEY_PURPOSE, LogState, device_name, load_index, log_path, logs_dir, notify_changed,
+    save_index, update_history,
+};
 use crate::prefs::LoggingPrefs;
 use crate::state::AppState;
 use core_model::HostId;
+use parking_lot::Mutex;
 use session_log::{CastHeader, LogId, LogMetadata, LogWriter, RetentionPolicy, WriterOptions};
 use std::fs::File;
 use std::io::BufWriter;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 use term_intel::shell::{ShellEvent, ShellIntegrationParser};
+
+/// How often buffered output of an idle session is checked for sealing (output older than
+/// [`WriterOptions::flush_interval`] is sealed).
+const FLUSH_TICK: Duration = Duration::from_secs(1);
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -20,14 +35,14 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-fn device_name() -> String {
-    std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .unwrap_or_else(|_| std::env::consts::OS.to_owned())
+/// Records one session. Clones share the recording; it ends with [`Self::finish`], or when
+/// the last clone is dropped.
+#[derive(Clone)]
+pub struct Recorder {
+    inner: Arc<Mutex<Inner>>,
 }
 
-/// Records one session.
-pub struct Recorder {
+struct Inner {
     app: AppHandle,
     host_id: Option<HostId>,
     host_label: String,
@@ -36,6 +51,7 @@ pub struct Recorder {
     started_at: i64,
     parser: ShellIntegrationParser,
     history: Vec<String>,
+    finished: bool,
 }
 
 impl Recorder {
@@ -51,30 +67,8 @@ impl Recorder {
     ) -> Self {
         let id = LogId::new();
         let started_at = now_ms();
-        let writer = (|| -> Option<LogWriter<BufWriter<File>>> {
-            let state = app.state::<AppState>();
-            let prefs: LoggingPrefs = crate::prefs::load(app, crate::prefs::LOGGING);
-            if !prefs.enabled {
-                return None;
-            }
-            let key = state
-                .with_vault(|v| Ok(v.derive_subkey(LOG_KEY_PURPOSE)?))
-                .ok()?;
-            let dir = logs_dir(&state);
-            std::fs::create_dir_all(&dir).ok()?;
-            let file = File::create(dir.join(format!("{}.sshlog", id.0))).ok()?;
-            let mut header = CastHeader::new(cols, rows, Some(started_at / 1000));
-            header.title = Some(host_label.to_owned());
-            LogWriter::create(
-                BufWriter::new(file),
-                &key,
-                id,
-                &header,
-                WriterOptions::default(),
-            )
-            .ok()
-        })();
-        Self {
+        let writer = open_writer(app, id, host_label, cols, rows, started_at);
+        let inner = Inner {
             app: app.clone(),
             host_id,
             host_label: host_label.to_owned(),
@@ -83,11 +77,139 @@ impl Recorder {
             started_at,
             parser: ShellIntegrationParser::with_nonce(nonce),
             history: Vec::new(),
+            finished: false,
+        };
+        if inner.writer.is_some() {
+            inner.index_start();
         }
+        let recording = inner.writer.is_some();
+        let inner = Arc::new(Mutex::new(inner));
+        if recording {
+            spawn_flusher(Arc::downgrade(&inner));
+        }
+        Self { inner }
     }
 
     /// Feeds terminal output.
-    pub fn output(&mut self, data: &[u8]) {
+    pub fn output(&self, data: &[u8]) {
+        self.inner.lock().output(data);
+    }
+
+    pub fn resize(&self, cols: u16, rows: u16) {
+        if let Some(w) = self.inner.lock().writer.as_mut() {
+            let _ = w.resize(cols, rows);
+        }
+    }
+
+    /// Finalizes the log, applies retention and stores command history. Later calls (from
+    /// clones) do nothing.
+    pub fn finish(&self) {
+        self.inner.lock().finish();
+    }
+}
+
+/// Creates the log file and its writer, or `None` if logging is off or impossible. The log
+/// counts as recording (see [`LogState`]) before its file exists, so the index repair never
+/// takes it for a log left behind by an earlier run.
+fn open_writer(
+    app: &AppHandle,
+    id: LogId,
+    host_label: &str,
+    cols: u16,
+    rows: u16,
+    started_at: i64,
+) -> Option<LogWriter<BufWriter<File>>> {
+    let state = app.state::<AppState>();
+    let prefs: LoggingPrefs = crate::prefs::load(app, crate::prefs::LOGGING);
+    if !prefs.enabled {
+        return None;
+    }
+    let key = state
+        .with_vault(|v| Ok(v.derive_subkey(LOG_KEY_PURPOSE)?))
+        .ok()?;
+    let dir = logs_dir(&state);
+    std::fs::create_dir_all(&dir).ok()?;
+    let logs = app.state::<LogState>();
+    logs.start(id);
+    let writer = (|| {
+        let file = File::create(log_path(&dir, id)).ok()?;
+        let mut header = CastHeader::new(cols, rows, Some(started_at / 1000));
+        header.title = Some(host_label.to_owned());
+        LogWriter::create(
+            BufWriter::new(file),
+            &key,
+            id,
+            &header,
+            WriterOptions::default(),
+        )
+        .ok()
+    })();
+    if writer.is_none() {
+        logs.stop(id);
+        let _ = std::fs::remove_file(log_path(&dir, id));
+    }
+    writer
+}
+
+/// Seals buffered output every [`FLUSH_TICK`] while the recording lasts, so output of an idle
+/// session reaches the file (and survives the app quitting) without waiting for more output.
+fn spawn_flusher(inner: Weak<Mutex<Inner>>) {
+    tauri::async_runtime::spawn(async move {
+        let mut tick = tokio::time::interval(FLUSH_TICK);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            let Some(inner) = inner.upgrade() else { break };
+            let mut guard = inner.lock();
+            let Some(w) = guard.writer.as_mut() else {
+                break;
+            };
+            let _ = w.poll_flush();
+        }
+    });
+}
+
+impl Inner {
+    fn metadata(&self, ended_at: Option<i64>, bytes: u64) -> LogMetadata {
+        LogMetadata {
+            id: self.id,
+            host_id: self.host_id,
+            host_label: self.host_label.clone(),
+            started_at: self.started_at,
+            ended_at,
+            bytes,
+            bookmarked: false,
+            comment: None,
+            device_name: device_name(),
+        }
+    }
+
+    /// Lists the log as recording.
+    fn index_start(&self) {
+        let state = self.app.state::<AppState>();
+        let saved = state.with_vault(|v| {
+            let mut idx = load_index(v)?;
+            match idx.logs.iter_mut().find(|m| m.id == self.id) {
+                // Found by the index repair between creating the file and getting here.
+                Some(m) => {
+                    m.ended_at = None;
+                    m.bytes = 0;
+                }
+                None => idx.logs.push(self.metadata(None, 0)),
+            }
+            save_index(v, &idx)
+        });
+        match saved {
+            Ok(()) => notify_changed(&self.app),
+            // The index repair adds it when the log is listed next.
+            Err(e) => tracing::warn!(error = %e, "could not list a new session log"),
+        }
+    }
+
+    fn output(&mut self, data: &[u8]) {
+        if self.finished {
+            return;
+        }
         if let Some(w) = self.writer.as_mut() {
             let _ = w.output(data);
             let _ = w.poll_flush();
@@ -117,64 +239,78 @@ impl Recorder {
         }
     }
 
-    pub fn resize(&mut self, cols: u16, rows: u16) {
-        if let Some(w) = self.writer.as_mut() {
-            let _ = w.resize(cols, rows);
+    fn finish(&mut self) {
+        if std::mem::replace(&mut self.finished, true) {
+            return;
         }
-    }
-
-    /// Finalizes the log, applies retention and stores command history.
-    pub fn finish(self) {
         let state = self.app.state::<AppState>();
-        let mut bytes = 0;
-        let had_log = self.writer.is_some();
-        if let Some(w) = self.writer
-            && w.finish().is_ok()
-        {
-            bytes = std::fs::metadata(logs_dir(&state).join(format!("{}.sshlog", self.id.0)))
-                .map_or(0, |m| m.len());
-        }
+        let logs = self.app.state::<LogState>();
         let dir = logs_dir(&state);
-        let host_id = self.host_id;
-        let history = self.history;
+        let had_log = self.writer.is_some();
+        if let Some(w) = self.writer.take()
+            && let Err(e) = w.finish()
+        {
+            tracing::warn!(error = %e, "could not end a session log");
+        }
+        let bytes = std::fs::metadata(log_path(&dir, self.id)).map_or(0, |m| m.len());
+        let history = std::mem::take(&mut self.history);
         let saved = state.with_vault(|v| {
             if had_log {
                 let mut idx = load_index(v)?;
-                idx.logs.push(LogMetadata {
-                    id: self.id,
-                    host_id,
-                    host_label: self.host_label.clone(),
-                    started_at: self.started_at,
-                    ended_at: Some(now_ms()),
-                    bytes,
-                    bookmarked: false,
-                    comment: None,
-                    device_name: device_name(),
-                });
+                let ended_at = Some(now_ms());
+                match idx.logs.iter_mut().find(|m| m.id == self.id) {
+                    Some(m) => {
+                        m.ended_at = ended_at;
+                        m.bytes = bytes;
+                    }
+                    None => idx.logs.push(self.metadata(ended_at, bytes)),
+                }
+                logs.stop(self.id);
+                // Logs still being recorded are never deleted.
+                let recording = logs.recording();
+                let done: Vec<LogMetadata> = idx
+                    .logs
+                    .iter()
+                    .filter(|m| !recording.contains(&m.id))
+                    .cloned()
+                    .collect();
                 let policy = RetentionPolicy {
                     keep_per_host: Some(1),
                     max_total_bytes: Some(1024 * 1024 * 1024),
                 };
-                let delete = session_log::select_for_deletion(&idx.logs, &policy);
+                let delete = session_log::select_for_deletion(&done, &policy);
                 for id in &delete {
-                    let _ = std::fs::remove_file(dir.join(format!("{}.sshlog", id.0)));
+                    let _ = std::fs::remove_file(log_path(&dir, *id));
                 }
                 idx.logs.retain(|m| !delete.contains(&m.id));
                 save_index(v, &idx)?;
             }
             if !history.is_empty() {
                 let ts = now_ms() / 1000;
-                update_history(v, host_id, |index| {
+                update_history(v, self.host_id, |index| {
                     for cmd in &history {
                         index.record(cmd, Some(ts));
                     }
                 })?;
-                self.app.state::<CompletionState>().stored(host_id);
+                self.app.state::<CompletionState>().stored(self.host_id);
             }
             Ok(())
         });
-        if had_log && saved.is_ok() {
-            crate::commands::logs::notify_changed(&self.app);
+        if had_log {
+            // If the vault was locked first, the index repair saves the end when the logs are
+            // listed next.
+            logs.stop(self.id);
+            if saved.is_ok() {
+                notify_changed(&self.app);
+            }
         }
+    }
+}
+
+impl Drop for Inner {
+    /// A session that ends without calling [`Recorder::finish`] (an error path, a panic in
+    /// its task) still saves its log.
+    fn drop(&mut self) {
+        self.finish();
     }
 }

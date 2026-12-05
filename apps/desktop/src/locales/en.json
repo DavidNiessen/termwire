@@ -497,7 +497,11 @@
     "searchIn": "Search in log",
     "unbookmark": "Remove bookmark",
     "bookmarkTitle": "Bookmark this log",
-    "exportRaw": "Export as .cast, unmasked"
+    "exportRaw": "Export as .cast, unmasked",
+    "recording": "Recording",
+    "recordingNote": "This session is still running: the log shows what was recorded when it was opened.",
+    "refresh": "Refresh",
+    "incompleteNote": "This session did not end cleanly (the app was closed or the vault locked first): the log shows what was saved until then."
   },
   "nav": {
     "connections": "Connections",

@@ -358,6 +358,7 @@ pub fn run() {
         app.manage(lsp::LspInstalls::new(&app.path().app_data_dir()?));
         app.manage(search::SearchState::default());
         app.manage(complete::CompletionState::default());
+        app.manage(logs::LogState::default());
         app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());
         app.manage(ai::AiManager::new(&app.path().app_data_dir()?));

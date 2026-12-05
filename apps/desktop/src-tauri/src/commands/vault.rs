@@ -1673,7 +1673,12 @@ pub async fn vault_rotate_key(
             .filter(|o| !o.vault.is_locked() && o.vault.vault_id() == vault_id)
             .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
         // Again under the vault lock: a session started since would log with the old key.
-        if app2.state::<crate::sessions::SessionManager>().count() > 0 {
+        if app2.state::<crate::sessions::SessionManager>().count() > 0
+            || !app2
+                .state::<crate::commands::logs::LogState>()
+                .recording()
+                .is_empty()
+        {
             return Err(CmdError::invalid(
                 "close all sessions first: their logs are being written with the current key",
             ));

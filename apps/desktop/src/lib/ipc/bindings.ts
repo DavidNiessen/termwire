@@ -279,7 +279,10 @@ export const commands = {
 	syncAcceptPairing: (payload: string, code: string, name: string, password: string, events: Channel<PairingEvent>, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_accept_pairing", { payload, code, name, password, events }, options),
 	/**  Stops the offer `id` and closes its listener (no-op when it already ended). */
 	syncCancelPairing: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_cancel_pairing", { id }, options),
-	/**  Lists recorded session logs (newest first). */
+	/**
+	 *  Lists recorded session logs (newest first). Logs of sessions that did not end cleanly
+	 *  get their end, and logs missing from the index are added first.
+	 */
 	listLogs: (options?: InvokeOptions) => __TAURI_INVOKE<LogInfo_Serialize[]>("list_logs", undefined, options),
 	/**  Bookmarks (keeps) a log, optionally with a comment. */
 	logBookmark: (id: string, bookmarked: boolean, comment: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("log_bookmark", { id, bookmarked, comment }, options),
@@ -2127,7 +2130,10 @@ export type LogContent = {
 	cols: number,
 	rows: number,
 	duration: number | null,
+	/**  The log ends with its end record: the session ended and everything was saved. */
 	complete: boolean,
+	/**  The session is still running: what was recorded until now. */
+	recording: boolean,
 	events: LogEventDto[],
 };
 
@@ -2149,6 +2155,8 @@ export type LogInfo_Deserialize = {
 	bookmarked: boolean,
 	comment?: string | null,
 	deviceName: string,
+	/**  The session is still running: the log grows and has no end yet. */
+	recording: boolean,
 };
 
 export type LogInfo_Serialize = {
@@ -2161,6 +2169,8 @@ export type LogInfo_Serialize = {
 	bookmarked: boolean,
 	comment: string | null,
 	deviceName: string,
+	/**  The session is still running: the log grows and has no end yet. */
+	recording: boolean,
 };
 
 /**  What a running server sends the UI. */

@@ -497,7 +497,11 @@
     "searchIn": "Im Protokoll suchen",
     "unbookmark": "Markierung entfernen",
     "bookmarkTitle": "Dieses Protokoll merken",
-    "exportRaw": "Als .cast exportieren, unmaskiert"
+    "exportRaw": "Als .cast exportieren, unmaskiert",
+    "recording": "Wird aufgezeichnet",
+    "recordingNote": "Diese Sitzung läuft noch: Das Protokoll zeigt, was beim Öffnen aufgezeichnet war.",
+    "refresh": "Aktualisieren",
+    "incompleteNote": "Diese Sitzung wurde nicht sauber beendet (die App wurde geschlossen oder der Tresor gesperrt): Das Protokoll zeigt, was bis dahin gespeichert war."
   },
   "nav": {
     "connections": "Verbindungen",

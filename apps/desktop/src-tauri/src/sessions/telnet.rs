@@ -49,7 +49,7 @@ pub fn spawn(
             }
         };
         sink.status(SessionPhase::Connected);
-        let mut rec = Recorder::start(
+        let rec = Recorder::start(
             &app,
             target.host_id,
             &target.label,

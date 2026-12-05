@@ -43,7 +43,7 @@ pub fn spawn(
             }
         };
         sink.status(SessionPhase::Connected);
-        let mut rec = Recorder::start(&app, None, &path, 80, 24, sink.nonce());
+        let rec = Recorder::start(&app, None, &path, 80, 24, sink.nonce());
         loop {
             tokio::select! {
                 ev = events.recv() => match ev {
