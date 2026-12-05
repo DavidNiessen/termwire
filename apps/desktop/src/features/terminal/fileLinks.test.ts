@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { findCandidates, parseOpenReport } from './fileLinks';
+import type { FileEntry } from '@/lib/ipc';
+
+import { findCandidates, makeListing, parseOpenReport } from './fileLinks';
 
 const paths = (text: string) => findCandidates(text).map((c) => [c.path, c.line, c.column]);
 
@@ -41,6 +43,114 @@ describe('file names in terminal output', () => {
   it('reports where each candidate is', () => {
     const [c] = findCandidates('x  app.ts:3');
     expect(c).toMatchObject({ start: 3, end: 11, path: 'app.ts', line: 3 });
+  });
+});
+
+describe('names of the files in the working directory', () => {
+  const entry = (name: string, kind: FileEntry['kind'] = 'file'): FileEntry => ({
+    name,
+    path: `/proj/${name}`,
+    kind,
+    size: null,
+    modified: null,
+    permissions: '',
+    mode: 0,
+    hidden: name.startsWith('.'),
+  });
+  const listing = makeListing({ type: 'local' }, '/proj', [
+    entry('.gitignore'),
+    entry('.git-blame-ignore-revs'),
+    entry('.oxlintrc.json'),
+    entry('LICENSE'),
+    entry('NOTICE'),
+    entry('tests', 'dir'),
+    entry('~', 'dir'),
+    entry('my notes.txt'),
+    entry('my notes.txt.bak'),
+    entry('my'),
+    entry('Übersicht.md'.normalize('NFD')),
+    entry('notes.'),
+    entry('test'),
+    entry('package.json'),
+  ]);
+  const listed = (text: string) =>
+    findCandidates(text, listing).map((c) => [
+      text.slice(c.start, c.end),
+      c.path,
+      c.entry?.path ?? null,
+      c.line,
+    ]);
+
+  it('finds dotfiles, names without an extension and folders as ls prints them', () => {
+    expect(listed('d-----  11/27/2026  19:46        tests')).toEqual([
+      ['tests', 'tests', '/proj/tests', undefined],
+    ]);
+    expect(listed('d-----  11/27/2026  15:39        ~')).toEqual([
+      ['~', '~', '/proj/~', undefined],
+    ]);
+    expect(listed('-a----  11/18/2026  11:49   217 .editorconfig .gitignore')).toEqual([
+      ['.gitignore', '.gitignore', '/proj/.gitignore', undefined],
+    ]);
+    expect(listed('.git-blame-ignore-revs  .oxlintrc.json  LICENSE  NOTICE')).toEqual([
+      [
+        '.git-blame-ignore-revs',
+        '.git-blame-ignore-revs',
+        '/proj/.git-blame-ignore-revs',
+        undefined,
+      ],
+      ['.oxlintrc.json', '.oxlintrc.json', '/proj/.oxlintrc.json', undefined],
+      ['LICENSE', 'LICENSE', '/proj/LICENSE', undefined],
+      ['NOTICE', 'NOTICE', '/proj/NOTICE', undefined],
+    ]);
+  });
+
+  it('takes the quotes, punctuation and ls -F marks around a name off', () => {
+    expect(listed(`tests/  'my notes.txt'  (LICENSE), "NOTICE".`).map(([t]) => t)).toEqual([
+      'tests',
+      'my notes.txt',
+      'LICENSE',
+      'NOTICE',
+    ]);
+    // A name that ends in a closer is still the whole name.
+    expect(listed('notes.').map(([t]) => t)).toEqual(['notes.']);
+  });
+
+  it('prefers the longest name with spaces and only takes whole words', () => {
+    expect(listed('my notes.txt.bak and my notes.txt and my').map(([t]) => t)).toEqual([
+      'my notes.txt.bak',
+      'my notes.txt',
+      'my',
+    ]);
+    // Not a word that only starts with a name (`test` of `tests2`, `my` of `mynotes`).
+    expect(listed('tests2 mynotes LICENSES')).toEqual([]);
+  });
+
+  it('reads a line and column after a name', () => {
+    expect(listed('LICENSE:12:5: unexpected')).toEqual([
+      ['LICENSE:12:5', 'LICENSE', '/proj/LICENSE', 12],
+    ]);
+    expect(listed('my notes.txt:3')).toEqual([
+      ['my notes.txt:3', 'my notes.txt', '/proj/my notes.txt', 3],
+    ]);
+  });
+
+  it('matches names however their accents are encoded', () => {
+    expect(listed(`${'Übersicht.md'.normalize('NFC')} edited`).map(([, , p]) => p)).toEqual([
+      `/proj/${'Übersicht.md'.normalize('NFD')}`,
+    ]);
+  });
+
+  it('leaves the patterns in charge where they match', () => {
+    // A path and a Python traceback are still found as before; the listing adds the rest.
+    expect(listed('tests/unit.rs LICENSE').map(([t, p, e]) => [t, p, e])).toEqual([
+      ['tests/unit.rs', 'tests/unit.rs', null],
+      ['LICENSE', 'LICENSE', '/proj/LICENSE'],
+    ]);
+    // A bare name that is listed is known to exist; one that is not is still looked up.
+    expect(listed('package.json other.json').map(([t, , e]) => [t, e])).toEqual([
+      ['package.json', '/proj/package.json'],
+      ['other.json', null],
+    ]);
   });
 });
 
