@@ -1349,7 +1349,11 @@ test('output of a background job is a block of its own', async ({ page, isMobile
   // Typed before the job prints: the line stays at the prompt, under the job's block.
   await page.keyboard.type('git st');
   const background = page.locator('[data-kind="background"]');
-  await expect(background).toHaveText('build finished');
+  await expect(background).toHaveText(/build finished$/);
+  // Headed with the job that wrote it.
+  await expect(background.getByTestId('job-card-head')).toContainText(
+    '(sleep 1; echo build finished)',
+  );
   // The prompt was drawn again under the job's output, with the line typed.
   await expect.poll(() => text(page)).toMatch(/build finished\n\S*deploy@router:~\$ git st\s*$/);
   await page.screenshot({ path: 'test-results/background-block.png' });
@@ -1363,7 +1367,7 @@ test('output of a background job is a block of its own', async ({ page, isMobile
     els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
   );
   expect(kinds[0]).toMatch(/^command:.*echo build finished/);
-  expect(kinds[1]).toBe('background:build finished');
+  expect(kinds[1]).toBe('background:(sleep 1; echo build finished)Background outputbuild finished');
   expect(kinds[2]).toMatch(/^command:.*git status/);
 });
 
@@ -1413,8 +1417,19 @@ for (const platform of ['linux', 'windows'] as const) {
       );
       const at = kinds.findIndex((k) => /^command:.*dev-server &/.test(k));
       expect(at).toBeGreaterThanOrEqual(0);
-      expect(kinds[at + 1]).toMatch(/^background:dev server ready on :5173.*GET \/page\/2 200/);
+      // Headed with the job that wrote it.
+      expect(kinds[at + 1]).toMatch(
+        /^background:dev-server.*dev server ready on :5173.*GET \/page\/2 200/,
+      );
       expect(kinds[at + 2]).toMatch(/^command:.*echo hi/);
+      // The pinned job shows what it wrote, opened.
+      await expect(job.getByTestId('job-output')).toHaveCount(0);
+      await job.getByTestId('job-toggle').click();
+      await expect(job.getByTestId('job-output')).toContainText('dev server ready on :5173');
+      await expect(job.getByTestId('job-output')).toContainText('GET /page/2 200');
+      await job.getByTestId('job-toggle').click();
+      await expect(job.getByTestId('job-output')).toHaveCount(0);
+      await page.locator('.xterm-helper-textarea').first().focus();
     }
     await page.screenshot({ path: `test-results/background-job-${platform}.png` });
     // Stopped: no longer pinned.

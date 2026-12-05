@@ -786,6 +786,18 @@
   padding: 0 4px 0 10px;
   font-size: 12px;
 }
+.vp-job[data-open] {
+  width: 36rem;
+}
+.vp-job-output {
+  max-height: min(45vh, 24rem);
+  overflow: auto;
+  padding: 6px 10px 8px;
+  border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 18%, transparent);
+  color: var(--vp-fg, var(--text));
+  -webkit-user-select: text;
+  user-select: text;
+}
 .vp-held-prompt {
   position: absolute;
   inset: 0;

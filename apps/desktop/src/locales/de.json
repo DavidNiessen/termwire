@@ -1460,6 +1460,9 @@
     "jobs": {
       "label": "Hintergrundjobs",
       "running": "Läuft im Hintergrund",
+      "open": "Ausgabe anzeigen",
+      "close": "Ausgabe ausblenden",
+      "noOutput": "Noch keine Ausgabe",
       "interrupt": "Unterbrechen (Strg+C)",
       "forceQuit": "Beenden erzwingen",
       "atPrompt": "Lässt sich anhalten, sobald der Prompt wieder da ist"

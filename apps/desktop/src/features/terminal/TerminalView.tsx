@@ -1303,17 +1303,28 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const context = c.blockId === null ? undefined : promptContextsRef.current.get(c.blockId);
           return context ? { ...c, context } : c;
         };
-        const added = captured.map(withContext).map((c) =>
-          c.kind === 'command' && settingsRef.current.syntaxHighlight
-            ? {
-                ...c,
-                branch,
-                prompt: colourCommand(c.prompt, c.command, dialect, {
-                  shapes: (name) => commandShapes(dialect, () => undefined)?.[name],
-                }),
-              }
-            : { ...c, branch },
-        );
+        // Background output while jobs run is the job started last's (see `jobs.ts`): its
+        // pinned row shows it, and the block is headed with the job's command.
+        const jobsBefore = jobTrackerRef.current.running();
+        const owned = (c: Card): Card => {
+          if (c.kind !== 'background') return c;
+          const job = jobTrackerRef.current.attach(c.key);
+          return job ? { ...c, command: job.command } : c;
+        };
+        const added = captured
+          .map(withContext)
+          .map(owned)
+          .map((c) =>
+            c.kind === 'command' && settingsRef.current.syntaxHighlight
+              ? {
+                  ...c,
+                  branch,
+                  prompt: colourCommand(c.prompt, c.command, dialect, {
+                    shapes: (name) => commandShapes(dialect, () => undefined)?.[name],
+                  }),
+                }
+              : { ...c, branch },
+          );
         let next = [...cardsRef.current];
         // A card captured again (background output that grew) replaces the one it was.
         for (const c of added) {
@@ -1329,8 +1340,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           next = rest;
         }
         cardsRef.current = next;
+        const jobsNow = jobTrackerRef.current.running();
         // In place before the terminal draws the prompt under them (see `onRender` above).
-        flushSync(() => setCards(next));
+        flushSync(() => {
+          setCards(next);
+          if (jobsNow !== jobsBefore) setJobs(jobsNow);
+        });
       },
       onClear: () => {
         cardsRef.current = [];
@@ -4722,6 +4737,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           </div>
           <JobsBar
             jobs={jobs}
+            cards={cards}
+            font={cardFont}
+            scheme={cardScheme}
             canStop={atPrompt && jobsReported}
             onStop={stopJob}
             offset={searchOpen ? 44 : 0}

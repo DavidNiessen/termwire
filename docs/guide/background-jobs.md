@@ -1,6 +1,6 @@
 ---
 title: Background jobs
-description: Run a command in the background with & (or Start-Job in PowerShell), see it pinned at the top right of the pane with its running time, stop it with a click, and find what it prints in background blocks between your commands.
+description: Run a command in the background with & (or Start-Job in PowerShell), see it pinned at the top right of the pane with its running time and output, stop it with a click, and find what it prints in background blocks between your commands.
 ---
 
 # Background jobs
@@ -35,6 +35,8 @@ The prompt comes back right away, and the job appears at the top right of the pa
 
 Each running job has a row of its own in the top right corner of the pane, oldest first: a pulsing dot, the **command** that started it (without the `&`), **how long it has been running**, and a **stop button** (see below). The row goes away when the job ends.
 
+Click a job's command to **see what it wrote** (**Show output**): its [background blocks](#background-blocks), one after the other, follow as it writes more, until you scroll back. Click again to close it (**Hide output**). Until the job writes anything, it says **No output yet**.
+
 ## Stop a job
 
 1. Click the **stop button** (the square, **Interrupt (Ctrl+C)**) in the job's row. Termwire interrupts the job, as <kbd>Ctrl</kbd>+<kbd>C</kbd> would if it ran in the foreground.
@@ -48,7 +50,7 @@ When the session ends (the shell exits or the connection drops), its jobs end wi
 
 At a bash, zsh, fish or PowerShell prompt, Termwire edits the command you type itself (see [Shell integration](/guide/shell-integration#the-command-line-at-the-prompt)): the shell gets it only when you press <kbd>Enter</kbd>. So anything that appears at the prompt before then, from the moment the prompt starts, was printed by something else: a job started with `&`, a process started with `nohup` or `disown`, a program that forked itself into the background, or the shell's own "done" message when a job ends.
 
-Such output becomes a **background block**: a block of its own, without a command (pointing at it says **Background output**). It goes where your prompt was, and the prompt, with whatever you had typed on it, is drawn again under it. Everything printed this way until you run the next command goes into the same block; output after that command starts a new one. Termwire tells this output from the prompt by what the shell writes, not by timing, so it does not matter how fast or slow the output comes.
+Such output becomes a **background block**: a block of its own, without a command (pointing at it says **Background output**). It goes where your prompt was, and the prompt, with whatever you had typed on it, is drawn again under it. Everything printed this way until you run the next command goes into the same block; output after that command starts a new one. While jobs run, a background block is taken to be the job started last's: it is headed with that job's command, and the job's row shows it when opened. Termwire tells this output from the prompt by what the shell writes, not by timing, so it does not matter how fast or slow the output comes.
 
 In a local terminal on Windows, in PowerShell on a Windows machine and over [Mosh](/guide/mosh), another program paints the screen, so Termwire does not move the prompt there: output from the background appears where it comes, as in any terminal, and what you type stays in Termwire's own line over it. In cmd the shell edits the line itself.
 

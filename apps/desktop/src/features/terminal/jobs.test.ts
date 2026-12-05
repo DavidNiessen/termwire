@@ -33,6 +33,19 @@ describe('jobs', () => {
     expect(t.running()).toEqual([]);
   });
 
+  it('gives a background block to the job started last, once', () => {
+    const t = createJobTracker();
+    expect(t.attach(1)).toBeNull();
+    t.report(['4242'], dev);
+    t.report(['4242', '4250'], { command: 'tail -f log &', blockId: 6, cwd: null });
+    expect(t.attach(2)?.id).toBe('4250');
+    // The same block, grown: still that job's.
+    t.report(['4242', '4250', '4300'], null);
+    expect(t.attach(2)?.id).toBe('4250');
+    expect(t.running().map((j) => j.cards)).toEqual([[], [2], []]);
+    expect(t.attach(3)?.id).toBe('4300');
+  });
+
   it('interrupts first, then kills', () => {
     const t = createJobTracker();
     const [job] = t.report(['4242'], dev).started;

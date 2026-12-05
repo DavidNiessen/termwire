@@ -6,7 +6,9 @@
  * A job that shows up in a report was started by the command that finished just before it
  * (`pnpm dev &`). The view pins the jobs running, each with a button that stops it: a key the
  * scripts bind (`STOP_KEY`), followed by its id and the signal. What a job writes while a
- * command is edited at the prompt is a background block (see `promptEditor.ts`).
+ * command is edited at the prompt is a background block (see `promptEditor.ts`); a background
+ * block that starts while jobs run is taken to be the job started last, whose pinned row
+ * shows it when opened.
  */
 /**
  * The key the scripts bind to stopping a job. PowerShell's is Ctrl+Alt+Shift+F11: ConPTY passes
@@ -29,6 +31,8 @@ export interface Job {
   blockId: number | null;
   cwd: string | null;
   startedAt: number;
+  /** The background blocks (card keys) that came while it ran last of the jobs, oldest first. */
+  cards: readonly number[];
   /** The last signal sent to it from the app. */
   stopping: StopSignal | null;
 }
@@ -72,6 +76,11 @@ export interface JobTracker {
    * known ones missing from it ended.
    */
   report: (ids: string[], starter: JobStarter | null) => { started: Job[]; ended: Job[] };
+  /**
+   * A background block (by its card key) came: the job started last takes it, unless a job
+   * took it already (a block that grew). Returns the job that has it (`null`: none).
+   */
+  attach: (card: number) => Job | null;
   /** A signal was sent to a job. */
   stopping: (key: number, signal: StopSignal) => void;
   /** The session ended: every job with it. */
@@ -95,12 +104,22 @@ export function createJobTracker(now: () => number = Date.now): JobTracker {
           blockId: starter?.blockId ?? null,
           cwd: starter?.cwd ?? null,
           startedAt: now(),
+          cards: [],
           stopping: null,
         }));
       if (ended.length > 0 || started.length > 0) {
         jobs = [...jobs.filter((j) => ids.includes(j.id)), ...started];
       }
       return { started, ended };
+    },
+    attach: (card) => {
+      const has = jobs.find((j) => j.cards.includes(card));
+      if (has) return has;
+      const last = jobs.at(-1);
+      if (!last) return null;
+      const job = { ...last, cards: [...last.cards, card] };
+      jobs = [...jobs.slice(0, -1), job];
+      return job;
     },
     stopping: (key, signal) => {
       jobs = jobs.map((j) => (j.key === key ? { ...j, stopping: signal } : j));
