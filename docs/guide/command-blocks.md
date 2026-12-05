@@ -79,7 +79,7 @@ With **block rendering** (on by default), finished commands leave the terminal: 
 
 ### Background output
 
-In bash, zsh, fish and PowerShell 7 on Linux and macOS, output that arrives at the prompt while no command runs, for example from a command you started with `&`, becomes a block of its own instead of landing in the middle of your prompt. Running background jobs are pinned at the top right of the pane, with a stop button. See [Background jobs](/guide/background-jobs).
+In bash, zsh, fish and PowerShell 7 on Linux and macOS, output that arrives at the prompt while no command runs never lands in the middle of your prompt. What a background job (a command you started with `&`) writes stays with the job: running jobs are pinned at the top right of the pane, with what they wrote and a stop button, and once a job ended, what it wrote becomes a block above the prompt only if you turn on **Output of ended background jobs**. Other such output, for example from a process started with `nohup`, becomes a block of its own. See [Background jobs](/guide/background-jobs).
 
 ### Clearing, themes and full-screen programs
 

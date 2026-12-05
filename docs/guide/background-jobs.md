@@ -1,13 +1,13 @@
 ---
 title: Background jobs
-description: Run a command in the background with & (or Start-Job in PowerShell), see it pinned at the top right of the pane with its running time and output, stop it with a click, and find what it prints in background blocks between your commands.
+description: Run a command in the background with & (or Start-Job in PowerShell), see it pinned at the top right of the pane with its running time and output, stop it with a click, and keep what it printed as a block once it ends if you want to.
 ---
 
 # Background jobs
 
 A command that ends with `&` runs **in the background**: the shell gives you the prompt back at once, and the command keeps running while you type other commands. That is handy for a dev server, a long build or a log you want to keep an eye on.
 
-Termwire pins every running background job at the top right of the pane, shows how long it has been running and lets you stop it with a click. In bash, zsh, fish and PowerShell 7 on Linux and macOS, what it prints while you are at the prompt becomes a [background block](#background-blocks) between your commands, so it never runs through the line you are typing.
+Termwire pins every running background job at the top right of the pane, shows how long it has been running and what it printed, and lets you stop it with a click. What a job prints stays with the job: in bash, zsh, fish and PowerShell 7 on Linux and macOS, it never runs through the line you are typing, and it is not put between your commands unless you [ask for it](#when-a-job-ends).
 
 ::: info Needs shell integration
 The shell tells Termwire which jobs are running, so this needs [shell integration](/guide/shell-integration) (on by default). Background blocks need [block rendering](/guide/command-blocks#block-rendering) as well (also on by default). See [which shells](#shells-and-versions) support what.
@@ -35,7 +35,7 @@ The prompt comes back right away, and the job appears at the top right of the pa
 
 Each running job has a row of its own in the top right corner of the pane, oldest first: a pulsing dot, the **command** that started it (without the `&`), **how long it has been running**, and a **stop button** (see below). The row goes away when the job ends.
 
-Click a job's command to **see what it wrote** (**Show output**): its [background blocks](#background-blocks), one after the other (in PowerShell, what it has written so far; see [below](#powershell)), following as it writes more, until you scroll back. Click again to close it (**Hide output**). Until the job writes anything, it says **No output yet**.
+Click a job's command to **see what it wrote** (**Show output**): everything it printed while you were at the prompt, also across the commands you ran meanwhile (in PowerShell, what it has written so far; see [below](#powershell)), following as it writes more, until you scroll back. Click again to close it (**Hide output**). Until the job writes anything, it says **No output yet**. Termwire keeps as many lines of it as the terminal's scrollback.
 
 ## Stop a job
 
@@ -46,11 +46,20 @@ Whatever you have typed at the prompt stays where it is. A job can only be stopp
 
 When the session ends (the shell exits or the connection drops), its jobs end with it and their rows go away.
 
+## When a job ends
+
+When a job ends, its row goes away. By default, what it wrote goes with it: none of it is put between your commands (in PowerShell, `Receive-Job` still gets it).
+
+To keep it, turn on **Output of ended background jobs** (**Settings → Terminal → Command blocks**, off by default). When a job ends, everything it wrote then becomes one [background block](#background-blocks) above the prompt, headed with its command, with [block rendering](/guide/command-blocks#block-rendering) on. In bash, zsh and fish this includes the shell's own message that the job ended (such as `[1]  + done  pnpm dev`). Jobs that end because the session ends get their block too, except in PowerShell, which keeps what a job wrote in the session.
+
 ## Background blocks
 
 At a bash, zsh, fish or PowerShell prompt, Termwire edits the command you type itself (see [Shell integration](/guide/shell-integration#the-command-line-at-the-prompt)): the shell gets it only when you press <kbd>Enter</kbd>. So anything that appears at the prompt before then, from the moment the prompt starts, was printed by something else: a job started with `&`, a process started with `nohup` or `disown`, a program that forked itself into the background, or the shell's own "done" message when a job ends.
 
-Such output becomes a **background block**: a block of its own, without a command (pointing at it says **Background output**). It goes where your prompt was, and the prompt, with whatever you had typed on it, is drawn again under it. Everything printed this way until you run the next command goes into the same block; output after that command starts a new one. While jobs run, a background block is taken to be the job started last's: it is headed with that job's command, and the job's row shows it when opened. Termwire tells this output from the prompt by what the shell writes, not by timing, so it does not matter how fast or slow the output comes.
+Such output is kept out of your line: Termwire takes it out of the terminal and draws the prompt, with whatever you had typed on it, again where it was. Termwire tells this output from the prompt by what the shell writes, not by timing, so it does not matter how fast or slow the output comes.
+
+- **While jobs run** (in bash, zsh and fish), it is taken to be the job started last's: it stays with that job, and the job's row shows it when opened. Once the job ended, it is shown only with [Output of ended background jobs](#when-a-job-ends) on.
+- **Otherwise** (no job runs, or in PowerShell, which keeps what its jobs write itself), it becomes a **background block**: a block of its own, without a command (pointing at it says **Background output**), where your prompt was. Everything printed this way until you run the next command goes into the same block; output after that command starts a new one.
 
 In a local terminal on Windows, in PowerShell on a Windows machine and over [Mosh](/guide/mosh), another program paints the screen, so Termwire does not move the prompt there: output from the background appears where it comes, as in any terminal, and what you type stays in Termwire's own line over it. In cmd the shell edits the line itself.
 
@@ -83,7 +92,7 @@ In a local terminal on Windows, in PowerShell on a Windows machine and over [Mos
 
   The job keeps what it wrote: `Receive-Job` still gets all of it. Fetching it writes nothing to the terminal, and shows what the job wrote in the order it wrote it (`Receive-Job` would print its warnings, `Write-Host` lines and progress into the terminal each time, so a job started with `&` or `Start-Job` is read without it). Verbose and debug lines come at the end. Links in it open with <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click, as in the blocks.
 
-- **Output of ended PowerShell jobs** (**Settings → Terminal → Command blocks**, off by default): when a job ends, what it wrote becomes a [background block](#background-blocks) headed with its command, with [block rendering](/guide/command-blocks#block-rendering) on.
+- With **Output of ended background jobs** on (see [When a job ends](#when-a-job-ends)), Termwire fetches what a job wrote once it ended, in the same way.
 
 ## Limits
 
@@ -91,6 +100,7 @@ In a local terminal on Windows, in PowerShell on a Windows machine and over [Mos
 - **A job can be stopped only while the prompt is shown**, not while another command runs.
 - Only the shell's own jobs are pinned. Processes started with `nohup` or `disown`, or by another program, are not jobs, but their output still becomes background blocks.
 - **Without block rendering**, jobs are still pinned and can be stopped, and their output stays in the terminal where it appears.
+- **What a job prints while a command runs** is part of that command's output: the terminal cannot tell the two apart.
 - With a zsh `TRAPCHLD` function of your own, the integration does not add its own, so zsh then notices a job's end at the next prompt, as bash does.
 
 ## Details

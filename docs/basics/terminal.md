@@ -55,9 +55,9 @@ Some commands take a while: a backup, a build, a download. Put `&` at the end, a
 ./backup.sh &
 ```
 
-- Running jobs are **pinned at the top right** of the terminal, with how long they've been running. Click one to see what it prints.
+- Running jobs are **pinned at the top right** of the terminal, with how long they've been running. Click one to see what it prints: what a job prints stays there, out of your blocks and out of what you're typing.
 - The **stop** button ends a job. If it doesn't stop, the button turns into **Force quit**.
-- When a job finishes, what it printed becomes a block among the others; it never gets mixed into what you're typing.
+- To keep what a job printed once it finishes, turn on **Output of ended background jobs** (Settings → Terminal): it then becomes a block above the prompt.
 
 [Background jobs](/guide/background-jobs)
 
