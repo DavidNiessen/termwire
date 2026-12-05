@@ -21,6 +21,7 @@ import {
 } from '@/features/workspaces/paneTree';
 import type { PaneSource } from '@/features/sftp/store';
 import type { FsSource } from '@/lib/ipc';
+import type { SortBy } from '@/features/logs/filter';
 
 export type VaultSection =
   | 'hosts'
@@ -134,6 +135,8 @@ export interface LogTab {
   kind: 'log';
   title: string;
   logId: string;
+  /** Text to find in the log when it opens (a match of the Logs view's search). */
+  search?: string;
 }
 
 /** A file or folder on this device, a saved host or a terminal session's SFTP channel. */
@@ -228,6 +231,8 @@ interface AppState {
   selected: { kind: 'host' | 'group'; id: string } | null;
   currentGroup: string | null;
   hostView: 'grid' | 'list';
+  /** How the Logs view sorts the logs. */
+  logsSortBy: SortBy;
   tagFilter: string[];
   tabs: Tab[];
   activeTab: string;
@@ -245,6 +250,7 @@ interface AppState {
   select: (s: AppState['selected']) => void;
   setCurrentGroup: (g: string | null) => void;
   setHostView: (v: 'grid' | 'list') => void;
+  setLogsSortBy: (v: SortBy) => void;
   setTagFilter: (t: string[]) => void;
   openTab: (tab: Tab) => void;
   updateTab: (id: string, patch: Partial<Tab>) => void;
@@ -301,6 +307,7 @@ export const useApp = create<AppState>()(
       selected: null,
       currentGroup: null,
       hostView: 'grid',
+      logsSortBy: 'newest',
       tagFilter: [],
       tabs: [],
       activeTab: VAULT_TAB,
@@ -315,6 +322,7 @@ export const useApp = create<AppState>()(
       select: (selected) => set({ selected }),
       setCurrentGroup: (currentGroup) => set({ currentGroup, selected: null }),
       setHostView: (hostView) => set({ hostView }),
+      setLogsSortBy: (logsSortBy) => set({ logsSortBy }),
       setTagFilter: (tagFilter) => set({ tagFilter }),
       openTab: (tab) =>
         set((s) => ({
@@ -534,6 +542,7 @@ export const useApp = create<AppState>()(
       // Only persist harmless view preferences; never tabs/sessions.
       partialize: (s) => ({
         hostView: s.hostView,
+        logsSortBy: s.logsSortBy,
         section: s.section,
         navCollapsed: s.navCollapsed,
       }),

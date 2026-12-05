@@ -49,8 +49,9 @@ pub fn spawn(
             }
         };
         sink.status(SessionPhase::Connected);
-        let mut rec = Recorder::start(
+        let rec = Recorder::start(
             &app,
+            session_log::SessionKind::Telnet,
             target.host_id,
             &target.label,
             cols,

@@ -40,8 +40,12 @@ mosh-server new -s -l LANG=en_US.UTF-8
 - Mosh synchronizes the **screen state** rather than a byte stream: after a long disconnect you see the current screen immediately, without replaying everything that happened.
 - Packets that fail authentication are dropped silently; replayed and wrong-direction packets are rejected.
 
+## Session logs
+
+Mosh sessions are recorded to [encrypted session logs](/guide/session-logs) like SSH sessions, listed with the type **Mosh**. A log holds the screen updates Termwire received: after a disconnect it shows the screen as it was when the connection came back, not what happened in between.
+
 ## Limitations
 
 Mosh carries an interactive terminal only. Port forwarding, agent forwarding and SFTP need an SSH connection; use a regular SSH tab or a [file explorer tab](/guide/sftp) for those. Scrollback is what Termwire's terminal has received; Mosh itself does not resend history.
 
-**See also:** [Hosts & groups](/guide/hosts-and-groups) · [Jump hosts & proxies](/guide/jump-hosts-and-proxies)
+**See also:** [Hosts & groups](/guide/hosts-and-groups) · [Jump hosts & proxies](/guide/jump-hosts-and-proxies) · [Session logs](/guide/session-logs)

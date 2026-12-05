@@ -55,6 +55,7 @@ import {
 } from './mockShell';
 import { fsHandlers, installMockFs } from './mockFs';
 import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
+import { logHandlers } from './mockLogs';
 import { lspHandlers } from './mockLsp';
 
 type Handler = (args: Record<string, unknown>) => unknown;
@@ -726,6 +727,7 @@ const removedHistory = new Set<string>();
 
 const handlers: Record<string, Handler> = {
   ...fsHandlers,
+  ...logHandlers(emit),
   platform_info: () => platform(),
   vault_status: () => vaultState(),
   vault_startup: () => vaultState(),
@@ -1144,7 +1146,6 @@ const handlers: Record<string, Handler> = {
     { family: 'Noto Serif', monospace: false },
   ],
   prompt_respond: () => null,
-  list_logs: () => [],
   forward_status: () => [],
   sync_list_targets: () => [...db.syncTargets.values()],
   sync_add_target: (a) => {

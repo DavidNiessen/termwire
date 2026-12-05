@@ -6,13 +6,18 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Select, Switch } from '@/components/ui/controls';
-import { Field, PasswordInput } from '@/components/ui/input';
+import { Field, NumberInput, PasswordInput } from '@/components/ui/input';
 import { Card, Row } from '@/components/ui/misc';
 import { commands, errorMessage, type VaultStatus } from '@/lib/ipc';
 import { usePlatform } from '@/lib/platform';
 import { useSettings } from '@/lib/queries';
 import { ProofDialog } from '@/features/vault-lock/Proof';
-import { DEFAULT_LOGGING_SETTINGS, type LoggingSettings } from '@/features/settings/logging';
+import {
+  DEFAULT_LOGGING_SETTINGS,
+  KEEP_COUNT_RANGE,
+  MAX_SIZE_MB_RANGE,
+  type LoggingSettings,
+} from '@/features/settings/logging';
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from '@/features/settings/security';
 import { UnlockMethods } from '@/features/settings/UnlockMethods';
 
@@ -99,6 +104,24 @@ export function SecuritySection({
             label={t('settings.recordSessions')}
             checked={logging.settings.enabled}
             onCheckedChange={(v) => logging.update({ enabled: v })}
+          />
+        </Row>
+        <Row label={t('settings.keepLogs')} description={t('settings.keepLogsHint')}>
+          <NumberInput
+            aria-label={t('settings.keepLogs')}
+            className="w-28"
+            {...KEEP_COUNT_RANGE}
+            value={logging.settings.keepCount}
+            onValue={(keepCount) => logging.update({ keepCount })}
+          />
+        </Row>
+        <Row label={t('settings.logsMaxSize')} description={t('settings.logsMaxSizeHint')}>
+          <NumberInput
+            aria-label={t('settings.logsMaxSize')}
+            className="w-28"
+            {...MAX_SIZE_MB_RANGE}
+            value={logging.settings.maxSizeMb}
+            onValue={(maxSizeMb) => logging.update({ maxSizeMb })}
           />
         </Row>
       </Card>

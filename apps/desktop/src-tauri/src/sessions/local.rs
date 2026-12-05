@@ -5,10 +5,8 @@ use super::profiles::{self, ProfilesPrefs, TerminalProfile};
 use super::{EventSink, Input, LocalCommand, SessionPhase};
 use crate::error::{CmdError, CmdResult};
 use crate::prefs::TerminalPrefs;
-use parking_lot::Mutex;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::io::{Read, Write};
-use std::sync::Arc;
 use term_intel::scripts::Shell;
 use tokio::sync::mpsc;
 
@@ -446,17 +444,18 @@ fn spawn_pty(
     // Blocking reader thread → sink.
     let out = sink.clone();
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-    // Recorded like SSH sessions: a session log (if enabled) and the command history. The
-    // reader thread writes output to it and the input task resizes; the reader finishes it.
-    let rec = Arc::new(Mutex::new(Some(super::record::Recorder::start(
+    // Recorded like SSH sessions: a session log (if enabled) and the command history.
+    let rec = super::record::Recorder::start(
         app,
+        session_log::SessionKind::Local,
         None,
         label,
         cols,
         rows,
         sink.nonce(),
-    ))));
-    let reader_rec = Arc::clone(&rec);
+    );
+    let reader_rec = rec.clone();
+    let (reader_done, reader_ended) = tokio::sync::oneshot::channel::<()>();
     std::thread::spawn(move || {
         let mut buf = [0u8; 16 * 1024];
         // ConPTY asks for the cursor position first and blocks until it is answered.
@@ -472,16 +471,13 @@ fn spawn_pty(
                     } else {
                         buf[..n].to_vec()
                     };
-                    if let Some(r) = reader_rec.lock().as_mut() {
-                        r.output(&data);
-                    }
+                    reader_rec.output(&data);
                     out.output(&data);
                 }
             }
         }
-        if let Some(r) = reader_rec.lock().take() {
-            r.finish();
-        }
+        reader_rec.finish();
+        let _ = reader_done.send(());
     });
 
     let app = app.clone();
@@ -492,47 +488,111 @@ fn spawn_pty(
             let status = child.wait().ok();
             let _ = exit_tx.send(status.map(|s| s.exit_code()));
         });
-        loop {
+        let reason = loop {
             tokio::select! {
                 Some(reply) = reply_rx.recv() => {
                     if writer.write_all(&reply).and_then(|()| writer.flush()).is_err() {
-                        break;
+                        break None;
                     }
                 }
                 msg = input.recv() => match msg {
                     Some(Input::Data(d)) => {
                         if writer.write_all(&d).and_then(|()| writer.flush()).is_err() {
-                            break;
+                            break None;
                         }
                     }
                     Some(Input::Resize { cols, rows }) => {
                         let _ = master.resize(PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 });
-                        if let Some(r) = rec.lock().as_mut() {
-                            r.resize(cols, rows);
-                        }
+                        rec.resize(cols, rows);
                     }
                     Some(Input::Close) | None => {
                         let _ = killer.kill();
-                        break;
+                        break None;
                     }
                 },
                 code = &mut exit_rx => {
                     let code = code.ok().flatten();
-                    sink.closed(code.filter(|c| *c != 0).map(|c| format!("shell exited with status {c}")), false);
-                    super::finish(&app, &id);
-                    return;
+                    break code.filter(|c| *c != 0).map(|c| format!("shell exited with status {c}"));
                 }
             }
-        }
-        sink.closed(None, false);
+        };
+        sink.closed(reason, false);
         super::finish(&app, &id);
+        drop(writer);
+        end_recording(move || drop(master), move || rec.finish(), reader_ended).await;
     });
     Ok(())
+}
+
+/// How long the end of a local session waits for the rest of its output before its log is
+/// saved without it.
+const READER_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Saves the log of a local session that ended. Closing the pseudo terminal (`close`) ends
+/// the output the reader thread sees, and the reader saves the log once it has read the rest
+/// (`reader_ended`). Where that end never comes (a program the shell started keeps the
+/// terminal open, or ConPTY keeps its output pipe open on some Windows builds), the log is
+/// saved (`save`) after [`READER_GRACE`] without the reader.
+async fn end_recording(
+    close: impl FnOnce() + Send + 'static,
+    save: impl FnOnce() + Send + 'static,
+    reader_ended: tokio::sync::oneshot::Receiver<()>,
+) {
+    // Closing a pseudo console can wait for its console host to exit: not awaited, the
+    // reader ending below says when it is done.
+    drop(tauri::async_runtime::spawn_blocking(close));
+    if tokio::time::timeout(READER_GRACE, reader_ended)
+        .await
+        .is_err()
+    {
+        log::info!("the terminal's output did not end: saving its log without the rest");
+    }
+    let _ = tauri::async_runtime::spawn_blocking(save).await;
 }
 
 #[cfg(test)]
 mod startup_tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn flag() -> (Arc<AtomicBool>, impl FnOnce() + Send + 'static) {
+        let f = Arc::new(AtomicBool::new(false));
+        let set = Arc::clone(&f);
+        (f, move || set.store(true, Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn a_log_is_saved_when_the_reader_ends() {
+        let (closed, close) = flag();
+        let (saved, save) = flag();
+        let (done, ended) = tokio::sync::oneshot::channel();
+        done.send(()).unwrap_or_default();
+        let start = tokio::time::Instant::now();
+        end_recording(close, save, ended).await;
+        assert!(saved.load(Ordering::SeqCst));
+        assert!(start.elapsed() < READER_GRACE);
+        // The pseudo terminal is closed on another thread, without waiting for it.
+        for _ in 0..100 {
+            if closed.load(Ordering::SeqCst) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(closed.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_log_is_saved_when_the_output_never_ends() {
+        let (_, close) = flag();
+        let (saved, save) = flag();
+        let (done, ended) = tokio::sync::oneshot::channel::<()>();
+        let start = tokio::time::Instant::now();
+        end_recording(close, save, ended).await;
+        assert!(saved.load(Ordering::SeqCst));
+        assert!(start.elapsed() >= READER_GRACE);
+        drop(done);
+    }
 
     #[test]
     fn conpty_cursor_query_is_answered_and_hidden() {

@@ -139,7 +139,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             logs::list_logs,
             logs::log_bookmark,
             logs::log_delete,
+            logs::log_delete_all,
             logs::log_read,
+            logs::logs_search,
             logs::log_export,
             logs::history_list,
             logs::history_remove,
@@ -358,6 +360,7 @@ pub fn run() {
         app.manage(lsp::LspInstalls::new(&app.path().app_data_dir()?));
         app.manage(search::SearchState::default());
         app.manage(complete::CompletionState::default());
+        app.manage(logs::LogState::default());
         app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());
         app.manage(ai::AiManager::new(&app.path().app_data_dir()?));

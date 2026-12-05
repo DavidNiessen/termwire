@@ -4,18 +4,40 @@ import { useQuery } from '@tanstack/react-query';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Terminal } from '@xterm/xterm';
-import { Pause, Play, Search } from 'lucide-react';
+import { Pause, Play, RefreshCw, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { commands, errorMessage } from '@/lib/ipc';
+import { commands, errorMessage, type LogEventDto } from '@/lib/ipc';
 import { useScheme } from '@/features/appearance/resolve';
 import type { LogTab } from '@/stores/app';
 
 import { linkHandler } from '../terminal/links';
 import { findTheme } from '../terminal/themes';
+
+/**
+ * Applies one recorded event: output is written, and a resize changes the terminal's size as
+ * it changed in the session. Output after a resize is laid out for the new size (ConPTY
+ * paints the whole screen again at absolute positions), so it must not be written at the
+ * size the recording started with.
+ */
+export function play(term: Pick<Terminal, 'write' | 'resize'>, e: LogEventDto): void {
+  if (e.kind === 'o') term.write(e.data);
+  else if (e.kind === 'r') {
+    const size = parseSize(e.data);
+    if (size) term.resize(size.cols, size.rows);
+  }
+}
+
+/** `COLSxROWS` of a resize event. */
+export function parseSize(data: string): { cols: number; rows: number } | null {
+  const m = /^(\d{1,4})x(\d{1,4})$/.exec(data.trim());
+  const cols = Number(m?.[1]);
+  const rows = Number(m?.[2]);
+  return cols > 0 && rows > 0 ? { cols, rows } : null;
+}
 
 export function LogViewer({ tab }: { tab: LogTab }) {
   const { t } = useTranslation();
@@ -23,19 +45,24 @@ export function LogViewer({ tab }: { tab: LogTab }) {
   const termRef = useRef<Terminal | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const scheme = useScheme();
+  const schemeRef = useRef(scheme);
   const [playing, setPlaying] = useState(false);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(tab.search ?? '');
+  // A match the tab was opened at: found once the log is on screen.
+  const pendingSearch = useRef(tab.search ?? '');
   const log = useQuery({
     queryKey: ['log', tab.logId],
     queryFn: () => commands.logRead(tab.logId),
   });
 
+  // One terminal for the life of the tab: replacing it (e.g. when the colour scheme changes)
+  // would leave it empty, as the recording is only written when it loads or replays.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const term = new Terminal({
       disableStdin: true,
-      theme: findTheme(null, scheme).colors,
+      theme: findTheme(null, schemeRef.current).colors,
       fontFamily: "'JetBrains Mono', monospace",
       fontSize: 13,
       scrollback: 100_000,
@@ -56,7 +83,15 @@ export function LogViewer({ tab }: { tab: LogTab }) {
     return () => {
       ro.disconnect();
       term.dispose();
+      termRef.current = null;
+      searchRef.current = null;
     };
+  }, []);
+
+  useEffect(() => {
+    schemeRef.current = scheme;
+    const term = termRef.current;
+    if (term) term.options.theme = findTheme(null, scheme).colors;
   }, [scheme]);
 
   useEffect(() => {
@@ -66,7 +101,12 @@ export function LogViewer({ tab }: { tab: LogTab }) {
     term.reset();
     if (data.cols && data.rows) term.resize(data.cols, data.rows);
     if (!playing) {
-      for (const e of data.events) if (e.kind === 'o') term.write(e.data);
+      for (const e of data.events) play(term, e);
+      const find = pendingSearch.current;
+      if (find) {
+        pendingSearch.current = '';
+        term.write('', () => searchRef.current?.findNext(find));
+      }
       return;
     }
     let cancelled = false;
@@ -77,11 +117,7 @@ export function LogViewer({ tab }: { tab: LogTab }) {
       const elapsed = (performance.now() - start) / 1000;
       while (i < data.events.length && (data.events[i]?.time ?? 0) <= elapsed) {
         const e = data.events[i];
-        if (e?.kind === 'o') term.write(e.data);
-        if (e?.kind === 'r') {
-          const [c, r] = e.data.split('x').map(Number);
-          if (c && r) term.resize(c, r);
-        }
+        if (e) play(term, e);
         i++;
       }
       if (i < data.events.length) requestAnimationFrame(tick);
@@ -119,6 +155,24 @@ export function LogViewer({ tab }: { tab: LogTab }) {
       </div>
       {log.isError ? (
         <p className="text-danger p-4 text-[13px]">{errorMessage(log.error)}</p>
+      ) : null}
+      {log.data?.recording ? (
+        <div className="border-border text-subtle flex items-center gap-2 border-b px-3 py-1.5 text-xs">
+          <span className="min-w-0 flex-1">{t('logs.recordingNote')}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void log.refetch()}
+            disabled={log.isFetching}
+          >
+            <RefreshCw className="size-4" />
+            {t('logs.refresh')}
+          </Button>
+        </div>
+      ) : log.data && !log.data.complete ? (
+        <p className="border-border text-subtle border-b px-3 py-1.5 text-xs">
+          {t('logs.incompleteNote')}
+        </p>
       ) : null}
       <div
         ref={ref}

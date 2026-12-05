@@ -2,8 +2,9 @@
 //! Log metadata (stored by the app in the vault) and retention.
 
 use core_model::{HostId, Millis};
-use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use serde::de::IntoDeserializer;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::HashSet;
 use std::fmt;
 use std::str::FromStr;
 use uuid::Uuid;
@@ -50,6 +51,32 @@ impl FromStr for LogId {
     }
 }
 
+/// What kind of session a log recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionKind {
+    /// An SSH session (a saved host or a quick connection).
+    Ssh,
+    Telnet,
+    /// A serial console.
+    Serial,
+    /// A local terminal (a shell or program on this device).
+    Local,
+    /// A Mosh session (started over SSH, then over UDP).
+    Mosh,
+}
+
+/// Reads a [`SessionKind`], or `None` for a kind this version does not know (written by a
+/// newer one), so such a log stays listed rather than making the whole index unreadable.
+fn known_kind<'de, D: Deserializer<'de>>(d: D) -> Result<Option<SessionKind>, D::Error> {
+    let name = Option::<String>::deserialize(d)?;
+    Ok(name.and_then(|n| {
+        SessionKind::deserialize(n.as_str().into_deserializer())
+            .map_err(|_: serde::de::value::Error| ())
+            .ok()
+    }))
+}
+
 /// Descriptive data about one recording. The app stores this (encrypted) in the vault; the
 /// log file itself only carries the id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +86,14 @@ pub struct LogMetadata {
     /// The saved host, if the session was opened from one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_id: Option<HostId>,
+    /// The kind of session; `None` for logs recorded before it was stored, and for kinds
+    /// this version does not know.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known_kind"
+    )]
+    pub kind: Option<SessionKind>,
     /// Display label of the host at recording time.
     pub host_label: String,
     /// Milliseconds since the Unix epoch.
@@ -79,41 +114,17 @@ pub struct LogMetadata {
     pub device_name: String,
 }
 
-/// Retention rules. Bookmarked logs are always kept and do not count toward
-/// `keep_per_host`; they do count toward `max_total_bytes`.
+/// Retention rules. Bookmarked logs are always kept and do not count toward `keep_last`;
+/// they do count toward `max_total_bytes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetentionPolicy {
-    /// Keep at most this many non-bookmarked logs per host. Logs without a saved host (local
-    /// terminals, serial consoles) are grouped by the device that recorded them and their label.
+    /// Keep at most this many logs that are not bookmarked: the most recently started ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keep_per_host: Option<usize>,
+    pub keep_last: Option<usize>,
     /// Delete the oldest non-bookmarked logs until the total size fits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_total_bytes: Option<u64>,
-}
-
-/// What `keep_per_host` counts logs by.
-#[derive(PartialEq, Eq, Hash)]
-enum Group<'a> {
-    Host(HostId),
-    /// A session without a saved host: on this device, under this label.
-    Unsaved {
-        device: &'a str,
-        label: &'a str,
-    },
-}
-
-impl<'a> Group<'a> {
-    fn of(m: &'a LogMetadata) -> Self {
-        m.host_id.map_or(
-            Self::Unsaved {
-                device: &m.device_name,
-                label: &m.host_label,
-            },
-            Self::Host,
-        )
-    }
 }
 
 /// Returns the ids of logs to delete under `policy`, oldest first. Deterministic: ties on
@@ -127,15 +138,14 @@ pub fn select_for_deletion(logs: &[LogMetadata], policy: &RetentionPolicy) -> Ve
     sorted.dedup_by_key(|m| m.id);
 
     let mut delete: HashSet<LogId> = HashSet::new();
-    if let Some(keep) = policy.keep_per_host {
-        let mut seen: HashMap<Group<'_>, usize> = HashMap::new();
-        for m in sorted.iter().filter(|m| !m.bookmarked) {
-            let n = seen.entry(Group::of(m)).or_insert(0);
-            *n += 1;
-            if *n > keep {
-                delete.insert(m.id);
-            }
-        }
+    if let Some(keep) = policy.keep_last {
+        delete.extend(
+            sorted
+                .iter()
+                .filter(|m| !m.bookmarked)
+                .skip(keep)
+                .map(|m| m.id),
+        );
     }
     if let Some(max) = policy.max_total_bytes {
         let mut total: u64 = sorted
@@ -171,6 +181,7 @@ mod tests {
         LogMetadata {
             id: LogId::from_uuid(Uuid::from_u128(n)),
             host_id: host,
+            kind: None,
             host_label: "h".into(),
             started_at: started,
             ended_at: Some(started + 10),
@@ -186,51 +197,42 @@ mod tests {
     }
 
     #[test]
-    fn keep_n_per_host_skips_bookmarks() {
+    fn keep_last_keeps_the_newest_and_every_bookmark() {
         let a = Some(HostId::from_uuid(Uuid::from_u128(100)));
-        let b = Some(HostId::from_uuid(Uuid::from_u128(200)));
         let logs = vec![
             log(1, a, 1_000, 10, false),
             log(2, a, 2_000, 10, true),
-            log(3, a, 3_000, 10, false),
+            log(3, None, 3_000, 10, false),
             log(4, a, 4_000, 10, false),
-            log(5, b, 1_500, 10, false),
-            log(6, None, 1_000, 10, false),
-            log(7, None, 2_000, 10, false),
+            log(5, None, 5_000, 10, false),
+            log(6, None, 500, 10, true),
         ];
-        let policy = RetentionPolicy {
-            keep_per_host: Some(2),
+        let keep = |n| RetentionPolicy {
+            keep_last: Some(n),
             max_total_bytes: None,
         };
-        assert_eq!(select_for_deletion(&logs, &policy), [id(1)]);
-        let policy = RetentionPolicy {
-            keep_per_host: Some(1),
-            max_total_bytes: None,
-        };
-        assert_eq!(select_for_deletion(&logs, &policy), [id(1), id(6), id(3)]);
+        // Hosts do not matter: the newest logs are kept, wherever they were recorded.
+        assert_eq!(select_for_deletion(&logs, &keep(2)), [id(1), id(3)]);
+        assert_eq!(select_for_deletion(&logs, &keep(1)), [id(1), id(3), id(4)]);
+        // Bookmarks do not count toward the limit and are never deleted.
+        assert_eq!(
+            select_for_deletion(&logs, &keep(0)),
+            [id(1), id(3), id(4), id(5)]
+        );
+        assert!(select_for_deletion(&logs, &keep(4)).is_empty());
+        assert!(select_for_deletion(&logs, &keep(100)).is_empty());
     }
 
     #[test]
-    fn logs_without_a_host_are_grouped_by_device_and_label() {
-        let mut logs = vec![
-            log(1, None, 1_000, 10, false),
-            log(2, None, 2_000, 10, false),
-            log(3, None, 3_000, 10, false),
-            log(4, None, 4_000, 10, false),
-            log(5, None, 5_000, 10, false),
-        ];
-        logs[0].host_label = "zsh".into();
-        logs[1].host_label = "/dev/ttyUSB0".into();
-        logs[2].host_label = "zsh".into();
-        logs[3].host_label = "zsh".into();
-        logs[3].device_name = "desktop".into();
-        logs[4].host_label = "/dev/ttyUSB0".into();
+    fn both_limits_apply() {
+        let logs: Vec<LogMetadata> = (1..=5)
+            .map(|n| log(n, None, i64::try_from(n).unwrap() * 1_000, 100, false))
+            .collect();
         let policy = RetentionPolicy {
-            keep_per_host: Some(1),
-            max_total_bytes: None,
+            keep_last: Some(4),
+            max_total_bytes: Some(250),
         };
-        // A shell does not push out a serial console's log, nor one from another device.
-        assert_eq!(select_for_deletion(&logs, &policy), [id(1), id(2)]);
+        assert_eq!(select_for_deletion(&logs, &policy), [id(1), id(2), id(3)]);
     }
 
     #[test]
@@ -242,12 +244,12 @@ mod tests {
             log(4, None, 4_000, 100, false),
         ];
         let policy = RetentionPolicy {
-            keep_per_host: None,
+            keep_last: None,
             max_total_bytes: Some(250),
         };
         assert_eq!(select_for_deletion(&logs, &policy), [id(2), id(3)]);
         let policy = RetentionPolicy {
-            keep_per_host: None,
+            keep_last: None,
             max_total_bytes: Some(0),
         };
         // The bookmarked log survives even if the budget cannot be met.
@@ -263,6 +265,38 @@ mod tests {
         assert!(json.contains("\"deviceName\":\"laptop\""));
         let back: LogMetadata = serde_json::from_str(&json).unwrap();
         assert_eq!(back, m);
+        assert!(!json.contains("kind"));
+        let m = LogMetadata {
+            kind: Some(SessionKind::Local),
+            ..m
+        };
+        let json = serde_json::to_string(&m).unwrap();
+        assert!(json.contains("\"kind\":\"local\""));
+        assert_eq!(serde_json::from_str::<LogMetadata>(&json).unwrap(), m);
         assert_eq!(m.id.to_string().parse::<LogId>().unwrap(), m.id);
+    }
+
+    #[test]
+    fn a_kind_this_version_does_not_know_reads_as_none() {
+        let m = LogMetadata {
+            kind: Some(SessionKind::Mosh),
+            ..log(1, None, 1, 1, false)
+        };
+        let json = serde_json::to_string(&m).unwrap();
+        assert!(json.contains("\"kind\":\"mosh\""));
+        assert_eq!(serde_json::from_str::<LogMetadata>(&json).unwrap(), m);
+
+        let newer = json.replace("\"mosh\"", "\"rdp\"");
+        let back: LogMetadata = serde_json::from_str(&newer).unwrap();
+        assert_eq!(back.kind, None);
+        assert_eq!(LogMetadata { kind: None, ..m }, back);
+        let null = json.replace("\"mosh\"", "null");
+        assert_eq!(
+            serde_json::from_str::<LogMetadata>(&null).unwrap().kind,
+            None
+        );
+        // The wrong type is still an error.
+        let number = json.replace("\"mosh\"", "7");
+        assert!(serde_json::from_str::<LogMetadata>(&number).is_err());
     }
 }

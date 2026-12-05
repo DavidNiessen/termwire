@@ -279,14 +279,28 @@ export const commands = {
 	syncAcceptPairing: (payload: string, code: string, name: string, password: string, events: Channel<PairingEvent>, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_accept_pairing", { payload, code, name, password, events }, options),
 	/**  Stops the offer `id` and closes its listener (no-op when it already ended). */
 	syncCancelPairing: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_cancel_pairing", { id }, options),
-	/**  Lists recorded session logs (newest first). */
+	/**
+	 *  Lists recorded session logs (newest first). Logs of sessions that did not end cleanly
+	 *  get their end, and logs missing from the index are added first.
+	 */
 	listLogs: (options?: InvokeOptions) => __TAURI_INVOKE<LogInfo_Serialize[]>("list_logs", undefined, options),
 	/**  Bookmarks (keeps) a log, optionally with a comment. */
 	logBookmark: (id: string, bookmarked: boolean, comment: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("log_bookmark", { id, bookmarked, comment }, options),
 	/**  Deletes a log that is not bookmarked. */
 	logDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("log_delete", { id }, options),
+	/**
+	 *  Deletes every log that is not bookmarked and not being recorded. Returns how many were
+	 *  deleted.
+	 */
+	logDeleteAll: (options?: InvokeOptions) => __TAURI_INVOKE<number>("log_delete_all", undefined, options),
 	/**  Decrypts a log for replay in a read-only terminal tab. */
 	logRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LogContent>("log_read", { id }, options),
+	/**
+	 *  Searches the output of the logs `ids` for `query` (case-insensitive, escape sequences
+	 *  ignored). Returns the logs with matches, in the order of `ids`. Logs that cannot be read
+	 *  are left out.
+	 */
+	logsSearch: (query: string, ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<LogSearchHit[]>("logs_search", { query, ids }, options),
 	/**
 	 *  Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
 	 *  to `exports` in the app data directory; never a shared temporary directory). With
@@ -2127,7 +2141,10 @@ export type LogContent = {
 	cols: number,
 	rows: number,
 	duration: number | null,
+	/**  The log ends with its end record: the session ended and everything was saved. */
 	complete: boolean,
+	/**  The session is still running: what was recorded until now. */
+	recording: boolean,
 	events: LogEventDto[],
 };
 
@@ -2141,6 +2158,8 @@ export type LogInfo = LogInfo_Serialize | LogInfo_Deserialize;
 
 export type LogInfo_Deserialize = {
 	id: string,
+	/**  `None` for logs recorded before the kind was stored. */
+	kind?: LogKind | null,
 	hostId?: string | null,
 	hostLabel: string,
 	startedAt: number | null,
@@ -2149,10 +2168,14 @@ export type LogInfo_Deserialize = {
 	bookmarked: boolean,
 	comment?: string | null,
 	deviceName: string,
+	/**  The session is still running: the log grows and has no end yet. */
+	recording: boolean,
 };
 
 export type LogInfo_Serialize = {
 	id: string,
+	/**  `None` for logs recorded before the kind was stored. */
+	kind: LogKind | null,
 	hostId: string | null,
 	hostLabel: string,
 	startedAt: number | null,
@@ -2161,6 +2184,28 @@ export type LogInfo_Serialize = {
 	bookmarked: boolean,
 	comment: string | null,
 	deviceName: string,
+	/**  The session is still running: the log grows and has no end yet. */
+	recording: boolean,
+};
+
+/**  What kind of session a log recorded. */
+export type LogKind = "ssh" | "telnet" | "serial" | "local" | "mosh";
+
+/**  A line of a log's output that matches a search. */
+export type LogMatch = {
+	/**  Seconds since the start of the recording. */
+	time: number | null,
+	/**  The line, without escape sequences, shortened around the match. */
+	line: string,
+};
+
+/**  The matches of a search in one log. */
+export type LogSearchHit = {
+	id: string,
+	/**  The first matching lines (at most 20). */
+	matches: LogMatch[],
+	/**  How many lines match (at most 1000 are counted). */
+	total: number,
 };
 
 /**  What a running server sends the UI. */
