@@ -15,6 +15,7 @@
  * not typed, but a background tab is still detached: that is a change of words, not motion. The
  * title in the HTML (what search engines and link previews read) is never touched.
  */
+import { useData } from 'vitepress';
 import { onBeforeUnmount, onMounted } from 'vue';
 
 import { prefersReducedMotion } from './motion';
@@ -28,6 +29,7 @@ const BLINK_MS = 480;
 const BLINKS = 6;
 
 export function useTerminalTitle() {
+  const { site, page, frontmatter } = useData();
   let real = '';
   let written = '';
   let timers: number[] = [];
@@ -65,8 +67,13 @@ export function useTerminalTitle() {
     at(t, () => write(title));
   }
 
-  /** The page's own name: "Terminal" from "Terminal · Termwire", "Termwire" from the home page. */
-  const pageName = () => real.split(/ · | — /)[0]?.trim() || 'Termwire';
+  /**
+   * The page's own name: its title without the site's suffix ("Terminal", not "Terminal ·
+   * Termwire"), and the site's name for a page whose title is written out whole instead of going
+   * through the title template (the home page's "Termwire: Secure, serverless SSH").
+   */
+  const pageName = () =>
+    (frontmatter.value.titleTemplate === false ? '' : page.value.title) || site.value.title;
 
   function detach() {
     cancel();
