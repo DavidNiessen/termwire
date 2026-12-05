@@ -7,7 +7,7 @@ description: Encrypted, tamper-evident recordings of SSH, Mosh, Telnet, serial a
 
 Termwire records the output of your terminal sessions (SSH, Mosh, Telnet, serial and local) into **encrypted session logs**, so you can look up what a command printed yesterday or keep a record of maintenance work.
 
-Session logging is on by default. Open **Logs** in the vault to browse them. A session's log is listed as soon as the session starts, marked **Recording** until it ends.
+Session logging is on by default. Open **Logs** in the vault to browse them. A session's log is listed as soon as the session shows something, marked **Recording** until it ends. A session that never shows any text, such as a shell closed before it printed its prompt, leaves no log.
 
 ## Common tasks
 
