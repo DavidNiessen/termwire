@@ -7,6 +7,8 @@
  */
 import type { IBuffer, IBufferCell, ITheme } from '@xterm/xterm';
 
+import { readableText } from '../contrast';
+
 /**
  * A colour as the terminal holds it, resolved when drawn (so a theme change recolours it): a
  * CSS colour (true colour), an index into the 256-colour palette, or [`DEFAULT_FG`] /
@@ -21,6 +23,16 @@ export interface ColourScheme {
   palette: string[];
   foreground: string;
   background: string;
+  /**
+   * The minimum contrast the terminal keeps text at (`minimumContrastRatio`), which the cards
+   * keep too; 1 draws the colours as they are.
+   */
+  minimumContrast: number;
+  /**
+   * What text on the default background is measured against (`#rrggbb`): the background, or
+   * about the colour that shows through a see-through one.
+   */
+  behind: string;
 }
 
 /** The CSS colour of `c` in `scheme`. */
@@ -29,6 +41,32 @@ export function resolveColour(c: Colour, scheme: ColourScheme): string {
   if (c === DEFAULT_FG) return scheme.foreground;
   if (c === DEFAULT_BG) return scheme.background;
   return scheme.palette[c] ?? scheme.foreground;
+}
+
+const HEX6 = /^#[0-9a-f]{6}$/i;
+
+/**
+ * The CSS colour a run's text is drawn in, as the terminal draws it: at the scheme's minimum
+ * contrast against the run's background, dim text half-way to it and then at 3:1 (see
+ * `../contrast.ts`). `undefined` when it is the default foreground as it is (the card's own
+ * colour applies).
+ */
+export function textColour(s: RunStyle, scheme: ColourScheme): string | undefined {
+  const fg = s.fg !== undefined ? resolveColour(s.fg, scheme) : scheme.foreground;
+  const bg = s.bg !== undefined ? resolveColour(s.bg, scheme) : scheme.behind;
+  const readable =
+    HEX6.test(fg) && HEX6.test(bg) ? readableText(fg, bg, scheme.minimumContrast, s.dim) : null;
+  if (readable !== null)
+    return s.fg === undefined && !s.dim && readable === fg ? undefined : readable;
+  // As it is: dim fades the text, not its background (opacity would fade both, and on Windows
+  // draws a dark box behind it over the app's translucent panels).
+  const own = s.fg !== undefined ? fg : undefined;
+  return s.dim ? `color-mix(in srgb, ${own ?? 'currentColor'} 55%, transparent)` : own;
+}
+
+/** The palette as text colours on the default background (see `textColour`). */
+export function textPalette(scheme: ColourScheme): string[] {
+  return scheme.palette.map((_, i) => textColour({ fg: i }, scheme) ?? scheme.foreground);
 }
 
 export interface RunStyle {

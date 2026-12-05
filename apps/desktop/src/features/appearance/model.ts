@@ -173,7 +173,10 @@ export interface ThemeTerminal {
   opacity: number;
   /** Cursor colour; the accent when not set. */
   cursor: string | null;
-  /** Contrast xterm keeps text at, 1 (the palette as is) – 7. */
+  /**
+   * Contrast the terminal keeps text at, for its own palette and a scheme chosen over it: 1
+   * (the palette as it is) – 7. Dim text keeps 3:1, never more than this.
+   */
   minimumContrast: number;
 }
 

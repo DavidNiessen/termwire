@@ -104,12 +104,7 @@ import {
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
 import { searchCards, searchRows, type RowMatch } from './blockView/search';
 import { colourCommand } from './blockView/commandColour';
-import {
-  palette,
-  type ColourScheme,
-  type SnapshotOptions,
-  type StyledLine,
-} from './blockView/snapshot';
+import { textPalette, type SnapshotOptions, type StyledLine } from './blockView/snapshot';
 import { blockMarkdown } from './blockTools';
 import { newSnippet, SnippetEditor } from '../snippets/SnippetsView';
 import {
@@ -177,7 +172,7 @@ import { reviewPaste } from './pasteGuard';
 import { DEFAULT_TERMINAL_SETTINGS, type InputPosition, type TerminalSettings } from './settings';
 import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } from './triggers';
 import type { Vitals } from './vitals';
-import { minimumContrast, terminalBackdrop, themeColors } from './themes';
+import { colourScheme, minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
 import { broadcastTargets } from '../workspaces/broadcast';
 import {
@@ -941,8 +936,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const colors = () => {
       const th = term.options.theme ?? {};
       return {
-        ok: solidColor(th.green) ?? '#5fd69b',
-        fail: solidColor(th.red) ?? '#f2687a',
+        ok: solidColor(th.green) ?? '#31d78c',
+        fail: solidColor(th.red) ?? '#f75b6b',
         separator: solidColor(th.foreground) ?? '#888888',
       };
     };
@@ -3116,23 +3111,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     settings.letterSpacing,
   ]);
   /** The theme's colours, which the cards are drawn in (a theme change recolours them). */
-  const cardScheme = useMemo<ColourScheme>(() => {
-    const th = themeColors(themeId, appTheme);
-    return {
-      palette: palette(th),
-      foreground: solidColor(th.foreground) ?? 'var(--text)',
-      // The default background can be see-through (the backdrop shows): inverse text uses
-      // the app's background then.
-      background: solidColor(th.background) ?? 'var(--bg)',
-    };
-  }, [themeId, appTheme]);
+  const cardScheme = useMemo(() => colourScheme(themeId, appTheme), [themeId, appTheme]);
+  /** The palette as the cards draw text in it (chips are text in the palette's colours). */
+  const chipPalette = useMemo(() => textPalette(cardScheme), [cardScheme]);
   const blockColors = useMemo(() => {
     const th = themeColors(themeId, appTheme);
     return {
       '--vp-fg': solidColor(th.foreground) ?? undefined,
       // Opaque, for muted text mixed towards it (see-through text loses ClearType).
       '--vp-bg': solidColor(th.background) ?? undefined,
-      '--vp-fail': solidColor(th.red) ?? '#f2687a',
+      '--vp-fail': solidColor(th.red) ?? '#f75b6b',
       '--vp-sep': solidColor(th.foreground) ?? '#888888',
       // The selected block, in the theme's blue.
       '--vp-select': solidColor(th.blue) ?? '#3b82f6',
@@ -4774,7 +4762,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                           <PromptChips
                             chips={promptChips}
                             ctx={surfaceShown.ctx}
-                            palette={cardScheme.palette}
+                            palette={chipPalette}
                             variant="pill"
                             style={{
                               fontFamily: cardFont.family,
@@ -5079,7 +5067,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <PromptChips
               chips={promptChips}
               ctx={ctx}
-              palette={cardScheme.palette}
+              palette={chipPalette}
               variant={live ? 'pill' : 'text'}
               style={{
                 fontFamily: cardFont.family,
