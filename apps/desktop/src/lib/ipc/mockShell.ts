@@ -605,6 +605,15 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       out(s, `[sudo] password for ${s.user}: `);
       s.sudo = args.join(' ');
       break;
+    case 'dev-server':
+      // As a dev server in a terminal (vite): it clears the screen (what was there goes into the
+      // scrollback, the command's prompt with it), writes where it serves and runs until Ctrl+C.
+      out(
+        s,
+        `${'\r\n'.repeat(60)}\x1b[H\x1b[J\r\n  \x1b[1;32mdev server\x1b[0m  \x1b[2mready in\x1b[0m \x1b[1m215\x1b[22m ms\r\n\r\n  \x1b[32m➜\x1b[39m  \x1b[1mLocal\x1b[22m:   \x1b[36mhttp://localhost:\x1b[1m5173\x1b[22m/\x1b[39m\r\n\x1b[2m  ➜  press \x1b[22m\x1b[1mh + enter\x1b[22m\x1b[2m to show help\x1b[22m\r\n`,
+      );
+      s.follow = setInterval(() => undefined, 60_000);
+      break;
     case 'tail': {
       // `tail -f`: a line every 100 ms until Ctrl+C (the command keeps running).
       if (!args.includes('-f')) break;
@@ -1147,6 +1156,7 @@ export const MOCK_COMMAND_NAMES = [
   'cd',
   'clear',
   'date',
+  'dev-server',
   'echo',
   'exit',
   'false',

@@ -44,6 +44,7 @@ With **block rendering** (on by default), finished commands leave the terminal: 
 - **Click a card's command line** to collapse it to that line (it then shows how many lines it holds), and again to expand it.
 - To see each card's **exit status and duration** at its right (`✗ 1 · 82ms`), turn on **Exit status and duration on blocks**. Failed commands are tinted red either way.
 - **Enter on an empty line** makes a card of its own (just the prompt), to set off what comes next.
+- **A running command** whose output pushed its prompt out of view (a dev server that clears the screen, `tail -f`) shows its command line and how long it has run above the output; click it to go back to the command. It sits above the output rather than over it: where the output fills the pane, its oldest lines move up into the scrollback to make room.
 - **Long output**: outputs longer than 2,000 lines show their first and last 500 lines, with a button for the rest. The cards keep as many lines as the terminal's scrollback setting; the oldest go first.
 - **Inline images** go along into their card.
 

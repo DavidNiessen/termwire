@@ -513,6 +513,22 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     prompt: StyledLine[];
     startedAt: number | null;
   } | null>(null);
+  /** The height of that header while it shows: the live terminal makes room for it. */
+  const [liveHeadHeight, setLiveHeadHeight] = useState(0);
+  const liveHeadRef = useCallback((el: HTMLButtonElement | null) => {
+    if (!el) return;
+    const measure = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      setLiveHeadHeight((cur) => (cur === h ? cur : h));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      setLiveHeadHeight(0);
+    };
+  }, []);
   /**
    * The prompt as it was before background output came through it, shown until the shell
    * draws it again under the output; and whether the shell waits at its prompt (nothing runs).
@@ -3150,6 +3166,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** The prompt drawn on its own (see `surface`), over the terminal. */
   const surfaceShown = blockMode && !held ? surface : null;
   const inputRows = blockMode && (atPrompt || surfaceShown !== null) && !held && !running;
+  /** A running command's header, over its rows: they come under it (it covers none). */
+  const headHeight = blockMode && running ? liveHeadHeight : 0;
   const liveContent =
     paneHeight !== null && live.cell > 0
       ? held
@@ -3158,7 +3176,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           ? Math.ceil(surfaceShown.total * live.cell) + LIVE_PADDING
           : !inputRows && live.skip + live.rows >= live.total && live.skip === 0
             ? paneHeight
-            : Math.ceil(live.rows * live.cell) + LIVE_PADDING
+            : Math.min(paneHeight, Math.ceil(live.rows * live.cell) + LIVE_PADDING + headHeight)
       : null;
   /** Up to `LIVE_MAX_ROWS` rows (or `LIVE_MAX_SHARE` of the pane); beyond, it scrolls. */
   const liveCap =
@@ -3201,6 +3219,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   // On whole device pixels: a terminal moved by a fraction of one is drawn blurred.
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const liveShift = blockMode && live.cell > 0 ? Math.round(live.skip * live.cell * dpr) / dpr : 0;
+  /**
+   * The rows that do not fit under the header (the output fills the pane): whole rows at the
+   * top go, under its edge, so the newest ones (the cursor's) stay in view. They are in the
+   * terminal's scrollback.
+   */
+  const liveOver = (() => {
+    if (!headHeight || liveHeight === null || live.cell <= 0) return 0;
+    const need = Math.ceil(live.rows * live.cell) + LIVE_PADDING + headHeight - liveHeight;
+    return need > 0 ? Math.round(Math.ceil(need / live.cell) * live.cell * dpr) / dpr : 0;
+  })();
   /**
    * Where the rows shown end in the terminal: what is under them (a command's output while the
    * prompt shows as it was after Enter) does not show in the padding under the last one. Rows
@@ -4738,6 +4766,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               {held ? <HeldPrompt lines={held} font={cardFont} scheme={cardScheme} /> : null}
               {blockMode && running ? (
                 <LiveHeader
+                  ref={liveHeadRef}
                   prompt={running.prompt}
                   startedAt={running.startedAt}
                   font={cardFont}
@@ -4751,7 +4780,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 />
               ) : null}
               {/* The rows in use: taller than the live part (a long command), they scroll in it. */}
-              <div className="vp-live-rows" style={{ height: liveScrolls ? liveContent : '100%' }}>
+              <div
+                className="vp-live-rows"
+                style={{
+                  height: liveScrolls
+                    ? liveContent
+                    : headHeight
+                      ? `calc(100% - ${String(headHeight)}px)`
+                      : '100%',
+                  marginTop: headHeight || undefined,
+                }}
+              >
                 {surfaceShown ? (
                   <div
                     className="vp-prompt-surface"
@@ -4802,10 +4841,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                     opacity: held ? 0 : undefined,
                     // Moved up by the rows that are cards, which are cut off above its top padding,
                     // and cut off under the rows shown (see `liveBottom`).
-                    transform: liveShift ? `translateY(${String(-liveShift)}px)` : undefined,
+                    transform:
+                      liveShift || liveOver
+                        ? `translateY(${String(-(liveShift + liveOver))}px)`
+                        : undefined,
                     clipPath:
-                      liveShift || liveBottom !== null
-                        ? `inset(${String(LIVE_TOP_PADDING + liveShift)}px 0 ${
+                      liveShift || liveOver || liveBottom !== null
+                        ? `inset(${String(LIVE_TOP_PADDING + liveShift + liveOver)}px 0 ${
                             liveBottom === null ? '0' : `calc(100% - ${String(liveBottom)}px)`
                           } 0)`
                         : undefined,

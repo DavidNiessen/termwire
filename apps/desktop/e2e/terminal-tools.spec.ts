@@ -1229,6 +1229,70 @@ for (const platform of ['linux', 'windows'] as const) {
   });
 }
 
+/**
+ * Where the running command's header ends, where the terminal's rows shown under it start, and
+ * the rows of the screen (top and bottom of each, and the last one written).
+ */
+const liveGeometry = (page: Page) =>
+  page.evaluate(() => {
+    const head = document.querySelector('[data-testid="live-header"]')?.getBoundingClientRect();
+    const host = document.querySelector<HTMLElement>('[data-testid="terminal-host"]');
+    const screen = host?.querySelector('.xterm-screen')?.getBoundingClientRect();
+    const live = host?.closest('.vp-live')?.getBoundingClientRect();
+    if (!head || !host || !screen || !live) return null;
+    const { rows } = (
+      window as unknown as { __terminalScreen: () => { rows: string[] } }
+    ).__terminalScreen();
+    const cell = screen.height / rows.length;
+    // Cut off above this (see the terminal host's `clipPath`).
+    const inset = /inset\(([\d.]+)px/.exec(host.style.clipPath);
+    return {
+      headBottom: head.bottom,
+      shownTop: host.getBoundingClientRect().top + (inset ? Number(inset[1]) : 0),
+      liveBottom: live.bottom,
+      rows: rows.map((text, i) => ({
+        text,
+        top: screen.top + i * cell,
+        bottom: screen.top + (i + 1) * cell,
+      })),
+      // The last row with something on it (not the empty one under it the cursor waits on).
+      last: rows.findLastIndex((text) => text.trim() !== ''),
+    };
+  });
+
+/**
+ * Whether no row shows under the running command's header (`text`: and the row with it), and
+ * the last row written shows: once the live terminal took the size its rows need.
+ */
+const headerCoversNoRow = (page: Page, text?: string) =>
+  expect
+    .poll(async () => {
+      const g = await liveGeometry(page);
+      if (!g) return null;
+      const row = text === undefined ? undefined : g.rows.find((r) => r.text.includes(text));
+      return {
+        shownUnderHeader: g.shownTop >= g.headBottom - 0.5,
+        rowUnderHeader: text === undefined || (row !== undefined && row.top >= g.headBottom - 0.5),
+        lastShown: g.last >= 0 && g.rows[g.last].bottom <= g.liveBottom + 0.5,
+      };
+    })
+    .toEqual({ shownUnderHeader: true, rowUnderHeader: true, lastShown: true });
+
+test('shows the header of a running command over none of its rows', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  // As a dev server: it clears the screen (the prompt goes into the scrollback) and writes a few
+  // lines, which do not fill the screen.
+  await page.keyboard.type('dev-server\r');
+  const header = page.getByTestId('live-header');
+  await expect(header).toContainText('dev-server', { timeout: 15_000 });
+  // Its first line and all after it show under the header, not under it.
+  await headerCoversNoRow(page, 'ready in');
+  await page.screenshot({ path: 'test-results/live-header-dev-server.png' });
+  await page.keyboard.press('Control+c');
+  await expect(header).toHaveCount(0);
+});
+
 test('shows the header of a running command whose output fills the screen', async ({
   page,
   isMobile,
@@ -1240,6 +1304,8 @@ test('shows the header of a running command whose output fills the screen', asyn
   // Once its output pushes the prompt out of the terminal, the command stays on top.
   await expect(header).toContainText('tail -f /var/log/syslog', { timeout: 15_000 });
   await page.screenshot({ path: 'test-results/live-header.png' });
+  // Whole rows at the top go under its edge (no row shows under it); the newest stay in view.
+  await headerCoversNoRow(page);
   // Find reaches the running command's output in the terminal.
   await page.keyboard.press('Control+f');
   await page.getByRole('textbox', { name: 'Search output' }).fill('log line 3');

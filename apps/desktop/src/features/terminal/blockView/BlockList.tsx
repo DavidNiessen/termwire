@@ -13,6 +13,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -679,17 +680,21 @@ export function LiveHeader({
   font,
   scheme,
   onClick,
+  ref,
 }: {
   prompt: StyledLine[];
   startedAt: number | null;
   font: BlockFont;
   scheme: ColourScheme;
   onClick: () => void;
+  /** The header's element: the live terminal makes room for it (it covers no row). */
+  ref?: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
   return (
     <SchemeContext.Provider value={scheme}>
       <button
+        ref={ref}
         type="button"
         tabIndex={-1}
         data-testid="live-header"
