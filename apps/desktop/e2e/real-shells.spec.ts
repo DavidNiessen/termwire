@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Real shells (bash, zsh, fish) with Termwire's integration scripts, in place of the mock's fake
+ * shell: `support/shell-bridge.py` runs one in a PTY, and what it writes goes to the terminal as
+ * a session's output would, what the app sends goes to it. What the shells write is their own (the
+ * order of their marks, reports and notices), which the fake shell and the played ones only
+ * imitate. A shell that is not installed is skipped.
+ */
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { StringDecoder } from 'node:string_decoder';
+
+import { expect, test, type Page } from '@playwright/test';
+
+const BRIDGE = fileURLToPath(new URL('./support/shell-bridge.py', import.meta.url));
+const SCRIPTS = fileURLToPath(new URL('../../../crates/term-intel/scripts', import.meta.url));
+
+const installed = (shell: string) =>
+  process.platform !== 'win32' &&
+  spawnSync('sh', ['-c', `command -v ${shell}`], { stdio: 'ignore' }).status === 0;
+
+const text = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.freeze(Object.prototype);
+  });
+});
+
+/** Opens a local terminal and puts a real shell (through the bridge) in place of the fake one. */
+async function realShell(page: Page, shell: string, settings?: Record<string, unknown>) {
+  await page.goto('/?platform=linux&prompt=termwire');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
+  if (settings) {
+    await page.evaluate(
+      (value) =>
+        (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__.invoke('save_settings', { name: 'terminal', value, sync: false }),
+      settings,
+    );
+  }
+  await page.keyboard.press('Control+Shift+t');
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to');
+  const { nonce, cols, rows } = await page.evaluate(() => {
+    const w = window as unknown as {
+      __mockScriptedShell: () => { keys: string[]; write: (t: string) => void; nonce: string };
+      __terminalScreen: () => { rows: string[]; cols: number };
+      __real: { keys: string[]; write: (t: string) => void };
+    };
+    const s = w.__mockScriptedShell();
+    w.__real = s;
+    const screen = w.__terminalScreen();
+    return { nonce: s.nonce, cols: screen.cols, rows: screen.rows.length };
+  });
+  const child: ChildProcessWithoutNullStreams = spawn('python3', [
+    '-I',
+    BRIDGE,
+    SCRIPTS,
+    shell,
+    nonce,
+    String(cols),
+    String(rows),
+  ]);
+  const decoder = new StringDecoder('utf8');
+  let pending = '';
+  child.stdout.on('data', (d: Buffer) => {
+    pending += d.toString();
+    const lines = pending.split('\n');
+    pending = lines.pop() ?? '';
+    const out = lines.map((l) => decoder.write(Buffer.from(l, 'base64'))).join('');
+    if (out)
+      void page
+        .evaluate(
+          (t) => (window as unknown as { __real: { write: (t: string) => void } }).__real.write(t),
+          out,
+        )
+        .catch(() => undefined);
+  });
+  await page.exposeFunction('__toShell', (keys: string) => {
+    child.stdin.write(`${JSON.stringify({ keys })}\n`);
+  });
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __real: { keys: string[] };
+      __toShell: (k: string) => void;
+    };
+    setInterval(() => {
+      const k = w.__real.keys.splice(0).join('');
+      if (k) w.__toShell(k);
+    }, 2);
+  });
+  return child;
+}
+
+const JOB = `sh -c 'sleep 1; echo JO""B1; sleep 1; echo JO""B2; sleep 2' &`;
+/** What the shells say when a job ended (bash, zsh, fish). */
+const NOTICE = /\bDone\b|\bdone\b|has ended/;
+
+for (const shell of ['bash', 'zsh', 'fish']) {
+  for (const endedJobOutput of [false, true]) {
+    test(`${shell}: a job's output stays with the job (ended output ${endedJobOutput ? 'on' : 'off'})`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, 'needs a hardware keyboard');
+      test.skip(!installed(shell), `${shell} is not installed`);
+      const child = await realShell(page, shell, endedJobOutput ? { endedJobOutput } : undefined);
+      try {
+        const cards = page.getByTestId('block-card');
+        const kinds = () =>
+          cards.evaluateAll((els) =>
+            els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
+          );
+        // The real shell's prompt, its chips drawn by Termwire.
+        await expect(
+          page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+        ).toBeVisible({ timeout: 10_000 });
+        await page.waitForTimeout(500);
+        await page.keyboard.type(JOB);
+        await page.keyboard.press('Enter');
+        await expect(cards.filter({ hasText: 'echo JO""B1' })).toHaveCount(1);
+        const job = page.getByTestId('job');
+        await expect(job).toHaveCount(1);
+        await expect(job).toContainText(`sh -c 'sleep 1; echo JO""B1`);
+        await job.getByTestId('job-toggle').click();
+        await page.locator('.xterm-helper-textarea').first().focus();
+        // Typed while the job writes: the line stays.
+        await page.keyboard.type('echo hi');
+        await expect(job.getByTestId('job-output')).toContainText('JOB1', { timeout: 5000 });
+        await expect(job.getByTestId('job-output')).toContainText('JOB2', { timeout: 5000 });
+        await expect.poll(() => text(page)).toMatch(/echo hi\s*$/);
+        // Nothing of it between the blocks while it runs.
+        expect((await kinds()).filter((k) => k.includes('JOB1'))).toEqual([]);
+        await page.keyboard.press('Enter');
+        await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
+        await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('JOB');
+        // Ended: zsh and fish notice at once, bash at its next prompt.
+        if (shell === 'bash') await page.waitForTimeout(2500);
+        else await expect(job).toHaveCount(0, { timeout: 5000 });
+        await page.keyboard.type('true');
+        await page.keyboard.press('Enter');
+        await expect(job).toHaveCount(0, { timeout: 5000 });
+        await page.waitForTimeout(800);
+        await page.screenshot({
+          path: `test-results/real-${shell}-ended-output-${endedJobOutput ? 'on' : 'off'}.png`,
+        });
+        // The job's blocks: what it wrote, or the shell's notice of its end.
+        const jobs = (await kinds()).filter(
+          (k) => k.startsWith('background:') && (k.includes('JOB1') || NOTICE.test(k)),
+        );
+        if (endedJobOutput) {
+          // One block: what it wrote and the shell's notice of its end, headed with the job.
+          expect(jobs).toHaveLength(1);
+          expect(jobs[0]).toMatch(/^background:sh -c .*Background outputJOB1JOB2.*/);
+          expect(jobs[0]).toMatch(NOTICE);
+        } else {
+          // Off by default: none of it, nor the notice, between the blocks.
+          expect(jobs).toEqual([]);
+          expect((await kinds()).filter((k) => k.includes('JOB1') || NOTICE.test(k))).toEqual([]);
+        }
+      } finally {
+        child.kill();
+      }
+    });
+  }
+}
