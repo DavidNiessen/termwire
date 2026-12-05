@@ -140,6 +140,30 @@ describe('names of the files in the working directory', () => {
     ]);
   });
 
+  it('finds whole, separate names in any text', () => {
+    // Random lines of names, their pieces, quotes, marks and spaces (a seeded generator, so a
+    // failure can be replayed).
+    const parts = [...listing.entries.keys(), ...listing.entries.keys()]
+      .flatMap((n) => [n, n.slice(1), n.slice(0, -1)])
+      .concat([' ', '  ', "'", '"', '(', ')', '/', ':', ':12', '*', '.', ',', '\t', 'é', '~/']);
+    let seed = 42;
+    const next = () => (seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31) / 2 ** 31;
+    for (let i = 0; i < 2000; i++) {
+      const text = Array.from({ length: 1 + Math.floor(next() * 12) }, () =>
+        String(parts[Math.floor(next() * parts.length)]),
+      ).join('');
+      const found = findCandidates(text, listing);
+      let end = 0;
+      for (const c of found) {
+        expect(c.start).toBeGreaterThanOrEqual(end);
+        expect(c.end).toBeLessThanOrEqual(text.length);
+        expect(c.end).toBeGreaterThan(c.start);
+        if (c.entry) expect(listing.entries.get(c.path.normalize('NFC'))).toBe(c.entry);
+        end = c.end;
+      }
+    }
+  });
+
   it('leaves the patterns in charge where they match', () => {
     // A path and a Python traceback are still found as before; the listing adds the rest.
     expect(listed('tests/unit.rs LICENSE').map(([t, p, e]) => [t, p, e])).toEqual([
