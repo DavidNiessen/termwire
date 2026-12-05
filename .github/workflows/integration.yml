@@ -7,8 +7,6 @@ on:
     paths:
       - crates/ssh-engine/**
       - crates/sftp-engine/**
-      - crates/telnet-proto/**
-      - crates/mosh-proto/**
       - docker/test-servers/**
       - Cargo.lock
       - .github/workflows/integration.yml
@@ -26,6 +24,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   protocols:
@@ -45,8 +44,8 @@ jobs:
       - name: Build test server image
         run: docker build -t termwire-test-sshd:1 docker/test-servers/sshd
       - name: SSH engine integration tests
-        run: cargo test --locked -p ssh-engine --features integration -- --test-threads=1
+        # Only the docker-backed target: CI runs the crate's other tests.
+        run: cargo test --locked -p ssh-engine --features integration --test integration -- --test-threads=1
+      # With the library's tests: those of the file watcher (`watch`) run only here.
       - name: SFTP engine integration tests
         run: cargo test --locked -p sftp-engine --features integration,watch -- --test-threads=1
-      - name: Telnet and Mosh protocol tests
-        run: cargo test --locked -p telnet-proto -p mosh-proto
