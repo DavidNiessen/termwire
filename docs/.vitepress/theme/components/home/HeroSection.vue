@@ -42,7 +42,7 @@ import { withBase } from 'vitepress';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { REPO_URL } from '../../../site';
-import { prefersReducedMotion } from '../../composables/motion';
+import { prefersReducedMotion, useSettled } from '../../composables/motion';
 import { OS_LABEL, usePlatform } from '../../composables/platform';
 import { useScene } from '../../composables/scroll';
 import Live from '../Live.vue';
@@ -61,6 +61,8 @@ const downloadLabel = computed(() => {
 });
 
 const root = ref<HTMLElement | null>(null);
+/** The window's entrance has played (see .stage in the stylesheet). */
+const entered = useSettled(1700);
 /*
  * Which act the scene is in (the thresholds are the middles of the --b and --v cross-fades
  * below). The words beneath the window follow it: the board flips, the detail is rewritten.
@@ -626,7 +628,7 @@ const LEDE =
         </div>
       </div>
 
-      <div class="stage" aria-label="The Termwire app">
+      <div class="stage" :class="{ entered }" aria-label="The Termwire app">
         <div class="device">
           <div class="halo" aria-hidden="true" />
           <div class="window">
@@ -859,6 +861,22 @@ h1 .plx {
   perspective: 1800px;
   perspective-origin: 50% 30%;
   pointer-events: none;
+  /*
+   * The window rises and fades in as the page opens. On the stage rather than on the window: the
+   * window's transform is written on every scroll frame, and an animation of its opacity, even a
+   * finished one held at its end, makes it a group that flattens the 3D scene inside it (the
+   * chips and the lifted interface lie flat on the window). Taken off once it has played.
+   */
+  animation: stage-in 1.4s var(--ease-out) 0.25s both;
+}
+.stage.entered {
+  animation: none;
+}
+@keyframes stage-in {
+  from {
+    opacity: 0;
+    translate: 0 80px;
+  }
 }
 .device {
   --w: min(1100px, 86vw, calc((100svh - 330px) * 1.6));
@@ -870,13 +888,6 @@ h1 .plx {
   transform: translate3d(0, 70svh, 0) rotateX(38deg) scale(0.74);
   transform-origin: 50% 70%;
   will-change: transform;
-  animation: device-in 1.4s var(--ease-out) 0.25s both;
-}
-@keyframes device-in {
-  from {
-    opacity: 0;
-    translate: 0 80px;
-  }
 }
 .halo {
   position: absolute;
@@ -1371,10 +1382,10 @@ h1 .plx {
     position: relative;
     inset: auto;
     margin-top: 56px;
+    animation: none;
   }
   .device {
     transform: none;
-    animation: none;
   }
   .chip,
   .caption,
