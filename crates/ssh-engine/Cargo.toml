@@ -14,6 +14,11 @@ default = []
 # Runs the docker-backed integration tests (`cargo test -p ssh-engine --features integration`).
 integration = []
 
+# Against the docker test servers (integration.yml); without the feature it is an empty binary.
+[[test]]
+name = "integration"
+required-features = ["integration"]
+
 [dependencies]
 core-model = { path = "../core-model" }
 # Pure-Rust crypto only: `ring` backend instead of the default aws-lc-rs (which cross-compiles
