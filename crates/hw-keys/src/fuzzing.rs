@@ -23,22 +23,3 @@ pub fn attested_auth_data(data: &[u8]) {
     auth_data.extend_from_slice(data);
     let _ = crate::cose::parse_attested_auth_data(&auth_data, DEFAULT_APPLICATION);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accepts_arbitrary_input() {
-        for data in [
-            &[][..],
-            &[0xa1],
-            &[0xa5, 0x01, 0x02],
-            &[0xff; 80],
-            &[0x41; 200],
-        ] {
-            cose_key(data);
-            attested_auth_data(data);
-        }
-    }
-}

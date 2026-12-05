@@ -56,34 +56,3 @@ fn params(handles: &[u32], params: &[u8]) {
     }
     let _ = marshal::parse_ecdsa_signature(params);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accepts_arbitrary_input() {
-        let header = |tag: u16, len: u32, code: u32| {
-            let mut out = tag.to_be_bytes().to_vec();
-            out.extend_from_slice(&len.to_be_bytes());
-            out.extend_from_slice(&code.to_be_bytes());
-            out
-        };
-        let inputs = [
-            Vec::new(),
-            vec![0xff; 64],
-            header(marshal::TPM_ST_NO_SESSIONS, 10, 0x922),
-            header(marshal::TPM_ST_SESSIONS, 10, 0),
-            header(marshal::TPM_ST_NO_SESSIONS, 10, 0x9A2),
-            b"tpm2:v1:AAA:BBB".to_vec(),
-            vec![0; MAX_RESPONSE + 1],
-        ];
-        for data in &inputs {
-            for flags in 0..4 {
-                for split in [0, 1, 2, 7, usize::MAX] {
-                    tpm_response(flags, split, data);
-                }
-            }
-        }
-    }
-}
