@@ -1730,7 +1730,7 @@ test('PowerShell on Linux runs the command the app edited, sent as its keys', as
   await page.keyboard.type(`Write-Output "${long}"`);
   await page.keyboard.press('Enter');
   await expect(cards.filter({ hasText: 'end"' })).toHaveCount(1);
-  await expect(cards.filter({ hasText: 'end"' })).toContainText(`${long}`);
+  await expect(cards.filter({ hasText: 'end"' })).toContainText(long);
   // The greeting, then the three commands: nothing ran on its own.
   await expect(cards).toHaveCount(4);
   expect(

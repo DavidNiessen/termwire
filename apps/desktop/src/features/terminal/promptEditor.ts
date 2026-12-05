@@ -788,7 +788,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   /** The shell acknowledged `count` data keys of the command: the next part goes. */
   const gotPart = (count: number) => {
-    if (!sending || count !== sending.next) return;
+    if (sending?.next !== count) return;
     const part = sending.parts.shift();
     if (part !== undefined) deps.send(part);
     if (sending.parts.length === 0) {

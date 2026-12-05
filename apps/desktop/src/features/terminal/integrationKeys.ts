@@ -158,7 +158,7 @@ export function commandParts(keys: IntegrationKeys, text: string, bracketed: boo
     parts[0] = `${keys.clear}${parts[0] ?? ''}`;
     // The last part ends with the key that runs it, or is that key alone (a whole last part was
     // acknowledged first, as the others).
-    if (nibbles.length % PUT_PART) parts[parts.length - 1] += keys.accept;
+    if (nibbles.length % PUT_PART) parts[parts.length - 1] = `${parts.at(-1) ?? ''}${keys.accept}`;
     else parts.push(keys.accept);
     return parts;
   }
