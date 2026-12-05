@@ -26,6 +26,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # These bundles are for trying changes, not for release: the release profile's single codegen
+  # unit and LTO make the optimized build several times slower for a little speed at runtime.
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+  CARGO_PROFILE_RELEASE_LTO: 'off'
 
 jobs:
   desktop:
