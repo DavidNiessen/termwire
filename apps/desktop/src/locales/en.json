@@ -501,7 +501,13 @@
     "recording": "Recording",
     "recordingNote": "This session is still running: the log shows what was recorded when it was opened.",
     "refresh": "Refresh",
-    "incompleteNote": "This session did not end cleanly (the app was closed or the vault locked first): the log shows what was saved until then."
+    "incompleteNote": "This session did not end cleanly (the app was closed or the vault locked first): the log shows what was saved until then.",
+    "deleteAll": "Delete all logs",
+    "deleteAllTitle": "Delete all logs?",
+    "deleteAllBody_one": "{{count}} log will be deleted for good. Bookmarked logs and sessions that are still running are kept.",
+    "deleteAllBody_other": "{{count}} logs will be deleted for good. Bookmarked logs and sessions that are still running are kept.",
+    "deletedAll_one": "{{count}} log deleted",
+    "deletedAll_other": "{{count}} logs deleted"
   },
   "nav": {
     "connections": "Connections",

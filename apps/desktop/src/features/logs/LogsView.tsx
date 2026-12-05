@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
-import { askText } from '@/components/ask';
+import { askConfirm, askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -50,6 +50,23 @@ export function LogsView() {
     [logs, query, savedOnly],
   );
   const refresh = () => qc.invalidateQueries({ queryKey: ['logs'] });
+  const deleteAll = async () => {
+    const count = logs.filter((l) => !l.bookmarked && !l.recording).length;
+    const ok = await askConfirm({
+      title: t('logs.deleteAllTitle'),
+      description: t('logs.deleteAllBody', { count }),
+      confirm: t('logs.deleteAll'),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const deleted = await commands.logDeleteAll();
+      toast.success(t('logs.deletedAll', { count: deleted }));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+    await refresh();
+  };
   const bookmark = async (id: string, bookmarked: boolean) => {
     const comment = bookmarked
       ? await askText({
@@ -85,6 +102,15 @@ export function LogsView() {
         >
           <Bookmark className="size-4" />
           {t('logs.savedOnly')}
+        </Button>
+        <Button
+          variant="ghost"
+          className="text-danger sm:ml-auto"
+          disabled={!logs.some((l) => !l.bookmarked && !l.recording)}
+          onClick={() => void deleteAll()}
+        >
+          <Trash2 className="size-4" />
+          {t('logs.deleteAll')}
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">

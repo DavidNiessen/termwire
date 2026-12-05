@@ -172,6 +172,16 @@ export function logHandlers(emit: (kind: string) => void): Record<string, Handle
       emit('log');
       return null;
     },
+    log_delete_all: () => {
+      let deleted = 0;
+      for (const [key, l] of logs) {
+        if (l.info.bookmarked || l.info.recording) continue;
+        logs.delete(key);
+        deleted++;
+      }
+      if (deleted > 0) emit('log');
+      return deleted;
+    },
     log_export: (a) => `/home/you/Downloads/session-${a.id as string}.cast`,
   };
 }

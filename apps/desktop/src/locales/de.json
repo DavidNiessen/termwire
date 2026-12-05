@@ -501,7 +501,13 @@
     "recording": "Wird aufgezeichnet",
     "recordingNote": "Diese Sitzung läuft noch: Das Protokoll zeigt, was beim Öffnen aufgezeichnet war.",
     "refresh": "Aktualisieren",
-    "incompleteNote": "Diese Sitzung wurde nicht sauber beendet (die App wurde geschlossen oder der Tresor gesperrt): Das Protokoll zeigt, was bis dahin gespeichert war."
+    "incompleteNote": "Diese Sitzung wurde nicht sauber beendet (die App wurde geschlossen oder der Tresor gesperrt): Das Protokoll zeigt, was bis dahin gespeichert war.",
+    "deleteAll": "Alle Protokolle löschen",
+    "deleteAllTitle": "Alle Protokolle löschen?",
+    "deleteAllBody_one": "{{count}} Protokoll wird endgültig gelöscht. Markierte Protokolle und noch laufende Sitzungen bleiben erhalten.",
+    "deleteAllBody_other": "{{count}} Protokolle werden endgültig gelöscht. Markierte Protokolle und noch laufende Sitzungen bleiben erhalten.",
+    "deletedAll_one": "{{count}} Protokoll gelöscht",
+    "deletedAll_other": "{{count}} Protokolle gelöscht"
   },
   "nav": {
     "connections": "Verbindungen",

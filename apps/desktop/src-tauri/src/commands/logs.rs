@@ -398,6 +398,44 @@ pub fn log_delete(
     Ok(())
 }
 
+/// Deletes every log that is not bookmarked and not being recorded. Returns how many were
+/// deleted.
+#[tauri::command]
+#[specta::specta]
+pub fn log_delete_all(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    logs: State<'_, LogState>,
+) -> CmdResult<u32> {
+    let dir = logs_dir(&state);
+    let deleted = state.with_vault(|v| {
+        let mut idx = load_index(v)?;
+        let deleted = delete_unkept(&mut idx, &dir, &logs.recording());
+        if deleted > 0 {
+            save_index(v, &idx)?;
+        }
+        Ok(deleted)
+    })?;
+    if deleted > 0 {
+        notify_changed(&app);
+    }
+    Ok(u32::try_from(deleted).unwrap_or(u32::MAX))
+}
+
+/// Deletes the logs of `index` that are neither bookmarked nor being recorded, with their
+/// files. Returns how many.
+fn delete_unkept(index: &mut LogIndex, dir: &Path, recording: &HashSet<LogId>) -> usize {
+    let before = index.logs.len();
+    index.logs.retain(|m| {
+        let keep = m.bookmarked || recording.contains(&m.id);
+        if !keep {
+            let _ = std::fs::remove_file(log_path(dir, m.id));
+        }
+        keep
+    });
+    before - index.logs.len()
+}
+
 fn open_reader(
     state: &AppState,
     id: LogId,
@@ -772,6 +810,28 @@ mod tests {
         assert_eq!(left, [ids[0], ids[2], ids[3]]);
         assert!(!log_path(dir.path(), ids[1]).exists());
         assert!(log_path(dir.path(), ids[0]).exists());
+    }
+
+    #[test]
+    fn deleting_all_logs_keeps_bookmarks_and_recordings() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = vault::SymmetricKey::generate().unwrap();
+        let ids: Vec<LogId> = (0..4)
+            .map(|_| write_log(dir.path(), &key, "pwsh", true))
+            .collect();
+        let mut idx = LogIndex {
+            logs: ids.iter().map(|id| meta(*id, Some(2_000))).collect(),
+        };
+        idx.logs[1].bookmarked = true;
+        idx.logs[2].ended_at = None;
+        let recording = HashSet::from([ids[2]]);
+        assert_eq!(delete_unkept(&mut idx, dir.path(), &recording), 2);
+        let left: Vec<LogId> = idx.logs.iter().map(|m| m.id).collect();
+        assert_eq!(left, [ids[1], ids[2]]);
+        assert!(!log_path(dir.path(), ids[0]).exists());
+        assert!(!log_path(dir.path(), ids[3]).exists());
+        assert!(log_path(dir.path(), ids[1]).exists());
+        assert_eq!(delete_unkept(&mut idx, dir.path(), &recording), 0);
     }
 
     #[test]

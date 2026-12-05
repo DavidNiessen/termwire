@@ -20,7 +20,11 @@ async function unlock(page: Page) {
 }
 
 async function openLogs(page: Page) {
-  await page.getByRole('button', { name: 'Logs', exact: true }).click();
+  // The vault's sections are tabs on a phone.
+  await page
+    .getByRole('button', { name: 'Logs', exact: true })
+    .or(page.getByRole('tab', { name: /^Logs/ }))
+    .click();
   await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible();
 }
 
@@ -60,4 +64,19 @@ test('says when a log did not end cleanly', async ({ page, isMobile }) => {
   await page.getByRole('button', { name: /\/dev\/ttyUSB0/ }).click();
   await expect(page.getByText(/did not end cleanly/)).toBeVisible();
   await expect.poll(() => screenText(page)).toContain('U-Boot 2024.01');
+});
+
+test('deletes all logs but the bookmarked ones', async ({ page }) => {
+  await unlock(page);
+  await openLogs(page);
+  await page.getByRole('button', { name: 'Delete all logs' }).click();
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+  await expect(dialog.getByText(/2 logs will be deleted/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Delete all logs' }).click();
+  await expect(page.getByText('2 logs deleted')).toBeVisible();
+  await expect(page.getByRole('button', { name: /deploy@web-1/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Windows PowerShell/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /ttyUSB0/ })).toHaveCount(0);
+  // Nothing left to delete.
+  await expect(page.getByRole('button', { name: 'Delete all logs' })).toBeDisabled();
 });

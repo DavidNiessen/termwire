@@ -288,6 +288,11 @@ export const commands = {
 	logBookmark: (id: string, bookmarked: boolean, comment: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("log_bookmark", { id, bookmarked, comment }, options),
 	/**  Deletes a log that is not bookmarked. */
 	logDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("log_delete", { id }, options),
+	/**
+	 *  Deletes every log that is not bookmarked and not being recorded. Returns how many were
+	 *  deleted.
+	 */
+	logDeleteAll: (options?: InvokeOptions) => __TAURI_INVOKE<number>("log_delete_all", undefined, options),
 	/**  Decrypts a log for replay in a read-only terminal tab. */
 	logRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LogContent>("log_read", { id }, options),
 	/**

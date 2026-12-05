@@ -139,6 +139,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             logs::list_logs,
             logs::log_bookmark,
             logs::log_delete,
+            logs::log_delete_all,
             logs::log_read,
             logs::log_export,
             logs::history_list,

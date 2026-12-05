@@ -14,6 +14,7 @@ Session logging is on by default. Open **Logs** in the vault to browse them.
 - **Find something a command printed:** **Search logs** searches all sessions; open a log and use **Search in log** to search inside it.
 - **Watch a session again:** open the log and choose **Replay**; **Pause** stops it at any point.
 - **Keep a log for good:** **Keep this log** (bookmark it), optionally with a comment. Otherwise only the most recent logs are kept; see [Retention](#retention).
+- **Delete logs:** right-click a log and choose **Delete**, or **Delete all logs** on the Logs page. Bookmarked logs and sessions that are still running are kept.
 - **Share a log:** **Export as .cast (secrets masked)**; see [Export](#export).
 - **Turn logging off or on:** **Settings → Security → Record session logs**. The switch applies to sessions you open afterwards.
 
