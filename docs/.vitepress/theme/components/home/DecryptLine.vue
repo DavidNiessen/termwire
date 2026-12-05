@@ -11,7 +11,7 @@
  * that reads the CSS clock, so the two stay in step however late the page hydrates. With
  * reduced motion the text is simply there. Screen readers and search engines get plain text.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { prefersReducedMotion, useSettled } from '../../composables/motion';
 
@@ -57,6 +57,8 @@ const root = ref<HTMLElement | null>(null);
 /** After the last letter has locked in. */
 const settled = useSettled(props.delay + props.duration + 1500);
 let raf = 0;
+// Settled early (the scene cut its intro short): the ciphertext is gone, nothing left to churn.
+watch(settled, (now) => now && cancelAnimationFrame(raf));
 
 onMounted(() => {
   const el = root.value;
@@ -74,7 +76,7 @@ onMounted(() => {
       typeof anim?.currentTime === 'number'
         ? anim.currentTime
         : (document.timeline.currentTime as number) - mountedAt;
-    if (t > end + 80) return;
+    if (t > end + 80 || settled.value) return;
     raf = requestAnimationFrame(churn);
     if (now - last < 50) return;
     last = now;

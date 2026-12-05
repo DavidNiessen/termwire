@@ -45,7 +45,7 @@ import { withBase } from 'vitepress';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { REPO_URL } from '../../../site';
-import { prefersReducedMotion, useSettled } from '../../composables/motion';
+import { prefersReducedMotion, provideIntroCut, useSettled } from '../../composables/motion';
 import { OS_LABEL, usePlatform } from '../../composables/platform';
 import { useScene } from '../../composables/scroll';
 import Live from '../Live.vue';
@@ -68,6 +68,12 @@ const root = ref<HTMLElement | null>(null);
 /** The window's entrance has played (see .stage in the stylesheet). */
 const entered = useSettled(1700);
 /*
+ * The headline and the lede arrive letter by letter and word by word. Once the page scrolls they
+ * are on their way out, so they finish at once: a few hundred animated letters moving with the
+ * scroll cost every frame, and in Safari each is a layer of its own.
+ */
+const introCut = provideIntroCut();
+/*
  * Which act the scene is in (the thresholds are the middles of the --b and --v cross-fades
  * below). The words beneath the window follow it: the board flips, the detail is rewritten.
  */
@@ -82,6 +88,7 @@ useScene(root, {
   rest: 0,
   onProgress: (p, el) => {
     progress = p;
+    if (p > 0) introCut.value = true;
     // The copy has faded out by p 0.1. Taking it out of rendering after that keeps its few
     // hundred letters out of layout and paint for the rest of the scene.
     el.classList.toggle('copy-gone', p > 0.13);
