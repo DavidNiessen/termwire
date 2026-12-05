@@ -56,8 +56,9 @@ export interface TerminalSettings {
   /** Exit status and duration at the right of each block (block rendering). */
   blockStatus: boolean;
   /**
-   * When a PowerShell job ends, what it wrote becomes a background block (block rendering).
-   * PowerShell keeps a job's output: its pinned row shows it while it runs.
+   * When a background job ends, what it wrote becomes a background block above the prompt
+   * (block rendering). While it runs, its pinned row shows it, and none of it is put between the
+   * blocks (see `jobs.ts`).
    */
   endedJobOutput: boolean;
   /** Where the prompt sits in block rendering (see [`InputPosition`]). */

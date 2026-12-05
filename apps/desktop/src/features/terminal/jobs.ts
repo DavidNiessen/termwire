@@ -7,11 +7,14 @@
  * (`pnpm dev &`). The view pins the jobs running, each with a button that stops it (with the
  * keys the scripts bind, see `integrationKeys.ts`). What a job writes while a
  * command is edited at the prompt is a background block (see `promptEditor.ts`); a background
- * block that starts while jobs run is taken to be the job started last, whose pinned row
- * shows it when opened.
+ * block that starts while jobs run is taken to be the job started last's. The job keeps it
+ * (it is not one of the terminal's blocks): its pinned row shows it when opened, and once the
+ * job ended it is one block above the prompt if the setting says so (`endedJobOutput`), as
+ * what a PowerShell job wrote is.
  */
 import { ansiToSegments } from '@/lib/ansi';
 
+import type { Card } from './blockView/controller';
 import {
   DEFAULT_BG,
   DEFAULT_FG,
@@ -32,6 +35,22 @@ export const MAX_JOB_OUTPUT = 16 * 1024;
 /** Signals a job is stopped with: interrupted first (as Ctrl+C), then killed. */
 export type StopSignal = 'INT' | 'KILL';
 
+/** A background block a job wrote, as the block view captured it (see [`JobTracker.attach`]). */
+export interface JobBlock {
+  /** The block view's key of it: the same block, grown, comes again with the same key. */
+  key: number;
+  lines: readonly StyledLine[];
+  /** Its plain text. */
+  text: string;
+}
+
+/**
+ * How many of the jobs that ended last keep their background blocks: more of such a block is
+ * still theirs (zsh writes its notice that a job ended after it reported the job gone, and the
+ * block is captured once the prompt is drawn again under it).
+ */
+export const ENDED_KEPT = 8;
+
 export interface Job {
   /** As reported (a process group id, or PowerShell's job id). */
   id: string;
@@ -43,8 +62,11 @@ export interface Job {
   blockId: number | null;
   cwd: string | null;
   startedAt: number;
-  /** The background blocks (card keys) that came while it ran last of the jobs, oldest first. */
-  cards: readonly number[];
+  /**
+   * The background blocks that came while it ran last of the jobs, oldest first (what it wrote
+   * to the terminal; PowerShell keeps what a job writes instead, see `text`).
+   */
+  blocks: readonly JobBlock[];
   /** What PowerShell kept of its output, as last fetched (`undefined`: not fetched). */
   text?: string;
   /** The last signal sent to it from the app. */
@@ -144,6 +166,47 @@ export function textLines(text: string): StyledLine[] {
   return out;
 }
 
+/** What a job wrote to the terminal: its background blocks, one after the other. */
+export function writtenLines(job: Pick<Job, 'blocks'>): StyledLine[] {
+  return job.blocks.flatMap((b) => b.lines);
+}
+
+/** The plain text of [`writtenLines`]. */
+export function writtenText(job: Pick<Job, 'blocks'>): string {
+  return job.blocks.map((b) => b.text).join('\n');
+}
+
+/**
+ * `cards` with what an ended job wrote as a background block headed with its command (with
+ * `endedJobOutput` on): in place of the block `key` if it is one of them already (more came
+ * after the job ended), else after them, above the prompt. Unchanged if it wrote nothing.
+ */
+export function withEndedJob(
+  cards: Card[],
+  key: number,
+  job: Job,
+  output: { lines: readonly StyledLine[]; text: string },
+  finishedAt: number,
+): Card[] {
+  if (output.lines.length === 0) return cards;
+  const at = cards.findIndex((c) => c.key === key);
+  const card: Card = {
+    key,
+    blockId: null,
+    kind: 'background',
+    command: job.command,
+    cwd: job.cwd,
+    exit: null,
+    startedAt: job.startedAt,
+    finishedAt: cards[at]?.finishedAt ?? finishedAt,
+    prompt: [],
+    output: [...output.lines],
+    outputText: output.text,
+    branch: null,
+  };
+  return at >= 0 ? cards.map((c, i) => (i === at ? card : c)) : [...cards, card];
+}
+
 /** What a job wrote as plain text (to find and copy). */
 export function plainText(text: string): string {
   return textLines(text)
@@ -170,10 +233,12 @@ export interface JobTracker {
    */
   report: (ids: string[], starter: JobStarter | null) => { started: Job[]; ended: Job[] };
   /**
-   * A background block (by its card key) came: the job started last takes it, unless a job
-   * took it already (a block that grew). Returns the job that has it (`null`: none).
+   * A background block came: the job started last takes it, unless a job took it already (a
+   * block that grew), also one of the jobs that ended last (see [`ENDED_KEPT`]). A job keeps
+   * `limit` lines of its blocks (the newest block whole). Returns the job that has it now, and
+   * whether it ended (`null`: none has it).
    */
-  attach: (card: number) => Job | null;
+  attach: (block: JobBlock, limit: number) => { job: Job; ended: boolean } | null;
   /** What a running job wrote was fetched (PowerShell): the job, or `null` if not running. */
   fetched: (id: string, text: string) => Job | null;
   /** A signal was sent to a job. */
@@ -182,13 +247,31 @@ export interface JobTracker {
   endAll: () => Job[];
 }
 
+/** `job` with `block` (in place of the one it grew from), its oldest blocks over `limit` lines gone. */
+function withBlock(job: Job, block: JobBlock, limit: number): Job {
+  const at = job.blocks.findIndex((b) => b.key === block.key);
+  let blocks = at >= 0 ? job.blocks.map((b, i) => (i === at ? block : b)) : [...job.blocks, block];
+  let lines = blocks.reduce((n, b) => n + b.lines.length, 0);
+  while (blocks.length > 1 && lines > limit) {
+    lines -= blocks[0]?.lines.length ?? 0;
+    blocks = blocks.slice(1);
+  }
+  return { ...job, blocks };
+}
+
 export function createJobTracker(now: () => number = Date.now): JobTracker {
   let jobs: Job[] = [];
+  /** The jobs that ended last, oldest first (see [`ENDED_KEPT`]). */
+  let gone: Job[] = [];
+  const keep = (ended: Job[]) => {
+    if (ended.length > 0) gone = [...gone, ...ended].slice(-ENDED_KEPT);
+  };
   let nextKey = 1;
   return {
     running: () => jobs,
     report: (ids, starter) => {
       const ended = jobs.filter((j) => !ids.includes(j.id));
+      keep(ended);
       const known = new Set(jobs.map((j) => j.id));
       const started: Job[] = ids
         .filter((id) => !known.has(id))
@@ -199,7 +282,7 @@ export function createJobTracker(now: () => number = Date.now): JobTracker {
           blockId: starter?.blockId ?? null,
           cwd: starter?.cwd ?? null,
           startedAt: now(),
-          cards: [],
+          blocks: [],
           stopping: null,
         }));
       if (ended.length > 0 || started.length > 0) {
@@ -207,14 +290,23 @@ export function createJobTracker(now: () => number = Date.now): JobTracker {
       }
       return { started, ended };
     },
-    attach: (card) => {
-      const has = jobs.find((j) => j.cards.includes(card));
-      if (has) return has;
-      const last = jobs.at(-1);
-      if (!last) return null;
-      const job = { ...last, cards: [...last.cards, card] };
-      jobs = [...jobs.slice(0, -1), job];
-      return job;
+    attach: (block, limit) => {
+      const has = (j: Job) => j.blocks.some((b) => b.key === block.key);
+      const running = jobs.findIndex(has);
+      const ended = running < 0 ? gone.findIndex(has) : -1;
+      if (ended >= 0) {
+        const old = gone[ended];
+        if (!old) return null;
+        const job = withBlock(old, block, limit);
+        gone = gone.map((j, i) => (i === ended ? job : j));
+        return { job, ended: true };
+      }
+      const at = running >= 0 ? running : jobs.length - 1;
+      const old = jobs[at];
+      if (!old) return null;
+      const job = withBlock(old, block, limit);
+      jobs = jobs.map((j, i) => (i === at ? job : j));
+      return { job, ended: false };
     },
     fetched: (id, text) => {
       const at = jobs.findIndex((j) => j.id === id);
@@ -231,6 +323,7 @@ export function createJobTracker(now: () => number = Date.now): JobTracker {
     endAll: () => {
       const ended = jobs;
       jobs = [];
+      keep(ended);
       return ended;
     },
   };
