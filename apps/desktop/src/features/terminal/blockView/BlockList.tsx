@@ -412,6 +412,12 @@ const BlockCard = memo(function BlockCard({
           </div>
         </header>
       ) : null}
+      {card.kind === 'background' && card.command ? (
+        <header className="vp-card-bghead" data-testid="job-card-head">
+          <span className="truncate">{card.command.replace(/\s*&\s*$/, '')}</span>
+          <span className="text-subtle flex-none">{t('terminal.blockView.background')}</span>
+        </header>
+      ) : null}
       {filter !== undefined && !folded ? (
         <div className="vp-card-filter">
           <Filter className="text-subtle size-3.5 flex-none" aria-hidden />
@@ -536,6 +542,37 @@ export function Elapsed({ since }: { since: number }) {
   return <>{formatDuration(Math.max(0, now - since))}</>;
 }
 
+/** What a background job wrote (its background blocks), as its pinned row shows it opened. */
+export function JobOutput({
+  lines,
+  font,
+  scheme,
+}: {
+  lines: StyledLine[];
+  font: BlockFont;
+  scheme: ColourScheme;
+}) {
+  return (
+    <SchemeContext.Provider value={scheme}>
+      <div
+        data-testid="job-output"
+        className="vp-job-output"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            letterSpacing: font.letterSpacing ? `${String(font.letterSpacing)}px` : undefined,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        <Lines lines={lines} offset={0} matches={[]} current={null} />
+      </div>
+    </SchemeContext.Provider>
+  );
+}
+
 /**
  * The header of the command that runs, over the live terminal while its prompt is scrolled
  * out of view (its output fills the screen).
@@ -570,6 +607,42 @@ export function HeldPrompt({
         }
       >
         <Lines lines={lines} offset={0} matches={[]} current={null} />
+      </div>
+    </SchemeContext.Provider>
+  );
+}
+
+/**
+ * The rows of the shell's own prompt at the prompt drawn on its own (see `SurfaceModel` in
+ * `TerminalView.tsx`): a line per row of the terminal, in its font and colours.
+ */
+export function PromptRows({
+  lines,
+  font,
+  scheme,
+}: {
+  lines: StyledLine[];
+  font: BlockFont;
+  scheme: ColourScheme;
+}) {
+  return (
+    <SchemeContext.Provider value={scheme}>
+      <div
+        data-testid="surface-prompt"
+        className="vp-surface-prompt"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            letterSpacing: font.letterSpacing ? `${String(font.letterSpacing)}px` : undefined,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        {lines.map((line, i) => (
+          <Line key={i} line={line} ranges={[]} />
+        ))}
       </div>
     </SchemeContext.Provider>
   );

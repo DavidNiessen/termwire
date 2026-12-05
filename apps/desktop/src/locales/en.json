@@ -1460,6 +1460,9 @@
     "jobs": {
       "label": "Background jobs",
       "running": "Running in the background",
+      "open": "Show output",
+      "close": "Hide output",
+      "noOutput": "No output yet",
       "interrupt": "Interrupt (Ctrl+C)",
       "forceQuit": "Force quit",
       "atPrompt": "Can be stopped once the prompt is back"

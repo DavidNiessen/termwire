@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boxCells, caretCell, overlayRow } from './inputBox';
+import { selectKey } from './lineEditor';
 import {
   ACCEPT_KEY,
   attachPromptEditor,
@@ -208,9 +209,60 @@ describe('attachPromptEditor', () => {
     const { editor, sent } = setup();
     editor.write(ZSH_PROMPT);
     await settle();
-    // An empty line first: nothing to run, the rest is edited.
-    editor.input('\rls\rpwd\r');
+    editor.input('ls\rpwd\r');
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`, 'pwd\r']);
+  });
+
+  it('says what the prompt shows, without where it is on the terminal', async () => {
+    const { editor } = setup();
+    expect(editor.surface()).toBeNull();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo hi');
+    editor.input(selectKey('char', -1));
+    expect(editor.surface()).toEqual({
+      text: 'echo hi',
+      cursor: 6,
+      selection: { anchor: 7, focus: 6 },
+      sent: false,
+    });
+    expect(editor.selectRange(0, 4)).toBe(true);
+    expect(editor.surface()?.selection).toEqual({ anchor: 0, focus: 4 });
+    editor.selectRange(2, 2);
+    expect(editor.surface()).toMatchObject({ cursor: 2, selection: null });
+    editor.input('\r');
+    // Sent: shown without a caret until the next prompt.
+    expect(editor.surface()).toEqual({
+      text: 'echo hi',
+      cursor: null,
+      selection: null,
+      sent: true,
+    });
+    expect(editor.selectRange(0, 1)).toBe(false);
+    editor.write(`\r\nhi\r\n${OSC('133;D;0')}${A}${EDITOR}`);
+    await settle();
+    // The next prompt is being drawn: an empty command.
+    expect(editor.surface()).toEqual({ text: '', cursor: 0, selection: null, sent: false });
+  });
+
+  it('sends an empty line to the shell, as a terminal does (it is a block of its own)', async () => {
+    const { editor, sent, screen } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('\r');
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.state()).toBe('submitted');
+    expect(screen()).toEqual(['me$ ']);
+    // Enter again before the next prompt: typed ahead into the shell's line, which reports it
+    // at its prompt. An empty line as well.
+    expect(editor.input('\r')).toBe(false);
+    editor.write(`\r\n${ZSH_PROMPT}`);
+    await settle();
+    expect(editor.state()).toBe('taking');
+    editor.write(`${OSC(`633;P;Line=${NONCE};;run`)}${ZSH_REDRAW}`);
+    await settle();
+    expect(sent.slice(-1)).toEqual([`${CLEAR_KEY}\x1b[200~\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.state()).toBe('submitted');
   });
 
   it('takes a job report with the prompt drawn again under it as one', async () => {
@@ -461,6 +513,8 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['PS C:\\> dir']);
     expect(grid()).toEqual(['PS C:\\> ']);
     expect(cursor()).toEqual({ row: 0, col: 11 });
+    // The prompt is painted: where the command started stays from now on.
+    await new Promise((r) => setTimeout(r, 300));
     // Halfway through a frame (the cursor hidden), the box stays where it is.
     editor.write('\x1b[?25l\x1b[3;1H');
     await settle();
@@ -472,6 +526,14 @@ describe('attachPromptEditor', () => {
     expect(row(1)).toBe('job done');
     expect(screen()).toEqual(['PS C:\\> dir']);
     expect(sent).toEqual([]);
+    // Where the command started stays where it was first placed, wherever it is placed since
+    // (the output came after it).
+    expect(editor.inputStart()).toEqual({ line: 0, col: 8 });
+    editor.write('\x1b[?25l\x1b[3;1H\x1b[?25h');
+    await settle();
+    expect(editor.inputStart()).toEqual({ line: 0, col: 8 });
+    editor.write('\x1b[1;9H');
+    await settle();
     editor.input('\r');
     await settle();
     expect(sent).toEqual(['\x1b[21;8~dir\x07\x1b[24;8~']);

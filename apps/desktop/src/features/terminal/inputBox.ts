@@ -25,8 +25,13 @@ export interface BoxContent {
   text: string;
   /** Where the caret is (an offset in `text`); `null`: no caret (the command was sent). */
   cursor: number | null;
-  /** Where the command starts: an absolute buffer row and a column. */
+  /**
+   * Where the command starts: an absolute buffer row and a column (rows of the box's own
+   * element where it is drawn elsewhere, see `InputBoxDeps.target`).
+   */
   anchor: { line: number; col: number };
+  /** The selected part (offsets in `text`), shown as selected. */
+  selection?: { start: number; end: number } | null;
 }
 
 /** A coloured part of one line of the command (offsets in that line). */
@@ -98,6 +103,16 @@ export function caretCell(
   const start = starts[Math.min(index, starts.length - 1)] ?? { row: anchor.line, col: anchor.col };
   const cell = start.row * width + start.col + cellWidth(text.slice(lineStart, cursor));
   return { row: Math.floor(cell / width), col: cell % width };
+}
+
+/** The last row `text` takes when it starts at `anchor` (with the empty lines it ends in). */
+export function boxLastRow(
+  text: string,
+  anchor: { line: number; col: number },
+  cols: number,
+): number {
+  const last = boxCells(text, anchor, cols).reduce((n, x) => Math.max(n, x.row), anchor.line);
+  return Math.max(last, caretCell(text, text.length, anchor, cols).row);
 }
 
 /**
@@ -241,6 +256,17 @@ export interface InputBoxDeps {
   styles?: (line: string, cursor: number) => BoxStyle[];
   /** The caret is not to be drawn now (block rendering holds the view still). */
   caretHidden?: () => boolean;
+  /**
+   * Where the box is drawn instead of over the terminal's cells: an element of its own, row
+   * `origin` at its top (the content's rows count from there). The cells are as large as the
+   * terminal's.
+   */
+  target?: () => { el: HTMLElement; origin: number } | null;
+  /**
+   * The box is drawn elsewhere now (by another box): this one draws nothing and has no caret,
+   * but still says where the command is on the terminal's cells (`cells`, `lastRow`).
+   */
+  suspended?: () => boolean;
 }
 
 export interface InputBox {
@@ -254,8 +280,12 @@ export interface InputBox {
   text: () => string;
   /** The caret's cell (absolute row), when one is drawn. */
   caret: () => { row: number; col: number } | null;
+  /** The caret's cell, also while the box is drawn elsewhere (`suspended`). */
+  cellCaret: () => { row: number; col: number } | null;
   /** The last row the box takes (absolute), with the caret's. */
   lastRow: () => number | null;
+  /** Where the caret is drawn on the page (`null`: none is). */
+  caretRect: () => { left: number; top: number; width: number; height: number } | null;
   dispose: () => void;
 }
 
@@ -281,12 +311,14 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
     return c;
   };
 
-  const caret = () => {
+  /** The caret's cell; `drawn`: only while this box draws it (not `suspended`). */
+  const caretOf = (drawn: boolean) => {
     const c = content();
     if (!c) return null;
-    if (c.cursor === null || deps.caretHidden?.()) return null;
+    if (c.cursor === null || deps.caretHidden?.() || (drawn && deps.suspended?.())) return null;
     return caretCell(c.text, Math.min(c.cursor, c.text.length), c.anchor, term.cols);
   };
+  const caret = () => caretOf(true);
 
   /** The colours of the command (offsets in all of it). */
   const stylesOf = (c: BoxContent): BoxStyle[] => {
@@ -303,16 +335,38 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
     return styled;
   };
 
-  const render = () => {
+  /** The terminal's cell size, and where the box is drawn (and its row at the top). */
+  const place = () => {
     const screen = term.element?.querySelector<HTMLElement>('.xterm-screen') ?? null;
-    if (screen !== host) {
+    if (!screen || !term.rows || !term.cols) return null;
+    const cw = screen.clientWidth / term.cols;
+    const ch = screen.clientHeight / term.rows;
+    const t = deps.target?.() ?? null;
+    // A box drawn elsewhere is not drawn on the terminal's cells meanwhile.
+    if (deps.target && !t) return null;
+    return t
+      ? { el: t.el, origin: t.origin, cw, ch }
+      : { el: screen, origin: term.buffer.active.viewportY, cw, ch };
+  };
+
+  const render = () => {
+    if (deps.suspended?.()) {
       layer.remove();
-      host = screen;
+      layer.replaceChildren();
+      host = null;
+      lastKey = '';
+      return;
+    }
+    const at0 = place();
+    const el = at0?.el ?? null;
+    if (el !== host) {
+      layer.remove();
+      host = el;
       host?.appendChild(layer);
       lastKey = '';
     }
     const c = content();
-    if (!host || !c || !term.rows || !term.cols) {
+    if (!host || !at0 || !c || !term.rows || !term.cols) {
       if (lastKey !== 'none') {
         layer.replaceChildren();
         layer.hidden = true;
@@ -320,8 +374,8 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
       }
       return;
     }
-    const cw = host.clientWidth / term.cols;
-    const ch = host.clientHeight / term.rows;
+    const { cw, ch, origin } = at0;
+    const targeted = host !== term.element?.querySelector('.xterm-screen');
     const theme = term.options.theme ?? {};
     const cursor = c.cursor === null ? -1 : Math.min(c.cursor, c.text.length);
     const styled = stylesOf(c);
@@ -329,9 +383,10 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
     const key = JSON.stringify([
       c.text,
       cursor,
+      c.selection ?? null,
       deps.caretHidden?.() ?? false,
       c.anchor,
-      buf.viewportY,
+      origin,
       term.cols,
       cw,
       ch,
@@ -348,9 +403,15 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
     // composes); the terminal puts it back at its cursor when that moves.
     const at = caret();
     const ta = term.textarea;
-    if (at && ta) {
+    if (at && ta && !targeted) {
       ta.style.left = `${String(at.col * cw)}px`;
       ta.style.top = `${String((at.row - buf.baseY) * ch)}px`;
+    } else if (at && ta?.offsetParent) {
+      // Drawn elsewhere: the field goes where the caret is on the page.
+      const r = host.getBoundingClientRect();
+      const p = ta.offsetParent.getBoundingClientRect();
+      ta.style.left = `${String(r.left + at.col * cw - p.left)}px`;
+      ta.style.top = `${String(r.top + (at.row - origin) * ch - p.top)}px`;
     }
     if (key === lastKey) return;
     lastKey = key;
@@ -361,7 +422,8 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
     style.fontWeight = String(term.options.fontWeight ?? 'normal');
     style.color = themed(theme, 'foreground', '#ffffff');
     const fg = (offset: number) => styled.find((s) => offset >= s.start && offset < s.end);
-    const top = (row: number) => (row - buf.viewportY) * ch;
+    const top = (row: number) => (row - origin) * ch;
+    const sel = c.selection && c.selection.end > c.selection.start ? c.selection : null;
     const children: HTMLElement[] = [];
     const cells = boxCells(c.text, c.anchor, term.cols);
     const caretAt = caret();
@@ -379,6 +441,13 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
       if (s?.error) {
         el.classList.add('tw-input-error');
         el.style.setProperty('--tw-input-error', themed(theme, 'red', '#e05561'));
+      }
+      if (sel && cell.offset >= sel.start && cell.offset < sel.end) {
+        el.classList.add('tw-input-selected');
+        el.style.setProperty(
+          '--tw-input-selection',
+          themed(theme, 'selectionBackground', 'rgba(128, 128, 128, 0.4)'),
+        );
       }
       children.push(el);
     }
@@ -449,16 +518,26 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
       });
     },
     caret,
+    cellCaret: () => caretOf(false),
+    caretRect: () => {
+      const at = caret();
+      const p = place();
+      if (!at || !p) return null;
+      const r = p.el.getBoundingClientRect();
+      return {
+        left: r.left + at.col * p.cw,
+        top: r.top + (at.row - p.origin) * p.ch,
+        width: p.cw,
+        height: p.ch,
+      };
+    },
     text: () => content()?.text ?? '',
     lastRow: () => {
       const c = content();
       if (!c) return null;
-      const cells = boxCells(c.text, c.anchor, term.cols);
-      const last = cells.reduce((n, x) => Math.max(n, x.row), c.anchor.line);
       // Lines after the last character (empty ones) and the caret count too.
-      const end = caretCell(c.text, c.text.length, c.anchor, term.cols).row;
       const at = caret();
-      return Math.max(last, end, at?.row ?? last);
+      return Math.max(boxLastRow(c.text, c.anchor, term.cols), at?.row ?? c.anchor.line);
     },
     dispose: () => {
       for (const d of disposables) d.dispose();
