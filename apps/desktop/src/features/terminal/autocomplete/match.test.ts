@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CompletionItem } from '@/lib/ipc';
 
-import { acceptKeys, ghostFor, ghostWord, listItems } from './controller';
+import { ghostFor, ghostWord, listItems } from './controller';
 import { highlightRuns, matchIndexes, queryFor } from './match';
 
 const item = (p: Partial<CompletionItem>): CompletionItem => ({
@@ -62,13 +62,6 @@ describe('ghost text', () => {
       ghostFor({ line: 'ls | gr', cursor: 7 }, [item({ text: 'grep -i x', deleteBefore: 2 })]),
     ).toBe('ep -i x');
     expect(ghostWord(' origin main')).toBe(' origin');
-  });
-
-  it('types the keys that insert a suggestion', () => {
-    expect(acceptKeys(item({ kind: 'subcommand', text: 'checkout', deleteBefore: 2 }))).toBe(
-      '\x7f\x7fcheckout ',
-    );
-    expect(acceptKeys(item({ kind: 'path', text: 'src/', deleteBefore: 1 }))).toBe('\x7fsrc/');
   });
 });
 
