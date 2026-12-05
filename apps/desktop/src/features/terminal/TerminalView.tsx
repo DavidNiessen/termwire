@@ -86,10 +86,8 @@ import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
 import {
   createJobTracker,
   nextSignal,
-  outputSequence,
   parseJobOutput,
   parseJobs,
-  stopSequence,
   textLines,
   type Job,
   type JobStarter,
@@ -122,6 +120,7 @@ import {
   type BlockTracker,
 } from './blocks';
 import { Composer } from './Composer';
+import { outputKeys, stopKeys, type IntegrationKeys } from './integrationKeys';
 import { attachPromptEditor, type PromptEditor } from './promptEditor';
 import { selectKey } from './lineEditor';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
@@ -488,11 +487,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** The shell reports its jobs, so it binds the key that stops one. */
   const jobsReportedRef = useRef(false);
   /**
-   * PowerShell's script binds the key that reports what a job wrote (see `jobs.ts`), and jobs
-   * that ended, asked for what they wrote: it becomes a background block.
+   * The keys the shell's integration binds (see `integrationKeys.ts`), as the prompt editor
+   * read them from its reports: the job buttons send them.
    */
-  const jobOutputKeyRef = useRef(false);
-  const [jobOutputKey, setJobOutputKey] = useState(false);
+  const [integrationKeys, setIntegrationKeys] = useState<IntegrationKeys | null>(null);
+  /** Jobs that ended, asked for what they wrote (PowerShell keeps it): a background block. */
   const jobsEndingRef = useRef(new Map<string, Job>());
   /** Keys of the background blocks made from such reports (the block view's are positive). */
   const jobCardKeyRef = useRef(0);
@@ -1398,6 +1397,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const promptEditor = attachPromptEditor(term, {
       send: sendRaw,
       nonce: () => nonceRef.current,
+      onKeys: setIntegrationKeys,
       history: () => {
         // The commands of the cards, then those of blocks not cards yet.
         const carded = new Set<number>();
@@ -1541,10 +1541,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (started.length > 0 || ended.length > 0) setJobs(tracker.running());
         // PowerShell keeps what a job wrote: asked for at the prompt (this report's).
         const session = sessionRef.current;
-        if (jobOutputKeyRef.current && session) {
+        const bound = promptEditorRef.current?.keys();
+        if (bound && session) {
           for (const job of ended) {
+            const keys = outputKeys(bound, job.id);
+            if (keys === null) continue;
             jobsEndingRef.current.set(job.id, job);
-            void commands.sessionWrite(session, outputSequence(job.id)).catch(() => undefined);
+            void commands.sessionWrite(session, keys).catch(() => undefined);
           }
         }
         return true;
@@ -1554,13 +1557,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         // Only the script knows the nonce: anything else is dropped.
         const report = parseJobOutput(data.slice(jobOutput.length), nonceRef.current);
         if (!report) return true;
-        if (report.announce) {
-          if (!jobOutputKeyRef.current) {
-            jobOutputKeyRef.current = true;
-            setJobOutputKey(true);
-          }
-          return true;
-        }
         const tracker = jobTrackerRef.current;
         if (tracker.fetched(report.id, report.text)) {
           setJobs(tracker.running());
@@ -2791,17 +2787,21 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** Asks PowerShell for what a job wrote so far (see `jobs.ts`), at the prompt. */
   const fetchJob = useCallback((job: Job) => {
     const id = sessionRef.current;
-    if (!id || !jobOutputKeyRef.current) return;
-    void commands.sessionWrite(id, outputSequence(job.id)).catch(() => undefined);
+    const bound = promptEditorRef.current?.keys();
+    const keys = bound ? outputKeys(bound, job.id) : null;
+    if (!id || keys === null) return;
+    void commands.sessionWrite(id, keys).catch(() => undefined);
   }, []);
 
   /** Stops a background job: an interrupt first, then a kill (see `jobs.ts`). */
   const stopJob = useCallback((job: Job) => {
     const id = sessionRef.current;
-    if (!id || !jobsReportedRef.current) return;
+    const bound = promptEditorRef.current?.keys();
+    if (!id || !jobsReportedRef.current || !bound) return;
     const signal = nextSignal(job);
-    const powershell = dialectRef.current() === 'powerShell';
-    void commands.sessionWrite(id, stopSequence(job.id, signal, powershell)).catch(() => undefined);
+    const keys = stopKeys(bound, job.id, signal);
+    if (keys === null) return;
+    void commands.sessionWrite(id, keys).catch(() => undefined);
     jobTrackerRef.current.stopping(job.key, signal);
     setJobs(jobTrackerRef.current.running());
   }, []);
@@ -3606,8 +3606,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           // Its jobs ended with it.
           if (jobTrackerRef.current.endAll().length > 0) setJobs([]);
           jobsReportedRef.current = false;
-          jobOutputKeyRef.current = false;
-          setJobOutputKey(false);
+          setIntegrationKeys(null);
           jobsEndingRef.current.clear();
           setJobsReported(false);
           setClosedReason(ev.reason ?? null);
@@ -4812,9 +4811,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             cards={cards}
             font={cardFont}
             scheme={cardScheme}
-            canStop={atPrompt && jobsReported}
+            canStop={atPrompt && jobsReported && integrationKeys !== null}
             onStop={stopJob}
-            onFetch={jobOutputKey ? fetchJob : undefined}
+            onFetch={integrationKeys?.output ? fetchJob : undefined}
             offset={searchOpen ? 44 : 0}
           />
           {tmux ? (

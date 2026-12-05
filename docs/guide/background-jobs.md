@@ -61,15 +61,13 @@ In a local terminal on Windows, in PowerShell on a Windows machine and over [Mos
 | bash 5.1 and later                                | yes                         | yes               |
 | bash 4.4 and 5.0                                  | no                          | yes               |
 | zsh                                               | yes                         | yes               |
-| fish 3                                            | yes                         | yes               |
-| fish 4                                            | no                          | yes               |
+| fish 3 and 4                                      | yes                         | yes               |
 | PowerShell 7 on Linux and macOS (with PSReadLine) | yes                         | yes               |
 | PowerShell on Windows (with PSReadLine)           | yes                         | no                |
 | cmd                                               | no                          | no                |
 
 - **bash, zsh and fish** report their processes started with `&` (by process group). Stopping a job signals its whole process group, so the programs it started stop with it.
 - **bash** before 5.1 cannot run Termwire's job report from a key, so its jobs are not pinned.
-- **fish 4** marks its prompts by itself, and Termwire's script leaves that to it, without the key that stops a job.
 - **PowerShell** reports its jobs (those `Get-Job` lists as running). Both the stop button and **Force quit** run `Stop-Job` on the job. This needs PSReadLine, which PowerShell loads by default.
 - Background blocks need Termwire to edit the command line and to move the prompt under the output. It edits the line in every shell but cmd, but does not move the prompt where another program paints the screen: in a local terminal on Windows, in PowerShell on a Windows machine (Windows' console) and over [Mosh](/guide/mosh).
 
@@ -94,6 +92,6 @@ In a local terminal on Windows, in PowerShell on a Windows machine and over [Mos
 
 ## Details
 
-The integration scripts report the running jobs to Termwire at each prompt (`OSC 633;P;Jobs=…`). Stopping uses a key that no keyboard sends, which the scripts bind: `ESC [2428~` in bash, zsh and fish, and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F11</kbd> in PowerShell (Windows' console only passes on function keys up to F12). In PowerShell, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F8</kbd> asks for what a job wrote: the script reports it with the session's secret (`OSC 633;P;JobOutput=…`), and Termwire ignores such a report from anything else. Both keys are followed by the job's id; anything else after them is dropped, never typed into your command. If you bound those keys yourself, the integration's bindings replace them in Termwire's sessions.
+The integration scripts report the running jobs to Termwire at each prompt (`OSC 633;P;Jobs=…`). Stopping a job uses a key the scripts bind, followed by the job's id and the signal, sent as **data keys**: one key for each half byte. The shell's own line editor hands each of these keys to the script in the order they came, so nothing of them is ever typed into your command, also when you click several times or type while Termwire sends them. In bash, zsh and fish 3 these are keys that no keyboard sends (`ESC [2428~`, and `ESC [2440~` to `ESC [2455~`). fish 4 and PowerShell read only keys a keyboard has (Windows' console only passes on function keys up to F12): <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F11</kbd>, then <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F5</kbd> to <kbd>F12</kbd> and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd> to <kbd>F12</kbd>. In PowerShell, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F8</kbd> and the job's id ask for what the job wrote: the script reports it with the session's secret (`OSC 633;P;JobOutput=…`), and Termwire ignores such a report from anything else. The scripts report which keys they bound at each prompt, with the session's secret. If you bound those keys yourself, the integration's bindings replace them in Termwire's sessions.
 
 See also: [Command blocks](/guide/command-blocks) · [Shell integration](/guide/shell-integration) · [The terminal](/guide/terminal)

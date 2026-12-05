@@ -2,17 +2,10 @@
 import { Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { KEY_SETS } from './integrationKeys';
 import { boxCells, caretCell, overlayRow } from './inputBox';
 import { selectKey } from './lineEditor';
-import {
-  ACCEPT_KEY,
-  attachPromptEditor,
-  CLEAR_KEY,
-  splitMarks,
-  TAKE_KEY,
-  visible,
-  type PromptEditor,
-} from './promptEditor';
+import { attachPromptEditor, splitMarks, visible, type PromptEditor } from './promptEditor';
 
 const NONCE = 'abcdefghijklmnop0123';
 const OSC = (s: string) => `\x1b]${s}\x07`;
@@ -20,7 +13,10 @@ const A = OSC('133;A');
 const B = OSC('133;B');
 const C = OSC('133;C');
 const P = OSC('133;P;k=i');
-const EDITOR = OSC(`633;P;Editor=${NONCE}`);
+/** The keys the scripts of bash, zsh and fish 3 bind, as they report them. */
+const { take: TAKE_KEY, clear: CLEAR_KEY, accept: ACCEPT_KEY } = KEY_SETS.csi;
+const keysReport = (set: string) => OSC(`633;P;Keys=${NONCE};${set}`);
+const EDITOR = `${keysReport('csi')}${OSC(`633;P;Editor=${NONCE}`)}`;
 /** What zsh writes for its prompt (`me$ `), as captured from a real one. */
 const ZSH_PROMPT = `${A}${OSC('633;P;Newline=key')}${EDITOR}${OSC('633;P;Jobs=')}\r\x1b[0m\x1b[27m\x1b[24m\x1b[J${P}me$ ${B}\x1b[K\x1b[?2004h`;
 /** zsh drawing its prompt again under a job's report. */
@@ -482,12 +478,29 @@ describe('attachPromptEditor', () => {
   });
 
   /** What PowerShell 7 writes for its prompt in editor mode (with OSC 633 marks). */
-  const PS_PROMPT = `${OSC('633;D;0')}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${OSC(`633;P;Editor=${NONCE};keys=ps`)}${P}\r\n\r\n${OSC('633;B')}`;
+  const PS_PROMPT = `${OSC('633;D;0')}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${keysReport('ps')}${OSC(`633;P;Editor=${NONCE}`)}${P}\r\n\r\n${OSC('633;B')}`;
   const F9 = '\x1b[20;8~';
   const F10 = '\x1b[21;8~';
   const F12 = '\x1b[24;8~';
+  /**
+   * The command in what was sent to put it into PowerShell's line: F10, data keys only (two for
+   * each UTF-8 byte), F12.
+   */
+  const putText = (sent: string | undefined): string => {
+    expect(sent?.startsWith(F10)).toBe(true);
+    expect(sent?.endsWith(F12)).toBe(true);
+    // eslint-disable-next-line no-control-regex
+    const keys = (sent ?? '').slice(F10.length, -F12.length).match(/\x1b\[\d+;\d~/g) ?? [];
+    expect(keys.join('')).toBe((sent ?? '').slice(F10.length, -F12.length));
+    const nibbles = keys.map((k) => KEY_SETS.ps.data.indexOf(k));
+    expect(nibbles.every((n) => n >= 0)).toBe(true);
+    const bytes = new Uint8Array(nibbles.length / 2);
+    for (let i = 0; i < bytes.length; i++)
+      bytes[i] = (nibbles[2 * i] ?? 0) * 16 + (nibbles[2 * i + 1] ?? 0);
+    return new TextDecoder().decode(bytes);
+  };
 
-  it('puts the command into PowerShell’s line escaped, with the keys it binds', async () => {
+  it('puts the command into PowerShell’s line as keys it binds, never as characters', async () => {
     const { t, editor, sent } = setup();
     editor.write(PS_PROMPT);
     await settle();
@@ -495,7 +508,8 @@ describe('attachPromptEditor', () => {
     expect(t.modes.bracketedPasteMode).toBe(false);
     editor.put('echo "☃" \\x\n{\t}', true);
     await settle();
-    expect(sent).toEqual([`${F10}echo "\\u{2603}" \\\\x\\u{a}{\\u{9}}\x07${F12}`]);
+    expect(sent).toHaveLength(1);
+    expect(putText(sent[0])).toBe('echo "☃" \\x\n{\t}');
     expect(editor.state()).toBe('submitted');
   });
 
@@ -503,7 +517,7 @@ describe('attachPromptEditor', () => {
     const { t, editor, sent, screen, grid, cursor } = setup({ repaints: true });
     const row = (y: number) => t.buffer.active.getLine(y)?.translateToString(true);
     // ConPTY passes the marks on at once, and paints the prompt in a frame after them.
-    editor.write(`${A}${OSC(`633;P;Editor=${NONCE};keys=ps`)}${P}${OSC('633;B')}`);
+    editor.write(`${A}${keysReport('ps')}${OSC(`633;P;Editor=${NONCE}`)}${P}${OSC('633;B')}`);
     await settle();
     editor.write('\x1b[?25l\x1b[1;1HPS C:\\> \x1b[?25h');
     await settle();
@@ -536,7 +550,8 @@ describe('attachPromptEditor', () => {
     await settle();
     editor.input('\r');
     await settle();
-    expect(sent).toEqual(['\x1b[21;8~dir\x07\x1b[24;8~']);
+    expect(sent).toHaveLength(1);
+    expect(putText(sent[0])).toBe('dir');
     // Its start mark comes before ConPTY paints the command: it shows until then.
     editor.write(OSC('633;C'));
     await settle();
@@ -552,7 +567,9 @@ describe('attachPromptEditor', () => {
     const { t, editor, sent } = setup();
     const row = (y: number) => t.buffer.active.getLine(y)?.translateToString(true);
     // PowerShell on a Windows server, over SSH: the app cannot tell, the script says so.
-    editor.write(`${A}${OSC(`633;P;Editor=${NONCE};keys=ps;paints`)}${P}PS C:\\> ${OSC('633;B')}`);
+    editor.write(
+      `${A}${keysReport('ps')}${OSC(`633;P;Editor=${NONCE};paints`)}${P}PS C:\\> ${OSC('633;B')}`,
+    );
     await settle();
     expect(editor.state()).toBe('editing');
     editor.input('dir');
@@ -595,7 +612,7 @@ describe('attachPromptEditor', () => {
     expect(sent.at(-1)).toBe(F9);
     editor.write(OSC(`633;P;Line=${NONCE};"x"};run`));
     await settle();
-    expect(sent.at(-1)).toBe(`${F10}if (1) {\\u{a}"x"}\x07${F12}`);
+    expect(putText(sent.at(-1))).toBe('if (1) {\n"x"}');
     expect(editor.state()).toBe('submitted');
   });
 
@@ -631,7 +648,7 @@ describe('attachPromptEditor', () => {
   it('runs commands with fish 4’s keys, pasted', async () => {
     const { editor, sent } = setup();
     editor.write(
-      `${OSC('133;A;special_key=1')}${OSC(`633;P;Editor=${NONCE};keys=f`)}${P}\r\n\r\n${B}\x1b[?2004h`,
+      `${OSC('133;A;special_key=1')}${keysReport('f')}${OSC(`633;P;Editor=${NONCE}`)}${P}\r\n\r\n${B}\x1b[?2004h`,
     );
     await settle();
     editor.input('echo hi\r');
@@ -643,9 +660,33 @@ describe('attachPromptEditor', () => {
     const { editor, sent } = setup();
     editor.write(ZSH_PROMPT);
     await settle();
-    editor.write(OSC('633;P;Editor=forged;keys=ps'));
+    editor.write(OSC('633;P;Keys=forged;ps'));
+    editor.write(OSC('633;P;Keys=forged;csi;x'));
     editor.input('ls\r');
     await settle();
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.keys()).toBe(KEY_SETS.csi);
+  });
+
+  it('edits the line only once the shell reported the keys it binds', async () => {
+    const { editor, sent } = setup();
+    editor.write(`${A}${OSC(`633;P;Editor=${NONCE}`)}${P}me$ ${B}`);
+    await settle();
+    expect(editor.keys()).toBeNull();
+    expect(editor.state()).not.toBe('editing');
+    expect(editor.input('ls')).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it('follows the keys reported last (a shell started in another), and forgets them at the end', async () => {
+    const { editor } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    expect(editor.keys()).toBe(KEY_SETS.csi);
+    editor.write(keysReport('ps'));
+    await settle();
+    expect(editor.keys()).toBe(KEY_SETS.ps);
+    editor.end();
+    expect(editor.keys()).toBeNull();
   });
 });

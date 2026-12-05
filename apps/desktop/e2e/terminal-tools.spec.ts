@@ -1490,7 +1490,7 @@ async function playZsh(page: Page) {
     // precmd: the end of the command and the prompt's marks; the context (git) comes last, and
     // takes a while in a large repository.
     const precmd = (exit?: number) =>
-      `${exit === undefined ? '' : OSC(`133;D;${String(exit)}`)}${OSC('7;file://localhost/Users/you')}${OSC('133;A')}${OSC(`633;P;Editor=${nonce}`)}${OSC('633;P;Newline=key')}${OSC(`633;P;Jobs=${jobs}`)}${OSC('633;P;Shell=zsh')}`;
+      `${exit === undefined ? '' : OSC(`133;D;${String(exit)}`)}${OSC('7;file://localhost/Users/you')}${OSC('133;A')}${OSC(`633;P;Keys=${nonce};csi`)}${OSC(`633;P;Editor=${nonce}`)}${OSC('633;P;Newline=key')}${OSC(`633;P;Jobs=${jobs}`)}${OSC('633;P;Shell=zsh')}`;
     const context = OSC('633;P;Git=main');
     write(`\r\n${precmd()}${context}${ps1()}`);
     let line = '';
@@ -1616,30 +1616,36 @@ async function playPwsh(page: Page) {
         c === '\\' ? '\\\\' : `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
       );
     const prompt = (exit: number | null) =>
-      `${exit === null ? '' : OSC(`633;D;${String(exit)}`)}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${OSC('633;P;Newline=alt')}${OSC('633;P;Jobs=')}${OSC(`633;P;Editor=${nonce};keys=ps`)}${OSC('133;P;k=i')}${OSC('633;P;Continuation=')}${OSC('633;P;Cwd=/home/you')}\r\n\r\n${OSC('633;B')}`;
+      `${exit === null ? '' : OSC(`633;D;${String(exit)}`)}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${OSC('633;P;Newline=alt')}${OSC('633;P;Jobs=')}${OSC(`633;P;Keys=${nonce};ps`)}${OSC(`633;P;Editor=${nonce}`)}${OSC('133;P;k=i')}${OSC('633;P;Continuation=')}${OSC('633;P;Cwd=/home/you')}\r\n\r\n${OSC('633;B')}`;
     // Once reading the line starts: what the chips show, then where the cursor is.
     const reading = `${OSC('633;P;User=you')}${OSC('633;P;Git=main')}${ESC}[6n`;
     write(`\r\n${prompt(null)}${reading}`);
     let line = '';
-    let put: string | null = null;
-    let reading_put: string | null = null;
+    // The command put into the line: the half bytes of its UTF-8 bytes, as data keys
+    // (Ctrl+Alt+F5 to F12 for 0 to 7, Alt+Shift+F5 to F12 for 8 to 15).
+    let put: number[] | null = null;
+    const fkeys = [15, 17, 18, 19, 20, 21, 23, 24];
+    const data = [
+      ...fkeys.map((c) => `${ESC}[${String(c)};7~`),
+      ...fkeys.map((c) => `${ESC}[${String(c)};4~`),
+    ];
+    const decode = (nibbles: number[]) =>
+      new TextDecoder().decode(
+        new Uint8Array(nibbles.length / 2).map(
+          (_, i) => (nibbles[2 * i] ?? 0) * 16 + (nibbles[2 * i + 1] ?? 0),
+        ),
+      );
     // eslint-disable-next-line no-control-regex
-    const split = (data: string) => data.match(/\x1b\[\d+;\d+[~R]|[\s\S]/g) ?? [];
+    const split = (sent: string) => sent.match(/\x1b\[\d+;\d+[~R]|[\s\S]/g) ?? [];
     setInterval(() => {
       for (const key of keys.splice(0).flatMap(split)) {
-        if (reading_put !== null) {
-          if (key === '\x07') {
-            put = reading_put.replace(/\\(\\|u\{([0-9a-f]+)\})/g, (_, k: string, cp?: string) =>
-              cp ? String.fromCodePoint(parseInt(cp, 16)) : k,
-            );
-            reading_put = null;
-          } else reading_put += key;
-          // eslint-disable-next-line no-control-regex
-        } else if (/^\x1b\[\d+;\d+R$/.test(key)) {
+        // eslint-disable-next-line no-control-regex
+        if (/^\x1b\[\d+;\d+R$/.test(key)) {
           w.__pwshReplies += 1;
+        } else if (data.includes(key)) {
+          put?.push(data.indexOf(key));
         } else if (key === '\x1b[21;8~') {
-          reading_put = '';
-          put = null;
+          put = [];
           line = '';
         } else if (key === '\x1b[20;8~') {
           write(OSC(`633;P;Line=${nonce};${esc(line)}`));
@@ -1648,7 +1654,7 @@ async function playPwsh(page: Page) {
           write(OSC(`633;P;Line=${nonce};${esc(line)};run`));
           line = '';
         } else if (key === '\x1b[24;8~') {
-          const cmd = put;
+          const cmd = put && decode(put);
           put = null;
           if (cmd === null) continue;
           // PSReadLine shows what was put in, as it is drawn.

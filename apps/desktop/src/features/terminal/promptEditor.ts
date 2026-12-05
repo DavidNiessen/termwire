@@ -3,9 +3,9 @@
  * The command at a bash, zsh, fish or PowerShell prompt is edited by Termwire, not by the shell:
  * what is typed goes into a [`LineEditor`] and is shown by the app (`view`, drawn by
  * `inputBox.ts` over the terminal, where the shell's cursor waits), never written into the
- * terminal's grid. The shell gets the command only when it runs (Enter): the line it is
- * told to empty (`CLEAR_KEY`), the command as a bracketed paste, then the key that runs it
- * (see `KEYS` for the shells that bind other keys).
+ * terminal's grid. The shell gets the command only when it runs (Enter): the key that empties
+ * its line, the command (a bracketed paste, or data keys), then the key that runs it, with the
+ * keys its integration binds and reports (`OSC 633;P;Keys=`, see `integrationKeys.ts`).
  *
  * As the shell sees no keys while a command is edited, whatever it writes meanwhile is not
  * the line being typed: it draws its prompt again (each drawing marked `OSC 133;P;k=i` …
@@ -21,7 +21,7 @@
  * session's: output of a program cannot pass itself off as a prompt and take the keys meant
  * for the program (a password). Keys typed while
  * a command runs go to it as before; what is left of them in the shell's line when the next
- * prompt shows is taken into the editor (`TAKE_KEY`, answered with `OSC 633;P;Line=`).
+ * prompt shows is taken into the editor (the take key, answered with `OSC 633;P;Line=`).
  *
  * Shell output is written to the terminal in order, through `write`; what depends on where
  * the cursor ended up waits until the terminal has parsed what came before it.
@@ -29,45 +29,9 @@
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import { unescapeCommand } from './blocks';
-import { NEWLINE_KEY } from './keys';
 import { programHidesCaret } from './blockView/caret';
+import { commandKeys, parseKeys, type IntegrationKeys } from './integrationKeys';
 import { LineEditor, sanitize } from './lineEditor';
-
-/** The key the scripts bind to reporting the shell's line and emptying it. */
-export const TAKE_KEY = '\x1b[2429~';
-/** The key the scripts bind to emptying the shell's line. */
-export const CLEAR_KEY = '\x1b[2430~';
-/**
- * The key the scripts bind to running the shell's line. Enter there only reports the line
- * (`OSC 633;P;Line=<nonce>;<line>;run`), so the shell runs nothing the app did not send:
- * what was typed ahead into it is run from here, and a key the app sends to the shell's line
- * editor (`TAKE_KEY`) never reaches a command instead.
- */
-export const ACCEPT_KEY = '\x1b[2432~';
-
-/**
- * The keys a shell's integration binds, by what its `Editor=` report names (`;keys=`). fish 4
- * and PowerShell read keys themselves, and only know keys a keyboard has: there they are
- * Ctrl+Alt+Shift+F9 (take), F10 (empty, or put), F12 (run). PowerShell's line editor has no
- * bracketed paste and may have keys of its own for quotes and brackets: its F10 is followed by
- * the command, escaped (`escapePut`), and BEL, and it is put into the line as is.
- */
-const KEYS = {
-  csi: { take: TAKE_KEY, clear: CLEAR_KEY, accept: ACCEPT_KEY, put: false },
-  f: { take: '\x1b[20;8~', clear: '\x1b[21;8~', accept: '\x1b[24;8~', put: false },
-  ps: { take: '\x1b[20;8~', clear: '\x1b[21;8~', accept: '\x1b[24;8~', put: true },
-} as const;
-type KeySet = (typeof KEYS)[keyof typeof KEYS];
-
-/**
- * `text` escaped for `KEYS.ps`: `\` doubled, every character but printable ASCII as `\u{…}` (its
- * code point in hex), so each key the shell reads is one it shows as it is.
- */
-function escapePut(text: string): string {
-  return text.replace(/[^\x20-\x5b\x5d-\x7e]/gu, (c) =>
-    c === '\\' ? '\\\\' : `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`,
-  );
-}
 
 /**
  * What the terminal answers a program with (where the cursor is, what it is), not keys: it goes
@@ -79,7 +43,7 @@ const REPORT =
   /^(?:\x1b\[[IO]|\x1b\[\d+;\d+R|\x1b\[[?>]?[\d;]*c|\x1b\[\d*n|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
 
 /**
- * How long the shell's line is waited for after `TAKE_KEY` before the command is edited
+ * How long the shell's line is waited for after the take key before the command is edited
  * without it (it is still taken when it comes later).
  */
 const TAKE_MS = 5000;
@@ -114,6 +78,8 @@ export interface PromptEditorDeps {
    * above it.
    */
   onPromptMoved: (line: number, input: number, background: boolean) => void;
+  /** The shell's integration reported the keys it binds (`OSC 633;P;Keys=`). */
+  onKeys?: (keys: IntegrationKeys) => void;
   /**
    * Output of a process in the background is about to be written where the prompt is (it
    * moves under it, then `onPromptMoved` tells).
@@ -164,6 +130,11 @@ export interface PromptEditor {
   /** Drops that selection. */
   deselect: () => void;
   state: () => EditorState;
+  /**
+   * The keys the shell's integration binds, as it reported them last (`null`: none reported):
+   * everything the app sends to the shell's line editor goes with them.
+   */
+  keys: () => IntegrationKeys | null;
   /** Draws the line again (after a resize). */
   refresh: () => void;
   /** The session ended: the line drawn goes, and nothing is edited until the next prompt. */
@@ -211,7 +182,7 @@ interface Spot {
 type Piece =
   | { text: string }
   | { mark: 'A' | 'B' | 'C' | 'D' | 'P'; raw: string }
-  | { mark: 'editor' | 'line'; raw: string; value: string };
+  | { mark: 'editor' | 'line' | 'keys'; raw: string; value: string };
 
 // eslint-disable-next-line no-control-regex
 const MARK = /\x1b\](133|633);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
@@ -253,6 +224,7 @@ function markOf(code: string, body: string, raw: string): Piece | null {
   if (code === '133') return body === 'P;k=i' ? { mark: 'P', raw } : null;
   if (body.startsWith('P;Editor=')) return { mark: 'editor', raw, value: body.slice(9) };
   if (body.startsWith('P;Line=')) return { mark: 'line', raw, value: body.slice(7) };
+  if (body.startsWith('P;Keys=')) return { mark: 'keys', raw, value: body.slice(7) };
   return null;
 }
 
@@ -280,8 +252,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let state: EditorState = 'idle';
   /** The shell reported `Editor=` (with the nonce) for the prompt being drawn. */
   let reported = false;
-  /** The keys the shell's integration binds (named in its last `Editor=` report). */
-  let keys: KeySet = KEYS.csi;
+  /** The keys the shell's integration binds (its last `Keys=` report). */
+  let keys: IntegrationKeys | null = null;
   /** Where the prompt starts (its last drawing) and where its input starts. */
   let promptAt: Spot | null = null;
   let inputAt: Spot | null = null;
@@ -304,7 +276,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let redrawnAfterSend = false;
   /** The shell's line was not waited for any longer (see `TAKE_MS`): it may still come. */
   let takeLate = false;
-  /** `TAKE_KEY` was sent and not answered yet; keys typed meanwhile are held (`queued`). */
+  /** The take key was sent and not answered yet; keys typed meanwhile are held (`queued`). */
   let awaitingTake = false;
   /** Lines typed ahead with Enter after the one sent, held until the line is taken. */
   let heldRuns = '';
@@ -596,10 +568,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         case 'editor': {
           const nonce = deps.nonce();
           const [from, ...opts] = p.value.split(';');
-          if (nonce && from === nonce) {
+          // Only with the keys the shell binds, which its script reports first.
+          if (nonce && from === nonce && keys) {
             // Also where the app does not edit the line: Enter in it is reported to be run.
-            const named = opts.find((o) => o.startsWith('keys='))?.slice(5);
-            keys = named === 'f' || named === 'ps' ? KEYS[named] : KEYS.csi;
             // The console paints the screen where the shell runs (Windows, over SSH too).
             painted = opts.includes('paints');
             if (state === 'prompt' && deps.allowed()) reported = true;
@@ -677,9 +648,19 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         case 'D':
           write(p.raw);
           break;
+        case 'keys': {
+          // Reported with the nonce at each prompt (a shell started in this one reports its own).
+          const reported = parseKeys(p.value, deps.nonce());
+          if (reported && reported !== keys) {
+            keys = reported;
+            deps.onKeys?.(reported);
+          }
+          write(p.raw);
+          break;
+        }
         case 'line': {
           // The shell's line, reported by the scripts (only they know the nonce): answering
-          // `TAKE_KEY`, or on Enter in it (`run`).
+          // the take key, or on Enter in it (`run`).
           const nonce = deps.nonce();
           const [from, escaped, flag] = p.value.split(';');
           if (!nonce || from !== nonce || escaped === undefined) break;
@@ -712,6 +693,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   /** Asks for what was typed ahead into the shell's line; editing starts with it. */
   const beginTake = () => {
+    // Editing starts only after the `Editor=` report, which needs the keys reported.
+    if (!keys) return;
     typedAhead = false;
     state = 'taking';
     awaitingTake = true;
@@ -731,14 +714,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   /** Sends `text` to the shell to run (its line emptied first). */
   const sendCommand = (text: string) => {
-    if (keys.put) {
-      deps.send(`${keys.clear}${escapePut(text)}\x07${keys.accept}`);
-      return;
-    }
-    const body = term.modes.bracketedPasteMode
-      ? `\x1b[200~${text}\x1b[201~`
-      : text.replace(/\n/g, NEWLINE_KEY);
-    deps.send(`${keys.clear}${body}${keys.accept}`);
+    if (keys) deps.send(commandKeys(keys, text, term.modes.bracketedPasteMode));
   };
 
   /**
@@ -764,17 +740,17 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (takeTimer) clearTimeout(takeTimer);
     takeTimer = null;
     awaitingTake = false;
-    const keys = `${heldRuns}${text}${queued}`;
+    const held = `${heldRuns}${text}${queued}`;
     heldRuns = '';
     queued = '';
-    if (keys) {
+    if (held) {
       // Typed ahead again, in the order typed, for the prompt after the command sent.
       typedAhead = true;
-      deps.send(keys);
+      deps.send(held);
     }
   };
 
-  /** The shell's line, answering `TAKE_KEY`. */
+  /** The shell's line, answering the take key. */
   const took = async (text: string) => {
     if (state === 'taking') {
       if (takeTimer) clearTimeout(takeTimer);
@@ -891,6 +867,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   };
 
   return {
+    keys: () => keys,
     write: (data, done) => {
       const { pieces, rest } = splitMarks(carry + data);
       // Where the app does not edit the line (no block rendering), output goes to
@@ -902,7 +879,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         !rest &&
         state === 'idle' &&
         !deps.allowed() &&
-        !pieces.some((p) => 'mark' in p && p.mark === 'line')
+        !pieces.some((p) => 'mark' in p && (p.mark === 'line' || p.mark === 'keys'))
       ) {
         term.write(data, done);
         return;
@@ -1001,6 +978,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       takeTimer = null;
       state = 'idle';
       reported = false;
+      // The next session's shell reports its own.
+      keys = null;
       drawing = null;
       typedAhead = false;
       takeLate = false;
