@@ -47,7 +47,9 @@ export function LogViewer({ tab }: { tab: LogTab }) {
   const scheme = useScheme();
   const schemeRef = useRef(scheme);
   const [playing, setPlaying] = useState(false);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(tab.search ?? '');
+  // A match the tab was opened at: found once the log is on screen.
+  const pendingSearch = useRef(tab.search ?? '');
   const log = useQuery({
     queryKey: ['log', tab.logId],
     queryFn: () => commands.logRead(tab.logId),
@@ -100,6 +102,11 @@ export function LogViewer({ tab }: { tab: LogTab }) {
     if (data.cols && data.rows) term.resize(data.cols, data.rows);
     if (!playing) {
       for (const e of data.events) play(term, e);
+      const find = pendingSearch.current;
+      if (find) {
+        pendingSearch.current = '';
+        term.write('', () => searchRef.current?.findNext(find));
+      }
       return;
     }
     let cancelled = false;

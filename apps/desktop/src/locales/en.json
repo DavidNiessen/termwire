@@ -493,7 +493,7 @@
     "pause": "Pause",
     "replay": "Replay",
     "savedOnly": "Bookmarked",
-    "search": "Search logs",
+    "search": "Search names, comments and output",
     "searchIn": "Search in log",
     "unbookmark": "Remove bookmark",
     "bookmarkTitle": "Bookmark this log",
@@ -507,7 +507,45 @@
     "deleteAllBody_one": "{{count}} log will be deleted for good. Bookmarked logs and sessions that are still running are kept.",
     "deleteAllBody_other": "{{count}} logs will be deleted for good. Bookmarked logs and sessions that are still running are kept.",
     "deletedAll_one": "{{count}} log deleted",
-    "deletedAll_other": "{{count}} logs deleted"
+    "deletedAll_other": "{{count}} logs deleted",
+    "kind": {
+      "ssh": "SSH",
+      "telnet": "Telnet",
+      "serial": "Serial",
+      "local": "Local terminal",
+      "other": "Other"
+    },
+    "matchesIn": "Matches in {{name}}",
+    "moreMatches_one": "{{count}} more match in this log",
+    "moreMatches_other": "{{count}} more matches in this log",
+    "sortBy": "Sort by",
+    "sort": {
+      "newest": "Newest first",
+      "oldest": "Oldest first",
+      "source": "Host or terminal",
+      "kind": "Type",
+      "device": "Device",
+      "size": "Largest first"
+    },
+    "filterKind": "Type",
+    "allKinds": "All types",
+    "filterSource": "Host or terminal",
+    "allSources": "All hosts and terminals",
+    "filterDevice": "Device",
+    "allDevices": "All devices",
+    "filterTime": "Time",
+    "time": {
+      "any": "Any time",
+      "today": "Today",
+      "week": "Last 7 days",
+      "month": "Last 30 days"
+    },
+    "clearFilters": "Clear filters",
+    "count_one": "{{count}} log",
+    "count_other": "{{count}} logs",
+    "searchingOutput": "Searching the output…",
+    "noMatch": "No matching logs",
+    "noMatchDescription": "Nothing matches the search and filters. Clear the filters or try other words."
   },
   "nav": {
     "connections": "Connections",

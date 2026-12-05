@@ -493,7 +493,7 @@
     "pause": "Pause",
     "replay": "Abspielen",
     "savedOnly": "Markiert",
-    "search": "Protokolle durchsuchen",
+    "search": "Namen, Kommentare und Ausgabe durchsuchen",
     "searchIn": "Im Protokoll suchen",
     "unbookmark": "Markierung entfernen",
     "bookmarkTitle": "Dieses Protokoll merken",
@@ -507,7 +507,45 @@
     "deleteAllBody_one": "{{count}} Protokoll wird endgültig gelöscht. Markierte Protokolle und noch laufende Sitzungen bleiben erhalten.",
     "deleteAllBody_other": "{{count}} Protokolle werden endgültig gelöscht. Markierte Protokolle und noch laufende Sitzungen bleiben erhalten.",
     "deletedAll_one": "{{count}} Protokoll gelöscht",
-    "deletedAll_other": "{{count}} Protokolle gelöscht"
+    "deletedAll_other": "{{count}} Protokolle gelöscht",
+    "kind": {
+      "ssh": "SSH",
+      "telnet": "Telnet",
+      "serial": "Seriell",
+      "local": "Lokales Terminal",
+      "other": "Andere"
+    },
+    "matchesIn": "Treffer in {{name}}",
+    "moreMatches_one": "{{count}} weiterer Treffer in diesem Protokoll",
+    "moreMatches_other": "{{count}} weitere Treffer in diesem Protokoll",
+    "sortBy": "Sortieren nach",
+    "sort": {
+      "newest": "Neueste zuerst",
+      "oldest": "Älteste zuerst",
+      "source": "Host oder Terminal",
+      "kind": "Art",
+      "device": "Gerät",
+      "size": "Größte zuerst"
+    },
+    "filterKind": "Art",
+    "allKinds": "Alle Arten",
+    "filterSource": "Host oder Terminal",
+    "allSources": "Alle Hosts und Terminals",
+    "filterDevice": "Gerät",
+    "allDevices": "Alle Geräte",
+    "filterTime": "Zeitraum",
+    "time": {
+      "any": "Beliebig",
+      "today": "Heute",
+      "week": "Letzte 7 Tage",
+      "month": "Letzte 30 Tage"
+    },
+    "clearFilters": "Filter zurücksetzen",
+    "count_one": "{{count}} Protokoll",
+    "count_other": "{{count}} Protokolle",
+    "searchingOutput": "Ausgabe wird durchsucht…",
+    "noMatch": "Keine passenden Protokolle",
+    "noMatchDescription": "Nichts passt zur Suche und zu den Filtern. Setze die Filter zurück oder versuche andere Wörter."
   },
   "nav": {
     "connections": "Verbindungen",
