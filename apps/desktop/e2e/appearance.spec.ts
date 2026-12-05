@@ -171,6 +171,35 @@ test("the editor's colours, bold and backdrop come from the theme", async ({ pag
   );
 });
 
+test('the settings list scrolls when the window is too short for it, on a panel or not', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  await openAppearance(page);
+  const nav = page.getByRole('navigation', { name: 'Settings', exact: true });
+  const last = nav.getByRole('button', { name: 'About', exact: true });
+  const reachLast = async () => {
+    await nav.evaluate((el) => el.scrollTo({ top: 0 }));
+    // Taller than the room it has: only scrolling brings the last sections into view.
+    expect(await nav.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await expect(last).not.toBeInViewport();
+    await nav.hover();
+    await page.mouse.wheel(0, 1000);
+    await expect(last).toBeInViewport();
+    await last.click();
+    await expect(last).toHaveAttribute('aria-current', 'page');
+  };
+
+  // Pulse · Iris: the list on the page itself.
+  expect(await root(page, 'data-busy')).toBeNull();
+  await reachLast();
+
+  await nav.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('button', { name: 'Plasma', exact: true }).click();
+  await expect.poll(() => root(page, 'data-busy')).toBe('');
+  await reachLast();
+});
+
 test('a busy background puts the settings list on a panel, with no pad behind the title', async ({
   page,
 }) => {
