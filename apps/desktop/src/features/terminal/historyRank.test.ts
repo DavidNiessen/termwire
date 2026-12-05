@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { badgeText, blockText, formatDuration, unescapeCommand } from './blocks';
+import { badgeText, blockText, formatDuration } from './blocks';
 import { ago, mergeHistory, rankHistory, shortDir } from './historyRank';
 
 describe('history popup', () => {
@@ -95,7 +95,6 @@ describe('blocks', () => {
   });
 
   it('decodes command lines reported by the shell', () => {
-    expect(unescapeCommand('echo a\\x3bb\\\\c')).toBe('echo a;b\\c');
     expect(blockText('ls', 'a\nb')).toBe('$ ls\na\nb');
   });
 });

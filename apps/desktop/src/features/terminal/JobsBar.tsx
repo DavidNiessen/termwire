@@ -6,7 +6,7 @@
  * `jobs.ts`.
  */
 import { ChevronDown, ChevronUp, Square, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
@@ -27,6 +27,7 @@ function JobRow({
   canStop,
   onStop,
   onFetch,
+  onLinkClick,
 }: {
   job: Job;
   cards: readonly Card[];
@@ -35,6 +36,7 @@ function JobRow({
   canStop: boolean;
   onStop: (job: Job) => void;
   onFetch: ((job: Job) => void) | undefined;
+  onLinkClick: ((e: MouseEvent) => void) | undefined;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -128,7 +130,9 @@ function JobRow({
         </button>
       </div>
       {open ? (
-        <div ref={outputRef}>
+        // Links in it open as in the blocks (the keyboard stays with the terminal).
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+        <div ref={outputRef} onClick={onLinkClick}>
           {written ? (
             <JobOutput lines={output} font={font} scheme={scheme} />
           ) : (
@@ -150,6 +154,7 @@ export function JobsBar({
   canStop,
   onStop,
   onFetch,
+  onLinkClick,
   offset,
 }: {
   jobs: readonly Job[];
@@ -162,6 +167,8 @@ export function JobsBar({
   onStop: (job: Job) => void;
   /** Asks the shell for what a job wrote (PowerShell, which keeps it; see `jobs.ts`). */
   onFetch?: (job: Job) => void;
+  /** A click in a job's output: links and file names open as in the blocks. */
+  onLinkClick?: (e: MouseEvent) => void;
   /** Moved down by this much (under the find bar). */
   offset: number;
 }) {
@@ -184,6 +191,7 @@ export function JobsBar({
           canStop={canStop}
           onStop={onStop}
           onFetch={onFetch}
+          onLinkClick={onLinkClick}
         />
       ))}
     </section>

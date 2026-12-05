@@ -12,10 +12,12 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   $Global:__VpExit = $global:LASTEXITCODE
   $Global:__VpPrompt = $function:prompt
   # VS Code's escaping for OSC 633 values: backslash doubled, ';' and control characters as \xHH.
+  # Characters past ASCII as \uHHHH: the console writes in its code page, which may not have them.
   function Global:__VpEsc([string]$s) {
-    [regex]::Replace($s, '[\\;\x00-\x1f\x7f]', {
+    [regex]::Replace($s, '[\\;\x00-\x1f\x7f-\uffff]', {
       param($m)
-      if ($m.Value -eq '\') { '\\' } else { '\x{0:x2}' -f [int][char]$m.Value }
+      $c = [int][char]$m.Value
+      if ($m.Value -eq '\') { '\\' } elseif ($c -gt 0x7f) { '\u{0:x4}' -f $c } else { '\x{0:x2}' -f $c }
     })
   }
   # Git for the chips runs in whatever folder the user is in, which may be a repository from
@@ -176,23 +178,44 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     $s
   }
-  # What a job wrote, without writing anything to the console. Receive-Job keeps the order in
-  # which it was written, but plays a job's Write-Host, warnings, verbose and debug lines and
-  # progress onto the console as well (also with -Keep, each time): with any of them, the job's
-  # collections are read instead, one stream after the other.
+  # What a job wrote, in the order it wrote it, without writing anything to the console.
+  # Receive-Job plays a job's Write-Host, warnings, verbose and debug lines and progress onto the
+  # console as well (also with -Keep, each time), so it is used only for a job that has none of
+  # them and keeps no order of its own. A background job keeps what it wrote in one collection per
+  # stream, and the order across them in its results: the stream of each record, the last ones of
+  # each stream (Receive-Job without -Keep takes them from there). Verbose and debug lines are not
+  # among them: they come last.
   function Global:__VpJobRecords($j) {
     $jobs = @($j.ChildJobs)
     if (-not $jobs.Count) { $jobs = @($j) }
-    $plays = $false
-    foreach ($c in $jobs) {
-      if ($c.Warning.Count -or $c.Verbose.Count -or $c.Debug.Count -or $c.Progress.Count -or
-          @($c.Information | Where-Object { $_.Tags -contains 'PSHOST' }).Count) { $plays = $true }
+    if ($j.PSJobTypeName -ne 'BackgroundJob') {
+      $plays = $false
+      foreach ($c in $jobs) {
+        if ($c.Warning.Count -or $c.Verbose.Count -or $c.Debug.Count -or $c.Progress.Count -or
+            @($c.Information | Where-Object { $_.Tags -contains 'PSHOST' }).Count) { $plays = $true }
+      }
+      if (-not $plays) { return @(Receive-Job -Job $j -Keep *>&1) }
     }
-    if (-not $plays) { return @(Receive-Job -Job $j -Keep *>&1) }
+    $rp = [Management.Automation.Job].GetProperty('Results', [Reflection.BindingFlags]'NonPublic,Instance')
+    $kinds = @{ Output = 'Output'; Error = 'Error'; Information = 'Information'; Warning = 'Warning'; WarningRecord = 'Warning' }
+    $ordered = 'Output', 'Error', 'Warning', 'Information'
     foreach ($c in $jobs) {
-      foreach ($l in $c.Output, $c.Error, $c.Warning, $c.Information, $c.Verbose, $c.Debug) {
-        $n = $l.Count
-        for ($i = 0; $i -lt $n; $i++) { $l[$i] }
+      $order = @(@(try {
+        $r = $rp.GetValue($c)
+        $n = $r.Count
+        for ($i = 0; $i -lt $n; $i++) { $kinds["$($r[$i].ObjectType)"] }
+      } catch {}) | Where-Object { $_ })
+      $at = @{ Verbose = 0; Debug = 0 }
+      foreach ($s in $ordered) {
+        $at[$s] = [Math]::Max(0, $c.$s.Count - @($order -ceq $s).Count)
+        for ($k = 0; $k -lt $at[$s]; $k++) { $c.$s[$k] }
+      }
+      foreach ($s in $order) {
+        $k = $at[$s]
+        if ($k -lt $c.$s.Count) { $c.$s[$k]; $at[$s] = $k + 1 }
+      }
+      foreach ($s in $ordered + 'Verbose', 'Debug') {
+        for ($k = $at[$s]; $k -lt $c.$s.Count; $k++) { $c.$s[$k] }
       }
     }
   }

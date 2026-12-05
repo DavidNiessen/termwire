@@ -1449,6 +1449,7 @@
       "ended": "tmux control mode ended"
     },
     "blockView": {
+      "openLink": "Ctrl/⌘+click to open",
       "label": "Finished commands",
       "fold": "Click to collapse",
       "unfold": "Click to expand",

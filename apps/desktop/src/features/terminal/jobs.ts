@@ -19,7 +19,7 @@ import {
   type StyledLine,
   type StyledRun,
 } from './blockView/snapshot';
-import { unescapeCommand } from './blocks';
+import { unescape633 } from './shellDialect';
 
 /**
  * What is kept of what a PowerShell job wrote (the end of it): the script sends no more.
@@ -84,7 +84,7 @@ export function parseJobOutput(
   const [from, id, escaped, ...rest] = value.split(';');
   if (from !== nonce || id === undefined || escaped === undefined || rest.length > 0) return null;
   if (!/^\d{1,10}$/.test(id)) return null;
-  let text = unescapeCommand(escaped).replace(/\r\n/g, '\n');
+  let text = unescape633(escaped).replace(/\r\n/g, '\n');
   if (text.length > MAX_JOB_OUTPUT) text = text.slice(text.length - MAX_JOB_OUTPUT);
   return { id, text };
 }

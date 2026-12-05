@@ -57,9 +57,13 @@ export function clearLineKeys(d: ShellDialect | null | undefined): string {
   }
 }
 
-/** Decodes the `\xHH` and `\\` escapes of an OSC 633 value (VS Code's encoding). */
+/**
+ * Decodes the `\xHH` and `\\` escapes of an OSC 633 value (VS Code's encoding), and `\uHHHH`
+ * (a UTF-16 code unit), which PowerShell's script writes for characters past ASCII: the console
+ * writes what it is given in its code page, which may not have them.
+ */
 export function unescape633(s: string): string {
-  return s.replace(/\\(x[0-9a-fA-F]{2}|\\)/g, (_, e: string) =>
+  return s.replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|\\)/g, (_, e: string) =>
     e === '\\' ? '\\' : String.fromCharCode(parseInt(e.slice(1), 16)),
   );
 }

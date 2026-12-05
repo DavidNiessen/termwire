@@ -86,12 +86,33 @@ interface Range {
   match?: 'hit' | 'current';
 }
 
-/** One logical line: its runs, cut where links and search matches start and end. */
+/**
+ * One logical line: its runs, cut where links and search matches start and end. A link is one
+ * element around its pieces (a port in bold in a URL is still the one link).
+ */
 const Line = memo(function Line({ line, ranges }: { line: StyledLine; ranges: Range[] }) {
   const scheme = useContext(SchemeContext);
+  const { t } = useTranslation();
   const parts: ReactNode[] = [];
   let x = 0;
   let k = 0;
+  /** The link being filled, and its pieces. */
+  let link: { range: Range; pieces: ReactNode[] } | null = null;
+  const endLink = () => {
+    if (!link) return;
+    parts.push(
+      <span
+        key={k++}
+        data-url={link.range.url}
+        data-path={link.range.path}
+        title={t('terminal.blockView.openLink')}
+        className="vp-card-link"
+      >
+        {link.pieces}
+      </span>,
+    );
+    link = null;
+  };
   for (const run of line.runs) {
     const end = x + run.text.length;
     const style = runStyle(run.style, scheme);
@@ -106,27 +127,29 @@ const Line = memo(function Line({ line, ranges }: { line: StyledLine; ranges: Ra
       const a = points[i] ?? x;
       const b = points[i + 1] ?? end;
       const text = run.text.slice(a - x, b - x);
-      const url = ranges.find((r) => r.url && r.start <= a && r.end >= b)?.url;
-      const path = ranges.find((r) => r.path && r.start <= a && r.end >= b)?.path;
+      const target = ranges.find((r) => (r.url ?? r.path) && r.start <= a && r.end >= b);
       const match = ranges.find((r) => r.match && r.start <= a && r.end >= b)?.match;
-      parts.push(
+      const piece = (
         <span
           key={k++}
           style={style}
-          data-url={url}
-          data-path={path}
           className={cn(
-            (url ?? path) && 'vp-card-link',
             match === 'hit' && 'vp-card-hit',
             match === 'current' && 'vp-card-hit vp-card-current',
           )}
         >
           {text}
-        </span>,
+        </span>
       );
+      if (link && link.range !== target) endLink();
+      if (target) {
+        link ??= { range: target, pieces: [] };
+        link.pieces.push(piece);
+      } else parts.push(piece);
     }
     x = end;
   }
+  endLink();
   if (line.covered) return null;
   // An image covers the rows under its first one: the line makes room for them.
   const imageRows = Math.max(0, ...(line.images ?? []).map((i) => i.rows));

@@ -9,7 +9,7 @@
  */
 import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
-import { pathOfCwdProperty, pathOfFileUrl, pathOfOsc9 } from './shellDialect';
+import { pathOfCwdProperty, pathOfFileUrl, pathOfOsc9, unescape633 } from './shellDialect';
 
 /** Blocks kept (older ones are dropped with their decorations). */
 const MAX_BLOCKS = 500;
@@ -103,13 +103,6 @@ const UNSAFE_CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
 /** Whether a command line has control characters that would do more than they show. */
 export function hasUnsafeControls(s: string): boolean {
   return UNSAFE_CONTROLS.test(s);
-}
-
-/** Decodes the `\xHH` and `\\` escapes of an OSC 633;E command line. */
-export function unescapeCommand(s: string): string {
-  return s.replace(/\\(x[0-9a-fA-F]{2}|\\)/g, (_, e: string) =>
-    e === '\\' ? '\\' : String.fromCharCode(parseInt(e.slice(1), 16)),
-  );
 }
 
 export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
@@ -397,7 +390,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         // the session's nonce (which only the integration scripts know) is the shell's.
         const nonce = ev.nonce?.() ?? null;
         if (vscode && nonce && rest[1] === nonce) {
-          const command = unescapeCommand(rest[0] ?? '');
+          const command = unescape633(rest[0] ?? '');
           if (!hasUnsafeControls(command)) pendingCommand = command;
         }
         break;

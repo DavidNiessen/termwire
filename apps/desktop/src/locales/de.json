@@ -1449,6 +1449,7 @@
       "ended": "tmux-Steuermodus beendet"
     },
     "blockView": {
+      "openLink": "Strg/⌘+Klick zum Öffnen",
       "label": "Fertige Befehle",
       "fold": "Klicken zum Einklappen",
       "unfold": "Klicken zum Ausklappen",

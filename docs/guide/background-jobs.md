@@ -81,7 +81,7 @@ In a local terminal on Windows, in PowerShell on a Windows machine and over [Mos
   - PowerShell's errors in red and warnings in yellow, each by its message, and `Write-Host` lines in their colours;
   - on Windows, text that programs wrote as UTF-8 (such as `➜`) as they wrote it, where PowerShell read it with the console's code page.
 
-  The job keeps what it wrote: `Receive-Job` still gets all of it. Fetching it writes nothing to the terminal. A job that wrote warnings, `Write-Host` lines or progress is read without `Receive-Job` (which would print those into the terminal each time), and then shows what it wrote one kind after the other rather than in the order it was written.
+  The job keeps what it wrote: `Receive-Job` still gets all of it. Fetching it writes nothing to the terminal, and shows what the job wrote in the order it wrote it (`Receive-Job` would print its warnings, `Write-Host` lines and progress into the terminal each time, so a job started with `&` or `Start-Job` is read without it). Verbose and debug lines come at the end. Links in it open with <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click, as in the blocks.
 
 - **Output of ended PowerShell jobs** (**Settings → Terminal → Command blocks**, off by default): when a job ends, what it wrote becomes a [background block](#background-blocks) headed with its command, with [block rendering](/guide/command-blocks#block-rendering) on.
 

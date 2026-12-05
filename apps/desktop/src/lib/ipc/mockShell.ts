@@ -322,10 +322,15 @@ function fetchJob(s: FakeSession, got: readonly number[]) {
   const pid = idOf(got);
   const text = s.jobText.get(pid);
   if (text === undefined) return;
+  // As the script escapes it: past ASCII as \uHHHH (the console's code page may not have it).
   // eslint-disable-next-line no-control-regex
-  const escaped = text.replace(/[\\;\x00-\x1f\x7f]/g, (c) =>
-    c === '\\' ? '\\\\' : `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
-  );
+  const escaped = text.replace(/[\\;\x00-\x1f\x7f-\uffff]/g, (c) => {
+    const code = c.charCodeAt(0);
+    if (c === '\\') return '\\\\';
+    return code > 0x7f
+      ? `\\u${code.toString(16).padStart(4, '0')}`
+      : `\\x${code.toString(16).padStart(2, '0')}`;
+  });
   framed(s, () => out(s, OSC(`633;P;JobOutput=${s.nonce};${String(pid)};${escaped}`)));
 }
 
@@ -504,7 +509,7 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
         // In colour, dim and bold, as dev servers write.
         const line =
           n === 1
-            ? '\x1b[1;32mdev server\x1b[0m \x1b[2mready on\x1b[0m \x1b[36m:5173\x1b[0m'
+            ? '\x1b[1;32mdev server\x1b[0m \x1b[2mready on\x1b[0m \x1b[32m➜\x1b[39m \x1b[36mhttp://localhost:\x1b[1m5173\x1b[22m/\x1b[39m'
             : `\x1b[2mGET\x1b[0m /page/${String(n)} \x1b[32m200\x1b[0m`;
         keep(line);
         write(`${line}\r\n`);

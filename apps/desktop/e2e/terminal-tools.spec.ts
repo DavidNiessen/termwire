@@ -1446,13 +1446,15 @@ for (const platform of ['linux', 'windows'] as const) {
       expect(at).toBeGreaterThanOrEqual(0);
       // Headed with the job that wrote it.
       expect(kinds[at + 1]).toMatch(
-        /^background:dev-server.*dev server ready on :5173.*GET \/page\/2 200/,
+        /^background:dev-server.*dev server ready on ➜ http:\/\/localhost:5173\/.*GET \/page\/2 200/,
       );
       expect(kinds[at + 2]).toMatch(/^command:.*echo hi/);
       // The pinned job shows what it wrote, opened.
       await expect(job.getByTestId('job-output')).toHaveCount(0);
       await job.getByTestId('job-toggle').click();
-      await expect(job.getByTestId('job-output')).toContainText('dev server ready on :5173');
+      await expect(job.getByTestId('job-output')).toContainText(
+        'dev server ready on ➜ http://localhost:5173/',
+      );
       await expect(job.getByTestId('job-output')).toContainText('GET /page/2 200');
       await job.getByTestId('job-toggle').click();
       await expect(job.getByTestId('job-output')).toHaveCount(0);
@@ -1461,12 +1463,26 @@ for (const platform of ['linux', 'windows'] as const) {
     if (platform === 'windows') {
       // PowerShell keeps what the job writes: asked for while its row is open.
       await job.getByTestId('job-toggle').click();
-      await expect(job.getByTestId('job-output')).toContainText('dev server ready on :5173');
+      await expect(job.getByTestId('job-output')).toContainText(
+        'dev server ready on ➜ http://localhost:5173/',
+      );
       await expect(job.getByTestId('job-output')).toContainText('GET /page/3 200', {
         timeout: 8000,
       });
       await page.locator('.xterm-helper-textarea').first().focus();
     }
+    // Its link is one link, the port in bold too, and opens (asked first) with Ctrl+click.
+    if (platform === 'linux') await job.getByTestId('job-toggle').click();
+    const link = job.locator('[data-testid="job-output"] [data-url="http://localhost:5173/"]');
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveText('http://localhost:5173/');
+    await link.click();
+    await expect(page.getByText('Open this link in your browser?')).toHaveCount(0);
+    await link.click({ modifiers: ['ControlOrMeta'] });
+    await expect(page.getByText('Open this link in your browser?')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Open this link in your browser?')).toHaveCount(0);
+    await page.locator('.xterm-helper-textarea').first().focus();
     await page.screenshot({ path: `test-results/background-job-${platform}.png` });
     // Stopped: no longer pinned.
     await job.getByTestId('job-stop').click();

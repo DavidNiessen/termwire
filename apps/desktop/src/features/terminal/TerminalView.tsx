@@ -4438,6 +4438,38 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     setOverlay(null);
     requestAnimationFrame(() => termRef.current?.focus());
   };
+  /**
+   * A click on a link in a block or a job's output: a URL opens with Ctrl/⌘ (as in the terminal),
+   * a file name in the editor, relative to the block's directory.
+   */
+  const openLinkAt = (e: ReactMouseEvent) => {
+    const target = e.target as HTMLElement;
+    const link = target.closest<HTMLElement>('[data-url]');
+    if (link?.dataset.url && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void confirmAndOpen(link.dataset.url).finally(() => termRef.current?.focus());
+      return;
+    }
+    // File names open in the editor, relative to the block's directory.
+    const file = target.closest<HTMLElement>('[data-path]');
+    const mode = currentEditorSettings().terminalLinks;
+    if (!file?.dataset.path || mode === 'off') return;
+    if (mode === 'modifier' && !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const cwd =
+      file.closest<HTMLElement>('[data-cwd]')?.dataset.cwd ??
+      terminalRegistry.get(tab.id)?.cwd() ??
+      null;
+    const m = /^(.*?)(?::(\d+)(?::(\d+))?)?$/.exec(file.dataset.path);
+    void openFromTerminal(
+      tab.id,
+      m?.[1] ?? file.dataset.path,
+      cwd,
+      m?.[2] ? Number(m[2]) : undefined,
+      m?.[3] ? Number(m[3]) : undefined,
+    );
+  };
+
   return (
     <InlineRoom.Provider value={makeRoom}>
       <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" style={{ background }}>
@@ -4612,33 +4644,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   const text = window.getSelection()?.toString() ?? '';
                   if (text && settingsRef.current.copyOnSelect) void writeText(text);
                 }}
-                onClick={(e) => {
-                  const target = e.target as HTMLElement;
-                  const link = target.closest<HTMLElement>('[data-url]');
-                  if (link?.dataset.url && (e.ctrlKey || e.metaKey)) {
-                    e.preventDefault();
-                    void confirmAndOpen(link.dataset.url).finally(() => termRef.current?.focus());
-                    return;
-                  }
-                  // File names open in the editor, relative to the block's directory.
-                  const file = target.closest<HTMLElement>('[data-path]');
-                  const mode = currentEditorSettings().terminalLinks;
-                  if (!file?.dataset.path || mode === 'off') return;
-                  if (mode === 'modifier' && !(e.ctrlKey || e.metaKey)) return;
-                  e.preventDefault();
-                  const cwd =
-                    file.closest<HTMLElement>('[data-cwd]')?.dataset.cwd ??
-                    terminalRegistry.get(tab.id)?.cwd() ??
-                    null;
-                  const m = /^(.*?)(?::(\d+)(?::(\d+))?)?$/.exec(file.dataset.path);
-                  void openFromTerminal(
-                    tab.id,
-                    m?.[1] ?? file.dataset.path,
-                    cwd,
-                    m?.[2] ? Number(m[2]) : undefined,
-                    m?.[3] ? Number(m[3]) : undefined,
-                  );
-                }}
+                onClick={openLinkAt}
                 onKeyDown={(e) => {
                   const mod = e.ctrlKey || e.metaKey;
                   const selected = cardsRef.current.find((c) => c.key === selectedCardRef.current);
@@ -4817,6 +4823,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             canStop={atPrompt && jobsReported && integrationKeys !== null}
             onStop={stopJob}
             onFetch={integrationKeys?.output ? fetchJob : undefined}
+            onLinkClick={openLinkAt}
             offset={searchOpen ? 44 : 0}
           />
           {tmux ? (
