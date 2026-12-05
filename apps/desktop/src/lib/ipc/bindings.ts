@@ -296,6 +296,12 @@ export const commands = {
 	/**  Decrypts a log for replay in a read-only terminal tab. */
 	logRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LogContent>("log_read", { id }, options),
 	/**
+	 *  Searches the output of the logs `ids` for `query` (case-insensitive, escape sequences
+	 *  ignored). Returns the logs with matches, in the order of `ids`. Logs that cannot be read
+	 *  are left out.
+	 */
+	logsSearch: (query: string, ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<LogSearchHit[]>("logs_search", { query, ids }, options),
+	/**
 	 *  Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
 	 *  to `exports` in the app data directory; never a shared temporary directory). With
 	 *  `redact`, secrets the core recognises (tokens, keys, passwords) are masked in it.
@@ -2152,6 +2158,8 @@ export type LogInfo = LogInfo_Serialize | LogInfo_Deserialize;
 
 export type LogInfo_Deserialize = {
 	id: string,
+	/**  `None` for logs recorded before the kind was stored. */
+	kind?: LogKind | null,
 	hostId?: string | null,
 	hostLabel: string,
 	startedAt: number | null,
@@ -2166,6 +2174,8 @@ export type LogInfo_Deserialize = {
 
 export type LogInfo_Serialize = {
 	id: string,
+	/**  `None` for logs recorded before the kind was stored. */
+	kind: LogKind | null,
 	hostId: string | null,
 	hostLabel: string,
 	startedAt: number | null,
@@ -2176,6 +2186,26 @@ export type LogInfo_Serialize = {
 	deviceName: string,
 	/**  The session is still running: the log grows and has no end yet. */
 	recording: boolean,
+};
+
+/**  What kind of session a log recorded. */
+export type LogKind = "ssh" | "telnet" | "serial" | "local";
+
+/**  A line of a log's output that matches a search. */
+export type LogMatch = {
+	/**  Seconds since the start of the recording. */
+	time: number | null,
+	/**  The line, without escape sequences, shortened around the match. */
+	line: string,
+};
+
+/**  The matches of a search in one log. */
+export type LogSearchHit = {
+	id: string,
+	/**  The first matching lines (at most 20). */
+	matches: LogMatch[],
+	/**  How many lines match (at most 1000 are counted). */
+	total: number,
 };
 
 /**  What a running server sends the UI. */

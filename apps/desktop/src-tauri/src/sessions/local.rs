@@ -445,7 +445,15 @@ fn spawn_pty(
     let out = sink.clone();
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     // Recorded like SSH sessions: a session log (if enabled) and the command history.
-    let rec = super::record::Recorder::start(app, None, label, cols, rows, sink.nonce());
+    let rec = super::record::Recorder::start(
+        app,
+        session_log::SessionKind::Local,
+        None,
+        label,
+        cols,
+        rows,
+        sink.nonce(),
+    );
     let reader_rec = rec.clone();
     let (reader_done, reader_ended) = tokio::sync::oneshot::channel::<()>();
     std::thread::spawn(move || {

@@ -57,6 +57,7 @@ function powershellLog(start: number): MockLog {
   return {
     info: {
       id: id(1),
+      kind: 'local',
       hostId: null,
       hostLabel: 'Windows PowerShell',
       startedAt: start,
@@ -71,42 +72,95 @@ function powershellLog(start: number): MockLog {
   };
 }
 
+/** A saved host of the mock (`mock.ts` gives host `n` the id `uuid(100 + n)`). */
+const hostId = (n: number) => `0190f0e0-0000-7000-8000-${(100 + n).toString(16).padStart(12, '0')}`;
+
+/** A log of `lines` printed one per second after `prompt`. */
+function simple(
+  n: number,
+  info: Partial<LogInfo> & Pick<LogInfo, 'hostLabel' | 'startedAt'>,
+  prompt: string,
+  lines: string[],
+): MockLog {
+  const events = [
+    { time: 0.2, kind: 'o', data: prompt },
+    ...lines.map((line, i) => ({ time: i + 1, kind: 'o', data: `${line}\r\n` })),
+    { time: lines.length + 1, kind: 'o', data: prompt },
+  ];
+  return {
+    info: {
+      id: id(n),
+      kind: 'ssh',
+      hostId: null,
+      endedAt: info.recording ? null : (info.startedAt ?? 0) + (lines.length + 2) * 1000,
+      bytes: 2_048 * (lines.length + 1),
+      bookmarked: false,
+      comment: null,
+      deviceName: 'DESKTOP-MOCK',
+      recording: false,
+      ...info,
+    },
+    content: { cols: 80, rows: 24, duration: lines.length + 1, complete: !info.recording, events },
+  };
+}
+
 function seed(): Map<string, MockLog> {
   const now = Date.now();
   const logs: MockLog[] = [
     powershellLog(now - HOUR),
-    {
-      info: {
-        id: id(2),
-        hostId: null,
-        hostLabel: 'deploy@web-1',
+    simple(
+      2,
+      {
+        kind: 'local',
+        hostLabel: 'Windows PowerShell',
+        startedAt: now - 10 * 60_000,
+        recording: true,
+      },
+      PS_PROMPT,
+      ['Get-Process pwsh', '    214      48    112344     98112       3,52  10244   1 pwsh'],
+    ),
+    simple(
+      3,
+      {
+        hostId: hostId(4),
+        hostLabel: 'web-staging',
         startedAt: now - 26 * HOUR,
-        endedAt: now - 25 * HOUR,
-        bytes: 12_288,
         bookmarked: true,
         comment: 'nginx upgrade',
-        deviceName: 'DESKTOP-MOCK',
-        recording: false,
       },
-      content: {
-        cols: 80,
-        rows: 24,
-        duration: 3,
-        complete: true,
-        events: [
-          { time: 0.2, kind: 'o', data: 'deploy@web-1:~$ ' },
-          {
-            time: 1,
-            kind: 'o',
-            data: 'sudo apt-get install nginx\r\nnginx is already the newest version (1.26.2).\r\n',
-          },
-          { time: 3, kind: 'o', data: 'deploy@web-1:~$ ' },
-        ],
-      },
-    },
+      'deploy@web-staging:~$ ',
+      ['sudo apt-get install nginx', 'nginx is already the newest version (1.26.2).'],
+    ),
+    simple(
+      4,
+      { hostId: hostId(4), hostLabel: 'web-staging', startedAt: now - 3 * HOUR },
+      'deploy@web-staging:~$ ',
+      [
+        'sudo nginx -t',
+        'nginx: the configuration file /etc/nginx/nginx.conf syntax is ok',
+        'nginx: configuration file /etc/nginx/nginx.conf test is successful',
+      ],
+    ),
+    simple(
+      5,
+      { hostId: hostId(1), hostLabel: 'api-prod-eu-1', startedAt: now - 50 * HOUR },
+      'deploy@api-prod-eu-1:~$ ',
+      [
+        'kubectl get pods',
+        'NAME                   READY   STATUS    RESTARTS   AGE',
+        'api-7d9f8b6c5-x2kqp    1/1     Running   0          3d',
+      ],
+    ),
+    simple(
+      6,
+      { kind: 'telnet', hostId: hostId(7), hostLabel: 'router', startedAt: now - 5 * 24 * HOUR },
+      'router> ',
+      ['show interfaces', 'eth0 is up, line protocol is up'],
+    ),
     {
       info: {
-        id: id(3),
+        id: id(7),
+        kind: 'serial',
         hostId: null,
         hostLabel: '/dev/ttyUSB0',
         startedAt: now - 72 * HOUR,
@@ -127,8 +181,26 @@ function seed(): Map<string, MockLog> {
         ],
       },
     },
+    // Recorded before logs stored their kind.
+    simple(
+      8,
+      { kind: null, hostLabel: 'zsh', deviceName: 'laptop', startedAt: now - 20 * 24 * HOUR },
+      '% ',
+      ['git status', 'On branch main'],
+    ),
   ];
   return new Map(logs.map((l) => [l.info.id, l]));
+}
+
+/** Output text of a log as lines, without escape sequences. */
+function outputLines(l: MockLog): string[] {
+  const text = l.content.events
+    .filter((e) => e.kind === 'o')
+    .map((e) => e.data)
+    .join('')
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[=>]/g, '');
+  return text.split(/\r?\n|\r/).map((line) => line.trim());
 }
 
 let logs = seed();
@@ -181,6 +253,23 @@ export function logHandlers(emit: (kind: string) => void): Record<string, Handle
       }
       if (deleted > 0) emit('log');
       return deleted;
+    },
+    logs_search: (a) => {
+      const query = (a.query as string).trim().toLowerCase();
+      if (!query) return [];
+      return (a.ids as string[]).flatMap((logId) => {
+        const l = logs.get(logId);
+        if (!l) return [];
+        const found = outputLines(l).filter((line) => line.toLowerCase().includes(query));
+        if (found.length === 0) return [];
+        return [
+          {
+            id: logId,
+            total: found.length,
+            matches: found.slice(0, 20).map((line) => ({ time: 0, line })),
+          },
+        ];
+      });
     },
     log_export: (a) => `/home/you/Downloads/session-${a.id as string}.cast`,
   };

@@ -17,7 +17,7 @@ use crate::prefs::LoggingPrefs;
 use crate::state::AppState;
 use core_model::HostId;
 use parking_lot::Mutex;
-use session_log::{CastHeader, LogId, LogMetadata, LogWriter, WriterOptions};
+use session_log::{CastHeader, LogId, LogMetadata, LogWriter, SessionKind, WriterOptions};
 use std::fs::File;
 use std::io::BufWriter;
 use std::sync::{Arc, Weak};
@@ -44,6 +44,7 @@ pub struct Recorder {
 
 struct Inner {
     app: AppHandle,
+    kind: SessionKind,
     host_id: Option<HostId>,
     host_label: String,
     writer: Option<LogWriter<BufWriter<File>>>,
@@ -59,6 +60,7 @@ impl Recorder {
     /// Only command lines that carry the session's `nonce` go to the history.
     pub fn start(
         app: &AppHandle,
+        kind: SessionKind,
         host_id: Option<HostId>,
         host_label: &str,
         cols: u16,
@@ -70,6 +72,7 @@ impl Recorder {
         let writer = open_writer(app, id, host_label, cols, rows, started_at);
         let inner = Inner {
             app: app.clone(),
+            kind,
             host_id,
             host_label: host_label.to_owned(),
             writer,
@@ -174,6 +177,7 @@ impl Inner {
         LogMetadata {
             id: self.id,
             host_id: self.host_id,
+            kind: Some(self.kind),
             host_label: self.host_label.clone(),
             started_at: self.started_at,
             ended_at,

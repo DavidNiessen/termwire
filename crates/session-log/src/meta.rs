@@ -50,6 +50,19 @@ impl FromStr for LogId {
     }
 }
 
+/// What kind of session a log recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionKind {
+    /// An SSH session (a saved host or a quick connection).
+    Ssh,
+    Telnet,
+    /// A serial console.
+    Serial,
+    /// A local terminal (a shell or program on this device).
+    Local,
+}
+
 /// Descriptive data about one recording. The app stores this (encrypted) in the vault; the
 /// log file itself only carries the id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +72,9 @@ pub struct LogMetadata {
     /// The saved host, if the session was opened from one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_id: Option<HostId>,
+    /// The kind of session; `None` for logs recorded before it was stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<SessionKind>,
     /// Display label of the host at recording time.
     pub host_label: String,
     /// Milliseconds since the Unix epoch.
@@ -146,6 +162,7 @@ mod tests {
         LogMetadata {
             id: LogId::from_uuid(Uuid::from_u128(n)),
             host_id: host,
+            kind: None,
             host_label: "h".into(),
             started_at: started,
             ended_at: Some(started + 10),
@@ -229,6 +246,14 @@ mod tests {
         assert!(json.contains("\"deviceName\":\"laptop\""));
         let back: LogMetadata = serde_json::from_str(&json).unwrap();
         assert_eq!(back, m);
+        assert!(!json.contains("kind"));
+        let m = LogMetadata {
+            kind: Some(SessionKind::Local),
+            ..m
+        };
+        let json = serde_json::to_string(&m).unwrap();
+        assert!(json.contains("\"kind\":\"local\""));
+        assert_eq!(serde_json::from_str::<LogMetadata>(&json).unwrap(), m);
         assert_eq!(m.id.to_string().parse::<LogId>().unwrap(), m.id);
     }
 }

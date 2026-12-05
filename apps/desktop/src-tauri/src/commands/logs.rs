@@ -5,7 +5,7 @@ use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::AppState;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use session_log::{LogId, LogMetadata, LogReader};
+use session_log::{LogId, LogMetadata, LogReader, SessionKind};
 use specta::Type;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -177,6 +177,7 @@ pub fn reconcile_index(
         index.logs.push(LogMetadata {
             id,
             host_id: None,
+            kind: None,
             host_label: header
                 .title
                 .clone()
@@ -223,10 +224,33 @@ pub struct LogIndex {
     pub logs: Vec<LogMetadata>,
 }
 
+/// What kind of session a log recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LogKind {
+    Ssh,
+    Telnet,
+    Serial,
+    Local,
+}
+
+impl From<SessionKind> for LogKind {
+    fn from(k: SessionKind) -> Self {
+        match k {
+            SessionKind::Ssh => Self::Ssh,
+            SessionKind::Telnet => Self::Telnet,
+            SessionKind::Serial => Self::Serial,
+            SessionKind::Local => Self::Local,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LogInfo {
     pub id: String,
+    /// `None` for logs recorded before the kind was stored.
+    pub kind: Option<LogKind>,
     pub host_id: Option<String>,
     pub host_label: String,
     pub started_at: f64,
@@ -297,6 +321,7 @@ pub fn save_index(v: &mut vault::Vault, index: &LogIndex) -> CmdResult<()> {
 fn info(m: &LogMetadata, recording: &HashSet<LogId>) -> LogInfo {
     LogInfo {
         id: m.id.0.to_string(),
+        kind: m.kind.map(LogKind::from),
         host_id: m.host_id.map(|h| h.to_string()),
         host_label: m.host_label.clone(),
         started_at: m.started_at as f64,
@@ -495,6 +520,78 @@ fn read_log(state: &AppState, lid: LogId, recording: bool) -> CmdResult<LogConte
     })
 }
 
+/// Most matching lines returned per log by [`logs_search`].
+const MATCHES_PER_LOG: usize = 20;
+
+/// A line of a log's output that matches a search.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LogMatch {
+    /// Seconds since the start of the recording.
+    pub time: f64,
+    /// The line, without escape sequences, shortened around the match.
+    pub line: String,
+}
+
+/// The matches of a search in one log.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LogSearchHit {
+    pub id: String,
+    /// The first matching lines (at most 20).
+    pub matches: Vec<LogMatch>,
+    /// How many lines match (at most 1000 are counted).
+    pub total: u32,
+}
+
+/// Searches the output of the logs `ids` for `query` (case-insensitive, escape sequences
+/// ignored). Returns the logs with matches, in the order of `ids`. Logs that cannot be read
+/// are left out.
+#[tauri::command]
+#[specta::specta]
+pub async fn logs_search(
+    app: AppHandle,
+    query: String,
+    ids: Vec<String>,
+) -> CmdResult<Vec<LogSearchHit>> {
+    let ids: Vec<LogId> = ids.iter().filter_map(|id| id.parse().ok()).collect();
+    if query.trim().is_empty() || ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    blocking(app, move |state| {
+        let key = state.with_vault(|v| Ok(v.derive_subkey(LOG_KEY_PURPOSE)?))?;
+        Ok(search_logs(&logs_dir(state), &key, &ids, &query))
+    })
+    .await
+}
+
+fn search_logs(
+    dir: &Path,
+    key: &vault::SymmetricKey,
+    ids: &[LogId],
+    query: &str,
+) -> Vec<LogSearchHit> {
+    ids.iter()
+        .filter_map(|&id| {
+            let file = std::fs::File::open(log_path(dir, id)).ok()?;
+            let reader = LogReader::open_recovering(std::io::BufReader::new(file), key, id).ok()?;
+            let found = reader.search(query).ok()?;
+            (!found.is_empty()).then(|| LogSearchHit {
+                id: id.0.to_string(),
+                total: u32::try_from(found.len()).unwrap_or(u32::MAX),
+                matches: found
+                    .into_iter()
+                    .take(MATCHES_PER_LOG)
+                    .map(|m| LogMatch {
+                        time: m.time,
+                        line: m.line_excerpt,
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
 /// Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
 /// to `exports` in the app data directory; never a shared temporary directory). With
 /// `redact`, secrets the core recognises (tokens, keys, passwords) are masked in it.
@@ -677,6 +774,7 @@ mod tests {
         LogMetadata {
             id,
             host_id: None,
+            kind: Some(SessionKind::Local),
             host_label: "pwsh".into(),
             started_at: 1_000,
             ended_at,
@@ -832,6 +930,24 @@ mod tests {
         assert!(!log_path(dir.path(), ids[3]).exists());
         assert!(log_path(dir.path(), ids[1]).exists());
         assert_eq!(delete_unkept(&mut idx, dir.path(), &recording), 0);
+    }
+
+    #[test]
+    fn searches_the_output_of_the_logs_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = vault::SymmetricKey::generate().unwrap();
+        let a = write_log(dir.path(), &key, "pwsh", true);
+        let b = write_log(dir.path(), &key, "pwsh", false);
+        let c = LogId::new();
+        let hits = search_logs(dir.path(), &key, &[c, b, a], "HELLO");
+        let ids: Vec<&str> = hits.iter().map(|h| h.id.as_str()).collect();
+        // A missing log is left out; a log still being written is searched up to its end.
+        assert_eq!(ids, [b.0.to_string(), a.0.to_string()]);
+        assert_eq!(hits[0].total, 1);
+        assert_eq!(hits[0].matches[0].line, "hello");
+        assert!(search_logs(dir.path(), &key, &[a], "nowhere").is_empty());
+        let other = vault::SymmetricKey::generate().unwrap();
+        assert!(search_logs(dir.path(), &other, &[a], "hello").is_empty());
     }
 
     #[test]
