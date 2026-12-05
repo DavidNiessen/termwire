@@ -3740,38 +3740,44 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 port: tab.quick?.port ?? null,
                 username: tab.quick?.username ?? null,
               } as const);
-    const { cols, rows } = term;
-    commands
-      .sessionOpen(
-        { target, cols, rows },
-        events as unknown as Parameters<typeof commands.sessionOpen>[1],
-      )
-      .then((id) => {
-        if (disposed) {
-          void commands.sessionClose(id);
-          return;
-        }
-        sessionRef.current = id;
-        updateTab(tab.id, { sessionId: id });
-        // What was typed or answered meanwhile, in order (a shell may be waiting for it).
-        const pending = pendingInputRef.current?.join('') ?? '';
-        pendingInputRef.current = null;
-        if (pending) void commands.sessionWrite(id, pending).catch(() => undefined);
-        // Resized while it opened (fitted to its pane): otherwise the PTY keeps the old size
-        // until the next resize, and ConPTY would paint the screen at it.
-        if (term.cols !== cols || term.rows !== rows) {
-          void commands.sessionResize(id, term.cols, term.rows).catch(() => undefined);
-        }
-      })
-      .catch((e: unknown) => {
-        if (disposed) return;
-        pendingInputRef.current = null;
-        updateTab(tab.id, { status: 'error' });
-        setClosedReason(errorMessage(e));
-        term.write(`\r\n\x1b[31m${errorMessage(e)}\x1b[0m\r\n`);
-      });
+    // Opened once the mount has stuck: a mount undone at once (React's StrictMode mounts twice
+    // in development) would otherwise start a shell or connection only to close it again,
+    // leaving an empty session log behind.
+    const opening = setTimeout(() => {
+      const { cols, rows } = term;
+      commands
+        .sessionOpen(
+          { target, cols, rows },
+          events as unknown as Parameters<typeof commands.sessionOpen>[1],
+        )
+        .then((id) => {
+          if (disposed) {
+            void commands.sessionClose(id);
+            return;
+          }
+          sessionRef.current = id;
+          updateTab(tab.id, { sessionId: id });
+          // What was typed or answered meanwhile, in order (a shell may be waiting for it).
+          const pending = pendingInputRef.current?.join('') ?? '';
+          pendingInputRef.current = null;
+          if (pending) void commands.sessionWrite(id, pending).catch(() => undefined);
+          // Resized while it opened (fitted to its pane): otherwise the PTY keeps the old size
+          // until the next resize, and ConPTY would paint the screen at it.
+          if (term.cols !== cols || term.rows !== rows) {
+            void commands.sessionResize(id, term.cols, term.rows).catch(() => undefined);
+          }
+        })
+        .catch((e: unknown) => {
+          if (disposed) return;
+          pendingInputRef.current = null;
+          updateTab(tab.id, { status: 'error' });
+          setClosedReason(errorMessage(e));
+          term.write(`\r\n\x1b[31m${errorMessage(e)}\x1b[0m\r\n`);
+        });
+    }, 0);
     return () => {
       disposed = true;
+      clearTimeout(opening);
       cancelAnimationFrame(highlightFrame);
       pendingInputRef.current = null;
       tmuxRef.current?.dispose();
