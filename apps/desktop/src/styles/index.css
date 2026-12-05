@@ -789,12 +789,18 @@
 .vp-job[data-open] {
   width: 36rem;
 }
+/* What the job wrote: a well in the terminal's own colours, so its colours read as they would there. */
 .vp-job-output {
   max-height: min(45vh, 24rem);
   overflow: auto;
-  padding: 6px 10px 8px;
-  border-top: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 18%, transparent);
+  margin: 0 6px 6px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 16%, transparent);
+  border-radius: 7px;
+  background: var(--vp-bg, var(--bg));
   color: var(--vp-fg, var(--text));
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   -webkit-user-select: text;
   user-select: text;
 }
@@ -1338,7 +1344,7 @@
   text-align: right;
 }
 
-/* Terminal colours in notebook outputs (features/editor/viewers/ansi.ts). */
+/* Terminal colours in notebook outputs (lib/ansi.ts). */
 .ansi-fg-0 {
   color: var(--text-subtle);
 }

@@ -76,11 +76,14 @@ In a local terminal on Windows, in PowerShell on a Windows machine and over [Mos
 - `Start-Job { … }` starts a job in every PowerShell version.
 - `command &` starts a job in PowerShell 7.
 - **Windows PowerShell 5.1** does not know a trailing `&` and would reject the line. The integration runs such a line as `Start-Job` in the current folder instead, so `npm run dev &` works there too. The history keeps the line as you typed it.
-- PowerShell prints the new job's details (its id, name and state) when it starts. What the job itself writes, PowerShell keeps instead of printing it, until it is fetched with `Receive-Job`. Termwire fetches it for you (with `Receive-Job -Keep`, so the job keeps it and `Receive-Job` still gets all of it):
-  - while a job's row is open, every two seconds while the prompt is shown;
-  - when a job ends, once: what it wrote becomes a [background block](#background-blocks) headed with its command, with [block rendering](/guide/command-blocks#block-rendering) on.
+- PowerShell prints the new job's details (its id, name and state) when it starts. What the job itself writes, PowerShell keeps instead of printing it, until it is fetched. While a job's row is open, Termwire fetches it every two seconds while the prompt is shown, and shows the last 16 KB of it:
+  - in its colours, and what programs wrote to stderr as they wrote it;
+  - PowerShell's errors in red and warnings in yellow, each by its message, and `Write-Host` lines in their colours;
+  - on Windows, text that programs wrote as UTF-8 (such as `➜`) as they wrote it, where PowerShell read it with the console's code page.
 
-  Termwire shows the last 16 KB of it, as plain text (without colours).
+  The job keeps what it wrote: `Receive-Job` still gets all of it. Fetching it writes nothing to the terminal. A job that wrote warnings, `Write-Host` lines or progress is read without `Receive-Job` (which would print those into the terminal each time), and then shows what it wrote one kind after the other rather than in the order it was written.
+
+- **Output of ended PowerShell jobs** (**Settings → Terminal → Command blocks**, off by default): when a job ends, what it wrote becomes a [background block](#background-blocks) headed with its command, with [block rendering](/guide/command-blocks#block-rendering) on.
 
 ## Limits
 

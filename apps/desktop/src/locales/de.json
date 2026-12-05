@@ -795,6 +795,8 @@
     "blockRenderingHint": "Fertige Befehle wandern aus dem Terminal in Blöcke über dem Prompt, jeder mit seinem Prompt als Kopfzeile, die beim Scrollen oben bleibt, zum Einklappen und mit einem Menü. Vollbildprogramme bekommen weiterhin das ganze Terminal. Braucht die Shell-Integration; in cmd aus.",
     "blockStatus": "Exit-Status und Dauer an Blöcken",
     "blockStatusHint": "Zeigt rechts am Block, wie ein Befehl endete und wie lange er lief. Fehlgeschlagene Befehle sind so oder so rot hinterlegt.",
+    "endedJobOutput": "Ausgabe beendeter PowerShell-Jobs",
+    "endedJobOutputHint": "Wenn ein Hintergrundjob in PowerShell endet, wird seine Ausgabe als Block über dem Prompt angezeigt. Solange er läuft, siehst du sie, wenn du seine angeheftete Zeile öffnest.",
     "inputPosition": "Eingabeposition",
     "inputPositionHint": "Wo der Prompt in der Blockdarstellung steht. Unten fixiert: am unteren Rand, die Blöcke darüber. Oben fixiert: am oberen Rand, der neueste Block direkt darunter. Klassisch: beginnt oben und wandert mit der Ausgabe nach unten, wie in einem normalen Terminal. Vollbildprogramme bekommen immer den ganzen Bereich.",
     "inputPositionBottom": "Unten fixiert",

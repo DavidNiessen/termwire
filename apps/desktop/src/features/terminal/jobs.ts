@@ -10,7 +10,15 @@
  * block that starts while jobs run is taken to be the job started last, whose pinned row
  * shows it when opened.
  */
-import type { StyledLine } from './blockView/snapshot';
+import { ansiToSegments } from '@/lib/ansi';
+
+import {
+  DEFAULT_BG,
+  DEFAULT_FG,
+  type RunStyle,
+  type StyledLine,
+  type StyledRun,
+} from './blockView/snapshot';
 import { unescapeCommand } from './blocks';
 
 /**
@@ -59,15 +67,14 @@ export function parseJobs(value: string): string[] {
   return [...new Set(ids)];
 }
 
-/* eslint-disable no-control-regex */
-const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])/g;
-const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
-/* eslint-enable no-control-regex */
+// eslint-disable-next-line no-control-regex
+const CONTROLS = /[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f-\x9f]/g;
 
 /**
- * A `JobOutput=` report: the job's id and what it wrote as plain text (colours and other escape
- * sequences and control characters taken out, its end kept to [`MAX_JOB_OUTPUT`]). `null`: not
- * the script's (the nonce does not match) or not such a report.
+ * A `JobOutput=` report: the job's id and what it wrote, with its colours (SGR; every other
+ * escape sequence and control character is taken out when drawn, see [`textLines`]), its end
+ * kept to [`MAX_JOB_OUTPUT`]. `null`: not the script's (the nonce does not match) or not such a
+ * report.
  */
 export function parseJobOutput(
   value: string,
@@ -77,18 +84,71 @@ export function parseJobOutput(
   const [from, id, escaped, ...rest] = value.split(';');
   if (from !== nonce || id === undefined || escaped === undefined || rest.length > 0) return null;
   if (!/^\d{1,10}$/.test(id)) return null;
-  let text = unescapeCommand(escaped)
-    .replace(/\r\n?/g, '\n')
-    .replace(ANSI, '')
-    .replace(CONTROLS, '')
-    .replace(/\n+$/, '');
+  let text = unescapeCommand(escaped).replace(/\r\n/g, '\n');
   if (text.length > MAX_JOB_OUTPUT) text = text.slice(text.length - MAX_JOB_OUTPUT);
   return { id, text };
 }
 
-/** Plain text (from [`parseJobOutput`]) as lines to draw. */
+/** A segment's style as the blocks draw it. */
+function styleOf(s: ReturnType<typeof ansiToSegments>[number]): RunStyle {
+  const style: RunStyle = {};
+  let fg = s.fg;
+  let bg = s.bg;
+  if (s.inverse) [fg, bg] = [bg ?? DEFAULT_BG, fg ?? DEFAULT_FG];
+  if (fg !== undefined) style.fg = fg;
+  if (bg !== undefined) style.bg = bg;
+  if (s.bold) style.bold = true;
+  if (s.dim) style.dim = true;
+  if (s.italic) style.italic = true;
+  if (s.underline) style.underline = true;
+  return style;
+}
+
+/**
+ * What a job wrote (from [`parseJobOutput`]) as lines to draw, in its colours: a line written
+ * over (`\r`) as it ended up, blank lines at its start and end left out and a run of them shown
+ * as one.
+ */
 export function textLines(text: string): StyledLine[] {
-  return text.split('\n').map((t) => ({ runs: t ? [{ text: t, style: {} }] : [] }));
+  const lines: StyledRun[][] = [[]];
+  // A carriage return: what comes next on the line writes over it.
+  let over = false;
+  for (const seg of ansiToSegments(text)) {
+    const style = styleOf(seg);
+    const parts = seg.text.split('\n');
+    parts.forEach((part, i) => {
+      if (i > 0) {
+        lines.push([]);
+        over = false;
+      }
+      const pieces = part.split('\r');
+      pieces.forEach((piece, j) => {
+        if (j > 0) over = true;
+        const t = piece.replace(CONTROLS, '');
+        if (!t) return;
+        if (over) {
+          lines[lines.length - 1] = [];
+          over = false;
+        }
+        lines.at(-1)?.push({ text: t, style });
+      });
+    });
+  }
+  const out: StyledLine[] = [];
+  for (const runs of lines) {
+    const blank = !runs.some((r) => r.text.trim());
+    if (blank && (out.length === 0 || out.at(-1)?.runs.length === 0)) continue;
+    out.push({ runs: blank ? [] : runs });
+  }
+  while (out.at(-1)?.runs.length === 0) out.pop();
+  return out;
+}
+
+/** What a job wrote as plain text (to find and copy). */
+export function plainText(text: string): string {
+  return textLines(text)
+    .map((l) => l.runs.map((r) => r.text).join(''))
+    .join('\n');
 }
 
 /** The signal the next stop sends: an interrupt, then a kill if it is still running. */

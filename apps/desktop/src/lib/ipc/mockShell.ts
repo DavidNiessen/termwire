@@ -492,7 +492,11 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       const tick = () => {
         if (!live()) return;
         n += 1;
-        const line = n === 1 ? 'dev server ready on :5173' : `GET /page/${String(n)} 200`;
+        // In colour, dim and bold, as dev servers write.
+        const line =
+          n === 1
+            ? '\x1b[1;32mdev server\x1b[0m \x1b[2mready on\x1b[0m \x1b[36m:5173\x1b[0m'
+            : `\x1b[2mGET\x1b[0m /page/${String(n)} \x1b[32m200\x1b[0m`;
         keep(line);
         write(`${line}\r\n`);
         s.jobs.set(pid, setTimeout(tick, 900));

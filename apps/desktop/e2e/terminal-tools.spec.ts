@@ -1086,11 +1086,22 @@ function expectCaretStill(samples: LiveSample[], done: (s: LiveSample) => boolea
 }
 
 /** Opens a local PowerShell through ConPTY with Termwire's prompt (its chips). */
-async function openPowerShell(page: Page) {
+async function openPowerShell(page: Page, settings?: Record<string, unknown>) {
   await page.goto('/?platform=windows&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
+  if (settings) {
+    await page.evaluate(
+      (value) =>
+        (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__.invoke('save_settings', { name: 'terminal', value, sync: false }),
+      settings,
+    );
+  }
   await page.keyboard.press('Control+Shift+t');
   await expect(
     page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
@@ -1371,30 +1382,39 @@ test('output of a background job is a block of its own', async ({ page, isMobile
   expect(kinds[2]).toMatch(/^command:.*git status/);
 });
 
-test('PowerShell shows output of a background job where it comes, as a terminal does', async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, 'needs a hardware keyboard');
-  await openPowerShell(page);
-  const cards = page.getByTestId('block-card');
-  await page.keyboard.type('(sleep 1; echo build finished) &\r');
-  await expect(cards.filter({ hasText: 'echo build finished' })).toHaveCount(1);
-  await expect.poll(() => text(page)).toContain('build finished');
-  // It shows: the terminal, not the prompt drawn on its own over it.
-  await expect(page.getByTestId('prompt-surface')).toHaveCount(0);
-  await expect(page.locator('.vp-under-surface')).toHaveCount(0);
-  await page.keyboard.type('git status\r');
-  await expect(cards.filter({ hasText: 'git status' })).toHaveCount(1);
-  // PowerShell keeps what a job writes: once it ended, that is asked for and becomes a
-  // background block, headed with the job's command.
-  const background = page.locator('[data-kind="background"]');
-  await expect(background).toHaveCount(1);
-  await expect(background.getByTestId('job-card-head')).toContainText(
-    '(sleep 1; echo build finished)',
-  );
-  await expect(background).toContainText('build finished');
-});
+for (const endedJobOutput of [false, true]) {
+  test(`PowerShell shows output of a background job where it comes, as a terminal does (ended output ${endedJobOutput ? 'on' : 'off'})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'needs a hardware keyboard');
+    await openPowerShell(page, endedJobOutput ? { endedJobOutput } : undefined);
+    const cards = page.getByTestId('block-card');
+    await page.keyboard.type('(sleep 1; echo build finished) &\r');
+    await expect(cards.filter({ hasText: 'echo build finished' })).toHaveCount(1);
+    await expect.poll(() => text(page)).toContain('build finished');
+    // It shows: the terminal, not the prompt drawn on its own over it.
+    await expect(page.getByTestId('prompt-surface')).toHaveCount(0);
+    await expect(page.locator('.vp-under-surface')).toHaveCount(0);
+    await page.keyboard.type('git status\r');
+    await expect(cards.filter({ hasText: 'git status' })).toHaveCount(1);
+    const background = page.locator('[data-kind="background"]');
+    if (!endedJobOutput) {
+      // Off by default: what an ended job wrote is not added to the terminal.
+      await page.keyboard.type('git status\r');
+      await expect(cards.filter({ hasText: 'git status' })).toHaveCount(2);
+      await expect(background).toHaveCount(0);
+      return;
+    }
+    // PowerShell keeps what a job writes: once it ended, that is asked for and becomes a
+    // background block, headed with the job's command.
+    await expect(background).toHaveCount(1);
+    await expect(background.getByTestId('job-card-head')).toContainText(
+      '(sleep 1; echo build finished)',
+    );
+    await expect(background).toContainText('build finished');
+  });
+}
 
 for (const platform of ['linux', 'windows'] as const) {
   test(`a running background job is pinned and can be stopped (${platform})`, async ({

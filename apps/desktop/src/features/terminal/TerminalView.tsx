@@ -88,6 +88,7 @@ import {
   nextSignal,
   parseJobOutput,
   parseJobs,
+  plainText,
   textLines,
   type Job,
   type JobStarter,
@@ -1539,10 +1540,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         );
         jobStarterRef.current = null;
         if (started.length > 0 || ended.length > 0) setJobs(tracker.running());
-        // PowerShell keeps what a job wrote: asked for at the prompt (this report's).
+        // PowerShell keeps what a job wrote: asked for at the prompt (this report's), if what an
+        // ended job wrote is to be a block.
         const session = sessionRef.current;
         const bound = promptEditorRef.current?.keys();
-        if (bound && session) {
+        if (bound && session && settingsRef.current.endedJobOutput) {
           for (const job of ended) {
             const keys = outputKeys(bound, job.id);
             if (keys === null) continue;
@@ -1565,7 +1567,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         const ended = jobsEndingRef.current.get(report.id);
         jobsEndingRef.current.delete(report.id);
         // A job that ended: what it wrote is a background block, headed with its command.
-        if (ended && report.text.trim() && layoutRef.current === 'blocks') {
+        const output = ended ? textLines(report.text) : [];
+        if (ended && output.length > 0 && layoutRef.current === 'blocks') {
           jobCardKeyRef.current -= 1;
           const card: Card = {
             key: jobCardKeyRef.current,
@@ -1577,8 +1580,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             startedAt: ended.startedAt,
             finishedAt: Date.now(),
             prompt: [],
-            output: textLines(report.text),
-            outputText: report.text,
+            output,
+            outputText: plainText(report.text),
             branch: null,
           };
           const next = [...cardsRef.current, card];

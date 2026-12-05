@@ -149,6 +149,92 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     [Console]::Write((__VpJobs))
   }
+  # On Windows, a job reads what programs write with the console's code page, which turns their
+  # UTF-8 into other characters (`➜` into `Γ₧£`): a line that is UTF-8 in that code page is read
+  # as UTF-8 again. A line with characters the code page does not have is left as it is.
+  $Global:__VpCodePages = @()
+  if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+    try {
+      $Global:__VpCodePages = @([Console]::OutputEncoding.CodePage, [Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage) |
+        Where-Object { $_ -ne 65001 } | Select-Object -Unique | ForEach-Object { [Text.Encoding]::GetEncoding($_) }
+    } catch {}
+  }
+  function Global:__VpUtf8([string]$s) {
+    if ($s -notmatch '[^\x00-\x7f]') { return $s }
+    foreach ($c in $Global:__VpCodePages) {
+      try {
+        $b = $c.GetBytes($s)
+        if ($c.GetString($b) -ceq $s) { return [Text.UTF8Encoding]::new($false, $true).GetString($b) }
+      } catch {}
+    }
+    $s
+  }
+  # What a job wrote, without writing anything to the console. Receive-Job keeps the order in
+  # which it was written, but plays a job's Write-Host, warnings, verbose and debug lines and
+  # progress onto the console as well (also with -Keep, each time): with any of them, the job's
+  # collections are read instead, one stream after the other.
+  function Global:__VpJobRecords($j) {
+    $jobs = @($j.ChildJobs)
+    if (-not $jobs.Count) { $jobs = @($j) }
+    $plays = $false
+    foreach ($c in $jobs) {
+      if ($c.Warning.Count -or $c.Verbose.Count -or $c.Debug.Count -or $c.Progress.Count -or
+          @($c.Information | Where-Object { $_.Tags -contains 'PSHOST' }).Count) { $plays = $true }
+    }
+    if (-not $plays) { return @(Receive-Job -Job $j -Keep *>&1) }
+    foreach ($c in $jobs) {
+      foreach ($l in $c.Output, $c.Error, $c.Warning, $c.Information, $c.Verbose, $c.Debug) {
+        $n = $l.Count
+        for ($i = 0; $i -lt $n; $i++) { $l[$i] }
+      }
+    }
+  }
+  # What a job wrote so far, as text (colours as SGR): what it wrote as it wrote it, what
+  # programs wrote to stderr too, PowerShell's errors (red) and warnings (yellow) by their
+  # message, Write-Host in its colours, and other objects as PowerShell formats them.
+  function Global:__VpJobText($j) {
+    $e = [char]27
+    $sgr = @{ Black = 30; DarkRed = 31; DarkGreen = 32; DarkYellow = 33; DarkBlue = 34; DarkMagenta = 35
+      DarkCyan = 36; Gray = 37; DarkGray = 90; Red = 91; Green = 92; Yellow = 93; Blue = 94; Magenta = 95
+      Cyan = 96; White = 97 }
+    $out = [Text.StringBuilder]::new()
+    $objects = [Collections.Generic.List[object]]::new()
+    $flush = {
+      if ($objects.Count) { [void]$out.Append(($objects | Out-String -Width 160).Trim("`r", "`n")).Append("`n") }
+      $objects.Clear()
+    }
+    foreach ($r in (__VpJobRecords $j)) {
+      $line = $null
+      $end = "`n"
+      if ($r -is [string]) { $line = __VpUtf8 $r }
+      elseif ($r -is [Management.Automation.ErrorRecord]) {
+        # What a program wrote to stderr is not an error of PowerShell's.
+        $line = if ("$($r.FullyQualifiedErrorId)" -like 'NativeCommandError*') { __VpUtf8 "$r" } else { "$e[31m$r$e[0m" }
+      }
+      elseif ($r -is [Management.Automation.WarningRecord]) { $line = "$e[33mWARNING: $($r.Message)$e[0m" }
+      elseif ($r -is [Management.Automation.VerboseRecord]) { $line = "$e[36mVERBOSE: $($r.Message)$e[0m" }
+      elseif ($r -is [Management.Automation.DebugRecord]) { $line = "$e[36mDEBUG: $($r.Message)$e[0m" }
+      elseif ($r -is [Management.Automation.InformationRecord]) {
+        $d = $r.MessageData
+        $line = if ($null -ne $d.Message) { [string]$d.Message } else { [string]$d }
+        $c = $sgr["$($d.ForegroundColor)"]
+        if ($c) { $line = "$e[${c}m$line$e[0m" }
+        if ($d.NoNewLine) { $end = '' }
+      }
+      else {
+        # Without what PowerShell adds to what comes back from a job.
+        if ($r.PSObject.Properties['RunspaceId']) {
+          $r = $r | Select-Object -Property * -ExcludeProperty RunspaceId, PSComputerName, PSShowComputerName, PSSourceJobInstanceId
+        }
+        $objects.Add($r)
+        continue
+      }
+      & $flush
+      [void]$out.Append($line).Append($end)
+    }
+    & $flush
+    $out.ToString() -replace "`r", ''
+  }
   # What a job wrote so far (PowerShell keeps it until Receive-Job fetches it; -Keep leaves it
   # to the job), its last 16 KB reported with the nonce.
   function Global:__VpOut([int[]]$h) {
@@ -156,7 +242,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     if ($null -eq $id) { return }
     $j = Get-Job -Id $id -ErrorAction Ignore
     if (-not $j) { return }
-    $o = try { (Receive-Job -Job $j -Keep *>&1 | Out-String -Width 256) -replace "`r", '' } catch { '' }
+    $o = try { __VpJobText $j } catch { '' }
     if ($o.Length -gt 16384) { $o = $o.Substring($o.Length - 16384) }
     $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
     [Console]::Write("$([char]27)]633;P;JobOutput=$n;$id;$(__VpEsc $o)$([char]7)")
