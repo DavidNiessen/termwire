@@ -4,16 +4,38 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { commands, type PlatformInfo } from './ipc';
 
-const FALLBACK: PlatformInfo = {
-  kind: 'linux',
-  mobile: false,
-  arch: 'unknown',
-  version: '0.0.0',
-  decorationLayout: null,
-  nativeDecorations: false,
-  localTerminal: false,
-  windowsBuild: null,
-};
+/** The kind of system the web view runs on, as its user agent says. */
+export function guessKind(ua: string): PlatformInfo['kind'] {
+  if (/iPhone|iPad/.test(ua)) return 'ios';
+  if (ua.includes('Android')) return 'android';
+  if (ua.includes('Mac')) return 'macos';
+  if (ua.includes('Windows')) return 'windows';
+  return 'linux';
+}
+
+/**
+ * What the platform is taken to be until the app reports it (the first frames): the system the
+ * web view says it runs on, so the window controls drawn meanwhile are already its own. See
+ * [`isPlatformGuess`].
+ */
+const GUESS: PlatformInfo = (() => {
+  const kind = guessKind(typeof navigator === 'undefined' ? '' : navigator.userAgent);
+  return {
+    kind,
+    mobile: kind === 'ios' || kind === 'android',
+    arch: 'unknown',
+    version: '0.0.0',
+    decorationLayout: null,
+    nativeDecorations: false,
+    localTerminal: false,
+    windowsBuild: null,
+  };
+})();
+
+/** `p` is the guess made before the app reported the platform (see [`usePlatform`]). */
+export function isPlatformGuess(p: PlatformInfo): boolean {
+  return p === GUESS;
+}
 
 export function usePlatform(): PlatformInfo {
   const { data } = useQuery({
@@ -21,7 +43,7 @@ export function usePlatform(): PlatformInfo {
     queryFn: () => commands.platformInfo(),
     staleTime: Infinity,
   });
-  return data ?? FALLBACK;
+  return data ?? GUESS;
 }
 
 /** `true` on macOS/iOS where the primary modifier is ⌘. */
