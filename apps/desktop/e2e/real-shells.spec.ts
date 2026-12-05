@@ -29,7 +29,30 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** Opens a local terminal and puts a real shell (through the bridge) in place of the fake one. */
-async function realShell(page: Page, shell: string, settings?: Record<string, unknown>) {
+/** What went to the shell (`>`) and what came from it (`<`), in order. */
+type ShellLog = { at: number; to: boolean; data: string }[];
+let shellLog: ShellLog | null = null;
+
+// A test that failed has the shell's input and output attached, to tell what the shell did.
+// Playwright reads which fixtures a hook needs from its first parameter: none here.
+// eslint-disable-next-line no-empty-pattern
+test.afterEach(async ({}, testInfo) => {
+  const log = shellLog;
+  shellLog = null;
+  if (!log || testInfo.status === testInfo.expectedStatus) return;
+  const body = log
+    .map((e) => `${String(e.at).padStart(6)} ${e.to ? '>' : '<'} ${JSON.stringify(e.data)}`)
+    .join('\n');
+  await testInfo.attach('shell-io.txt', { body, contentType: 'text/plain' });
+});
+
+async function realShell(
+  page: Page,
+  shell: string,
+  log: ShellLog,
+  settings?: Record<string, unknown>,
+) {
+  const start = Date.now();
   await page.goto('/?platform=linux&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
@@ -74,6 +97,7 @@ async function realShell(page: Page, shell: string, settings?: Record<string, un
     const lines = pending.split('\n');
     pending = lines.pop() ?? '';
     const out = lines.map((l) => decoder.write(Buffer.from(l, 'base64'))).join('');
+    if (out) log.push({ at: Date.now() - start, to: false, data: out });
     if (out)
       void page
         .evaluate(
@@ -83,6 +107,7 @@ async function realShell(page: Page, shell: string, settings?: Record<string, un
         .catch(() => undefined);
   });
   await page.exposeFunction('__toShell', (keys: string) => {
+    log.push({ at: Date.now() - start, to: true, data: keys });
     child.stdin.write(`${JSON.stringify({ keys })}\n`);
   });
   await page.evaluate(() => {
@@ -110,7 +135,14 @@ for (const shell of ['bash', 'zsh', 'fish']) {
     }) => {
       test.skip(isMobile, 'needs a hardware keyboard');
       test.skip(!installed(shell), `${shell} is not installed`);
-      const child = await realShell(page, shell, endedJobOutput ? { endedJobOutput } : undefined);
+      const log: ShellLog = [];
+      shellLog = log;
+      const child = await realShell(
+        page,
+        shell,
+        log,
+        endedJobOutput ? { endedJobOutput } : undefined,
+      );
       try {
         const cards = page.getByTestId('block-card');
         const kinds = () =>
