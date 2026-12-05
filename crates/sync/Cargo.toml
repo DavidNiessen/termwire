@@ -19,7 +19,7 @@ cloud-inventory = { path = "../cloud-inventory" }
 async-trait = "0.1"
 base64 = "0.22"
 # Pairing channel: per-direction AEAD frames after the SPAKE2 handshake.
-chacha20poly1305 = "0.10"
+chacha20poly1305 = "0.11"
 gix = { version = "0.91", default-features = false, features = ["sha1"] }
 # Indexing received packs (the same version gix uses; `streaming-input` adds the writer).
 gix-pack = { version = "0.78", default-features = false, features = ["sha1", "streaming-input"] }
