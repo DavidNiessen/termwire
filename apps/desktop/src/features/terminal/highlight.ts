@@ -14,6 +14,10 @@ export interface Rule {
   color: string;
 }
 
+/**
+ * The built-in rules, from the most general to the most specific: where matches overlap, the
+ * later rule wins (a UUID is not a hash, a MAC address is not an IPv6 one).
+ */
 export const DEFAULT_RULES: Rule[] = [
   {
     re: /\b(error|err|fatal|failed|failure|critical|panic|denied|refused|exception)\b/gi,
@@ -25,20 +29,20 @@ export const DEFAULT_RULES: Rule[] = [
     color: '#5fd69b',
   },
   { re: /\b(debug|trace|verbose)\b/gi, color: '#8a8aa3' },
-  // HTTP status codes after a protocol or "status".
-  { re: /(?<=\bHTTP\/[\d.]+\s|\bstatus[=: ]\s?)[45]\d\d\b/gi, color: '#f2687a' },
-  { re: /(?<=\bHTTP\/[\d.]+\s|\bstatus[=: ]\s?)[23]\d\d\b/gi, color: '#5fd69b' },
+  // Commit hashes and digests (with at least one letter and one digit).
+  { re: /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,64}\b/g, color: '#f0a8e6' },
+  { re: /\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b/gi, color: '#6f9cff' },
+  { re: /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?(?::\d+)?\b/g, color: '#6f9cff' },
+  { re: /\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, color: '#5fd6e3' },
+  { re: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, color: '#5fd6e3' },
   // ISO dates and times.
   {
     re: /\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g,
     color: '#b9a3ff',
   },
-  { re: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, color: '#5fd6e3' },
-  { re: /\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, color: '#5fd6e3' },
-  { re: /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?(?::\d+)?\b/g, color: '#6f9cff' },
-  { re: /\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b/gi, color: '#6f9cff' },
-  // Commit hashes and digests (with at least one letter and one digit).
-  { re: /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,64}\b/g, color: '#f0a8e6' },
+  // HTTP status codes after a protocol or "status".
+  { re: /(?<=\bHTTP\/[\d.]+\s|\bstatus[=: ]\s?)[45]\d\d\b/gi, color: '#f2687a' },
+  { re: /(?<=\bHTTP\/[\d.]+\s|\bstatus[=: ]\s?)[23]\d\d\b/gi, color: '#5fd69b' },
 ];
 
 /** Compiles the user's rules, skipping invalid ones. */

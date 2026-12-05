@@ -73,4 +73,20 @@ describe('output highlighting', () => {
     const found = await matchesOf('\x1b[32mVITE\x1b[39m ready', own);
     expect(found).toEqual([{ text: 'VITE', color: '#123456' }]);
   });
+
+  it('colours UUIDs and MAC addresses whole, not as hashes or IPv6 addresses', async () => {
+    expect(await matchesOf('id 123e4567-e89b-12d3-a456-426614174000')).toEqual([
+      { text: '123e4567-e89b-12d3-a456-426614174000', color: '#5fd6e3' },
+    ]);
+    expect(await matchesOf('ether 02:42:ac:11:00:02')).toEqual([
+      { text: '02:42:ac:11:00:02', color: '#5fd6e3' },
+    ]);
+    // Each on its own still is one.
+    expect(await matchesOf('commit 7f3a2c1 from fe80:0:0:0:1:2:3:4')).toEqual(
+      expect.arrayContaining([
+        { text: '7f3a2c1', color: '#f0a8e6' },
+        { text: 'fe80:0:0:0:1:2:3:4', color: '#6f9cff' },
+      ]),
+    );
+  });
 });
