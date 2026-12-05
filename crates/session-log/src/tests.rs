@@ -437,3 +437,47 @@ fn rekeyed_logs_read_back_identically() {
     assert_eq!(chunks as usize, records(&file).1.len() - 1);
     LogReader::open_recovering(Cursor::new(&out), &new, id).unwrap();
 }
+
+#[test]
+fn logs_tell_whether_they_showed_anything() {
+    let reads = |file: &[u8], id: LogId| {
+        LogReader::open_recovering(Cursor::new(file), &key(), id)
+            .unwrap()
+            .has_visible_output()
+            .unwrap()
+    };
+    let id = LogId::new();
+    let full = sample(id);
+    assert!(reads(&full, id));
+
+    // A shell closed before it printed anything: the terminal set up, resized, titled.
+    let id = LogId::new();
+    let mut w =
+        LogWriter::create(Vec::new(), &key(), id, &header(), WriterOptions::default()).unwrap();
+    w.output_at(ms(0), b"\x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[H")
+        .unwrap();
+    w.resize_at(ms(10), 120, 30).unwrap();
+    w.output_at(ms(20), b"\x1b]0;powershell\x07\r\n  \x1b[?25h")
+        .unwrap();
+    assert!(!w.has_visible_output());
+    let (empty, _) = w.finish().unwrap();
+    assert!(!reads(&empty, id));
+
+    // Text later on counts, also in a log whose end is missing.
+    let id = LogId::new();
+    let mut crashed = Vec::new();
+    let mut w = LogWriter::create(
+        &mut crashed,
+        &key(),
+        id,
+        &header(),
+        WriterOptions::default(),
+    )
+    .unwrap();
+    w.output_at(ms(0), b"\x1b[2J").unwrap();
+    w.output_at(ms(5), b"PS C:\\> ").unwrap();
+    assert!(w.has_visible_output());
+    w.flush().unwrap();
+    drop(w);
+    assert!(reads(&crashed, id));
+}

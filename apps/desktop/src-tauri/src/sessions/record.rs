@@ -2,11 +2,13 @@
 //! Per-session side channels: encrypted session logs, shell-integration tracking and command
 //! history. Failures here never interrupt the terminal session.
 //!
-//! A log is added to the index when its session starts (without an end), so it is listed, can
-//! be opened while it is recorded and is found again if the app quits or crashes before the
-//! session ends (see [`crate::commands::logs::reconcile_index`]). Buffered output is sealed
-//! into the file every few seconds even while the session is idle, and the end is saved when
-//! the session ends.
+//! A log is added to the index (without an end) once its session shows something, so it is
+//! listed, can be opened while it is recorded and is found again if the app quits or crashes
+//! before the session ends (see [`crate::commands::logs::reconcile_index`]). Buffered output
+//! is sealed into the file every few seconds even while the session is idle, and the end is
+//! saved when the session ends. A session that showed nothing (only escape sequences and
+//! whitespace, see [`session_log::VisibleText`]) is never listed, and its file is deleted when
+//! it ends.
 
 use crate::commands::complete::CompletionState;
 use crate::commands::logs::{
@@ -52,6 +54,8 @@ struct Inner {
     started_at: i64,
     parser: ShellIntegrationParser,
     history: Vec<String>,
+    /// Added to the index (at the first visible output).
+    listed: bool,
     finished: bool,
 }
 
@@ -80,11 +84,9 @@ impl Recorder {
             started_at,
             parser: ShellIntegrationParser::with_nonce(nonce),
             history: Vec::new(),
+            listed: false,
             finished: false,
         };
-        if inner.writer.is_some() {
-            inner.index_start();
-        }
         let recording = inner.writer.is_some();
         let inner = Arc::new(Mutex::new(inner));
         if recording {
@@ -189,23 +191,20 @@ impl Inner {
     }
 
     /// Lists the log as recording.
-    fn index_start(&self) {
+    fn index_start(&mut self) {
+        self.listed = true;
         let state = self.app.state::<AppState>();
         let saved = state.with_vault(|v| {
             let mut idx = load_index(v)?;
-            match idx.logs.iter_mut().find(|m| m.id == self.id) {
-                // Found by the index repair between creating the file and getting here.
-                Some(m) => {
-                    m.ended_at = None;
-                    m.bytes = 0;
-                }
-                None => idx.logs.push(self.metadata(None, 0)),
+            // The index repair leaves logs being recorded alone, so it is not there yet.
+            if !idx.logs.iter().any(|m| m.id == self.id) {
+                idx.logs.push(self.metadata(None, 0));
             }
             save_index(v, &idx)
         });
         match saved {
             Ok(()) => notify_changed(&self.app),
-            // The index repair adds it when the log is listed next.
+            // Listed when the session ends (see `finish`).
             Err(e) => tracing::warn!(error = %e, "could not list a new session log"),
         }
     }
@@ -217,6 +216,14 @@ impl Inner {
         if let Some(w) = self.writer.as_mut() {
             let _ = w.output(data);
             let _ = w.poll_flush();
+        }
+        if !self.listed
+            && self
+                .writer
+                .as_ref()
+                .is_some_and(LogWriter::has_visible_output)
+        {
+            self.index_start();
         }
         for ev in self.parser.feed(data) {
             match ev {
@@ -250,13 +257,21 @@ impl Inner {
         let state = self.app.state::<AppState>();
         let logs = self.app.state::<LogState>();
         let dir = logs_dir(&state);
+        let path = log_path(&dir, self.id);
         let had_log = self.writer.is_some();
-        if let Some(w) = self.writer.take()
-            && let Err(e) = w.finish()
-        {
-            tracing::warn!(error = %e, "could not end a session log");
+        let keep = self
+            .writer
+            .as_ref()
+            .is_some_and(LogWriter::has_visible_output);
+        if let Some(w) = self.writer.take() {
+            if !keep {
+                drop(w);
+                let _ = std::fs::remove_file(&path);
+            } else if let Err(e) = w.finish() {
+                tracing::warn!(error = %e, "could not end a session log");
+            }
         }
-        let bytes = std::fs::metadata(log_path(&dir, self.id)).map_or(0, |m| m.len());
+        let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
         let history = std::mem::take(&mut self.history);
         let retention =
             crate::prefs::load::<LoggingPrefs>(&self.app, crate::prefs::LOGGING).retention();
@@ -264,12 +279,13 @@ impl Inner {
             if had_log {
                 let mut idx = load_index(v)?;
                 let ended_at = Some(now_ms());
-                match idx.logs.iter_mut().find(|m| m.id == self.id) {
-                    Some(m) => {
-                        m.ended_at = ended_at;
-                        m.bytes = bytes;
-                    }
-                    None => idx.logs.push(self.metadata(ended_at, bytes)),
+                if !keep {
+                    idx.logs.retain(|m| m.id != self.id);
+                } else if let Some(m) = idx.logs.iter_mut().find(|m| m.id == self.id) {
+                    m.ended_at = ended_at;
+                    m.bytes = bytes;
+                } else {
+                    idx.logs.push(self.metadata(ended_at, bytes));
                 }
                 logs.stop(self.id);
                 apply_retention(&mut idx, &dir, &logs.recording(), &retention);
@@ -287,8 +303,8 @@ impl Inner {
             Ok(())
         });
         if had_log {
-            // If the vault was locked first, the index repair saves the end when the logs are
-            // listed next.
+            // If the vault was locked first, the index repair saves the end (or drops the
+            // entry of a deleted log) when the logs are listed next.
             logs.stop(self.id);
             if saved.is_ok() {
                 notify_changed(&self.app);

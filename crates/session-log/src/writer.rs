@@ -5,6 +5,7 @@ use crate::LogError;
 use crate::cast::{CastEvent, CastHeader, EventKind, Utf8Stream, micros_to_secs};
 use crate::format::{KIND_DATA, KIND_END, KIND_HEADER, LogSummary, preamble, seal_chunk};
 use crate::meta::LogId;
+use crate::visible::VisibleText;
 use std::io::Write;
 use std::time::{Duration, Instant};
 use term_intel::ShellIntegrationParser;
@@ -60,6 +61,7 @@ pub struct LogWriter<W: Write> {
     out_utf8: Utf8Stream,
     in_utf8: Utf8Stream,
     summary: LogSummary,
+    visible: VisibleText,
 }
 
 impl<W: Write> LogWriter<W> {
@@ -92,6 +94,7 @@ impl<W: Write> LogWriter<W> {
             out_utf8: Utf8Stream::default(),
             in_utf8: Utf8Stream::default(),
             summary: LogSummary::default(),
+            visible: VisibleText::default(),
         })
     }
 
@@ -134,6 +137,13 @@ impl<W: Write> LogWriter<W> {
         self.sensitive || self.prompt.password_prompt_active()
     }
 
+    /// Whether the output recorded so far showed any text (see [`VisibleText`]). A log
+    /// without it has nothing to show and need not be kept.
+    #[must_use]
+    pub fn has_visible_output(&self) -> bool {
+        self.visible.seen()
+    }
+
     /// Turns input recording on or off.
     pub fn set_record_input(&mut self, record: bool) {
         self.opts.record_input = record;
@@ -147,6 +157,7 @@ impl<W: Write> LogWriter<W> {
     /// Records terminal output at `t` since the start (clamped to be monotonic).
     pub fn output_at(&mut self, t: Duration, data: &[u8]) -> Result<(), LogError> {
         self.prompt.feed_with(data, |_| {});
+        self.visible.feed(data);
         for piece in data.chunks(MAX_EVENT_BYTES) {
             let text = self.out_utf8.decode(piece);
             if !text.is_empty() {

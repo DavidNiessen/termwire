@@ -103,6 +103,16 @@ fn millis(t: std::time::SystemTime) -> Option<i64> {
         .and_then(|d| i64::try_from(d.as_millis()).ok())
 }
 
+/// Whether the log at `path` opens with `key` and its output showed no text, only escape
+/// sequences and whitespace (see [`session_log::VisibleText`]). A log that cannot be read is
+/// not taken for empty.
+fn shows_nothing(path: &Path, key: &vault::SymmetricKey, id: LogId) -> bool {
+    std::fs::File::open(path)
+        .ok()
+        .and_then(|f| LogReader::open_recovering(std::io::BufReader::new(f), key, id).ok())
+        .is_some_and(|r| matches!(r.has_visible_output(), Ok(false)))
+}
+
 /// Repairs the index after sessions that did not end cleanly (the app quit or crashed, or
 /// the vault locked before the end was saved), and adds logs that are missing from it.
 ///
@@ -110,6 +120,8 @@ fn millis(t: std::time::SystemTime) -> Option<i64> {
 ///   file was last written; one whose file is gone is removed from the index.
 /// * With `key`, every log file in `dir` that is not in the index and opens with `key` (so it
 ///   belongs to this vault) is added, labelled with the title it was recorded under.
+/// * With `key`, such logs whose session showed nothing (see [`shows_nothing`]) are deleted
+///   instead, as a session that ends cleanly does with its log.
 ///
 /// Returns whether the index changed.
 pub fn reconcile_index(
@@ -125,9 +137,14 @@ pub fn reconcile_index(
             return true;
         }
         changed = true;
-        let Ok(meta) = std::fs::metadata(log_path(dir, m.id)) else {
+        let path = log_path(dir, m.id);
+        let Ok(meta) = std::fs::metadata(&path) else {
             return false;
         };
+        if key.is_some_and(|k| shows_nothing(&path, k, m.id)) {
+            let _ = std::fs::remove_file(&path);
+            return false;
+        }
         m.bytes = meta.len();
         m.ended_at = Some(
             meta.modified()
@@ -167,7 +184,11 @@ pub fn reconcile_index(
         let Ok(meta) = std::fs::metadata(&path) else {
             continue;
         };
-        let header = reader.header();
+        let header = reader.header().clone();
+        if matches!(reader.has_visible_output(), Ok(false)) {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
         let modified = meta.modified().ok().and_then(millis);
         let started_at = header
             .timestamp
@@ -180,7 +201,6 @@ pub fn reconcile_index(
             kind: None,
             host_label: header
                 .title
-                .clone()
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| "Unknown session".to_owned()),
             started_at,
@@ -219,7 +239,7 @@ pub fn apply_retention(
     delete.len()
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LogIndex {
     pub logs: Vec<LogMetadata>,
 }
@@ -752,6 +772,16 @@ mod tests {
     use super::*;
 
     fn write_log(dir: &Path, key: &vault::SymmetricKey, title: &str, finish: bool) -> LogId {
+        write_log_of(dir, key, title, b"hello\r\n", finish)
+    }
+
+    fn write_log_of(
+        dir: &Path,
+        key: &vault::SymmetricKey,
+        title: &str,
+        output: &[u8],
+        finish: bool,
+    ) -> LogId {
         let id = LogId::new();
         let file = std::fs::File::create(log_path(dir, id)).unwrap();
         let mut header = session_log::CastHeader::new(80, 24, Some(1_700_000_000));
@@ -764,7 +794,7 @@ mod tests {
             session_log::WriterOptions::default(),
         )
         .unwrap();
-        w.output(b"hello\r\n").unwrap();
+        w.output(output).unwrap();
         w.flush().unwrap();
         if finish {
             w.finish().unwrap();
@@ -829,6 +859,41 @@ mod tests {
             None,
             "laptop"
         ));
+    }
+
+    #[test]
+    fn logs_left_behind_that_showed_nothing_are_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = vault::SymmetricKey::generate().unwrap();
+        // ConPTY setting up a terminal whose shell was closed before it printed anything.
+        let nothing = b"\x1b[?9001h\x1b[?1004h\x1b[2J\x1b[H\x1b]0;powershell\x07\r\n";
+        let listed = write_log_of(dir.path(), &key, "pwsh", nothing, false);
+        let orphan = write_log_of(dir.path(), &key, "pwsh", nothing, true);
+        let shown = write_log(dir.path(), &key, "pwsh", false);
+        let live = write_log_of(dir.path(), &key, "pwsh", nothing, false);
+        let mut idx = LogIndex {
+            logs: vec![meta(listed, None), meta(shown, None), meta(live, None)],
+        };
+        let recording = HashSet::from([live]);
+        // Without the key they cannot be read, so they are kept.
+        let mut without_key = idx.clone();
+        reconcile_index(&mut without_key, dir.path(), &recording, None, "laptop");
+        assert_eq!(without_key.logs.len(), 3);
+        assert!(log_path(dir.path(), listed).exists());
+
+        assert!(reconcile_index(
+            &mut idx,
+            dir.path(),
+            &recording,
+            Some(&key),
+            "laptop"
+        ));
+        let ids: Vec<LogId> = idx.logs.iter().map(|m| m.id).collect();
+        assert_eq!(ids, [shown, live]);
+        assert!(!log_path(dir.path(), listed).exists());
+        assert!(!log_path(dir.path(), orphan).exists());
+        // A session being recorded may still show something.
+        assert!(log_path(dir.path(), live).exists());
     }
 
     #[test]

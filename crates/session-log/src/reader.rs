@@ -237,6 +237,21 @@ impl<R: Read> LogReader<R> {
         Ok(self.stats)
     }
 
+    /// Whether the output showed any text (see [`crate::VisibleText`]), reading up to the
+    /// first that did.
+    pub fn has_visible_output(mut self) -> Result<bool, LogError> {
+        let mut visible = crate::VisibleText::default();
+        while let Some(e) = self.next_event()? {
+            if e.kind == EventKind::Output {
+                visible.feed(e.data.as_bytes());
+                if visible.seen() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Case-insensitive search over the output text, with escape sequences stripped. Returns
     /// at most [`MAX_MATCHES`] lines.
     pub fn search(mut self, query: &str) -> Result<Vec<Match>, LogError> {
