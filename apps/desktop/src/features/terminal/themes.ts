@@ -330,7 +330,14 @@ function look(id: string | null | undefined, app: ThemeDef): Look {
     colors.background = bg;
     backdrop = bg;
   } else {
-    colors.background = '#00000000';
+    const tint = pulse || !ownBg ? app.colors.bg.slice(0, 7) : ownBg.slice(0, 7);
+    // See-through, in about the colour that shows: xterm measures text contrast against it
+    // (black would have it lighten text on a light backdrop), and blends dim text into it.
+    const behind =
+      mode === 'transparent'
+        ? app.colors.bg.slice(0, 7)
+        : mix(app.colors.bg.slice(0, 7), mix(tint, '#000000', 0.18), app.terminal.opacity);
+    colors.background = `${behind.slice(0, 7)}00`;
     backdrop =
       mode === 'transparent'
         ? 'transparent'

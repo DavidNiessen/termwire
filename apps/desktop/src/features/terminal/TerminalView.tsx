@@ -3121,8 +3121,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     return {
       palette: palette(th),
       foreground: solidColor(th.foreground) ?? 'var(--text)',
-      // The default background can be see-through (the backdrop shows): inverse text uses
-      // the app's background then.
+      // A see-through background holds about the colour that shows through it: inverse text
+      // uses that.
       background: solidColor(th.background) ?? 'var(--bg)',
     };
   }, [themeId, appTheme]);

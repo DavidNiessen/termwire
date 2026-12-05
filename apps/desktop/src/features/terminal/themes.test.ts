@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { BUILTIN_THEMES, defaultTheme } from '@/features/appearance/builtins';
+import { luminance } from '@/features/appearance/color';
 
 import { TERMINAL_THEMES, minimumContrast, terminalBackdrop, themeColors } from './themes';
 
@@ -27,7 +28,8 @@ describe('terminal theme colours', () => {
 
   it('keeps the default look: see-through Pulse in the accent colour', () => {
     const c = themeColors(null, dark);
-    expect(c.background).toBe('#00000000');
+    // See-through, in about the colour behind it (the app background, darkened by the tint).
+    expect(c.background).toBe('#0c0b1100');
     expect(c.cursor).toBe('#b3a6ff');
     expect(c.cursorAccent).toBe('#0d0c12');
     expect(terminalBackdrop(null, dark)).toBe(
@@ -44,6 +46,15 @@ describe('terminal theme colours', () => {
     expect(minimumContrast('dracula', dark)).toBe(1);
   });
 
+  it('measures contrast against what shows through a see-through backdrop', () => {
+    // A light theme with a tinted terminal: xterm must darken faint text, not lighten it as it
+    // would against black.
+    const tinted = { ...light, terminal: { ...light.terminal, backdrop: 'tinted' as const } };
+    const bg = themeColors(null, tinted).background ?? '';
+    expect(bg).toMatch(/^#[0-9a-f]{6}00$/);
+    expect(luminance(bg.slice(0, 7))).toBeGreaterThan(0.6);
+  });
+
   it("uses a theme's own palette and cursor", () => {
     const graphite = BUILTIN_THEMES.find((t) => t.id === 'graphite')!;
     expect(themeColors(null, graphite).background).toBe('#1f1f1f');
@@ -54,7 +65,7 @@ describe('terminal theme colours', () => {
       ...graphite,
       terminal: { ...graphite.terminal, backdrop: 'transparent' as const },
     };
-    expect(themeColors(null, clear).background).toBe('#00000000');
+    expect(themeColors(null, clear).background).toBe('#1f1f1f00');
     expect(terminalBackdrop(null, clear)).toBe('transparent');
   });
 });
