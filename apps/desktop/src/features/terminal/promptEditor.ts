@@ -144,6 +144,15 @@ export interface PromptEditor {
    * waits); after Enter, the command sent (without a caret) until the shell shows it itself.
    */
   view: () => EditorView | null;
+  /**
+   * What the prompt shows, wherever it is drawn (block rendering draws it on its own, not on
+   * the terminal's cells): the command edited, its caret and selection; while the prompt is
+   * being drawn, an empty command; after Enter, the command sent (`sent`, without a caret)
+   * until the next prompt.
+   */
+  surface: () => SurfaceView | null;
+  /** Selects from offset `anchor` to `focus` (a click or a drag); `false` when nothing is edited. */
+  selectRange: (anchor: number, focus: number) => boolean;
   /** The selected part of the command edited (made with `selectKey`), as offsets. */
   selection: () => { anchor: number; focus: number } | null;
   /** Drops that selection. */
@@ -154,6 +163,16 @@ export interface PromptEditor {
   /** The session ended: the line drawn goes, and nothing is edited until the next prompt. */
   end: () => void;
   dispose: () => void;
+}
+
+/** What the prompt shows (see `PromptEditor.surface`). */
+export interface SurfaceView {
+  text: string;
+  /** `null` once the command was sent. */
+  cursor: number | null;
+  selection: { anchor: number; focus: number } | null;
+  /** The command was sent (it shows until the next prompt, or until its output does). */
+  sent: boolean;
 }
 
 /** What the input box shows (see `PromptEditor.view`). */
@@ -288,6 +307,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let sent: { text: string; from: IMarker | null; open: boolean } | null = null;
   /** What goes into the line when editing starts (a command given up, what was typed ahead). */
   let restore: string | null = null;
+  /** The command sent last, until the next prompt (see `surface`). */
+  let lastSent: string | null = null;
   /** A drawing of the line is queued. */
   let drawQueued = false;
   /** The shell's integration said that its console paints the screen (`;paints`). */
@@ -530,6 +551,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           anchor = null;
           sent?.from?.dispose();
           sent = null;
+          lastSent = null;
           state = 'prompt';
           reported = false;
           takeLate = false;
@@ -797,6 +819,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         timer: setTimeout(() => dropEcho(), ECHO_MS),
       };
     }
+    lastSent = text;
     sendCommand(text);
     deps.onSubmit?.(text);
     deps.onChange?.();
@@ -907,6 +930,29 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       }
       return null;
     },
+    surface: () => {
+      if (state === 'editing' || state === 'taking') {
+        return {
+          text: editor.text,
+          cursor: editor.cursor,
+          selection: state === 'editing' ? editor.selection() : null,
+          sent: false,
+        };
+      }
+      // The prompt is being drawn (its editor was reported): what is restored comes into it.
+      if (state === 'prompt' && reported) {
+        const text = `${editor.text}${restore ?? ''}`;
+        return { text, cursor: text.length, selection: null, sent: false };
+      }
+      if (lastSent !== null) return { text: lastSent, cursor: null, selection: null, sent: true };
+      return null;
+    },
+    selectRange: (a, f) => {
+      if (state !== 'editing') return false;
+      editor.selectRange(a, f);
+      deps.onChange?.();
+      return true;
+    },
     selection: () => (state === 'editing' ? editor.selection() : null),
     deselect: () => editor.deselect(),
     state: () => state,
@@ -926,6 +972,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       carry = '';
       sent?.from?.dispose();
       sent = null;
+      lastSent = null;
       editor.reset();
       dropEcho();
       drop(anchor);

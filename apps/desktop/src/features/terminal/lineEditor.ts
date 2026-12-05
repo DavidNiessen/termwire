@@ -92,6 +92,17 @@ export class LineEditor {
     this.anchor = null;
   }
 
+  /**
+   * Selects from offset `anchor` to `focus`, where the cursor goes (a click or a drag with the
+   * mouse; the same offsets select nothing and only move the cursor).
+   */
+  selectRange(anchor: number, focus: number): void {
+    const clamp = (n: number) => Math.max(0, Math.min(n, this.text.length));
+    this.cursor = clamp(focus);
+    this.anchor = clamp(anchor) === this.cursor ? null : clamp(anchor);
+    this.goal = null;
+  }
+
   /** Empties the line (Ctrl+C, a command sent). */
   reset(): void {
     this.text = '';

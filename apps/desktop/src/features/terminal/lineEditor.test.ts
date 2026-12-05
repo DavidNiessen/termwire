@@ -128,6 +128,17 @@ describe('LineEditor', () => {
 });
 
 describe('LineEditor selection', () => {
+  it('selects between two offsets with the mouse, or only moves the cursor', () => {
+    const r = typed('echo hello');
+    r.e.selectRange(5, 99);
+    expect(r.e.selection()).toEqual({ anchor: 5, focus: 10 });
+    r.e.feed('X');
+    expect(r.e.text).toBe('echo X');
+    r.e.selectRange(2, 2);
+    expect(r.e.selection()).toBeNull();
+    expect(r.e.cursor).toBe(2);
+  });
+
   it('selects with the keys the app sends, and typing or Backspace replaces what is selected', () => {
     let r = typed(`echo hello${selectKey('char', -1)}${selectKey('char', -1)}`);
     expect(r.e.selection()).toEqual({ anchor: 10, focus: 8 });
