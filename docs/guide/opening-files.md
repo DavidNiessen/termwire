@@ -50,10 +50,17 @@ Recognised forms include:
 | MSBuild and C#          | `file(12,5)`                                                  |
 | Python tracebacks       | `File "x.py", line 12`                                        |
 | A name in the directory | `README.md`, `LICENSE`, `.gitignore`, `tests`, `my notes.txt` |
+| A path through a folder | `src/LICENSE` when `src` is a folder there                    |
 
-The last form covers `ls`, `dir` and `Get-ChildItem` listings: any file or folder in the terminal's working directory is a link where its name appears in the output, including dotfiles, names without an extension and names with spaces. Quotes, brackets and the marks `ls -F` adds (`tests/`, `run.sh*`) are not part of the name. Names that a listing of another directory prints (`ls src`) are looked up in the working directory as well, so they are only links if a file of that name is there too. With [shell integration](/guide/shell-integration), the directory is read again after each command, so a file a command just created is a link too.
+The last two forms cover `ls`, `dir` and `Get-ChildItem` listings: any file or folder in the directory is a link where its name appears in the output, including dotfiles, names without an extension and names with spaces. Quotes, brackets and the marks `ls -F` adds (`tests/`, `run.sh*`) are not part of the name.
 
-In [command blocks](/guide/command-blocks), names are resolved from the directory the command ran in.
+The directory is the one a listing lists. With [shell integration](/guide/shell-integration), Termwire knows the command each line of output came from and where it ran:
+
+- `ls src`, `dir C:\src` or `Get-ChildItem -Path src` lists `src`, so its names are looked up there.
+- `ls -R`, `ls src docs` and `Get-ChildItem` print a header above each folder's names (`src/sub:`, `Directory: C:\src`), so the names under it are looked up in that folder.
+- Other output is read in the directory its command ran in, even after a later `cd`.
+
+A command line is read as a listing for `ls` and its relatives (`ll`, `la`, `dir`, `eza`, `exa`, `lsd`) and for `Get-ChildItem` (`gci`), also behind `sudo` or piped into a filter such as `head` or `grep`. When the shell decides what is listed (`ls src/*`, `ls $DIR`), names are looked up where the command ran. The directories are read again after each command, so a file a command just created is a link too.
 
 **Settings → Editor → File names in terminals** chooses **Ctrl/⌘ + click** (the default), a plain **Click**, or **Off**.
 
