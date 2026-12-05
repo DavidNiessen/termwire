@@ -4,14 +4,66 @@
  * UUIDs, hashes and HTTP status codes in newly written lines, plus the user's own rules, using
  * xterm decorations (the output stream itself is never modified). Text a program coloured itself
  * keeps its colours: only the user's own rules colour it.
+ *
+ * The built-in rules are drawn in the ANSI colours of the terminal's colour scheme (errors in its
+ * red, warnings in its yellow, …), so they look at home in every scheme, light or dark, and follow
+ * it when it changes (see `recolourHighlights`). The user's own rules keep the colour they chose.
  */
-import type { IDecoration, Terminal } from '@xterm/xterm';
+import type { IDecoration, ITheme, Terminal } from '@xterm/xterm';
 
+import { palette } from './blockView/snapshot';
+import { solidColor } from './inputHighlight';
 import type { HighlightRule } from './settings';
+
+/** The 16 ANSI colours of a colour scheme, in palette order. */
+export const ANSI_COLOURS = [
+  'black',
+  'red',
+  'green',
+  'yellow',
+  'blue',
+  'magenta',
+  'cyan',
+  'white',
+  'brightBlack',
+  'brightRed',
+  'brightGreen',
+  'brightYellow',
+  'brightBlue',
+  'brightMagenta',
+  'brightCyan',
+  'brightWhite',
+] as const satisfies readonly (keyof ITheme)[];
+
+/** One of the colour scheme's ANSI colours, by name. */
+export type AnsiColour = (typeof ANSI_COLOURS)[number];
+
+/**
+ * The colour a rule draws its matches in: one of the colour scheme's ANSI colours (the built-in
+ * rules), or an explicit `#rrggbb` (the user's own rules).
+ */
+export type HighlightColour = AnsiColour | `#${string}`;
 
 export interface Rule {
   re: RegExp;
-  color: string;
+  color: HighlightColour;
+}
+
+/** Whether `c` names a colour of the scheme (rather than being one). */
+export function isAnsiColour(c: string): c is AnsiColour {
+  return (ANSI_COLOURS as readonly string[]).includes(c);
+}
+
+/** xterm's own ANSI colours, for a scheme that leaves one out. */
+const XTERM_ANSI = palette({}).slice(0, ANSI_COLOURS.length);
+
+/**
+ * The `#rrggbb` colour `c` is drawn in with colour scheme `scheme` (the terminal's colours, see
+ * `themeColors`): an ANSI colour is the scheme's, or xterm's own when the scheme has none.
+ */
+export function resolveHighlightColour(c: HighlightColour, scheme: ITheme): string {
+  if (!isAnsiColour(c)) return c;
+  return solidColor(scheme[c]) ?? XTERM_ANSI[ANSI_COLOURS.indexOf(c)] ?? '#888888';
 }
 
 /**
@@ -21,35 +73,35 @@ export interface Rule {
 export const DEFAULT_RULES: Rule[] = [
   {
     re: /\b(error|err|fatal|failed|failure|critical|panic|denied|refused|exception)\b/gi,
-    color: '#f2687a',
+    color: 'red',
   },
-  { re: /\b(warn|warning|deprecated|timeout|timed out)\b/gi, color: '#f4c15c' },
+  { re: /\b(warn|warning|deprecated|timeout|timed out)\b/gi, color: 'yellow' },
   {
     re: /\b(info|notice|ok|success|succeeded|done|passed|active \(running\))\b/gi,
-    color: '#5fd69b',
+    color: 'green',
   },
-  { re: /\b(debug|trace|verbose)\b/gi, color: '#8a8aa3' },
+  { re: /\b(debug|trace|verbose)\b/gi, color: 'brightBlack' },
   // Commit hashes and digests (with at least one letter and one digit).
-  { re: /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,64}\b/g, color: '#f0a8e6' },
-  { re: /\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b/gi, color: '#6f9cff' },
-  { re: /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?(?::\d+)?\b/g, color: '#6f9cff' },
-  { re: /\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, color: '#5fd6e3' },
-  { re: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, color: '#5fd6e3' },
+  { re: /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,64}\b/g, color: 'brightMagenta' },
+  { re: /\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b/gi, color: 'blue' },
+  { re: /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?(?::\d+)?\b/g, color: 'blue' },
+  { re: /\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, color: 'cyan' },
+  { re: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, color: 'cyan' },
   // ISO dates and times.
   {
     re: /\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g,
-    color: '#b9a3ff',
+    color: 'magenta',
   },
   // HTTP status codes after a protocol or "status".
-  { re: /(?<=\bHTTP\/[\d.]+\s|\bstatus[=: ]\s?)[45]\d\d\b/gi, color: '#f2687a' },
-  { re: /(?<=\bHTTP\/[\d.]+\s|\bstatus[=: ]\s?)[23]\d\d\b/gi, color: '#5fd69b' },
+  { re: /(?<=\bHTTP\/[\d.]+\s|\bstatus[=: ]\s?)[45]\d\d\b/gi, color: 'red' },
+  { re: /(?<=\bHTTP\/[\d.]+\s|\bstatus[=: ]\s?)[23]\d\d\b/gi, color: 'green' },
 ];
 
 /** Compiles the user's rules, skipping invalid ones. */
 export function compileRules(rules: HighlightRule[]): Rule[] {
   const out: Rule[] = [];
   for (const r of rules) {
-    if (!r.pattern || !/^#[0-9a-f]{6}$/i.test(r.color)) continue;
+    if (!r.pattern || !isHexColour(r.color)) continue;
     try {
       const re = new RegExp(r.pattern, r.caseSensitive ? 'g' : 'gi');
       // A pattern that matches the empty string would never advance.
@@ -62,6 +114,11 @@ export function compileRules(rules: HighlightRule[]): Rule[] {
   return out;
 }
 
+/** Whether `c` is an explicit `#rrggbb` colour (the only kind the user's rules take). */
+function isHexColour(c: string): c is `#${string}` {
+  return /^#[0-9a-f]{6}$/i.test(c);
+}
+
 /** Whether `pattern` is a usable regular expression. */
 export function isValidPattern(pattern: string): boolean {
   try {
@@ -71,8 +128,18 @@ export function isValidPattern(pattern: string): boolean {
   }
 }
 
+/** A match drawn in the terminal, kept to be drawn again in another colour scheme. */
+interface Drawn {
+  deco: IDecoration;
+  x: number;
+  width: number;
+  color: HighlightColour;
+  /** The colour it is drawn in now. */
+  fg: string;
+}
+
 const scanned = new WeakMap<Terminal, number>();
-const live = new WeakMap<Terminal, IDecoration[]>();
+const live = new WeakMap<Terminal, Drawn[]>();
 const MAX_DECORATIONS = 2000;
 /** Matches decorated per line at most (very busy lines are left alone). */
 const MAX_PER_LINE = 40;
@@ -81,7 +148,7 @@ const MAX_PER_LINE = 40;
 export interface LineMatch {
   x: number;
   width: number;
-  color: string;
+  color: HighlightColour;
 }
 
 /**
@@ -141,6 +208,15 @@ export function lineMatches(term: Terminal, y: number, extra: Rule[] = []): Line
   return out;
 }
 
+export interface HighlightOptions {
+  /** The colour scheme the built-in rules take their colours from (see `themeColors`). */
+  scheme: ITheme;
+  /** The user's own rules (see `compileRules`). */
+  rules?: Rule[];
+  /** Rows to leave alone (see `highlightKeywords`). */
+  isPromptRow?: (row: number) => boolean;
+}
+
 /**
  * Decorates lines written since the last call. Cheap enough to call after every write (once
  * xterm has parsed it). Rows for which `isPromptRow` holds are left alone: prompts and command
@@ -148,27 +224,54 @@ export function lineMatches(term: Terminal, y: number, extra: Rule[] = []): Line
  */
 export function highlightKeywords(
   term: Terminal,
-  extra: Rule[] = [],
-  isPromptRow: (row: number) => boolean = () => false,
+  { scheme, rules = [], isPromptRow = () => false }: HighlightOptions,
 ): void {
   const buf = term.buffer.active;
   const end = buf.baseY + buf.cursorY;
   const start = Math.max(scanned.get(term) ?? 0, end - term.rows);
   scanned.set(term, end);
-  const decorations = live.get(term) ?? [];
+  const drawn = live.get(term) ?? [];
   for (let y = start; y < end; y++) {
     if (buf.getLine(y)?.isWrapped || isPromptRow(y)) continue;
-    for (const { x, width, color } of lineMatches(term, y, extra)) {
+    for (const { x, width, color } of lineMatches(term, y, rules)) {
       const marker = term.registerMarker(y - (buf.baseY + buf.cursorY));
-      const deco = term.registerDecoration({ marker, x, width, foregroundColor: color });
-      if (deco) decorations.push(deco);
+      const fg = resolveHighlightColour(color, scheme);
+      const deco = term.registerDecoration({ marker, x, width, foregroundColor: fg });
+      if (deco) drawn.push({ deco, x, width, color, fg });
       else marker.dispose();
     }
   }
-  while (decorations.length > MAX_DECORATIONS) {
-    const d = decorations.shift();
-    d?.dispose();
-    d?.marker.dispose();
+  while (drawn.length > MAX_DECORATIONS) {
+    const d = drawn.shift();
+    d?.deco.dispose();
+    d?.deco.marker.dispose();
   }
-  live.set(term, decorations);
+  live.set(term, drawn);
+}
+
+/**
+ * Draws the matches already coloured in colour scheme `scheme`, after it changed: the built-in
+ * rules' colours are the scheme's. Matches in an explicit colour (the user's rules) stay as they
+ * are. Decoration colours are fixed once registered, so a match whose colour changed is drawn
+ * by a new decoration on the same marker.
+ */
+export function recolourHighlights(term: Terminal, scheme: ITheme): void {
+  const drawn = live.get(term);
+  if (!drawn) return;
+  const kept: Drawn[] = [];
+  for (const d of drawn) {
+    // Its line left the scrollback (which disposed the decoration with the marker).
+    if (d.deco.marker.isDisposed) continue;
+    const fg = resolveHighlightColour(d.color, scheme);
+    if (fg === d.fg) {
+      kept.push(d);
+      continue;
+    }
+    d.deco.dispose();
+    const { marker } = d.deco;
+    const deco = term.registerDecoration({ marker, x: d.x, width: d.width, foregroundColor: fg });
+    if (deco) kept.push({ ...d, deco, fg });
+    else marker.dispose();
+  }
+  live.set(term, kept);
 }
