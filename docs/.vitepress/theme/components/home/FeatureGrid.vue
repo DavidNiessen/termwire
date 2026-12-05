@@ -424,16 +424,14 @@ const serviceName = computed(() => SERVICES[service.value]);
                 :style="{ '--h': `${18 + ((i * 37) % 70)}%`, '--d': `${i * 40}ms` }"
               />
             </div>
-            <span class="playhead" />
             <p class="mono logs-meta">
-              <span>▶ replay</span><span>prod-deploy.vplog · sealed</span>
+              <span>⌕ search output</span><span>prod-deploy.sshlog · sealed</span>
             </p>
           </div>
           <div class="text">
             <h3><History :size="18" /> Encrypted session logs</h3>
             <p>
-              Record sessions as sealed, tamper-evident logs and replay them later, keystroke by
-              keystroke.
+              Record sessions as sealed, tamper-evident logs, then search everything they printed.
             </p>
           </div>
         </article>
@@ -1195,34 +1193,6 @@ const serviceName = computed(() => SERVICES[service.value]);
 @keyframes bar {
   to {
     transform: scaleY(0.45);
-  }
-}
-/*
- * The playhead is the line at the left edge of a track as wide as the timeline; the track slides
- * its own width to the right (a transform, so no layout per frame).
- */
-.playhead {
-  position: absolute;
-  top: 14px;
-  bottom: 44px;
-  left: 18px;
-  right: 20px;
-  pointer-events: none;
-}
-.playhead::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 2px;
-  background: var(--accent-2);
-  box-shadow: 0 0 10px var(--accent-2);
-}
-.live .playhead {
-  animation: play 6s linear infinite;
-}
-@keyframes play {
-  to {
-    transform: translateX(100%);
   }
 }
 .logs-meta {

@@ -1,6 +1,6 @@
 ---
 title: Session logs
-description: Encrypted, tamper-evident recordings of SSH, Mosh, Telnet, serial and local sessions in asciicast v2 format, with search, filters, replay, bookmarks and export.
+description: Encrypted, tamper-evident recordings of SSH, Mosh, Telnet, serial and local sessions in asciicast v2 format, with search, filters, bookmarks and export.
 ---
 
 # Session logs
@@ -13,7 +13,6 @@ Session logging is on by default. Open **Logs** in the vault to browse them. A s
 
 - **Find something a command printed:** type in the search box on the Logs page. It searches the names, comments and the recorded output of all logs and shows the matching lines under each log; click one to open the log at that match. Inside an open log, use **Search in log**.
 - **Narrow the list down:** filter by type (SSH, Mosh, Telnet, serial, local terminal), host or terminal, device, time or bookmarked logs, and choose **Sort by** to list them newest or oldest first, by host or terminal, type, device or size.
-- **Watch a session again:** open the log and choose **Replay**; **Pause** stops it at any point.
 - **Keep a log for good:** **Keep this log** (bookmark it), optionally with a comment. Otherwise only the most recent logs are kept; see [Retention](#retention).
 - **Delete logs:** right-click a log and choose **Delete**, or **Delete all logs** on the Logs page. Bookmarked logs and sessions that are still running are kept.
 - **Share a log:** **Export as .cast (secrets masked)**; see [Export](#export).
@@ -33,12 +32,11 @@ Session logging is on by default. Open **Logs** in the vault to browse them. A s
 
 Log metadata (host, time, size, device, bookmark) is stored in the vault. The log files themselves stay on the device that recorded them.
 
-## Search, filters and replay
+## Search and filters
 
 - The search box on the Logs page matches the name, comment and device of each log right away, and once you have typed two characters it also searches the recorded output of the logs the filters leave. Up to three matching lines are shown under each log. **Search in log** searches inside an open log. Matching ignores case, colour and other escape sequences.
 - The filters and **Sort by** combine with the search. A saved host counts as one host or terminal even if it was renamed since, and is listed under its current name. **Sort by** is remembered.
 - An open log shows the output at the terminal sizes it was recorded at. A log that is still recording shows what has been saved so far; **Refresh** loads the rest.
-- **Replay** a session with its original timing, and **Pause** it at any point.
 
 ## Export
 
