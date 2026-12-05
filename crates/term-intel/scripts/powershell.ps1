@@ -187,7 +187,9 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   # console's screen stays as PowerShell drew it. Keys it sends (Ctrl+Alt+Shift+F9, F10, F12):
   # take what was typed ahead into PSReadLine's line (reported, and taken out of it); empty the
   # line (F10), then a command to put into it as data keys (its UTF-8 bytes); run it (F12) or,
-  # when it is not complete (a brace left open), report it back (`;open`).
+  # when it is not complete (a brace left open), report it back (`;open`). A command that did
+  # not all come (or is not valid UTF-8) runs nothing: Termwire is told (`;lost`) and gets it
+  # back to edit.
   # Enter in PSReadLine's own line runs nothing: the line is reported to run (`;run`), and
   # Termwire sends it back.
   $Global:__VpEditor = $false
@@ -207,17 +209,21 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
         __VpBegin 'put' 0
         [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
       }
-      # Nothing comes of a command unless all of it came (whole bytes, and valid UTF-8).
       Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F12' -ErrorAction Stop -ScriptBlock {
-        $h = if ($Global:__VpIn -eq 'put') { $Global:__VpGot.ToArray() } else { $null }
+        # Not `$h = if (…) { …ToArray() }`: PowerShell makes an empty array (the empty
+        # command, Enter on an empty line) $null there.
+        $h = $null
+        if ($Global:__VpIn -eq 'put') { $h = $Global:__VpGot.ToArray() }
         $Global:__VpIn = $null
         $Global:__VpGot = $null
         [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
-        if ($null -eq $h -or $h.Count % 2) { return }
-        $b = [byte[]]::new($h.Count / 2)
-        for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = $h[2 * $i] * 16 + $h[2 * $i + 1] }
-        $p = try { [Text.UTF8Encoding]::new($false, $true).GetString($b) } catch { $null }
-        if ($null -eq $p) { return }
+        $p = $null
+        if ($null -ne $h -and -not ($h.Count % 2)) {
+          $b = [byte[]]::new($h.Count / 2)
+          for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = $h[2 * $i] * 16 + $h[2 * $i + 1] }
+          $p = try { [Text.UTF8Encoding]::new($false, $true).GetString($b) } catch { $null }
+        }
+        if ($null -eq $p) { __VpLine ';lost'; return }
         [Microsoft.PowerShell.PSConsoleReadLine]::Insert($p)
         $a = $null
         $tk = $null

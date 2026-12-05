@@ -597,6 +597,35 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['', '', 'if (1) {']);
   });
 
+  it('sends PowerShell an empty command as its keys alone (Enter on an empty line)', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    editor.input('\r');
+    await settle();
+    expect(sent).toEqual([`${F10}${F12}`]);
+    expect(putText(sent[0])).toBe('');
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('edits a command again as it was when PowerShell says not all of it came', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    editor.input('dir\r');
+    await settle();
+    expect(putText(sent[0])).toBe('dir');
+    expect(editor.state()).toBe('submitted');
+    // Not the session's nonce: nothing.
+    editor.write(OSC(`633;P;Line=forged;;lost`));
+    await settle();
+    expect(editor.state()).toBe('submitted');
+    editor.write(OSC(`633;P;Line=${NONCE};;lost`));
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(editor.line()).toEqual({ text: 'dir', cursor: 3 });
+  });
+
   it('runs the next line typed into PowerShell’s line before it gave a command back with it', async () => {
     const { editor, sent } = setup();
     editor.write(PS_PROMPT);

@@ -829,7 +829,11 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         s.cursor = 0;
         redrawLine(s);
       }
-      if (put === null) continue;
+      // Not all of it came: PowerShell's script reports that it ran nothing.
+      if (put === null) {
+        takeLine(s, false, ';lost');
+        continue;
+      }
       insert(s, put);
       if ((put.match(/\{/g) ?? []).length > (put.match(/\}/g) ?? []).length) {
         takeLine(s, false, ';open');

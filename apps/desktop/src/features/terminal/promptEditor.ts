@@ -660,13 +660,16 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         }
         case 'line': {
           // The shell's line, reported by the scripts (only they know the nonce): answering
-          // the take key, or on Enter in it (`run`).
+          // the take key, or on Enter in it (`run`). `open`: the command sent is not complete
+          // (edited on, on a new line); `lost`: it did not all come (PowerShell), and ran
+          // nothing: it is edited again as it was.
           const nonce = deps.nonce();
           const [from, escaped, flag] = p.value.split(';');
           if (!nonce || from !== nonce || escaped === undefined) break;
           const taken = sanitize(unescapeCommand(escaped));
           if (flag === 'run') ranInShell(taken);
-          else if (flag === 'open') await reopen(taken);
+          else if (flag === 'open') await reopen(`${taken}\n`);
+          else if (flag === 'lost') await reopen(sent?.text ?? '');
           else if (flag === undefined) await took(taken);
           break;
         }
@@ -718,15 +721,15 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   };
 
   /**
-   * The command sent is not complete (PowerShell: a brace left open), and the shell gave it
-   * back instead of running it: it is edited on, on a new line, with what was typed into the
-   * shell's line meanwhile.
+   * The shell gave the command sent back instead of running it (PowerShell: a brace left open,
+   * or not all of it came): `text` is edited on, with what was typed into the shell's line
+   * meanwhile.
    */
   const reopen = async (text: string) => {
     if (state !== 'submitted') return;
     sent?.from?.dispose();
     sent = null;
-    restore = `${text}\n`;
+    restore = text;
     if (typedAhead) {
       beginTake();
       return;
