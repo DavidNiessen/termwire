@@ -2,8 +2,8 @@
 /**
  * Session logs: the Logs view and the log viewer, against the mock core's logs
  * (`src/lib/ipc/mockLogs.ts`: Windows PowerShell sessions recorded through ConPTY, one resized
- * while it ran and one still recording, SSH sessions on two hosts, a Telnet session, an
- * unfinished serial console and an old log without a kind, on two devices).
+ * while it ran and one still recording, SSH sessions on two hosts, a Mosh and a Telnet session,
+ * an unfinished serial console and an old log without a kind, on two devices).
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -75,9 +75,9 @@ test('deletes all logs but the bookmarked and recording ones', async ({ page }) 
   await openLogs(page);
   await page.getByRole('button', { name: 'Delete all logs' }).click();
   const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
-  await expect(dialog.getByText(/6 logs will be deleted/)).toBeVisible();
+  await expect(dialog.getByText(/7 logs will be deleted/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Delete all logs' }).click();
-  await expect(page.getByText('6 logs deleted')).toBeVisible();
+  await expect(page.getByText('7 logs deleted')).toBeVisible();
   await expect(page.getByText('2 logs', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /web-staging/ })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /Windows PowerShell/ })).toHaveText(/Recording/);
@@ -111,67 +111,85 @@ test('searches names, comments and the recorded output', async ({ page }) => {
 test('filters and sorts the logs', async ({ page, isMobile }) => {
   await unlock(page);
   await openLogs(page);
-  await expect(page.getByText('8 logs', { exact: true })).toBeVisible();
+  await expect(page.getByText('9 logs', { exact: true })).toBeVisible();
 
-  await page.getByRole('combobox', { name: 'Type' }).selectOption('ssh');
+  const type = page.getByRole('combobox', { name: 'Type' });
+  await type.selectOption('mosh');
+  await expect(page.getByText('1 log', { exact: true })).toBeVisible();
+  await type.selectOption('ssh');
   await expect(page.getByText('3 logs', { exact: true })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Host or terminal' }).selectOption({
-    label: 'web-staging',
-  });
+  const source = page.getByRole('combobox', { name: 'Host or terminal' });
+  await source.selectOption({ label: 'web-staging' });
   await expect(page.getByText('2 logs', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Bookmarked', exact: true }).click();
   await expect(page.getByText('1 log', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(page.getByText('8 logs', { exact: true })).toBeVisible();
+  await expect(page.getByText('9 logs', { exact: true })).toBeVisible();
 
+  // A host's logs over SSH and Mosh.
+  await source.selectOption({ label: 'api-prod-eu-1' });
+  await expect(page.getByText('2 logs', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByRole('combobox', { name: 'Device' }).selectOption('laptop');
   await expect(page.getByText('2 logs', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
 
-  // The rows, top to bottom, by the name each one starts with.
+  // The rows, top to bottom: name and type (from the "type · device" column).
   const order = () =>
-    page.getByRole('list', { name: 'Logs' }).locator(':scope > li .font-medium').allTextContents();
+    page
+      .getByRole('list', { name: 'Logs' })
+      .locator(':scope > li')
+      .evaluateAll((rows) =>
+        rows.map((r) => {
+          const name = r.querySelector('.font-medium')?.textContent ?? '';
+          const kind = r.querySelector('.sm\\:block')?.textContent.split(' · ')[0] ?? '';
+          return `${name} (${kind})`;
+        }),
+      );
   const sortBy = page.getByRole('combobox', { name: 'Sort by' });
   await expect(sortBy).toHaveValue('newest');
   await expect
     .poll(order)
     .toEqual([
-      'Windows PowerShell',
-      'Windows PowerShell',
-      'web-staging',
-      'web-staging',
-      'api-prod-eu-1',
-      '/dev/ttyUSB0',
-      'router',
-      'zsh',
+      'Windows PowerShell (Local terminal)',
+      'Windows PowerShell (Local terminal)',
+      'web-staging (SSH)',
+      'web-staging (SSH)',
+      'api-prod-eu-1 (Mosh)',
+      'api-prod-eu-1 (SSH)',
+      '/dev/ttyUSB0 (Serial)',
+      'router (Telnet)',
+      'zsh (Other)',
     ]);
   await sortBy.selectOption('oldest');
-  await expect.poll(async () => (await order())[0]).toBe('zsh');
+  await expect.poll(async () => (await order())[0]).toBe('zsh (Other)');
   await sortBy.selectOption('source');
   await expect
     .poll(order)
     .toEqual([
-      '/dev/ttyUSB0',
-      'api-prod-eu-1',
-      'router',
-      'web-staging',
-      'web-staging',
-      'Windows PowerShell',
-      'Windows PowerShell',
-      'zsh',
+      '/dev/ttyUSB0 (Serial)',
+      'api-prod-eu-1 (Mosh)',
+      'api-prod-eu-1 (SSH)',
+      'router (Telnet)',
+      'web-staging (SSH)',
+      'web-staging (SSH)',
+      'Windows PowerShell (Local terminal)',
+      'Windows PowerShell (Local terminal)',
+      'zsh (Other)',
     ]);
   await sortBy.selectOption('kind');
   await expect
     .poll(order)
     .toEqual([
-      'web-staging',
-      'web-staging',
-      'api-prod-eu-1',
-      'router',
-      '/dev/ttyUSB0',
-      'Windows PowerShell',
-      'Windows PowerShell',
-      'zsh',
+      'web-staging (SSH)',
+      'web-staging (SSH)',
+      'api-prod-eu-1 (SSH)',
+      'api-prod-eu-1 (Mosh)',
+      'router (Telnet)',
+      '/dev/ttyUSB0 (Serial)',
+      'Windows PowerShell (Local terminal)',
+      'Windows PowerShell (Local terminal)',
+      'zsh (Other)',
     ]);
 
   // The order is kept when the Logs view is opened again.

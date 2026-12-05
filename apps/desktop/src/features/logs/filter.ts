@@ -12,7 +12,7 @@ export type SortBy = 'newest' | 'oldest' | 'source' | 'kind' | 'device' | 'size'
 export const SORTS: readonly SortBy[] = ['newest', 'oldest', 'source', 'kind', 'device', 'size'];
 
 /** The kinds in the order they are listed in (the filter) and sorted by. */
-export const KINDS: readonly KindFilter[] = ['ssh', 'telnet', 'serial', 'local', 'other'];
+export const KINDS: readonly KindFilter[] = ['ssh', 'mosh', 'telnet', 'serial', 'local', 'other'];
 
 export interface LogFilters {
   /** Matched against the name, comment and device (the output is searched by the core). */

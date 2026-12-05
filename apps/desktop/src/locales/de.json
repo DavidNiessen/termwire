@@ -510,6 +510,7 @@
     "deletedAll_other": "{{count}} Protokolle gelöscht",
     "kind": {
       "ssh": "SSH",
+      "mosh": "Mosh",
       "telnet": "Telnet",
       "serial": "Seriell",
       "local": "Lokales Terminal",

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Session logs for the browser mock: a few recorded sessions (SSH, a local Windows PowerShell
- * recorded through ConPTY, a serial console) that the Logs view lists and the log viewer
- * opens. The PowerShell log is resized while it runs, and ConPTY then paints the whole screen
+ * Session logs for the browser mock: a few recorded sessions (SSH, Mosh, Telnet, a local
+ * Windows PowerShell recorded through ConPTY, a serial console) that the Logs view lists and
+ * the log viewer opens. The PowerShell log is resized while it runs, and ConPTY then paints the whole screen
  * again at absolute positions at the new size, as the real one does.
  */
 import type { LogContent, LogInfo } from './index';
@@ -150,6 +150,12 @@ function seed(): Map<string, MockLog> {
         'NAME                   READY   STATUS    RESTARTS   AGE',
         'api-7d9f8b6c5-x2kqp    1/1     Running   0          3d',
       ],
+    ),
+    simple(
+      9,
+      { kind: 'mosh', hostId: hostId(1), hostLabel: 'api-prod-eu-1', startedAt: now - 30 * HOUR },
+      'deploy@api-prod-eu-1:~$ ',
+      ['uptime', ' 14:02:11 up 41 days,  3:12,  1 user,  load average: 0.08, 0.12, 0.10'],
     ),
     simple(
       6,

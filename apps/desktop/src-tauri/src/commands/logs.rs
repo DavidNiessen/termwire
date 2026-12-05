@@ -232,6 +232,7 @@ pub enum LogKind {
     Telnet,
     Serial,
     Local,
+    Mosh,
 }
 
 impl From<SessionKind> for LogKind {
@@ -241,6 +242,7 @@ impl From<SessionKind> for LogKind {
             SessionKind::Telnet => Self::Telnet,
             SessionKind::Serial => Self::Serial,
             SessionKind::Local => Self::Local,
+            SessionKind::Mosh => Self::Mosh,
         }
     }
 }

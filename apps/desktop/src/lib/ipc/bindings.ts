@@ -2189,7 +2189,7 @@ export type LogInfo_Serialize = {
 };
 
 /**  What kind of session a log recorded. */
-export type LogKind = "ssh" | "telnet" | "serial" | "local";
+export type LogKind = "ssh" | "telnet" | "serial" | "local" | "mosh";
 
 /**  A line of a log's output that matches a search. */
 export type LogMatch = {

@@ -317,11 +317,27 @@ async fn run_mosh(
     sink.event(SessionEvent::ShellIntegration {
         mode: plan.shell_integration,
     });
-    let _ = app.state::<crate::state::AppState>();
+    let rec = Recorder::start(
+        app,
+        session_log::SessionKind::Mosh,
+        plan.host_id,
+        &plan.label,
+        cols,
+        rows,
+        sink.nonce(),
+    );
     loop {
         tokio::select! {
             ev = events.recv() => match ev {
-                Some(mosh_proto::Event::Output(d)) => sink.output(&d),
+                Some(mosh_proto::Event::Output(d)) => {
+                    rec.output(&d);
+                    sink.output(&d);
+                }
+                // The server's screen took a new size: the output after it is drawn for that
+                // size, so the log resizes here rather than when the window was resized.
+                Some(mosh_proto::Event::Status(mosh_proto::Status::RemoteResize { cols, rows })) => {
+                    rec.resize(cols, rows);
+                }
                 Some(mosh_proto::Event::Status(_)) => {}
                 Some(mosh_proto::Event::Closed { .. }) | None => break,
             },
@@ -335,6 +351,7 @@ async fn run_mosh(
             }
         }
     }
+    rec.finish();
     sink.closed(None, false);
 }
 

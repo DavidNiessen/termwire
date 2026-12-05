@@ -16,6 +16,7 @@ import {
   SquareTerminal,
   Trash2,
   Usb,
+  Wifi,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -78,6 +79,7 @@ function useDebounced<T>(value: T, ms: number): T {
 
 const KIND_ICONS: Record<KindFilter, ReactNode> = {
   ssh: <Server className="size-4" />,
+  mosh: <Wifi className="size-4" />,
   telnet: <Network className="size-4" />,
   serial: <Usb className="size-4" />,
   local: <SquareTerminal className="size-4" />,

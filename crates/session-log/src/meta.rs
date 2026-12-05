@@ -2,7 +2,8 @@
 //! Log metadata (stored by the app in the vault) and retention.
 
 use core_model::{HostId, Millis};
-use serde::{Deserialize, Serialize};
+use serde::de::IntoDeserializer;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashSet;
 use std::fmt;
 use std::str::FromStr;
@@ -61,6 +62,19 @@ pub enum SessionKind {
     Serial,
     /// A local terminal (a shell or program on this device).
     Local,
+    /// A Mosh session (started over SSH, then over UDP).
+    Mosh,
+}
+
+/// Reads a [`SessionKind`], or `None` for a kind this version does not know (written by a
+/// newer one), so such a log stays listed rather than making the whole index unreadable.
+fn known_kind<'de, D: Deserializer<'de>>(d: D) -> Result<Option<SessionKind>, D::Error> {
+    let name = Option::<String>::deserialize(d)?;
+    Ok(name.and_then(|n| {
+        SessionKind::deserialize(n.as_str().into_deserializer())
+            .map_err(|_: serde::de::value::Error| ())
+            .ok()
+    }))
 }
 
 /// Descriptive data about one recording. The app stores this (encrypted) in the vault; the
@@ -72,8 +86,13 @@ pub struct LogMetadata {
     /// The saved host, if the session was opened from one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_id: Option<HostId>,
-    /// The kind of session; `None` for logs recorded before it was stored.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The kind of session; `None` for logs recorded before it was stored, and for kinds
+    /// this version does not know.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known_kind"
+    )]
     pub kind: Option<SessionKind>,
     /// Display label of the host at recording time.
     pub host_label: String,
@@ -255,5 +274,29 @@ mod tests {
         assert!(json.contains("\"kind\":\"local\""));
         assert_eq!(serde_json::from_str::<LogMetadata>(&json).unwrap(), m);
         assert_eq!(m.id.to_string().parse::<LogId>().unwrap(), m.id);
+    }
+
+    #[test]
+    fn a_kind_this_version_does_not_know_reads_as_none() {
+        let m = LogMetadata {
+            kind: Some(SessionKind::Mosh),
+            ..log(1, None, 1, 1, false)
+        };
+        let json = serde_json::to_string(&m).unwrap();
+        assert!(json.contains("\"kind\":\"mosh\""));
+        assert_eq!(serde_json::from_str::<LogMetadata>(&json).unwrap(), m);
+
+        let newer = json.replace("\"mosh\"", "\"rdp\"");
+        let back: LogMetadata = serde_json::from_str(&newer).unwrap();
+        assert_eq!(back.kind, None);
+        assert_eq!(LogMetadata { kind: None, ..m }, back);
+        let null = json.replace("\"mosh\"", "null");
+        assert_eq!(
+            serde_json::from_str::<LogMetadata>(&null).unwrap().kind,
+            None
+        );
+        // The wrong type is still an error.
+        let number = json.replace("\"mosh\"", "7");
+        assert!(serde_json::from_str::<LogMetadata>(&number).is_err());
     }
 }

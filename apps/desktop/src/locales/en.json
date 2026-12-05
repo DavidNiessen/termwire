@@ -510,6 +510,7 @@
     "deletedAll_other": "{{count}} logs deleted",
     "kind": {
       "ssh": "SSH",
+      "mosh": "Mosh",
       "telnet": "Telnet",
       "serial": "Serial",
       "local": "Local terminal",
