@@ -18,8 +18,9 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUSTFLAGS: -D warnings
-  # Keep CI builds lean: local AI (llama.cpp) is built in the release workflow.
-  APP_FEATURES: --no-default-features
+  # No debug info: it is most of what the compiler writes and the linker reads, and most of the
+  # cache. Panics still say where they happened.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   # Whether a pull request touches anything cargo builds or checks; other events always run the
