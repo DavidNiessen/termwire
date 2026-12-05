@@ -732,7 +732,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }),
     );
     // File names in the output open in the editor (disposed with the terminal).
-    registerFileLinks(term, tab.id);
+    registerFileLinks(term, tab.id, () => blocksRef.current);
     term.open(el);
     try {
       const webgl = new WebglAddon();

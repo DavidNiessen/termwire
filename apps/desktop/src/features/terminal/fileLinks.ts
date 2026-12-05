@@ -24,7 +24,9 @@ import { currentEditorSettings } from '../editor/settings';
 import { isMarker, waitForClose } from '../editor/waiters';
 import { useExplorer } from '../explorer/store';
 import { terminalCwd } from './cwdStore';
+import type { BlockTracker } from './blocks';
 import { findPaths } from './hints';
+import { CWD, outputFolders } from './listedFolders';
 import { isUncPath, unescape633 } from './shellDialect';
 import { terminalRegistry } from './registry';
 
@@ -253,14 +255,30 @@ export function forgetLookups(tabId: string): void {
 }
 
 /**
- * The entries of `cwd` (the home directory if `null`) on the terminal's machine, to find names
- * in its output by (see [`Listing`]); `null` if it cannot be read.
+ * The entries of `folder` (as written: relative to `cwd`, `~/…` or absolute; [`CWD`]: `cwd`
+ * itself, the home directory if `null`) on the terminal's machine, to find names in its output
+ * by (see [`Listing`]); `null` if it is not a folder or cannot be read.
  */
-export function listingOf(tab: TerminalTab, cwd: string | null): Promise<Listing | null> {
-  const key = `${tab.id}\n${cwd ?? ''}`;
+export function listingOf(
+  tab: TerminalTab,
+  cwd: string | null,
+  folder: string = CWD,
+): Promise<Listing | null> {
+  const key = `${tab.id}\n${cwd ?? ''}\n${folder}`;
   const hit = listings.get(key);
   if (hit && Date.now() - hit.at < TTL) return hit.value;
   const value = (async () => {
+    if (folder !== CWD) {
+      // Found as a name in the output is (with its safeguards against network shares).
+      const r = await resolveFile(tab, folder, cwd);
+      if (r?.entry.kind !== 'dir') return null;
+      try {
+        const l = await commands.fsList(r.source, r.entry.path);
+        return makeListing(r.source, l.path, l.entries);
+      } catch {
+        return null;
+      }
+    }
     for (const source of sourcesOf(tab)) {
       try {
         const l = await commands.fsList(source, cwd);
@@ -274,6 +292,22 @@ export function listingOf(tab: TerminalTab, cwd: string | null): Promise<Listing
   })();
   remember(listings, key, value, 50);
   return value;
+}
+
+/**
+ * The listing of the first of `folders` that can be read (see [`outputFolders`] and
+ * [`listingOf`]).
+ */
+export async function firstListing(
+  tab: TerminalTab,
+  cwd: string | null,
+  folders: readonly string[],
+): Promise<Listing | null> {
+  for (const folder of folders) {
+    const l = await listingOf(tab, cwd, folder);
+    if (l) return l;
+  }
+  return null;
 }
 
 /** Finds `path` (relative to `cwd`) on the terminal's machine; `null` if it does not exist. */
@@ -302,13 +336,46 @@ export function resolveFile(
 }
 
 /**
- * The listing of folder `cwd` of terminal tab `tabId` (`null`: its working directory now), as
- * [`listingOf`]; `null` if it is not a terminal or the folder cannot be read.
+ * For terminal tab `tabId`, the listing of the first of `folders` that can be read, relative to
+ * `cwd` (`null`: its working directory now), as [`firstListing`]; `null` if it is not a
+ * terminal or none can be read.
  */
-export function listingFor(tabId: string, cwd: string | null): Promise<Listing | null> {
+export function listingFor(
+  tabId: string,
+  cwd: string | null,
+  folders: readonly string[] = [CWD],
+): Promise<Listing | null> {
   const tab = tabOf(tabId);
   if (!tab) return Promise.resolve(null);
-  return listingOf(tab, cwd ?? terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null);
+  return firstListing(tab, cwd ?? terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null, folders);
+}
+
+/**
+ * Where the names in buffer row `row` of `term` are: the folder the command whose output it is
+ * ran in, and the folders it may be listing (see [`outputFolders`]); `null` outside a command's
+ * output.
+ */
+function outputPlace(
+  term: Terminal,
+  tracker: BlockTracker | null,
+  row: number,
+): { cwd: string | null; folders: readonly string[] } | null {
+  const b = tracker?.at(row);
+  const start = b?.output && !b.output.isDisposed ? b.output.line : null;
+  if (!b || start === null || row < start) return null;
+  if (b.end && !b.end.isDisposed && row > b.end.line) return null;
+  // Its output up to the row, as lines (wrapped rows joined); headers far above are not read.
+  const buf = term.buffer.active;
+  const lines: string[] = [];
+  for (let r = Math.max(start, row - 5000); r <= row; r++) {
+    const line = buf.getLine(r);
+    if (!line) continue;
+    const text = line.translateToString(true);
+    const last = lines.length - 1;
+    if (line.isWrapped && last >= 0) lines[last] = `${lines[last] ?? ''}${text}`;
+    else lines.push(text);
+  }
+  return { cwd: b.cwd, folders: outputFolders(b.command, lines).at(-1) ?? [CWD] };
 }
 
 /**
@@ -373,9 +440,14 @@ export async function openFromTerminal(
 /**
  * Adds a link provider to `term` (terminal tab `tabId`): file names that exist become links,
  * opened with Ctrl/⌘ + click (or a plain click, as set). Names are read against the entries of
- * the terminal's working directory too (see [`Listing`]).
+ * a folder too (see [`Listing`]): with the commands `blocks` tracks, the folder a command's
+ * output lists (`ls src`, see [`outputFolders`]), else the terminal's working directory.
  */
-export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
+export function registerFileLinks(
+  term: Terminal,
+  tabId: string,
+  blocks: () => BlockTracker | null = () => null,
+): IDisposable {
   const provider = term.registerLinkProvider({
     provideLinks(y, callback) {
       const mode = currentEditorSettings().terminalLinks;
@@ -397,9 +469,11 @@ export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
         cols.push(...Array.from({ length: c.length }, () => x + 1));
         text += c;
       }
-      const cwd = terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null;
+      // Output is read where its command ran, against the folder it lists (`ls src`).
+      const place = outputPlace(term, blocks(), y - 1);
+      const cwd = place?.cwd ?? terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null;
       void (async () => {
-        const listing = await listingOf(tab, cwd);
+        const listing = await firstListing(tab, cwd, place?.folders ?? [CWD]);
         const candidates = findCandidates(text, listing);
         const found = await Promise.all(
           candidates.map((c) =>
