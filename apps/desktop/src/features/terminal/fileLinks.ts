@@ -6,6 +6,10 @@
  * terminal's working directory on the terminal's own machine (this device, or the host over its
  * SFTP channel) and only become links when the file exists. The `tw open` command of the shell
  * integration uses the same way in.
+ *
+ * Names no pattern can tell from ordinary words (`LICENSE`, `.gitignore`, a folder `tests`, `my
+ * notes.txt`) are found by reading the working directory: any of its entries' names written in
+ * the output is a link (see [`Listing`]).
  */
 import type { IDisposable, ILink, Terminal } from '@xterm/xterm';
 import { toast } from 'sonner';
@@ -20,7 +24,9 @@ import { currentEditorSettings } from '../editor/settings';
 import { isMarker, waitForClose } from '../editor/waiters';
 import { useExplorer } from '../explorer/store';
 import { terminalCwd } from './cwdStore';
+import type { BlockTracker } from './blocks';
 import { findPaths } from './hints';
+import { CWD, outputFolders } from './listedFolders';
 import { isUncPath, unescape633 } from './shellDialect';
 import { terminalRegistry } from './registry';
 
@@ -31,6 +37,147 @@ export interface Candidate {
   path: string;
   line?: number;
   column?: number;
+  /** The entry of the [`Listing`] it names: known to exist, nothing to look up. */
+  entry?: FileEntry;
+  /**
+   * The folder `path` is relative to, if not the one the output was written in: a path through
+   * a folder of the [`Listing`] (`src/LICENSE`) is relative to that listing's folder.
+   */
+  base?: string;
+}
+
+/**
+ * The entries of the folder a terminal's output is read against (its working directory), by
+ * name, so names the patterns cannot tell from words are found too (`LICENSE`, `.gitignore`,
+ * `tests`, `my notes.txt`).
+ */
+export interface Listing {
+  source: FsSource;
+  /** The folder, as its machine names it. */
+  path: string;
+  /** Entries by their name in Unicode NFC. */
+  entries: ReadonlyMap<string, FileEntry>;
+  /**
+   * Names with white space in them, by their first word (NFC), longest first: output is cut
+   * into words, so these are looked for from the word they start with.
+   */
+  spaced: ReadonlyMap<string, readonly string[]>;
+}
+
+/** The listing of folder `path` on `source` with `entries`. */
+export function makeListing(source: FsSource, path: string, entries: FileEntry[]): Listing {
+  const byName = new Map<string, FileEntry>();
+  const spaced = new Map<string, string[]>();
+  for (const e of entries) {
+    if (!e.name || e.name === '.' || e.name === '..') continue;
+    byName.set(e.name.normalize('NFC'), e);
+    const first = /^\S+(?=\s)/.exec(e.name)?.[0];
+    if (!first) continue;
+    const key = first.normalize('NFC');
+    const list = spaced.get(key);
+    if (list) list.push(e.name);
+    else spaced.set(key, [e.name]);
+  }
+  for (const list of spaced.values()) list.sort((a, b) => b.length - a.length);
+  return { source, path, entries: byName, spaced };
+}
+
+/** What may come before a name in output: white space, opening quotes and brackets. */
+const OPENERS = `'"\`([{<`;
+/**
+ * What may come after a name: closing quotes and brackets, punctuation, and the marks `ls -F`
+ * puts after names (`dir/`, `run*`, `link@`, `sock=`, `fifo|`).
+ */
+const CLOSERS = `'"\`)]}>.,;:!?/*@=|`;
+/** `:12` or `:12:5` after a name. */
+const LINE_SUFFIX = /:(\d+)(?::(\d+))?/y;
+
+function lineSuffix(text: string, at: number): { length: number; line?: number; column?: number } {
+  LINE_SUFFIX.lastIndex = at;
+  const m = LINE_SUFFIX.exec(text);
+  if (!m) return { length: 0 };
+  return { length: m[0].length, line: Number(m[1]), ...(m[2] ? { column: Number(m[2]) } : {}) };
+}
+
+/**
+ * The names of `listing`'s entries in `text`, each a whole word (or words, for names with
+ * spaces): quotes, brackets, punctuation and `ls -F` marks around it are not part of it, a
+ * `:line:column` after it is read.
+ */
+function findListed(text: string, listing: Listing): Candidate[] {
+  const out: Candidate[] = [];
+  const endsName = (i: number) =>
+    i >= text.length || /\s/.test(text.charAt(i)) || CLOSERS.includes(text.charAt(i));
+  let next = 0;
+  for (const m of text.matchAll(/\S+/g)) {
+    if (m.index < next) continue;
+    const word = m[0];
+    let a = 0;
+    while (a < word.length - 1 && OPENERS.includes(word.charAt(a))) a++;
+    const starts = a > 0 ? [0, a] : [0];
+    const found = (() => {
+      // A name with spaces in it, from its first word.
+      for (const s of starts) {
+        const first = /^\S+/.exec(word.slice(s))?.[0] ?? '';
+        for (const name of listing.spaced.get(first.normalize('NFC')) ?? []) {
+          const start = m.index + s;
+          if (!text.startsWith(name, start) || !endsName(start + name.length)) continue;
+          const entry = listing.entries.get(name.normalize('NFC'));
+          if (entry) return { start, end: start + name.length, entry };
+        }
+      }
+      // A one-word name: the word itself, then without what is around it. Closers come off
+      // the end one at a time, so a name that ends in one (`notes.`) is still found; a
+      // `:line:column` is tried without. A path through a listed folder (`src/LICENSE`, which
+      // the patterns leave alone as they do `and/or`) is a candidate to look up.
+      for (const s of starts) {
+        for (let e = word.length; e > s; e--) {
+          const name = word.slice(s, e);
+          const bare = /^(.+?):\d+(?::\d+)?$/.exec(name)?.[1];
+          const start = m.index + s;
+          for (const n of bare ? [name, bare] : [name]) {
+            const entry = listing.entries.get(n.normalize('NFC'));
+            if (entry) return { start, end: start + n.length, entry };
+          }
+          const path = bare ?? name;
+          const slash = path.indexOf('/');
+          const folder =
+            slash > 0 ? listing.entries.get(path.slice(0, slash).normalize('NFC')) : undefined;
+          // Only once what comes after it is off (`src/x:12:`, `src/x/`).
+          const ends = !CLOSERS.includes(path.charAt(path.length - 1));
+          if ((folder?.kind === 'dir' || folder?.kind === 'symlink') && ends) {
+            return { start, end: start + path.length, base: listing.path };
+          }
+          if (!CLOSERS.includes(word.charAt(e - 1))) break;
+        }
+      }
+      return null;
+    })();
+    if (!found) continue;
+    const suffix = lineSuffix(text, found.end);
+    out.push({
+      start: found.start,
+      end: found.end + suffix.length,
+      path: text.slice(found.start, found.end),
+      ...('entry' in found ? { entry: found.entry } : { base: found.base }),
+      ...(suffix.line ? { line: suffix.line } : {}),
+      ...(suffix.column ? { column: suffix.column } : {}),
+    });
+    next = found.end + suffix.length;
+  }
+  return out;
+}
+
+/**
+ * What candidate `c` names, to look up from the folder the output was written in: the entry's
+ * path, a path made absolute from its [`Candidate.base`], or the path as written.
+ */
+export function candidatePath(c: Candidate): string {
+  if (c.entry) return c.entry.path;
+  if (!c.base) return c.path;
+  const windows = /^[A-Za-z]:\\/.test(c.base) || (c.base.includes('\\') && !c.base.includes('/'));
+  const sep = windows ? '\\' : '/';
+  return `${c.base.replace(/[\\/]+$/, '')}${sep}${windows ? c.path.replace(/\//g, '\\') : c.path}`;
 }
 
 /** A bare file name with an extension that starts with a letter (`a.md`, not `1.2.3` or `0.5s`). */
@@ -46,8 +193,11 @@ function split(raw: string): { path: string; line?: number; column?: number } {
   return { path: m[1], line: Number(m[2]), ...(m[3] ? { column: Number(m[3]) } : {}) };
 }
 
-/** File name candidates in one line of terminal text. */
-export function findCandidates(text: string): Candidate[] {
+/**
+ * File name candidates in one line of terminal text; with `listing`, also the names of its
+ * entries (see [`Listing`]).
+ */
+export function findCandidates(text: string, listing?: Listing | null): Candidate[] {
   const out: Candidate[] = [];
   const taken: [number, number][] = [];
   const free = (a: number, b: number) => taken.every(([x, y]) => b <= x || a >= y);
@@ -75,6 +225,8 @@ export function findCandidates(text: string): Candidate[] {
     });
   }
   for (const m of findPaths(text)) add({ start: m.start, end: m.end, ...split(m.text) });
+  // Before bare names: a name in the listing needs no looking up.
+  if (listing) for (const c of findListed(text, listing)) add(c);
   for (const m of text.matchAll(BARE)) {
     const raw = m[0].replace(/[.,;:]+$/, '');
     add({ start: m.index, end: m.index + raw.length, ...split(raw) });
@@ -100,7 +252,91 @@ interface Resolved {
 }
 
 const cache = new Map<string, { at: number; value: Promise<Resolved | null> }>();
+const listings = new Map<string, { at: number; value: Promise<Listing | null> }>();
+/**
+ * How long a lookup holds. A shell with integration says when a command starts and ends, which
+ * may change files, and the lookups of its terminal are forgotten then (see
+ * [`forgetLookups`]); without, they expire after this.
+ */
 const TTL = 15_000;
+
+/** Remembers `value` under `key` in `map` (the oldest goes past `max` entries). */
+function remember<T>(
+  map: Map<string, { at: number; value: T }>,
+  key: string,
+  value: T,
+  max: number,
+) {
+  map.set(key, { at: Date.now(), value });
+  if (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+/** Forgets what was looked up for terminal `tabId`: its files may have changed. */
+export function forgetLookups(tabId: string): void {
+  const prefix = `${tabId}\n`;
+  for (const map of [cache, listings]) {
+    for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
+  }
+}
+
+/**
+ * The entries of `folder` (as written: relative to `cwd`, `~/…` or absolute; [`CWD`]: `cwd`
+ * itself, the home directory if `null`) on the terminal's machine, to find names in its output
+ * by (see [`Listing`]); `null` if it is not a folder or cannot be read.
+ */
+export function listingOf(
+  tab: TerminalTab,
+  cwd: string | null,
+  folder: string = CWD,
+): Promise<Listing | null> {
+  const key = `${tab.id}\n${cwd ?? ''}\n${folder}`;
+  const hit = listings.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.value;
+  const value = (async () => {
+    if (folder !== CWD) {
+      // Found as a name in the output is (with its safeguards against network shares).
+      const r = await resolveFile(tab, folder, cwd);
+      if (r?.entry.kind !== 'dir') return null;
+      try {
+        const l = await commands.fsList(r.source, r.entry.path);
+        return makeListing(r.source, l.path, l.entries);
+      } catch {
+        return null;
+      }
+    }
+    for (const source of sourcesOf(tab)) {
+      try {
+        const l = await commands.fsList(source, cwd);
+        return makeListing(source, l.path, l.entries);
+      } catch {
+        // No file channel on the session (or it is gone, or the folder cannot be read): try
+        // the next way in.
+      }
+    }
+    return null;
+  })();
+  remember(listings, key, value, 50);
+  return value;
+}
+
+/**
+ * The listing of the first of `folders` that can be read (see [`outputFolders`] and
+ * [`listingOf`]).
+ */
+export async function firstListing(
+  tab: TerminalTab,
+  cwd: string | null,
+  folders: readonly string[],
+): Promise<Listing | null> {
+  for (const folder of folders) {
+    const l = await listingOf(tab, cwd, folder);
+    if (l) return l;
+  }
+  return null;
+}
 
 /** Finds `path` (relative to `cwd`) on the terminal's machine; `null` if it does not exist. */
 export function resolveFile(
@@ -123,12 +359,64 @@ export function resolveFile(
     }
     return null;
   })();
-  cache.set(key, { at: Date.now(), value });
-  if (cache.size > 500) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
+  remember(cache, key, value, 500);
   return value;
+}
+
+/**
+ * For terminal tab `tabId`, the listing of the first of `folders` that can be read, relative to
+ * `cwd` (`null`: its working directory now), as [`firstListing`]; `null` if it is not a
+ * terminal or none can be read.
+ */
+export function listingFor(
+  tabId: string,
+  cwd: string | null,
+  folders: readonly string[] = [CWD],
+): Promise<Listing | null> {
+  const tab = tabOf(tabId);
+  if (!tab) return Promise.resolve(null);
+  return firstListing(tab, cwd ?? terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null, folders);
+}
+
+/**
+ * Where the names in buffer row `row` of `term` are: the folder the command whose output it is
+ * ran in, and the folders it may be listing (see [`outputFolders`]); `null` outside a command's
+ * output.
+ */
+function outputPlace(
+  term: Terminal,
+  tracker: BlockTracker | null,
+  row: number,
+): { cwd: string | null; folders: readonly string[] } | null {
+  const b = tracker?.at(row);
+  const start = b?.output && !b.output.isDisposed ? b.output.line : null;
+  if (!b || start === null || row < start) return null;
+  if (b.end && !b.end.isDisposed && row > b.end.line) return null;
+  // Its output up to the row, as lines (wrapped rows joined); headers far above are not read.
+  const buf = term.buffer.active;
+  const lines: string[] = [];
+  for (let r = Math.max(start, row - 5000); r <= row; r++) {
+    const line = buf.getLine(r);
+    if (!line) continue;
+    const text = line.translateToString(true);
+    const last = lines.length - 1;
+    if (line.isWrapped && last >= 0) lines[last] = `${lines[last] ?? ''}${text}`;
+    else lines.push(text);
+  }
+  return { cwd: b.cwd, folders: outputFolders(b.command, lines).at(-1) ?? [CWD] };
+}
+
+/**
+ * What `entry` of `listing` is to open: itself, or for a symbolic link what it points at
+ * (`null` if that is gone).
+ */
+function resolveListed(
+  tab: TerminalTab,
+  listing: Listing,
+  entry: FileEntry,
+): Promise<Resolved | null> {
+  if (entry.kind !== 'symlink') return Promise.resolve({ source: listing.source, entry });
+  return resolveFile(tab, entry.path, null);
 }
 
 function tabOf(id: string): TerminalTab | null {
@@ -179,10 +467,16 @@ export async function openFromTerminal(
 
 /**
  * Adds a link provider to `term` (terminal tab `tabId`): file names that exist become links,
- * opened with Ctrl/⌘ + click (or a plain click, as set).
+ * opened with Ctrl/⌘ + click (or a plain click, as set). Names are read against the entries of
+ * a folder too (see [`Listing`]): with the commands `blocks` tracks, the folder a command's
+ * output lists (`ls src`, see [`outputFolders`]), else the terminal's working directory.
  */
-export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
-  return term.registerLinkProvider({
+export function registerFileLinks(
+  term: Terminal,
+  tabId: string,
+  blocks: () => BlockTracker | null = () => null,
+): IDisposable {
+  const provider = term.registerLinkProvider({
     provideLinks(y, callback) {
       const mode = currentEditorSettings().terminalLinks;
       const tab = tabOf(tabId);
@@ -203,13 +497,19 @@ export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
         cols.push(...Array.from({ length: c.length }, () => x + 1));
         text += c;
       }
-      const candidates = findCandidates(text);
-      if (candidates.length === 0) {
-        callback(undefined);
-        return;
-      }
-      const cwd = terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null;
-      void Promise.all(candidates.map((c) => resolveFile(tab, c.path, cwd))).then((found) => {
+      // Output is read where its command ran, against the folder it lists (`ls src`).
+      const place = outputPlace(term, blocks(), y - 1);
+      const cwd = place?.cwd ?? terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null;
+      void (async () => {
+        const listing = await firstListing(tab, cwd, place?.folders ?? [CWD]);
+        const candidates = findCandidates(text, listing);
+        const found = await Promise.all(
+          candidates.map((c) =>
+            c.entry && listing
+              ? resolveListed(tab, listing, c.entry)
+              : resolveFile(tab, c.path, c.base ?? cwd),
+          ),
+        );
         const links: ILink[] = [];
         candidates.forEach((c, i) => {
           const r = found[i];
@@ -228,9 +528,24 @@ export function registerFileLinks(term: Terminal, tabId: string): IDisposable {
           });
         });
         callback(links.length > 0 ? links : undefined);
-      });
+      })();
     },
   });
+  // A command that starts or ends may add, remove or rename files: look again.
+  const onMark = (data: string) => {
+    if (/^[CD](?:;|$)/.test(data)) forgetLookups(tabId);
+    return false;
+  };
+  const marks = [
+    term.parser.registerOscHandler(633, onMark),
+    term.parser.registerOscHandler(133, onMark),
+  ];
+  return {
+    dispose() {
+      provider.dispose();
+      for (const m of marks) m.dispose();
+    },
+  };
 }
 
 /** What `tw` asked for (see the shell integration scripts). */

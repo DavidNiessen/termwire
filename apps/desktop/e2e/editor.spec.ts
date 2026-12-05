@@ -607,7 +607,8 @@ test.describe('editor', () => {
     await unlock(page);
     await terminal(page);
     await page.keyboard.type('ls\n');
-    const link = page.locator('[data-path="deploy.sh"]').first();
+    // A name in the folder's listing is a link to that entry, by its full path.
+    const link = page.locator(`[data-path="${HOME}/deploy.sh"]`).first();
     await expect(link).toBeVisible();
     await link.click({ modifiers: ['Control'] });
     await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
@@ -628,6 +629,106 @@ test.describe('editor', () => {
     await expect(editorPanes(page)).toHaveCount(1);
     await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'false');
     await expect(statusBar(page)).toContainText('Ln 9');
+  });
+
+  test('opens names that only the folder tells from words', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/kit');
+    await inTerminal(page, 'ls -a');
+    // Dotfiles, names without an extension and folders are links to that entry.
+    const kit = `${HOME}/Projects/kit`;
+    for (const name of ['.gitignore', '.editorconfig', 'LICENSE', 'Makefile', 'tests', 'src']) {
+      await expect(page.locator(`[data-path="${kit}/${name}"]`).first()).toBeVisible();
+    }
+    // Names with an extension are found as before.
+    await expect(page.locator(`[data-path="${kit}/README.md"]`).first()).toBeVisible();
+    await page
+      .locator(`[data-path="${kit}/LICENSE"]`)
+      .first()
+      .click({ modifiers: ['Control'] });
+    await expect(docTab(page, 'LICENSE')).toHaveAttribute('aria-selected', 'true');
+    await page
+      .locator(`[data-path="${kit}/.gitignore"]`)
+      .first()
+      .click({ modifiers: ['Control'] });
+    await expect(docTab(page, '.gitignore')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('opens names from listings of other folders', async ({ page }) => {
+    await unlock(page);
+    await terminal(page);
+    // One folder: its names are in it, not in the folder the command ran in.
+    await inTerminal(page, 'ls Projects/kit');
+    const kit = `${HOME}/Projects/kit`;
+    await expect(page.locator(`[data-path="${kit}/LICENSE"]`).first()).toBeVisible();
+    await expect(page.locator(`[data-path="${kit}/tests"]`).first()).toBeVisible();
+    // Several: each under its header.
+    await inTerminal(page, 'ls Documents Projects/site');
+    await expect(page.locator(`[data-path="${HOME}/Documents/notes.md"]`).first()).toBeVisible();
+    await expect(
+      page.locator(`[data-path="${HOME}/Projects/site/style.css"]`).first(),
+    ).toBeVisible();
+    await page
+      .locator(`[data-path="${kit}/LICENSE"]`)
+      .first()
+      .click({ modifiers: ['Control'] });
+    await expect(docTab(page, 'LICENSE')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('opens names that only the folder tells from words without blocks', async ({ page }) => {
+    await unlock(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search settings' }).fill('block rendering');
+    await page.getByRole('switch', { name: 'Block rendering' }).click();
+    await terminal(page, 'Projects/kit');
+    await inTerminal(page, 'ls -a');
+    await expect.poll(() => terminalText(page)).toContain('LICENSE');
+    /** Ctrl+clicks `name` where the terminal shows it (its link is found on hover). */
+    const ctrlClick = async (name: string) => {
+      const screen = page.locator('.terminal-host .xterm-screen');
+      let at = { x: 0, y: 0 };
+      // Where it is once the layout settles (an editor opening beside the terminal narrows it):
+      // found and hovered again until its link is there.
+      await expect(async () => {
+        const found = await page.evaluate((word) => {
+          const shown = (
+            window as unknown as {
+              __terminalScreen: () => { rows: string[]; cols: number } | null;
+            }
+          ).__terminalScreen();
+          const el = document.querySelector('.terminal-host .xterm-screen');
+          if (!shown || !el) return null;
+          const box = el.getBoundingClientRect();
+          const row = shown.rows.findLastIndex((r) => r.split(/\s+/).includes(word));
+          // Where the word starts (the space added before the row makes up for the one before it).
+          const col = ` ${shown.rows[row] ?? ''} `.indexOf(` ${word} `);
+          if (row < 0 || col < 0) return null;
+          return {
+            x: box.left + (col + 0.5) * (box.width / shown.cols),
+            y: box.top + (row + 0.5) * (box.height / shown.rows.length),
+          };
+        }, name);
+        if (!found) throw new Error(`${name} is not on screen`);
+        at = found;
+        const box = await screen.boundingBox();
+        await page.mouse.move(box?.x ?? 0, box?.y ?? 0);
+        await page.mouse.move(at.x, at.y);
+        await expect(screen).toHaveClass(/xterm-cursor-pointer/, { timeout: 1000 });
+      }).toPass();
+      await page.keyboard.down('Control');
+      await page.mouse.click(at.x, at.y);
+      await page.keyboard.up('Control');
+    };
+    await ctrlClick('LICENSE');
+    await expect(docTab(page, 'LICENSE')).toHaveAttribute('aria-selected', 'true');
+    await ctrlClick('.gitignore');
+    await expect(docTab(page, '.gitignore')).toHaveAttribute('aria-selected', 'true');
+    // A listing of another folder: its names, read where the command ran (it still is).
+    await inTerminal(page, 'cd ~');
+    await inTerminal(page, 'ls Projects/site');
+    await expect.poll(() => terminalText(page)).toContain('style.css');
+    await ctrlClick('style.css');
+    await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
   });
 
   test('tw --wait opens a file and lets the shell go once it is closed', async ({ page }) => {

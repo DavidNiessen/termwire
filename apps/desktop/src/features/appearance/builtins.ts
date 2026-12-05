@@ -5,6 +5,8 @@
  * default. The flat themes take their colours from the terminal colour schemes of the same name
  * (features/terminal/themes.ts); the others are originals of this project.
  */
+import { DEFAULT_MINIMUM_CONTRAST } from '@/features/terminal/contrast';
+
 import {
   BUNDLED_FONTS,
   type AnimatedBackground,
@@ -76,7 +78,7 @@ const PULSE_TERMINAL: ThemeTerminal = {
   backdrop: 'tinted',
   opacity: 0.5,
   cursor: null,
-  minimumContrast: 4.5,
+  minimumContrast: DEFAULT_MINIMUM_CONTRAST,
 };
 
 /** Pulse · Iris: the default dark theme, and the base of every other one. */
@@ -142,13 +144,16 @@ function make(s: Spec): ThemeDef {
   };
 }
 
-/** Flat: opaque panels on a plain colour, no motion, the terminal in its own colours. */
+/**
+ * Flat: opaque panels on a plain colour, no motion, the terminal in its own colours (kept at
+ * the minimum contrast of every theme).
+ */
 function flat(s: Spec & { palette: string | ThemeTerminal['palette'] }): ThemeDef {
   return make({
     ...s,
     surfaces: { style: 'solid', shadows: s.scheme === 'light', ...s.surfaces },
     background: { kind: 'solid' },
-    terminal: { palette: s.palette, backdrop: 'solid', minimumContrast: 1, ...s.terminal },
+    terminal: { palette: s.palette, backdrop: 'solid', ...s.terminal },
   });
 }
 

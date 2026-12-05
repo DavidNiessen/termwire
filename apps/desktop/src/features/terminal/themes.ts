@@ -9,6 +9,9 @@ import type { ITheme } from '@xterm/xterm';
 import { mix } from '@/features/appearance/color';
 import type { TerminalBackdrop, TerminalPalette, ThemeDef } from '@/features/appearance/model';
 
+import { palette as fullPalette, type ColourScheme } from './blockView/snapshot';
+import { DEFAULT_MINIMUM_CONTRAST } from './contrast';
+
 export interface TerminalTheme {
   id: string;
   name: string;
@@ -67,40 +70,40 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
     'Pulse',
     true,
     { background: '#00000000', foreground: '#e4e2ee', selection: '#ffffff30' },
-    ['#1d1b28', '#f2687a', '#5fd69b', '#f4c15c', '#7aa2ff', '#b9a3ff', '#5fd6e3', '#cbc8da'],
-    ['#55516c', '#ff8a98', '#84e6b4', '#ffd685', '#9dbaff', '#d0c2ff', '#8ae5f0', '#f6f5fb'],
+    ['#1d1b28', '#f75b6b', '#31d78c', '#fbbb2d', '#6494fc', '#ad82fb', '#22d1e6', '#cbc8da'],
+    ['#55516c', '#fd7881', '#4eeb9f', '#fecc6d', '#81a9fc', '#bc9dfc', '#47e5fa', '#f6f5fb'],
   ),
   palette(
     'midnight',
     'Midnight',
     true,
     { background: '#0d1017', foreground: '#d8dcea', cursor: '#8b8ff8', selection: '#2a3150' },
-    ['#1a1e2b', '#f2687a', '#5fd69b', '#f4c15c', '#6f9cff', '#b58bff', '#4fd0e0', '#c9cee0'],
-    ['#4a5270', '#ff8a98', '#84e6b4', '#ffd685', '#93b6ff', '#cbaaff', '#7be2ee', '#f4f6fb'],
+    ['#1a1e2b', '#f75b6b', '#31d78c', '#fbbb2d', '#5a8cfc', '#aa6ef3', '#1ecbdd', '#c9cee0'],
+    ['#4a5270', '#fd7881', '#4eeb9f', '#fecc6d', '#7ca5fc', '#be90fc', '#42e2f5', '#f4f6fb'],
   ),
   palette(
     'daylight',
     'Daylight',
     false,
     { background: '#fbfbfd', foreground: '#2a3042', cursor: '#4f46e5', selection: '#d9dcf7' },
-    ['#2a3042', '#d23b4f', '#1d8a55', '#a86a00', '#2f5fd0', '#7b3fd1', '#0b8394', '#9aa1b5'],
-    ['#5b6276', '#e8566a', '#25a466', '#c58200', '#4a77e6', '#9358e8', '#159cb0', '#c9cdd9'],
+    ['#2a3042', '#cc243d', '#0f7e40', '#a0660d', '#2456d3', '#7a31ca', '#107589', '#9aa1b5'],
+    ['#5b6276', '#dd2b44', '#0e8444', '#a56a0f', '#2f63e5', '#883fdc', '#0f7f94', '#c9cdd9'],
   ),
   palette(
     'ember',
     'Ember (production)',
     true,
     { background: '#1a0d0f', foreground: '#f1d9d9', cursor: '#ff6b6b', selection: '#4a1f24' },
-    ['#2a1518', '#ff5c5c', '#9ad67a', '#f5b54a', '#7aa2f7', '#e08bd4', '#6fd3cf', '#e6cfcf'],
-    ['#5c3338', '#ff8080', '#b5e69a', '#ffcc70', '#9bb9ff', '#f0a8e6', '#93e4e0', '#fff0f0'],
+    ['#2a1518', '#fc4e51', '#87d357', '#f7ae22', '#6e9bfc', '#e078d3', '#36d4cf', '#e6cfcf'],
+    ['#5c3338', '#fd7a75', '#9ce66f', '#fec671', '#86acfc', '#f28ee4', '#5be7e2', '#fff0f0'],
   ),
   palette(
     'glacier',
     'Glacier',
     true,
     { background: '#0b1418', foreground: '#d4e7ee', cursor: '#56d6f0', selection: '#1d3a45' },
-    ['#142229', '#ef6f7a', '#5fd3a8', '#e9c46a', '#5aa9ff', '#a98bf5', '#56d6f0', '#c8dbe2'],
-    ['#3b5864', '#ff8f98', '#86e3c0', '#f5d78d', '#85c0ff', '#c2a9ff', '#8ae5f6', '#f2fbfe'],
+    ['#142229', '#f55d6e', '#21d39d', '#ecbd43', '#449efc', '#a27ef7', '#25d3f2', '#c8dbe2'],
+    ['#3b5864', '#fd7b85', '#4de7b2', '#fcce5c', '#6fb2fc', '#b59bfd', '#67e3fd', '#f2fbfe'],
   ),
   palette(
     'dracula',
@@ -294,12 +297,6 @@ export const TERMINAL_FONTS = [
   'Ubuntu Mono',
 ] as const;
 
-/**
- * The terminal's colour scheme in the app theme `app`. `id` is a colour scheme chosen in the
- * terminal settings, a host or a profile; without one (or when it is the theme's own) the
- * theme's palette is used, with the theme's backdrop. A chosen scheme is drawn as it is, on its
- * own background.
- */
 /** Whether a colour is fully transparent (`#rrggbb00`). */
 function isClear(c: string): boolean {
   return c.length === 9 && c.endsWith('00');
@@ -312,6 +309,12 @@ interface Look {
   minimumContrast: number;
 }
 
+/**
+ * The terminal's colour scheme in the app theme `app`. `id` is a colour scheme chosen in the
+ * terminal settings, a host or a profile; without one (or when it is the theme's own) the
+ * theme's palette is used, with the theme's backdrop. A chosen scheme is drawn on its own
+ * background. Either keeps the theme's minimum contrast.
+ */
 function look(id: string | null | undefined, app: ThemeDef): Look {
   const own = !id || (typeof app.terminal.palette === 'string' && id === app.terminal.palette);
   const pal: string | TerminalPalette = own ? app.terminal.palette : id;
@@ -330,7 +333,14 @@ function look(id: string | null | undefined, app: ThemeDef): Look {
     colors.background = bg;
     backdrop = bg;
   } else {
-    colors.background = '#00000000';
+    const tint = pulse || !ownBg ? app.colors.bg.slice(0, 7) : ownBg.slice(0, 7);
+    // See-through, in about the colour that shows: xterm measures text contrast against it
+    // (black would have it lighten text on a light backdrop), and blends dim text into it.
+    const behind =
+      mode === 'transparent'
+        ? app.colors.bg.slice(0, 7)
+        : mix(app.colors.bg.slice(0, 7), mix(tint, '#000000', 0.18), app.terminal.opacity);
+    colors.background = `${behind.slice(0, 7)}00`;
     backdrop =
       mode === 'transparent'
         ? 'transparent'
@@ -339,7 +349,11 @@ function look(id: string | null | undefined, app: ThemeDef): Look {
   return {
     colors: withScrollbar(colors),
     backdrop,
-    minimumContrast: own ? app.terminal.minimumContrast : pulse ? 4.5 : 1,
+    // Pulse's light variant is too pale to draw as it is (its bright yellow, say).
+    minimumContrast:
+      pulse && !own
+        ? Math.max(DEFAULT_MINIMUM_CONTRAST, app.terminal.minimumContrast)
+        : app.terminal.minimumContrast,
   };
 }
 
@@ -441,10 +455,30 @@ export function themePreviewBackground(theme: TerminalTheme): string {
 }
 
 /**
- * Minimum contrast ratio xterm enforces for text against the background. Pulse asks for 4.5:1
- * (WCAG AA): some ANSI colours, like bright yellow on a light background, are too pale otherwise.
- * A theme sets it for its own palette; other schemes keep their colours exactly.
+ * Minimum contrast ratio xterm enforces for text against the background (cards keep it too, see
+ * `contrast.ts`). The theme sets it, for its own palette and any scheme chosen over it: 4.5:1
+ * (WCAG AA) unless it says otherwise, as many schemes have colours too faint for their own
+ * background (One Light's bright ones, Solarized's greys). 1 draws a scheme's colours exactly.
  */
 export function minimumContrast(id: string | null | undefined, app: ThemeDef): number {
   return look(id, app).minimumContrast;
+}
+
+/**
+ * The colours text drawn outside xterm (cards, the jobs bar, prompt chips, previews) is resolved
+ * against: the scheme's, at the terminal's minimum contrast.
+ */
+export function colourScheme(id: string | null | undefined, app: ThemeDef): ColourScheme {
+  const l = look(id, app);
+  const opaque = (c: string | undefined) => /^#[0-9a-f]{6}/i.exec(c ?? '')?.[0]?.toLowerCase();
+  const behind = opaque(l.colors.background) ?? opaque(app.colors.bg) ?? '#000000';
+  return {
+    palette: fullPalette(l.colors),
+    foreground: opaque(l.colors.foreground) ?? 'var(--text)',
+    // A see-through background holds about the colour that shows through it: inverse text
+    // uses that.
+    background: behind,
+    minimumContrast: l.minimumContrast,
+    behind,
+  };
 }

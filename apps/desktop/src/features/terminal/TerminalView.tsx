@@ -100,16 +100,12 @@ import {
   PromptRows,
   type CardActions,
   type CardMatch,
+  type ListingOf,
 } from './blockView/BlockList';
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
 import { searchCards, searchRows, type RowMatch } from './blockView/search';
 import { colourCommand } from './blockView/commandColour';
-import {
-  palette,
-  type ColourScheme,
-  type SnapshotOptions,
-  type StyledLine,
-} from './blockView/snapshot';
+import { textPalette, type SnapshotOptions, type StyledLine } from './blockView/snapshot';
 import { blockMarkdown } from './blockTools';
 import { newSnippet, SnippetEditor } from '../snippets/SnippetsView';
 import {
@@ -168,7 +164,7 @@ import { attachInputBox, boxLastRow, boxedSelection, type InputBox } from './inp
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
-import { compileRules, highlightKeywords, type Rule } from './highlight';
+import { compileRules, highlightKeywords, recolourHighlights, type Rule } from './highlight';
 import { confirmAndOpen, linkHandler } from './links';
 import { plainTerminalText, sanitizePaste, stripControls, visibleControls } from './sanitize';
 import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
@@ -177,7 +173,7 @@ import { reviewPaste } from './pasteGuard';
 import { DEFAULT_TERMINAL_SETTINGS, type InputPosition, type TerminalSettings } from './settings';
 import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } from './triggers';
 import type { Vitals } from './vitals';
-import { minimumContrast, terminalBackdrop, themeColors } from './themes';
+import { colourScheme, minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
 import { broadcastTargets } from '../workspaces/broadcast';
 import {
@@ -200,7 +196,7 @@ import {
 } from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
-import { handleOpenReport, openFromTerminal, registerFileLinks } from './fileLinks';
+import { handleOpenReport, listingFor, openFromTerminal, registerFileLinks } from './fileLinks';
 import { currentEditorSettings } from '../editor/settings';
 import { newFile } from '../editor/open';
 
@@ -695,8 +691,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const inherited = useMemo(() => (host ? inheritedTerminal(host, groups) : null), [host, groups]);
   // The host's theme, else (local shells) the theme of the tab's profile, else the default.
   const themeId = inherited?.theme ?? tabProfile(profiles, tab)?.theme ?? settings.theme;
+  /** The colour scheme's colours, which the built-in output highlights are drawn in. */
+  const scheme = useMemo(() => themeColors(themeId, appTheme), [themeId, appTheme]);
+  const schemeRef = useRef(scheme);
   // Search matches use the cursor colour of the current colour scheme.
-  const match = themeColors(themeId, appTheme).cursor ?? '#888888';
+  const match = scheme.cursor ?? '#888888';
   const [zoom, setZoom] = useState(0);
   const baseFontSize = inherited?.fontSize ?? settings.fontSize;
   const fontSize = Math.min(40, Math.max(6, baseFontSize + zoom));
@@ -747,7 +746,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }),
     );
     // File names in the output open in the editor (disposed with the terminal).
-    registerFileLinks(term, tab.id);
+    registerFileLinks(term, tab.id, () => blocksRef.current);
     term.open(el);
     try {
       const webgl = new WebglAddon();
@@ -957,8 +956,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const colors = () => {
       const th = term.options.theme ?? {};
       return {
-        ok: solidColor(th.green) ?? '#5fd69b',
-        fail: solidColor(th.red) ?? '#f2687a',
+        ok: solidColor(th.green) ?? '#31d78c',
+        fail: solidColor(th.red) ?? '#f75b6b',
         separator: solidColor(th.foreground) ?? '#888888',
       };
     };
@@ -3132,23 +3131,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     settings.letterSpacing,
   ]);
   /** The theme's colours, which the cards are drawn in (a theme change recolours them). */
-  const cardScheme = useMemo<ColourScheme>(() => {
-    const th = themeColors(themeId, appTheme);
-    return {
-      palette: palette(th),
-      foreground: solidColor(th.foreground) ?? 'var(--text)',
-      // The default background can be see-through (the backdrop shows): inverse text uses
-      // the app's background then.
-      background: solidColor(th.background) ?? 'var(--bg)',
-    };
-  }, [themeId, appTheme]);
+  const cardScheme = useMemo(() => colourScheme(themeId, appTheme), [themeId, appTheme]);
+  /** The palette as the cards draw text in it (chips are text in the palette's colours). */
+  const chipPalette = useMemo(() => textPalette(cardScheme), [cardScheme]);
   const blockColors = useMemo(() => {
     const th = themeColors(themeId, appTheme);
     return {
       '--vp-fg': solidColor(th.foreground) ?? undefined,
       // Opaque, for muted text mixed towards it (see-through text loses ClearType).
       '--vp-bg': solidColor(th.background) ?? undefined,
-      '--vp-fail': solidColor(th.red) ?? '#f2687a',
+      '--vp-fail': solidColor(th.red) ?? '#f75b6b',
       '--vp-sep': solidColor(th.foreground) ?? '#888888',
       // The selected block, in the theme's blue.
       '--vp-select': solidColor(th.blue) ?? '#3b82f6',
@@ -3451,6 +3443,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     fitRef.current?.fit();
   }, [themeId, appTheme, fontSize, fontStack, settings]);
 
+  // Output already highlighted takes the new colour scheme's colours.
+  useEffect(() => {
+    schemeRef.current = scheme;
+    const term = termRef.current;
+    if (term) recolourHighlights(term, scheme);
+  }, [scheme]);
+
   // An imported or newly installed font finished loading: xterm measures its cells again.
   useEffect(() => {
     const term = termRef.current;
@@ -3479,11 +3478,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       highlightFrame = requestAnimationFrame(() => {
         highlightFrame = 0;
         if (disposed || !settingsRef.current.highlightKeywords) return;
-        highlightKeywords(
-          term,
-          rulesRef.current,
-          (row) => blocksRef.current?.isPromptRow(row) ?? false,
-        );
+        highlightKeywords(term, {
+          scheme: schemeRef.current,
+          rules: rulesRef.current,
+          isPromptRow: (row) => blocksRef.current?.isPromptRow(row) ?? false,
+        });
       });
     };
     /** Output for the terminal itself (not tmux control mode). */
@@ -4118,6 +4117,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  /** Reads a folder of a card (stable: the cards are memoised). */
+  const cardListing = useCallback<ListingOf>(
+    (cwd, folders) => listingFor(tab.id, cwd, folders),
+    [tab.id],
+  );
   /** The cards' actions: a stable object (the cards are memoised), calling the latest code. */
   const cardActions = useMemo<CardActions>(
     () => ({
@@ -4744,6 +4748,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   matches={cardMatches}
                   current={currentMatch}
                   actions={cardActions}
+                  listingOf={cardListing}
                 />
               </div>
             ) : null}
@@ -4813,7 +4818,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                           <PromptChips
                             chips={promptChips}
                             ctx={surfaceShown.ctx}
-                            palette={cardScheme.palette}
+                            palette={chipPalette}
                             variant="pill"
                             style={{
                               fontFamily: cardFont.family,
@@ -5121,7 +5126,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <PromptChips
               chips={promptChips}
               ctx={ctx}
-              palette={cardScheme.palette}
+              palette={chipPalette}
               variant={live ? 'pill' : 'text'}
               style={{
                 fontFamily: cardFont.family,
