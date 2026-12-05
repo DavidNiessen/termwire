@@ -4,7 +4,17 @@
  * scroll-linked progress. Everything respects `prefers-reduced-motion` and does nothing during
  * server rendering.
  */
-import { onBeforeUnmount, onMounted, ref, type Directive, type Ref } from 'vue';
+import {
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  watch,
+  type Directive,
+  type InjectionKey,
+  type Ref,
+} from 'vue';
 
 import { whenBooted } from './boot';
 
@@ -14,17 +24,33 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
+const INTRO_CUT: InjectionKey<Ref<boolean>> = Symbol('intro-cut');
+
 /**
- * `true` once a one-off entrance has had `ms` to play. Finished CSS animations that keep their
- * end state (`fill: both` / `forwards`) stay attached and are sampled again on every style
- * recalculation; for text animated letter by letter that is hundreds of animations re-run on
- * every scroll frame. Components switch their animations off once this turns true, leaving the
- * same end state in plain CSS.
+ * Lets a scene cut its intro short: once the returned flag is set, every {@link useSettled} in
+ * the component's descendants settles at once, its entrance jumping to where it ends. A scene
+ * sets it when it starts to move, as its entrance would only be played on the way out.
+ */
+export function provideIntroCut(): Ref<boolean> {
+  const cut = ref(false);
+  provide(INTRO_CUT, cut);
+  return cut;
+}
+
+/**
+ * `true` once a one-off entrance has had `ms` to play, or as soon as the scene it is in cuts its
+ * intro short ({@link provideIntroCut}). Finished CSS animations that keep their end state
+ * (`fill: both` / `forwards`) stay attached and are sampled again on every style recalculation;
+ * for text animated letter by letter that is hundreds of animations re-run on every scroll frame,
+ * and in Safari each one a compositing layer. Components switch their animations off once this
+ * turns true, leaving the same end state in plain CSS.
  */
 export function useSettled(ms: number): Ref<boolean> {
   const settled = ref(false);
   let timer = 0;
   let gone = false;
+  const cut = inject(INTRO_CUT, null);
+  if (cut) watch(cut, (now) => now && (settled.value = true), { immediate: true });
   onMounted(() => {
     // Counted from when the boot screen lifts: until then the animations it waits for are held.
     void whenBooted().then(() => {
