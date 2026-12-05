@@ -16,7 +16,10 @@
  * `opacity` written straight onto each moving part. Not a custom property on the section: in
  * Chrome a changed custom property restyles the children of the element it is set on, and
  * restyling the whole scene (the headline's hundreds of letters among it) every frame is what made
- * the opening scroll stutter on phones. The pointer adds a small tilt and moves a glare. Phones
+ * the opening scroll stutter on phones. Nothing that moves with the scroll is scaled: the window,
+ * the chips and the glow grow by coming closer under a perspective instead (see depthZoom.ts),
+ * because WebKit repaints a layer whose scale changes on every frame it changes, and the window
+ * with everything in it is most of the screen. The pointer adds a small tilt and moves a glare. Phones
  * get a phone instead of a desktop window. The stylesheet holds the opening pose, so the scene
  * looks right before scripts run; with reduced motion nothing is written and it is a static,
  * upright composition in normal flow.
@@ -52,6 +55,7 @@ import DecryptLine from './DecryptLine.vue';
 import LIFTS from './heroLifts.json';
 import ShaderBackdrop from './ShaderBackdrop.vue';
 import StreamText from './StreamText.vue';
+import { depthFor, unrotate, zoomByDepth, type Vec3 } from './depthZoom';
 import { useTypist } from './useTypist';
 
 const platform = usePlatform();
@@ -347,6 +351,8 @@ const f = (n: number, digits = 3) => n.toFixed(digits);
 const phoneMq = typeof window === 'undefined' ? null : window.matchMedia('(max-width: 640px)');
 const tabletMq = typeof window === 'undefined' ? null : window.matchMedia('(max-width: 1000px)');
 let reduced = true;
+/** How far the glow sits behind the window. */
+const HALO_Z = 200;
 
 interface Parts {
   backdrop: HTMLElement | null;
@@ -366,6 +372,42 @@ interface Parts {
   chips: { el: HTMLElement; c: (typeof chips)[number] }[];
 }
 let parts: Parts | null = null;
+
+/**
+ * Where the scene stands, for zooming by depth (see depthZoom.ts): measured from layout when the
+ * stage or the window changes size, never during a frame.
+ */
+interface Geometry {
+  /** The eye: the stage's perspective origin, at its perspective distance (stage pixels). */
+  eye: Vec3;
+  /** The window's transform origin, in the stage's pixels and in the window's own box. */
+  origin: Vec3;
+  pivot: Vec3;
+  /** 1svh in pixels: the pinned frame is 100svh high. */
+  svh: number;
+  /** Each chip's top left corner in the window's box. */
+  chips: Vec3[];
+}
+let geometry: Geometry | null = null;
+
+const px = (list: string) => list.split(' ').map(parseFloat);
+function measure() {
+  if (reduced || !root.value) return;
+  const P = (parts ??= collect(root.value));
+  const stage = P.device?.parentElement;
+  const pin = root.value.querySelector<HTMLElement>('.pin');
+  if (!P.device || !stage || !pin) return;
+  const s = getComputedStyle(stage);
+  const [ex = 0, ey = 0] = px(s.perspectiveOrigin);
+  const [ox = 0, oy = 0] = px(getComputedStyle(P.device).transformOrigin);
+  geometry = {
+    eye: { x: ex, y: ey, z: parseFloat(s.perspective) },
+    origin: { x: P.device.offsetLeft + ox, y: P.device.offsetTop + oy, z: 0 },
+    pivot: { x: ox, y: oy, z: 0 },
+    svh: pin.offsetHeight / 100,
+    chips: P.chips.map(({ el }) => ({ x: el.offsetLeft, y: el.offsetTop, z: 0 })),
+  };
+}
 
 function collect(el: HTMLElement): Parts {
   const one = (sel: string) => el.querySelector<HTMLElement>(sel);
@@ -409,6 +451,9 @@ function fade(el: HTMLElement | null | undefined, o: number): boolean {
 function render() {
   if (reduced || !root.value) return;
   const P = (parts ??= collect(root.value));
+  if (!geometry) measure();
+  const G = geometry;
+  if (!G) return;
   const p = progress;
   const tx = cur.x * 9;
   const ty = -cur.y * 7;
@@ -428,7 +473,7 @@ function render() {
   put(
     P.haze,
     'transform',
-    `translate3d(calc(-50% + ${f(tx * -1.5, 2)}px), calc(-50% + ${f(p * -14)}vh), 0) scale(${f(1 + a * 0.25)})`,
+    `translate3d(calc(-50% + ${f(tx * -1.5, 2)}px), calc(-50% + ${f(p * -14)}vh), 0) ${zoomByDepth(1 + a * 0.25)}`,
   );
   fade(P.haze, 1 - b);
 
@@ -448,16 +493,31 @@ function render() {
     }
   }
 
-  // Act one: from leaning back low in the viewport to upright and centred.
+  /*
+   * Act one: from leaning back low in the viewport to upright and centred, growing from `zoom`
+   * to full size. The growth is a move towards the eye rather than a scale (see depthZoom.ts), so
+   * the rise is divided by it, and so is the depth of everything inside the window.
+   */
+  const zoom = phone ? 0.8 + ae * 0.2 : 0.74 + ae * 0.26;
+  const rx = phone ? (1 - ae) * 30 : (1 - ae) * 38 + ty;
+  const ry = phone ? 0 : tx * (0.4 + ae * 0.6);
+  const rise = (phone ? (1 - ae) * 52 : (1 - ae) * 68 + 2 - settle * 9) / zoom;
+  const d = depthFor(G.eye, G.origin, zoom);
   put(
     P.device,
     'transform',
-    phone
-      ? `translate3d(0, ${f((1 - ae) * 52)}svh, 0) rotateX(${f((1 - ae) * 30)}deg) scale(${f(0.8 + ae * 0.2)})`
-      : `translate3d(0, ${f((1 - ae) * 68 + 2 - settle * 9)}svh, 0) rotateX(${f((1 - ae) * 38 + ty)}deg) rotateY(${f(tx * (0.4 + ae * 0.6))}deg) scale(${f(0.74 + ae * 0.26)})`,
+    `translate3d(${f(d.x, 2)}px, calc(${f(d.y, 2)}px + ${f(rise)}svh), ${f(d.z, 2)}px) rotateX(${f(rx)}deg) rotateY(${f(ry)}deg)`,
   );
+  // The eye in the window's own box, for the chips to come closer to it in turn.
+  const at = { x: G.origin.x + d.x, y: G.origin.y + d.y + rise * G.svh, z: d.z };
+  const off = unrotate({ x: G.eye.x - at.x, y: G.eye.y - at.y, z: G.eye.z - at.z }, rx, ry);
+  const eye = { x: G.pivot.x + off.x, y: G.pivot.y + off.y, z: G.pivot.z + off.z };
   put(P.halo, 'opacity', f(0.38 + a * 0.2));
-  put(P.halo, 'transform', `translateZ(-200px) scale(1.15) rotate(${f(p * 300, 1)}deg)`);
+  put(
+    P.halo,
+    'transform',
+    `translateZ(${f(-HALO_Z / zoom, 2)}px) scale(1.15) rotate(${f(p * 300, 1)}deg)`,
+  );
 
   if (phone) {
     // On a phone: the same frame, its screen cross-fading to the editor, then to the vault.
@@ -482,7 +542,7 @@ function render() {
       put(
         el,
         'transform',
-        `translate3d(${f(tx * z * -0.04, 2)}px, ${f((L.mid - p) * z * 0.5, 2)}px, ${f(z * (0.35 + a * 0.65) + L.rise, 2)}px)`,
+        `translate3d(${f(tx * z * -0.04, 2)}px, ${f((L.mid - p) * z * 0.5, 2)}px, ${f((z * (0.35 + a * 0.65) + L.rise) / zoom, 2)}px)`,
       );
     }
   }
@@ -490,23 +550,26 @@ function render() {
   /*
    * Chips: each act's arrive one by one (the first act's as the window rises), pinned to the
    * parts they name, drift with the scroll and the pointer by their depth, and fly outwards and
-   * fade when the next act takes over; the last act's stay.
+   * fade when the next act takes over; the last act's stay. They grow from 70% as they arrive,
+   * by coming closer to the eye like the window: their whole offset is divided by that growth
+   * and the move towards the eye added.
    */
-  for (const { el, c } of P.chips) {
+  P.chips.forEach(({ el, c }, i) => {
     const [cin, out, mid] =
       c.act === 1
         ? [c01((a - c.d) * 5), b, 0.3]
         : c.act === 2
           ? [c01((b - c.d) * 4), v, 0.62]
           : [c01((v - c.d) * 4), 0, 0.9];
-    if (!fade(el, cin * (1 - out * 1.6))) continue;
+    if (!fade(el, cin * (1 - out * 1.6))) return;
     const depth = c.z / 100;
-    put(
-      el,
-      'transform',
-      `translate(-50%, -50%) translate3d(${f(tx * depth * 3, 2)}px, calc(${f((mid - p) * depth * 16)}vh + ${f(ty * depth * -3, 2)}px), 0) translate3d(${f(c.dx * out)}vw, calc(${f(c.dy * out)}vh + ${f((1 - cin) * 24, 2)}px), ${f(c.z * cin, 2)}px) scale(${f(0.7 + cin * 0.3)})`,
-    );
-  }
+    const k = 0.7 + cin * 0.3;
+    const e = depthFor(eye, G.chips[i] ?? eye, k);
+    const x = `calc(${f((tx * depth * 3) / k + e.x, 2)}px + ${f((c.dx * out) / k)}vw)`;
+    const y = `calc(${f((ty * depth * -3 + (1 - cin) * 24) / k + e.y, 2)}px + ${f(((mid - p) * depth * 16 + c.dy * out) / k)}vh)`;
+    const z = `${f((c.z * cin) / zoom / k + e.z, 2)}px`;
+    put(el, 'transform', `translate(-50%, -50%) translate3d(${x}, ${y}, ${z})`);
+  });
 
   // The words beneath the window arrive as it lands; three bars fill with the acts.
   const s = c01((a - 0.72) * 5);
@@ -561,17 +624,29 @@ function onLeave() {
   target.on = 0;
   kick();
 }
+/** The layout the depth zoom is computed from changed: measure it again and redraw. */
+function relayout() {
+  measure();
+  render();
+}
+let resizeObserver: ResizeObserver | null = null;
 onMounted(() => {
   if (prefersReducedMotion()) return;
   reduced = false;
-  for (const mq of [phoneMq, tabletMq]) mq?.addEventListener('change', render);
-  render();
+  for (const mq of [phoneMq, tabletMq]) mq?.addEventListener('change', relayout);
+  relayout();
+  // The stage follows the viewport and the window its own media queries; the chips sit at a
+  // share of the window.
+  resizeObserver = new ResizeObserver(relayout);
+  for (const el of [parts?.device, parts?.device?.parentElement])
+    if (el) resizeObserver.observe(el);
   window.addEventListener('pointermove', onPointer, { passive: true });
   document.documentElement.addEventListener('pointerleave', onLeave);
   window.addEventListener('blur', onLeave);
 });
 onBeforeUnmount(() => {
-  for (const mq of [phoneMq, tabletMq]) mq?.removeEventListener('change', render);
+  for (const mq of [phoneMq, tabletMq]) mq?.removeEventListener('change', relayout);
+  resizeObserver?.disconnect();
   window.removeEventListener('pointermove', onPointer);
   document.documentElement.removeEventListener('pointerleave', onLeave);
   window.removeEventListener('blur', onLeave);
