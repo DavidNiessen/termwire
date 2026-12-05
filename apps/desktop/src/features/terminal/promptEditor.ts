@@ -151,6 +151,12 @@ export interface PromptEditor {
    * until the next prompt.
    */
   surface: () => SurfaceView | null;
+  /**
+   * Where the command started at this prompt (absolute row, column): on a screen another
+   * program paints, where it was first placed once the prompt was painted (the prompt is not
+   * moved there: output from the background comes after it); elsewhere where it is now.
+   */
+  inputStart: () => { line: number; col: number } | null;
   /** Selects from offset `anchor` to `focus` (a click or a drag); `false` when nothing is edited. */
   selectRange: (anchor: number, focus: number) => boolean;
   /** The selected part of the command edited (made with `selectKey`), as offsets. */
@@ -189,6 +195,11 @@ export interface EditorView {
  * another program (see `repaints`) and the shell's own drawing of it may come late.
  */
 const ECHO_MS = 1000;
+/**
+ * For this long after the command is first placed at a prompt, the prompt counts as still being
+ * painted (see `inputStart`): where the command is placed meanwhile is where it starts.
+ */
+const PAINT_MS = 250;
 
 /** A position in the terminal: its row (a marker) and column. */
 interface Spot {
@@ -307,6 +318,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let sent: { text: string; from: IMarker | null; open: boolean } | null = null;
   /** What goes into the line when editing starts (a command given up, what was typed ahead). */
   let restore: string | null = null;
+  /** Where the command was first placed at this prompt (see `inputStart`), and when. */
+  let firstPin: Spot | null = null;
+  let firstPinAt = 0;
   /** The command sent last, until the next prompt (see `surface`). */
   let lastSent: string | null = null;
   /** A drawing of the line is queued. */
@@ -361,6 +375,14 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     return false;
   };
   disposables.push(term.parser.registerOscHandler(133, onMark));
+  // The screen is painted again after a resize (where another program paints it): where the
+  // command is then counts as where it started.
+  disposables.push(
+    term.onResize(() => {
+      drop(firstPin);
+      firstPin = null;
+    }),
+  );
   disposables.push(term.parser.registerOscHandler(633, onMark));
 
   /** Jobs queued and not done yet. */
@@ -394,6 +416,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     }
     drop(anchor);
     anchor = spotHere();
+    // While the prompt is being painted (ConPTY paints it in a frame after its marks), it
+    // follows the command; then it stays.
+    if (!firstPin || firstPin.row.isDisposed) firstPinAt = Date.now();
+    if (!firstPin || firstPin.row.isDisposed || Date.now() - firstPinAt < PAINT_MS) {
+      drop(firstPin);
+      firstPin = spotHere();
+    }
   };
 
   /** The line changed or may show elsewhere: once the terminal parsed what came before. */
@@ -549,6 +578,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           // the last one (through ConPTY it shows there once the frame is painted).
           drop(anchor);
           anchor = null;
+          drop(firstPin);
+          firstPin = null;
           sent?.from?.dispose();
           sent = null;
           lastSent = null;
@@ -947,6 +978,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       if (lastSent !== null) return { text: lastSent, cursor: null, selection: null, sent: true };
       return null;
     },
+    inputStart: () => {
+      const at = repaints() ? firstPin : anchor;
+      return at && !at.row.isDisposed ? { line: at.row.line, col: at.col } : null;
+    },
     selectRange: (a, f) => {
       if (state !== 'editing') return false;
       editor.selectRange(a, f);
@@ -954,7 +989,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       return true;
     },
     selection: () => (state === 'editing' ? editor.selection() : null),
-    deselect: () => editor.deselect(),
+    deselect: () => {
+      if (!editor.selection()) return;
+      editor.deselect();
+      deps.onChange?.();
+    },
     state: () => state,
     refresh: redraw,
     end: () => {
@@ -977,6 +1016,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       dropEcho();
       drop(anchor);
       anchor = null;
+      drop(firstPin);
+      firstPin = null;
       deps.onChange?.();
     },
     dispose: () => {
@@ -987,6 +1028,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       drop(inputAt);
       drop(bgEnd);
       drop(anchor);
+      drop(firstPin);
       if (echo?.timer) clearTimeout(echo.timer);
     },
   };

@@ -38,6 +38,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -94,6 +95,7 @@ import {
   BlockList,
   HeldPrompt,
   LiveHeader,
+  PromptRows,
   type CardActions,
   type CardMatch,
 } from './blockView/BlockList';
@@ -159,7 +161,7 @@ import { CopyModeOverlay } from './CopyModeOverlay';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
-import { attachInputBox, boxedSelection, type InputBox } from './inputBox';
+import { attachInputBox, boxLastRow, boxedSelection, type InputBox } from './inputBox';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
@@ -245,6 +247,22 @@ interface ChipRow {
   ctx: PromptContext;
   live: boolean;
 }
+
+/**
+ * The prompt block rendering draws on its own at the prompt (see `surface`): Termwire's chips,
+ * or the rows of the shell's own prompt as they were, with the command under or after them.
+ */
+type SurfaceModel = {
+  /** The block of the prompt (`-1`: none is known). */
+  key: number;
+  /** Rows of the prompt above the command's first one, and the column the command starts at. */
+  rows: number;
+  col: number;
+  /** Rows of the prompt and the command together. */
+  total: number;
+  /** Tells two models apart (what they show). */
+  sig: string;
+} & ({ kind: 'chips'; ctx: PromptContext } | { kind: 'lines'; lines: StyledLine[] });
 
 /**
  * How far block rendering is scrolled away from the prompt: from the bottom, or from the top
@@ -496,6 +514,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const promptContextsRef = useRef(new Map<number, PromptContext>());
   /** `live`: the prompt being typed at (chips); earlier ones show text. */
   const [chipRows, setChipRows] = useState<ReadonlyMap<number, ChipRow>>(new Map());
+  /**
+   * At the prompt in block rendering, the prompt and the command are drawn by the app itself,
+   * from what it knows (the chips, the command edited), not on the terminal's cells: nothing
+   * the terminal does to its rows (a screen cleared, painted again, a mark lost) takes them
+   * away. The terminal stays under it, hidden.
+   */
+  const [surface, setSurface] = useState<SurfaceModel | null>(null);
+  /** Where the surface's rows are drawn (row 0 at its top), and its pointer handling. */
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const surfacePointerRef = useRef<(e: MouseEvent) => void>(() => undefined);
+  /** Draws the command again (on the terminal's cells, or on the surface). */
+  const renderBoxesRef = useRef<() => void>(() => undefined);
   /**
    * Block rendering is scrolled back from the bottom (the prompt floats over the blocks). Set
    * from where the view is whenever it may have changed (see `noteScroll`), not only when it
@@ -808,6 +838,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     });
     /** The command edited in the app, drawn over the terminal (set below). */
     let box: InputBox | null = null;
+    /** The prompt block rendering draws on its own (see `surface`), and its command. */
+    let surfaceModel: SurfaceModel | null = null;
+    let surfaceBox: InputBox | null = null;
+    /** The prompt shows drawn on its own now (its element is there, the terminal hidden). */
+    const surfaceOn = () =>
+      surfaceModel !== null && layoutRef.current === 'blocks' && surfaceRef.current !== null;
     /** The selected text: the input box's cells are empty in the terminal's grid. */
     const selectionText = () =>
       box?.shown() ? boxedSelection(term, box.cells(), box.text()) : term.getSelection();
@@ -866,6 +902,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         return l ? { line: l.text, cursor: l.cursor } : null;
       },
       caret: () => box?.caret() ?? null,
+      caretRect: () => (surfaceOn() ? (surfaceBox?.caretRect() ?? null) : null),
     });
     acRef.current = ac;
     // The line editor beeping at a key that had nothing to do (Backspace on an empty line) is
@@ -1028,6 +1065,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const cwd = base.cwd ?? b.cwd;
       const ctx = { ...base, cwd, home: homeOf(base.user, cwd), at: Date.now() };
       promptContextsRef.current.set(b.id, ctx);
+      // The chips of the prompt drawn on its own (see `surface`).
+      measureLive();
       setChipRows((m) => {
         const row = m.get(b.id);
         return row ? new Map(m).set(b.id, { ...row, ctx }) : m;
@@ -1091,6 +1130,77 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       };
     };
     let liveFrame = 0;
+    /**
+     * The prompt to draw on its own now (see `surface`), `prev` the one drawn so far: at the
+     * prompt in block rendering, from the moment the shell's editor was reported for it until
+     * its command starts. Not while the prompt is held (`BlockView.held`).
+     */
+    const surfaceNow = (prev: SurfaceModel | null): SurfaceModel | null => {
+      const editor = promptEditorRef.current;
+      const view = blockViewRef.current;
+      const buf = term.buffer.active;
+      if (!editor || !view || layoutRef.current !== 'blocks' || buf.type !== 'normal') return null;
+      if (view.held() || !term.cols) return null;
+      const shown = editor.surface();
+      if (!shown) return null;
+      const starting = view.starting();
+      // After Enter: until the command starts (or the prompt is no longer held as it was).
+      if (shown.sent && editor.state() !== 'submitted' && !starting) return null;
+      // Text on the terminal's cells from where the command started at this prompt: output
+      // that came where it came (a screen another program paints, where the prompt is not
+      // moved), or a line typed ahead into the shell. The terminal shows, as it is.
+      const anchor = editor.view()?.anchor ?? null;
+      const start = editor.inputStart() ?? anchor;
+      if (!shown.sent && start) {
+        const end = Math.max(start.line, anchor?.line ?? 0, buf.baseY + buf.cursorY);
+        for (let y = start.line; y <= end; y++) {
+          const text = buf.getLine(y)?.translateToString(true, y === start.line ? start.col : 0);
+          if (text?.trim()) return null;
+        }
+      }
+      const last = blocksRef.current?.blocks().at(-1);
+      const b = starting ?? (last && !last.output ? last : null);
+      const key = b?.id ?? -1;
+      const done = (
+        m: { rows: number; col: number } & (
+          { kind: 'chips'; ctx: PromptContext } | { kind: 'lines'; lines: StyledLine[] }
+        ),
+      ): SurfaceModel => {
+        const total = boxLastRow(shown.text, { line: m.rows, col: m.col }, term.cols) + 1;
+        const what = m.kind === 'chips' ? m.ctx : m.lines;
+        const sig = JSON.stringify([key, m.kind, m.rows, m.col, total, what]);
+        if (prev?.sig === sig) return prev;
+        return { ...m, key, total, sig };
+      };
+      // Termwire's prompt: its chips, then an empty row, and the command at the start of a row.
+      const ctx =
+        (b ? promptContextsRef.current.get(b.id) : undefined) ??
+        (promptReported ? promptCtx : null);
+      if (ctx) return done({ kind: 'chips', ctx: { ...ctx }, rows: CHIP_ROWS, col: 0 });
+      // The shell's own prompt: its rows as the terminal shows them, up to where the command
+      // starts. Not known yet (the prompt still being drawn, or not painted yet): as it was.
+      if (!anchor && prev?.kind === 'lines') {
+        return done({ kind: 'lines', lines: prev.lines, rows: prev.rows, col: prev.col });
+      }
+      // The first prompt: where the shell's cursor is meanwhile.
+      const at =
+        anchor ?? (shown.sent ? null : { line: buf.baseY + buf.cursorY, col: buf.cursorX });
+      let lines: StyledLine[] | null = null;
+      if (at) {
+        const from =
+          b && !b.prompt.isDisposed && b.prompt.line <= at.line && at.line - b.prompt.line < 50
+            ? b.prompt.line
+            : at.line;
+        lines = view.promptRows(from, at);
+      }
+      const blank = !lines?.some((l) => l.runs.some((r) => r.text.trim()));
+      // Not drawn yet (being painted, or cleared and not drawn again): as it was.
+      if (blank && prev?.kind === 'lines' && prev.key === key) {
+        return done({ kind: 'lines', lines: prev.lines, rows: prev.rows, col: prev.col });
+      }
+      if (!lines || lines.length === 0) lines = [{ runs: [] }];
+      return done({ kind: 'lines', lines, rows: lines.length - 1, col: at?.col ?? 0 });
+    };
     /** What block rendering shows of the terminal, from its state now. */
     const measureNow = () => {
       if (liveFrame) cancelAnimationFrame(liveFrame);
@@ -1098,6 +1208,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       {
         const view = blockViewRef.current;
         if (!view) return;
+        const nextSurface = surfaceNow(surfaceModel);
+        if (nextSurface !== surfaceModel) {
+          const was = surfaceModel;
+          surfaceModel = nextSurface;
+          setSurface(nextSurface);
+          // The command goes from the terminal's cells to the surface, or back (once the
+          // surface is there or gone, see `renderBoxesRef`).
+          if ((was === null) !== (nextSurface === null)) box?.render();
+        }
         const screen = term.element?.querySelector('.xterm-screen');
         const cell = screen && term.rows ? screen.clientHeight / term.rows : 0;
         const cellWidth =
@@ -1148,10 +1267,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (part.scrollHeight <= part.clientHeight + 1) return;
       const buf = term.buffer.active;
       const cell = screen.clientHeight / term.rows;
-      // The input box's caret, which may be below the terminal's last row.
-      const caret = box?.caret();
-      const row =
-        (caret ? caret.row : buf.baseY + buf.cursorY) - buf.viewportY - view.window().skip;
+      // The input box's caret, which may be below the terminal's last row; on the prompt
+      // drawn on its own, a row of that.
+      const on = surfaceOn();
+      const caret = on ? surfaceBox?.caret() : box?.caret();
+      const row = on
+        ? (caret?.row ?? 0)
+        : (caret ? caret.row : buf.baseY + buf.cursorY) - buf.viewportY - view.window().skip;
       const top = LIVE_TOP_PADDING + row * cell;
       const bottom = top + cell + (LIVE_PADDING - LIVE_TOP_PADDING);
       if (top - LIVE_TOP_PADDING < part.scrollTop) part.scrollTop = top - LIVE_TOP_PADDING;
@@ -1283,6 +1405,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       onChange: () => {
         showEditorSelection();
         box?.render();
+        surfaceBox?.render();
         // The terminal's caret hides while the input box shows (see `hideCaretWhen` below).
         const shown = box?.shown() ?? false;
         if (shown !== boxShown) {
@@ -1333,7 +1456,33 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       content: () => promptEditor.view(),
       styles: (line, cursor) => highlighter.styles(line, cursor),
       caretHidden: () => layoutRef.current === 'blocks' && blockView.caretHidden(),
+      // The prompt is drawn on its own: the command with it (`surfaceBox`).
+      suspended: surfaceOn,
     });
+    surfaceBox = attachInputBox(term, {
+      content: () => {
+        const m = surfaceModel;
+        const shown = m && surfaceOn() ? promptEditor.surface() : null;
+        if (!m || !shown) return null;
+        const sel = shown.selection;
+        return {
+          text: shown.text,
+          cursor: shown.cursor,
+          anchor: { line: m.rows, col: m.col },
+          selection:
+            sel && sel.anchor !== sel.focus
+              ? { start: Math.min(sel.anchor, sel.focus), end: Math.max(sel.anchor, sel.focus) }
+              : null,
+        };
+      },
+      styles: (line, cursor) => highlighter.styles(line, cursor),
+      target: () =>
+        surfaceOn() && surfaceRef.current ? { el: surfaceRef.current, origin: 0 } : null,
+    });
+    renderBoxesRef.current = () => {
+      box?.render();
+      surfaceBox?.render();
+    };
     // The answer to the shell integration bootstrap, and freezing colours of a line that runs.
     term.parser.registerOscHandler(633, (data) => {
       const reported = 'P;TermwireCommands=';
@@ -1954,6 +2103,75 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     el.addEventListener('mousedown', onClickDown, true);
     window.addEventListener('mouseup', onClickUp, true);
 
+    /**
+     * The offset in the command of a pointer on the prompt drawn on its own (see `surface`):
+     * `null` above the command or before it on its first row, unless `clamp` (a drag: its
+     * start then).
+     */
+    const surfaceOffset = (e: MouseEvent, clamp: boolean): number | null => {
+      const m = surfaceModel;
+      const host = surfaceRef.current;
+      const shown = promptEditor.surface();
+      const screen = term.element?.querySelector<HTMLElement>('.xterm-screen');
+      if (!m || !host || !shown || !screen || !term.cols || !term.rows) return null;
+      const cw = screen.clientWidth / term.cols;
+      const ch = screen.clientHeight / term.rows;
+      if (!cw || !ch) return null;
+      const r = host.getBoundingClientRect();
+      const row = Math.floor((e.clientY - r.top) / ch);
+      const col = Math.max(0, Math.min(term.cols, Math.round((e.clientX - r.left) / cw)));
+      const input = {
+        line: shown.text,
+        cursor: shown.cursor ?? shown.text.length,
+        starts: layOut(shown.text, { row: m.rows, col: m.col }, term.cols),
+      };
+      return offsetAt(input, row, col, term.cols) ?? (clamp ? 0 : null);
+    };
+    /**
+     * A press on the prompt drawn on its own: the keyboard stays with the terminal; on the
+     * command, a click puts the caret there, a drag selects, a double click a word and a triple
+     * click all of it, as in a text field (Shift extends the selection).
+     */
+    surfacePointerRef.current = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      // Not a selection of the page's text.
+      e.preventDefault();
+      term.focus();
+      if (promptEditor.state() !== 'editing') return;
+      const at = surfaceOffset(e, false);
+      if (at === null) return;
+      const { text, cursor } = promptEditor.line() ?? { text: '', cursor: 0 };
+      if (e.detail >= 3) {
+        promptEditor.selectRange(0, text.length);
+        return;
+      }
+      if (e.detail === 2) {
+        const word = (c: string | undefined) => c !== undefined && /\S/u.test(c);
+        let a = at;
+        let b = at;
+        // On a space: the word before it, if any.
+        if (!word(text[a]) && word(text[a - 1])) a -= 1;
+        if (!word(text[a])) return;
+        while (a > 0 && word(text[a - 1])) a--;
+        b = Math.max(b, a);
+        while (b < text.length && word(text[b])) b++;
+        promptEditor.selectRange(a, b);
+        return;
+      }
+      const from = e.shiftKey ? (promptEditor.selection()?.anchor ?? cursor) : at;
+      promptEditor.selectRange(from, at);
+      const move = (ev: MouseEvent) => {
+        const to = surfaceOffset(ev, true);
+        if (to !== null) promptEditor.selectRange(from, to);
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', move, true);
+        window.removeEventListener('mouseup', up, true);
+      };
+      window.addEventListener('mousemove', move, true);
+      window.addEventListener('mouseup', up, true);
+    };
+
     termRef.current = term;
     fitRef.current = fit;
     searchRef.current = search;
@@ -1967,7 +2185,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         runActionRef.current(a);
       },
       cardsText: () => cardsRef.current.map(cardText).join('\n'),
-      inputBox: () => (box?.shown() ? { cells: box.cells(), caret: box.caret() } : null),
+      // Where the command is on the terminal's cells (the prompt drawn on its own shows it on
+      // the same rows when the live part is the prompt).
+      inputBox: () => (box?.shown() ? { cells: box.cells(), caret: box.cellCaret() } : null),
       keepsKey: (e) =>
         programKeeps(e, {
           apple: useKeymap.getState().apple,
@@ -2024,6 +2244,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       cancelAnimationFrame(liveFrame);
       box?.dispose();
       box = null;
+      surfaceBox?.dispose();
+      surfaceBox = null;
+      renderBoxesRef.current = () => undefined;
+      surfacePointerRef.current = () => undefined;
       highlighter.dispose();
       promptEditor.dispose();
       promptEditorRef.current = null;
@@ -2836,14 +3060,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    * At the prompt, the live part is as tall as the rows the prompt and the command use (its
    * chips, its lines, a completion list the shell prints under it).
    */
-  const inputRows = blockMode && atPrompt && !held && !running;
+  /** The prompt drawn on its own (see `surface`), over the terminal. */
+  const surfaceShown = blockMode && !held ? surface : null;
+  const inputRows = blockMode && (atPrompt || surfaceShown !== null) && !held && !running;
   const liveContent =
     paneHeight !== null && live.cell > 0
       ? held
         ? Math.min(paneHeight, Math.ceil(Math.max(1, held.length) * live.cell) + LIVE_PADDING)
-        : !inputRows && live.skip + live.rows >= live.total && live.skip === 0
-          ? paneHeight
-          : Math.ceil(live.rows * live.cell) + LIVE_PADDING
+        : surfaceShown
+          ? Math.ceil(surfaceShown.total * live.cell) + LIVE_PADDING
+          : !inputRows && live.skip + live.rows >= live.total && live.skip === 0
+            ? paneHeight
+            : Math.ceil(live.rows * live.cell) + LIVE_PADDING
       : null;
   /** Up to `LIVE_MAX_ROWS` rows (or `LIVE_MAX_SHARE` of the pane); beyond, it scrolls. */
   const liveCap =
@@ -2878,7 +3106,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    */
   const stickyPrompt =
     blockMode &&
-    atPrompt &&
+    (atPrompt || surfaceShown !== null) &&
     cards.length > 0 &&
     liveHeight !== null &&
     liveHeight < (paneHeight ?? 0);
@@ -2895,6 +3123,28 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     blockMode && live.cell > 0 && live.skip + live.rows !== live.total
       ? Math.ceil(LIVE_TOP_PADDING + liveShift + live.rows * live.cell)
       : null;
+  /** The terminal's menu (or a paste, with right-click paste on). */
+  const onTermContextMenu = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    if (settingsRef.current.rightClickPaste) {
+      void readText()
+        .then((text) => {
+          if (text && termRef.current)
+            void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
+        })
+        .catch(() => undefined);
+      return;
+    }
+    setTermMenu({
+      x: e.clientX,
+      y: e.clientY,
+      selection: termRef.current?.hasSelection() ?? false,
+    });
+  };
+  // The command is drawn on the prompt drawn on its own once that is there.
+  useLayoutEffect(() => {
+    renderBoxesRef.current();
+  }, [surfaceShown, live.cell, layout]);
   /** Everything moves up to make room for a panel under the prompt (see `InlineRoom`). */
   const roomShift: CSSProperties | undefined = inlineRoom
     ? { transform: `translateY(${String(-inlineRoom)}px)` }
@@ -4407,10 +4657,50 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               ) : null}
               {/* The rows in use: taller than the live part (a long command), they scroll in it. */}
               <div className="vp-live-rows" style={{ height: liveScrolls ? liveContent : '100%' }}>
+                {surfaceShown ? (
+                  <div
+                    className="vp-prompt-surface"
+                    data-testid="prompt-surface"
+                    role="presentation"
+                    onMouseDown={(e) => surfacePointerRef.current(e.nativeEvent)}
+                    onContextMenu={onTermContextMenu}
+                  >
+                    <div
+                      ref={surfaceRef}
+                      className="vp-surface-rows"
+                      style={{ height: Math.ceil(surfaceShown.total * live.cell) }}
+                    >
+                      {surfaceShown.kind === 'chips' ? (
+                        <div
+                          className="vp-surface-chips"
+                          data-testid="surface-chips"
+                          style={{ height: live.cell }}
+                        >
+                          <PromptChips
+                            chips={promptChips}
+                            ctx={surfaceShown.ctx}
+                            palette={cardScheme.palette}
+                            variant="pill"
+                            style={{
+                              fontFamily: cardFont.family,
+                              fontSize: Math.max(10, Math.round(fontSize * 0.86)),
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <PromptRows
+                          lines={surfaceShown.lines}
+                          font={cardFont}
+                          scheme={cardScheme}
+                        />
+                      )}
+                    </div>
+                  </div>
+                ) : null}
                 <div
                   ref={containerRef}
                   data-testid="terminal-host"
-                  className="terminal-host"
+                  className={cn('terminal-host', surfaceShown && 'vp-under-surface')}
                   style={{
                     height: paneHeight ?? '100%',
                     // Under the held prompt (hidden, not removed: it keeps the keyboard).
@@ -4425,23 +4715,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                           } 0)`
                         : undefined,
                   }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    if (settingsRef.current.rightClickPaste) {
-                      void readText()
-                        .then((text) => {
-                          if (text && termRef.current)
-                            void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
-                        })
-                        .catch(() => undefined);
-                      return;
-                    }
-                    setTermMenu({
-                      x: e.clientX,
-                      y: e.clientY,
-                      selection: termRef.current?.hasSelection() ?? false,
-                    });
-                  }}
+                  onContextMenu={onTermContextMenu}
                 />
               </div>
             </div>

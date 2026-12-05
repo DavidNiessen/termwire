@@ -1090,8 +1090,11 @@ async function openPowerShell(page: Page) {
   await page.goto('/?platform=windows&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
   await page.keyboard.press('Control+Shift+t');
-  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible({
+  await expect(
+    page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+  ).toBeVisible({
     timeout: 10_000,
   });
 }
@@ -1374,6 +1377,9 @@ test('PowerShell shows output of a background job where it comes, as a terminal 
   await page.keyboard.type('(sleep 1; echo build finished) &\r');
   await expect(cards.filter({ hasText: 'echo build finished' })).toHaveCount(1);
   await expect.poll(() => text(page)).toContain('build finished');
+  // It shows: the terminal, not the prompt drawn on its own over it.
+  await expect(page.getByTestId('prompt-surface')).toHaveCount(0);
+  await expect(page.locator('.vp-under-surface')).toHaveCount(0);
   await page.keyboard.type('git status\r');
   await expect(cards.filter({ hasText: 'git status' })).toHaveCount(1);
   await expect(page.locator('[data-kind="background"]')).toHaveCount(0);
@@ -1504,7 +1510,9 @@ async function playZsh(page: Page) {
       }
     }, 2);
   });
-  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
+  await expect(
+    page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+  ).toBeVisible();
 }
 
 test('output of a background job in zsh goes to its block, its end report too', async ({
@@ -1552,6 +1560,7 @@ async function playPwsh(page: Page) {
   await page.goto('/?platform=linux&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
   await page.keyboard.press('Control+Shift+t');
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to');
   await page.evaluate(() => {
@@ -1627,7 +1636,9 @@ async function playPwsh(page: Page) {
       }
     }, 2);
   });
-  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
+  await expect(
+    page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+  ).toBeVisible();
 }
 
 test('PowerShell on Linux runs the command the app edited, sent as its keys', async ({
@@ -1812,10 +1823,13 @@ const promptClear = (page: Page) =>
     const top = screen.top + scr.cursor * cell;
     const bottom = top + cell;
     if (top < view.top - 0.5 || bottom > view.bottom + 0.5) return 'the prompt is out of view';
-    const lines = [...document.querySelectorAll('.vp-card-line')].map((el) => ({
-      text: el.textContent,
-      box: el.getBoundingClientRect(),
-    }));
+    // The lines of the cards (not of the prompt drawn on its own).
+    const lines = [...document.querySelectorAll('.vp-card-line')]
+      .filter((el) => !el.closest('[data-testid="prompt-surface"]'))
+      .map((el) => ({
+        text: el.textContent,
+        box: el.getBoundingClientRect(),
+      }));
     const covered = lines.find(
       ({ box }) =>
         box.bottom > view.top &&
@@ -2124,7 +2138,7 @@ test('draws Termwire’s prompt with context chips', async ({ page, isMobile }) 
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
 
   // Over the empty line the shell leaves: the directory, the branch and the user.
-  const live = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+  const live = page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last();
   await expect(live).toBeVisible();
   await expect(live.locator('[data-chip]')).toHaveText(['~', 'main', 'deploy']);
   // The line typed on starts at the left edge, under the chips.
@@ -2210,7 +2224,8 @@ test('puts the chips above the line typed on, also when ConPTY marks the prompt 
     .first()
     .dblclick();
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
-  // The first prompt already has its chips, on the line above the cursor.
+  // The first prompt already has its chips, on the line above the cursor (on the terminal's
+  // rows: the shell edits its line here).
   const live = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
   await expect(live).toBeVisible();
   const gap = await page.evaluate(() => {
@@ -2227,33 +2242,27 @@ test('puts the chips above the line typed on, also when ConPTY marks the prompt 
 });
 
 /**
- * The live prompt's chips on the terminal's screen (where they are drawn): what the row under
- * them shows, how many rows down the line typed on is, and the rows of the terminal that show
- * (its live part).
+ * The live prompt's chips (drawn on their own over the terminal, see `surface` in
+ * TerminalView.tsx): what the rows between them and the line typed on show, how many rows
+ * down that line is, and the text the live part shows.
  */
 async function chipsOnScreen(page: Page) {
   return page.evaluate(() => {
-    const screen = (
-      window as unknown as {
-        __terminalScreen: () => { rows: string[]; cursor: number } | null;
-      }
-    ).__terminalScreen();
-    const el = document.querySelector('.terminal-host .xterm-screen');
-    const chips = [...document.querySelectorAll('.terminal-host [data-testid="prompt-chips"]')]
-      .pop()
-      ?.closest('.vp-chip-row');
-    const live = el?.closest('.vp-live');
-    if (!screen || !el || !chips || !live) return null;
-    const box = el.getBoundingClientRect();
-    const cell = box.height / screen.rows.length;
-    const top = chips.getBoundingClientRect().top;
-    const row = Math.round((top - box.top) / cell);
-    const part = live.getBoundingClientRect();
-    const shown = screen.rows.filter((_, i) => {
-      const y = box.top + i * cell;
-      return y >= part.top - 1 && y + cell <= part.bottom + 1;
-    });
-    return { under: screen.rows[row] ?? '', below: screen.cursor - row, shown };
+    const chips = document.querySelector('[data-testid="surface-chips"]');
+    const surface = chips?.closest<HTMLElement>('[data-testid="prompt-surface"]');
+    const caret = surface?.querySelector('[data-testid="input-box-caret"]');
+    const live = surface?.closest<HTMLElement>('.vp-live');
+    if (!chips || !surface || !caret || !live) return null;
+    const cell = chips.getBoundingClientRect().height;
+    const rows = surface.querySelector('.vp-surface-rows');
+    const between = [...(rows?.children ?? [])]
+      .filter((c) => c !== chips && !c.classList.contains('tw-input-box'))
+      .map((c) => (c as HTMLElement).innerText)
+      .join('');
+    // Where the caret is drawn, also when it does not show (the terminal not focused).
+    const below = Math.round(parseFloat((caret as HTMLElement).style.top) / cell);
+    // What shows of the live part (the terminal under the surface is hidden).
+    return { under: between, below, shown: live.innerText.split('\n') };
   });
 }
 
@@ -2269,8 +2278,9 @@ for (const platform of ['windows', 'linux'] as const) {
     await page.goto(`/?platform=${platform}&prompt=termwire`);
     await page.getByLabel('Master password').fill('password');
     await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
     await page.keyboard.press('Control+Shift+t');
-    const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+    const chips = page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last();
     await expect(chips).toBeVisible({ timeout: 10_000 });
     // A command the shell does not know (PowerShell's error runs over several lines).
     const error = /CommandNotFound|command not found/;
@@ -2378,8 +2388,9 @@ for (const platform of ['windows', 'linux'] as const) {
     await page.goto(`/?platform=${platform}&prompt=termwire`);
     await page.getByLabel('Master password').fill('password');
     await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
     await page.keyboard.press('Control+Shift+t');
-    const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+    const chips = page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last();
     await expect(chips).toBeVisible({ timeout: 10_000 });
     for (let i = 1; i <= 3; i++) {
       // Every frame: whether a chip row shows chips (not the text of a running command).
@@ -2389,11 +2400,11 @@ for (const platform of ['windows', 'linux'] as const) {
         w.chipStop = false;
         const tick = () => {
           w.chipFrames.push(
-            [
-              ...document.querySelectorAll(
-                '.terminal-host .vp-chip-row [data-testid="prompt-chips"]',
-              ),
-            ].some((c) => !c.hasAttribute('data-variant')),
+            [...document.querySelectorAll('.vp-live [data-testid="prompt-chips"]')].some(
+              (c) =>
+                !c.hasAttribute('data-variant') &&
+                c.checkVisibility({ visibilityProperty: true, opacityProperty: true }),
+            ),
           );
           if (!w.chipStop) requestAnimationFrame(tick);
         };
@@ -2491,6 +2502,58 @@ test('a click in the command moves the cursor there; dragging still selects', as
   await expect(page.getByTestId('block-card').filter({ hasText: 'echo QYok' })).toHaveCount(1);
 });
 
+test('the prompt is drawn on its own: double and triple clicks select, copying copies', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const surface = page.getByTestId('prompt-surface');
+  await expect(surface).toBeVisible();
+  // The terminal stays under it, unseen: it keeps the keyboard.
+  await expect(page.locator('.terminal-host.vp-under-surface')).toHaveCount(1);
+  await expect(surface.getByTestId('surface-prompt')).toHaveText('deploy@router:~$');
+  await page.keyboard.type('echo alpha beta');
+  const box = surface.getByTestId('input-box');
+  await expect(box).toHaveText('echo alpha beta');
+  const selected = surface.locator('.tw-input-selected');
+  const clipboard = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<string> };
+        }
+      ).__TAURI_INTERNALS__.invoke('plugin:clipboard-manager|read_text', {}),
+    );
+  // A double click: the word, which typing replaces.
+  let p = await cellPoint(page, 'alpha', 2);
+  await page.mouse.dblclick(p.x, p.y);
+  await expect(selected).toHaveCount(5);
+  await page.keyboard.type('gamma');
+  await expect(box).toHaveText('echo gamma beta');
+  await expect(selected).toHaveCount(0);
+  // Copied (as in a terminal, the selection goes then: Ctrl+C would interrupt next).
+  p = await cellPoint(page, 'gamma', 1);
+  await page.mouse.dblclick(p.x, p.y);
+  await expect(selected).toHaveCount(5);
+  await page.keyboard.press('Control+Shift+C');
+  await expect.poll(clipboard).toBe('gamma');
+  await expect(selected).toHaveCount(0);
+  // A triple click: all of the command.
+  await page.mouse.click(p.x, p.y, { clickCount: 3 });
+  await expect(selected).toHaveCount('echo gamma beta'.length);
+  await page.keyboard.press('Control+Shift+C');
+  await expect.poll(clipboard).toBe('echo gamma beta');
+  await page.mouse.click(p.x, p.y, { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await expect(box).toHaveText('');
+  // Enter: the command runs, its block shows it as drawn.
+  await page.keyboard.type('echo done');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('block-card').filter({ hasText: 'echo done' })).toHaveCount(1);
+  await expect(surface.getByTestId('input-box')).toHaveText('');
+});
+
 test('Shift+Enter and clicks in the command in PowerShell (Windows)', async ({
   page,
   isMobile,
@@ -2499,6 +2562,7 @@ test('Shift+Enter and clicks in the command in PowerShell (Windows)', async ({
   await page.goto('/?platform=windows');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
   await page.keyboard.press('Control+Shift+t');
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Last login');
   await page.keyboard.type('echo one');
@@ -2549,7 +2613,9 @@ test('Enter on an empty line of Termwire’s prompt is a block of its own (bash)
 }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page, undefined, '/?platform=linux&prompt=termwire');
-  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
+  await expect(
+    page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+  ).toBeVisible();
   await page.keyboard.type('echo hi\r');
   const cards = page.getByTestId('block-card');
   await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
@@ -2558,7 +2624,9 @@ test('Enter on an empty line of Termwire’s prompt is a block of its own (bash)
   await page.keyboard.press('Enter');
   await expect(cards).toHaveCount(before + 2);
   // The prompt keeps its chips.
-  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
+  await expect(
+    page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+  ).toBeVisible();
 });
 
 test('Ctrl+A and Delete take away all of a command, its empty lines too', async ({
@@ -2669,8 +2737,9 @@ test('the live part hugs Termwire’s prompt on Windows', async ({ page, isMobil
   await page.goto('/?platform=windows&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
   await page.keyboard.press('Control+Shift+t');
-  const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+  const chips = page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last();
   await expect(chips).toBeVisible({ timeout: 10_000 });
   await page.keyboard.type('sss');
   // The chips' row, the empty one under it and the line typed on (and the padding).
@@ -2687,8 +2756,9 @@ test('the prompt and its chips stay after Clear-Host on Windows', async ({ page,
   await page.goto('/?platform=windows&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
   await page.keyboard.press('Control+Shift+t');
-  const chips = page.locator('.terminal-host [data-testid="prompt-chips"]').last();
+  const chips = page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last();
   await expect(chips).toBeVisible({ timeout: 10_000 });
   await page.keyboard.type('ls\r');
   await expect(page.getByTestId('block-card').filter({ hasText: 'ls' })).toHaveCount(1);
@@ -2740,6 +2810,7 @@ test('PowerShell leaves Ctrl+K and Ctrl+W to the app (Windows)', async ({ page, 
   await page.goto('/?platform=windows&prompt=termwire');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
   await page.keyboard.press('Control+Shift+t');
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Last login');
   await page.keyboard.type('echo one');

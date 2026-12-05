@@ -575,6 +575,42 @@ export function HeldPrompt({
   );
 }
 
+/**
+ * The rows of the shell's own prompt at the prompt drawn on its own (see `SurfaceModel` in
+ * `TerminalView.tsx`): a line per row of the terminal, in its font and colours.
+ */
+export function PromptRows({
+  lines,
+  font,
+  scheme,
+}: {
+  lines: StyledLine[];
+  font: BlockFont;
+  scheme: ColourScheme;
+}) {
+  return (
+    <SchemeContext.Provider value={scheme}>
+      <div
+        data-testid="surface-prompt"
+        className="vp-surface-prompt"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            letterSpacing: font.letterSpacing ? `${String(font.letterSpacing)}px` : undefined,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        {lines.map((line, i) => (
+          <Line key={i} line={line} ranges={[]} />
+        ))}
+      </div>
+    </SchemeContext.Provider>
+  );
+}
+
 export function LiveHeader({
   prompt,
   startedAt,

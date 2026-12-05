@@ -923,7 +923,54 @@
   }
 }
 
+/* The selected part of the command edited in the app. */
+.tw-input-box-cell.tw-input-selected {
+  background: var(--tw-input-selection);
+}
+/*
+ * At the prompt in block rendering, the prompt and the command are drawn by the app on their
+ * own (TerminalView.tsx, `surface`), over the terminal, which stays under them unseen: it keeps
+ * the keyboard and goes on parsing what the shell writes. As the terminal's rows: the same
+ * padding, cells and font.
+ */
+.vp-prompt-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  padding: 8px 4px 0 10px;
+  color: var(--vp-fg, var(--text));
+  cursor: text;
+  user-select: none;
+}
+.vp-surface-rows {
+  position: relative;
+}
+.vp-surface-chips {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+.vp-surface-prompt .vp-card-line {
+  height: var(--vp-line);
+  min-height: 0;
+  overflow: hidden;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.terminal-host.vp-under-surface {
+  pointer-events: none;
+}
+.terminal-host.vp-under-surface .xterm-screen {
+  visibility: hidden;
+}
+/* Its keyboard field (and what an input method composes) stays: hidden, it could not focus. */
+.terminal-host.vp-under-surface .xterm-helpers {
+  visibility: visible;
+}
+
 /* A command that does not exist: a dashed red underline (inputHighlight.ts). */
+.tw-input-box .tw-input-error,
 .terminal-host .tw-input-error {
   pointer-events: none;
   box-sizing: border-box;

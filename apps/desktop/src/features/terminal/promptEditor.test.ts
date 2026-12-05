@@ -513,6 +513,8 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['PS C:\\> dir']);
     expect(grid()).toEqual(['PS C:\\> ']);
     expect(cursor()).toEqual({ row: 0, col: 11 });
+    // The prompt is painted: where the command started stays from now on.
+    await new Promise((r) => setTimeout(r, 300));
     // Halfway through a frame (the cursor hidden), the box stays where it is.
     editor.write('\x1b[?25l\x1b[3;1H');
     await settle();
@@ -524,6 +526,14 @@ describe('attachPromptEditor', () => {
     expect(row(1)).toBe('job done');
     expect(screen()).toEqual(['PS C:\\> dir']);
     expect(sent).toEqual([]);
+    // Where the command started stays where it was first placed, wherever it is placed since
+    // (the output came after it).
+    expect(editor.inputStart()).toEqual({ line: 0, col: 8 });
+    editor.write('\x1b[?25l\x1b[3;1H\x1b[?25h');
+    await settle();
+    expect(editor.inputStart()).toEqual({ line: 0, col: 8 });
+    editor.write('\x1b[1;9H');
+    await settle();
     editor.input('\r');
     await settle();
     expect(sent).toEqual(['\x1b[21;8~dir\x07\x1b[24;8~']);

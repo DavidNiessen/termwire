@@ -50,7 +50,7 @@ At a bash, zsh, fish or PowerShell prompt, Termwire edits the command you type i
 
 Such output becomes a **background block**: a block of its own, without a command (pointing at it says **Background output**). It goes where your prompt was, and the prompt, with whatever you had typed on it, is drawn again under it. Everything printed this way until you run the next command goes into the same block; output after that command starts a new one. Termwire tells this output from the prompt by what the shell writes, not by timing, so it does not matter how fast or slow the output comes.
 
-In a local terminal on Windows, in PowerShell on a Windows machine and over [Mosh](/guide/mosh), another program paints the screen, so Termwire does not move the prompt there: output from the background appears where it comes, as in any terminal, and what you type stays in Termwire's input box. In cmd the shell edits the line itself.
+In a local terminal on Windows, in PowerShell on a Windows machine and over [Mosh](/guide/mosh), another program paints the screen, so Termwire does not move the prompt there: output from the background appears where it comes, as in any terminal, and what you type stays in Termwire's own line over it. In cmd the shell edits the line itself.
 
 ## Shells and versions
 
