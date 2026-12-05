@@ -293,7 +293,7 @@ export const commands = {
 	 *  deleted.
 	 */
 	logDeleteAll: (options?: InvokeOptions) => __TAURI_INVOKE<number>("log_delete_all", undefined, options),
-	/**  Decrypts a log for replay in a read-only terminal tab. */
+	/**  Decrypts a log for a read-only terminal tab. */
 	logRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LogContent>("log_read", { id }, options),
 	/**
 	 *  Searches the output of the logs `ids` for `query` (case-insensitive, escape sequences
