@@ -549,16 +549,23 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       out(s, `${BASH_HELP.join('\r\n')}\r\n`);
       break;
     case 'ls': {
-      const dir = absolute(s, args.find((a) => !a.startsWith('-')) ?? '.');
       // `-a` (or `-la`, …) lists dotfiles too.
       const all = args.some((a) => /^-[^-]*a/.test(a));
-      const names = mockList(s.files, dir, all);
-      if (!names) {
-        out(s, `ls: cannot access '${args[0] ?? '.'}': No such file or directory\r\n`);
-        exit = 2;
-        break;
+      const given = args.filter((a) => !a.startsWith('-'));
+      const names = (n: { name: string; dir: boolean }[]) =>
+        n.map((e) => (e.dir ? `\x1b[1;34m${e.name}\x1b[0m` : e.name)).join('  ');
+      // As GNU ls: several folders each under a header, an empty line between them.
+      const sections: string[] = [];
+      for (const arg of given.length > 0 ? given : ['.']) {
+        const listed = mockList(s.files, absolute(s, arg), all);
+        if (!listed) {
+          out(s, `ls: cannot access '${arg}': No such file or directory\r\n`);
+          exit = 2;
+          continue;
+        }
+        sections.push(given.length > 1 ? `${arg}:\r\n${names(listed)}` : names(listed));
       }
-      out(s, `${names.map((n) => (n.dir ? `\x1b[1;34m${n.name}\x1b[0m` : n.name)).join('  ')}\r\n`);
+      if (sections.length > 0) out(s, `${sections.join('\r\n\r\n')}\r\n`);
       break;
     }
     case 'tw':

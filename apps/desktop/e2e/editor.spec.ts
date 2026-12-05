@@ -654,6 +654,27 @@ test.describe('editor', () => {
     await expect(docTab(page, '.gitignore')).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('opens names from listings of other folders', async ({ page }) => {
+    await unlock(page);
+    await terminal(page);
+    // One folder: its names are in it, not in the folder the command ran in.
+    await inTerminal(page, 'ls Projects/kit');
+    const kit = `${HOME}/Projects/kit`;
+    await expect(page.locator(`[data-path="${kit}/LICENSE"]`).first()).toBeVisible();
+    await expect(page.locator(`[data-path="${kit}/tests"]`).first()).toBeVisible();
+    // Several: each under its header.
+    await inTerminal(page, 'ls Documents Projects/site');
+    await expect(page.locator(`[data-path="${HOME}/Documents/notes.md"]`).first()).toBeVisible();
+    await expect(
+      page.locator(`[data-path="${HOME}/Projects/site/style.css"]`).first(),
+    ).toBeVisible();
+    await page
+      .locator(`[data-path="${kit}/LICENSE"]`)
+      .first()
+      .click({ modifiers: ['Control'] });
+    await expect(docTab(page, 'LICENSE')).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('opens names that only the folder tells from words without blocks', async ({ page }) => {
     await unlock(page);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -693,6 +714,12 @@ test.describe('editor', () => {
     await expect(docTab(page, 'LICENSE')).toHaveAttribute('aria-selected', 'true');
     await ctrlClick('.gitignore');
     await expect(docTab(page, '.gitignore')).toHaveAttribute('aria-selected', 'true');
+    // A listing of another folder: its names, read where the command ran (it still is).
+    await inTerminal(page, 'cd ~');
+    await inTerminal(page, 'ls Projects/site');
+    await expect.poll(() => terminalText(page)).toContain('style.css');
+    await ctrlClick('style.css');
+    await expect(docTab(page, 'style.css')).toHaveAttribute('aria-selected', 'true');
   });
 
   test('tw --wait opens a file and lets the shell go once it is closed', async ({ page }) => {
