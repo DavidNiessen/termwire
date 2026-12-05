@@ -748,11 +748,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       if (state === 'editing') takeLate = false;
       // After a command given back (see `reopen`): its next lines.
       const full = state === 'taking' ? `${restore ?? ''}${text}` : text;
-      if (full.trim()) {
-        if (state === 'taking') restore = null;
-        awaitingTake = state === 'taking' || awaitingTake;
-        submit(full);
-      }
+      // An empty line too: a block of its own.
+      if (state === 'taking') restore = null;
+      awaitingTake = state === 'taking' || awaitingTake;
+      submit(full);
     } else if (awaitingTake) {
       // More lines typed ahead: after the one sent, in turn.
       heldRuns += `${text}\r`;
@@ -763,9 +762,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   };
 
   const submit = (raw: string) => {
-    // Nothing that could end the bracketed paste, or be read as keys by the shell.
-    const text = sanitize(raw);
-    if (!text.trim()) return;
+    // Nothing that could end the bracketed paste, or be read as keys by the shell. An empty
+    // line goes to the shell too, as in a terminal: it draws its prompt again, and the empty
+    // line is a block of its own.
+    const typed = sanitize(raw);
+    const text = typed.trim() ? typed : '';
     state = 'submitted';
     redrawnAfterSend = false;
     typedAhead = false;
@@ -784,7 +785,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     // Shown where it was edited until the shell shows it, and sent right away, before any key
     // typed after it.
     dropEcho();
-    if (anchor && !anchor.row.isDisposed) {
+    if (text && anchor && !anchor.row.isDisposed) {
       echo = {
         text,
         at: {

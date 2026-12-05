@@ -208,9 +208,28 @@ describe('attachPromptEditor', () => {
     const { editor, sent } = setup();
     editor.write(ZSH_PROMPT);
     await settle();
-    // An empty line first: nothing to run, the rest is edited.
-    editor.input('\rls\rpwd\r');
+    editor.input('ls\rpwd\r');
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`, 'pwd\r']);
+  });
+
+  it('sends an empty line to the shell, as a terminal does (it is a block of its own)', async () => {
+    const { editor, sent, screen } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('\r');
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.state()).toBe('submitted');
+    expect(screen()).toEqual(['me$ ']);
+    // Enter again before the next prompt: typed ahead into the shell's line, which reports it
+    // at its prompt. An empty line as well.
+    expect(editor.input('\r')).toBe(false);
+    editor.write(`\r\n${ZSH_PROMPT}`);
+    await settle();
+    expect(editor.state()).toBe('taking');
+    editor.write(`${OSC(`633;P;Line=${NONCE};;run`)}${ZSH_REDRAW}`);
+    await settle();
+    expect(sent.slice(-1)).toEqual([`${CLEAR_KEY}\x1b[200~\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.state()).toBe('submitted');
   });
 
   it('takes a job report with the prompt drawn again under it as one', async () => {

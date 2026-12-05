@@ -1275,6 +1275,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       onBackground: () => blockView.holdForBackground(),
       onComplete: () => ac.open(),
       onSubmit: () => {
+        // An empty line typed ahead is a block of its own as well.
+        blockViewRef.current?.entered();
         aiArmedRef.current = false;
         jumpToPromptRef.current();
       },

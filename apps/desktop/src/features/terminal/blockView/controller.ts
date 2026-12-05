@@ -160,6 +160,11 @@ export interface BlockView {
    * live part shows the prompt as it is now (`held`) until it is a card (`background`).
    */
   holdForBackground: () => void;
+  /**
+   * A line was run at the current prompt, an empty one too (it is a card of its own then):
+   * also one typed ahead before the prompt was there.
+   */
+  entered: () => void;
   /** A finished command was reported (kept for cards whose prompt left the scrollback). */
   finished: (b: Block) => void;
   /** Clears the cards (the clear action). */
@@ -814,6 +819,10 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (b.prompt.isDisposed) return [];
       const end = b.output && !b.output.isDisposed ? b.output.line : b.prompt.line + 1;
       return trimEnd(snap(b.prompt.line, end));
+    },
+    entered: () => {
+      const at = deps.tracker.blocks().at(-1);
+      if (at && !at.output) entered.add(at.id);
     },
     finished: (b) => {
       // A clear command clears the cards too, also where the screen is cleared without

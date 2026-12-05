@@ -1194,14 +1194,13 @@ for (const platform of ['linux', 'windows'] as const) {
     expect(moved).toEqual([]);
     expectCaretStill(samples, (s) => s.card);
 
-    // Enter on an empty line (PowerShell's integration marks it as a command; at bash's prompt,
-    // edited in the app, it does nothing): the caret is back where it was, the live part as it
-    // was.
+    // Enter on an empty line, a block of its own: the caret is back where it was, the live
+    // part as it was.
     const count = await cards.count();
     stop = await sampleLive(page, '');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(400);
-    if (platform === 'linux') await expect(cards).toHaveCount(count);
+    await expect(cards).toHaveCount(count + 1);
     samples = await stop();
     const before = samples[0];
     expect(before.caret).not.toBeNull();
@@ -2544,7 +2543,7 @@ async function livePart(page: Page) {
   });
 }
 
-test('Enter on an empty line of Termwire’s prompt does nothing (bash)', async ({
+test('Enter on an empty line of Termwire’s prompt is a block of its own (bash)', async ({
   page,
   isMobile,
 }) => {
@@ -2557,8 +2556,7 @@ test('Enter on an empty line of Termwire’s prompt does nothing (bash)', async 
   const before = await cards.count();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(300);
-  await expect(cards).toHaveCount(before);
+  await expect(cards).toHaveCount(before + 2);
   // The prompt keeps its chips.
   await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
 });
