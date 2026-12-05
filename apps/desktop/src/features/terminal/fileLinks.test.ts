@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { FileEntry } from '@/lib/ipc';
 
-import { findCandidates, makeListing, parseOpenReport } from './fileLinks';
+import { candidatePath, findCandidates, makeListing, parseOpenReport } from './fileLinks';
 
 const paths = (text: string) => findCandidates(text).map((c) => [c.path, c.line, c.column]);
 
@@ -162,6 +162,30 @@ describe('names of the files in the working directory', () => {
         end = c.end;
       }
     }
+  });
+
+  it('takes paths through a listed folder that the patterns leave alone', () => {
+    const found = (text: string) =>
+      findCandidates(text, listing).map((c) => [c.path, c.base ?? null, c.line, candidatePath(c)]);
+    // `ls -d tests/*`, `git status`: one slash and no extension.
+    expect(found('modified:   tests/fixture')).toEqual([
+      ['tests/fixture', '/proj', undefined, '/proj/tests/fixture'],
+    ]);
+    expect(found('tests/fixture:12: oops')).toEqual([
+      ['tests/fixture', '/proj', 12, '/proj/tests/fixture'],
+    ]);
+    // Not through a word that is not a listed folder, nor through a file.
+    expect(found('and/or LICENSE/x')).toEqual([]);
+    // A folder written with a slash after it is that folder.
+    expect(found('tests/')).toEqual([['tests', null, undefined, '/proj/tests']]);
+  });
+
+  it('makes a path from a listed folder absolute on its machine', () => {
+    expect(candidatePath({ start: 0, end: 1, path: 'a/b', base: '/' })).toBe('/a/b');
+    expect(candidatePath({ start: 0, end: 1, path: 'a/b', base: 'C:\\proj\\' })).toBe(
+      'C:\\proj\\a\\b',
+    );
+    expect(candidatePath({ start: 0, end: 1, path: 'a.md' })).toBe('a.md');
   });
 
   it('leaves the patterns in charge where they match', () => {

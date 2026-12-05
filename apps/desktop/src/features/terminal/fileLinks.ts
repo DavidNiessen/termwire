@@ -39,6 +39,11 @@ export interface Candidate {
   column?: number;
   /** The entry of the [`Listing`] it names: known to exist, nothing to look up. */
   entry?: FileEntry;
+  /**
+   * The folder `path` is relative to, if not the one the output was written in: a path through
+   * a folder of the [`Listing`] (`src/LICENSE`) is relative to that listing's folder.
+   */
+  base?: string;
 }
 
 /**
@@ -123,14 +128,25 @@ function findListed(text: string, listing: Listing): Candidate[] {
       }
       // A one-word name: the word itself, then without what is around it. Closers come off
       // the end one at a time, so a name that ends in one (`notes.`) is still found; a
-      // `:line:column` is tried without.
+      // `:line:column` is tried without. A path through a listed folder (`src/LICENSE`, which
+      // the patterns leave alone as they do `and/or`) is a candidate to look up.
       for (const s of starts) {
         for (let e = word.length; e > s; e--) {
           const name = word.slice(s, e);
           const bare = /^(.+?):\d+(?::\d+)?$/.exec(name)?.[1];
+          const start = m.index + s;
           for (const n of bare ? [name, bare] : [name]) {
             const entry = listing.entries.get(n.normalize('NFC'));
-            if (entry) return { start: m.index + s, end: m.index + s + n.length, entry };
+            if (entry) return { start, end: start + n.length, entry };
+          }
+          const path = bare ?? name;
+          const slash = path.indexOf('/');
+          const folder =
+            slash > 0 ? listing.entries.get(path.slice(0, slash).normalize('NFC')) : undefined;
+          // Only once what comes after it is off (`src/x:12:`, `src/x/`).
+          const ends = !CLOSERS.includes(path.charAt(path.length - 1));
+          if ((folder?.kind === 'dir' || folder?.kind === 'symlink') && ends) {
+            return { start, end: start + path.length, base: listing.path };
           }
           if (!CLOSERS.includes(word.charAt(e - 1))) break;
         }
@@ -143,13 +159,25 @@ function findListed(text: string, listing: Listing): Candidate[] {
       start: found.start,
       end: found.end + suffix.length,
       path: text.slice(found.start, found.end),
-      entry: found.entry,
+      ...('entry' in found ? { entry: found.entry } : { base: found.base }),
       ...(suffix.line ? { line: suffix.line } : {}),
       ...(suffix.column ? { column: suffix.column } : {}),
     });
     next = found.end + suffix.length;
   }
   return out;
+}
+
+/**
+ * What candidate `c` names, to look up from the folder the output was written in: the entry's
+ * path, a path made absolute from its [`Candidate.base`], or the path as written.
+ */
+export function candidatePath(c: Candidate): string {
+  if (c.entry) return c.entry.path;
+  if (!c.base) return c.path;
+  const windows = /^[A-Za-z]:\\/.test(c.base) || (c.base.includes('\\') && !c.base.includes('/'));
+  const sep = windows ? '\\' : '/';
+  return `${c.base.replace(/[\\/]+$/, '')}${sep}${windows ? c.path.replace(/\//g, '\\') : c.path}`;
 }
 
 /** A bare file name with an extension that starts with a letter (`a.md`, not `1.2.3` or `0.5s`). */
@@ -479,7 +507,7 @@ export function registerFileLinks(
           candidates.map((c) =>
             c.entry && listing
               ? resolveListed(tab, listing, c.entry)
-              : resolveFile(tab, c.path, cwd),
+              : resolveFile(tab, c.path, c.base ?? cwd),
           ),
         );
         const links: ILink[] = [];

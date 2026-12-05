@@ -22,7 +22,7 @@ import { cn } from '@/lib/cn';
 import { badgeText, formatDuration } from '../blocks';
 import { filterLines } from '../blockTools';
 import { currentEditorSettings } from '../../editor/settings';
-import { findCandidates, type Listing } from '../fileLinks';
+import { candidatePath, findCandidates, type Listing } from '../fileLinks';
 import { CWD, outputFolders } from '../listedFolders';
 import { findMatches } from '../hints';
 import { PromptChips } from '../PromptChips';
@@ -250,13 +250,13 @@ function lineRanges(
     }
   }
   // File names (checked for existence when clicked), unless turned off in Settings → Editor.
-  // A name found in the listing is opened by its full path, so it means that entry (a folder
-  // named `~` is not the home folder).
+  // A name found in a listing is opened by its full path, so it means that entry (a folder
+  // named `~` is not the home folder), in that listing's folder.
   const links = currentEditorSettings().terminalLinks;
   for (const c of links === 'off' ? [] : findCandidates(text, listing)) {
     if (out.some((r) => r.url && c.start < r.end && c.end > r.start)) continue;
     const suffix = c.line ? `:${String(c.line)}${c.column ? `:${String(c.column)}` : ''}` : '';
-    out.push({ start: c.start, end: c.end, path: `${c.entry?.path ?? c.path}${suffix}` });
+    out.push({ start: c.start, end: c.end, path: `${candidatePath(c)}${suffix}` });
   }
   for (const m of matches) {
     out.push({
