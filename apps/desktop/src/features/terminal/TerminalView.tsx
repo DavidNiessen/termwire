@@ -936,8 +936,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const colors = () => {
       const th = term.options.theme ?? {};
       return {
-        ok: solidColor(th.green) ?? '#5fd69b',
-        fail: solidColor(th.red) ?? '#f2687a',
+        ok: solidColor(th.green) ?? '#31d78c',
+        fail: solidColor(th.red) ?? '#f75b6b',
         separator: solidColor(th.foreground) ?? '#888888',
       };
     };
@@ -3120,7 +3120,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       '--vp-fg': solidColor(th.foreground) ?? undefined,
       // Opaque, for muted text mixed towards it (see-through text loses ClearType).
       '--vp-bg': solidColor(th.background) ?? undefined,
-      '--vp-fail': solidColor(th.red) ?? '#f2687a',
+      '--vp-fail': solidColor(th.red) ?? '#f75b6b',
       '--vp-sep': solidColor(th.foreground) ?? '#888888',
       // The selected block, in the theme's blue.
       '--vp-select': solidColor(th.blue) ?? '#3b82f6',

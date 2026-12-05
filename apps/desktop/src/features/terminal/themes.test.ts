@@ -90,6 +90,30 @@ describe('terminal theme colours', () => {
     expect(luminance(bg.slice(0, 7))).toBeGreaterThan(0.6);
   });
 
+  it('keeps the colours of its own schemes vivid, bright ones too', () => {
+    // OKLCH chroma: the pastel bright colours bold text was drawn in had 0.085 to 0.14.
+    const chroma = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      }) as [number, number, number];
+      const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+      const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+      const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787995 * b);
+      const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+      const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+      return Math.hypot(A, B);
+    };
+    const hues = ['Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan'] as const;
+    for (const id of ['pulse', 'midnight', 'ember', 'glacier']) {
+      const c = TERMINAL_THEMES.find((t) => t.id === id)!.colors as Record<string, string>;
+      for (const h of hues) {
+        expect(chroma(c[h.toLowerCase()] ?? ''), `${id} ${h}`).toBeGreaterThanOrEqual(0.11);
+        expect(chroma(c[`bright${h}`] ?? ''), `${id} bright ${h}`).toBeGreaterThanOrEqual(0.11);
+      }
+    }
+  });
+
   it("uses a theme's own palette and cursor", () => {
     const graphite = BUILTIN_THEMES.find((t) => t.id === 'graphite')!;
     expect(themeColors(null, graphite).background).toBe('#1f1f1f');
