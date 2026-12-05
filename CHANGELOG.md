@@ -1,5 +1,71 @@
 # Changelog
 
+## [0.6.0](https://github.com/DavidNiessen/termwire/compare/v0.5.0...v0.6.0) (2026-12-05)
+
+
+### Features
+
+* **shell-integration:** let the app edit PowerShell's line on Windows ([91ae0d5](https://github.com/DavidNiessen/termwire/commit/91ae0d5ef093e0a06c9544c88fc91ba7f1adb3d8))
+* **term-intel:** let Termwire edit the command line in bash and zsh ([0b719a7](https://github.com/DavidNiessen/termwire/commit/0b719a7b3948f763189225fd8d2672c94ae5d39f))
+* **term-intel:** let Termwire edit the command line in fish 3 ([9d9361a](https://github.com/DavidNiessen/termwire/commit/9d9361aa970dfbcd48d8d51ebcf5116837ff245a))
+* **term-intel:** let Termwire edit the command line in fish 4 and PowerShell 7 ([39960fe](https://github.com/DavidNiessen/termwire/commit/39960febcddbf56622501bc4a42da32565661953))
+* **terminal:** add a line editor for the command at the prompt ([592b125](https://github.com/DavidNiessen/termwire/commit/592b1252304cdadad3422ee45cd8d4a7cac8ba3e))
+* **terminal:** add an input box layer for the command edited in the app ([d3303ff](https://github.com/DavidNiessen/termwire/commit/d3303ff57d5bc4b51038d2f5e5e4cf8bb10d62ed))
+* **terminal:** complete on Tab in the app at an edited prompt ([437d8e9](https://github.com/DavidNiessen/termwire/commit/437d8e9d32b07d68556bd186ca8c4d1b444b0573))
+* **terminal:** edit the command at a bash or zsh prompt in the app ([097e6cb](https://github.com/DavidNiessen/termwire/commit/097e6cb7b7bdef18d08ede8c80a56200633f2944))
+* **terminal:** edit the command line at bash and zsh prompts in the app, background blocks by marks ([4b9a903](https://github.com/DavidNiessen/termwire/commit/4b9a90376c61136430afc2afc97355ff577675cb))
+* **terminal:** edit the command line for shells that bind other keys ([e602dbd](https://github.com/DavidNiessen/termwire/commit/e602dbd811c450caab4c7e18938a85b55a969e9d))
+* **terminal:** make background blocks from output while a command is typed ([e19faaa](https://github.com/DavidNiessen/termwire/commit/e19faaab18241bdc3a774cf61c36e77bbda51253))
+* **terminal:** show the command edited in the app in the input box ([6d62002](https://github.com/DavidNiessen/termwire/commit/6d62002eee390dedaf15e0ffbd3a8e307cd61cd5))
+
+
+### Bug Fixes
+
+* **editor:** show the line a file was opened at in the status bar ([9b26c1a](https://github.com/DavidNiessen/termwire/commit/9b26c1afc6b0edff3c520dff96e5868ca37b1d55))
+* **editor:** type a command run from the editor into the edited prompt ([30542ce](https://github.com/DavidNiessen/termwire/commit/30542ce883e15b773e74d3fe92caad36282836a4))
+* **term-intel:** report Enter in the shell's line instead of running it in editor mode ([3f5a2bc](https://github.com/DavidNiessen/termwire/commit/3f5a2bc10a20b589220530f3b63856bd00bba5bc))
+* **terminal:** keep a command sent when the shell draws its prompt again before reading it ([0b6ddeb](https://github.com/DavidNiessen/termwire/commit/0b6ddeb7316ac076b1ff89ddfb97a0079b88bbb7))
+* **terminal:** keep forged output out of the prompt editor ([a4a4988](https://github.com/DavidNiessen/termwire/commit/a4a498864719328ed5c5ceb1429f72a60a185545))
+* **terminal:** keep output in step while highlighting waits for the terminal ([b8033ff](https://github.com/DavidNiessen/termwire/commit/b8033ff93800c67e716d2c3443947b17fff84999))
+* **terminal:** keep the chips on the prompt when a resize splits ConPTY's frame ([515660f](https://github.com/DavidNiessen/termwire/commit/515660f61bf64303482b46666f27e04d4a8ae4a5))
+* **terminal:** keep the order of keys and output around the edited command ([3e8588a](https://github.com/DavidNiessen/termwire/commit/3e8588a0c23064b0603b4d779b1b9d5ee0d49f65))
+* **terminal:** keep the prompt after Clear-Host in a local Windows terminal ([9027d14](https://github.com/DavidNiessen/termwire/commit/9027d14327af4d9e6bac573073ca21fc6d32dc30))
+* **terminal:** keep what was typed while PowerShell gave a command back ([04520bd](https://github.com/DavidNiessen/termwire/commit/04520bdfd7898a65e025e6f8ac2e351088046fbd))
+* **terminal:** pass on keys typed while the line was taken when the shell ran it ([e3edb84](https://github.com/DavidNiessen/termwire/commit/e3edb841a5f613000524365c900da037e9b1b18f))
+* **terminal:** run only what the app sends, typed-ahead lines in turn ([34c9142](https://github.com/DavidNiessen/termwire/commit/34c91420e36d3aabee8d9e07df63b40cb8d63b6b))
+* **terminal:** select in an edited command by its text, not what is drawn yet ([b58385c](https://github.com/DavidNiessen/termwire/commit/b58385cf333662fe0cf11fbe283264df5aec5c5d))
+* **terminal:** select in the edited command in the line editor, in order with the keys ([8062de5](https://github.com/DavidNiessen/termwire/commit/8062de53849a7ea44a11c1c2668f302c9d060e3e))
+* **terminal:** send the keys after Enter to the shell instead of dropping them ([08fa72a](https://github.com/DavidNiessen/termwire/commit/08fa72a8a8f6f9af6d15692b117462838b8fd579))
+* **terminal:** show block cards for PowerShell's prompts again ([9ae7a0c](https://github.com/DavidNiessen/termwire/commit/9ae7a0c4ee1ca78eca15a7641218dfe353bbd39f))
+* **terminal:** show the input box at the new prompt only once it is painted ([f45a2e5](https://github.com/DavidNiessen/termwire/commit/f45a2e5cdae6f0f5e7694544a11ac9e3c046631e))
+
+
+### Performance
+
+* **appearance:** hold animated backgrounds still in the background by default ([d3ca59c](https://github.com/DavidNiessen/termwire/commit/d3ca59c1c354d5bdf28f7d198badf6731c868df4))
+* **app:** load the vault's sections when they are first opened ([b29a5cb](https://github.com/DavidNiessen/termwire/commit/b29a5cb4dba8db928b59a8b04a033b04c8ef4625))
+* **app:** show the first screen before the rest of the app loads ([cc7a25a](https://github.com/DavidNiessen/termwire/commit/cc7a25a42207ca7fe8e5ca7e7ddfd9e0a18268df))
+* **editor:** load each file viewer with the first file it shows ([1891fd1](https://github.com/DavidNiessen/termwire/commit/1891fd15338e09a7cbe2f5082270fa7d98c2b0a2))
+* faster startup, lower input latency, less main-thread work ([5d191c3](https://github.com/DavidNiessen/termwire/commit/5d191c3a1f484b2d84233afef03f7de2bd936ee3))
+* **i18n:** load the German translation only when it is used ([69cc75c](https://github.com/DavidNiessen/termwire/commit/69cc75c16f54f3fad3c1be67211ad7ab87b2dbce))
+* **logs:** read and export session logs off the main thread ([9b052ab](https://github.com/DavidNiessen/termwire/commit/9b052aba7eb2a27f955c3fee99d317beeda469c7))
+* **platform:** work out the platform info off the main thread ([99354d7](https://github.com/DavidNiessen/termwire/commit/99354d761d3a148296f928c35aedc40fe3cd4114))
+* **screen-lock:** read logind's lock hint without a caching proxy ([e923192](https://github.com/DavidNiessen/termwire/commit/e923192a72fca75371fc7ebb807c6f53b8271ac3))
+* **sessions:** send terminal output at once after a quiet spell ([dd13c4e](https://github.com/DavidNiessen/termwire/commit/dd13c4e7de9ba34e6d2e53b78fdaf5573938429c))
+* **tabs:** skip tab updates that change nothing ([6c7c1b6](https://github.com/DavidNiessen/termwire/commit/6c7c1b6020f465b6359380458c77bea04401a89e))
+* **terminal:** highlight keywords once a frame, after the output is parsed ([b52f773](https://github.com/DavidNiessen/termwire/commit/b52f77387afcbdb2c4985f0e866f5403a8e9c3de))
+* **terminal:** write output straight to the terminal where the app cannot edit the line ([b2940e8](https://github.com/DavidNiessen/termwire/commit/b2940e8a408e185e560b8fee9f9670cd07785d50))
+* **vault:** ask for the unlock capabilities in the background at start ([bdd72e2](https://github.com/DavidNiessen/termwire/commit/bdd72e203566b7d7461950474667b0542a9578ce))
+
+
+### Documentation
+
+* describe how Enter at a bash or zsh prompt reaches the shell ([ac910ea](https://github.com/DavidNiessen/termwire/commit/ac910ea63ebaaec8129d36587221f436eb1647b1))
+* describe the edited command line and background blocks by marks ([533b445](https://github.com/DavidNiessen/termwire/commit/533b44591f6810b01b8b0537e78042e46b11d06d))
+* describe the edited command line in fish 3 ([0d7c2ed](https://github.com/DavidNiessen/termwire/commit/0d7c2edbbbc005a5ace911920bb50f6a9d09a621))
+* describe the edited command line in fish 4 and PowerShell 7 ([0bd4523](https://github.com/DavidNiessen/termwire/commit/0bd4523ce83d2416fcf2d1905115c278a3804424))
+* describe the input box and PowerShell on Windows ([ade36eb](https://github.com/DavidNiessen/termwire/commit/ade36ebb394c5e803b5e39d451748995f3aa0891))
+
 ## [0.5.0](https://github.com/DavidNiessen/termwire/compare/v0.4.0...v0.5.0) (2026-12-04)
 
 
