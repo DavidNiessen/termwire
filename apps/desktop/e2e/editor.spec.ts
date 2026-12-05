@@ -630,6 +630,47 @@ test.describe('editor', () => {
     await expect(statusBar(page)).toContainText('Ln 9');
   });
 
+  test('opens names that only the folder tells from words without blocks', async ({ page }) => {
+    await unlock(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search settings' }).fill('block rendering');
+    await page.getByRole('switch', { name: 'Block rendering' }).click();
+    await terminal(page, 'Projects/kit');
+    await inTerminal(page, 'ls -a');
+    await expect.poll(() => terminalText(page)).toContain('LICENSE');
+    /** Ctrl+clicks `name` where the terminal shows it (its link is found on hover). */
+    const ctrlClick = async (name: string) => {
+      const at = await page.evaluate((word) => {
+        const screen = (
+          window as unknown as { __terminalScreen: () => { rows: string[]; cols: number } | null }
+        ).__terminalScreen();
+        const el = document.querySelector('.terminal-host .xterm-screen');
+        if (!screen || !el) return null;
+        const box = el.getBoundingClientRect();
+        const row = screen.rows.findLastIndex((r) => r.split(/\s+/).includes(word));
+        // Where the word starts (the space added before the row makes up for the one before it).
+        const col = ` ${screen.rows[row] ?? ''} `.indexOf(` ${word} `);
+        if (row < 0 || col < 0) return null;
+        return {
+          x: box.left + (col + 0.5) * (box.width / screen.cols),
+          y: box.top + (row + 0.5) * (box.height / screen.rows.length),
+        };
+      }, name);
+      if (!at) throw new Error(`${name} is not on screen`);
+      await page.mouse.move(at.x, at.y);
+      await expect(page.locator('.terminal-host .xterm-screen')).toHaveClass(
+        /xterm-cursor-pointer/,
+      );
+      await page.keyboard.down('Control');
+      await page.mouse.click(at.x, at.y);
+      await page.keyboard.up('Control');
+    };
+    await ctrlClick('LICENSE');
+    await expect(docTab(page, 'LICENSE')).toHaveAttribute('aria-selected', 'true');
+    await ctrlClick('.gitignore');
+    await expect(docTab(page, '.gitignore')).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('tw --wait opens a file and lets the shell go once it is closed', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+Shift+t');

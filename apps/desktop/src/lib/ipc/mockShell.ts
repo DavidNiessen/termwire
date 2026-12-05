@@ -550,7 +550,9 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       break;
     case 'ls': {
       const dir = absolute(s, args.find((a) => !a.startsWith('-')) ?? '.');
-      const names = mockList(s.files, dir);
+      // `-a` (or `-la`, …) lists dotfiles too.
+      const all = args.some((a) => /^-[^-]*a/.test(a));
+      const names = mockList(s.files, dir, all);
       if (!names) {
         out(s, `ls: cannot access '${args[0] ?? '.'}': No such file or directory\r\n`);
         exit = 2;
