@@ -337,8 +337,10 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 }
 .because {
   --t: clamp(0, (var(--bp) - 0.82) * 6, 1);
+  /* At 135% it lands back to its size: it comes from near the viewer, not a scale (see .card). */
+  --zoom: calc(1.35 - var(--t) * 0.35);
   display: inline-block;
-  transform: scale(calc(1.35 - var(--t) * 0.35));
+  transform: perspective(1000px) translateZ(calc(1000px - 1000px / var(--zoom)));
   transform-origin: 0 60%;
   opacity: var(--t);
 }
@@ -461,8 +463,14 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   overflow: hidden;
   isolation: isolate;
   transform-origin: 50% 0;
-  transform: translate3d(0, calc(var(--depth) * -10px), 0)
-    scale(calc(1 - min(var(--depth), 3) * 0.045));
+  /*
+   * It shrinks a little for each card that covers it: as a move away from the viewer under a
+   * perspective of its own, not a scale(). Both look the same, but Safari repaints a layer whose
+   * scale changes, and this one changes on every frame of the scroll (see depthZoom.ts).
+   */
+  --zoom: calc(1 - min(var(--depth), 3) * 0.045);
+  transform: translate3d(0, calc(var(--depth) * -10px), 0) perspective(1000px)
+    translateZ(calc(1000px - 1000px / var(--zoom)));
   will-change: transform;
 }
 .card:last-child {
@@ -579,8 +587,14 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
     0 0 90px -30px color-mix(in oklab, var(--tone) 70%, transparent);
   overflow: hidden;
   transform-origin: 50% 100%;
-  transform: perspective(1400px) translate3d(0, calc((1 - var(--in)) * 90px), 0)
-    rotateX(calc((1 - var(--in)) * 22deg)) scale(calc(0.94 + var(--in) * 0.06));
+  /*
+   * Growing from 94% as it swings up, by coming closer to the eye of its own perspective rather
+   * than by a scale() (see .card): the move towards the eye, and the rise divided by the growth.
+   */
+  --zoom: calc(0.94 + var(--in) * 0.06);
+  transform: perspective(1400px)
+    translate3d(0, calc((1 - var(--in)) * 90px / var(--zoom)), calc(1400px - 1400px / var(--zoom)))
+    rotateX(calc((1 - var(--in)) * 22deg));
 }
 .shot img {
   display: block;

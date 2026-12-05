@@ -117,8 +117,14 @@ const tags = [
     inset 0 1px 0 rgb(255 255 255 / 0.1),
     var(--shadow-lg),
     0 0 120px -20px rgb(var(--glow-1) / 0.4);
-  transform: translate3d(0, calc(var(--c) * -40px), 0)
-    scale(calc(0.96 + (1 - var(--c) * var(--c)) * 0.04));
+  /*
+   * It swells to full size as it passes the middle: 96% … 100%, as a move towards the viewer
+   * under a perspective of its own rather than a scale(). The two look the same, but Safari
+   * repaints a layer whose scale changes, on every frame of the scroll (see depthZoom.ts).
+   */
+  --zoom: calc(0.96 + (1 - var(--c) * var(--c)) * 0.04);
+  transform: translate3d(0, calc(var(--c) * -40px), 0) perspective(1000px)
+    translateZ(calc(1000px - 1000px / var(--zoom)));
 }
 .desk img {
   width: 100%;

@@ -310,21 +310,41 @@ useScene(root, {
 
 /* ---------------------------------------------------------------- stage */
 .stage {
+  /* The eye: its distance, and its height as a share of the stage (it is centred across). */
+  --eye: 2400px;
+  --eye-y: 0.3;
+  --stage-h: min(76svh, 680px);
   position: relative;
-  height: min(76svh, 680px);
-  perspective: 2400px;
-  perspective-origin: 50% 30%;
+  height: var(--stage-h);
+  perspective: var(--eye);
+  perspective-origin: 50% calc(var(--eye-y) * 100%);
   display: grid;
   place-items: center;
 }
+/*
+ * The stack tips, turns and comes apart; it also shrinks to 88% as it tips. Not with a scale():
+ * Safari repaints a layer whose scale changes, and this one is the stack with every slab in it,
+ * on every frame of the scroll (see depthZoom.ts). Shrinking by k under the stage's perspective
+ * looks the same as moving away from the eye until the distance to it is k times longer, so the
+ * stack moves along the line from the eye to its centre (the middle of the stage) by
+ * (eye − centre) · (1 − 1/k), its own lift is divided by k, and so is the depth of the layers
+ * inside it (the scale3d, which leaves the size of what is drawn alone).
+ */
 .stack {
   --w: min(600px, 46vw);
+  --zoom: calc(1 - var(--tip) * 0.12);
+  --away: calc(1 - 1 / var(--zoom));
   position: relative;
   width: var(--w);
   aspect-ratio: 16 / 10;
   transform-style: preserve-3d;
-  transform: translateY(calc(var(--sep) * 7%)) rotateX(calc(var(--tip) * 58deg))
-    rotateZ(calc(var(--tip) * -36deg + var(--p) * 6deg)) scale(calc(1 - var(--tip) * 0.12));
+  transform: translate3d(
+      0,
+      calc((var(--eye-y) - 0.5) * var(--stage-h) * var(--away) + var(--sep) * 7% / var(--zoom)),
+      calc(var(--eye) * var(--away))
+    )
+    rotateX(calc(var(--tip) * 58deg)) rotateZ(calc(var(--tip) * -36deg + var(--p) * 6deg))
+    scale3d(1, 1, calc(1 / var(--zoom)));
 }
 .slab {
   position: absolute;
@@ -597,7 +617,7 @@ useScene(root, {
     transform: none;
   }
   .stage {
-    height: 52svh;
+    --stage-h: 52svh;
     order: 2;
   }
   .stack {
