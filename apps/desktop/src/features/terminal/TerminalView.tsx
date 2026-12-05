@@ -164,7 +164,7 @@ import { attachInputBox, boxLastRow, boxedSelection, type InputBox } from './inp
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
-import { compileRules, highlightKeywords, type Rule } from './highlight';
+import { compileRules, highlightKeywords, recolourHighlights, type Rule } from './highlight';
 import { confirmAndOpen, linkHandler } from './links';
 import { plainTerminalText, sanitizePaste, stripControls, visibleControls } from './sanitize';
 import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
@@ -675,8 +675,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const inherited = useMemo(() => (host ? inheritedTerminal(host, groups) : null), [host, groups]);
   // The host's theme, else (local shells) the theme of the tab's profile, else the default.
   const themeId = inherited?.theme ?? tabProfile(profiles, tab)?.theme ?? settings.theme;
+  /** The colour scheme's colours, which the built-in output highlights are drawn in. */
+  const scheme = useMemo(() => themeColors(themeId, appTheme), [themeId, appTheme]);
+  const schemeRef = useRef(scheme);
   // Search matches use the cursor colour of the current colour scheme.
-  const match = themeColors(themeId, appTheme).cursor ?? '#888888';
+  const match = scheme.cursor ?? '#888888';
   const [zoom, setZoom] = useState(0);
   const baseFontSize = inherited?.fontSize ?? settings.fontSize;
   const fontSize = Math.min(40, Math.max(6, baseFontSize + zoom));
@@ -3412,6 +3415,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     fitRef.current?.fit();
   }, [themeId, appTheme, fontSize, fontStack, settings]);
 
+  // Output already highlighted takes the new colour scheme's colours.
+  useEffect(() => {
+    schemeRef.current = scheme;
+    const term = termRef.current;
+    if (term) recolourHighlights(term, scheme);
+  }, [scheme]);
+
   // An imported or newly installed font finished loading: xterm measures its cells again.
   useEffect(() => {
     const term = termRef.current;
@@ -3440,11 +3450,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       highlightFrame = requestAnimationFrame(() => {
         highlightFrame = 0;
         if (disposed || !settingsRef.current.highlightKeywords) return;
-        highlightKeywords(
-          term,
-          rulesRef.current,
-          (row) => blocksRef.current?.isPromptRow(row) ?? false,
-        );
+        highlightKeywords(term, {
+          scheme: schemeRef.current,
+          rules: rulesRef.current,
+          isPromptRow: (row) => blocksRef.current?.isPromptRow(row) ?? false,
+        });
       });
     };
     /** Output for the terminal itself (not tmux control mode). */
