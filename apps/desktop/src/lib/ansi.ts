@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Terminal colour codes (ANSI SGR) in program output — notebook tracebacks and streams — as
- * styled segments: the 16 standard colours by index (styled by the `ansi-*` classes), 256-colour
- * and true-colour codes as CSS colours, bold, dim, italic and underline. Other escape sequences
- * (cursor movement, titles…) are dropped.
+ * Terminal colour codes (ANSI SGR) in program output — notebook tracebacks and streams, what a
+ * PowerShell job wrote — as styled segments: the 16 standard colours by index (styled by the
+ * `ansi-*` classes in notebooks), 256-colour and true-colour codes as CSS colours, bold, dim,
+ * italic and underline. Other escape sequences (cursor movement, titles…) are dropped.
  */
 
 export interface AnsiSegment {

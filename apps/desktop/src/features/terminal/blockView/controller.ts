@@ -150,6 +150,12 @@ export interface BlockView {
   /** The prompt and command line of a block, as shown. */
   promptOf: (b: Block) => StyledLine[];
   /**
+   * The rows of the shell's own prompt, from absolute row `from` up to where the command
+   * starts (`to`), one line per row: `null` while the screen is being painted (its cursor
+   * hidden), when its rows are not all there yet.
+   */
+  promptRows: (from: number, to: { line: number; col: number }) => StyledLine[] | null;
+  /**
    * The prompt was drawn again under output of a process in the background (the tracker's
    * block moved there already): the rows above it are a background card. More of it before the
    * next command replaces that card (`onCards` with the same key).
@@ -160,6 +166,11 @@ export interface BlockView {
    * live part shows the prompt as it is now (`held`) until it is a card (`background`).
    */
   holdForBackground: () => void;
+  /**
+   * A line was run at the current prompt, an empty one too (it is a card of its own then):
+   * also one typed ahead before the prompt was there.
+   */
+  entered: () => void;
   /** A finished command was reported (kept for cards whose prompt left the scrollback). */
   finished: (b: Block) => void;
   /** Clears the cards (the clear action). */
@@ -814,6 +825,24 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (b.prompt.isDisposed) return [];
       const end = b.output && !b.output.isDisposed ? b.output.line : b.prompt.line + 1;
       return trimEnd(snap(b.prompt.line, end));
+    },
+    promptRows: (from, to) => {
+      const buf = term.buffer.active;
+      if (cursorHidden || buf.type !== 'normal' || from > to.line || to.line >= buf.length) {
+        return null;
+      }
+      const o = deps.options();
+      const out: StyledLine[] = [];
+      for (let y = from; y <= to.line; y++) {
+        // A row each: a prompt wider than the terminal stays on the rows it takes.
+        const end = y === to.line ? to.col : undefined;
+        out.push(snapshotLines(buf, y, y + 1, o, 0, end)[0] ?? { runs: [] });
+      }
+      return out;
+    },
+    entered: () => {
+      const at = deps.tracker.blocks().at(-1);
+      if (at && !at.output) entered.add(at.id);
     },
     finished: (b) => {
       // A clear command clears the cards too, also where the screen is cleared without

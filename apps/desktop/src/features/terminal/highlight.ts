@@ -2,7 +2,8 @@
 /**
  * Output highlighting: colours words like ERROR / WARN / INFO, IP and MAC addresses, dates,
  * UUIDs, hashes and HTTP status codes in newly written lines, plus the user's own rules, using
- * xterm decorations (the output stream itself is never modified).
+ * xterm decorations (the output stream itself is never modified). Text a program coloured itself
+ * keeps its colours: only the user's own rules colour it.
  */
 import type { IDecoration, Terminal } from '@xterm/xterm';
 
@@ -72,6 +73,70 @@ const MAX_DECORATIONS = 2000;
 /** Matches decorated per line at most (very busy lines are left alone). */
 const MAX_PER_LINE = 40;
 
+/** A match to colour: its first column, its width in columns, and the colour. */
+export interface LineMatch {
+  x: number;
+  width: number;
+  color: string;
+}
+
+/**
+ * What the rules colour in row `y` of the buffer. The built-in rules leave text the program
+ * coloured itself as it is (a link a dev server writes in cyan stays cyan); the user's own rules
+ * (`extra`) colour it all the same, and win where matches overlap.
+ */
+export function lineMatches(term: Terminal, y: number, extra: Rule[] = []): LineMatch[] {
+  const buf = term.buffer.active;
+  const line = buf.getLine(y);
+  if (!line) return [];
+  // The text, with the column, width and colouring of the cell each character is in.
+  const cell = buf.getNullCell();
+  let text = '';
+  const cols: number[] = [];
+  const widths: number[] = [];
+  const coloured: boolean[] = [];
+  for (let x = 0; x < line.length; x++) {
+    line.getCell(x, cell);
+    const width = cell.getWidth();
+    // The second cell of a wide character.
+    if (width === 0) continue;
+    const chars = cell.getChars() || ' ';
+    // One entry for each UTF-16 unit, as the matches count them.
+    const n = chars.length;
+    cols.push(...Array<number>(n).fill(x));
+    widths.push(...Array<number>(n).fill(width));
+    coloured.push(...Array<boolean>(n).fill(!cell.isFgDefault()));
+    text += chars;
+  }
+  text = text.trimEnd();
+  if (text.length === 0 || text.length > 2000) return [];
+  const rules = [
+    ...extra.map((rule) => ({ rule, own: true })).reverse(),
+    ...[...DEFAULT_RULES].reverse().map((rule) => ({ rule, own: false })),
+  ];
+  const taken: [number, number][] = [];
+  const out: LineMatch[] = [];
+  for (const { rule, own } of rules) {
+    rule.re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = rule.re.exec(text)) !== null && out.length < MAX_PER_LINE) {
+      if (m[0].length === 0) {
+        rule.re.lastIndex++;
+        continue;
+      }
+      const from = m.index;
+      const to = from + m[0].length;
+      if (taken.some(([a, b]) => from < b && to > a)) continue;
+      if (!own && coloured.slice(from, to).some(Boolean)) continue;
+      taken.push([from, to]);
+      const x = cols[from] ?? 0;
+      const last = to - 1;
+      out.push({ x, width: (cols[last] ?? x) + (widths[last] ?? 1) - x, color: rule.color });
+    }
+  }
+  return out;
+}
+
 /**
  * Decorates lines written since the last call. Cheap enough to call after every write (once
  * xterm has parsed it). Rows for which `isPromptRow` holds are left alone: prompts and command
@@ -87,38 +152,13 @@ export function highlightKeywords(
   const start = Math.max(scanned.get(term) ?? 0, end - term.rows);
   scanned.set(term, end);
   const decorations = live.get(term) ?? [];
-  // Later rules (the user's) win where matches overlap, so they are tried first.
-  const rules = (extra.length ? [...DEFAULT_RULES, ...extra] : [...DEFAULT_RULES]).reverse();
   for (let y = start; y < end; y++) {
-    const line = buf.getLine(y);
-    if (!line || line.isWrapped || isPromptRow(y)) continue;
-    const text = line.translateToString(true);
-    if (text.length === 0 || text.length > 2000) continue;
-    const taken: [number, number][] = [];
-    let count = 0;
-    for (const rule of rules) {
-      rule.re.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = rule.re.exec(text)) !== null && count < MAX_PER_LINE) {
-        if (m[0].length === 0) {
-          rule.re.lastIndex++;
-          continue;
-        }
-        const from = m.index;
-        const to = from + m[0].length;
-        if (taken.some(([a, b]) => from < b && to > a)) continue;
-        taken.push([from, to]);
-        count++;
-        const marker = term.registerMarker(y - (buf.baseY + buf.cursorY));
-        const deco = term.registerDecoration({
-          marker,
-          x: from,
-          width: m[0].length,
-          foregroundColor: rule.color,
-        });
-        if (deco) decorations.push(deco);
-        else marker.dispose();
-      }
+    if (buf.getLine(y)?.isWrapped || isPromptRow(y)) continue;
+    for (const { x, width, color } of lineMatches(term, y, extra)) {
+      const marker = term.registerMarker(y - (buf.baseY + buf.cursorY));
+      const deco = term.registerDecoration({ marker, x, width, foregroundColor: color });
+      if (deco) decorations.push(deco);
+      else marker.dispose();
     }
   }
   while (decorations.length > MAX_DECORATIONS) {

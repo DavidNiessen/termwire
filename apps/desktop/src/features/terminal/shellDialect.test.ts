@@ -44,6 +44,8 @@ describe('shell dialects', () => {
 
   it('reads working directories', () => {
     expect(unescape633('C:\\\\Users\\\\me\\x3bx')).toBe('C:\\Users\\me;x');
+    // Past ASCII as UTF-16 code units (PowerShell), an escaped backslash before a `u` kept.
+    expect(unescape633('\\u279c \\ud83d\\ude80 C:\\\\u0041')).toBe('➜ 🚀 C:\\u0041');
     expect(pathOfFileUrl('file://pc/C:/Users/me')).toBe('C:/Users/me');
     expect(pathOfFileUrl('file://host/home/me%20x')).toBe('/home/me x');
     expect(pathOfFileUrl('nope')).toBeNull();

@@ -65,7 +65,9 @@ function runStyle(s: RunStyle, scheme: ColourScheme): CSSProperties | undefined 
   if (s.bg !== undefined) css.backgroundColor = resolveColour(s.bg, scheme);
   if (s.bold) css.fontWeight = 700;
   if (s.italic) css.fontStyle = 'italic';
-  if (s.dim) css.opacity = 0.55;
+  // Dim fades the text, not its background (opacity would fade both, and on Windows draws a
+  // dark box behind it over the app's translucent panels).
+  if (s.dim) css.color = `color-mix(in srgb, ${css.color ?? 'currentColor'} 55%, transparent)`;
   const deco = [s.underline && 'underline', s.strike && 'line-through', s.overline && 'overline']
     .filter(Boolean)
     .join(' ');
@@ -84,12 +86,33 @@ interface Range {
   match?: 'hit' | 'current';
 }
 
-/** One logical line: its runs, cut where links and search matches start and end. */
+/**
+ * One logical line: its runs, cut where links and search matches start and end. A link is one
+ * element around its pieces (a port in bold in a URL is still the one link).
+ */
 const Line = memo(function Line({ line, ranges }: { line: StyledLine; ranges: Range[] }) {
   const scheme = useContext(SchemeContext);
+  const { t } = useTranslation();
   const parts: ReactNode[] = [];
   let x = 0;
   let k = 0;
+  /** The link being filled, and its pieces. */
+  let link: { range: Range; pieces: ReactNode[] } | null = null;
+  const endLink = () => {
+    if (!link) return;
+    parts.push(
+      <span
+        key={k++}
+        data-url={link.range.url}
+        data-path={link.range.path}
+        title={t('terminal.blockView.openLink')}
+        className="vp-card-link"
+      >
+        {link.pieces}
+      </span>,
+    );
+    link = null;
+  };
   for (const run of line.runs) {
     const end = x + run.text.length;
     const style = runStyle(run.style, scheme);
@@ -104,27 +127,29 @@ const Line = memo(function Line({ line, ranges }: { line: StyledLine; ranges: Ra
       const a = points[i] ?? x;
       const b = points[i + 1] ?? end;
       const text = run.text.slice(a - x, b - x);
-      const url = ranges.find((r) => r.url && r.start <= a && r.end >= b)?.url;
-      const path = ranges.find((r) => r.path && r.start <= a && r.end >= b)?.path;
+      const target = ranges.find((r) => (r.url ?? r.path) && r.start <= a && r.end >= b);
       const match = ranges.find((r) => r.match && r.start <= a && r.end >= b)?.match;
-      parts.push(
+      const piece = (
         <span
           key={k++}
           style={style}
-          data-url={url}
-          data-path={path}
           className={cn(
-            (url ?? path) && 'vp-card-link',
             match === 'hit' && 'vp-card-hit',
             match === 'current' && 'vp-card-hit vp-card-current',
           )}
         >
           {text}
-        </span>,
+        </span>
       );
+      if (link && link.range !== target) endLink();
+      if (target) {
+        link ??= { range: target, pieces: [] };
+        link.pieces.push(piece);
+      } else parts.push(piece);
     }
     x = end;
   }
+  endLink();
   if (line.covered) return null;
   // An image covers the rows under its first one: the line makes room for them.
   const imageRows = Math.max(0, ...(line.images ?? []).map((i) => i.rows));
@@ -412,6 +437,12 @@ const BlockCard = memo(function BlockCard({
           </div>
         </header>
       ) : null}
+      {card.kind === 'background' && card.command ? (
+        <header className="vp-card-bghead" data-testid="job-card-head">
+          <span className="truncate">{card.command.replace(/\s*&\s*$/, '')}</span>
+          <span className="text-subtle flex-none">{t('terminal.blockView.background')}</span>
+        </header>
+      ) : null}
       {filter !== undefined && !folded ? (
         <div className="vp-card-filter">
           <Filter className="text-subtle size-3.5 flex-none" aria-hidden />
@@ -536,6 +567,37 @@ export function Elapsed({ since }: { since: number }) {
   return <>{formatDuration(Math.max(0, now - since))}</>;
 }
 
+/** What a background job wrote (its background blocks), as its pinned row shows it opened. */
+export function JobOutput({
+  lines,
+  font,
+  scheme,
+}: {
+  lines: StyledLine[];
+  font: BlockFont;
+  scheme: ColourScheme;
+}) {
+  return (
+    <SchemeContext.Provider value={scheme}>
+      <div
+        data-testid="job-output"
+        className="vp-job-output"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            letterSpacing: font.letterSpacing ? `${String(font.letterSpacing)}px` : undefined,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        <Lines lines={lines} offset={0} matches={[]} current={null} />
+      </div>
+    </SchemeContext.Provider>
+  );
+}
+
 /**
  * The header of the command that runs, over the live terminal while its prompt is scrolled
  * out of view (its output fills the screen).
@@ -570,6 +632,42 @@ export function HeldPrompt({
         }
       >
         <Lines lines={lines} offset={0} matches={[]} current={null} />
+      </div>
+    </SchemeContext.Provider>
+  );
+}
+
+/**
+ * The rows of the shell's own prompt at the prompt drawn on its own (see `SurfaceModel` in
+ * `TerminalView.tsx`): a line per row of the terminal, in its font and colours.
+ */
+export function PromptRows({
+  lines,
+  font,
+  scheme,
+}: {
+  lines: StyledLine[];
+  font: BlockFont;
+  scheme: ColourScheme;
+}) {
+  return (
+    <SchemeContext.Provider value={scheme}>
+      <div
+        data-testid="surface-prompt"
+        className="vp-surface-prompt"
+        style={
+          {
+            fontFamily: font.family,
+            fontSize: font.size,
+            lineHeight: `${String(font.lineHeight)}px`,
+            letterSpacing: font.letterSpacing ? `${String(font.letterSpacing)}px` : undefined,
+            '--vp-line': `${String(font.lineHeight)}px`,
+          } as CSSProperties
+        }
+      >
+        {lines.map((line, i) => (
+          <Line key={i} line={line} ranges={[]} />
+        ))}
       </div>
     </SchemeContext.Provider>
   );

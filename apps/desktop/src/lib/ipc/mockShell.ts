@@ -3,6 +3,7 @@
  * A tiny fake shell used by the browser mock backend so terminal UI can be developed, tested
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
+import { KEY_SETS, PUT_PART, type IntegrationKeys } from '../../features/terminal/integrationKeys';
 import type { SessionEvent } from './index';
 import { ConPtyScreen } from './mockConpty';
 import { mockCopyContent, mockCreateFile, mockIsDir, mockList, mockRemoveTree } from './mockFs';
@@ -34,8 +35,16 @@ interface FakeSession {
   follow: ReturnType<typeof setInterval> | null;
   /** Background jobs still running, by process group id (their timer). */
   jobs: Map<number, ReturnType<typeof setTimeout>>;
-  /** After the key that stops a job: the id and signal read so far (`null`: not reading). */
-  stopping: string | null;
+  /**
+   * After a key that needs data (see `integrationKeys.ts`): what it does, how many data keys it
+   * needs (0: up to the key that runs the line) and the half bytes they stood for so far.
+   */
+  pending: { what: 'stop' | 'out' | 'put'; need: number; got: number[] } | null;
+  /**
+   * What each job wrote, by id: PowerShell keeps it (also once the job ended) until the key
+   * that reports it asks for it.
+   */
+  jobText: Map<number, string>;
   /** Played by a test (see [`mockScriptedShell`]): what is typed, unanswered. */
   scripted: string[] | null;
   /**
@@ -76,12 +85,6 @@ interface FakeSession {
    * its first prompt: what came so far (`null`: not asking).
    */
   query: string | null;
-  /**
-   * PowerShell in editor mode: the command the app puts into the line (after Ctrl+Alt+Shift+F10,
-   * escaped, up to BEL) while it comes, then once it came (run with F12).
-   */
-  putting: string | null;
-  put: string | null;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -138,14 +141,19 @@ const OSC = (body: string) => `\x1b]${body}\x07`;
 const promptText = (s: FakeSession) =>
   `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${mark(s, 'B')}`;
 /**
+ * The keys the scripts bind (see `integrationKeys.ts`): PowerShell's, keys a keyboard has, or
+ * bash's, keys no keyboard sends. Reported at each prompt, before the editor's mark.
+ */
+const keySet = (s: FakeSession): IntegrationKeys => (s.screen ? KEY_SETS.ps : KEY_SETS.csi);
+/**
  * As the scripts in editor mode (`TERMWIRE_EDITOR=1`): Termwire edits the line, each drawing of
- * the prompt marked where it starts. PowerShell's script binds keys a keyboard has
- * (`;keys=ps`, see `promptEditor.ts`). `?editor=0`: without it.
+ * the prompt marked where it starts. `?editor=0`: without it.
  */
 const editorMode = (_s: FakeSession) =>
   new URLSearchParams(window.location.search).get('editor') !== '0';
 const editorMark = (s: FakeSession) =>
-  editorMode(s) ? OSC(`633;P;Editor=${s.nonce}${s.screen ? ';keys=ps;paints' : ''}`) : '';
+  OSC(`633;P;Keys=${s.nonce};${keySet(s).name}`) +
+  (editorMode(s) ? OSC(`633;P;Editor=${s.nonce}${s.screen ? ';paints' : ''}`) : '');
 /** A prompt or command mark: OSC 633 from PowerShell's integration, OSC 133 from the others. */
 const mark = (s: FakeSession, kind: string) => OSC(`${s.screen ? '633' : '133'};${kind}`);
 const drawMark = (s: FakeSession) => (editorMode(s) ? OSC('133;P;k=i') : '');
@@ -295,16 +303,35 @@ function jobsMark(s: FakeSession): string {
   return OSC(`633;P;Jobs=${[...s.jobs.keys()].join(',')}`);
 }
 
+/** A job id of 8 half bytes, the most significant first. */
+const idOf = (got: readonly number[]) => got.slice(0, 8).reduce((v, n) => v * 16 + n, 0);
+
 /** The key that stops a background job, with its id and signal: the job ends, reported. */
-function stopJob(s: FakeSession, payload: string) {
-  const m = /^(\d{10})[ITK]$/.exec(payload);
-  const pid = m ? Number(m[1]) : NaN;
+function stopJob(s: FakeSession, got: readonly number[]) {
+  const pid = (got[8] ?? 15) <= 2 ? idOf(got) : NaN;
   const timer = s.jobs.get(pid);
   if (timer !== undefined) {
     clearTimeout(timer);
     s.jobs.delete(pid);
   }
   framed(s, () => out(s, jobsMark(s)));
+}
+
+/** PowerShell's key for what a job wrote, with its id: reported with the nonce, escaped. */
+function fetchJob(s: FakeSession, got: readonly number[]) {
+  const pid = idOf(got);
+  const text = s.jobText.get(pid);
+  if (text === undefined) return;
+  // As the script escapes it: past ASCII as \uHHHH (the console's code page may not have it).
+  // eslint-disable-next-line no-control-regex
+  const escaped = text.replace(/[\\;\x00-\x1f\x7f-\uffff]/g, (c) => {
+    const code = c.charCodeAt(0);
+    if (c === '\\') return '\\\\';
+    return code > 0x7f
+      ? `\\u${code.toString(16).padStart(4, '0')}`
+      : `\\x${code.toString(16).padStart(2, '0')}`;
+  });
+  framed(s, () => out(s, OSC(`633;P;JobOutput=${s.nonce};${String(pid)};${escaped}`)));
 }
 
 /** The prompt drawn again where the line starts, with the line (readline's redraw). */
@@ -339,12 +366,48 @@ function takeLine(s: FakeSession, run = false, flag = run ? ';run' : '') {
   drawPromptAgain(s);
 }
 
-/** The key the scripts in editor mode bind to running the line (Enter only reports it). */
-const ACCEPT_SEQ = '\x1b[2432~';
-/** PowerShell's: Ctrl+Alt+Shift+F12 (it runs the command put into the line, see `put`). */
-const PS_ACCEPT_SEQ = '\x1b[24;8~';
-/** It, as one character while the keys are read (from the Unicode private use area). */
+/**
+ * The key the scripts in editor mode bind to running the line (Enter only reports it), as one
+ * character while the keys are read (from the Unicode private use area).
+ */
 const ACCEPT_CHAR = '\uf8ff';
+
+/**
+ * A data key came: its half byte goes to the key before it that needs data (none: it does
+ * nothing), which does what it does once all of it came.
+ */
+function dataKey(s: FakeSession, n: number) {
+  const p = s.pending;
+  if (!p) return;
+  p.got.push(n);
+  // A command comes in parts of PUT_PART keys, each acknowledged (see `commandParts`).
+  if (p.what === 'put' && p.got.length % PUT_PART === 0) {
+    out(s, OSC(`633;P;Got=${s.nonce};${String(p.got.length)}`));
+  }
+  if (p.need === 0 || p.got.length < p.need) return;
+  s.pending = null;
+  if (p.what === 'stop') stopJob(s, p.got);
+  else fetchJob(s, p.got);
+}
+
+/**
+ * The command put into PowerShell's line as data keys (its length in bytes as 8 half bytes, then
+ * its UTF-8 bytes): `null` unless all of it came.
+ */
+function takePut(s: FakeSession): string | null {
+  const p = s.pending;
+  s.pending = null;
+  if (p?.what !== 'put' || p.got.length < 8) return null;
+  const length = p.got.slice(0, 8).reduce((v, n) => v * 16 + n, 0);
+  if (p.got.length !== 8 + 2 * length) return null;
+  const bytes = new Uint8Array(length);
+  bytes.forEach((_, i) => (bytes[i] = (p.got[8 + 2 * i] ?? 0) * 16 + (p.got[9 + 2 * i] ?? 0)));
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
 
 /** Hosts whose shell has no integration of its own (a quick connection and a saved host). */
 const PLAIN_SHELLS = ['gateway', 'raspberry-pi'];
@@ -434,13 +497,22 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
     const live = () => [...sessions.values()].includes(s) && s.jobs.has(pid);
     // Through ConPTY, as a frame of its own.
     const write = (text: string) => framed(s, () => out(s, text));
+    // What PowerShell keeps of it (see `fetchJob`).
+    const keep = (text: string) => s.jobText.set(pid, `${s.jobText.get(pid) ?? ''}${text}\n`);
+    s.jobText.set(pid, '');
     if (bg[1]?.trim() === 'dev-server') {
       // A dev server: a line now and then until it is stopped.
       let n = 0;
       const tick = () => {
         if (!live()) return;
         n += 1;
-        write(n === 1 ? 'dev server ready on :5173\r\n' : `GET /page/${String(n)} 200\r\n`);
+        // In colour, dim and bold, as dev servers write.
+        const line =
+          n === 1
+            ? '\x1b[1;32mdev server\x1b[0m \x1b[2mready on\x1b[0m \x1b[32m➜\x1b[39m \x1b[36mhttp://localhost:\x1b[1m5173\x1b[22m/\x1b[39m'
+            : `\x1b[2mGET\x1b[0m /page/${String(n)} \x1b[32m200\x1b[0m`;
+        keep(line);
+        write(`${line}\r\n`);
         s.jobs.set(pid, setTimeout(tick, 900));
       };
       s.jobs.set(pid, setTimeout(tick, 600));
@@ -459,6 +531,7 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
         framed(s, () => {
           for (const p of parts) run(s, p, user);
         });
+        for (const p of parts) if (p.startsWith('echo ')) keep(p.slice(5));
         // As zsh and fish: the jobs are reported as soon as one ended.
         s.jobs.delete(pid);
         write(jobsMark(s));
@@ -686,7 +759,8 @@ export function mockSessionOpen(
     tmux: null,
     follow: null,
     jobs: new Map(),
-    stopping: null,
+    pending: null,
+    jobText: new Map(),
     scripted: null,
     marks: !PLAIN_SHELLS.includes(host),
     loading: null,
@@ -696,8 +770,6 @@ export function mockSessionOpen(
     late: 0,
     cleared: false,
     query: null,
-    putting: null,
-    put: null,
     frame: null,
     cursor: 0,
     row: 0,
@@ -762,30 +834,24 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     }
     return null;
   }
-  const data = (args.data as string).replaceAll(s.screen ? PS_ACCEPT_SEQ : ACCEPT_SEQ, ACCEPT_CHAR);
+  const keys = keySet(s);
+  const data = (args.data as string).replaceAll(keys.accept, ACCEPT_CHAR);
   for (const typed of data) {
-    if (s.putting !== null) {
-      // The command PowerShell's script reads after F10, up to BEL.
-      if (typed === '\x07') {
-        s.put = s.putting.replace(/\\(\\|u\{([0-9a-f]{1,6})\})/g, (_m, _e, hex?: string) =>
-          hex ? String.fromCodePoint(parseInt(hex, 16)) : '\\',
-        );
-        s.putting = null;
-      } else s.putting += typed;
-      continue;
-    }
     // The app's key that runs the line, or Enter, which in editor mode only reports it.
     const accept = typed === ACCEPT_CHAR;
-    if (accept && s.screen) {
+    if (accept && keys.put) {
       // F12: the line emptied, the command put in, and run unless a brace is left open.
-      const put = s.put;
-      s.put = null;
+      const put = takePut(s);
       if (s.line) {
         s.line = '';
         s.cursor = 0;
         redrawLine(s);
       }
-      if (put === null) continue;
+      // Not all of it came: PowerShell's script reports that it ran nothing.
+      if (put === null) {
+        takeLine(s, false, ';lost');
+        continue;
+      }
       insert(s, put);
       if ((put.match(/\{/g) ?? []).length > (put.match(/\}/g) ?? []).length) {
         takeLine(s, false, ';open');
@@ -805,15 +871,6 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.loading === null
     ) {
       takeLine(s, true);
-      continue;
-    }
-    if (s.stopping !== null) {
-      // The id and signal after the key that stops a job.
-      s.stopping += ch;
-      if (s.stopping.length === 11) {
-        stopJob(s, s.stopping);
-        s.stopping = null;
-      }
       continue;
     }
     // The line was emptied elsewhere (a command ran, Ctrl+C): the cursor is at its start.
@@ -932,14 +989,19 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (/[A-Za-z~]/.test(ch) && ch !== '[') {
         s.escape = false;
         const editing = s.sudo === null && !s.follow;
-        // The key that stops a background job: its id and signal follow.
-        if (s.seq === (s.screen ? '[23;8~' : '[2428~') && s.marks && s.prompted) s.stopping = '';
-        // The keys of editor mode: the line reported and emptied, or emptied.
-        else if (s.seq === (s.screen ? '[20;8~' : '[2429~') && s.marks && editorMode(s) && editing)
-          takeLine(s);
-        else if (s.seq === '[21;8~' && s.screen && s.marks && editorMode(s) && editing) {
-          s.putting = '';
-        } else if (s.seq === '[2430~' && s.marks && editorMode(s) && editing) {
+        const key = `\x1b${s.seq}`;
+        const bound = s.marks && s.prompted;
+        const data = bound ? keys.data.indexOf(key) : -1;
+        // A data key, for the key before it; the keys that stop a background job and report what
+        // one wrote: its id (and signal) follow.
+        if (data >= 0) dataKey(s, data);
+        else if (key === keys.stop && bound) s.pending = { what: 'stop', need: 9, got: [] };
+        else if (key === keys.output && bound) s.pending = { what: 'out', need: 8, got: [] };
+        // The keys of editor mode: the line reported and emptied, or emptied (and, with put,
+        // the command follows as data keys).
+        else if (key === keys.take && s.marks && editorMode(s) && editing) takeLine(s);
+        else if (key === keys.clear && s.marks && editorMode(s) && editing) {
+          if (keys.put) s.pending = { what: 'put', need: 0, got: [] };
           if (s.line) {
             s.line = '';
             s.cursor = 0;

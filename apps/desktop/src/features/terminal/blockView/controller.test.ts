@@ -6,8 +6,11 @@ import { ConPtyScreen } from '@/lib/ipc/mockConpty';
 
 import { attachBlocks } from '../blocks';
 import { boxCells, overlayRow } from '../inputBox';
-import { ACCEPT_KEY, attachPromptEditor, CLEAR_KEY } from '../promptEditor';
+import { KEY_SETS } from '../integrationKeys';
+import { attachPromptEditor } from '../promptEditor';
 import { attachBlockView, type Card, type ViewMode } from './controller';
+
+const { clear: CLEAR_KEY, accept: ACCEPT_KEY } = KEY_SETS.csi;
 
 const NONCE = 'abcdefghijklmnop0123';
 const A = '\x1b]133;A\x07';
@@ -420,7 +423,7 @@ const text = (lines: { runs: { text: string }[] }[]) =>
   lines.map((l) => l.runs.map((r) => r.text).join(''));
 
 describe('background blocks', () => {
-  const EDITOR = `\x1b]633;P;Editor=${NONCE}\x07`;
+  const EDITOR = `\x1b]633;P;Keys=${NONCE};csi\x07\x1b]633;P;Editor=${NONCE}\x07`;
   const P = '\x1b]133;P;k=i\x07';
   const PROMPT = `${A}${EDITOR}${P}me$ ${B}`;
 

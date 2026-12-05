@@ -795,6 +795,8 @@
     "blockRenderingHint": "Finished commands move out of the terminal into blocks above the prompt, each with its prompt as a header that stays on top while scrolling, a fold toggle and a menu. Full-screen programs still get the whole terminal. Needs shell integration; off in cmd.",
     "blockStatus": "Exit status and duration on blocks",
     "blockStatusHint": "Show how a command ended and how long it took at the right of its block. Failed commands are tinted red either way.",
+    "endedJobOutput": "Output of ended PowerShell jobs",
+    "endedJobOutputHint": "When a background job in PowerShell ends, add what it wrote as a block above the prompt. While it runs, open its pinned row to see what it wrote.",
     "inputPosition": "Input position",
     "inputPositionHint": "Where the prompt sits with block rendering. Pinned to bottom: at the bottom of the pane, the blocks above it. Pinned to top: at the top, the newest block right under it. Classic: starts at the top and follows the output down, as in a plain terminal. Full-screen programs always get the whole pane.",
     "inputPositionBottom": "Pinned to bottom",
@@ -1447,6 +1449,7 @@
       "ended": "tmux control mode ended"
     },
     "blockView": {
+      "openLink": "Ctrl/⌘+click to open",
       "label": "Finished commands",
       "fold": "Click to collapse",
       "unfold": "Click to expand",
@@ -1460,6 +1463,9 @@
     "jobs": {
       "label": "Background jobs",
       "running": "Running in the background",
+      "open": "Show output",
+      "close": "Hide output",
+      "noOutput": "No output yet",
       "interrupt": "Interrupt (Ctrl+C)",
       "forceQuit": "Force quit",
       "atPrompt": "Can be stopped once the prompt is back"

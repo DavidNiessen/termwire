@@ -1185,7 +1185,9 @@ test('answers a shell that asks for the cursor before the session is ready', asy
   const text = () =>
     page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
   await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to localhost');
-  await expect(page.locator('.terminal-host [data-testid="prompt-chips"]').last()).toBeVisible();
+  await expect(
+    page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+  ).toBeVisible();
   await page.keyboard.type('echo hi');
   await expect.poll(text).toMatch(/echo hi\s*$/);
 });

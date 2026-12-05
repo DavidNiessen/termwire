@@ -148,14 +148,18 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     for p in $(jobs -p); do kill -0 "$p" 2>/dev/null && q+=${q:+,}$p; done
     printf '\e]633;P;Jobs=%s\a' "$q"
   }
-  # A key the app sends to stop a background job, followed by its process group id (10 digits)
-  # and the signal (I: INT, T: TERM, K: KILL). Only a job of this shell, and the line typed stays.
-  __sshc_stop() {
-    local s p j sig ok= i
-    IFS= read -r -s -N 11 -t 1 s || return 0
-    [[ $s =~ ^([0-9]{10})([ITK])$ ]] || return 0
-    p=$((10#${BASH_REMATCH[1]}))
-    case ${BASH_REMATCH[2]} in I) sig=INT ;; T) sig=TERM ;; K) sig=KILL ;; esac
+  # The key that stops a background job (it sets __sshc_left), then data keys: ESC [2440~ to
+  # ESC [2455~, a half byte each (see integrationKeys.ts in the app), for its process group id
+  # (8, the high half first) and the signal (0 INT, 1 TERM, 2 KILL). readline hands them to
+  # __sshc_data in the order they came; one without the key before it does nothing, and none is
+  # ever typed into the line. Nothing is read from the terminal: readline may have read it
+  # already. Only a job of this shell is stopped, and the line typed stays.
+  __sshc_left=0 __sshc_v=0
+  __sshc_data() {
+    ((__sshc_left)) || return 0
+    ((--__sshc_left)) && { ((__sshc_v = __sshc_v * 16 + $1)); return 0; }
+    local p=$__sshc_v j sig ok= i
+    case $1 in 0) sig=INT ;; 1) sig=TERM ;; 2) sig=KILL ;; *) return 0 ;; esac
     for j in $(jobs -p); do [[ $j == "$p" ]] && ok=1; done
     if [[ -n $ok ]]; then
       kill -s "$sig" -- "-$p" 2>/dev/null || kill -s "$sig" "$p" 2>/dev/null
@@ -169,6 +173,8 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_first=
     __sshc_osc7
     printf '\e]133;A\a'
+    # The keys bound below (with the nonce): what the app sends goes with them.
+    [[ -n ${__sshc_stops-}${__sshc_editor-} ]] && printf '\e]633;P;Keys=%s;csi\a' "$__sshc_n"
     [[ -n ${__sshc_editor-} ]] && printf '\e]633;P;Editor=%s\a' "$__sshc_n"
     [[ -n ${__sshc_stops-} ]] && __sshc_jobs
     [[ -n ${__sshc_nl-} ]] && printf '\e]633;P;Newline=key\a'
@@ -180,13 +186,19 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     return "$ec"
   }
   # Keys no keyboard sends, which the app sends: on Shift+Enter to put a line feed into the
-  # line (quoted-insert), to stop a background job, and while it edits the line itself, to
-  # take what was typed ahead into the shell's line, to empty the line before a command is
-  # sent and to run it. From bash 5.1, a command bound to a key draws just the line again after it ran (not
-  # the prompt on a new line), which stopping a job needs.
+  # line (quoted-insert), to stop a background job (with its data keys), and while it edits the
+  # line itself, to take what was typed ahead into the shell's line, to empty the line before a
+  # command is sent and to run it. From bash 5.1, a command bound to a key draws just the line
+  # again after it ran (not the prompt on a new line), which stopping a job needs.
   for __sshc_km in emacs vi-insert vi-command; do
+    __sshc_i=0
     ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501)) &&
-      bind -m $__sshc_km -x '"\e[2428~": __sshc_stop' && __sshc_stops=1
+      while ((__sshc_i < 16)) &&
+        bind -m $__sshc_km -x "\"\\e[$((2440 + __sshc_i))~\": __sshc_data $__sshc_i"; do
+        ((++__sshc_i))
+      done
+    ((__sshc_i == 16)) && bind -m $__sshc_km -x '"\e[2428~": __sshc_left=9 __sshc_v=0' &&
+      __sshc_stops=1
     [[ ${TERMWIRE_EDITOR-} == 1 ]] &&
       bind -m $__sshc_km -x '"\e[2429~": __sshc_take' &&
       bind -m $__sshc_km -x '"\C-m": __sshc_enter' &&
@@ -195,7 +207,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     bind -m $__sshc_km '"\e[2427~": quoted-insert' '"\e[2426~": "\e[2427~\C-j"' &&
       __sshc_nl=1
   done 2>/dev/null
-  unset __sshc_km
+  unset __sshc_km __sshc_i
   # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder|diff|log …`: opened in Termwire.
   # With --wait, returns once the files are closed there (Termwire deletes the marker).
   termwire-open() {

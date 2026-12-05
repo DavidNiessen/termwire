@@ -95,6 +95,7 @@ export function TerminalSection() {
           />
         </Row>
         {toggle('blockStatus', t('settings.blockStatus'), t('settings.blockStatusHint'))}
+        {toggle('endedJobOutput', t('settings.endedJobOutput'), t('settings.endedJobOutputHint'))}
         {toggle('contextBar', t('settings.contextBar'), t('settings.contextBarHint'))}
         {toggle('hostVitals', t('settings.hostVitals'), t('settings.hostVitalsHint'))}
       </Card>

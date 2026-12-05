@@ -90,6 +90,11 @@ export interface AutocompleteDeps {
    * `inputBox.ts`): the suggestion and the list go there, not to the terminal's cursor.
    */
   caret?: () => { row: number; col: number } | null;
+  /**
+   * Where that caret is drawn on the page, when not on the terminal's cells (block rendering
+   * draws the prompt on its own): it wins over `caret`.
+   */
+  caretRect?: () => { left: number; top: number; width: number; height: number } | null;
 }
 
 /** Where the shell is, from its integration marks. */
@@ -468,6 +473,10 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
   const cellPosition = (): Omit<GhostView, 'text'> | null => {
     const m = metrics();
     if (!m) return null;
+    const drawn = deps.caretRect?.();
+    if (drawn) {
+      return { left: drawn.left - m.rr.left, top: drawn.top - m.rr.top, height: drawn.height };
+    }
     const { cursorX, cursorY } = caretAt();
     return {
       left: m.sr.left - m.rr.left + cursorX * m.cw,
@@ -491,10 +500,12 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
     const m = metrics();
     if (!m) return { left: 0, top: 0, above: false, maxHeight: height };
     const { sr, rr, cw, ch } = m;
+    const drawn = deps.caretRect?.();
     const { cursorX, cursorY } = caretAt();
-    const top = sr.top - rr.top + cursorY * ch;
+    const top = drawn ? drawn.top - rr.top : sr.top - rr.top + cursorY * ch;
+    const left = drawn ? drawn.left - rr.left : sr.left - rr.left + cursorX * cw;
     return placePopup({
-      cursor: { left: sr.left - rr.left + cursorX * cw, top, bottom: top + ch },
+      cursor: { left, top, bottom: top + (drawn?.height ?? ch) },
       pane: { width: rr.width, height: rr.height },
       height,
     });

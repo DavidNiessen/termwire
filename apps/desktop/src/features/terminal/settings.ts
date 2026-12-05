@@ -55,6 +55,11 @@ export interface TerminalSettings {
   blockRendering: boolean;
   /** Exit status and duration at the right of each block (block rendering). */
   blockStatus: boolean;
+  /**
+   * When a PowerShell job ends, what it wrote becomes a background block (block rendering).
+   * PowerShell keeps a job's output: its pinned row shows it while it runs.
+   */
+  endedJobOutput: boolean;
   /** Where the prompt sits in block rendering (see [`InputPosition`]). */
   inputPosition: InputPosition;
   /** Tell when a command that ran at least this many seconds finishes in the background. */
@@ -154,6 +159,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   commandBlocks: true,
   blockRendering: true,
   blockStatus: false,
+  endedJobOutput: false,
   inputPosition: 'bottom',
   notifyAfterSeconds: 10,
   aiHashPrompt: true,

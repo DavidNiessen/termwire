@@ -3,9 +3,9 @@
  * The command at a bash, zsh, fish or PowerShell prompt is edited by Termwire, not by the shell:
  * what is typed goes into a [`LineEditor`] and is shown by the app (`view`, drawn by
  * `inputBox.ts` over the terminal, where the shell's cursor waits), never written into the
- * terminal's grid. The shell gets the command only when it runs (Enter): the line it is
- * told to empty (`CLEAR_KEY`), the command as a bracketed paste, then the key that runs it
- * (see `KEYS` for the shells that bind other keys).
+ * terminal's grid. The shell gets the command only when it runs (Enter): the key that empties
+ * its line, the command (a bracketed paste, or data keys), then the key that runs it, with the
+ * keys its integration binds and reports (`OSC 633;P;Keys=`, see `integrationKeys.ts`).
  *
  * As the shell sees no keys while a command is edited, whatever it writes meanwhile is not
  * the line being typed: it draws its prompt again (each drawing marked `OSC 133;P;k=i` …
@@ -21,53 +21,17 @@
  * session's: output of a program cannot pass itself off as a prompt and take the keys meant
  * for the program (a password). Keys typed while
  * a command runs go to it as before; what is left of them in the shell's line when the next
- * prompt shows is taken into the editor (`TAKE_KEY`, answered with `OSC 633;P;Line=`).
+ * prompt shows is taken into the editor (the take key, answered with `OSC 633;P;Line=`).
  *
  * Shell output is written to the terminal in order, through `write`; what depends on where
  * the cursor ended up waits until the terminal has parsed what came before it.
  */
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
-import { unescapeCommand } from './blocks';
-import { NEWLINE_KEY } from './keys';
 import { programHidesCaret } from './blockView/caret';
+import { commandParts, parseKeys, PUT_PART, type IntegrationKeys } from './integrationKeys';
 import { LineEditor, sanitize } from './lineEditor';
-
-/** The key the scripts bind to reporting the shell's line and emptying it. */
-export const TAKE_KEY = '\x1b[2429~';
-/** The key the scripts bind to emptying the shell's line. */
-export const CLEAR_KEY = '\x1b[2430~';
-/**
- * The key the scripts bind to running the shell's line. Enter there only reports the line
- * (`OSC 633;P;Line=<nonce>;<line>;run`), so the shell runs nothing the app did not send:
- * what was typed ahead into it is run from here, and a key the app sends to the shell's line
- * editor (`TAKE_KEY`) never reaches a command instead.
- */
-export const ACCEPT_KEY = '\x1b[2432~';
-
-/**
- * The keys a shell's integration binds, by what its `Editor=` report names (`;keys=`). fish 4
- * and PowerShell read keys themselves, and only know keys a keyboard has: there they are
- * Ctrl+Alt+Shift+F9 (take), F10 (empty, or put), F12 (run). PowerShell's line editor has no
- * bracketed paste and may have keys of its own for quotes and brackets: its F10 is followed by
- * the command, escaped (`escapePut`), and BEL, and it is put into the line as is.
- */
-const KEYS = {
-  csi: { take: TAKE_KEY, clear: CLEAR_KEY, accept: ACCEPT_KEY, put: false },
-  f: { take: '\x1b[20;8~', clear: '\x1b[21;8~', accept: '\x1b[24;8~', put: false },
-  ps: { take: '\x1b[20;8~', clear: '\x1b[21;8~', accept: '\x1b[24;8~', put: true },
-} as const;
-type KeySet = (typeof KEYS)[keyof typeof KEYS];
-
-/**
- * `text` escaped for `KEYS.ps`: `\` doubled, every character but printable ASCII as `\u{…}` (its
- * code point in hex), so each key the shell reads is one it shows as it is.
- */
-function escapePut(text: string): string {
-  return text.replace(/[^\x20-\x5b\x5d-\x7e]/gu, (c) =>
-    c === '\\' ? '\\\\' : `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`,
-  );
-}
+import { unescape633 } from './shellDialect';
 
 /**
  * What the terminal answers a program with (where the cursor is, what it is), not keys: it goes
@@ -79,10 +43,16 @@ const REPORT =
   /^(?:\x1b\[[IO]|\x1b\[\d+;\d+R|\x1b\[[?>]?[\d;]*c|\x1b\[\d*n|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
 
 /**
- * How long the shell's line is waited for after `TAKE_KEY` before the command is edited
+ * How long the shell's line is waited for after the take key before the command is edited
  * without it (it is still taken when it comes later).
  */
 const TAKE_MS = 5000;
+
+/**
+ * How long the shell's acknowledgement of a part of a command is waited for (see
+ * `commandParts`): without it, the command is given back to edit, and nothing is run.
+ */
+const PART_MS = 5000;
 
 /**
  * Where the shell is:
@@ -114,6 +84,8 @@ export interface PromptEditorDeps {
    * above it.
    */
   onPromptMoved: (line: number, input: number, background: boolean) => void;
+  /** The shell's integration reported the keys it binds (`OSC 633;P;Keys=`). */
+  onKeys?: (keys: IntegrationKeys) => void;
   /**
    * Output of a process in the background is about to be written where the prompt is (it
    * moves under it, then `onPromptMoved` tells).
@@ -144,16 +116,46 @@ export interface PromptEditor {
    * waits); after Enter, the command sent (without a caret) until the shell shows it itself.
    */
   view: () => EditorView | null;
+  /**
+   * What the prompt shows, wherever it is drawn (block rendering draws it on its own, not on
+   * the terminal's cells): the command edited, its caret and selection; while the prompt is
+   * being drawn, an empty command; after Enter, the command sent (`sent`, without a caret)
+   * until the next prompt.
+   */
+  surface: () => SurfaceView | null;
+  /**
+   * Where the command started at this prompt (absolute row, column): on a screen another
+   * program paints, where it was first placed once the prompt was painted (the prompt is not
+   * moved there: output from the background comes after it); elsewhere where it is now.
+   */
+  inputStart: () => { line: number; col: number } | null;
+  /** Selects from offset `anchor` to `focus` (a click or a drag); `false` when nothing is edited. */
+  selectRange: (anchor: number, focus: number) => boolean;
   /** The selected part of the command edited (made with `selectKey`), as offsets. */
   selection: () => { anchor: number; focus: number } | null;
   /** Drops that selection. */
   deselect: () => void;
   state: () => EditorState;
+  /**
+   * The keys the shell's integration binds, as it reported them last (`null`: none reported):
+   * everything the app sends to the shell's line editor goes with them.
+   */
+  keys: () => IntegrationKeys | null;
   /** Draws the line again (after a resize). */
   refresh: () => void;
   /** The session ended: the line drawn goes, and nothing is edited until the next prompt. */
   end: () => void;
   dispose: () => void;
+}
+
+/** What the prompt shows (see `PromptEditor.surface`). */
+export interface SurfaceView {
+  text: string;
+  /** `null` once the command was sent. */
+  cursor: number | null;
+  selection: { anchor: number; focus: number } | null;
+  /** The command was sent (it shows until the next prompt, or until its output does). */
+  sent: boolean;
 }
 
 /** What the input box shows (see `PromptEditor.view`). */
@@ -170,6 +172,11 @@ export interface EditorView {
  * another program (see `repaints`) and the shell's own drawing of it may come late.
  */
 const ECHO_MS = 1000;
+/**
+ * For this long after the command is first placed at a prompt, the prompt counts as still being
+ * painted (see `inputStart`): where the command is placed meanwhile is where it starts.
+ */
+const PAINT_MS = 250;
 
 /** A position in the terminal: its row (a marker) and column. */
 interface Spot {
@@ -181,7 +188,7 @@ interface Spot {
 type Piece =
   | { text: string }
   | { mark: 'A' | 'B' | 'C' | 'D' | 'P'; raw: string }
-  | { mark: 'editor' | 'line'; raw: string; value: string };
+  | { mark: 'editor' | 'line' | 'keys' | 'got'; raw: string; value: string };
 
 // eslint-disable-next-line no-control-regex
 const MARK = /\x1b\](133|633);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
@@ -223,6 +230,8 @@ function markOf(code: string, body: string, raw: string): Piece | null {
   if (code === '133') return body === 'P;k=i' ? { mark: 'P', raw } : null;
   if (body.startsWith('P;Editor=')) return { mark: 'editor', raw, value: body.slice(9) };
   if (body.startsWith('P;Line=')) return { mark: 'line', raw, value: body.slice(7) };
+  if (body.startsWith('P;Keys=')) return { mark: 'keys', raw, value: body.slice(7) };
+  if (body.startsWith('P;Got=')) return { mark: 'got', raw, value: body.slice(6) };
   return null;
 }
 
@@ -250,8 +259,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let state: EditorState = 'idle';
   /** The shell reported `Editor=` (with the nonce) for the prompt being drawn. */
   let reported = false;
-  /** The keys the shell's integration binds (named in its last `Editor=` report). */
-  let keys: KeySet = KEYS.csi;
+  /** The keys the shell's integration binds (its last `Keys=` report). */
+  let keys: IntegrationKeys | null = null;
   /** Where the prompt starts (its last drawing) and where its input starts. */
   let promptAt: Spot | null = null;
   let inputAt: Spot | null = null;
@@ -274,7 +283,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let redrawnAfterSend = false;
   /** The shell's line was not waited for any longer (see `TAKE_MS`): it may still come. */
   let takeLate = false;
-  /** `TAKE_KEY` was sent and not answered yet; keys typed meanwhile are held (`queued`). */
+  /** The take key was sent and not answered yet; keys typed meanwhile are held (`queued`). */
   let awaitingTake = false;
   /** Lines typed ahead with Enter after the one sent, held until the line is taken. */
   let heldRuns = '';
@@ -282,12 +291,45 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let queued = '';
   let takeTimer: ReturnType<typeof setTimeout> | null = null;
   /**
+   * A command going to the shell in parts (see `commandParts`): the parts still to send, the
+   * data keys the shell acknowledges next, and what is held for the shell meanwhile (keys typed
+   * go after the command, as they would after one sent at once).
+   */
+  let sending: {
+    text: string;
+    parts: string[];
+    next: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+  let sendHeld = '';
+  /** Commands sent while one still goes in parts: they follow it. */
+  let nextCommands: string[] = [];
+  const toShell = (data: string) => {
+    if (sending) sendHeld += data;
+    else deps.send(data);
+  };
+  const endSending = () => {
+    if (!sending) return;
+    clearTimeout(sending.timer);
+    sending = null;
+    const held = sendHeld;
+    sendHeld = '';
+    if (held) toShell(held);
+    const next = nextCommands.shift();
+    if (next !== undefined) sendCommand(next);
+  };
+  /**
    * The command sent last, and where its prompt started: when the shell asks for more of it
    * (a quote left open, `open`), it is given up, its rows go, and it is edited on.
    */
   let sent: { text: string; from: IMarker | null; open: boolean } | null = null;
   /** What goes into the line when editing starts (a command given up, what was typed ahead). */
   let restore: string | null = null;
+  /** Where the command was first placed at this prompt (see `inputStart`), and when. */
+  let firstPin: Spot | null = null;
+  let firstPinAt = 0;
+  /** The command sent last, until the next prompt (see `surface`). */
+  let lastSent: string | null = null;
   /** A drawing of the line is queued. */
   let drawQueued = false;
   /** The shell's integration said that its console paints the screen (`;paints`). */
@@ -340,6 +382,14 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     return false;
   };
   disposables.push(term.parser.registerOscHandler(133, onMark));
+  // The screen is painted again after a resize (where another program paints it): where the
+  // command is then counts as where it started.
+  disposables.push(
+    term.onResize(() => {
+      drop(firstPin);
+      firstPin = null;
+    }),
+  );
   disposables.push(term.parser.registerOscHandler(633, onMark));
 
   /** Jobs queued and not done yet. */
@@ -373,6 +423,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     }
     drop(anchor);
     anchor = spotHere();
+    // While the prompt is being painted (ConPTY paints it in a frame after its marks), it
+    // follows the command; then it stays.
+    if (!firstPin || firstPin.row.isDisposed) firstPinAt = Date.now();
+    if (!firstPin || firstPin.row.isDisposed || Date.now() - firstPinAt < PAINT_MS) {
+      drop(firstPin);
+      firstPin = spotHere();
+    }
   };
 
   /** The line changed or may show elsewhere: once the terminal parsed what came before. */
@@ -528,8 +585,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           // the last one (through ConPTY it shows there once the frame is painted).
           drop(anchor);
           anchor = null;
+          drop(firstPin);
+          firstPin = null;
           sent?.from?.dispose();
           sent = null;
+          lastSent = null;
           state = 'prompt';
           reported = false;
           takeLate = false;
@@ -543,10 +603,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         case 'editor': {
           const nonce = deps.nonce();
           const [from, ...opts] = p.value.split(';');
-          if (nonce && from === nonce) {
+          // Only with the keys the shell binds, which its script reports first.
+          if (nonce && from === nonce && keys) {
             // Also where the app does not edit the line: Enter in it is reported to be run.
-            const named = opts.find((o) => o.startsWith('keys='))?.slice(5);
-            keys = named === 'f' || named === 'ps' ? KEYS[named] : KEYS.csi;
             // The console paints the screen where the shell runs (Windows, over SSH too).
             painted = opts.includes('paints');
             if (state === 'prompt' && deps.allowed()) reported = true;
@@ -580,7 +639,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             // The shell asks for more of the command (a quote left open): it is given up.
             if (sent && !sent.open) {
               sent.open = true;
-              deps.send('\x03');
+              toShell('\x03');
             }
             break;
           }
@@ -624,16 +683,36 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         case 'D':
           write(p.raw);
           break;
+        case 'keys': {
+          // Reported with the nonce at each prompt (a shell started in this one reports its own).
+          const reported = parseKeys(p.value, deps.nonce());
+          if (reported && reported !== keys) {
+            keys = reported;
+            deps.onKeys?.(reported);
+          }
+          write(p.raw);
+          break;
+        }
         case 'line': {
           // The shell's line, reported by the scripts (only they know the nonce): answering
-          // `TAKE_KEY`, or on Enter in it (`run`).
+          // the take key, or on Enter in it (`run`). `open`: the command sent is not complete
+          // (edited on, on a new line); `lost`: it did not all come (PowerShell), and ran
+          // nothing: it is edited again as it was.
           const nonce = deps.nonce();
           const [from, escaped, flag] = p.value.split(';');
           if (!nonce || from !== nonce || escaped === undefined) break;
-          const taken = sanitize(unescapeCommand(escaped));
+          const taken = sanitize(unescape633(escaped));
           if (flag === 'run') ranInShell(taken);
-          else if (flag === 'open') await reopen(taken);
+          else if (flag === 'open') await reopen(`${taken}\n`);
+          else if (flag === 'lost') await reopen(sent?.text ?? '');
           else if (flag === undefined) await took(taken);
+          break;
+        }
+        case 'got': {
+          // A part of the command came (`commandParts`), with the nonce.
+          const nonce = deps.nonce();
+          const [from, count] = p.value.split(';');
+          if (nonce && from === nonce && count && /^\d{1,9}$/.test(count)) gotPart(Number(count));
           break;
         }
       }
@@ -659,10 +738,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   /** Asks for what was typed ahead into the shell's line; editing starts with it. */
   const beginTake = () => {
+    // Editing starts only after the `Editor=` report, which needs the keys reported.
+    if (!keys) return;
     typedAhead = false;
     state = 'taking';
     awaitingTake = true;
-    deps.send(keys.take);
+    toShell(keys.take);
     takeTimer = setTimeout(() => {
       takeTimer = null;
       enqueue(async () => {
@@ -676,28 +757,59 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     }, TAKE_MS);
   };
 
-  /** Sends `text` to the shell to run (its line emptied first). */
+  /** Sends `text` to the shell to run (its line emptied first), in parts where it needs them. */
   const sendCommand = (text: string) => {
-    if (keys.put) {
-      deps.send(`${keys.clear}${escapePut(text)}\x07${keys.accept}`);
+    if (!keys) return;
+    if (sending) {
+      nextCommands.push(text);
       return;
     }
-    const body = term.modes.bracketedPasteMode
-      ? `\x1b[200~${text}\x1b[201~`
-      : text.replace(/\n/g, NEWLINE_KEY);
-    deps.send(`${keys.clear}${body}${keys.accept}`);
+    const [first = '', ...parts] = commandParts(keys, text, term.modes.bracketedPasteMode);
+    toShell(first);
+    if (parts.length > 0) sending = { text, parts, next: PUT_PART, timer: partTimer() };
   };
 
   /**
-   * The command sent is not complete (PowerShell: a brace left open), and the shell gave it
-   * back instead of running it: it is edited on, on a new line, with what was typed into the
-   * shell's line meanwhile.
+   * The shell did not acknowledge a part of the command: what came of it is dropped (the line
+   * emptied), and the command is edited again; nothing runs.
+   */
+  const partTimer = () =>
+    setTimeout(() => {
+      enqueue(async () => {
+        if (!sending) return;
+        const { text } = sending;
+        // Nothing runs after a command that did not.
+        nextCommands = [];
+        if (keys) deps.send(keys.clear);
+        endSending();
+        await reopen(text);
+      });
+    }, PART_MS);
+
+  /** The shell acknowledged `count` data keys of the command: the next part goes. */
+  const gotPart = (count: number) => {
+    if (sending?.next !== count) return;
+    const part = sending.parts.shift();
+    if (part !== undefined) deps.send(part);
+    if (sending.parts.length === 0) {
+      endSending();
+      return;
+    }
+    clearTimeout(sending.timer);
+    sending.next += PUT_PART;
+    sending.timer = partTimer();
+  };
+
+  /**
+   * The shell gave the command sent back instead of running it (PowerShell: a brace left open,
+   * or not all of it came): `text` is edited on, with what was typed into the shell's line
+   * meanwhile.
    */
   const reopen = async (text: string) => {
     if (state !== 'submitted') return;
     sent?.from?.dispose();
     sent = null;
-    restore = `${text}\n`;
+    restore = text;
     if (typedAhead) {
       beginTake();
       return;
@@ -711,17 +823,17 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (takeTimer) clearTimeout(takeTimer);
     takeTimer = null;
     awaitingTake = false;
-    const keys = `${heldRuns}${text}${queued}`;
+    const held = `${heldRuns}${text}${queued}`;
     heldRuns = '';
     queued = '';
-    if (keys) {
+    if (held) {
       // Typed ahead again, in the order typed, for the prompt after the command sent.
       typedAhead = true;
-      deps.send(keys);
+      toShell(held);
     }
   };
 
-  /** The shell's line, answering `TAKE_KEY`. */
+  /** The shell's line, answering the take key. */
   const took = async (text: string) => {
     if (state === 'taking') {
       if (takeTimer) clearTimeout(takeTimer);
@@ -748,11 +860,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       if (state === 'editing') takeLate = false;
       // After a command given back (see `reopen`): its next lines.
       const full = state === 'taking' ? `${restore ?? ''}${text}` : text;
-      if (full.trim()) {
-        if (state === 'taking') restore = null;
-        awaitingTake = state === 'taking' || awaitingTake;
-        submit(full);
-      }
+      // An empty line too: a block of its own.
+      if (state === 'taking') restore = null;
+      awaitingTake = state === 'taking' || awaitingTake;
+      submit(full);
     } else if (awaitingTake) {
       // More lines typed ahead: after the one sent, in turn.
       heldRuns += `${text}\r`;
@@ -763,9 +874,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   };
 
   const submit = (raw: string) => {
-    // Nothing that could end the bracketed paste, or be read as keys by the shell.
-    const text = sanitize(raw);
-    if (!text.trim()) return;
+    // Nothing that could end the bracketed paste, or be read as keys by the shell. An empty
+    // line goes to the shell too, as in a terminal: it draws its prompt again, and the empty
+    // line is a block of its own.
+    const typed = sanitize(raw);
+    const text = typed.trim() ? typed : '';
     state = 'submitted';
     redrawnAfterSend = false;
     typedAhead = false;
@@ -784,7 +897,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     // Shown where it was edited until the shell shows it, and sent right away, before any key
     // typed after it.
     dropEcho();
-    if (anchor && !anchor.row.isDisposed) {
+    if (text && anchor && !anchor.row.isDisposed) {
       echo = {
         text,
         at: {
@@ -796,6 +909,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         timer: setTimeout(() => dropEcho(), ECHO_MS),
       };
     }
+    lastSent = text;
     sendCommand(text);
     deps.onSubmit?.(text);
     deps.onChange?.();
@@ -819,8 +933,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     }
     for (const a of editor.feed(data)) {
       if (a.type === 'submit') submit(a.text);
-      if (a.type === 'eof') deps.send('\x04');
-      else if (a.type === 'clear') deps.send('\x0c');
+      if (a.type === 'eof') toShell('\x04');
+      else if (a.type === 'clear') toShell('\x0c');
       if (a.type === 'submit' || a.type === 'eof') {
         // Keys after Enter (several lines run in turn): edited on if the line was empty, else
         // for the command or the next prompt, as typed ahead.
@@ -828,7 +942,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         if (state === 'editing' && a.type === 'submit') handleKeys(a.rest);
         else {
           typedAhead = true;
-          deps.send(a.rest);
+          toShell(a.rest);
         }
         return;
       }
@@ -836,6 +950,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   };
 
   return {
+    keys: () => keys,
     write: (data, done) => {
       const { pieces, rest } = splitMarks(carry + data);
       // Where the app does not edit the line (no block rendering), output goes to
@@ -847,7 +962,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         !rest &&
         state === 'idle' &&
         !deps.allowed() &&
-        !pieces.some((p) => 'mark' in p && p.mark === 'line')
+        !pieces.some((p) => 'mark' in p && (p.mark === 'line' || p.mark === 'keys'))
       ) {
         term.write(data, done);
         return;
@@ -867,8 +982,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         return true;
       }
       if (state !== 'editing') {
-        // For the command running, or ahead into the shell's line (taken at its prompt).
+        // For the command running, or ahead into the shell's line (taken at its prompt); after
+        // the command, while it still goes in parts.
         typedAhead = true;
+        if (sending) {
+          sendHeld += data;
+          return true;
+        }
         return false;
       }
       if (data === '\t') {
@@ -906,15 +1026,52 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       }
       return null;
     },
+    surface: () => {
+      if (state === 'editing' || state === 'taking') {
+        return {
+          text: editor.text,
+          cursor: editor.cursor,
+          selection: state === 'editing' ? editor.selection() : null,
+          sent: false,
+        };
+      }
+      // The prompt is being drawn (its editor was reported): what is restored comes into it.
+      if (state === 'prompt' && reported) {
+        const text = `${editor.text}${restore ?? ''}`;
+        return { text, cursor: text.length, selection: null, sent: false };
+      }
+      if (lastSent !== null) return { text: lastSent, cursor: null, selection: null, sent: true };
+      return null;
+    },
+    inputStart: () => {
+      const at = repaints() ? firstPin : anchor;
+      return at && !at.row.isDisposed ? { line: at.row.line, col: at.col } : null;
+    },
+    selectRange: (a, f) => {
+      if (state !== 'editing') return false;
+      editor.selectRange(a, f);
+      deps.onChange?.();
+      return true;
+    },
     selection: () => (state === 'editing' ? editor.selection() : null),
-    deselect: () => editor.deselect(),
+    deselect: () => {
+      if (!editor.selection()) return;
+      editor.deselect();
+      deps.onChange?.();
+    },
     state: () => state,
     refresh: redraw,
     end: () => {
       if (takeTimer) clearTimeout(takeTimer);
       takeTimer = null;
+      if (sending) clearTimeout(sending.timer);
+      sending = null;
+      sendHeld = '';
+      nextCommands = [];
       state = 'idle';
       reported = false;
+      // The next session's shell reports its own.
+      keys = null;
       drawing = null;
       typedAhead = false;
       takeLate = false;
@@ -925,20 +1082,25 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       carry = '';
       sent?.from?.dispose();
       sent = null;
+      lastSent = null;
       editor.reset();
       dropEcho();
       drop(anchor);
       anchor = null;
+      drop(firstPin);
+      firstPin = null;
       deps.onChange?.();
     },
     dispose: () => {
       disposed = true;
       if (takeTimer) clearTimeout(takeTimer);
+      if (sending) clearTimeout(sending.timer);
       for (const d of disposables) d.dispose();
       drop(promptAt);
       drop(inputAt);
       drop(bgEnd);
       drop(anchor);
+      drop(firstPin);
       if (echo?.timer) clearTimeout(echo.timer);
     },
   };

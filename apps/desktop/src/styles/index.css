@@ -786,6 +786,24 @@
   padding: 0 4px 0 10px;
   font-size: 12px;
 }
+.vp-job[data-open] {
+  width: 36rem;
+}
+/* What the job wrote: a well in the terminal's own colours, so its colours read as they would there. */
+.vp-job-output {
+  max-height: min(45vh, 24rem);
+  overflow: auto;
+  margin: 0 6px 6px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklab, var(--vp-sep, #888888) 16%, transparent);
+  border-radius: 7px;
+  background: var(--vp-bg, var(--bg));
+  color: var(--vp-fg, var(--text));
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  -webkit-user-select: text;
+  user-select: text;
+}
 .vp-held-prompt {
   position: absolute;
   inset: 0;
@@ -923,7 +941,54 @@
   }
 }
 
+/* The selected part of the command edited in the app. */
+.tw-input-box-cell.tw-input-selected {
+  background: var(--tw-input-selection);
+}
+/*
+ * At the prompt in block rendering, the prompt and the command are drawn by the app on their
+ * own (TerminalView.tsx, `surface`), over the terminal, which stays under them unseen: it keeps
+ * the keyboard and goes on parsing what the shell writes. As the terminal's rows: the same
+ * padding, cells and font.
+ */
+.vp-prompt-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  padding: 8px 4px 0 10px;
+  color: var(--vp-fg, var(--text));
+  cursor: text;
+  user-select: none;
+}
+.vp-surface-rows {
+  position: relative;
+}
+.vp-surface-chips {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+.vp-surface-prompt .vp-card-line {
+  height: var(--vp-line);
+  min-height: 0;
+  overflow: hidden;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.terminal-host.vp-under-surface {
+  pointer-events: none;
+}
+.terminal-host.vp-under-surface .xterm-screen {
+  visibility: hidden;
+}
+/* Its keyboard field (and what an input method composes) stays: hidden, it could not focus. */
+.terminal-host.vp-under-surface .xterm-helpers {
+  visibility: visible;
+}
+
 /* A command that does not exist: a dashed red underline (inputHighlight.ts). */
+.tw-input-box .tw-input-error,
 .terminal-host .tw-input-error {
   pointer-events: none;
   box-sizing: border-box;
@@ -1279,7 +1344,7 @@
   text-align: right;
 }
 
-/* Terminal colours in notebook outputs (features/editor/viewers/ansi.ts). */
+/* Terminal colours in notebook outputs (lib/ansi.ts). */
 .ansi-fg-0 {
   color: var(--text-subtle);
 }

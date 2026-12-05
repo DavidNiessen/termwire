@@ -12,10 +12,12 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   $Global:__VpExit = $global:LASTEXITCODE
   $Global:__VpPrompt = $function:prompt
   # VS Code's escaping for OSC 633 values: backslash doubled, ';' and control characters as \xHH.
+  # Characters past ASCII as \uHHHH: the console writes in its code page, which may not have them.
   function Global:__VpEsc([string]$s) {
-    [regex]::Replace($s, '[\\;\x00-\x1f\x7f]', {
+    [regex]::Replace($s, '[\\;\x00-\x1f\x7f-\uffff]', {
       param($m)
-      if ($m.Value -eq '\') { '\\' } else { '\x{0:x2}' -f [int][char]$m.Value }
+      $c = [int][char]$m.Value
+      if ($m.Value -eq '\') { '\\' } elseif ($c -gt 0x7f) { '\u{0:x4}' -f $c } else { '\x{0:x2}' -f $c }
     })
   }
   # Git for the chips runs in whatever folder the user is in, which may be a repository from
@@ -107,37 +109,208 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $ids = try { @(Get-Job -State Running -ErrorAction Ignore | ForEach-Object Id) -join ',' } catch { '' }
     "$([char]27)]633;P;Jobs=$ids$([char]7)"
   }
-  # A key Termwire sends to stop a background job (Ctrl+Alt+Shift+F11), followed by its id
-  # (10 digits) and a signal letter (I, T or K: all stop the job). The line typed stays. Keys
-  # that are not such an id (the key pressed by hand) go into the line.
-  $Global:__VpStops = $false
-  try {
-    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F11' -ErrorAction Stop -ScriptBlock {
-      $s = ''
-      $t = [Diagnostics.Stopwatch]::StartNew()
-      while ($s.Length -lt 11 -and $t.ElapsedMilliseconds -lt 300) {
-        if ([Console]::KeyAvailable) { $s += [Console]::ReadKey($true).KeyChar } else { Start-Sleep -Milliseconds 5 }
-      }
-      if ($s -match '^(\d{10})[ITK]$') {
-        $j = Get-Job -Id ([int]$Matches[1]) -ErrorAction Ignore
-        if ($j) { try { Stop-Job -Job $j -ErrorAction Stop } catch {} }
-      } else {
-        $s = $s.Replace([string][char]0, '')
-        if ($s) { [Microsoft.PowerShell.PSConsoleReadLine]::Insert($s) }
-      }
-      [Console]::Write((__VpJobs))
+  # Data Termwire sends after a key that needs it (a job's id, a command to run): data keys, a
+  # half byte each, the high half first (see integrationKeys.ts in the app): Ctrl+Alt+F5 to F12
+  # (0 to 7) and Alt+Shift+F5 to F12 (8 to 15). PSReadLine hands them to __VpData in the order
+  # they came; one without such a key before it does nothing, and none is ever typed into the
+  # line. Nothing is read from the console here: PSReadLine may have read it already.
+  $Global:__VpIn = $null
+  $Global:__VpNeed = 0
+  $Global:__VpGot = $null
+  function Global:__VpBegin([string]$what, [int]$need) {
+    $Global:__VpIn = $what
+    $Global:__VpNeed = $need
+    $Global:__VpGot = [Collections.Generic.List[int]]::new()
+  }
+  function Global:__VpData([int]$v) {
+    if (-not $Global:__VpIn) { return }
+    $Global:__VpGot.Add($v)
+    # A command comes 128 keys at a time, each part once the one before is acknowledged: .NET on
+    # Linux and macOS reads 1024 bytes of keys at a time and takes a key cut off there for keys
+    # of its own.
+    if ($Global:__VpIn -eq 'put' -and -not ($Global:__VpGot.Count % 128)) {
+      $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+      [Console]::Write("$([char]27)]633;P;Got=$n;$($Global:__VpGot.Count)$([char]7)")
     }
-    $Global:__VpStops = $true
+    # A command (`put`) ends with the key that runs it, not after a number of keys.
+    if ($Global:__VpNeed -le 0 -or $Global:__VpGot.Count -lt $Global:__VpNeed) { return }
+    $what = $Global:__VpIn
+    $got = $Global:__VpGot.ToArray()
+    $Global:__VpIn = $null
+    $Global:__VpGot = $null
+    switch ($what) {
+      'stop' { __VpStop $got }
+      'out' { __VpOut $got }
+    }
+  }
+  # A job id: 8 half bytes, the most significant first (`$null` past what an id can be).
+  function Global:__VpId([int[]]$h) {
+    $v = [long]0
+    foreach ($x in $h[0..7]) { $v = $v * 16 + $x }
+    if ($v -le [int]::MaxValue) { [int]$v } else { $null }
+  }
+  # Stops a job: its id, then the signal (0, 1 or 2: all stop it). The line typed stays.
+  function Global:__VpStop([int[]]$h) {
+    $id = __VpId $h
+    if ($null -ne $id -and $h[8] -le 2) {
+      $j = Get-Job -Id $id -ErrorAction Ignore
+      if ($j) { try { Stop-Job -Job $j -ErrorAction Stop } catch {} }
+    }
+    [Console]::Write((__VpJobs))
+  }
+  # On Windows, a job reads what programs write with the console's code page, which turns their
+  # UTF-8 into other characters (`➜` into `Γ₧£`): a line that is UTF-8 in that code page is read
+  # as UTF-8 again. A line with characters the code page does not have is left as it is.
+  $Global:__VpCodePages = @()
+  if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+    try {
+      $Global:__VpCodePages = @([Console]::OutputEncoding.CodePage, [Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage) |
+        Where-Object { $_ -ne 65001 } | Select-Object -Unique | ForEach-Object { [Text.Encoding]::GetEncoding($_) }
+    } catch {}
+  }
+  function Global:__VpUtf8([string]$s) {
+    if ($s -notmatch '[^\x00-\x7f]') { return $s }
+    foreach ($c in $Global:__VpCodePages) {
+      try {
+        $b = $c.GetBytes($s)
+        if ($c.GetString($b) -ceq $s) { return [Text.UTF8Encoding]::new($false, $true).GetString($b) }
+      } catch {}
+    }
+    $s
+  }
+  # What a job wrote, in the order it wrote it, without writing anything to the console.
+  # Receive-Job plays a job's Write-Host, warnings, verbose and debug lines and progress onto the
+  # console as well (also with -Keep, each time), so it is used only for a job that has none of
+  # them and keeps no order of its own. A background job keeps what it wrote in one collection per
+  # stream, and the order across them in its results: the stream of each record, the last ones of
+  # each stream (Receive-Job without -Keep takes them from there). Verbose and debug lines are not
+  # among them: they come last.
+  function Global:__VpJobRecords($j) {
+    $jobs = @($j.ChildJobs)
+    if (-not $jobs.Count) { $jobs = @($j) }
+    if ($j.PSJobTypeName -ne 'BackgroundJob') {
+      $plays = $false
+      foreach ($c in $jobs) {
+        if ($c.Warning.Count -or $c.Verbose.Count -or $c.Debug.Count -or $c.Progress.Count -or
+            @($c.Information | Where-Object { $_.Tags -contains 'PSHOST' }).Count) { $plays = $true }
+      }
+      if (-not $plays) { return @(Receive-Job -Job $j -Keep *>&1) }
+    }
+    $rp = [Management.Automation.Job].GetProperty('Results', [Reflection.BindingFlags]'NonPublic,Instance')
+    $kinds = @{ Output = 'Output'; Error = 'Error'; Information = 'Information'; Warning = 'Warning'; WarningRecord = 'Warning' }
+    $ordered = 'Output', 'Error', 'Warning', 'Information'
+    foreach ($c in $jobs) {
+      $order = @(@(try {
+        $r = $rp.GetValue($c)
+        $n = $r.Count
+        for ($i = 0; $i -lt $n; $i++) { $kinds["$($r[$i].ObjectType)"] }
+      } catch {}) | Where-Object { $_ })
+      $at = @{ Verbose = 0; Debug = 0 }
+      foreach ($s in $ordered) {
+        $at[$s] = [Math]::Max(0, $c.$s.Count - @($order -ceq $s).Count)
+        for ($k = 0; $k -lt $at[$s]; $k++) { $c.$s[$k] }
+      }
+      foreach ($s in $order) {
+        $k = $at[$s]
+        if ($k -lt $c.$s.Count) { $c.$s[$k]; $at[$s] = $k + 1 }
+      }
+      foreach ($s in $ordered + 'Verbose', 'Debug') {
+        for ($k = $at[$s]; $k -lt $c.$s.Count; $k++) { $c.$s[$k] }
+      }
+    }
+  }
+  # What a job wrote so far, as text (colours as SGR): what it wrote as it wrote it, what
+  # programs wrote to stderr too, PowerShell's errors (red) and warnings (yellow) by their
+  # message, Write-Host in its colours, and other objects as PowerShell formats them.
+  function Global:__VpJobText($j) {
+    $e = [char]27
+    $sgr = @{ Black = 30; DarkRed = 31; DarkGreen = 32; DarkYellow = 33; DarkBlue = 34; DarkMagenta = 35
+      DarkCyan = 36; Gray = 37; DarkGray = 90; Red = 91; Green = 92; Yellow = 93; Blue = 94; Magenta = 95
+      Cyan = 96; White = 97 }
+    $out = [Text.StringBuilder]::new()
+    $objects = [Collections.Generic.List[object]]::new()
+    $flush = {
+      if ($objects.Count) { [void]$out.Append(($objects | Out-String -Width 160).Trim("`r", "`n")).Append("`n") }
+      $objects.Clear()
+    }
+    foreach ($r in (__VpJobRecords $j)) {
+      $line = $null
+      $end = "`n"
+      if ($r -is [string]) { $line = __VpUtf8 $r }
+      elseif ($r -is [Management.Automation.ErrorRecord]) {
+        # What a program wrote to stderr is not an error of PowerShell's.
+        $line = if ("$($r.FullyQualifiedErrorId)" -like 'NativeCommandError*') { __VpUtf8 "$r" } else { "$e[31m$r$e[0m" }
+      }
+      elseif ($r -is [Management.Automation.WarningRecord]) { $line = "$e[33mWARNING: $($r.Message)$e[0m" }
+      elseif ($r -is [Management.Automation.VerboseRecord]) { $line = "$e[36mVERBOSE: $($r.Message)$e[0m" }
+      elseif ($r -is [Management.Automation.DebugRecord]) { $line = "$e[36mDEBUG: $($r.Message)$e[0m" }
+      elseif ($r -is [Management.Automation.InformationRecord]) {
+        $d = $r.MessageData
+        $line = if ($null -ne $d.Message) { [string]$d.Message } else { [string]$d }
+        $c = $sgr["$($d.ForegroundColor)"]
+        if ($c) { $line = "$e[${c}m$line$e[0m" }
+        if ($d.NoNewLine) { $end = '' }
+      }
+      else {
+        # Without what PowerShell adds to what comes back from a job.
+        if ($r.PSObject.Properties['RunspaceId']) {
+          $r = $r | Select-Object -Property * -ExcludeProperty RunspaceId, PSComputerName, PSShowComputerName, PSSourceJobInstanceId
+        }
+        $objects.Add($r)
+        continue
+      }
+      & $flush
+      [void]$out.Append($line).Append($end)
+    }
+    & $flush
+    $out.ToString() -replace "`r", ''
+  }
+  # What a job wrote so far (PowerShell keeps it until Receive-Job fetches it; -Keep leaves it
+  # to the job), its last 16 KB reported with the nonce.
+  function Global:__VpOut([int[]]$h) {
+    $id = __VpId $h
+    if ($null -eq $id) { return }
+    $j = Get-Job -Id $id -ErrorAction Ignore
+    if (-not $j) { return }
+    $o = try { __VpJobText $j } catch { '' }
+    if ($o.Length -gt 16384) { $o = $o.Substring($o.Length - 16384) }
+    $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+    [Console]::Write("$([char]27)]633;P;JobOutput=$n;$id;$(__VpEsc $o)$([char]7)")
+  }
+  # The keys that need them come only once all data keys are bound.
+  $Global:__VpKeys = $false
+  try {
+    $i = 0
+    foreach ($m in 'Ctrl+Alt', 'Alt+Shift') {
+      foreach ($f in 5..12) {
+        Set-PSReadLineKeyHandler -Chord "$m+F$f" -ErrorAction Stop -ScriptBlock ([scriptblock]::Create("__VpData $i"))
+        $i++
+      }
+    }
+    $Global:__VpKeys = $true
   } catch {}
+  # Keys Termwire sends for a background job, each followed by its id: Ctrl+Alt+Shift+F8 for
+  # what it wrote, Ctrl+Alt+Shift+F11 to stop it (and the signal).
+  $Global:__VpStops = $false
+  if ($Global:__VpKeys) {
+    try {
+      Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F8' -ErrorAction Stop -ScriptBlock { __VpBegin 'out' 8 }
+      Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F11' -ErrorAction Stop -ScriptBlock { __VpBegin 'stop' 9 }
+      $Global:__VpStops = $true
+    } catch {}
+  }
   # Termwire edits the line (TERMWIRE_EDITOR=1), in a box of its own over the terminal: the
   # console's screen stays as PowerShell drew it. Keys it sends (Ctrl+Alt+Shift+F9, F10, F12):
-  # take what was typed ahead into PSReadLine's line (reported, and taken out of it); put a
-  # command into the line (F10, then the command escaped: `\\` and `\u{code point}`, then BEL);
-  # run it (F12) or, when it is not complete (a brace left open), report it back (`;open`).
+  # take what was typed ahead into PSReadLine's line (reported, and taken out of it); empty the
+  # line (F10), then a command to put into it as data keys (its length in bytes as 8 half bytes,
+  # then its UTF-8 bytes); run it (F12) or,
+  # when it is not complete (a brace left open), report it back (`;open`). A command that did
+  # not all come (or is not valid UTF-8) runs nothing: Termwire is told (`;lost`) and gets it
+  # back to edit.
   # Enter in PSReadLine's own line runs nothing: the line is reported to run (`;run`), and
   # Termwire sends it back.
   $Global:__VpEditor = $false
-  if ($env:TERMWIRE_EDITOR -eq '1') {
+  if ($env:TERMWIRE_EDITOR -eq '1' -and $Global:__VpKeys) {
     function Global:__VpLine([string]$flag) {
       $l = $null
       $c = $null
@@ -149,33 +322,26 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     try {
       Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F9' -ErrorAction Stop -ScriptBlock { __VpLine '' }
       Set-PSReadLineKeyHandler -Chord 'Enter' -ErrorAction Stop -ScriptBlock { __VpLine ';run' }
-      # The command is read up to BEL; nothing comes of it unless all of it came.
       Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F10' -ErrorAction Stop -ScriptBlock {
-        $Global:__VpPut = $null
-        $s = [Text.StringBuilder]::new()
-        $t = [Diagnostics.Stopwatch]::StartNew()
-        while ($t.ElapsedMilliseconds -lt 1000) {
-          if (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 1; continue }
-          $k = [Console]::ReadKey($true).KeyChar
-          if ($k -eq [char]7) {
-            try {
-              $Global:__VpPut = [regex]::Replace($s.ToString(), '\\(\\|u\{([0-9a-f]{1,6})\})', {
-                param($m)
-                if ($m.Groups[2].Success) { [char]::ConvertFromUtf32([Convert]::ToInt32($m.Groups[2].Value, 16)) } else { '\' }
-              })
-            } catch {}
-            break
-          }
-          [void]$s.Append($k)
-          $t.Restart()
-        }
+        __VpBegin 'put' 0
         [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
       }
       Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F12' -ErrorAction Stop -ScriptBlock {
-        $p = $Global:__VpPut
-        $Global:__VpPut = $null
+        # Not `$h = if (…) { …ToArray() }`: PowerShell makes an empty array (the empty
+        # command, Enter on an empty line) $null there.
+        $h = $null
+        if ($Global:__VpIn -eq 'put') { $h = $Global:__VpGot.ToArray() }
+        $Global:__VpIn = $null
+        $Global:__VpGot = $null
         [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
-        if ($null -eq $p) { return }
+        $p = $null
+        $len = if ($null -ne $h -and $h.Count -ge 8) { __VpId $h } else { $null }
+        if ($null -ne $len -and $h.Count -eq 8 + 2 * $len) {
+          $b = [byte[]]::new($len)
+          for ($i = 0; $i -lt $len; $i++) { $b[$i] = $h[8 + 2 * $i] * 16 + $h[9 + 2 * $i] }
+          $p = try { [Text.UTF8Encoding]::new($false, $true).GetString($b) } catch { $null }
+        }
+        if ($null -eq $p) { __VpLine ';lost'; return }
         [Microsoft.PowerShell.PSConsoleReadLine]::Insert($p)
         $a = $null
         $tk = $null
@@ -244,10 +410,11 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $global:LASTEXITCODE = $code
     $out += "$e]633;A$a$e]633;P;Shell=powershell$a"
     if ($Global:__VpNewline) { $out += "$e]633;P;Newline=alt$a" }
+    $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+    # The keys bound above (with the nonce): what Termwire sends goes with them.
+    if ($Global:__VpStops -or $Global:__VpEditor) { $out += "$e]633;P;Keys=$n;ps$a" }
     if ($Global:__VpStops) { $out += __VpJobs }
-    if ($Global:__VpEditor) {
-      $out += "$e]633;P;Editor=$($env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', '');keys=ps$Global:__VpPaints$a$e]133;P;k=i$a"
-    }
+    if ($Global:__VpEditor) { $out += "$e]633;P;Editor=$n$Global:__VpPaints$a$e]133;P;k=i$a" }
     # Where the lines after the first of a command start (PSReadLine's continuation prompt).
     try { $out += "$e]633;P;Continuation=$(__VpEsc (Get-PSReadLineOption).ContinuationPrompt)$a" } catch {}
     $loc = $executionContext.SessionState.Path.CurrentLocation

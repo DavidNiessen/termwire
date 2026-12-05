@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { isTauri, type PlatformInfo } from '@/lib/ipc';
 import { cn } from '@/lib/cn';
-import { usePlatform } from '@/lib/platform';
+import { isPlatformGuess, usePlatform } from '@/lib/platform';
 
 type Action = 'minimize' | 'maximize' | 'close';
 
@@ -191,6 +191,9 @@ export function useWindowControls(p: PlatformInfo): {
 } {
   if (p.mobile || p.nativeDecorations || p.kind === 'macos')
     return { start: [], end: [], kind: 'none' };
+  // On Linux the buttons, their order and side, and whether the system draws the frame are
+  // known once the app reports them: none until then, rather than ones that change.
+  if (p.kind === 'linux' && isPlatformGuess(p)) return { start: [], end: [], kind: 'none' };
   if (p.kind === 'windows')
     return { start: [], end: ['minimize', 'maximize', 'close'], kind: 'windows' };
   const { left, right } = parseLayout(p.decorationLayout);

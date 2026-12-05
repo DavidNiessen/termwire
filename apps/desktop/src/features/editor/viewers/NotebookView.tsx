@@ -22,7 +22,7 @@ import { loadMonaco } from '../monaco/loader';
 import { openInEditor } from '../open';
 import type { EditorDoc } from '../store';
 import { rememberViewMode, useRememberedViewMode } from '../viewModes';
-import { ansiToSegments, type AnsiSegment } from './ansi';
+import { ansiToSegments, type AnsiSegment } from '@/lib/ansi';
 import { BarText, Gap } from './common';
 import { DataView } from './DataView';
 import { isExternal, isRelative, renderMarkdown } from './markdown';

@@ -1,7 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { Terminal } from '@xterm/xterm';
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_RULES, compileRules, isValidPattern } from './highlight';
+import { DEFAULT_RULES, compileRules, isValidPattern, lineMatches } from './highlight';
+
+/** The matches in the first row after `data` is written to a terminal. */
+async function matchesOf(data: string, extra = compileRules([])) {
+  const term = new Terminal({ cols: 80, rows: 5, allowProposedApi: true });
+  await new Promise<void>((done) => term.write(data, done));
+  const row = term.buffer.active.getLine(0);
+  const text = (m: { x: number; width: number }) =>
+    row?.translateToString(true, m.x, m.x + m.width);
+  const out = lineMatches(term, 0, extra).map((m) => ({ text: text(m), color: m.color }));
+  term.dispose();
+  return out;
+}
 
 function hits(text: string): string[] {
   const out: string[] = [];
@@ -40,5 +53,24 @@ describe('output highlighting', () => {
     expect(isValidPattern('a+')).toBe(true);
     expect(isValidPattern('(')).toBe(false);
     expect(isValidPattern('')).toBe(false);
+  });
+
+  it('leaves text a program coloured itself as it is', async () => {
+    // vite: the URL in cyan, its port in bold; an address in plain text is coloured.
+    const found = await matchesOf(
+      '\x1b[36mhttp://127.0.0.1:\x1b[1m4186\x1b[22m/\x1b[39m on 10.0.0.1 \x1b[1mERROR\x1b[0m',
+    );
+    expect(found.map((m) => m.text)).toEqual(['10.0.0.1', 'ERROR']);
+  });
+
+  it('colours where the text is, past wide characters', async () => {
+    const found = await matchesOf('日本 🚀 ERROR 10.0.0.1');
+    expect(found.map((m) => m.text).sort()).toEqual(['10.0.0.1', 'ERROR']);
+  });
+
+  it('colours text a program coloured with the user’s own rules', async () => {
+    const own = compileRules([{ pattern: 'vite', color: '#123456', caseSensitive: false }]);
+    const found = await matchesOf('\x1b[32mVITE\x1b[39m ready', own);
+    expect(found).toEqual([{ text: 'VITE', color: '#123456' }]);
   });
 });

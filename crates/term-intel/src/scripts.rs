@@ -30,8 +30,8 @@ pub const LIST_VAR: &str = "TERMWIRE_LIST";
 pub const PROMPT_VAR: &str = "TERMWIRE_PROMPT";
 /// Set when Termwire edits the command line itself (with block rendering): the bash, zsh, fish
 /// and PowerShell scripts (PowerShell with PSReadLine) mark each drawing of the prompt
-/// (`OSC 133;P;k=i`), report `OSC 633;P;Editor=<nonce>` (with `;keys=f` or `;keys=ps` where
-/// they bind other keys), and bind the keys that take what was typed ahead into the shell's line
+/// (`OSC 133;P;k=i`), report `OSC 633;P;Editor=<nonce>` (after `OSC 633;P;Keys=<nonce>;<set>`,
+/// the keys they bind, see `integrationKeys.ts` in the app), and bind the keys that take what was typed ahead into the shell's line
 /// (`OSC 633;P;Line=…`), empty the line before a command is sent (or put it in) and run it.
 /// Enter in the shell's own line reports the line (`OSC 633;P;Line=…;run`) instead of running
 /// it, so the shell runs only what Termwire sends.
@@ -545,7 +545,7 @@ mod tests {
                 },
             );
             assert!(
-                typed.len() < 6400,
+                typed.len() < 6800,
                 "keep scripts small: {sh:?} is {}",
                 typed.len()
             );

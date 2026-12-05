@@ -2,16 +2,10 @@
 import { Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { KEY_SETS } from './integrationKeys';
 import { boxCells, caretCell, overlayRow } from './inputBox';
-import {
-  ACCEPT_KEY,
-  attachPromptEditor,
-  CLEAR_KEY,
-  splitMarks,
-  TAKE_KEY,
-  visible,
-  type PromptEditor,
-} from './promptEditor';
+import { selectKey } from './lineEditor';
+import { attachPromptEditor, splitMarks, visible, type PromptEditor } from './promptEditor';
 
 const NONCE = 'abcdefghijklmnop0123';
 const OSC = (s: string) => `\x1b]${s}\x07`;
@@ -19,7 +13,10 @@ const A = OSC('133;A');
 const B = OSC('133;B');
 const C = OSC('133;C');
 const P = OSC('133;P;k=i');
-const EDITOR = OSC(`633;P;Editor=${NONCE}`);
+/** The keys the scripts of bash, zsh and fish 3 bind, as they report them. */
+const { take: TAKE_KEY, clear: CLEAR_KEY, accept: ACCEPT_KEY } = KEY_SETS.csi;
+const keysReport = (set: string) => OSC(`633;P;Keys=${NONCE};${set}`);
+const EDITOR = `${keysReport('csi')}${OSC(`633;P;Editor=${NONCE}`)}`;
 /** What zsh writes for its prompt (`me$ `), as captured from a real one. */
 const ZSH_PROMPT = `${A}${OSC('633;P;Newline=key')}${EDITOR}${OSC('633;P;Jobs=')}\r\x1b[0m\x1b[27m\x1b[24m\x1b[J${P}me$ ${B}\x1b[K\x1b[?2004h`;
 /** zsh drawing its prompt again under a job's report. */
@@ -208,9 +205,60 @@ describe('attachPromptEditor', () => {
     const { editor, sent } = setup();
     editor.write(ZSH_PROMPT);
     await settle();
-    // An empty line first: nothing to run, the rest is edited.
-    editor.input('\rls\rpwd\r');
+    editor.input('ls\rpwd\r');
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`, 'pwd\r']);
+  });
+
+  it('says what the prompt shows, without where it is on the terminal', async () => {
+    const { editor } = setup();
+    expect(editor.surface()).toBeNull();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo hi');
+    editor.input(selectKey('char', -1));
+    expect(editor.surface()).toEqual({
+      text: 'echo hi',
+      cursor: 6,
+      selection: { anchor: 7, focus: 6 },
+      sent: false,
+    });
+    expect(editor.selectRange(0, 4)).toBe(true);
+    expect(editor.surface()?.selection).toEqual({ anchor: 0, focus: 4 });
+    editor.selectRange(2, 2);
+    expect(editor.surface()).toMatchObject({ cursor: 2, selection: null });
+    editor.input('\r');
+    // Sent: shown without a caret until the next prompt.
+    expect(editor.surface()).toEqual({
+      text: 'echo hi',
+      cursor: null,
+      selection: null,
+      sent: true,
+    });
+    expect(editor.selectRange(0, 1)).toBe(false);
+    editor.write(`\r\nhi\r\n${OSC('133;D;0')}${A}${EDITOR}`);
+    await settle();
+    // The next prompt is being drawn: an empty command.
+    expect(editor.surface()).toEqual({ text: '', cursor: 0, selection: null, sent: false });
+  });
+
+  it('sends an empty line to the shell, as a terminal does (it is a block of its own)', async () => {
+    const { editor, sent, screen } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('\r');
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.state()).toBe('submitted');
+    expect(screen()).toEqual(['me$ ']);
+    // Enter again before the next prompt: typed ahead into the shell's line, which reports it
+    // at its prompt. An empty line as well.
+    expect(editor.input('\r')).toBe(false);
+    editor.write(`\r\n${ZSH_PROMPT}`);
+    await settle();
+    expect(editor.state()).toBe('taking');
+    editor.write(`${OSC(`633;P;Line=${NONCE};;run`)}${ZSH_REDRAW}`);
+    await settle();
+    expect(sent.slice(-1)).toEqual([`${CLEAR_KEY}\x1b[200~\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.state()).toBe('submitted');
   });
 
   it('takes a job report with the prompt drawn again under it as one', async () => {
@@ -430,12 +478,31 @@ describe('attachPromptEditor', () => {
   });
 
   /** What PowerShell 7 writes for its prompt in editor mode (with OSC 633 marks). */
-  const PS_PROMPT = `${OSC('633;D;0')}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${OSC(`633;P;Editor=${NONCE};keys=ps`)}${P}\r\n\r\n${OSC('633;B')}`;
+  const PS_PROMPT = `${OSC('633;D;0')}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${keysReport('ps')}${OSC(`633;P;Editor=${NONCE}`)}${P}\r\n\r\n${OSC('633;B')}`;
   const F9 = '\x1b[20;8~';
   const F10 = '\x1b[21;8~';
   const F12 = '\x1b[24;8~';
+  /**
+   * The command in what was sent to put it into PowerShell's line: F10, data keys only (its
+   * length in bytes as 8, then two for each UTF-8 byte), F12.
+   */
+  const putText = (sent: string | undefined): string => {
+    expect(sent?.startsWith(F10)).toBe(true);
+    expect(sent?.endsWith(F12)).toBe(true);
+    // eslint-disable-next-line no-control-regex
+    const keys = (sent ?? '').slice(F10.length, -F12.length).match(/\x1b\[\d+;\d~/g) ?? [];
+    expect(keys.join('')).toBe((sent ?? '').slice(F10.length, -F12.length));
+    const nibbles = keys.map((k) => KEY_SETS.ps.data.indexOf(k));
+    expect(nibbles.every((n) => n >= 0)).toBe(true);
+    const length = nibbles.slice(0, 8).reduce((v, n) => v * 16 + n, 0);
+    expect(nibbles).toHaveLength(8 + 2 * length);
+    const bytes = new Uint8Array(length);
+    for (let i = 0; i < bytes.length; i++)
+      bytes[i] = (nibbles[8 + 2 * i] ?? 0) * 16 + (nibbles[9 + 2 * i] ?? 0);
+    return new TextDecoder().decode(bytes);
+  };
 
-  it('puts the command into PowerShell’s line escaped, with the keys it binds', async () => {
+  it('puts the command into PowerShell’s line as keys it binds, never as characters', async () => {
     const { t, editor, sent } = setup();
     editor.write(PS_PROMPT);
     await settle();
@@ -443,7 +510,8 @@ describe('attachPromptEditor', () => {
     expect(t.modes.bracketedPasteMode).toBe(false);
     editor.put('echo "☃" \\x\n{\t}', true);
     await settle();
-    expect(sent).toEqual([`${F10}echo "\\u{2603}" \\\\x\\u{a}{\\u{9}}\x07${F12}`]);
+    expect(sent).toHaveLength(1);
+    expect(putText(sent[0])).toBe('echo "☃" \\x\n{\t}');
     expect(editor.state()).toBe('submitted');
   });
 
@@ -451,7 +519,7 @@ describe('attachPromptEditor', () => {
     const { t, editor, sent, screen, grid, cursor } = setup({ repaints: true });
     const row = (y: number) => t.buffer.active.getLine(y)?.translateToString(true);
     // ConPTY passes the marks on at once, and paints the prompt in a frame after them.
-    editor.write(`${A}${OSC(`633;P;Editor=${NONCE};keys=ps`)}${P}${OSC('633;B')}`);
+    editor.write(`${A}${keysReport('ps')}${OSC(`633;P;Editor=${NONCE}`)}${P}${OSC('633;B')}`);
     await settle();
     editor.write('\x1b[?25l\x1b[1;1HPS C:\\> \x1b[?25h');
     await settle();
@@ -461,6 +529,8 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['PS C:\\> dir']);
     expect(grid()).toEqual(['PS C:\\> ']);
     expect(cursor()).toEqual({ row: 0, col: 11 });
+    // The prompt is painted: where the command started stays from now on.
+    await new Promise((r) => setTimeout(r, 300));
     // Halfway through a frame (the cursor hidden), the box stays where it is.
     editor.write('\x1b[?25l\x1b[3;1H');
     await settle();
@@ -472,9 +542,18 @@ describe('attachPromptEditor', () => {
     expect(row(1)).toBe('job done');
     expect(screen()).toEqual(['PS C:\\> dir']);
     expect(sent).toEqual([]);
+    // Where the command started stays where it was first placed, wherever it is placed since
+    // (the output came after it).
+    expect(editor.inputStart()).toEqual({ line: 0, col: 8 });
+    editor.write('\x1b[?25l\x1b[3;1H\x1b[?25h');
+    await settle();
+    expect(editor.inputStart()).toEqual({ line: 0, col: 8 });
+    editor.write('\x1b[1;9H');
+    await settle();
     editor.input('\r');
     await settle();
-    expect(sent).toEqual(['\x1b[21;8~dir\x07\x1b[24;8~']);
+    expect(sent).toHaveLength(1);
+    expect(putText(sent[0])).toBe('dir');
     // Its start mark comes before ConPTY paints the command: it shows until then.
     editor.write(OSC('633;C'));
     await settle();
@@ -490,7 +569,9 @@ describe('attachPromptEditor', () => {
     const { t, editor, sent } = setup();
     const row = (y: number) => t.buffer.active.getLine(y)?.translateToString(true);
     // PowerShell on a Windows server, over SSH: the app cannot tell, the script says so.
-    editor.write(`${A}${OSC(`633;P;Editor=${NONCE};keys=ps;paints`)}${P}PS C:\\> ${OSC('633;B')}`);
+    editor.write(
+      `${A}${keysReport('ps')}${OSC(`633;P;Editor=${NONCE};paints`)}${P}PS C:\\> ${OSC('633;B')}`,
+    );
     await settle();
     expect(editor.state()).toBe('editing');
     editor.input('dir');
@@ -518,6 +599,89 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['', '', 'if (1) {']);
   });
 
+  it('sends PowerShell an empty command as its keys alone (Enter on an empty line)', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    editor.input('\r');
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(putText(sent[0])).toBe('');
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('edits a command again as it was when PowerShell says not all of it came', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    editor.input('dir\r');
+    await settle();
+    expect(putText(sent[0])).toBe('dir');
+    expect(editor.state()).toBe('submitted');
+    // Not the session's nonce: nothing.
+    editor.write(OSC(`633;P;Line=forged;;lost`));
+    await settle();
+    expect(editor.state()).toBe('submitted');
+    editor.write(OSC(`633;P;Line=${NONCE};;lost`));
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(editor.line()).toEqual({ text: 'dir', cursor: 3 });
+  });
+
+  it('sends PowerShell a long command in parts, each once the one before came', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    // 8 + 2 * 200 data keys: four parts of 128 at most.
+    const long = `echo ${'x'.repeat(195)}`;
+    editor.input(`${long}\r`);
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.length).toBeLessThan(1024);
+    // Typed meanwhile: held, to go after the command.
+    expect(editor.input('ab')).toBe(true);
+    // Not the session's nonce, or not the count due: nothing more goes.
+    editor.write(OSC(`633;P;Got=forged;128`));
+    editor.write(OSC(`633;P;Got=${NONCE};256`));
+    await settle();
+    expect(sent).toHaveLength(1);
+    for (const count of [128, 256, 384]) {
+      editor.write(OSC(`633;P;Got=${NONCE};${String(count)}`));
+      await settle();
+    }
+    expect(sent).toHaveLength(5);
+    for (const part of sent.slice(0, 4)) expect(part.length).toBeLessThan(1024);
+    expect(putText(sent.slice(0, 4).join(''))).toBe(long);
+    expect(sent[4]).toBe('ab');
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('gives a long command back to edit when PowerShell does not say a part came, and runs nothing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { editor, sent } = setup();
+      editor.write(PS_PROMPT);
+      await settle();
+      const long = `echo ${'x'.repeat(195)}`;
+      editor.input(`${long}\r`);
+      await settle();
+      expect(sent).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(6000);
+      await settle();
+      // The line emptied (what came of it dropped), the key that runs it never sent.
+      expect(sent).toEqual([sent[0], F10]);
+      expect(sent.join('').endsWith(F12)).toBe(false);
+      expect(editor.state()).toBe('editing');
+      expect(editor.line()).toEqual({ text: long, cursor: long.length });
+      // A late acknowledgement sends nothing.
+      editor.write(OSC(`633;P;Got=${NONCE};128`));
+      await settle();
+      expect(sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('runs the next line typed into PowerShell’s line before it gave a command back with it', async () => {
     const { editor, sent } = setup();
     editor.write(PS_PROMPT);
@@ -533,7 +697,7 @@ describe('attachPromptEditor', () => {
     expect(sent.at(-1)).toBe(F9);
     editor.write(OSC(`633;P;Line=${NONCE};"x"};run`));
     await settle();
-    expect(sent.at(-1)).toBe(`${F10}if (1) {\\u{a}"x"}\x07${F12}`);
+    expect(putText(sent.at(-1))).toBe('if (1) {\n"x"}');
     expect(editor.state()).toBe('submitted');
   });
 
@@ -569,7 +733,7 @@ describe('attachPromptEditor', () => {
   it('runs commands with fish 4’s keys, pasted', async () => {
     const { editor, sent } = setup();
     editor.write(
-      `${OSC('133;A;special_key=1')}${OSC(`633;P;Editor=${NONCE};keys=f`)}${P}\r\n\r\n${B}\x1b[?2004h`,
+      `${OSC('133;A;special_key=1')}${keysReport('f')}${OSC(`633;P;Editor=${NONCE}`)}${P}\r\n\r\n${B}\x1b[?2004h`,
     );
     await settle();
     editor.input('echo hi\r');
@@ -581,9 +745,33 @@ describe('attachPromptEditor', () => {
     const { editor, sent } = setup();
     editor.write(ZSH_PROMPT);
     await settle();
-    editor.write(OSC('633;P;Editor=forged;keys=ps'));
+    editor.write(OSC('633;P;Keys=forged;ps'));
+    editor.write(OSC('633;P;Keys=forged;csi;x'));
     editor.input('ls\r');
     await settle();
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
+    expect(editor.keys()).toBe(KEY_SETS.csi);
+  });
+
+  it('edits the line only once the shell reported the keys it binds', async () => {
+    const { editor, sent } = setup();
+    editor.write(`${A}${OSC(`633;P;Editor=${NONCE}`)}${P}me$ ${B}`);
+    await settle();
+    expect(editor.keys()).toBeNull();
+    expect(editor.state()).not.toBe('editing');
+    expect(editor.input('ls')).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it('follows the keys reported last (a shell started in another), and forgets them at the end', async () => {
+    const { editor } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    expect(editor.keys()).toBe(KEY_SETS.csi);
+    editor.write(keysReport('ps'));
+    await settle();
+    expect(editor.keys()).toBe(KEY_SETS.ps);
+    editor.end();
+    expect(editor.keys()).toBeNull();
   });
 });
