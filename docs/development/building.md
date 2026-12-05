@@ -33,6 +33,8 @@ pnpm install
 pnpm dev            # desktop app with hot reload
 ```
 
+Some dependencies are patched on install (`patches/`, listed under `patchedDependencies` in `pnpm-workspace.yaml`). After a pull that changes a patch, run `pnpm install` again: until then `pnpm dev` and `pnpm build` stop with a message saying so, rather than run the app without the fix.
+
 Mobile development builds:
 
 ```bash

@@ -1,14 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 const host = process.env.TAURI_DEV_HOST;
 
+/** The `patchedDependencies` section of a pnpm lockfile (`null` without the file). */
+function patchesOf(file: string): string | null {
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  } catch {
+    return null;
+  }
+  return /^patchedDependencies:\n((?:[ \t].*\n?)*)/m.exec(text)?.[1] ?? '';
+}
+
+/**
+ * Stops dev and build while the patches pnpm applies on install (`patchedDependencies`) differ
+ * from the ones installed: after a pull that changes only a patch, pnpm checks nothing before a
+ * script runs, and the app would run without the fix, silently.
+ */
+function installedPatches(): Plugin {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  return {
+    name: 'termwire:installed-patches',
+    buildStart() {
+      const wanted = patchesOf(`${root}pnpm-lock.yaml`);
+      const installed = patchesOf(`${root}node_modules/.pnpm/lock.yaml`);
+      if (wanted !== null && installed !== null && wanted !== installed) {
+        this.error('The patched dependencies changed since the last install: run `pnpm install`.');
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [installedPatches(), react(), tailwindcss()],
   resolve: {
     alias: [
       { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
