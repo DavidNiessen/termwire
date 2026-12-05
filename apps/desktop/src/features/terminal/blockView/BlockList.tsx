@@ -65,7 +65,9 @@ function runStyle(s: RunStyle, scheme: ColourScheme): CSSProperties | undefined 
   if (s.bg !== undefined) css.backgroundColor = resolveColour(s.bg, scheme);
   if (s.bold) css.fontWeight = 700;
   if (s.italic) css.fontStyle = 'italic';
-  if (s.dim) css.opacity = 0.55;
+  // Dim fades the text, not its background (opacity would fade both, and on Windows draws a
+  // dark box behind it over the app's translucent panels).
+  if (s.dim) css.color = `color-mix(in srgb, ${css.color ?? 'currentColor'} 55%, transparent)`;
   const deco = [s.underline && 'underline', s.strike && 'line-through', s.overline && 'overline']
     .filter(Boolean)
     .join(' ');
