@@ -43,13 +43,15 @@ Names are looked up on the machine the terminal runs on: this device for a local
 
 Recognised forms include:
 
-| Form                 | Example                                           |
-| -------------------- | ------------------------------------------------- |
-| A path               | `path/to/file`, `~/file`, `./file`                |
-| A file and a line    | `file:12`, `file:12:5`                            |
-| MSBuild and C#       | `file(12,5)`                                      |
-| Python tracebacks    | `File "x.py", line 12`                            |
-| Names listed by `ls` | bare names from the latest `ls` in that directory |
+| Form                    | Example                                                       |
+| ----------------------- | ------------------------------------------------------------- |
+| A path                  | `path/to/file`, `~/file`, `./file`                            |
+| A file and a line       | `file:12`, `file:12:5`                                        |
+| MSBuild and C#          | `file(12,5)`                                                  |
+| Python tracebacks       | `File "x.py", line 12`                                        |
+| A name in the directory | `README.md`, `LICENSE`, `.gitignore`, `tests`, `my notes.txt` |
+
+The last form covers `ls`, `dir` and `Get-ChildItem` listings: any file or folder in the terminal's working directory is a link where its name appears in the output, including dotfiles, names without an extension and names with spaces. Quotes, brackets and the marks `ls -F` adds (`tests/`, `run.sh*`) are not part of the name. Names that a listing of another directory prints (`ls src`) are looked up in the working directory as well, so they are only links if a file of that name is there too. With [shell integration](/guide/shell-integration), the directory is read again after each command, so a file a command just created is a link too.
 
 In [command blocks](/guide/command-blocks), names are resolved from the directory the command ran in.
 
