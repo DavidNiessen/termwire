@@ -4,7 +4,8 @@
 
 Usage: shell-bridge.py SCRIPTS SHELL NONCE COLS ROWS. Each line on stdin is JSON, {"keys": "..."}:
 what the app sends to the shell. What the shell writes goes to stdout as base64, a line for each
-read. The shell starts in a folder of its own, with none of the user's startup files.
+read. The shell starts in a folder of its own, with none of the user's startup files (the system's
+still run).
 """
 import base64, json, os, pty, select, struct, sys, tempfile, fcntl, termios
 
@@ -17,6 +18,11 @@ if shell == 'bash':
     rc = os.path.join(tmp, 'rc'); open(rc, 'w').write(f'source {SCRIPTS}/bash.sh\n')
     argv = ['bash', '--rcfile', rc, '-i']
 elif shell == 'zsh':
+    # Ubuntu's /etc/zsh/zshrc runs compinit, which asks whether to go on when a folder in
+    # $fpath is neither root's nor the user's, or others can write to it (as on CI's runners), and
+    # takes the next key as the answer.
+    # The tests use no completion: skip it, as that file says to.
+    open(os.path.join(tmp, '.zshenv'), 'w').write('skip_global_compinit=1\n')
     open(os.path.join(tmp, '.zshrc'), 'w').write(f'source {SCRIPTS}/zsh.zsh\n')
     env['ZDOTDIR'] = tmp; argv = ['zsh', '-i']
 elif shell == 'fish':

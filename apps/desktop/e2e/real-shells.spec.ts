@@ -28,7 +28,6 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-/** Opens a local terminal and puts a real shell (through the bridge) in place of the fake one. */
 /** What went to the shell (`>`) and what came from it (`<`), in order. */
 type ShellLog = { at: number; to: boolean; data: string }[];
 let shellLog: ShellLog | null = null;
@@ -46,6 +45,11 @@ test.afterEach(async ({}, testInfo) => {
   await testInfo.attach('shell-io.txt', { body, contentType: 'text/plain' });
 });
 
+/**
+ * Opens a local terminal and puts a real shell (through the bridge) in place of the fake one.
+ * Returns once the terminal has the real shell's first prompt: until then, what is on the
+ * terminal is the fake shell's, and keys typed would reach the real one while it starts.
+ */
 async function realShell(
   page: Page,
   shell: string,
@@ -92,19 +96,28 @@ async function realShell(
   ]);
   const decoder = new StringDecoder('utf8');
   let pending = '';
+  // Everything the shell wrote so far, to see its first prompt in (a mark can span reads).
+  let written = '';
+  let prompted: () => void = () => undefined;
+  const firstPrompt = new Promise<void>((resolve) => (prompted = resolve));
   child.stdout.on('data', (d: Buffer) => {
     pending += d.toString();
     const lines = pending.split('\n');
     pending = lines.pop() ?? '';
     const out = lines.map((l) => decoder.write(Buffer.from(l, 'base64'))).join('');
-    if (out) log.push({ at: Date.now() - start, to: false, data: out });
-    if (out)
-      void page
-        .evaluate(
-          (t) => (window as unknown as { __real: { write: (t: string) => void } }).__real.write(t),
-          out,
-        )
-        .catch(() => undefined);
+    if (!out) return;
+    log.push({ at: Date.now() - start, to: false, data: out });
+    written += out;
+    // The end of the prompt (OSC 133;B): the shell reads the command line from here on.
+    const prompt = written.includes('\x1b]133;B\x07');
+    void page
+      .evaluate(
+        (t) => (window as unknown as { __real: { write: (t: string) => void } }).__real.write(t),
+        out,
+      )
+      // Writes go in order, so once this one is in, so is the prompt.
+      .then(() => prompt && prompted())
+      .catch(() => undefined);
   });
   await page.exposeFunction('__toShell', (keys: string) => {
     log.push({ at: Date.now() - start, to: true, data: keys });
@@ -120,6 +133,23 @@ async function realShell(
       if (k) w.__toShell(k);
     }, 2);
   });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      firstPrompt,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${shell} drew no prompt: ${JSON.stringify(written)}`)),
+          10_000,
+        );
+      }),
+    ]);
+  } catch (e) {
+    child.kill();
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   return child;
 }
 
@@ -153,7 +183,6 @@ for (const shell of ['bash', 'zsh', 'fish']) {
         await expect(
           page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
         ).toBeVisible({ timeout: 10_000 });
-        await page.waitForTimeout(500);
         await page.keyboard.type(JOB);
         await page.keyboard.press('Enter');
         await expect(cards.filter({ hasText: 'echo JO""B1' })).toHaveCount(1);
