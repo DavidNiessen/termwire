@@ -685,27 +685,36 @@ test.describe('editor', () => {
     await expect.poll(() => terminalText(page)).toContain('LICENSE');
     /** Ctrl+clicks `name` where the terminal shows it (its link is found on hover). */
     const ctrlClick = async (name: string) => {
-      const at = await page.evaluate((word) => {
-        const screen = (
-          window as unknown as { __terminalScreen: () => { rows: string[]; cols: number } | null }
-        ).__terminalScreen();
-        const el = document.querySelector('.terminal-host .xterm-screen');
-        if (!screen || !el) return null;
-        const box = el.getBoundingClientRect();
-        const row = screen.rows.findLastIndex((r) => r.split(/\s+/).includes(word));
-        // Where the word starts (the space added before the row makes up for the one before it).
-        const col = ` ${screen.rows[row] ?? ''} `.indexOf(` ${word} `);
-        if (row < 0 || col < 0) return null;
-        return {
-          x: box.left + (col + 0.5) * (box.width / screen.cols),
-          y: box.top + (row + 0.5) * (box.height / screen.rows.length),
-        };
-      }, name);
-      if (!at) throw new Error(`${name} is not on screen`);
-      await page.mouse.move(at.x, at.y);
-      await expect(page.locator('.terminal-host .xterm-screen')).toHaveClass(
-        /xterm-cursor-pointer/,
-      );
+      const screen = page.locator('.terminal-host .xterm-screen');
+      let at = { x: 0, y: 0 };
+      // Where it is once the layout settles (an editor opening beside the terminal narrows it):
+      // found and hovered again until its link is there.
+      await expect(async () => {
+        const found = await page.evaluate((word) => {
+          const shown = (
+            window as unknown as {
+              __terminalScreen: () => { rows: string[]; cols: number } | null;
+            }
+          ).__terminalScreen();
+          const el = document.querySelector('.terminal-host .xterm-screen');
+          if (!shown || !el) return null;
+          const box = el.getBoundingClientRect();
+          const row = shown.rows.findLastIndex((r) => r.split(/\s+/).includes(word));
+          // Where the word starts (the space added before the row makes up for the one before it).
+          const col = ` ${shown.rows[row] ?? ''} `.indexOf(` ${word} `);
+          if (row < 0 || col < 0) return null;
+          return {
+            x: box.left + (col + 0.5) * (box.width / shown.cols),
+            y: box.top + (row + 0.5) * (box.height / shown.rows.length),
+          };
+        }, name);
+        if (!found) throw new Error(`${name} is not on screen`);
+        at = found;
+        const box = await screen.boundingBox();
+        await page.mouse.move(box?.x ?? 0, box?.y ?? 0);
+        await page.mouse.move(at.x, at.y);
+        await expect(screen).toHaveClass(/xterm-cursor-pointer/, { timeout: 1000 });
+      }).toPass();
       await page.keyboard.down('Control');
       await page.mouse.click(at.x, at.y);
       await page.keyboard.up('Control');
