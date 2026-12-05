@@ -18,7 +18,7 @@ thiserror = "2"
 
 # USB serial bridge: data crosses the Kotlin boundary as base64 inside JSON.
 [target.'cfg(target_os = "android")'.dependencies]
-base64 = "0.22"
+base64 = "0.23"
 serde_json = "1"
 
 [build-dependencies]
