@@ -1221,14 +1221,21 @@ export const editorFsHandlers: Record<string, Handler> = {
   },
 };
 
-/** What `ls` shows in the mock shell: the names in `dir` (folders marked), or `null`. */
-export function mockList(source: Source, dir: string): { name: string; dir: boolean }[] | null {
+/**
+ * What `ls` shows in the mock shell: the names in `dir` (folders marked), with dotfiles if `all`
+ * (`ls -a`), or `null`.
+ */
+export function mockList(
+  source: Source,
+  dir: string,
+  all = false,
+): { name: string; dir: boolean }[] | null {
   const fs = fsOf(source);
   const p = norm(dir);
   if (fs.nodes.get(p)?.kind !== 'dir') return null;
   return children(fs, p)
     .map((c) => ({ name: base(c), dir: fs.nodes.get(c)?.kind === 'dir' }))
-    .filter((e) => !e.name.startsWith('.'))
+    .filter((e) => all || !e.name.startsWith('.'))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
