@@ -506,7 +506,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| CmdError::internal(e.to_string()))?
 }
 
-/// Decrypts a log for replay in a read-only terminal tab.
+/// Decrypts a log for a read-only terminal tab.
 #[tauri::command]
 #[specta::specta]
 pub async fn log_read(app: AppHandle, id: String) -> CmdResult<LogContent> {

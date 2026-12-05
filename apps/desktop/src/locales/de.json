@@ -490,8 +490,6 @@
     "export": "Als .cast exportieren (Geheimnisse maskiert)",
     "exported": "Protokoll exportiert",
     "open": "Öffnen",
-    "pause": "Pause",
-    "replay": "Abspielen",
     "savedOnly": "Markiert",
     "search": "Namen, Kommentare und Ausgabe durchsuchen",
     "searchIn": "Im Protokoll suchen",

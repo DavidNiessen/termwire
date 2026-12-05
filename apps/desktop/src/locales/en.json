@@ -490,8 +490,6 @@
     "export": "Export as .cast (secrets masked)",
     "exported": "Log exported",
     "open": "Open",
-    "pause": "Pause",
-    "replay": "Replay",
     "savedOnly": "Bookmarked",
     "search": "Search names, comments and output",
     "searchIn": "Search in log",

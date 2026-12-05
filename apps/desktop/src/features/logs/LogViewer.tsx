@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Read-only replay of a recorded (decrypted on demand) session log. */
+/** Read-only view of a recorded (decrypted on demand) session log. */
 import { useQuery } from '@tanstack/react-query';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Terminal } from '@xterm/xterm';
-import { Pause, Play, RefreshCw, Search } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -23,7 +23,7 @@ import { findTheme } from '../terminal/themes';
  * paints the whole screen again at absolute positions), so it must not be written at the
  * size the recording started with.
  */
-export function play(term: Pick<Terminal, 'write' | 'resize'>, e: LogEventDto): void {
+export function applyEvent(term: Pick<Terminal, 'write' | 'resize'>, e: LogEventDto): void {
   if (e.kind === 'o') term.write(e.data);
   else if (e.kind === 'r') {
     const size = parseSize(e.data);
@@ -46,7 +46,6 @@ export function LogViewer({ tab }: { tab: LogTab }) {
   const searchRef = useRef<SearchAddon | null>(null);
   const scheme = useScheme();
   const schemeRef = useRef(scheme);
-  const [playing, setPlaying] = useState(false);
   const [query, setQuery] = useState(tab.search ?? '');
   // A match the tab was opened at: found once the log is on screen.
   const pendingSearch = useRef(tab.search ?? '');
@@ -56,7 +55,7 @@ export function LogViewer({ tab }: { tab: LogTab }) {
   });
 
   // One terminal for the life of the tab: replacing it (e.g. when the colour scheme changes)
-  // would leave it empty, as the recording is only written when it loads or replays.
+  // would leave it empty, as the recording is only written when it loads.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -100,42 +99,17 @@ export function LogViewer({ tab }: { tab: LogTab }) {
     if (!term || !data) return;
     term.reset();
     if (data.cols && data.rows) term.resize(data.cols, data.rows);
-    if (!playing) {
-      for (const e of data.events) play(term, e);
-      const find = pendingSearch.current;
-      if (find) {
-        pendingSearch.current = '';
-        term.write('', () => searchRef.current?.findNext(find));
-      }
-      return;
+    for (const e of data.events) applyEvent(term, e);
+    const find = pendingSearch.current;
+    if (find) {
+      pendingSearch.current = '';
+      term.write('', () => searchRef.current?.findNext(find));
     }
-    let cancelled = false;
-    let i = 0;
-    const start = performance.now();
-    const tick = () => {
-      if (cancelled) return;
-      const elapsed = (performance.now() - start) / 1000;
-      while (i < data.events.length && (data.events[i]?.time ?? 0) <= elapsed) {
-        const e = data.events[i];
-        if (e) play(term, e);
-        i++;
-      }
-      if (i < data.events.length) requestAnimationFrame(tick);
-      else setPlaying(false);
-    };
-    requestAnimationFrame(tick);
-    return () => {
-      cancelled = true;
-    };
-  }, [log.data, playing]);
+  }, [log.data]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-border flex h-11 shrink-0 items-center gap-2 border-b px-3">
-        <Button size="sm" variant="ghost" onClick={() => setPlaying(!playing)} disabled={!log.data}>
-          {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
-          {playing ? t('logs.pause') : t('logs.replay')}
-        </Button>
         <span className="text-subtle text-xs">
           {log.data ? t('logs.duration', { seconds: Math.round(log.data.duration ?? 0) }) : null}
         </span>

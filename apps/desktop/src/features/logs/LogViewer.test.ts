@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { parseSize, play } from './LogViewer';
+import { applyEvent, parseSize } from './LogViewer';
 
 function fakeTerm() {
   const calls: string[] = [];
@@ -18,7 +18,7 @@ function fakeTerm() {
   };
 }
 
-describe('play', () => {
+describe('applyEvent', () => {
   it('writes output and resizes as the session did', () => {
     const { term, calls } = fakeTerm();
     for (const e of [
@@ -28,7 +28,7 @@ describe('play', () => {
       { time: 2, kind: 'i', data: 'typed' },
       { time: 2, kind: 'm', data: 'marker' },
     ]) {
-      play(term, e);
+      applyEvent(term, e);
     }
     expect(calls).toEqual(['write a', 'resize 120x30', 'write b']);
   });
@@ -36,7 +36,7 @@ describe('play', () => {
   it('ignores resizes it cannot read', () => {
     const { term, calls } = fakeTerm();
     for (const data of ['0x30', '120x', 'wide', '99999x1'])
-      play(term, { time: 0, kind: 'r', data });
+      applyEvent(term, { time: 0, kind: 'r', data });
     expect(calls).toEqual([]);
   });
 });
