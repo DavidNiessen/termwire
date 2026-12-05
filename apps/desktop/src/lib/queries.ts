@@ -51,6 +51,7 @@ const kindToKey: Record<string, string[]> = {
   knownHost: ['knownHosts'],
   settings: ['settings'],
   history: ['history'],
+  log: ['logs'],
 };
 
 /** Keeps the query cache in sync with changes made anywhere (other windows, sync, imports). */

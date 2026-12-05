@@ -137,7 +137,7 @@ impl Recorder {
         let dir = logs_dir(&state);
         let host_id = self.host_id;
         let history = self.history;
-        let _ = state.with_vault(|v| {
+        let saved = state.with_vault(|v| {
             if had_log {
                 let mut idx = load_index(v)?;
                 idx.logs.push(LogMetadata {
@@ -173,5 +173,8 @@ impl Recorder {
             }
             Ok(())
         });
+        if had_log && saved.is_ok() {
+            crate::commands::logs::notify_changed(&self.app);
+        }
     }
 }

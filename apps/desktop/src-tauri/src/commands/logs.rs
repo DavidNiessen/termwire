@@ -12,6 +12,20 @@ use tauri::{AppHandle, Manager as _, State};
 pub const LOG_INDEX: &str = "logIndex";
 pub const LOG_KEY_PURPOSE: &str = "session-log";
 pub const HISTORY: &str = "history";
+/// [`crate::commands::entities::VaultChanged`] kind for changes to the session log index.
+pub const LOG_CHANGED_KIND: &str = "log";
+
+/// Tells every window that the list of session logs (or a log's metadata) changed, so the
+/// Logs view refreshes.
+pub fn notify_changed(app: &AppHandle) {
+    use tauri::Emitter as _;
+    let _ = app.emit(
+        crate::commands::entities::VAULT_CHANGED,
+        crate::commands::entities::VaultChanged {
+            kind: LOG_CHANGED_KIND.to_owned(),
+        },
+    );
+}
 
 /// Name of the settings document holding the command history of `host_id` (or the history
 /// of sessions without a saved host).
@@ -143,6 +157,7 @@ pub fn list_logs(state: State<'_, AppState>) -> CmdResult<Vec<LogInfo>> {
 #[tauri::command]
 #[specta::specta]
 pub fn log_bookmark(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
     bookmarked: bool,
@@ -161,13 +176,15 @@ pub fn log_bookmark(
             m.comment = comment.filter(|c| !c.trim().is_empty());
         }
         save_index(v, &idx)
-    })
+    })?;
+    notify_changed(&app);
+    Ok(())
 }
 
 /// Deletes a log that is not bookmarked.
 #[tauri::command]
 #[specta::specta]
-pub fn log_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub fn log_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
     let lid = parse_id(&id)?;
     let dir = logs_dir(&state);
     state.with_vault(|v| {
@@ -180,7 +197,9 @@ pub fn log_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
         idx.logs.retain(|m| m.id != lid);
         let _ = std::fs::remove_file(dir.join(format!("{lid}.sshlog", lid = lid.0)));
         save_index(v, &idx)
-    })
+    })?;
+    notify_changed(&app);
+    Ok(())
 }
 
 fn open_reader(

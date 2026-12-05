@@ -1259,17 +1259,35 @@ fn bootstrap(nonce: &str, options: term_intel::scripts::ScriptOptions) -> Integr
 }
 
 /// Rebuilds completers whenever the vault reports a change (history, snippets, sync).
+/// Session logs starting and ending change nothing they use.
 pub fn watch_vault(app: &AppHandle) {
     use tauri::Listener as _;
     let handle = app.clone();
-    app.listen(crate::commands::entities::VAULT_CHANGED, move |_| {
-        handle.state::<CompletionState>().invalidate();
+    app.listen(crate::commands::entities::VAULT_CHANGED, move |event| {
+        if !only_logs_changed(event.payload()) {
+            handle.state::<CompletionState>().invalidate();
+        }
     });
+}
+
+/// Whether a [`crate::commands::entities::VaultChanged`] payload is about session logs only.
+fn only_logs_changed(payload: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(payload).is_ok_and(|v| {
+        v.get("kind").and_then(serde_json::Value::as_str)
+            == Some(crate::commands::logs::LOG_CHANGED_KIND)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_changes_leave_completers_alone() {
+        assert!(only_logs_changed(r#"{"kind":"log"}"#));
+        assert!(!only_logs_changed(r#"{"kind":"history"}"#));
+        assert!(!only_logs_changed("not json"));
+    }
 
     #[test]
     fn command_shapes_list_subcommands_and_value_options() {
