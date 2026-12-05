@@ -101,11 +101,11 @@ export function lineMatches(term: Terminal, y: number, extra: Rule[] = []): Line
     // The second cell of a wide character.
     if (width === 0) continue;
     const chars = cell.getChars() || ' ';
-    for (let i = 0; i < chars.length; i++) {
-      cols.push(x);
-      widths.push(width);
-      coloured.push(!cell.isFgDefault());
-    }
+    // One entry for each UTF-16 unit, as the matches count them.
+    const n = chars.length;
+    cols.push(...Array<number>(n).fill(x));
+    widths.push(...Array<number>(n).fill(width));
+    coloured.push(...Array<boolean>(n).fill(!cell.isFgDefault()));
     text += chars;
   }
   text = text.trimEnd();

@@ -64,7 +64,7 @@ describe('output highlighting', () => {
   });
 
   it('colours where the text is, past wide characters', async () => {
-    const found = await matchesOf('日本 ERROR 10.0.0.1');
+    const found = await matchesOf('日本 🚀 ERROR 10.0.0.1');
     expect(found.map((m) => m.text).sort()).toEqual(['10.0.0.1', 'ERROR']);
   });
 
