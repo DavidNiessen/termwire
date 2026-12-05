@@ -3,7 +3,7 @@
 
 use core_model::{HostId, Millis};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 use std::str::FromStr;
 use uuid::Uuid;
@@ -79,41 +79,17 @@ pub struct LogMetadata {
     pub device_name: String,
 }
 
-/// Retention rules. Bookmarked logs are always kept and do not count toward
-/// `keep_per_host`; they do count toward `max_total_bytes`.
+/// Retention rules. Bookmarked logs are always kept and do not count toward `keep_last`;
+/// they do count toward `max_total_bytes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetentionPolicy {
-    /// Keep at most this many non-bookmarked logs per host. Logs without a saved host (local
-    /// terminals, serial consoles) are grouped by the device that recorded them and their label.
+    /// Keep at most this many logs that are not bookmarked: the most recently started ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keep_per_host: Option<usize>,
+    pub keep_last: Option<usize>,
     /// Delete the oldest non-bookmarked logs until the total size fits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_total_bytes: Option<u64>,
-}
-
-/// What `keep_per_host` counts logs by.
-#[derive(PartialEq, Eq, Hash)]
-enum Group<'a> {
-    Host(HostId),
-    /// A session without a saved host: on this device, under this label.
-    Unsaved {
-        device: &'a str,
-        label: &'a str,
-    },
-}
-
-impl<'a> Group<'a> {
-    fn of(m: &'a LogMetadata) -> Self {
-        m.host_id.map_or(
-            Self::Unsaved {
-                device: &m.device_name,
-                label: &m.host_label,
-            },
-            Self::Host,
-        )
-    }
 }
 
 /// Returns the ids of logs to delete under `policy`, oldest first. Deterministic: ties on
@@ -127,15 +103,14 @@ pub fn select_for_deletion(logs: &[LogMetadata], policy: &RetentionPolicy) -> Ve
     sorted.dedup_by_key(|m| m.id);
 
     let mut delete: HashSet<LogId> = HashSet::new();
-    if let Some(keep) = policy.keep_per_host {
-        let mut seen: HashMap<Group<'_>, usize> = HashMap::new();
-        for m in sorted.iter().filter(|m| !m.bookmarked) {
-            let n = seen.entry(Group::of(m)).or_insert(0);
-            *n += 1;
-            if *n > keep {
-                delete.insert(m.id);
-            }
-        }
+    if let Some(keep) = policy.keep_last {
+        delete.extend(
+            sorted
+                .iter()
+                .filter(|m| !m.bookmarked)
+                .skip(keep)
+                .map(|m| m.id),
+        );
     }
     if let Some(max) = policy.max_total_bytes {
         let mut total: u64 = sorted
@@ -186,51 +161,42 @@ mod tests {
     }
 
     #[test]
-    fn keep_n_per_host_skips_bookmarks() {
+    fn keep_last_keeps_the_newest_and_every_bookmark() {
         let a = Some(HostId::from_uuid(Uuid::from_u128(100)));
-        let b = Some(HostId::from_uuid(Uuid::from_u128(200)));
         let logs = vec![
             log(1, a, 1_000, 10, false),
             log(2, a, 2_000, 10, true),
-            log(3, a, 3_000, 10, false),
+            log(3, None, 3_000, 10, false),
             log(4, a, 4_000, 10, false),
-            log(5, b, 1_500, 10, false),
-            log(6, None, 1_000, 10, false),
-            log(7, None, 2_000, 10, false),
+            log(5, None, 5_000, 10, false),
+            log(6, None, 500, 10, true),
         ];
-        let policy = RetentionPolicy {
-            keep_per_host: Some(2),
+        let keep = |n| RetentionPolicy {
+            keep_last: Some(n),
             max_total_bytes: None,
         };
-        assert_eq!(select_for_deletion(&logs, &policy), [id(1)]);
-        let policy = RetentionPolicy {
-            keep_per_host: Some(1),
-            max_total_bytes: None,
-        };
-        assert_eq!(select_for_deletion(&logs, &policy), [id(1), id(6), id(3)]);
+        // Hosts do not matter: the newest logs are kept, wherever they were recorded.
+        assert_eq!(select_for_deletion(&logs, &keep(2)), [id(1), id(3)]);
+        assert_eq!(select_for_deletion(&logs, &keep(1)), [id(1), id(3), id(4)]);
+        // Bookmarks do not count toward the limit and are never deleted.
+        assert_eq!(
+            select_for_deletion(&logs, &keep(0)),
+            [id(1), id(3), id(4), id(5)]
+        );
+        assert!(select_for_deletion(&logs, &keep(4)).is_empty());
+        assert!(select_for_deletion(&logs, &keep(100)).is_empty());
     }
 
     #[test]
-    fn logs_without_a_host_are_grouped_by_device_and_label() {
-        let mut logs = vec![
-            log(1, None, 1_000, 10, false),
-            log(2, None, 2_000, 10, false),
-            log(3, None, 3_000, 10, false),
-            log(4, None, 4_000, 10, false),
-            log(5, None, 5_000, 10, false),
-        ];
-        logs[0].host_label = "zsh".into();
-        logs[1].host_label = "/dev/ttyUSB0".into();
-        logs[2].host_label = "zsh".into();
-        logs[3].host_label = "zsh".into();
-        logs[3].device_name = "desktop".into();
-        logs[4].host_label = "/dev/ttyUSB0".into();
+    fn both_limits_apply() {
+        let logs: Vec<LogMetadata> = (1..=5)
+            .map(|n| log(n, None, i64::try_from(n).unwrap() * 1_000, 100, false))
+            .collect();
         let policy = RetentionPolicy {
-            keep_per_host: Some(1),
-            max_total_bytes: None,
+            keep_last: Some(4),
+            max_total_bytes: Some(250),
         };
-        // A shell does not push out a serial console's log, nor one from another device.
-        assert_eq!(select_for_deletion(&logs, &policy), [id(1), id(2)]);
+        assert_eq!(select_for_deletion(&logs, &policy), [id(1), id(2), id(3)]);
     }
 
     #[test]
@@ -242,12 +208,12 @@ mod tests {
             log(4, None, 4_000, 100, false),
         ];
         let policy = RetentionPolicy {
-            keep_per_host: None,
+            keep_last: None,
             max_total_bytes: Some(250),
         };
         assert_eq!(select_for_deletion(&logs, &policy), [id(2), id(3)]);
         let policy = RetentionPolicy {
-            keep_per_host: None,
+            keep_last: None,
             max_total_bytes: Some(0),
         };
         // The bookmarked log survives even if the budget cannot be met.

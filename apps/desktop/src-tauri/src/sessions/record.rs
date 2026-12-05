@@ -10,14 +10,14 @@
 
 use crate::commands::complete::CompletionState;
 use crate::commands::logs::{
-    LOG_KEY_PURPOSE, LogState, device_name, load_index, log_path, logs_dir, notify_changed,
-    save_index, update_history,
+    LOG_KEY_PURPOSE, LogState, apply_retention, device_name, load_index, log_path, logs_dir,
+    notify_changed, save_index, update_history,
 };
 use crate::prefs::LoggingPrefs;
 use crate::state::AppState;
 use core_model::HostId;
 use parking_lot::Mutex;
-use session_log::{CastHeader, LogId, LogMetadata, LogWriter, RetentionPolicy, WriterOptions};
+use session_log::{CastHeader, LogId, LogMetadata, LogWriter, WriterOptions};
 use std::fs::File;
 use std::io::BufWriter;
 use std::sync::{Arc, Weak};
@@ -254,6 +254,8 @@ impl Inner {
         }
         let bytes = std::fs::metadata(log_path(&dir, self.id)).map_or(0, |m| m.len());
         let history = std::mem::take(&mut self.history);
+        let retention =
+            crate::prefs::load::<LoggingPrefs>(&self.app, crate::prefs::LOGGING).retention();
         let saved = state.with_vault(|v| {
             if had_log {
                 let mut idx = load_index(v)?;
@@ -266,23 +268,7 @@ impl Inner {
                     None => idx.logs.push(self.metadata(ended_at, bytes)),
                 }
                 logs.stop(self.id);
-                // Logs still being recorded are never deleted.
-                let recording = logs.recording();
-                let done: Vec<LogMetadata> = idx
-                    .logs
-                    .iter()
-                    .filter(|m| !recording.contains(&m.id))
-                    .cloned()
-                    .collect();
-                let policy = RetentionPolicy {
-                    keep_per_host: Some(1),
-                    max_total_bytes: Some(1024 * 1024 * 1024),
-                };
-                let delete = session_log::select_for_deletion(&done, &policy);
-                for id in &delete {
-                    let _ = std::fs::remove_file(log_path(&dir, *id));
-                }
-                idx.logs.retain(|m| !delete.contains(&m.id));
+                apply_retention(&mut idx, &dir, &logs.recording(), &retention);
                 save_index(v, &idx)?;
             }
             if !history.is_empty() {

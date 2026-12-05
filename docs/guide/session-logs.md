@@ -13,7 +13,7 @@ Session logging is on by default. Open **Logs** in the vault to browse them.
 
 - **Find something a command printed:** **Search logs** searches all sessions; open a log and use **Search in log** to search inside it.
 - **Watch a session again:** open the log and choose **Replay**; **Pause** stops it at any point.
-- **Keep a log for good:** **Keep this log** (bookmark it), optionally with a comment. Otherwise only the most recent session per host is kept; see [Retention](#retention).
+- **Keep a log for good:** **Keep this log** (bookmark it), optionally with a comment. Otherwise only the most recent logs are kept; see [Retention](#retention).
 - **Share a log:** **Export as .cast (secrets masked)**; see [Export](#export).
 - **Turn logging off or on:** **Settings → Security → Record session logs**. The switch applies to sessions you open afterwards.
 
@@ -24,9 +24,10 @@ Session logging is on by default. Open **Logs** in the vault to browse them.
 
 ## Retention
 
-- The **most recent session per host** is kept; older ones are deleted when a new session ends. Sessions without a saved host (local terminals, serial consoles, quick connections) count per device and name: each terminal profile, serial port or address keeps its own latest log.
-- **Bookmark** a log (**Keep this log**), optionally with a comment, to keep it permanently.
-- The total size of all logs is capped at 1 GB; the oldest unbookmarked logs go first.
+- The **100 most recent logs** are kept, whatever host or terminal they were recorded in; older ones are deleted when a session ends. Change the number under **Settings → Security → Logs to keep**.
+- **Bookmark** a log (**Keep this log**), optionally with a comment, to keep it permanently. Bookmarked logs do not count toward the number.
+- All logs together may take up **1024 MiB**; above that, the oldest logs that are not bookmarked are deleted when a session ends. Change it under **Settings → Security → Space for logs**.
+- A session that is still running is never deleted. A lower limit applies when the next session ends.
 
 Log metadata (host, time, size, device, bookmark) is stored in the vault. The log files themselves stay on the device that recorded them.
 

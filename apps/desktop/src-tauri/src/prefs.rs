@@ -71,11 +71,35 @@ impl Default for TerminalPrefs {
 #[serde(rename_all = "camelCase", default)]
 pub struct LoggingPrefs {
     pub enabled: bool,
+    /// How many logs to keep that are not bookmarked (the most recent ones).
+    pub keep_count: u32,
+    /// The most all logs together may take up, in MiB.
+    pub max_size_mb: u32,
 }
 
 impl Default for LoggingPrefs {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            keep_count: 100,
+            max_size_mb: 1024,
+        }
+    }
+}
+
+impl LoggingPrefs {
+    /// Range of [`Self::keep_count`] (as the settings offer it).
+    pub const KEEP_COUNT: std::ops::RangeInclusive<u32> = 1..=10_000;
+    /// Range of [`Self::max_size_mb`] (10 MiB to 1 TiB).
+    pub const MAX_SIZE_MB: std::ops::RangeInclusive<u32> = 10..=1_048_576;
+
+    /// What to delete when a session ends, with the numbers brought into range.
+    pub fn retention(&self) -> session_log::RetentionPolicy {
+        let clamp = |v: u32, r: &std::ops::RangeInclusive<u32>| v.clamp(*r.start(), *r.end());
+        session_log::RetentionPolicy {
+            keep_last: Some(clamp(self.keep_count, &Self::KEEP_COUNT) as usize),
+            max_total_bytes: Some(u64::from(clamp(self.max_size_mb, &Self::MAX_SIZE_MB)) << 20),
+        }
     }
 }
 
@@ -134,6 +158,19 @@ mod tests {
         assert!(s.lock_on_screen_lock);
         let l: LoggingPrefs = parse(Some(json!({ "enabled": false })));
         assert!(!l.enabled);
+        assert_eq!(l.keep_count, 100);
+        assert_eq!(l.max_size_mb, 1024);
+    }
+
+    #[test]
+    fn log_retention_comes_from_the_settings_in_range() {
+        let r = LoggingPrefs::default().retention();
+        assert_eq!(r.keep_last, Some(100));
+        assert_eq!(r.max_total_bytes, Some(1024 * 1024 * 1024));
+        let l: LoggingPrefs = parse(Some(json!({ "keepCount": 0, "maxSizeMb": 5_000_000 })));
+        let r = l.retention();
+        assert_eq!(r.keep_last, Some(1));
+        assert_eq!(r.max_total_bytes, Some(1_048_576 << 20));
     }
 
     #[test]

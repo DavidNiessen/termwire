@@ -194,6 +194,30 @@ pub fn reconcile_index(
     changed
 }
 
+/// Deletes the logs `policy` does not keep, from `index` and from `dir`. Logs being recorded
+/// (`recording`) are neither deleted nor counted. Returns how many were deleted.
+pub fn apply_retention(
+    index: &mut LogIndex,
+    dir: &Path,
+    recording: &HashSet<LogId>,
+    policy: &session_log::RetentionPolicy,
+) -> usize {
+    let done: Vec<LogMetadata> = index
+        .logs
+        .iter()
+        .filter(|m| !recording.contains(&m.id))
+        .cloned()
+        .collect();
+    let delete: HashSet<LogId> = session_log::select_for_deletion(&done, policy)
+        .into_iter()
+        .collect();
+    for id in &delete {
+        let _ = std::fs::remove_file(log_path(dir, *id));
+    }
+    index.logs.retain(|m| !delete.contains(&m.id));
+    delete.len()
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct LogIndex {
     pub logs: Vec<LogMetadata>,
@@ -715,6 +739,39 @@ mod tests {
             Some(&key),
             "laptop"
         ));
+    }
+
+    #[test]
+    fn retention_deletes_files_but_not_logs_being_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = vault::SymmetricKey::generate().unwrap();
+        let ids: Vec<LogId> = (0..4)
+            .map(|_| write_log(dir.path(), &key, "pwsh", true))
+            .collect();
+        let mut idx = LogIndex {
+            logs: ids
+                .iter()
+                .zip(1..)
+                .map(|(id, n)| LogMetadata {
+                    started_at: n * 1_000,
+                    ..meta(*id, Some(n * 1_000 + 500))
+                })
+                .collect(),
+        };
+        // The oldest is still being recorded (a long session): it stays and does not count.
+        let recording = HashSet::from([ids[0]]);
+        let policy = session_log::RetentionPolicy {
+            keep_last: Some(2),
+            max_total_bytes: None,
+        };
+        assert_eq!(
+            apply_retention(&mut idx, dir.path(), &recording, &policy),
+            1
+        );
+        let left: Vec<LogId> = idx.logs.iter().map(|m| m.id).collect();
+        assert_eq!(left, [ids[0], ids[2], ids[3]]);
+        assert!(!log_path(dir.path(), ids[1]).exists());
+        assert!(log_path(dir.path(), ids[0]).exists());
     }
 
     #[test]
