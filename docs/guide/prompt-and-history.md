@@ -49,19 +49,19 @@ The Termwire prompt works in bash, zsh, fish and PowerShell; cmd keeps its own p
 
 ## Command history
 
-Press <kbd>↑</kbd> at an empty prompt and the commands you ran open in a list right at the prompt: above it when the prompt is at the bottom of the pane, with the most recent command nearest to it and already chosen.
+Press <kbd>↑</kbd> at an empty prompt and your last command is on the prompt at once, as the shell's own <kbd>↑</kbd> puts it there, while the commands you ran open in a list right at the prompt: above it when the prompt is at the bottom of the pane, with the most recent command nearest to it and already chosen. Whichever command you choose in the list is the one on the prompt.
 
-| Keys                               | What they do                                                         |
-| ---------------------------------- | -------------------------------------------------------------------- |
-| <kbd>↑</kbd> / <kbd>↓</kbd>        | Older / newer command (<kbd>↓</kbd> past the newest closes the list) |
-| Typing                             | Filters the list: words in any order and fuzzy abbreviations         |
-| <kbd>Enter</kbd> or <kbd>Tab</kbd> | Puts the command on the prompt; press <kbd>Enter</kbd> again to run  |
-| <kbd>Mod</kbd>+<kbd>Enter</kbd>    | Runs the command at once                                             |
-| <kbd>Shift</kbd>+<kbd>Delete</kbd> | Removes the command from the history                                 |
-| <kbd>Esc</kbd>                     | Closes the list and leaves the prompt as it was                      |
+| Keys                               | What they do                                                                        |
+| ---------------------------------- | ----------------------------------------------------------------------------------- |
+| <kbd>↑</kbd> / <kbd>↓</kbd>        | Older / newer command (<kbd>↓</kbd> past the newest puts the prompt back as it was) |
+| Typing                             | Filters the list: words in any order and fuzzy abbreviations                        |
+| <kbd>Enter</kbd>                   | Runs the command                                                                    |
+| <kbd>Tab</kbd>                     | Keeps the command on the prompt and closes the list, to change it before you run it |
+| <kbd>Shift</kbd>+<kbd>Delete</kbd> | Removes the command from the history                                                |
+| <kbd>Esc</kbd>                     | Closes the list and puts the prompt back as it was                                  |
 
-- Clicking a command puts it on the prompt too.
-- <kbd>Ctrl</kbd>+<kbd>R</kbd> opens the same list, filtered by what you have typed.
+- Clicking a command keeps it on the prompt too, as does clicking into the terminal.
+- <kbd>Ctrl</kbd>+<kbd>R</kbd> opens the same list, filtered by what you have typed, but leaves the prompt alone until you choose: <kbd>Enter</kbd> or <kbd>Tab</kbd> puts the command on the prompt (press <kbd>Enter</kbd> again to run it), <kbd>Mod</kbd>+<kbd>Enter</kbd> runs it at once and <kbd>Esc</kbd> leaves the prompt as it was.
 - The list stays small (eight commands at a time, never more than about two fifths of the pane) and scrolls: keep pressing <kbd>↑</kbd> or scroll with the wheel to go back through all of the history, older commands loading as you get to them.
 - Next to a command you see when it last ran, its exit status when it failed (✗) and the folder it ran in when that is not the one you are in.
 

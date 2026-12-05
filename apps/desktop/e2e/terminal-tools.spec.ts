@@ -206,9 +206,11 @@ test('↑ at an empty prompt opens the command history above it', async ({ page,
   await expect.poll(() => promptLine(page)).toBe('');
 
   // At an empty prompt it opens the history above the prompt (pinned to the bottom), the
-  // newest command nearest to it and chosen, then the older ones and the host's history.
+  // newest command nearest to it and chosen, then the older ones and the host's history. The
+  // chosen command is on the prompt at once, as the shell's ↑ puts it there.
   await page.keyboard.press('ArrowUp');
   await expect(popup).toBeVisible();
+  await expect.poll(() => promptLine(page)).toBe('echo beta');
   await expect(popup).toHaveAttribute('data-placement', 'above');
   // Right above the line typed on, the last of the prompt.
   const list = await popup.boundingBox();
@@ -226,31 +228,49 @@ test('↑ at an empty prompt opens the command history above it', async ({ page,
   await expect(options.filter({ hasText: 'systemctl status nginx' })).toHaveCount(1);
   await page.screenshot({ path: 'test-results/history-popup.png' });
 
-  // ↑ goes to older commands, ↓ back to newer ones.
+  // ↑ goes to older commands, ↓ back to newer ones, the chosen one on the prompt.
   await page.keyboard.press('ArrowUp');
   await expect(options.nth(-2)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => promptLine(page)).toBe('false');
   await page.keyboard.press('ArrowUp');
   await expect(options.nth(-3)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => promptLine(page)).toBe('echo alpha');
   await page.keyboard.press('ArrowDown');
   await expect(options.nth(-2)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => promptLine(page)).toBe('false');
 
-  // Esc closes it and leaves the prompt as it was.
+  // Esc closes it and puts the prompt back as it was.
   await page.keyboard.press('Escape');
   await expect(popup).toBeHidden();
   await expect.poll(() => promptLine(page)).toBe('');
+  // So does ↓ past the newest command.
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => promptLine(page)).toBe('echo beta');
+  await page.keyboard.press('ArrowDown');
+  await expect(popup).toBeHidden();
+  await expect.poll(() => promptLine(page)).toBe('');
+  // Tab closes it with the command left on the prompt, to change it before it runs.
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Tab');
+  await expect(popup).toBeHidden();
+  await expect.poll(() => promptLine(page)).toBe('false');
+  await page.keyboard.type(' x');
+  await expect.poll(() => promptLine(page)).toBe('false x');
+  await page.keyboard.press('Control+u');
+  await expect.poll(() => promptLine(page)).toBe('');
 
-  // Typing filters it, highlighting the matching letters.
+  // Typing filters it, highlighting the matching letters; the best match is on the prompt.
   await page.keyboard.press('ArrowUp');
   await expect(popup).toBeVisible();
   await page.keyboard.type('alp');
   await expect(options).toHaveCount(1);
   await expect(options.first()).toContainText('echo alpha');
   await expect(options.first().locator('mark')).toHaveText('alp');
-  // Enter puts it on the prompt; a second Enter runs it.
+  await expect.poll(() => promptLine(page)).toBe('echo alpha');
+  // Enter runs it.
   await page.keyboard.press('Enter');
   await expect(popup).toBeHidden();
-  await expect.poll(() => promptLine(page)).toBe('echo alpha');
-  await page.keyboard.press('Enter');
   await expect(cards.filter({ hasText: 'echo alpha' })).toHaveCount(2);
   await expect.poll(() => promptLine(page)).toBe('');
 
@@ -261,14 +281,18 @@ test('↑ at an empty prompt opens the command history above it', async ({ page,
   await page.keyboard.press('Shift+Delete');
   await expect(options).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect.poll(() => promptLine(page)).toBe('');
 
-  // Ctrl+R opens it too, filtered by what is on the prompt.
+  // Ctrl+R opens it too, filtered by what is on the prompt, which it leaves alone until a
+  // command is chosen.
   await page.keyboard.type('echo');
   await page.keyboard.press('Control+r');
   await expect(popup).toBeVisible();
   await expect(popup.getByRole('combobox')).toHaveValue('echo');
   await expect(options).toHaveText([/echo beta/, /echo alpha/]);
+  await expect.poll(() => promptLine(page)).toBe('echo');
   await page.keyboard.press('ArrowUp');
+  await expect.poll(() => promptLine(page)).toBe('echo');
   await page.keyboard.press('Tab');
   await expect(popup).toBeHidden();
   await expect.poll(() => promptLine(page)).toBe('echo beta');

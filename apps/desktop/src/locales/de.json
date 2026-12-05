@@ -731,7 +731,7 @@
     "ghostText": "Inline-Vorschlag aus dem Verlauf",
     "ghostTextHint": "Zeigt den Rest eines passenden Befehls in Grau; → oder Ende übernimmt ihn, Strg+→ (⌥→ unter macOS) ein Wort.",
     "historyOnArrowUp": "↑ öffnet den Verlauf",
-    "historyOnArrowUpHint": "↑ an einer leeren Eingabe listet die ausgeführten Befehle auf: Tippen filtert, Enter setzt einen in die Eingabe. Aus geht ↑ an die Shell. Strg+R öffnet die Liste in jedem Fall.",
+    "historyOnArrowUpHint": "↑ an einer leeren Eingabe setzt deinen letzten Befehl in die Eingabe und listet die davor auf: ↑ und ↓ oder Tippen wählen einen anderen, Enter führt ihn aus, Esc stellt die Eingabe wieder her. Aus geht ↑ an die Shell. Strg+R öffnet die Liste in jedem Fall.",
     "syntaxHighlight": "Befehlszeile hervorheben",
     "syntaxHighlightHint": "Färbt Befehle, Unterbefehle, Optionen und Variablen beim Tippen in den Farben deines Terminal-Themes; nicht installierte Befehle werden rot gestrichelt unterstrichen. Benötigt die Shell-Integration.",
     "commandBlocks": "Befehlsblöcke",
@@ -1321,7 +1321,8 @@
       "count_other": "{{count}} Befehle",
       "noMatch": "Keine passenden Befehle",
       "failed": "Exit-Status {{code}}",
-      "hint": "↵ oder Tab zum Einfügen (↵ erneut führt aus) · {{run}} führt aus · ⇧Entf entfernt · Esc schließt"
+      "hint": "↵ oder Tab zum Einfügen (↵ erneut führt aus) · {{run}} führt aus · ⇧Entf entfernt · Esc schließt",
+      "hintBrowse": "↵ führt aus · Tab behält · ⇧Entf entfernt · Esc stellt die Eingabe wieder her"
     },
     "ai": {
       "title": "KI nach einem Befehl fragen",
