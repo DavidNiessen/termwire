@@ -483,8 +483,8 @@ describe('attachPromptEditor', () => {
   const F10 = '\x1b[21;8~';
   const F12 = '\x1b[24;8~';
   /**
-   * The command in what was sent to put it into PowerShell's line: F10, data keys only (two for
-   * each UTF-8 byte), F12.
+   * The command in what was sent to put it into PowerShell's line: F10, data keys only (its
+   * length in bytes as 8, then two for each UTF-8 byte), F12.
    */
   const putText = (sent: string | undefined): string => {
     expect(sent?.startsWith(F10)).toBe(true);
@@ -494,9 +494,11 @@ describe('attachPromptEditor', () => {
     expect(keys.join('')).toBe((sent ?? '').slice(F10.length, -F12.length));
     const nibbles = keys.map((k) => KEY_SETS.ps.data.indexOf(k));
     expect(nibbles.every((n) => n >= 0)).toBe(true);
-    const bytes = new Uint8Array(nibbles.length / 2);
+    const length = nibbles.slice(0, 8).reduce((v, n) => v * 16 + n, 0);
+    expect(nibbles).toHaveLength(8 + 2 * length);
+    const bytes = new Uint8Array(length);
     for (let i = 0; i < bytes.length; i++)
-      bytes[i] = (nibbles[2 * i] ?? 0) * 16 + (nibbles[2 * i + 1] ?? 0);
+      bytes[i] = (nibbles[8 + 2 * i] ?? 0) * 16 + (nibbles[9 + 2 * i] ?? 0);
     return new TextDecoder().decode(bytes);
   };
 
@@ -603,7 +605,7 @@ describe('attachPromptEditor', () => {
     await settle();
     editor.input('\r');
     await settle();
-    expect(sent).toEqual([`${F10}${F12}`]);
+    expect(sent).toHaveLength(1);
     expect(putText(sent[0])).toBe('');
     expect(editor.state()).toBe('submitted');
   });
@@ -624,6 +626,60 @@ describe('attachPromptEditor', () => {
     await settle();
     expect(editor.state()).toBe('editing');
     expect(editor.line()).toEqual({ text: 'dir', cursor: 3 });
+  });
+
+  it('sends PowerShell a long command in parts, each once the one before came', async () => {
+    const { editor, sent } = setup();
+    editor.write(PS_PROMPT);
+    await settle();
+    // 8 + 2 * 200 data keys: four parts of 128 at most.
+    const long = `echo ${'x'.repeat(195)}`;
+    editor.input(`${long}\r`);
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.length).toBeLessThan(1024);
+    // Typed meanwhile: held, to go after the command.
+    expect(editor.input('ab')).toBe(true);
+    // Not the session's nonce, or not the count due: nothing more goes.
+    editor.write(OSC(`633;P;Got=forged;128`));
+    editor.write(OSC(`633;P;Got=${NONCE};256`));
+    await settle();
+    expect(sent).toHaveLength(1);
+    for (const count of [128, 256, 384]) {
+      editor.write(OSC(`633;P;Got=${NONCE};${String(count)}`));
+      await settle();
+    }
+    expect(sent).toHaveLength(5);
+    for (const part of sent.slice(0, 4)) expect(part.length).toBeLessThan(1024);
+    expect(putText(sent.slice(0, 4).join(''))).toBe(long);
+    expect(sent[4]).toBe('ab');
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('gives a long command back to edit when PowerShell does not say a part came, and runs nothing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { editor, sent } = setup();
+      editor.write(PS_PROMPT);
+      await settle();
+      const long = `echo ${'x'.repeat(195)}`;
+      editor.input(`${long}\r`);
+      await settle();
+      expect(sent).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(6000);
+      await settle();
+      // The line emptied (what came of it dropped), the key that runs it never sent.
+      expect(sent).toEqual([sent[0], F10]);
+      expect(sent.join('').endsWith(F12)).toBe(false);
+      expect(editor.state()).toBe('editing');
+      expect(editor.line()).toEqual({ text: long, cursor: long.length });
+      // A late acknowledgement sends nothing.
+      editor.write(OSC(`633;P;Got=${NONCE};128`));
+      await settle();
+      expect(sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('runs the next line typed into PowerShell’s line before it gave a command back with it', async () => {

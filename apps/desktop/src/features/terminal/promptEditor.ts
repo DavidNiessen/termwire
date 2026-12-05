@@ -28,10 +28,10 @@
  */
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
-import { unescapeCommand } from './blocks';
 import { programHidesCaret } from './blockView/caret';
-import { commandKeys, parseKeys, type IntegrationKeys } from './integrationKeys';
+import { commandParts, parseKeys, PUT_PART, type IntegrationKeys } from './integrationKeys';
 import { LineEditor, sanitize } from './lineEditor';
+import { unescape633 } from './shellDialect';
 
 /**
  * What the terminal answers a program with (where the cursor is, what it is), not keys: it goes
@@ -47,6 +47,12 @@ const REPORT =
  * without it (it is still taken when it comes later).
  */
 const TAKE_MS = 5000;
+
+/**
+ * How long the shell's acknowledgement of a part of a command is waited for (see
+ * `commandParts`): without it, the command is given back to edit, and nothing is run.
+ */
+const PART_MS = 5000;
 
 /**
  * Where the shell is:
@@ -182,7 +188,7 @@ interface Spot {
 type Piece =
   | { text: string }
   | { mark: 'A' | 'B' | 'C' | 'D' | 'P'; raw: string }
-  | { mark: 'editor' | 'line' | 'keys'; raw: string; value: string };
+  | { mark: 'editor' | 'line' | 'keys' | 'got'; raw: string; value: string };
 
 // eslint-disable-next-line no-control-regex
 const MARK = /\x1b\](133|633);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
@@ -225,6 +231,7 @@ function markOf(code: string, body: string, raw: string): Piece | null {
   if (body.startsWith('P;Editor=')) return { mark: 'editor', raw, value: body.slice(9) };
   if (body.startsWith('P;Line=')) return { mark: 'line', raw, value: body.slice(7) };
   if (body.startsWith('P;Keys=')) return { mark: 'keys', raw, value: body.slice(7) };
+  if (body.startsWith('P;Got=')) return { mark: 'got', raw, value: body.slice(6) };
   return null;
 }
 
@@ -283,6 +290,34 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   /** Keys typed while the shell's line is waited for. */
   let queued = '';
   let takeTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * A command going to the shell in parts (see `commandParts`): the parts still to send, the
+   * data keys the shell acknowledges next, and what is held for the shell meanwhile (keys typed
+   * go after the command, as they would after one sent at once).
+   */
+  let sending: {
+    text: string;
+    parts: string[];
+    next: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+  let sendHeld = '';
+  /** Commands sent while one still goes in parts: they follow it. */
+  let nextCommands: string[] = [];
+  const toShell = (data: string) => {
+    if (sending) sendHeld += data;
+    else deps.send(data);
+  };
+  const endSending = () => {
+    if (!sending) return;
+    clearTimeout(sending.timer);
+    sending = null;
+    const held = sendHeld;
+    sendHeld = '';
+    if (held) toShell(held);
+    const next = nextCommands.shift();
+    if (next !== undefined) sendCommand(next);
+  };
   /**
    * The command sent last, and where its prompt started: when the shell asks for more of it
    * (a quote left open, `open`), it is given up, its rows go, and it is edited on.
@@ -604,7 +639,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             // The shell asks for more of the command (a quote left open): it is given up.
             if (sent && !sent.open) {
               sent.open = true;
-              deps.send('\x03');
+              toShell('\x03');
             }
             break;
           }
@@ -666,11 +701,18 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           const nonce = deps.nonce();
           const [from, escaped, flag] = p.value.split(';');
           if (!nonce || from !== nonce || escaped === undefined) break;
-          const taken = sanitize(unescapeCommand(escaped));
+          const taken = sanitize(unescape633(escaped));
           if (flag === 'run') ranInShell(taken);
           else if (flag === 'open') await reopen(`${taken}\n`);
           else if (flag === 'lost') await reopen(sent?.text ?? '');
           else if (flag === undefined) await took(taken);
+          break;
+        }
+        case 'got': {
+          // A part of the command came (`commandParts`), with the nonce.
+          const nonce = deps.nonce();
+          const [from, count] = p.value.split(';');
+          if (nonce && from === nonce && count && /^\d{1,9}$/.test(count)) gotPart(Number(count));
           break;
         }
       }
@@ -701,7 +743,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     typedAhead = false;
     state = 'taking';
     awaitingTake = true;
-    deps.send(keys.take);
+    toShell(keys.take);
     takeTimer = setTimeout(() => {
       takeTimer = null;
       enqueue(async () => {
@@ -715,9 +757,47 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     }, TAKE_MS);
   };
 
-  /** Sends `text` to the shell to run (its line emptied first). */
+  /** Sends `text` to the shell to run (its line emptied first), in parts where it needs them. */
   const sendCommand = (text: string) => {
-    if (keys) deps.send(commandKeys(keys, text, term.modes.bracketedPasteMode));
+    if (!keys) return;
+    if (sending) {
+      nextCommands.push(text);
+      return;
+    }
+    const [first = '', ...parts] = commandParts(keys, text, term.modes.bracketedPasteMode);
+    toShell(first);
+    if (parts.length > 0) sending = { text, parts, next: PUT_PART, timer: partTimer() };
+  };
+
+  /**
+   * The shell did not acknowledge a part of the command: what came of it is dropped (the line
+   * emptied), and the command is edited again; nothing runs.
+   */
+  const partTimer = () =>
+    setTimeout(() => {
+      enqueue(async () => {
+        if (!sending) return;
+        const { text } = sending;
+        // Nothing runs after a command that did not.
+        nextCommands = [];
+        if (keys) deps.send(keys.clear);
+        endSending();
+        await reopen(text);
+      });
+    }, PART_MS);
+
+  /** The shell acknowledged `count` data keys of the command: the next part goes. */
+  const gotPart = (count: number) => {
+    if (!sending || count !== sending.next) return;
+    const part = sending.parts.shift();
+    if (part !== undefined) deps.send(part);
+    if (sending.parts.length === 0) {
+      endSending();
+      return;
+    }
+    clearTimeout(sending.timer);
+    sending.next += PUT_PART;
+    sending.timer = partTimer();
   };
 
   /**
@@ -749,7 +829,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (held) {
       // Typed ahead again, in the order typed, for the prompt after the command sent.
       typedAhead = true;
-      deps.send(held);
+      toShell(held);
     }
   };
 
@@ -853,8 +933,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     }
     for (const a of editor.feed(data)) {
       if (a.type === 'submit') submit(a.text);
-      if (a.type === 'eof') deps.send('\x04');
-      else if (a.type === 'clear') deps.send('\x0c');
+      if (a.type === 'eof') toShell('\x04');
+      else if (a.type === 'clear') toShell('\x0c');
       if (a.type === 'submit' || a.type === 'eof') {
         // Keys after Enter (several lines run in turn): edited on if the line was empty, else
         // for the command or the next prompt, as typed ahead.
@@ -862,7 +942,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         if (state === 'editing' && a.type === 'submit') handleKeys(a.rest);
         else {
           typedAhead = true;
-          deps.send(a.rest);
+          toShell(a.rest);
         }
         return;
       }
@@ -902,8 +982,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         return true;
       }
       if (state !== 'editing') {
-        // For the command running, or ahead into the shell's line (taken at its prompt).
+        // For the command running, or ahead into the shell's line (taken at its prompt); after
+        // the command, while it still goes in parts.
         typedAhead = true;
+        if (sending) {
+          sendHeld += data;
+          return true;
+        }
         return false;
       }
       if (data === '\t') {
@@ -979,6 +1064,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     end: () => {
       if (takeTimer) clearTimeout(takeTimer);
       takeTimer = null;
+      if (sending) clearTimeout(sending.timer);
+      sending = null;
+      sendHeld = '';
+      nextCommands = [];
       state = 'idle';
       reported = false;
       // The next session's shell reports its own.
@@ -1005,6 +1094,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     dispose: () => {
       disposed = true;
       if (takeTimer) clearTimeout(takeTimer);
+      if (sending) clearTimeout(sending.timer);
       for (const d of disposables) d.dispose();
       drop(promptAt);
       drop(inputAt);

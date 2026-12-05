@@ -132,12 +132,36 @@ export function outputKeys(keys: IntegrationKeys, id: string): string | null {
 }
 
 /**
- * What runs `text` (the shell's line emptied first): as data keys where the shell's editor has
- * no bracketed paste (`put`), else pasted (`bracketed`: the terminal's bracketed paste mode is
- * on) or typed, its line breaks as the key the scripts bind to a new line in the command.
+ * Data keys of a command go in parts of this many, each sent once the shell acknowledged the one
+ * before (`OSC 633;P;Got=<nonce>;<keys so far>`): .NET on Linux and macOS reads 1024 bytes of
+ * keys at a time, and a key cut off there would be taken for keys of its own (typed into the
+ * line). A part is under 1024 bytes with the key before or after it.
  */
-export function commandKeys(keys: IntegrationKeys, text: string, bracketed: boolean): string {
-  if (keys.put) return `${keys.clear}${textKeys(keys, text)}${keys.accept}`;
+export const PUT_PART = 128;
+
+/**
+ * What runs `text` (the shell's line emptied first), in the parts to send: one, pasted
+ * (`bracketed`: the terminal's bracketed paste mode is on) or typed, its line breaks as the key
+ * the scripts bind to a new line in the command; or, where the shell's editor has no bracketed
+ * paste (`put`), as data keys (its length in bytes as 8 half bytes, then its UTF-8 bytes) in
+ * parts of [`PUT_PART`]. The shell runs the command only if all of it came.
+ */
+export function commandParts(keys: IntegrationKeys, text: string, bracketed: boolean): string[] {
+  if (keys.put) {
+    const bytes = new TextEncoder().encode(text);
+    const nibbles = Array.from({ length: 8 }, (_, i) => (bytes.length >>> (28 - 4 * i)) & 15);
+    for (const b of bytes) nibbles.push(b >> 4, b & 15);
+    const parts: string[] = [];
+    for (let at = 0; at < nibbles.length; at += PUT_PART) {
+      parts.push(nibbleKeys(keys, nibbles.slice(at, at + PUT_PART)));
+    }
+    parts[0] = `${keys.clear}${parts[0] ?? ''}`;
+    // The last part ends with the key that runs it, or is that key alone (a whole last part was
+    // acknowledged first, as the others).
+    if (nibbles.length % PUT_PART) parts[parts.length - 1] += keys.accept;
+    else parts.push(keys.accept);
+    return parts;
+  }
   const body = bracketed ? `\x1b[200~${text}\x1b[201~` : text.replace(/\n/g, NEWLINE_KEY);
-  return `${keys.clear}${body}${keys.accept}`;
+  return [`${keys.clear}${body}${keys.accept}`];
 }

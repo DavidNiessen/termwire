@@ -4,13 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   byteKeys,
-  commandKeys,
+  commandParts,
   idKeys,
   KEY_SETS,
   outputKeys,
   parseKeys,
   stopKeys,
   textKeys,
+  PUT_PART,
   type IntegrationKeys,
 } from './integrationKeys';
 import { NEWLINE_KEY } from './keys';
@@ -99,14 +100,44 @@ describe('integration keys', () => {
   });
 
   it('sends a command pasted, typed or as data keys, between the keys that empty and run the line', () => {
-    expect(commandKeys(csi, 'ls\npwd', true)).toBe(
+    expect(commandParts(csi, 'ls\npwd', true)).toEqual([
       `${csi.clear}\x1b[200~ls\npwd\x1b[201~${csi.accept}`,
-    );
-    expect(commandKeys(csi, 'ls\npwd', false)).toBe(`${csi.clear}ls${NEWLINE_KEY}pwd${csi.accept}`);
-    expect(commandKeys(f, 'ls', true)).toBe(`${f.clear}\x1b[200~ls\x1b[201~${f.accept}`);
-    // PowerShell's editor has no bracketed paste: data keys, whatever the terminal's mode.
-    const sent = commandKeys(ps, 'ls', true);
-    expect(nibbles(ps, sent.slice(ps.clear.length, -ps.accept.length))).toEqual([6, 12, 7, 3]);
+    ]);
+    expect(commandParts(csi, 'ls\npwd', false)).toEqual([
+      `${csi.clear}ls${NEWLINE_KEY}pwd${csi.accept}`,
+    ]);
+    expect(commandParts(f, 'ls', true)).toEqual([`${f.clear}\x1b[200~ls\x1b[201~${f.accept}`]);
+    // PowerShell's editor has no bracketed paste: data keys, whatever the terminal's mode, its
+    // length in bytes first.
+    const [sent = '', ...more] = commandParts(ps, 'ls', true);
+    expect(more).toEqual([]);
+    expect(nibbles(ps, sent.slice(ps.clear.length, -ps.accept.length))).toEqual([
+      0, 0, 0, 0, 0, 0, 0, 2, 6, 12, 7, 3,
+    ]);
     expect(sent.startsWith(ps.clear) && sent.endsWith(ps.accept)).toBe(true);
+    expect(
+      nibbles(ps, (commandParts(ps, '', false)[0] ?? '').slice(ps.clear.length, -ps.accept.length)),
+    ).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it('sends a long command in parts each under the 1024 bytes .NET reads at a time', () => {
+    const text = `Write-Output "${'é'.repeat(100)}"`;
+    const parts = commandParts(ps, text, false);
+    const bytes = new TextEncoder().encode(text).length;
+    // 8 half bytes of length, 2 per byte: 416 data keys in parts of 128.
+    expect(parts).toHaveLength(Math.ceil((8 + 2 * bytes) / PUT_PART));
+    for (const part of parts) expect(part.length).toBeLessThan(1024);
+    expect(parts[0]?.startsWith(ps.clear)).toBe(true);
+    expect(parts.at(-1)?.endsWith(ps.accept)).toBe(true);
+    // Whole parts in between: no key cut, nothing but data keys.
+    const body = parts.join('').slice(ps.clear.length, -ps.accept.length);
+    expect(nibbles(ps, body)).toHaveLength(8 + 2 * bytes);
+    for (const part of parts.slice(1, -1)) expect(nibbles(ps, part)).toHaveLength(PUT_PART);
+    // Exactly whole parts: the key that runs the command goes on its own, after the last is
+    // acknowledged.
+    const even = 'x'.repeat((PUT_PART * 2 - 8) / 2);
+    const evenParts = commandParts(ps, even, false);
+    expect(evenParts).toHaveLength(3);
+    expect(evenParts[2]).toBe(ps.accept);
   });
 });

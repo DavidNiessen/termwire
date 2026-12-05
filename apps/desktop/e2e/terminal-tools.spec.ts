@@ -1641,20 +1641,24 @@ async function playPwsh(page: Page) {
     const reading = `${OSC('633;P;User=you')}${OSC('633;P;Git=main')}${ESC}[6n`;
     write(`\r\n${prompt(null)}${reading}`);
     let line = '';
-    // The command put into the line: the half bytes of its UTF-8 bytes, as data keys
-    // (Ctrl+Alt+F5 to F12 for 0 to 7, Alt+Shift+F5 to F12 for 8 to 15).
+    // The command put into the line: its length in bytes (8 half bytes), then the half bytes of
+    // its UTF-8 bytes, as data keys (Ctrl+Alt+F5 to F12 for 0 to 7, Alt+Shift+F5 to F12 for 8 to
+    // 15), 128 keys at a time, each part acknowledged.
     let put: number[] | null = null;
     const fkeys = [15, 17, 18, 19, 20, 21, 23, 24];
     const data = [
       ...fkeys.map((c) => `${ESC}[${String(c)};7~`),
       ...fkeys.map((c) => `${ESC}[${String(c)};4~`),
     ];
-    const decode = (nibbles: number[]) =>
-      new TextDecoder().decode(
-        new Uint8Array(nibbles.length / 2).map(
-          (_, i) => (nibbles[2 * i] ?? 0) * 16 + (nibbles[2 * i + 1] ?? 0),
+    const decode = (nibbles: number[]) => {
+      const length = nibbles.slice(0, 8).reduce((v, n) => v * 16 + n, 0);
+      if (nibbles.length !== 8 + 2 * length) return null;
+      return new TextDecoder().decode(
+        new Uint8Array(length).map(
+          (_, i) => (nibbles[8 + 2 * i] ?? 0) * 16 + (nibbles[9 + 2 * i] ?? 0),
         ),
       );
+    };
     // eslint-disable-next-line no-control-regex
     const split = (sent: string) => sent.match(/\x1b\[\d+;\d+[~R]|[\s\S]/g) ?? [];
     setInterval(() => {
@@ -1664,6 +1668,7 @@ async function playPwsh(page: Page) {
           w.__pwshReplies += 1;
         } else if (data.includes(key)) {
           put?.push(data.indexOf(key));
+          if (put && put.length % 128 === 0) write(OSC(`633;P;Got=${nonce};${String(put.length)}`));
         } else if (key === '\x1b[21;8~') {
           put = [];
           line = '';
@@ -1720,8 +1725,14 @@ test('PowerShell on Linux runs the command the app edited, sent as its keys', as
   await page.keyboard.press('Enter');
   await expect(cards.filter({ hasText: 'if ($true)' })).toHaveCount(1);
   await expect(cards.filter({ hasText: 'if ($true)' })).toContainText('done');
-  // The greeting, then the two commands: nothing ran on its own.
-  await expect(cards).toHaveCount(3);
+  // A long command goes in parts (.NET reads keys 1024 bytes at a time).
+  const long = `${'long ☃ '.repeat(40)}end`;
+  await page.keyboard.type(`Write-Output "${long}"`);
+  await page.keyboard.press('Enter');
+  await expect(cards.filter({ hasText: 'end"' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'end"' })).toContainText(`${long}`);
+  // The greeting, then the three commands: nothing ran on its own.
+  await expect(cards).toHaveCount(4);
   expect(
     await page.evaluate(() => (window as unknown as { __pwshReplies: number }).__pwshReplies),
   ).toBeGreaterThanOrEqual(3);

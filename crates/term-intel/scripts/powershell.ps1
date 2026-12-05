@@ -123,6 +123,13 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   function Global:__VpData([int]$v) {
     if (-not $Global:__VpIn) { return }
     $Global:__VpGot.Add($v)
+    # A command comes 128 keys at a time, each part once the one before is acknowledged: .NET on
+    # Linux and macOS reads 1024 bytes of keys at a time and takes a key cut off there for keys
+    # of its own.
+    if ($Global:__VpIn -eq 'put' -and -not ($Global:__VpGot.Count % 128)) {
+      $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+      [Console]::Write("$([char]27)]633;P;Got=$n;$($Global:__VpGot.Count)$([char]7)")
+    }
     # A command (`put`) ends with the key that runs it, not after a number of keys.
     if ($Global:__VpNeed -le 0 -or $Global:__VpGot.Count -lt $Global:__VpNeed) { return }
     $what = $Global:__VpIn
@@ -272,7 +279,8 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   # Termwire edits the line (TERMWIRE_EDITOR=1), in a box of its own over the terminal: the
   # console's screen stays as PowerShell drew it. Keys it sends (Ctrl+Alt+Shift+F9, F10, F12):
   # take what was typed ahead into PSReadLine's line (reported, and taken out of it); empty the
-  # line (F10), then a command to put into it as data keys (its UTF-8 bytes); run it (F12) or,
+  # line (F10), then a command to put into it as data keys (its length in bytes as 8 half bytes,
+  # then its UTF-8 bytes); run it (F12) or,
   # when it is not complete (a brace left open), report it back (`;open`). A command that did
   # not all come (or is not valid UTF-8) runs nothing: Termwire is told (`;lost`) and gets it
   # back to edit.
@@ -304,9 +312,10 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
         $Global:__VpGot = $null
         [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
         $p = $null
-        if ($null -ne $h -and -not ($h.Count % 2)) {
-          $b = [byte[]]::new($h.Count / 2)
-          for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = $h[2 * $i] * 16 + $h[2 * $i + 1] }
+        $len = if ($null -ne $h -and $h.Count -ge 8) { __VpId $h } else { $null }
+        if ($null -ne $len -and $h.Count -eq 8 + 2 * $len) {
+          $b = [byte[]]::new($len)
+          for ($i = 0; $i -lt $len; $i++) { $b[$i] = $h[8 + 2 * $i] * 16 + $h[9 + 2 * $i] }
           $p = try { [Text.UTF8Encoding]::new($false, $true).GetString($b) } catch { $null }
         }
         if ($null -eq $p) { __VpLine ';lost'; return }

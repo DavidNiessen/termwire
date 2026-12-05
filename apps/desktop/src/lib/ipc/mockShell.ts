@@ -3,7 +3,7 @@
  * A tiny fake shell used by the browser mock backend so terminal UI can be developed, tested
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
-import { KEY_SETS, type IntegrationKeys } from '../../features/terminal/integrationKeys';
+import { KEY_SETS, PUT_PART, type IntegrationKeys } from '../../features/terminal/integrationKeys';
 import type { SessionEvent } from './index';
 import { ConPtyScreen } from './mockConpty';
 import { mockCopyContent, mockCreateFile, mockIsDir, mockList, mockRemoveTree } from './mockFs';
@@ -375,19 +375,28 @@ function dataKey(s: FakeSession, n: number) {
   const p = s.pending;
   if (!p) return;
   p.got.push(n);
+  // A command comes in parts of PUT_PART keys, each acknowledged (see `commandParts`).
+  if (p.what === 'put' && p.got.length % PUT_PART === 0) {
+    out(s, OSC(`633;P;Got=${s.nonce};${String(p.got.length)}`));
+  }
   if (p.need === 0 || p.got.length < p.need) return;
   s.pending = null;
   if (p.what === 'stop') stopJob(s, p.got);
   else fetchJob(s, p.got);
 }
 
-/** The command put into PowerShell's line as data keys (UTF-8): `null` unless all of it came. */
+/**
+ * The command put into PowerShell's line as data keys (its length in bytes as 8 half bytes, then
+ * its UTF-8 bytes): `null` unless all of it came.
+ */
 function takePut(s: FakeSession): string | null {
   const p = s.pending;
   s.pending = null;
-  if (p?.what !== 'put' || p.got.length % 2) return null;
-  const bytes = new Uint8Array(p.got.length / 2);
-  bytes.forEach((_, i) => (bytes[i] = (p.got[2 * i] ?? 0) * 16 + (p.got[2 * i + 1] ?? 0)));
+  if (p?.what !== 'put' || p.got.length < 8) return null;
+  const length = p.got.slice(0, 8).reduce((v, n) => v * 16 + n, 0);
+  if (p.got.length !== 8 + 2 * length) return null;
+  const bytes = new Uint8Array(length);
+  bytes.forEach((_, i) => (bytes[i] = (p.got[8 + 2 * i] ?? 0) * 16 + (p.got[9 + 2 * i] ?? 0)));
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
