@@ -108,22 +108,21 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     "$([char]27)]633;P;Jobs=$ids$([char]7)"
   }
   # A key Termwire sends to stop a background job (Ctrl+Alt+Shift+F11), followed by its id
-  # (10 digits) and a signal letter (I, T or K: all stop the job). The line typed stays. Keys
-  # that are not such an id (the key pressed by hand) go into the line.
+  # (10 digits) and a signal letter (I, T or K: all stop the job). The line typed stays, and
+  # keys that are not such an id are dropped: never typed into the line.
   $Global:__VpStops = $false
   try {
     Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F11' -ErrorAction Stop -ScriptBlock {
       $s = ''
       $t = [Diagnostics.Stopwatch]::StartNew()
-      while ($s.Length -lt 11 -and $t.ElapsedMilliseconds -lt 300) {
-        if ([Console]::KeyAvailable) { $s += [Console]::ReadKey($true).KeyChar } else { Start-Sleep -Milliseconds 5 }
+      while ($s.Length -lt 11 -and $t.ElapsedMilliseconds -lt 1000) {
+        if (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 1; continue }
+        $s += [Console]::ReadKey($true).KeyChar
+        $t.Restart()
       }
       if ($s -match '^(\d{10})[ITK]$') {
         $j = Get-Job -Id ([int]$Matches[1]) -ErrorAction Ignore
         if ($j) { try { Stop-Job -Job $j -ErrorAction Stop } catch {} }
-      } else {
-        $s = $s.Replace([string][char]0, '')
-        if ($s) { [Microsoft.PowerShell.PSConsoleReadLine]::Insert($s) }
       }
       [Console]::Write((__VpJobs))
     }
