@@ -6,6 +6,7 @@ import {
   jobLabel,
   MAX_JOB_OUTPUT,
   nextSignal,
+  noticeAbout,
   parseJobOutput,
   parseJobs,
   plainText,
@@ -77,6 +78,54 @@ describe('jobs', () => {
     t.attach(block(3, 'y'), 100);
     t.endAll();
     expect(t.attach(block(3, 'y', 'z'), 100)).toMatchObject({ job: { id: '4300' }, ended: true });
+  });
+
+  it("tells the shells' notices that a job ended, by its command", () => {
+    const cmd = `sh -c 'sleep 1; echo JO""B1; sleep 1' &`;
+    // As bash 5, zsh 5.9 and fish 3.7 print them.
+    expect(
+      noticeAbout(`[1]+  Done                    sh -c 'sleep 1; echo JO""B1; sleep 1'`, cmd),
+    ).toBe(true);
+    expect(
+      noticeAbout(`[2]-  Exit 1                  sh -c 'sleep 1; echo JO""B1; sleep 1'`, cmd),
+    ).toBe(true);
+    expect(noticeAbout(`[1]  + done       sh -c 'sleep 1; echo JO""B1; sleep 1'`, cmd)).toBe(true);
+    expect(noticeAbout(`[1]  + exit 1     pnpm dev`, 'pnpm dev &')).toBe(true);
+    expect(noticeAbout(`fish: Job 1, 'sh -c 'sleep 1; echo JO""B1; …' has ended`, cmd)).toBe(true);
+    expect(noticeAbout(`fish: Job 1, 'pnpm dev &' has ended`, 'pnpm dev &')).toBe(true);
+    expect(
+      noticeAbout(
+        `fish: Job 2, 'pnpm dev' terminated by signal SIGTERM (Polite quit request)`,
+        'pnpm dev &',
+      ),
+    ).toBe(true);
+    // bash prints a subshell in its own way.
+    expect(
+      noticeAbout('[1]+  Done                    ( sleep 1; echo hi )', '(sleep 1; echo hi) &'),
+    ).toBe(true);
+    // Not the job's, or not a notice.
+    expect(noticeAbout('[1]+  Done                    make', 'pnpm dev &')).toBe(false);
+    expect(noticeAbout(`fish: Job 1, 'make …' has ended`, 'pnpm dev &')).toBe(false);
+    expect(noticeAbout('[1] 4242', 'pnpm dev &')).toBe(false);
+    expect(noticeAbout('pnpm dev', 'pnpm dev &')).toBe(false);
+    expect(noticeAbout('[1]+  Done   x', '')).toBe(false);
+  });
+
+  it('gives a notice that a job ended to that job, also after it ended', () => {
+    const t = createJobTracker();
+    t.report(['4242'], dev);
+    t.report(['4242', '4250'], { command: 'tail -f log &', blockId: 6, cwd: null });
+    t.attach(block(1, 'ready'), 100);
+    // bash: the job reported gone, then its notice at the next prompt, a block of its own.
+    t.report(['4250'], null);
+    const done = t.attach(block(2, '', '[1]+  Done                    pnpm dev'), 100);
+    expect(done).toMatchObject({ job: { id: '4242' }, ended: true });
+    // While it still runs (zsh, before its report): that job's, not the one started last.
+    t.report(['4250', '4300'], dev);
+    const running = t.attach(block(3, '[3]  + exit 1     pnpm dev'), 100);
+    expect(running).toMatchObject({ job: { id: '4300' }, ended: false });
+    const other = t.attach(block(4, '[2]  + done       tail -f log'), 100);
+    expect(other).toMatchObject({ job: { id: '4250' }, ended: false });
   });
 
   it('forgets the blocks of jobs that ended long ago', () => {

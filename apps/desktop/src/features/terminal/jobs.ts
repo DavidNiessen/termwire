@@ -219,6 +219,41 @@ export function nextSignal(job: Job): StopSignal {
   return job.stopping === null ? 'INT' : 'KILL';
 }
 
+/**
+ * A command as told from a shell's notice of it: without its `&`, spaces, brackets and `;`,
+ * which shells print in their own way (bash prints `(a; b) &` as `( a; b )`).
+ */
+function squashed(command: string): string {
+  return command.replace(/\s*&\s*$/, '').replace(/[\s();]/g, '');
+}
+
+/**
+ * Whether `line` is a shell's notice that the job started with `command` ended (or stopped):
+ * bash's `[1]+  Done   cmd` and `[2]-  Exit 1   cmd`, zsh's `[1]  + done   cmd` and
+ * `[1]  + exit 1   cmd`, fish's `fish: Job 1, 'cmd' has ended` (a long `cmd` cut short with
+ * `…`). bash prints its notice only after it reported the job gone (at its next prompt), so it is
+ * told by what it says, not by when it comes.
+ */
+export function noticeAbout(line: string, command: string): boolean {
+  const want = squashed(command);
+  if (!want) return false;
+  const text = line.trim();
+  const fish = /^fish: Job \d+, '(.*)' (?:has ended|has stopped|terminated by signal\b.*)$/.exec(
+    text,
+  );
+  if (fish) {
+    const said = fish[1] ?? '';
+    const cut = /(?:…|\.\.\.)$/.exec(said);
+    const got = squashed(cut ? said.slice(0, cut.index) : said);
+    return cut ? got.length > 0 && want.startsWith(got) : got === want;
+  }
+  // The job's number, the current (+) or previous (-) job's mark, its state, then its command.
+  const posix = /^\[\d+\]\s*[+-]?\s+(\S.*)$/.exec(text);
+  if (!posix) return false;
+  const rest = squashed(posix[1] ?? '');
+  return rest.length > want.length && rest.endsWith(want);
+}
+
 /** What a job's command line shows, without the `&` that sent it to the background. */
 export function jobLabel(job: Pick<Job, 'command'>): string {
   return job.command.replace(/\s*&\s*$/, '').trim();
@@ -234,9 +269,10 @@ export interface JobTracker {
   report: (ids: string[], starter: JobStarter | null) => { started: Job[]; ended: Job[] };
   /**
    * A background block came: the job started last takes it, unless a job took it already (a
-   * block that grew), also one of the jobs that ended last (see [`ENDED_KEPT`]). A job keeps
-   * `limit` lines of its blocks (the newest block whole). Returns the job that has it now, and
-   * whether it ended (`null`: none has it).
+   * block that grew), also one of the jobs that ended last (see [`ENDED_KEPT`]), or it starts
+   * with the shell's notice that a job ended (see [`noticeAbout`]): that job takes it. A job
+   * keeps `limit` lines of its blocks (the newest block whole). Returns the job that has it now,
+   * and whether it ended (`null`: none has it).
    */
   attach: (block: JobBlock, limit: number) => { job: Job; ended: boolean } | null;
   /** What a running job wrote was fetched (PowerShell): the job, or `null` if not running. */
@@ -263,8 +299,16 @@ export function createJobTracker(now: () => number = Date.now): JobTracker {
   let jobs: Job[] = [];
   /** The jobs that ended last, oldest first (see [`ENDED_KEPT`]). */
   let gone: Job[] = [];
+  /** The jobs (keys) whose notice that they ended came: a shell gives each one notice. */
+  const noticed = new Set<number>();
   const keep = (ended: Job[]) => {
-    if (ended.length > 0) gone = [...gone, ...ended].slice(-ENDED_KEPT);
+    if (ended.length === 0) return;
+    gone = [...gone, ...ended].slice(-ENDED_KEPT);
+    for (const key of noticed) {
+      if (!gone.some((j) => j.key === key) && !jobs.some((j) => j.key === key)) {
+        noticed.delete(key);
+      }
+    }
   };
   let nextKey = 1;
   return {
@@ -292,8 +336,19 @@ export function createJobTracker(now: () => number = Date.now): JobTracker {
     },
     attach: (block, limit) => {
       const has = (j: Job) => j.blocks.some((b) => b.key === block.key);
-      const running = jobs.findIndex(has);
-      const ended = running < 0 ? gone.findIndex(has) : -1;
+      let running = jobs.findIndex(has);
+      let ended = running < 0 ? gone.findIndex(has) : -1;
+      if (running < 0 && ended < 0) {
+        // A notice of the shell's that a job ended: that job's. bash's comes once the job was
+        // reported gone, zsh's and fish's before: of jobs with the same command, one that ended
+        // and had no notice yet, else one still running.
+        const first = block.text.split('\n').find((l) => l.trim()) ?? '';
+        const about = (j: Job) => !noticed.has(j.key) && noticeAbout(first, j.command);
+        ended = gone.findLastIndex(about);
+        if (ended < 0) running = jobs.findLastIndex(about);
+        const to = ended >= 0 ? gone[ended] : jobs[running];
+        if (to) noticed.add(to.key);
+      }
       if (ended >= 0) {
         const old = gone[ended];
         if (!old) return null;
