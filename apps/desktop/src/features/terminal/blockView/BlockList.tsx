@@ -26,7 +26,13 @@ import { findMatches } from '../hints';
 import { PromptChips } from '../PromptChips';
 import type { ChipId } from '../promptContext';
 import type { Card } from './controller';
-import { resolveColour, type ColourScheme, type RunStyle, type StyledLine } from './snapshot';
+import {
+  resolveColour,
+  textColour,
+  type ColourScheme,
+  type RunStyle,
+  type StyledLine,
+} from './snapshot';
 
 /** Outputs longer than this show their start and end, with the middle behind a button. */
 export const COLLAPSE_LINES = 2000;
@@ -57,17 +63,17 @@ const SchemeContext = createContext<ColourScheme>({
   palette: [],
   foreground: 'inherit',
   background: 'transparent',
+  minimumContrast: 1,
+  behind: '#000000',
 });
 
 function runStyle(s: RunStyle, scheme: ColourScheme): CSSProperties | undefined {
   const css: CSSProperties = {};
-  if (s.fg !== undefined) css.color = resolveColour(s.fg, scheme);
+  const color = textColour(s, scheme);
+  if (color !== undefined) css.color = color;
   if (s.bg !== undefined) css.backgroundColor = resolveColour(s.bg, scheme);
   if (s.bold) css.fontWeight = 700;
   if (s.italic) css.fontStyle = 'italic';
-  // Dim fades the text, not its background (opacity would fade both, and on Windows draws a
-  // dark box behind it over the app's translucent panels).
-  if (s.dim) css.color = `color-mix(in srgb, ${css.color ?? 'currentColor'} 55%, transparent)`;
   const deco = [s.underline && 'underline', s.strike && 'line-through', s.overline && 'overline']
     .filter(Boolean)
     .join(' ');

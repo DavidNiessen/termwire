@@ -9,6 +9,8 @@ import type { ITheme } from '@xterm/xterm';
 import { mix } from '@/features/appearance/color';
 import type { TerminalBackdrop, TerminalPalette, ThemeDef } from '@/features/appearance/model';
 
+import { palette as fullPalette, type ColourScheme } from './blockView/snapshot';
+
 export interface TerminalTheme {
   id: string;
   name: string;
@@ -454,4 +456,23 @@ export function themePreviewBackground(theme: TerminalTheme): string {
  */
 export function minimumContrast(id: string | null | undefined, app: ThemeDef): number {
   return look(id, app).minimumContrast;
+}
+
+/**
+ * The colours text drawn outside xterm (cards, the jobs bar, prompt chips, previews) is resolved
+ * against: the scheme's, at the terminal's minimum contrast.
+ */
+export function colourScheme(id: string | null | undefined, app: ThemeDef): ColourScheme {
+  const l = look(id, app);
+  const opaque = (c: string | undefined) => /^#[0-9a-f]{6}/i.exec(c ?? '')?.[0]?.toLowerCase();
+  const behind = opaque(l.colors.background) ?? opaque(app.colors.bg) ?? '#000000';
+  return {
+    palette: fullPalette(l.colors),
+    foreground: opaque(l.colors.foreground) ?? 'var(--text)',
+    // A see-through background holds about the colour that shows through it: inverse text
+    // uses that.
+    background: behind,
+    minimumContrast: l.minimumContrast,
+    behind,
+  };
 }

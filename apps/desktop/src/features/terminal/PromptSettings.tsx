@@ -16,10 +16,10 @@ import { cn } from '@/lib/cn';
 import { useTerminalFont } from '@/features/appearance/fonts';
 import { useActiveTheme } from '@/features/appearance/resolve';
 
-import { palette } from './blockView/snapshot';
+import { textPalette } from './blockView/snapshot';
 import { Chip, chipColour } from './PromptChips';
 import { CHIP_IDS, chipText, DEFAULT_CHIPS, SAMPLE_CONTEXT, type ChipId } from './promptContext';
-import { terminalBackdrop, themeColors } from './themes';
+import { colourScheme, terminalBackdrop } from './themes';
 
 /** `list` with the item at `from` moved to `to`. */
 export function moveChip(list: ChipId[], from: number, to: number): ChipId[] {
@@ -47,7 +47,7 @@ export function PromptSettings({
   const { t, i18n } = useTranslation();
   const appTheme = useActiveTheme();
   const terminalFont = useTerminalFont();
-  const colours = palette(themeColors(theme, appTheme));
+  const colours = textPalette(colourScheme(theme, appTheme));
   const background = terminalBackdrop(theme, appTheme);
   /** The chip being dragged, and the order shown meanwhile (saved on release). */
   const [drag, setDrag] = useState<{

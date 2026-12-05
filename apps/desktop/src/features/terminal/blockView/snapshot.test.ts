@@ -9,8 +9,11 @@ import {
   plainText,
   resolveColour,
   snapshotLines,
+  textColour,
+  textPalette,
   trimEnd,
 } from './snapshot';
+import { contrast } from '@/features/appearance/color';
 
 const write = (t: Terminal, d: string) =>
   new Promise<void>((resolve) => {
@@ -45,12 +48,56 @@ describe('block snapshots', () => {
   });
 
   it('resolves colours against the theme when drawn', () => {
-    const scheme = { palette: palette(THEME), foreground: '#dddddd', background: '#111111' };
+    const scheme = {
+      palette: palette(THEME),
+      foreground: '#dddddd',
+      background: '#111111',
+      minimumContrast: 1,
+      behind: '#111111',
+    };
     expect(resolveColour(1, scheme)).toBe('#aa0000');
     expect(resolveColour(9, scheme)).toBe('#ff5555');
     expect(resolveColour('#010203', scheme)).toBe('#010203');
     expect(resolveColour(DEFAULT_FG, scheme)).toBe('#dddddd');
     expect(resolveColour(DEFAULT_BG, scheme)).toBe('#111111');
+  });
+
+  it('draws text at the minimum contrast, as the terminal does', () => {
+    const light = {
+      palette: palette({ green: '#25a466', yellow: '#e5c07b', background: '#fafafa' }),
+      foreground: '#383a42',
+      background: '#fafafa',
+      minimumContrast: 4.5,
+      behind: '#fafafa',
+    };
+    const green = textColour({ fg: 2 }, light) ?? '';
+    expect(contrast(green, '#fafafa')).toBeGreaterThanOrEqual(4.5);
+    // Dim text is fainter, and still readable.
+    const dim = textColour({ fg: 2, dim: true }, light) ?? '';
+    expect(contrast(dim, '#fafafa')).toBeGreaterThanOrEqual(3);
+    expect(contrast(dim, '#fafafa')).toBeLessThan(contrast(green, '#fafafa'));
+    // Against the cell's own background: yellow on black needs no change.
+    expect(textColour({ fg: 3, bg: '#000000' }, light)).toBe('#e5c07b');
+    // The default foreground as it is: the card's own colour applies.
+    expect(textColour({}, light)).toBeUndefined();
+    expect(contrast(textPalette(light)[3] ?? '', '#fafafa')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('draws the palette as it is at a minimum contrast of 1', () => {
+    const asIs = {
+      palette: palette(THEME),
+      foreground: '#dddddd',
+      background: '#111111',
+      minimumContrast: 1,
+      behind: '#111111',
+    };
+    expect(textColour({ fg: 1 }, asIs)).toBe('#aa0000');
+    expect(textColour({ fg: 1, dim: true }, asIs)).toBe(
+      'color-mix(in srgb, #aa0000 55%, transparent)',
+    );
+    expect(textColour({ dim: true }, asIs)).toBe(
+      'color-mix(in srgb, currentColor 55%, transparent)',
+    );
   });
 
   it('joins wrapped rows and drops trailing blanks', async () => {
