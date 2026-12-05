@@ -215,6 +215,12 @@ type Overlay =
       session: SessionCommand[];
       cwd: string | null;
       placement: Placement;
+      /**
+       * Opened with ↑: the chosen command is on the prompt while the list is open, and this is
+       * the prompt as it was, put back when the list is left with Esc. `null` (Ctrl+R): the
+       * prompt changes only once a command is chosen.
+       */
+      original: string | null;
     }
   | { kind: 'composer'; initial: string };
 
@@ -683,6 +689,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
   /** Runs a terminal action; returns `false` when it does not apply right now. */
   const runActionRef = useRef<(action: TerminalAction, e?: KeyboardEvent) => boolean>(() => false);
+  /**
+   * Opens the command history at the prompt (`browse`: as ↑ does, with the chosen command on
+   * the prompt); `false` when there is no prompt (kept current by an effect).
+   */
+  const openHistoryRef = useRef<(browse: boolean) => boolean>(() => false);
   /** Called when a command block finishes (kept current by an effect). */
   const blockFinishedRef = useRef<(b: Block) => void>(() => undefined);
 
@@ -1940,7 +1951,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         settingsRef.current.historyOnArrowUp &&
         ac.phase() === 'input' &&
         historyOnArrowUp(e, ac.input()?.line) &&
-        runActionRef.current('historySearch')
+        openHistoryRef.current(true)
       ) {
         e.preventDefault();
         return false;
@@ -2375,13 +2386,26 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    * kept as such when it runs (inserted, its lines are joined).
    */
   /** Replaces the prompt line with `raw` (and runs it). The AI line stays with `keepAi`. */
-  const putLine = useCallback(
-    (raw: string, run: boolean, keepAi = false) => {
+  /** A command waiting to be typed at the prompt (cmd: after the Escape that cleared it). */
+  const typingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * The command the history popup (opened with ↑) last put on the prompt, `null` while the
+   * prompt is as it was.
+   */
+  const historyShownRef = useRef<string | null>(null);
+
+  /**
+   * Replaces the command at the prompt with `raw` (`run`: and runs it), and nothing else: what
+   * is open stays open and the focus stays where it is (see `putLine`).
+   */
+  const replaceLine = useCallback(
+    (raw: string, run: boolean) => {
       const term = termRef.current;
-      setOverlay(null);
-      setDidYouMean(null);
-      if (!keepAi) setInlineAi(null);
-      term?.focus();
+      // A line still waiting to be typed (cmd) is replaced by this one: only its clearing went out.
+      if (typingRef.current !== null) {
+        clearTimeout(typingRef.current);
+        typingRef.current = null;
+      }
       const lines = raw.replace(/\r\n?/g, '\n').trim();
       const text = run ? lines : stripControls(lines.replace(/\s*\n\s*/g, ' '));
       // The command edited at the prompt is replaced in the app.
@@ -2407,10 +2431,30 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         }
       };
       // cmd clears with a lone Escape: text right after it would read as Alt+key.
-      if (dialect === 'cmd') setTimeout(type, 60);
-      else type();
+      if (dialect === 'cmd') {
+        typingRef.current = setTimeout(() => {
+          typingRef.current = null;
+          type();
+        }, 60);
+      } else type();
     },
     [writeSession],
+  );
+
+  /**
+   * Puts `raw` on the prompt (`run`: and runs it), closing what is open over the prompt (the
+   * history, the composer, "did you mean" and, unless `keepAi`, the AI panel) and giving the
+   * terminal the focus.
+   */
+  const putLine = useCallback(
+    (raw: string, run: boolean, keepAi = false) => {
+      setOverlay(null);
+      setDidYouMean(null);
+      if (!keepAi) setInlineAi(null);
+      termRef.current?.focus();
+      replaceLine(raw, run);
+    },
+    [replaceLine],
   );
 
   /**
@@ -2878,6 +2922,39 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (found) clipUnderHead(found, true);
   };
 
+  /** Closes the history popup, leaving the prompt as it is. */
+  const closeHistory = () => {
+    // At once: the next key (↑ again) goes to the terminal.
+    setOverlay(null);
+    historyShownRef.current = null;
+    termRef.current?.focus();
+  };
+
+  /** See `openHistoryRef`. */
+  const openHistory = (browse: boolean): boolean => {
+    const term = termRef.current;
+    if (!term) return false;
+    // Full-screen programs and running commands keep their own ↑ and Ctrl+R.
+    if (term.buffer.active.type !== 'normal' || acRef.current?.phase() === 'running') return false;
+    acRef.current?.close();
+    historyShownRef.current = null;
+    const line = currentLine();
+    setOverlay({
+      kind: 'history',
+      query: browse ? '' : line.trim(),
+      session: finishedCommands().map(({ info }) => ({
+        command: info.command,
+        exit: info.exit,
+        cwd: info.cwd,
+        at: info.finishedAt,
+      })),
+      cwd: acRef.current?.cwd() ?? null,
+      placement: placeHistory(term, rootRef.current, acRef.current?.inputMark() ?? null),
+      original: browse ? line : null,
+    });
+    return true;
+  };
+
   const runAction = (action: TerminalAction): boolean => {
     const term = termRef.current;
     if (!term) return false;
@@ -2956,22 +3033,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         acRef.current?.open();
         return true;
       case 'historySearch':
-        // Full-screen programs and running commands keep their own Ctrl+R.
-        if (!atPrompt) return false;
-        acRef.current?.close();
-        setOverlay({
-          kind: 'history',
-          query: currentLine().trim(),
-          session: finishedCommands().map(({ info }) => ({
-            command: info.command,
-            exit: info.exit,
-            cwd: info.cwd,
-            at: info.finishedAt,
-          })),
-          cwd: acRef.current?.cwd() ?? null,
-          placement: placeHistory(term, rootRef.current, acRef.current?.inputMark() ?? null),
-        });
-        return true;
+        return openHistory(false);
       case 'aiCommand': {
         if (!atPrompt) return false;
         acRef.current?.close();
@@ -3066,6 +3128,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       );
     };
     runActionRef.current = runAction;
+    openHistoryRef.current = openHistory;
     blockFinishedRef.current = onBlockFinished;
     contextRef.current = () => void refreshContext();
   });
@@ -5112,13 +5175,29 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             cwd={overlay.cwd}
             initialQuery={overlay.query}
             placement={overlay.placement}
-            onInsert={(c) => putLine(c, false)}
-            onRun={(c) => putLine(c, true)}
-            onClose={() => {
-              // At once: the next key (↑ again) goes to the terminal.
-              setOverlay(null);
-              termRef.current?.focus();
+            onPreview={
+              overlay.original === null
+                ? undefined
+                : (c) => {
+                    if (c === historyShownRef.current) return;
+                    historyShownRef.current = c;
+                    replaceLine(c ?? overlay.original ?? '', false);
+                  }
+            }
+            onInsert={(c) => {
+              // Already on the prompt (opened with ↑): only the list closes.
+              if (c === historyShownRef.current) closeHistory();
+              else putLine(c, false);
             }}
+            onRun={(c) => putLine(c, true)}
+            onCancel={() => {
+              // The prompt as it was before ↑ put a command on it.
+              if (overlay.original !== null && historyShownRef.current !== null) {
+                replaceLine(overlay.original, false);
+              }
+              closeHistory();
+            }}
+            onClose={closeHistory}
           />
         ) : null}
         {[...chipRows].map(([id, { host, ctx, live }]) =>

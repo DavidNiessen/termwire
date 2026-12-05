@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The command history at the prompt: ↑ at an empty prompt (or Ctrl+R) opens the commands run
- * before, the most recent nearest the prompt. Typing filters them, ↑/↓ choose, Enter or Tab
- * puts the chosen one on the prompt (a second Enter runs it), Mod+Enter runs it at once,
- * Shift+Delete removes it from the history and Esc leaves the prompt as it was.
+ * before, the most recent nearest the prompt. Typing filters them, ↑/↓ choose, Shift+Delete
+ * removes the chosen one from the history and Esc leaves the prompt as it was.
+ *
+ * Opened with ↑ (`onPreview`), the chosen command is on the prompt all along, as the shell's ↑
+ * puts it there: Enter runs it and Tab keeps it. Opened with Ctrl+R, the prompt changes once
+ * one is chosen: Enter or Tab puts it there (a second Enter runs it), Mod+Enter runs it at once.
  *
  * The popup stays small (`ROWS` rows, at most `MAX_SHARE` of the pane): all of the history is
  * in it, the list scrolls, older commands load as it gets near them, and only the rows in view
@@ -12,7 +15,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Terminal } from '@xterm/xterm';
 import { Search, SquareTerminal, X } from 'lucide-react';
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
@@ -121,8 +124,10 @@ export function HistoryPopup({
   cwd,
   initialQuery,
   placement,
+  onPreview,
   onInsert,
   onRun,
+  onCancel,
   onClose,
 }: {
   hostId: string | null;
@@ -132,8 +137,18 @@ export function HistoryPopup({
   cwd: string | null;
   initialQuery: string;
   placement: Placement;
+  /**
+   * Shows the chosen command on the prompt while the list is open (`null`: none is chosen, the
+   * prompt as it was). Given, Enter runs the chosen command (without, it puts it on the prompt).
+   */
+  onPreview?: (command: string | null) => void;
+  /** Puts the command on the prompt and closes the list. */
   onInsert: (command: string) => void;
+  /** Runs the command and closes the list. */
   onRun: (command: string) => void;
+  /** Closes the list with the prompt as it was when the list opened (Esc). */
+  onCancel: () => void;
+  /** Closes the list with the prompt as it is now (the list lost the focus). */
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -162,6 +177,13 @@ export function HistoryPopup({
   const results = useMemo(() => rankHistory(all, query), [all, query]);
   const index = Math.min(selected, Math.max(0, results.length - 1));
   const current = results[index];
+  const shown = current?.command ?? null;
+
+  // The chosen command on the prompt (opened with ↑), as the choice or the filter changes it.
+  useEffect(() => {
+    onPreview?.(shown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new choice is shown
+  }, [shown]);
   const { above } = placement;
   const total = results.length;
   /** The row of entry `i` (and the entry of row `p`): the most recent next to the prompt. */
@@ -229,7 +251,7 @@ export function HistoryPopup({
   const step = (by: number) => {
     if (by === -1 && index === 0) {
       // Back past the most recent: the prompt as it was, as the shell's ↓ does.
-      onClose();
+      onCancel();
       return;
     }
     const next = Math.max(0, Math.min(total - 1, index + by));
@@ -309,10 +331,11 @@ export function HistoryPopup({
             else if (e.key === 'PageUp') step(above ? page : -page);
             else if (e.key === 'PageDown') step(above ? -page : page);
             else if ((e.key === 'Enter' || e.key === 'Tab') && current) {
-              if (e.key === 'Enter' && (mod || e.shiftKey)) onRun(current.command);
+              // Opened with ↑ the command is on the prompt already: Enter runs it.
+              if (e.key === 'Enter' && (mod || e.shiftKey || onPreview)) onRun(current.command);
               else onInsert(current.command);
             } else if (e.key === 'Delete' && e.shiftKey && current) remove(current);
-            else if (e.key === 'Escape' || (e.ctrlKey && key === 'g')) onClose();
+            else if (e.key === 'Escape' || (e.ctrlKey && key === 'g')) onCancel();
             else if (e.key === 'Tab' || e.key === 'Enter') onClose();
             else handled = false;
             if (handled) {
@@ -421,7 +444,9 @@ export function HistoryPopup({
         )}
       </div>
       <div className="text-subtle border-border shrink-0 truncate border-t px-2.5 py-1 text-[11px]">
-        {t('terminal.history.hint', { run: formatShortcut(platform, 'Mod+↵') })}
+        {onPreview
+          ? t('terminal.history.hintBrowse')
+          : t('terminal.history.hint', { run: formatShortcut(platform, 'Mod+↵') })}
       </div>
     </div>
   );
