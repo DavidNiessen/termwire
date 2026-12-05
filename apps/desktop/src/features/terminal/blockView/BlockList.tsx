@@ -21,7 +21,7 @@ import { cn } from '@/lib/cn';
 import { badgeText, formatDuration } from '../blocks';
 import { filterLines } from '../blockTools';
 import { currentEditorSettings } from '../../editor/settings';
-import { findCandidates } from '../fileLinks';
+import { findCandidates, type Listing } from '../fileLinks';
 import { findMatches } from '../hints';
 import { PromptChips } from '../PromptChips';
 import type { ChipId } from '../promptContext';
@@ -50,6 +50,29 @@ export interface CardMatch {
   line: number;
   start: number;
   end: number;
+}
+
+/** Reads the listing of a card's folder (`null`: the terminal's working directory). */
+export type ListingOf = (cwd: string | null) => Promise<Listing | null>;
+
+/** The listing of folder `cwd` from `listingOf`, once read (`null` meanwhile). */
+function useListing(cwd: string | null, listingOf: ListingOf | undefined): Listing | null {
+  const [listing, setListing] = useState<{ cwd: string | null; value: Listing | null } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!listingOf || currentEditorSettings().terminalLinks === 'off') return;
+    let live = true;
+    void listingOf(cwd).then((value) => {
+      // The same listing again (from the cache) draws nothing anew.
+      if (live)
+        setListing((cur) => (cur?.cwd === cwd && cur.value === value ? cur : { cwd, value }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [cwd, listingOf]);
+  return listing?.cwd === cwd ? listing.value : null;
 }
 
 /** The theme's colours, which the cards' colours are resolved against when drawn. */
@@ -175,7 +198,12 @@ const Line = memo(function Line({ line, ranges }: { line: StyledLine; ranges: Ra
   );
 });
 
-function lineRanges(line: StyledLine, matches: CardMatch[], current: CardMatch | null): Range[] {
+function lineRanges(
+  line: StyledLine,
+  matches: CardMatch[],
+  current: CardMatch | null,
+  listing: Listing | null,
+): Range[] {
   const text = line.runs.map((r) => r.text).join('');
   const out: Range[] = [];
   if (text.includes('://')) {
@@ -184,11 +212,13 @@ function lineRanges(line: StyledLine, matches: CardMatch[], current: CardMatch |
     }
   }
   // File names (checked for existence when clicked), unless turned off in Settings → Editor.
+  // A name found in the listing is opened by its full path, so it means that entry (a folder
+  // named `~` is not the home folder).
   const links = currentEditorSettings().terminalLinks;
-  for (const c of links === 'off' ? [] : findCandidates(text)) {
+  for (const c of links === 'off' ? [] : findCandidates(text, listing)) {
     if (out.some((r) => r.url && c.start < r.end && c.end > r.start)) continue;
     const suffix = c.line ? `:${String(c.line)}${c.column ? `:${String(c.column)}` : ''}` : '';
-    out.push({ start: c.start, end: c.end, path: `${c.path}${suffix}` });
+    out.push({ start: c.start, end: c.end, path: `${c.entry?.path ?? c.path}${suffix}` });
   }
   for (const m of matches) {
     out.push({
@@ -205,12 +235,18 @@ function Lines({
   offset,
   matches,
   current,
+  listing = null,
 }: {
   lines: StyledLine[];
   /** Line number of the first of `lines` in the card. */
   offset: number;
   matches: CardMatch[];
   current: CardMatch | null;
+  /**
+   * The entries of the folder the card's command ran in, by which names in its output are found
+   * too (see [`Listing`]); none until read.
+   */
+  listing?: Listing | null;
 }) {
   return lines.map((line, i) => {
     const n = offset + i;
@@ -219,7 +255,7 @@ function Lines({
       <Line
         key={n}
         line={line}
-        ranges={lineRanges(line, here, current?.line === n ? current : null)}
+        ranges={lineRanges(line, here, current?.line === n ? current : null, listing)}
       />
     );
   });
@@ -258,6 +294,7 @@ const BlockCard = memo(function BlockCard({
   matches,
   current,
   actions,
+  listingOf,
 }: {
   card: Card;
   folded: boolean;
@@ -271,10 +308,12 @@ const BlockCard = memo(function BlockCard({
   matches: CardMatch[];
   current: CardMatch | null;
   actions: CardActions;
+  listingOf: ListingOf | undefined;
 }) {
   const { t } = useTranslation();
   const scheme = useContext(SchemeContext);
   const [expanded, setExpanded] = useState(false);
+  const listing = useListing(card.cwd, listingOf);
   const withChips = card.context !== undefined && chips.length > 0;
   // The empty line under the chips is left out.
   const skip = card.context ? leadingBlank(card.prompt) : 0;
@@ -302,6 +341,7 @@ const BlockCard = memo(function BlockCard({
           offset={n}
           matches={outMatches}
           current={isCurrent ? current : null}
+          listing={listing}
         />
       ));
     }
@@ -313,6 +353,7 @@ const BlockCard = memo(function BlockCard({
             offset={0}
             matches={outMatches}
             current={isCurrent ? current : null}
+            listing={listing}
           />
           <button
             type="button"
@@ -327,12 +368,19 @@ const BlockCard = memo(function BlockCard({
             offset={out.length - SHOWN_EDGE}
             matches={outMatches}
             current={isCurrent ? current : null}
+            listing={listing}
           />
         </>
       );
     }
     return (
-      <Lines lines={out} offset={0} matches={outMatches} current={isCurrent ? current : null} />
+      <Lines
+        lines={out}
+        offset={0}
+        matches={outMatches}
+        current={isCurrent ? current : null}
+        listing={listing}
+      />
     );
   };
 
@@ -387,6 +435,7 @@ const BlockCard = memo(function BlockCard({
               offset={skip - card.prompt.length}
               matches={headMatches}
               current={isCurrent && current.line < 0 ? current : null}
+              listing={listing}
             />
           </div>
           <div className="vp-card-meta">
@@ -493,6 +542,7 @@ export function BlockList({
   matches,
   current,
   actions,
+  listingOf,
 }: {
   cards: Card[];
   font: BlockFont;
@@ -511,6 +561,11 @@ export function BlockList({
   matches: CardMatch[];
   current: CardMatch | null;
   actions: CardActions;
+  /**
+   * Reads the entries of a card's folder, so names in its output that only a listing tells from
+   * words are links too (`LICENSE`, `.gitignore`, `tests`).
+   */
+  listingOf?: ListingOf;
 }) {
   const byCard = useMemo(() => {
     const map = new Map<number, CardMatch[]>();
@@ -550,6 +605,7 @@ export function BlockList({
             showStatus={showStatus}
             chips={chips}
             actions={actions}
+            listingOf={listingOf}
           />
         ))}
       </div>

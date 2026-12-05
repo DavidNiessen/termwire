@@ -100,6 +100,7 @@ import {
   PromptRows,
   type CardActions,
   type CardMatch,
+  type ListingOf,
 } from './blockView/BlockList';
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
 import { searchCards, searchRows, type RowMatch } from './blockView/search';
@@ -200,7 +201,7 @@ import {
 } from './keys';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
-import { handleOpenReport, openFromTerminal, registerFileLinks } from './fileLinks';
+import { handleOpenReport, listingFor, openFromTerminal, registerFileLinks } from './fileLinks';
 import { currentEditorSettings } from '../editor/settings';
 import { newFile } from '../editor/open';
 
@@ -4090,6 +4091,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  /** Reads the folder a card's command ran in (stable: the cards are memoised). */
+  const cardListing = useCallback<ListingOf>((cwd) => listingFor(tab.id, cwd), [tab.id]);
   /** The cards' actions: a stable object (the cards are memoised), calling the latest code. */
   const cardActions = useMemo<CardActions>(
     () => ({
@@ -4716,6 +4719,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   matches={cardMatches}
                   current={currentMatch}
                   actions={cardActions}
+                  listingOf={cardListing}
                 />
               </div>
             ) : null}

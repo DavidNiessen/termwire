@@ -607,7 +607,8 @@ test.describe('editor', () => {
     await unlock(page);
     await terminal(page);
     await page.keyboard.type('ls\n');
-    const link = page.locator('[data-path="deploy.sh"]').first();
+    // A name in the folder's listing is a link to that entry, by its full path.
+    const link = page.locator(`[data-path="${HOME}/deploy.sh"]`).first();
     await expect(link).toBeVisible();
     await link.click({ modifiers: ['Control'] });
     await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'true');
@@ -628,6 +629,29 @@ test.describe('editor', () => {
     await expect(editorPanes(page)).toHaveCount(1);
     await expect(docTab(page, 'deploy.sh')).toHaveAttribute('aria-selected', 'false');
     await expect(statusBar(page)).toContainText('Ln 9');
+  });
+
+  test('opens names that only the folder tells from words', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/kit');
+    await inTerminal(page, 'ls -a');
+    // Dotfiles, names without an extension and folders are links to that entry.
+    const kit = `${HOME}/Projects/kit`;
+    for (const name of ['.gitignore', '.editorconfig', 'LICENSE', 'Makefile', 'tests', 'src']) {
+      await expect(page.locator(`[data-path="${kit}/${name}"]`).first()).toBeVisible();
+    }
+    // Names with an extension are found as before.
+    await expect(page.locator(`[data-path="${kit}/README.md"]`).first()).toBeVisible();
+    await page
+      .locator(`[data-path="${kit}/LICENSE"]`)
+      .first()
+      .click({ modifiers: ['Control'] });
+    await expect(docTab(page, 'LICENSE')).toHaveAttribute('aria-selected', 'true');
+    await page
+      .locator(`[data-path="${kit}/.gitignore"]`)
+      .first()
+      .click({ modifiers: ['Control'] });
+    await expect(docTab(page, '.gitignore')).toHaveAttribute('aria-selected', 'true');
   });
 
   test('opens names that only the folder tells from words without blocks', async ({ page }) => {

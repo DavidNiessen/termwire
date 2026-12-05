@@ -302,6 +302,16 @@ export function resolveFile(
 }
 
 /**
+ * The listing of folder `cwd` of terminal tab `tabId` (`null`: its working directory now), as
+ * [`listingOf`]; `null` if it is not a terminal or the folder cannot be read.
+ */
+export function listingFor(tabId: string, cwd: string | null): Promise<Listing | null> {
+  const tab = tabOf(tabId);
+  if (!tab) return Promise.resolve(null);
+  return listingOf(tab, cwd ?? terminalRegistry.get(tabId)?.cwd() ?? tab.cwd ?? null);
+}
+
+/**
  * What `entry` of `listing` is to open: itself, or for a symbolic link what it points at
  * (`null` if that is gone).
  */
