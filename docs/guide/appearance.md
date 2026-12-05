@@ -56,8 +56,8 @@ Over an animated background or a picture, cards take a tinted shade of the panel
 
 ### Terminal
 
-- **Colour scheme**: **Theme** uses the theme's own palette, which you can **Edit colours** (all 16 ANSI colours, text, background and selection). Or choose one of the included schemes (Midnight, Daylight, Dracula, Nord, One Dark, Rosé Pine, …), drawn on its own background. [Hosts, groups](/guide/hosts-and-groups#in-the-terminal) and [terminal profiles](/guide/terminal#terminal-profiles) can still choose their own.
-- **Behind the text**: **Transparent** (the window's background shows through), **Tinted** (with an **Opacity**) or **Solid**. **Cursor colour** and **Minimum contrast** (text a program colours too faintly is made lighter or darker to reach it) belong to the theme too.
+- **Colour scheme**: **Theme** uses the theme's own palette, which you can **Edit colours** (all 16 ANSI colours, text, background and selection). Or choose one of the included schemes (Midnight, Daylight, Dracula, Nord, One Dark, Rosé Pine, …), drawn on its own background at the theme's minimum contrast. [Hosts, groups](/guide/hosts-and-groups#in-the-terminal) and [terminal profiles](/guide/terminal#terminal-profiles) can still choose their own.
+- **Behind the text**: **Transparent** (the window's background shows through), **Tinted** (with an **Opacity**) or **Solid**. **Cursor colour** and **Minimum contrast** belong to the theme too. Text a program colours too faintly is made lighter or darker to reach the minimum contrast (4.5:1 unless the theme sets another), in the terminal and in the cards of the block view. Dim text stays fainter but keeps at least 3:1. At 1:1 every scheme's colours are drawn exactly as defined.
 - **Font**, size, **line height**, **letter spacing**, cursor style and blink, and bright colours for bold text. Without a font of its own, the terminal uses the theme's monospace font.
 
 ### Editor

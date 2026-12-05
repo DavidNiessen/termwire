@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_THEMES, defaultTheme } from '@/features/appearance/builtins';
 import { luminance } from '@/features/appearance/color';
 
+import { drawnContrast } from './contrast';
 import { TERMINAL_THEMES, minimumContrast, terminalBackdrop, themeColors } from './themes';
 
 const dark = defaultTheme('dark');
@@ -40,10 +41,44 @@ describe('terminal theme colours', () => {
     expect(terminalBackdrop(null, light)).toBe('#f7f7fa');
   });
 
-  it('draws a chosen scheme as it is, on its own background', () => {
+  it("draws a chosen scheme on its own background, at the theme's minimum contrast", () => {
     expect(themeColors('dracula', dark).background).toBe('#282a36');
     expect(terminalBackdrop('dracula', dark)).toBe('#282a36');
-    expect(minimumContrast('dracula', dark)).toBe(1);
+    expect(minimumContrast('dracula', dark)).toBe(4.5);
+    const asIs = { ...dark, terminal: { ...dark.terminal, minimumContrast: 1 } };
+    expect(minimumContrast('dracula', asIs)).toBe(1);
+    // Pulse chosen over another palette is never drawn as it is: its light variant is too pale.
+    const graphite = BUILTIN_THEMES.find((t) => t.id === 'graphite')!;
+    const graphiteAsIs = { ...graphite, terminal: { ...graphite.terminal, minimumContrast: 1 } };
+    expect(minimumContrast('pulse', graphiteAsIs)).toBe(4.5);
+  });
+
+  it('keeps every colour of every scheme readable in every built-in theme', () => {
+    const names = [
+      'foreground',
+      ...['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'].flatMap((n) => [
+        n,
+        `bright${n[0]?.toUpperCase() ?? ''}${n.slice(1)}`,
+      ]),
+    ] as const;
+    const failures: string[] = [];
+    for (const app of BUILTIN_THEMES) {
+      for (const id of [null, ...TERMINAL_THEMES.map((t) => t.id)]) {
+        const c = themeColors(id, app) as Record<string, string | undefined>;
+        const bg = (c.background ?? '').slice(0, 7);
+        const min = minimumContrast(id, app);
+        expect(min).toBeGreaterThanOrEqual(4.5);
+        for (const n of names) {
+          const fg = (c[n] ?? '').slice(0, 7);
+          const normal = drawnContrast(fg, bg, min);
+          const dim = drawnContrast(fg, bg, min, true);
+          if (normal < min || dim < 3) {
+            failures.push(`${app.id}/${id ?? 'own'} ${n}: ${normal.toFixed(2)} ${dim.toFixed(2)}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
   });
 
   it('measures contrast against what shows through a see-through backdrop', () => {

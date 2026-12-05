@@ -2562,7 +2562,7 @@
     },
     "linkLabel": "Colours and fonts",
     "minimumContrast": "Minimum contrast",
-    "minimumContrastHint": "Text the program colours too faintly is made lighter or darker to reach it.",
+    "minimumContrastHint": "Text the program colours too faintly is made lighter or darker to reach it, in any colour scheme. Dim text keeps at least 3:1. At 1:1 the colours are drawn exactly as defined.",
     "mode": "Mode",
     "modeHint": "System follows your computer's light or dark setting.",
     "motion": "Motion",

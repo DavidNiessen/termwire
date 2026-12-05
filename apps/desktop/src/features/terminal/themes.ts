@@ -10,6 +10,7 @@ import { mix } from '@/features/appearance/color';
 import type { TerminalBackdrop, TerminalPalette, ThemeDef } from '@/features/appearance/model';
 
 import { palette as fullPalette, type ColourScheme } from './blockView/snapshot';
+import { DEFAULT_MINIMUM_CONTRAST } from './contrast';
 
 export interface TerminalTheme {
   id: string;
@@ -296,12 +297,6 @@ export const TERMINAL_FONTS = [
   'Ubuntu Mono',
 ] as const;
 
-/**
- * The terminal's colour scheme in the app theme `app`. `id` is a colour scheme chosen in the
- * terminal settings, a host or a profile; without one (or when it is the theme's own) the
- * theme's palette is used, with the theme's backdrop. A chosen scheme is drawn as it is, on its
- * own background.
- */
 /** Whether a colour is fully transparent (`#rrggbb00`). */
 function isClear(c: string): boolean {
   return c.length === 9 && c.endsWith('00');
@@ -314,6 +309,12 @@ interface Look {
   minimumContrast: number;
 }
 
+/**
+ * The terminal's colour scheme in the app theme `app`. `id` is a colour scheme chosen in the
+ * terminal settings, a host or a profile; without one (or when it is the theme's own) the
+ * theme's palette is used, with the theme's backdrop. A chosen scheme is drawn on its own
+ * background. Either keeps the theme's minimum contrast.
+ */
 function look(id: string | null | undefined, app: ThemeDef): Look {
   const own = !id || (typeof app.terminal.palette === 'string' && id === app.terminal.palette);
   const pal: string | TerminalPalette = own ? app.terminal.palette : id;
@@ -348,7 +349,11 @@ function look(id: string | null | undefined, app: ThemeDef): Look {
   return {
     colors: withScrollbar(colors),
     backdrop,
-    minimumContrast: own ? app.terminal.minimumContrast : pulse ? 4.5 : 1,
+    // Pulse's light variant is too pale to draw as it is (its bright yellow, say).
+    minimumContrast:
+      pulse && !own
+        ? Math.max(DEFAULT_MINIMUM_CONTRAST, app.terminal.minimumContrast)
+        : app.terminal.minimumContrast,
   };
 }
 
@@ -450,9 +455,10 @@ export function themePreviewBackground(theme: TerminalTheme): string {
 }
 
 /**
- * Minimum contrast ratio xterm enforces for text against the background. Pulse asks for 4.5:1
- * (WCAG AA): some ANSI colours, like bright yellow on a light background, are too pale otherwise.
- * A theme sets it for its own palette; other schemes keep their colours exactly.
+ * Minimum contrast ratio xterm enforces for text against the background (cards keep it too, see
+ * `contrast.ts`). The theme sets it, for its own palette and any scheme chosen over it: 4.5:1
+ * (WCAG AA) unless it says otherwise, as many schemes have colours too faint for their own
+ * background (One Light's bright ones, Solarized's greys). 1 draws a scheme's colours exactly.
  */
 export function minimumContrast(id: string | null | undefined, app: ThemeDef): number {
   return look(id, app).minimumContrast;

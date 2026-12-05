@@ -2562,7 +2562,7 @@
     },
     "linkLabel": "Farben und Schriften",
     "minimumContrast": "Mindestkontrast",
-    "minimumContrastHint": "Zu blasser Text von Programmen wird heller oder dunkler, bis er ihn erreicht.",
+    "minimumContrastHint": "Zu blasser Text von Programmen wird heller oder dunkler, bis er ihn erreicht, in jedem Farbschema. Gedimmter Text behält mindestens 3:1. Bei 1:1 werden die Farben genau wie festgelegt gezeichnet.",
     "mode": "Modus",
     "modeHint": "System folgt der hellen oder dunklen Einstellung deines Computers.",
     "motion": "Bewegung",
