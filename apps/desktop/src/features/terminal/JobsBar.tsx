@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Background jobs still running, pinned over the top of the terminal: each with its command,
- * how long it runs, what it wrote (its background blocks, opened on a click) and a button that
- * stops it (an interrupt first, as Ctrl+C, then a kill). See `jobs.ts`.
+ * how long it runs, what it wrote (opened on a click: its background blocks, or what PowerShell
+ * keeps of it) and a button that stops it (an interrupt first, as Ctrl+C, then a kill). See
+ * `jobs.ts`.
  */
 import { ChevronDown, ChevronUp, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -13,7 +14,10 @@ import { cn } from '@/lib/cn';
 import { Elapsed, JobOutput, type BlockFont } from './blockView/BlockList';
 import type { Card } from './blockView/controller';
 import type { ColourScheme, StyledLine } from './blockView/snapshot';
-import { jobLabel, nextSignal, type Job } from './jobs';
+import { jobLabel, nextSignal, textLines, type Job } from './jobs';
+
+/** How often what a PowerShell job wrote is asked for again, while its row is open. */
+const FETCH_MS = 2000;
 
 function JobRow({
   job,
@@ -22,6 +26,7 @@ function JobRow({
   scheme,
   canStop,
   onStop,
+  onFetch,
 }: {
   job: Job;
   cards: readonly Card[];
@@ -29,21 +34,34 @@ function JobRow({
   scheme: ColourScheme;
   canStop: boolean;
   onStop: (job: Job) => void;
+  onFetch: ((job: Job) => void) | undefined;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const outputRef = useRef<HTMLDivElement>(null);
   // Opened, it follows what the job writes (unless scrolled back).
   const followRef = useRef(true);
+  // PowerShell keeps what a job writes: asked for when opened, and again now and then, while
+  // the shell waits at its prompt (the key would go to a command else).
+  const ask = open && canStop ? onFetch : undefined;
+  useEffect(() => {
+    if (!ask) return;
+    ask(job);
+    const timer = setInterval(() => ask(job), FETCH_MS);
+    return () => clearInterval(timer);
+    // The job's id is what is asked for: not its other fields, which change as it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask, job.id]);
   const output = useMemo(() => {
     if (!open) return [];
+    if (job.text !== undefined) return textLines(job.text);
     const lines: StyledLine[] = [];
     for (const key of job.cards) {
       const card = cards.find((c) => c.key === key);
       if (card) lines.push(...card.output);
     }
     return lines;
-  }, [open, job.cards, cards]);
+  }, [open, job.text, job.cards, cards]);
   useLayoutEffect(() => {
     const el = outputRef.current?.firstElementChild;
     if (el && followRef.current) el.scrollTop = el.scrollHeight;
@@ -131,6 +149,7 @@ export function JobsBar({
   scheme,
   canStop,
   onStop,
+  onFetch,
   offset,
 }: {
   jobs: readonly Job[];
@@ -141,6 +160,8 @@ export function JobsBar({
   /** The shell waits at its prompt (the key that stops a job would go to a command else). */
   canStop: boolean;
   onStop: (job: Job) => void;
+  /** Asks the shell for what a job wrote (PowerShell, which keeps it; see `jobs.ts`). */
+  onFetch?: (job: Job) => void;
   /** Moved down by this much (under the find bar). */
   offset: number;
 }) {
@@ -162,6 +183,7 @@ export function JobsBar({
           scheme={scheme}
           canStop={canStop}
           onStop={onStop}
+          onFetch={onFetch}
         />
       ))}
     </section>

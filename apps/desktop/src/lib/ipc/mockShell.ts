@@ -36,6 +36,12 @@ interface FakeSession {
   jobs: Map<number, ReturnType<typeof setTimeout>>;
   /** After the key that stops a job: the id and signal read so far (`null`: not reading). */
   stopping: string | null;
+  /**
+   * What each job wrote, by id: PowerShell keeps it (also once the job ended) until the key
+   * that reports it (`fetching`: its id read so far) asks for it.
+   */
+  jobText: Map<number, string>;
+  fetching: string | null;
   /** Played by a test (see [`mockScriptedShell`]): what is typed, unanswered. */
   scripted: string[] | null;
   /**
@@ -292,7 +298,8 @@ function drawPrompt(s: FakeSession) {
 
 /** The scripts' report of the background jobs still running. */
 function jobsMark(s: FakeSession): string {
-  return OSC(`633;P;Jobs=${[...s.jobs.keys()].join(',')}`);
+  const jobs = OSC(`633;P;Jobs=${[...s.jobs.keys()].join(',')}`);
+  return s.screen ? `${jobs}${OSC(`633;P;JobOutput=${s.nonce}`)}` : jobs;
 }
 
 /** The key that stops a background job, with its id and signal: the job ends, reported. */
@@ -305,6 +312,19 @@ function stopJob(s: FakeSession, payload: string) {
     s.jobs.delete(pid);
   }
   framed(s, () => out(s, jobsMark(s)));
+}
+
+/** PowerShell's key for what a job wrote, with its id: reported with the nonce, escaped. */
+function fetchJob(s: FakeSession, payload: string) {
+  const m = /^(\d{10})O$/.exec(payload);
+  const pid = m ? Number(m[1]) : NaN;
+  const text = s.jobText.get(pid);
+  if (text === undefined) return;
+  // eslint-disable-next-line no-control-regex
+  const escaped = text.replace(/[\\;\x00-\x1f\x7f]/g, (c) =>
+    c === '\\' ? '\\\\' : `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
+  );
+  framed(s, () => out(s, OSC(`633;P;JobOutput=${s.nonce};${String(pid)};${escaped}`)));
 }
 
 /** The prompt drawn again where the line starts, with the line (readline's redraw). */
@@ -434,13 +454,18 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
     const live = () => [...sessions.values()].includes(s) && s.jobs.has(pid);
     // Through ConPTY, as a frame of its own.
     const write = (text: string) => framed(s, () => out(s, text));
+    // What PowerShell keeps of it (see `fetchJob`).
+    const keep = (text: string) => s.jobText.set(pid, `${s.jobText.get(pid) ?? ''}${text}\n`);
+    s.jobText.set(pid, '');
     if (bg[1]?.trim() === 'dev-server') {
       // A dev server: a line now and then until it is stopped.
       let n = 0;
       const tick = () => {
         if (!live()) return;
         n += 1;
-        write(n === 1 ? 'dev server ready on :5173\r\n' : `GET /page/${String(n)} 200\r\n`);
+        const line = n === 1 ? 'dev server ready on :5173' : `GET /page/${String(n)} 200`;
+        keep(line);
+        write(`${line}\r\n`);
         s.jobs.set(pid, setTimeout(tick, 900));
       };
       s.jobs.set(pid, setTimeout(tick, 600));
@@ -459,6 +484,7 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
         framed(s, () => {
           for (const p of parts) run(s, p, user);
         });
+        for (const p of parts) if (p.startsWith('echo ')) keep(p.slice(5));
         // As zsh and fish: the jobs are reported as soon as one ended.
         s.jobs.delete(pid);
         write(jobsMark(s));
@@ -687,6 +713,8 @@ export function mockSessionOpen(
     follow: null,
     jobs: new Map(),
     stopping: null,
+    jobText: new Map(),
+    fetching: null,
     scripted: null,
     marks: !PLAIN_SHELLS.includes(host),
     loading: null,
@@ -805,6 +833,15 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       s.loading === null
     ) {
       takeLine(s, true);
+      continue;
+    }
+    if (s.fetching !== null) {
+      // The id after the key that reports what a job wrote.
+      s.fetching += ch;
+      if (s.fetching.length === 11) {
+        fetchJob(s, s.fetching);
+        s.fetching = null;
+      }
       continue;
     }
     if (s.stopping !== null) {
@@ -934,6 +971,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         const editing = s.sudo === null && !s.follow;
         // The key that stops a background job: its id and signal follow.
         if (s.seq === (s.screen ? '[23;8~' : '[2428~') && s.marks && s.prompted) s.stopping = '';
+        else if (s.seq === '[19;8~' && s.screen && s.marks && s.prompted) s.fetching = '';
         // The keys of editor mode: the line reported and emptied, or emptied.
         else if (s.seq === (s.screen ? '[20;8~' : '[2429~') && s.marks && editorMode(s) && editing)
           takeLine(s);

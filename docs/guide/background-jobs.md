@@ -35,7 +35,7 @@ The prompt comes back right away, and the job appears at the top right of the pa
 
 Each running job has a row of its own in the top right corner of the pane, oldest first: a pulsing dot, the **command** that started it (without the `&`), **how long it has been running**, and a **stop button** (see below). The row goes away when the job ends.
 
-Click a job's command to **see what it wrote** (**Show output**): its [background blocks](#background-blocks), one after the other, follow as it writes more, until you scroll back. Click again to close it (**Hide output**). Until the job writes anything, it says **No output yet**.
+Click a job's command to **see what it wrote** (**Show output**): its [background blocks](#background-blocks), one after the other (in PowerShell, what it has written so far; see [below](#powershell)), following as it writes more, until you scroll back. Click again to close it (**Hide output**). Until the job writes anything, it says **No output yet**.
 
 ## Stop a job
 
@@ -78,7 +78,11 @@ In a local terminal on Windows, in PowerShell on a Windows machine and over [Mos
 - `Start-Job { … }` starts a job in every PowerShell version.
 - `command &` starts a job in PowerShell 7.
 - **Windows PowerShell 5.1** does not know a trailing `&` and would reject the line. The integration runs such a line as `Start-Job` in the current folder instead, so `npm run dev &` works there too. The history keeps the line as you typed it.
-- PowerShell prints the new job's details (its id, name and state) when it starts. What the job itself writes, PowerShell keeps until you fetch it with `Receive-Job` (for example `Receive-Job -Id 3 -Keep`).
+- PowerShell prints the new job's details (its id, name and state) when it starts. What the job itself writes, PowerShell keeps instead of printing it, until it is fetched with `Receive-Job`. Termwire fetches it for you (with `Receive-Job -Keep`, so the job keeps it and `Receive-Job` still gets all of it):
+  - while a job's row is open, every two seconds while the prompt is shown;
+  - when a job ends, once: what it wrote becomes a [background block](#background-blocks) headed with its command, with [block rendering](/guide/command-blocks#block-rendering) on.
+
+  Termwire shows the last 16 KB of it, as plain text (without colours).
 
 ## Limits
 
@@ -90,6 +94,6 @@ In a local terminal on Windows, in PowerShell on a Windows machine and over [Mos
 
 ## Details
 
-The integration scripts report the running jobs to Termwire at each prompt (`OSC 633;P;Jobs=…`). Stopping uses a key that no keyboard sends, which the scripts bind: `ESC [2428~` in bash, zsh and fish, and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F11</kbd> in PowerShell (Windows' console only passes on function keys up to F12). If you bound that key yourself, the integration's binding replaces it in Termwire's sessions.
+The integration scripts report the running jobs to Termwire at each prompt (`OSC 633;P;Jobs=…`). Stopping uses a key that no keyboard sends, which the scripts bind: `ESC [2428~` in bash, zsh and fish, and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F11</kbd> in PowerShell (Windows' console only passes on function keys up to F12). In PowerShell, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F8</kbd> asks for what a job wrote: the script reports it with the session's secret (`OSC 633;P;JobOutput=…`), and Termwire ignores such a report from anything else. Both keys are followed by the job's id; anything else after them is dropped, never typed into your command. If you bound those keys yourself, the integration's bindings replace them in Termwire's sessions.
 
 See also: [Command blocks](/guide/command-blocks) · [Shell integration](/guide/shell-integration) · [The terminal](/guide/terminal)

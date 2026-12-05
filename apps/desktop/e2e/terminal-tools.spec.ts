@@ -1386,7 +1386,14 @@ test('PowerShell shows output of a background job where it comes, as a terminal 
   await expect(page.locator('.vp-under-surface')).toHaveCount(0);
   await page.keyboard.type('git status\r');
   await expect(cards.filter({ hasText: 'git status' })).toHaveCount(1);
-  await expect(page.locator('[data-kind="background"]')).toHaveCount(0);
+  // PowerShell keeps what a job writes: once it ended, that is asked for and becomes a
+  // background block, headed with the job's command.
+  const background = page.locator('[data-kind="background"]');
+  await expect(background).toHaveCount(1);
+  await expect(background.getByTestId('job-card-head')).toContainText(
+    '(sleep 1; echo build finished)',
+  );
+  await expect(background).toContainText('build finished');
 });
 
 for (const platform of ['linux', 'windows'] as const) {
@@ -1429,6 +1436,15 @@ for (const platform of ['linux', 'windows'] as const) {
       await expect(job.getByTestId('job-output')).toContainText('GET /page/2 200');
       await job.getByTestId('job-toggle').click();
       await expect(job.getByTestId('job-output')).toHaveCount(0);
+      await page.locator('.xterm-helper-textarea').first().focus();
+    }
+    if (platform === 'windows') {
+      // PowerShell keeps what the job writes: asked for while its row is open.
+      await job.getByTestId('job-toggle').click();
+      await expect(job.getByTestId('job-output')).toContainText('dev server ready on :5173');
+      await expect(job.getByTestId('job-output')).toContainText('GET /page/3 200', {
+        timeout: 8000,
+      });
       await page.locator('.xterm-helper-textarea').first().focus();
     }
     await page.screenshot({ path: `test-results/background-job-${platform}.png` });

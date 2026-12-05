@@ -102,26 +102,45 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     if (-not $k) { Set-PSReadLineKeyHandler -Chord 'Alt+Enter' -Function AddLine -ErrorAction Stop; $Global:__VpNewline = $true }
     elseif ($k.Function -eq 'AddLine') { $Global:__VpNewline = $true }
   } catch {}
-  # The background jobs still running (PowerShell's jobs, by id), for Termwire to pin.
+  # The background jobs still running (PowerShell's jobs, by id), for Termwire to pin, and the
+  # key that reports what one wrote (with the nonce).
   function Global:__VpJobs {
     $ids = try { @(Get-Job -State Running -ErrorAction Ignore | ForEach-Object Id) -join ',' } catch { '' }
-    "$([char]27)]633;P;Jobs=$ids$([char]7)"
+    $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+    "$([char]27)]633;P;Jobs=$ids$([char]7)$([char]27)]633;P;JobOutput=$n$([char]7)"
   }
-  # A key Termwire sends to stop a background job (Ctrl+Alt+Shift+F11), followed by its id
-  # (10 digits) and a signal letter (I, T or K: all stop the job). The line typed stays, and
-  # keys that are not such an id are dropped: never typed into the line.
+  # Keys Termwire sends for a background job, each followed by its id (10 digits) and a letter.
+  # Ctrl+Alt+Shift+F8 and O: what the job wrote so far (PowerShell keeps it until Receive-Job
+  # fetches it; -Keep leaves it to the job), its last 16 KB reported with the nonce.
+  # Ctrl+Alt+Shift+F11 and a signal letter (I, T or K: all stop the job): the job stopped. The
+  # line typed stays, and keys that are not such an id are dropped: never typed into the line.
+  function Global:__VpJobId([string]$letters) {
+    $s = ''
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    while ($s.Length -lt 11 -and $t.ElapsedMilliseconds -lt 1000) {
+      if (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 1; continue }
+      $s += [Console]::ReadKey($true).KeyChar
+      $t.Restart()
+    }
+    $v = 0
+    if ($s -match "^(\d{10})[$letters]$" -and [int]::TryParse($Matches[1], [ref]$v)) { $v } else { $null }
+  }
   $Global:__VpStops = $false
   try {
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F8' -ErrorAction Stop -ScriptBlock {
+      $id = __VpJobId 'O'
+      if ($null -eq $id) { return }
+      $j = Get-Job -Id $id -ErrorAction Ignore
+      if (-not $j) { return }
+      $o = try { (Receive-Job -Job $j -Keep *>&1 | Out-String -Width 256) -replace "`r", '' } catch { '' }
+      if ($o.Length -gt 16384) { $o = $o.Substring($o.Length - 16384) }
+      $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+      [Console]::Write("$([char]27)]633;P;JobOutput=$n;$id;$(__VpEsc $o)$([char]7)")
+    }
     Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F11' -ErrorAction Stop -ScriptBlock {
-      $s = ''
-      $t = [Diagnostics.Stopwatch]::StartNew()
-      while ($s.Length -lt 11 -and $t.ElapsedMilliseconds -lt 1000) {
-        if (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 1; continue }
-        $s += [Console]::ReadKey($true).KeyChar
-        $t.Restart()
-      }
-      if ($s -match '^(\d{10})[ITK]$') {
-        $j = Get-Job -Id ([int]$Matches[1]) -ErrorAction Ignore
+      $id = __VpJobId 'ITK'
+      if ($null -ne $id) {
+        $j = Get-Job -Id $id -ErrorAction Ignore
         if ($j) { try { Stop-Job -Job $j -ErrorAction Stop } catch {} }
       }
       [Console]::Write((__VpJobs))

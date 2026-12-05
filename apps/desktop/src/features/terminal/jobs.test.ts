@@ -4,8 +4,12 @@ import { describe, expect, it } from 'vitest';
 import {
   createJobTracker,
   jobLabel,
+  MAX_JOB_OUTPUT,
   nextSignal,
+  outputSequence,
+  parseJobOutput,
   parseJobs,
+  POWERSHELL_OUTPUT_KEY,
   POWERSHELL_STOP_KEY,
   STOP_KEY,
   stopSequence,
@@ -65,11 +69,44 @@ describe('jobs', () => {
   it('sends PowerShell keys that ConPTY turns into keys (it drops function keys after F12)', () => {
     // `CSI n ; m ~` codes conhost knows: Home, Insert, Delete, End, PgUp, PgDn, F5 to F12.
     const known = [1, 2, 3, 4, 5, 6, 15, 17, 18, 19, 20, 21, 23, 24];
-    for (const key of [POWERSHELL_STOP_KEY]) {
+    for (const key of [POWERSHELL_STOP_KEY, POWERSHELL_OUTPUT_KEY]) {
       const code = /^\[(\d+);\d+~$/.exec(key.slice(1))?.[1];
       expect(key[0]).toBe('\x1b');
       expect(known).toContain(Number(code));
     }
+  });
+
+  it('reads what a PowerShell job wrote, only from the script, as plain text', () => {
+    expect(outputSequence('3')).toBe(`${POWERSHELL_OUTPUT_KEY}0000000003O`);
+    expect(parseJobOutput('n0nce', 'n0nce')).toEqual({ announce: true });
+    expect(parseJobOutput('n0nce;3;ready\\x0aGET /\\x3b\\\\x\\x0a', 'n0nce')).toEqual({
+      announce: false,
+      id: '3',
+      text: 'ready\nGET /;\\x',
+    });
+    // Escape sequences and control characters are taken out: only text shows.
+    expect(
+      parseJobOutput('n;3;\\x1b[32mok\\x1b[0m\\x1b]8\\x3b\\x3bhttp://x\\x07a\\x08\\x0d\\x0ab', 'n'),
+    ).toEqual({ announce: false, id: '3', text: 'oka\nb' });
+    // Not the session's nonce, or not a job id: not the script's.
+    expect(parseJobOutput('other;3;x', 'n')).toBeNull();
+    expect(parseJobOutput('n;3;x', null)).toBeNull();
+    expect(parseJobOutput('n;3x;x', 'n')).toBeNull();
+    expect(parseJobOutput('n;3;x;y', 'n')).toBeNull();
+    // Its end is kept.
+    const long = parseJobOutput(`n;3;${'a'.repeat(MAX_JOB_OUTPUT)}end`, 'n');
+    expect(long && !long.announce && long.text.length).toBe(MAX_JOB_OUTPUT);
+    expect(long && !long.announce && long.text.endsWith('end')).toBe(true);
+  });
+
+  it('keeps what was fetched of a running job', () => {
+    const t = createJobTracker();
+    t.report(['3'], dev);
+    expect(t.fetched('4', 'x')).toBeNull();
+    const job = t.fetched('3', 'ready');
+    expect(job?.text).toBe('ready');
+    expect(t.fetched('3', 'ready')).toBe(job);
+    expect(t.running()[0]?.text).toBe('ready');
   });
 
   it('shows the command without its &', () => {
