@@ -321,13 +321,12 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 
 /*
  * The heading assembles as the build runs: each word drops into place out of a blur and a tilt,
- * one after another, and the second line lands with a stamp once the build has finished.
+ * one after another, and the second line lands with a stamp once the build has finished. The
+ * perspective is on the line the words are in: it only reaches an element's own children.
  */
-.title {
-  perspective: 900px;
-}
 .built {
   display: block;
+  perspective: 900px;
 }
 .w {
   --t: clamp(0, var(--bp) * 2.1 - var(--w) * 0.2, 1);
