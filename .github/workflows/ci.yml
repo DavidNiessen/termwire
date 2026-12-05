@@ -79,8 +79,14 @@ jobs:
       - run: pnpm test
 
   e2e:
-    name: Web end-to-end (Playwright, mocked core)
+    name: Web end-to-end (Playwright, mocked core, ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
+    # The suite is bound by the runner's CPU (more workers on one runner make it flaky, not
+    # faster), so it is split across runners instead.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,11 +98,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @termwire/desktop exec playwright install --with-deps chromium
-      - run: pnpm --filter @termwire/desktop e2e -- --trace off
+      - run: pnpm --filter @termwire/desktop e2e -- --trace off --shard ${{ matrix.shard }}/3
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: apps/desktop/playwright-report
           retention-days: 7
 
