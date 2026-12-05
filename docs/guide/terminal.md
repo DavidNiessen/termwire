@@ -144,6 +144,8 @@ Termwire colours useful things in the output of your commands (prompts and comma
 - errors and warnings (`error`, `failed`, `denied`, `warning`, `timeout`, …), success words (`ok`, `done`, `passed`, `active (running)`, …) and debug words;
 - IP and MAC addresses, dates, UUIDs, commit hashes and HTTP status codes.
 
+These are drawn in the colours of the terminal's colour scheme, so they suit it in light and dark themes and change with it: errors and failing status codes in its red, warnings in its yellow, success words and successful status codes in its green, dates in its magenta, UUIDs and MAC addresses in its cyan, IP addresses in its blue, hashes in its bright magenta and debug words in its bright black.
+
 Add your own patterns with colours under **Settings → Terminal → Custom output highlighting**: **Add rule**, a regular expression (for example `prod-\w+`), a colour and **Match case** if you want it.
 
 To turn output highlighting off, turn off **Highlight keywords (error, warning, IPs)** in the same place. Your own patterns are only applied while it is on.
