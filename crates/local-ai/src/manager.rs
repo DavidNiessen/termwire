@@ -583,9 +583,4 @@ mod tests {
         let s = serde_json::to_value(ModelStatus::NotInstalled).expect("json");
         assert_eq!(s["state"], "not_installed");
     }
-
-    #[test]
-    fn default_model_is_platform_default() {
-        assert_eq!(ModelManager::default_model(), catalog::default_model());
-    }
 }

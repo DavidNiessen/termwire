@@ -29,7 +29,11 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
+      // The tablet breakpoint keeps the desktop shell with a compact sidebar and the side panel
+      // over the content; the features inside a tab behave as on the desktop. So only the specs
+      // of the shell and its navigation run here, not every feature a second time.
       name: 'tablet',
+      testMatch: /(app|guide|keyboard-nav|splits|tab-titles)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 820, height: 1180 } },
     },
     { name: 'phone', use: { ...devices['Pixel 7'] } },

@@ -16,6 +16,11 @@ watch = ["dep:notify"]
 # Runs the docker-backed integration tests (`cargo test -p sftp-engine --features integration`).
 integration = []
 
+# Against the docker test servers (integration.yml); without the feature it is an empty binary.
+[[test]]
+name = "integration"
+required-features = ["integration"]
+
 [dependencies]
 async-trait = "0.1"
 notify = { version = "8.2", optional = true }

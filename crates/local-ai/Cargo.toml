@@ -18,6 +18,15 @@ metal = ["llama", "llama-cpp-2/metal"]
 # Vulkan GPU acceleration (Linux / Windows / Android); requires the Vulkan SDK at build time.
 vulkan = ["llama", "llama-cpp-2/vulkan"]
 
+# They load models through llama.cpp; without it they are empty binaries.
+[[test]]
+name = "inference"
+required-features = ["llama"]
+
+[[test]]
+name = "shutdown"
+required-features = ["llama"]
+
 [dependencies]
 verified-download = { path = "../verified-download" }
 hex = "0.4"
