@@ -2288,8 +2288,9 @@ test('a running command resized while scrolled out of view still shows its last 
     return Boolean(view && term && term.y < view.y + view.height && term.y + term.height > view.y);
   };
   // Back up through the blocks: the running command's terminal goes out of view (and the
-  // terminal stops drawing while it is).
-  await scroll.hover();
+  // terminal stops drawing while it is). The wheel over the blocks at the top: over the
+  // terminal, it scrolls the terminal.
+  await scroll.hover({ position: { x: 200, y: 20 } });
   await page.mouse.wheel(0, -20_000);
   await expect.poll(inView).toBe(false);
   // The terminal learns it is out of view in the next frames.
@@ -2305,6 +2306,34 @@ test('a running command resized while scrolled out of view still shows its last 
   await expect.poll(inView).toBe(true);
   await expect.poll(lastRows).toEqual({ cursorShown: true, command: true });
   await page.keyboard.press('Control+c');
+});
+
+test('a wheel scrolls back through the blocks even when its scroll comes late', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a mouse wheel');
+  await openRouter(page);
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('help\r');
+  await expect(cards.filter({ hasText: 'trap [-lp]' })).toHaveCount(1);
+  const scroll = page.getByTestId('terminal-scroll');
+  const fromBottom = () =>
+    scroll.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  await expect.poll(fromBottom).toBeLessThan(2);
+  // A wheel whose scroll the browser draws well after it, as on a busy machine: the wheel
+  // event first (dispatched, it scrolls nothing itself), its scroll most of a second later.
+  await scroll.evaluate(async (el) => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 800));
+    el.scrollTop -= 400;
+  });
+  // The user's scroll all the same: the view stays where it went, not back at the prompt.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await page.waitForTimeout(300);
+  expect(await fromBottom()).toBeGreaterThan(300);
 });
 
 /** Where the live part (the prompt) and the cards are, relative to the scroll area. */

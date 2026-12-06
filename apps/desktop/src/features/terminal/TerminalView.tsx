@@ -616,6 +616,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const userScrollRef = useRef(0);
   const pointerDownRef = useRef(false);
   /**
+   * The user scrolled block rendering (a wheel, Shift+PageUp/Down) and the scroll it makes has
+   * not come yet: it is the user's however late it comes (a busy machine draws it well after
+   * the wheel).
+   */
+  const scrollPendingRef = useRef(false);
+  /**
    * Scrolls block rendering to the prompt (the bottom, or the top with the input pinned there),
    * when it follows the prompt (with `keep`, also when it was there before what changed).
    */
@@ -2016,7 +2022,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         const page = sc.clientHeight * 0.9;
         userScrollRef.current = Date.now();
+        const from = sc.scrollTop;
         sc.scrollTop += e.key === 'PageUp' ? -page : page;
+        scrollPendingRef.current = sc.scrollTop !== from;
         return false;
       }
       // Escape, scrolled back through the blocks: back to the prompt (the shell does not get it).
@@ -3402,6 +3410,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
     jumpToPromptRef.current = () => {
       stuckRef.current = true;
+      // Back at the prompt by a key: a wheel just before no longer counts as scrolling away.
+      // The blocks laid out as they come into view move the view a moment later, which would
+      // otherwise read as the user scrolling and leave the prompt again.
+      userScrollRef.current = 0;
+      scrollPendingRef.current = false;
       if (selectedCardRef.current !== null) {
         selectedCardRef.current = null;
         setSelectedCard(null);
@@ -3487,6 +3500,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (el.scrollHeight > el.clientHeight + 1) {
         const room = up ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
         if (room) {
+          // Not the blocks that scroll.
+          scrollPendingRef.current = false;
           e.stopPropagation();
           return;
         }
@@ -3494,7 +3509,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Not above the first row that is not a card.
       const first = blockViewRef.current?.firstLiveRow() ?? 0;
       const terminalCanScroll = up ? buf.viewportY > first : buf.viewportY < buf.baseY;
-      if (atPrompt && terminalCanScroll) return;
+      if (atPrompt && terminalCanScroll) {
+        scrollPendingRef.current = false;
+        return;
+      }
       // Not to the terminal: the browser scrolls the blocks, as the wheel does over them
       // (smoothly, at the same speed; set by hand it went in jumps, and slower).
       e.stopPropagation();
@@ -4762,8 +4780,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 ? ({ ...blockColors, '--vp-cover': `${String(liveHeight)}px` } as CSSProperties)
                 : blockColors
             }
-            onWheelCapture={() => {
+            onWheelCapture={(e) => {
               userScrollRef.current = Date.now();
+              // Whether it scrolls the blocks: not at their edge it goes towards, and not a
+              // zoom. (Over the live terminal, that may take it instead: see its wheel.)
+              const el = e.currentTarget;
+              scrollPendingRef.current =
+                !isZoomWheel(e.nativeEvent, apple) &&
+                (e.deltaY < 0
+                  ? el.scrollTop > 0
+                  : e.deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1);
             }}
             onTouchMoveCapture={() => {
               userScrollRef.current = Date.now();
@@ -4779,14 +4805,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               // the bottom: content growing or shrinking keeps following the prompt.
               // Typing since then takes back to the prompt (a smooth scroll still running does
               // not count).
+              // The scroll a wheel makes counts however late it comes; after it, the scrolls of
+              // a smooth scroll or a fling going on.
+              const now = Date.now();
               const user =
                 pointerDownRef.current ||
-                (Date.now() - userScrollRef.current < 500 &&
-                  userScrollRef.current > lastTypedRef.current);
+                (userScrollRef.current > lastTypedRef.current &&
+                  (scrollPendingRef.current || now - userScrollRef.current < 500));
               if (!user) {
                 followBottomRef.current();
                 return;
               }
+              scrollPendingRef.current = false;
+              if (!pointerDownRef.current) userScrollRef.current = now;
               stuckRef.current = fromPrompt(el, pinTopRef.current) <= 2;
             }}
           >
