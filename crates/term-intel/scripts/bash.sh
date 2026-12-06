@@ -209,7 +209,9 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
       done
     ((__sshc_i == 16)) && bind -m $__sshc_km -x '"\e[2428~": __sshc_left=9 __sshc_v=0' &&
       __sshc_stops=1
-    [[ ${TERMWIRE_EDITOR-} == 1 ]] &&
+    # Not before bash 4.4 (macOS's 3.2): its commands bound to keys of a keymap fail when the key
+    # comes, and it reports no command line (PS0).
+    [[ ${TERMWIRE_EDITOR-} == 1 ]] && ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404)) &&
       bind -m $__sshc_km -x '"\e[2429~": __sshc_take' &&
       bind -m $__sshc_km -x '"\e[2431~": __sshc_redraw' &&
       bind -m $__sshc_km -x '"\C-m": __sshc_enter' &&
