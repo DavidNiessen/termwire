@@ -87,7 +87,9 @@ function regexFor(query: string, o: SearchOptions): RegExp {
 
 /**
  * Searches the contents of the files under `root` for `query` as it changes (debounced),
- * streaming the matches in. Matches are grouped by file, sorted by path.
+ * streaming the matches in. Matches are grouped by file, sorted by path. The matches shown stay
+ * until those of the next search come (or it ends with none): the list does not empty and fill
+ * again with each key typed, and a match the keyboard is on stays where it is.
  */
 export function useContentSearch(
   root: FileRef | null,
@@ -103,6 +105,8 @@ export function useContentSearch(
   const [matches, setMatches] = useState<SearchMatch[]>([]);
   const [status, setStatus] = useState<SearchStatus>(null);
   const searchId = useRef<string | null>(null);
+  /** The current search has sent nothing yet: the matches shown are the last search's. */
+  const fresh = useRef(false);
   const searching = Boolean(root) && query.trim() !== '';
   const { regex, caseSensitive, wholeWord, include, exclude } = opts;
 
@@ -112,19 +116,27 @@ export function useContentSearch(
     const timer = setTimeout(() => {
       if (searchId.current) void commands.fsSearchCancel(searchId.current);
       searchId.current = id;
-      setMatches([]);
+      fresh.current = true;
       setStatus({ running: true });
+      /** Its first matches replace the last search's; the next ones are added. */
+      const take = (found: SearchMatch[]) => {
+        const first = fresh.current;
+        fresh.current = false;
+        setMatches((m) => (first ? found : [...m, ...found]));
+      };
       const channel = new Channel<SearchEvent>();
       channel.onmessage = (ev) => {
         if (searchId.current !== id) return;
-        if (ev.type === 'matches') setMatches((m) => [...m, ...ev.matches]);
-        else
+        if (ev.type === 'matches') take(ev.matches);
+        else {
+          if (fresh.current) take([]);
           setStatus({
             running: false,
             files: ev.files,
             truncated: ev.truncated,
             error: ev.error ?? null,
           });
+        }
       };
       commands
         .fsSearch(
@@ -143,8 +155,9 @@ export function useContentSearch(
           channel,
         )
         .catch((e: unknown) => {
-          if (searchId.current === id)
-            setStatus({ running: false, files: 0, truncated: false, error: errorMessage(e) });
+          if (searchId.current !== id) return;
+          if (fresh.current) take([]);
+          setStatus({ running: false, files: 0, truncated: false, error: errorMessage(e) });
         });
     }, 250);
     return () => {
