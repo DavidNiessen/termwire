@@ -248,6 +248,47 @@ describe('block view', () => {
     expect(s.view.caretHidden()).toBe(false);
   });
 
+  it('hides the caret from a command’s end until the next prompt is drawn, when they come apart', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    await s.write('make');
+    s.t.input('\r');
+    await s.write(`\r\n${E('make')}${C}built\r\n`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // The shell writes the end, the next prompt's marks and its text separately (bash with
+    // printf, then readline); over SSH they can come in packets of their own. Meanwhile the
+    // cursor waits at the start of the row the prompt goes to.
+    await s.write(D(0));
+    expect(s.view.caretHidden()).toBe(true);
+    await s.write(A);
+    expect(s.view.caretHidden()).toBe(true);
+    await s.write('$ ');
+    expect(s.view.caretHidden()).toBe(false);
+    await s.write(B);
+    expect(s.view.caretHidden()).toBe(false);
+    expect(s.shown()).toBe('$');
+  });
+
+  it('shows the caret after a command’s end once something is drawn, with or without marks', async () => {
+    const s = setup();
+    await s.write(`${A}$ ${B}`);
+    await s.write('exec sh');
+    s.t.input('\r');
+    await s.write(`\r\n${E('exec sh')}${C}`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await s.write(D(0));
+    expect(s.view.caretHidden()).toBe(true);
+    // A shell that marks nothing draws its prompt: the caret is after it.
+    await s.write('$ ');
+    expect(s.view.caretHidden()).toBe(false);
+    // An empty prompt that is marked: the caret is at its input.
+    await s.write(`\r\n${A}`);
+    await s.write(`${D(0)}${A}`);
+    expect(s.view.caretHidden()).toBe(true);
+    await s.write(B);
+    expect(s.view.caretHidden()).toBe(false);
+  });
+
   it('keeps the prompt as it was after Enter with the output before the start mark', async () => {
     // Through ConPTY the marks can come a frame after the output they go with.
     const s = setup(6);

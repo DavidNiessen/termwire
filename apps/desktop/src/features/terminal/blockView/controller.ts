@@ -265,6 +265,24 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   let lastWindow: LiveWindow | null = null;
   const repainting = () => repaintsDue > 0 && Date.now() < repaintUntil;
 
+  /**
+   * Where the cursor was when the last command's end was marked, until it moves or the next
+   * prompt's input is marked: the shell writes the end, the next prompt's marks and its text
+   * separately, and they can come apart (over SSH in packets of their own). Meanwhile the
+   * cursor waits at the start of the row the prompt goes to, which is not where the caret goes.
+   */
+  let endedAt: { row: IMarker; col: number } | null = null;
+  const dropEnded = () => {
+    endedAt?.row.dispose();
+    endedAt = null;
+  };
+  /** The cursor is where the last command's end was marked (see `endedAt`). */
+  const atEnd = () => {
+    if (!endedAt || endedAt.row.isDisposed) return false;
+    const buf = term.buffer.active;
+    return endedAt.row.line === buf.baseY + buf.cursorY && endedAt.col === buf.cursorX;
+  };
+
   /** What `caretHidden` says, worked out when something changed (renderers ask it often). */
   let caretOff = false;
   const refreshCaret = () => {
@@ -569,7 +587,12 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     } else if (data.startsWith('B')) {
       inputAt?.dispose();
       inputAt = term.registerMarker(0);
+      dropEnded();
+    } else if (data.startsWith('D')) {
+      dropEnded();
+      endedAt = { row: term.registerMarker(0), col: term.buffer.active.cursorX };
     } else if (data.startsWith('C')) {
+      dropEnded();
       release();
       // Shown in full once it has run for a moment (see `START_MS`).
       if (startTimer) clearTimeout(startTimer);
@@ -721,6 +744,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
 
   disposables.push(
     term.onWriteParsed(() => {
+      // Something was drawn after the command's end (the next prompt, or a shell's without its
+      // input mark): the caret shows where it is again.
+      if (endedAt && !atEnd()) dropEnded();
       followCursor();
       updateMode();
       const buf = term.buffer.active;
@@ -993,6 +1019,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (starting) clearTimeout(starting.timer);
       closeBackground();
       inputAt?.dispose();
+      dropEnded();
       floor?.dispose();
       for (const d of disposables) d.dispose();
     },
@@ -1061,6 +1088,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     if (starting || hold) return true;
     // Not on the chips' row before the prompt's lines are drawn.
     if (promptUndrawn(deps.tracker.blocks().at(-1))) return true;
+    // Not at the start of the row the next prompt goes to before it is drawn there.
+    if (atEnd()) return true;
     const { skip, rows } = view.window();
     const row = buf.baseY + buf.cursorY - buf.viewportY;
     return row < skip || row >= skip + rows;
