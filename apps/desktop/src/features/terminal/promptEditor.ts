@@ -379,6 +379,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   /** Where the command was first placed at this prompt (see `inputStart`), and when. */
   let firstPin: Spot | null = null;
   let firstPinAt = 0;
+  /**
+   * The shell's line was just taken (see `took`): until when the shell counts as drawing it
+   * again, empty (see `afterTake`).
+   */
+  let retaking: number | null = null;
   /** The command sent last, until the next prompt (see `surface`). */
   let lastSent: string | null = null;
   /** Where the command sent last started (see `bgAfterSend`). */
@@ -494,6 +499,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     term.onResize(() => {
       drop(firstPin);
       firstPin = null;
+      retaking = null;
       // The screen is painted again: the block view puts the prompt where it is then.
       placing = null;
     }),
@@ -535,14 +541,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   const pin = () => {
     if (disposed || programHidesCaret(term)) return;
     const buf = term.buffer.active;
-    const line = buf.baseY + buf.cursorY;
-    const beside = () => buf.getLine(line)?.translateToString(true, buf.cursorX).trim() ?? '';
-    if (
-      anchor &&
-      !anchor.row.isDisposed &&
-      anchor.row.line === line &&
-      anchor.col === buf.cursorX
-    ) {
+    const here = { line: buf.baseY + buf.cursorY, col: buf.cursorX };
+    const { line, col } = afterTake(here) ?? here;
+    const beside = () => buf.getLine(line)?.translateToString(true, col).trim() ?? '';
+    if (anchor && !anchor.row.isDisposed && anchor.row.line === line && anchor.col === col) {
       // What the prompt paints beside the command (a right prompt), while it is painted.
       if (!bgOut && firstPin && Date.now() - firstPinAt < PAINT_MS) besideInput = beside();
       return;
@@ -551,16 +553,40 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     // the command starts where it did.
     if (bgOut) return;
     drop(anchor);
-    anchor = spotHere();
+    anchor = { row: markerAt(line), col };
     // While the prompt is being painted (ConPTY paints it in a frame after its marks), it
     // follows the command; then it stays.
     if (!firstPin || firstPin.row.isDisposed) firstPinAt = Date.now();
     if (!firstPin || firstPin.row.isDisposed || Date.now() - firstPinAt < PAINT_MS) {
       drop(firstPin);
-      firstPin = spotHere();
+      firstPin = { row: markerAt(line), col };
       besideInput = beside();
       place();
     }
+  };
+
+  /**
+   * Where the command starts just after the shell's line was taken, while the shell draws it
+   * again, empty: where the prompt's input starts, not where the cursor is on the way (bash
+   * clears the row and draws the prompt's last line again, zsh and fish report the line where
+   * their cursor is and then empty it, in writes that can come apart). `null` once the cursor
+   * is back there (or the prompt drawn again elsewhere is), or the shell took too long.
+   */
+  const afterTake = (here: { line: number; col: number }) => {
+    if (retaking === null) return null;
+    const input = at(inputAt);
+    const prompt = at(promptAt);
+    if (
+      !input ||
+      !prompt ||
+      input.line < prompt.line ||
+      (input.line === here.line && input.col === here.col) ||
+      Date.now() >= retaking
+    ) {
+      retaking = null;
+      return null;
+    }
+    return input;
   };
 
   /** A spot as an absolute row and column (`null` once its row left the scrollback). */
@@ -854,6 +880,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     // The command starts where the prompt is painted now (see `pin`).
     drop(firstPin);
     firstPin = null;
+    retaking = null;
     drop(anchor);
     anchor = null;
   };
@@ -951,6 +978,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           anchor = null;
           drop(firstPin);
           firstPin = null;
+          retaking = null;
           sent?.from?.dispose();
           sent = null;
           lastSent = null;
@@ -1250,10 +1278,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       takeTimer = null;
       awaitingTake = false;
       restore = `${restore ?? ''}${text}`;
+      retaking = Date.now() + TAKE_MS;
       startEditing();
     } else if (state === 'editing' && takeLate) {
       // It came after it was given up on: it goes before what was typed since.
       takeLate = false;
+      retaking = Date.now() + TAKE_MS;
       editor.set(text + editor.text, text.length + editor.cursor);
       await draw();
     } else if (awaitingTake) {
@@ -1616,6 +1646,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       anchor = null;
       drop(firstPin);
       firstPin = null;
+      retaking = null;
       resetBackground();
       sentFrom = null;
       deps.onChange?.();

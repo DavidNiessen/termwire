@@ -486,6 +486,47 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['me$ echo typed!']);
   });
 
+  it('places what was typed ahead where the prompt’s input starts while the shell draws its line again', async () => {
+    const { editor, screen, cursor } = setup();
+    expect(editor.input('echo typed')).toBe(false);
+    editor.write(`${ZSH_PROMPT}echo typed`);
+    await settle();
+    expect(editor.state()).toBe('taking');
+    // bash clears the row before it runs the key's command, and draws the prompt again after
+    // it: in a write of its own, which can come later (over SSH in a packet of its own).
+    editor.write(`\r\x1b[K\r${OSC(`633;P;Line=${NONCE};echo typed`)}`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    // Where it will be, not where the cursor waits meanwhile (the row's start).
+    expect(screen()).toEqual(['    echo typed']);
+    expect(cursor()).toEqual({ row: 0, col: 14 });
+    editor.write(`${P}me$ ${B}`);
+    await settle();
+    expect(screen()).toEqual(['me$ echo typed']);
+    expect(cursor()).toEqual({ row: 0, col: 14 });
+    // From now on where the shell's cursor waits, as before.
+    editor.write('\r\nlate output\r\n');
+    await settle();
+    expect(editor.line()).toEqual({ text: 'echo typed', cursor: 10 });
+  });
+
+  it('places what was typed ahead where the prompt’s input starts while zsh empties its line', async () => {
+    const { editor, screen, cursor } = setup();
+    expect(editor.input('echo typed')).toBe(false);
+    editor.write(`${ZSH_PROMPT}echo typed`);
+    await settle();
+    // zle reports the line where its cursor is (after the line), then empties it: in writes
+    // that can come apart.
+    editor.write(OSC(`633;P;Line=${NONCE};echo typed`));
+    await settle();
+    expect(screen()).toEqual(['me$ echo typed']);
+    expect(cursor()).toEqual({ row: 0, col: 14 });
+    editor.write('\x1b[10D          \x1b[10D');
+    await settle();
+    expect(screen()).toEqual(['me$ echo typed']);
+    expect(cursor()).toEqual({ row: 0, col: 14 });
+  });
+
   it('ignores a line reported without the nonce', async () => {
     const { editor } = setup();
     editor.input('x');
