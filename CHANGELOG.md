@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.7.0](https://github.com/DavidNiessen/termwire/compare/v0.6.0...v0.7.0) (2026-12-06)
+
+
+### Features
+
+* **terminal:** keep what a background job writes with the job, out of the blocks ([89b8a10](https://github.com/DavidNiessen/termwire/commit/89b8a1019551f4836881130e6bc21a4d8e558ea1))
+* **terminal:** keep what a background job writes with the job, out of the blocks ([54915cf](https://github.com/DavidNiessen/termwire/commit/54915cff2cce13af3304acad73f3e8bfaa9bdc35))
+
+
+### Bug Fixes
+
+* **settings:** let the settings list scroll when the window is too short ([14e06ca](https://github.com/DavidNiessen/termwire/commit/14e06cad49efaf3fda4545086d5e87b973de955c))
+* **settings:** let the settings list scroll when the window is too short ([b3f9591](https://github.com/DavidNiessen/termwire/commit/b3f9591bc497eea5519bf35913523350aa32248f))
+* **term-intel:** report fish's background jobs each time the prompt is drawn ([b30509d](https://github.com/DavidNiessen/termwire/commit/b30509d995d4f03389fdf611bff76d212cb216db))
+* **terminal:** give a shell's notice that a job ended to that job ([140144c](https://github.com/DavidNiessen/termwire/commit/140144c735181ec3c6e3b98d2b4f8e838258812c))
+* **terminal:** keep a job's report out of the command run after it ([0769e7f](https://github.com/DavidNiessen/termwire/commit/0769e7f6b3b639b8163085720df7ae5718d60b8f))
+* **terminal:** run a line typed ahead after what the app had for the prompt ([3905119](https://github.com/DavidNiessen/termwire/commit/3905119e1e6be0e1faa11727602bfc933da611f6))
+* **terminal:** take nothing a shell echoes after Enter for background output ([9541259](https://github.com/DavidNiessen/termwire/commit/95412598e1c19f530ca32bbb9bc4e7418d4983b8))
+
+
+### Documentation
+
+* **jobs:** describe where a background job's output goes and the setting for ended jobs ([d914f72](https://github.com/DavidNiessen/termwire/commit/d914f72b2248b153df75ea4d4f5e6cfc0cc5a5b3))
+* **jobs:** say when each shell reports a job's end and how its notice is told ([dd451ad](https://github.com/DavidNiessen/termwire/commit/dd451ad2af2ee4efe0e5e18f49f8ec5975bec0f6))
+
 ## [0.6.0](https://github.com/DavidNiessen/termwire/compare/v0.5.0...v0.6.0) (2026-12-05)
 
 
