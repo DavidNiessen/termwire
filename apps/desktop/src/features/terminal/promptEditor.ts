@@ -425,11 +425,32 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let disposed = false;
 
   /** Writes to the terminal (in order; `settled` waits until it parsed what was written). */
+  /**
+   * What is written in one go, the pieces of output (and what the editor adds) handled until
+   * the editor waits for something: the terminal parses it in one go and so never draws part of
+   * it (separate writes it may parse in turns, drawing a frame between them when it is busy: a
+   * prompt marked but not drawn yet, the caret where it is on the way).
+   */
+  let unwritten = '';
+  const flush = () => {
+    if (!unwritten) return;
+    const data = unwritten;
+    unwritten = '';
+    term.write(data);
+  };
   const write = (data: string) => {
-    if (data) term.write(data);
+    if (!data) return;
+    // Written at the latest when the editor waits (the end of this task's synchronous part,
+    // before anything else can write to the terminal).
+    if (!unwritten) queueMicrotask(flush);
+    unwritten += data;
   };
   /** Waits until the terminal parsed everything written so far. */
-  const settled = () => new Promise<void>((res) => term.write('', res));
+  const settled = () =>
+    new Promise<void>((res) => {
+      flush();
+      term.write('', res);
+    });
   const spotHere = (): Spot => ({ row: term.registerMarker(0), col: term.buffer.active.cursorX });
   const drop = (s: Spot | null) => s?.row.dispose();
   /** Moves the cursor to `s` (`null` when it is not on the screen). */
@@ -1440,6 +1461,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         !deps.allowed() &&
         !pieces.some((p) => 'mark' in p && (p.mark === 'line' || p.mark === 'keys'))
       ) {
+        flush();
         term.write(data, done);
         return;
       }

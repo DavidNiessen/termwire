@@ -222,6 +222,27 @@ describe('attachPromptEditor', () => {
     expect(waits).toBeLessThan(20);
   });
 
+  it('writes what the shell wrote together to the terminal together, so it never shows part of it', async () => {
+    const { t, editor, screen, cursor } = setup();
+    const write = t.write.bind(t);
+    const writes: string[] = [];
+    vi.spyOn(t, 'write').mockImplementation((data, callback) => {
+      if (data !== '')
+        writes.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
+      write(data, callback);
+    });
+    // A command's end, the next prompt and its marks, in one piece (the terminal parses
+    // separate writes in turns when it is busy, and draws a frame between them).
+    editor.write(`done\r\n${OSC('133;D;0')}${ZSH_PROMPT}`);
+    await settle();
+    expect(screen()).toEqual(['done', 'me$ ']);
+    expect(cursor()).toEqual({ row: 1, col: 4 });
+    // Up to where the editor waits to see the prompt drawn, all at once.
+    const first = writes[0] ?? '';
+    expect(first.startsWith('done\r\n')).toBe(true);
+    expect(first).toContain(`me$ ${B}`);
+  });
+
   it('keeps a report the shell writes after a process’s output after what that output did', async () => {
     const { t, editor, moves } = setup();
     editor.write(ZSH_PROMPT);
