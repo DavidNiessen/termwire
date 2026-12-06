@@ -50,11 +50,54 @@ describe('focusing a pane a moment later', () => {
   it('leaves it where a pane key moved it meanwhile', () => {
     focusPaneSoon('b', 50);
     // Alt+← before the split's focus came.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true }));
     expect(useApp.getState().focusDirection('w', 'left')).toBe(true);
     a.focus();
     vi.advanceTimersByTime(50);
     expect(document.activeElement).toBe(a);
     expect(useApp.getState().tabs.find((t) => t.id === 'w')).toMatchObject({ focused: 'a' });
+  });
+
+  it('leaves it in the field of a panel the user went to meanwhile', () => {
+    const field = document.createElement('input');
+    document.body.append(field);
+    focusPaneSoon('b');
+    // Ctrl+Shift+F: the search field over the project explorer's files.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', ctrlKey: true, shiftKey: true }));
+    field.focus();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('takes it from the button a menu gave it back to', () => {
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const item = document.createElement('button');
+    menu.append(item);
+    const trigger = document.createElement('button');
+    document.body.append(trigger, menu);
+    item.focus();
+    focusPaneSoon('b', 50);
+    menu.remove();
+    trigger.focus();
+    vi.advanceTimersByTime(50);
+    expect(document.activeElement).toBe(b);
+  });
+
+  it('takes it from the field a dialog it was asked from gave it back to', () => {
+    const field = document.createElement('input');
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const input = document.createElement('input');
+    dialog.append(input);
+    document.body.append(field, dialog);
+    // The palette, opened from a search field, opens a file.
+    input.focus();
+    focusPaneSoon('b');
+    dialog.remove();
+    field.focus();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(b);
   });
 
   it('leaves it in another tab the user went to', () => {

@@ -13,7 +13,13 @@ import { useApp, type EditorTab, type FileRef } from '@/stores/app';
 import { terminalTabAt } from '../files/actions';
 import { terminalRegistry } from '../terminal/registry';
 import { localTerminalTab } from '../terminal/tabActions';
-import { focusPaneElement, isCurrentPane, splitTerminal } from '../workspaces/paneFocus';
+import {
+  focusPaneElement,
+  focusRequest,
+  mayStillFocus,
+  splitTerminal,
+  type FocusRequest,
+} from '../workspaces/paneFocus';
 import { MAX_PANES } from '../workspaces/paneTree';
 import { parentPath } from './open';
 import { useEditor } from './store';
@@ -68,14 +74,17 @@ export function focusTerminalPane(id: string): void {
   const tab = s.tabs.find((t) => t.id === id);
   if (tab?.kind !== 'terminal') return;
   if (tab.workspace) s.focusPane(tab.workspace, id);
-  focusWhenStarted(id, 30);
+  focusWhenStarted(id, focusRequest(), 30);
 }
 
-/** Focuses terminal `id` once it has started, unless the user went to another pane meanwhile. */
-function focusWhenStarted(id: string, tries: number): void {
-  if (!isCurrentPane(id)) return;
+/**
+ * Focuses terminal `id` once it has started, unless the user went elsewhere meanwhile (see
+ * [`mayStillFocus`]).
+ */
+function focusWhenStarted(id: string, req: FocusRequest, tries: number): void {
+  if (!mayStillFocus(id, req)) return;
   if (terminalRegistry.get(id)) focusPaneElement(id);
-  else if (tries > 0) setTimeout(() => focusWhenStarted(id, tries - 1), 100);
+  else if (tries > 0) setTimeout(() => focusWhenStarted(id, req, tries - 1), 100);
 }
 
 /** Ctrl+` in an editor: to the terminal beside it, opening one if there is none. */
