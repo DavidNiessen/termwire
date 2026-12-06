@@ -1629,6 +1629,8 @@ async function playZsh(page: Page, settings?: Record<string, unknown>) {
       settings,
     );
   }
+  // The app, not only the lock screen gone (the app may still be loading).
+  await expect(page.getByRole('main')).toBeVisible();
   await page.keyboard.press('Meta+t');
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to');
   await page.evaluate(() => {

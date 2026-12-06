@@ -16,7 +16,8 @@ test.beforeEach(async ({ page, isMobile }) => {
   await page.goto('/?platform=linux');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Unlock', exact: true })).toHaveCount(0);
+  // The app, not only the lock screen gone (the app may still be loading).
+  await expect(page.getByRole('main')).toBeVisible();
 });
 
 const tabBar = (page: Page) => page.getByRole('tablist', { name: 'Tabs' });
