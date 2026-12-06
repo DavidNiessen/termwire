@@ -2195,6 +2195,58 @@ test('the prompt never covers the output of the blocks above it', async ({ page,
   }
 });
 
+test('a running command resized while scrolled out of view still shows its last rows', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const cards = page.getByTestId('block-card');
+  // More lines than the screen has: from here on, the cursor is on the terminal's last row.
+  await page.keyboard.type('help\r');
+  await expect(cards.filter({ hasText: 'trap [-lp]' })).toHaveCount(1);
+  // A command that runs (quietly), its line right above that last row.
+  await page.keyboard.type('sleep 60\r');
+  /** The cursor's row shows, and the command's line with it (not rows of the scrollback). */
+  const lastRows = () =>
+    page.evaluate(() => {
+      const scr = (
+        window as unknown as { __terminalScreen: () => { rows: string[]; cursor: number } }
+      ).__terminalScreen();
+      return {
+        cursorShown: scr.cursor >= 0 && scr.cursor < scr.rows.length,
+        command: scr.rows.some((r) => r.includes('sleep 60')),
+      };
+    });
+  await expect.poll(lastRows).toEqual({ cursorShown: true, command: true });
+  const scroll = page.getByTestId('terminal-scroll');
+  // The live part: the terminal's rows shown (the terminal itself reaches past it, clipped).
+  const live = page.locator('.vp-live');
+  /** The terminal's rows are on the screen (not scrolled away with the blocks). */
+  const inView = async () => {
+    const [view, term] = await Promise.all([scroll.boundingBox(), live.boundingBox()]);
+    return Boolean(view && term && term.y < view.y + view.height && term.y + term.height > view.y);
+  };
+  // Back up through the blocks: the running command's terminal goes out of view (and the
+  // terminal stops drawing while it is).
+  await scroll.hover();
+  await page.mouse.wheel(0, -20_000);
+  await expect.poll(inView).toBe(false);
+  // The terminal learns it is out of view in the next frames.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  // Lower meanwhile: the terminal has fewer rows, the rows at the top go into its scrollback.
+  const size = page.viewportSize() ?? { width: 1440, height: 900 };
+  await page.setViewportSize({ width: size.width, height: 600 });
+  // Back down: its last rows show as before (not scrolled back into its scrollback).
+  await scroll.hover();
+  await page.mouse.wheel(0, 20_000);
+  await expect.poll(inView).toBe(true);
+  await expect.poll(lastRows).toEqual({ cursorShown: true, command: true });
+  await page.keyboard.press('Control+c');
+});
+
 /** Where the live part (the prompt) and the cards are, relative to the scroll area. */
 const placement = (page: Page) =>
   page.evaluate(() => {
