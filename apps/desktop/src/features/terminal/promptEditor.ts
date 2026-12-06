@@ -488,8 +488,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
    */
   let inputPending = 0;
   /**
-   * Text the shell wrote (no marks), queued as the last job and not handled yet: text that
-   * comes meanwhile joins it, so a shell writing a little at a time (echoing keys typed ahead
+   * Text the shell wrote (no marks, nor any other OSC sequence), queued as the last job and not
+   * handled yet: text that comes meanwhile joins it, so a shell writing a little at a time (echoing keys typed ahead
    * one by one) is handled in one go once the app gets to it, not a wait for the terminal per
    * piece (see `write`).
    */
@@ -1444,7 +1444,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         return;
       }
       carry = rest;
-      const plain = pieces.every((p) => 'text' in p);
+      // Only text with no OSC sequence in it: a report the app reads as the terminal parses it
+      // (the shell's jobs, its directory) keeps its place among what is handled.
+      const plain = pieces.every((p) => 'text' in p && !p.text.includes('\x1b]'));
       if (plain && batch) {
         // One text, as if it had come at once.
         const last = batch.pieces.at(-1);

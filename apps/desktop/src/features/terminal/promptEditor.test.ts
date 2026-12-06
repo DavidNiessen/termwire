@@ -222,6 +222,26 @@ describe('attachPromptEditor', () => {
     expect(waits).toBeLessThan(20);
   });
 
+  it('keeps a report the shell writes after a process’s output after what that output did', async () => {
+    const { t, editor, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('ls');
+    await settle();
+    // The prompt moves under the output; the report of the jobs (the job ended) after that, as
+    // it came: not handled along with the output.
+    const movedAtReport: number[] = [];
+    t.parser.registerOscHandler(633, (data) => {
+      if (data.startsWith('P;Jobs=')) movedAtReport.push(moves.length);
+      return false;
+    });
+    editor.write('build finished\r\n');
+    editor.write(OSC('633;P;Jobs='));
+    await settle();
+    expect(moves).toEqual([{ line: 1, input: 1, background: true }]);
+    expect(movedAtReport).toEqual([1]);
+  });
+
   it('takes output that comes before the prompt is drawn as background output', async () => {
     const { editor, moves } = setup();
     editor.write(`${A}${EDITOR}> turbo dev\r\n`);
