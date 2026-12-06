@@ -31,6 +31,11 @@ export interface PromptAnchor {
    * panel fits below the row.
    */
   height: number;
+  /**
+   * The row is in view: not scrolled away with the blocks (block rendering), nor into the
+   * scrollback (the terminal scrolled back).
+   */
+  shown: boolean;
 }
 
 /** The anchor for the cursor's row, or `null` before the terminal is laid out. */
@@ -42,16 +47,20 @@ export function promptAnchor(term: Terminal, root: HTMLElement | null): PromptAn
   const ch = sr.height / term.rows;
   const buf = term.buffer.active;
   // The cursor's row on screen: it may be scrolled out of view.
-  const row = Math.max(0, Math.min(term.rows - 1, buf.baseY + buf.cursorY - buf.viewportY));
+  const at = buf.baseY + buf.cursorY - buf.viewportY;
+  const row = Math.max(0, Math.min(term.rows - 1, at));
   const rowTop = sr.top - rr.top + row * ch;
   // The panel stays within the terminal's area: not over the bars under it (context bar).
   const area = term.element?.closest<HTMLElement>('.vp-scroll')?.getBoundingClientRect();
+  const top = area ? area.top - rr.top : 0;
+  const height = area ? area.bottom - rr.top : rr.height;
   return {
     left: sr.left - rr.left,
     width: sr.width,
     rowTop,
     rowBottom: rowTop + ch,
-    height: area ? area.bottom - rr.top : rr.height,
+    height,
+    shown: at === row && rowTop >= top - 0.5 && rowTop + ch <= height + 0.5,
   };
 }
 
@@ -109,8 +118,13 @@ export function InlinePanel({
     anchor.rowTop - MARGIN,
   );
   useLayoutEffect(() => {
-    if (room && panelHeight && Math.abs(short) >= 1) room(short);
-  }, [room, short, panelHeight]);
+    if (!room) return;
+    // The prompt scrolled out of view (back through the blocks, or into the scrollback): the
+    // panel goes with it, and there is nothing to make room for. Moving the terminal up by
+    // how far the prompt is away would only move the blocks out of view as well.
+    if (!anchor.shown) room(null);
+    else if (panelHeight && Math.abs(short) >= 1) room(short);
+  }, [room, short, panelHeight, anchor.shown]);
   useLayoutEffect(() => () => room?.(null), [room]);
   const top = Math.min(
     anchor.rowBottom + gap,
@@ -140,7 +154,7 @@ export function InlinePanel({
         left: anchor.left,
         top,
         width: look ? anchor.width : Math.min(anchor.width, 760),
-        visibility: panelHeight ? 'visible' : 'hidden',
+        visibility: panelHeight && anchor.shown ? 'visible' : 'hidden',
         ...(look
           ? {
               fontFamily: look.fontFamily,

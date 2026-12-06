@@ -469,6 +469,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const aiArmedRef = useRef(false);
   /** Where the prompt line is, while an inline panel is shown. */
   const [anchor, setAnchor] = useState<PromptAnchor | null>(null);
+  /** The panel under the prompt is hidden: its prompt is scrolled out of view. */
+  const inlineHiddenRef = useRef(false);
+  useLayoutEffect(() => {
+    inlineHiddenRef.current = anchor?.shown === false;
+  }, [anchor]);
   /** How far the terminal is moved up to make room for a panel under the prompt, in px. */
   const [inlineRoom, setInlineRoom] = useState(0);
   const makeRoom = useCallback((short: number | null) => {
@@ -1977,8 +1982,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         return false;
       }
-      // A panel under the prompt (AI answer, "did you mean") takes its keys first.
-      if (e.type === 'keydown' && inlineKeysRef.current?.(e)) {
+      // A panel under the prompt (AI answer, "did you mean") takes its keys first, while it
+      // shows: scrolled away from the prompt, the keys are the terminal's (Esc goes back down).
+      if (e.type === 'keydown' && !inlineHiddenRef.current && inlineKeysRef.current?.(e)) {
         e.preventDefault();
         return false;
       }
@@ -4114,11 +4120,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   };
 
   // While a panel sits under the prompt, follow the prompt line: it moves as the shell redraws
-  // it, the terminal scrolls or resizes, or the window changes size.
+  // it, the terminal scrolls or resizes, the blocks scroll, or the window changes size.
   const showsInline = inlineAi !== null || didYouMean !== null || passwordOffer;
   useEffect(() => {
     const term = termRef.current;
     const root = rootRef.current;
+    const sc = scrollRef.current;
     if (!showsInline || !term || !root) {
       setAnchor(null);
       return;
@@ -4132,7 +4139,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         cur?.left === next.left &&
         cur.width === next.width &&
         cur.rowTop === next.rowTop &&
-        cur.height === next.height
+        cur.height === next.height &&
+        cur.shown === next.shown
           ? cur
           : next,
       );
@@ -4149,10 +4157,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     ];
     const ro = new ResizeObserver(schedule);
     ro.observe(root);
+    sc?.addEventListener('scroll', schedule, { passive: true });
     return () => {
       if (frame) cancelAnimationFrame(frame);
       for (const d of subs) d.dispose();
       ro.disconnect();
+      sc?.removeEventListener('scroll', schedule);
     };
   }, [showsInline, inlineRoom]);
 

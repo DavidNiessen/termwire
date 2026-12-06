@@ -602,6 +602,66 @@ test('offers the saved password at a sudo prompt and types it', async ({ page, i
   await expect.poll(() => text(page)).toContain('Sorry, try again.');
 });
 
+test('the password offer goes with its prompt when the blocks scroll', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const cards = page.getByTestId('block-card');
+  // More lines than the screen has, then a password prompt on the last row.
+  await page.keyboard.type('help\r');
+  await expect(cards.filter({ hasText: 'trap [-lp]' })).toHaveCount(1);
+  await page.keyboard.type('sudo whoami\r');
+  const offer = page.getByTestId('password-offer');
+  await expect(offer).toBeVisible();
+  const scroll = page.getByTestId('terminal-scroll');
+  const live = page.locator('.vp-live');
+  /** Where a box is against the blocks' view: above it, in it or below it. */
+  const where = async (box: { y: number; height: number } | null) => {
+    const view = await scroll.boundingBox();
+    if (!box || !view) return 'none';
+    if (box.y + box.height <= view.y) return 'above';
+    if (box.y >= view.y + view.height) return 'below';
+    return 'in view';
+  };
+
+  // Back up through the blocks, the window made lower meanwhile: the prompt is out of view
+  // below, and the offer with it. The blocks are where they were scrolled to, not moved up to
+  // make room for an offer under a prompt that is not there. (The wheel over the blocks at the
+  // top: over the terminal, it scrolls the terminal.)
+  await scroll.hover({ position: { x: 200, y: 20 } });
+  await page.mouse.wheel(0, -20_000);
+  await expect.poll(async () => where(await live.boundingBox())).toBe('below');
+  const size = page.viewportSize() ?? { width: 1440, height: 900 };
+  await page.setViewportSize({ width: size.width, height: 600 });
+  await expect(offer).toBeHidden();
+  // Scrolled to the top, the first block starts there.
+  await expect
+    .poll(async () => {
+      const [view, first] = await Promise.all([scroll.boundingBox(), cards.first().boundingBox()]);
+      return view && first ? Math.round(first.y - view.y) : null;
+    })
+    .toBe(0);
+
+  // Esc goes back down to the prompt (the offer, not shown, does not take it), and the offer
+  // shows under it again, in view.
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => where(await live.boundingBox())).toBe('in view');
+  await expect(offer).toBeVisible();
+  await expect.poll(async () => where(await offer.boundingBox())).toBe('in view');
+
+  // Down by hand works the same.
+  await page.mouse.wheel(0, -20_000);
+  await expect(offer).toBeHidden();
+  await page.mouse.wheel(0, 20_000);
+  await expect.poll(async () => where(await live.boundingBox())).toBe('in view');
+  await expect(offer).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await expect(offer).toHaveCount(0);
+  await expect.poll(() => text(page)).toMatch(/password for deploy: ?\n+root\n/);
+});
+
 test('draws tmux -CC windows and panes natively', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
