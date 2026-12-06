@@ -7,6 +7,9 @@
  * imitate. A shell that is not installed is skipped.
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 
@@ -47,12 +50,14 @@ test.afterEach(async ({}, testInfo) => {
 
 /**
  * Opens a local terminal and puts a real shell (through the bridge) in place of the fake one.
- * Returns once the terminal has the real shell's first prompt: until then, what is on the
- * terminal is the fake shell's, and keys typed would reach the real one while it starts.
+ * Returns once the app handled the real shell's first prompt: until then, the prompt the app
+ * edits is the fake shell's, and keys typed would go to it or reach the real one while it
+ * starts.
  */
 async function realShell(
   page: Page,
   shell: string,
+  dir: string,
   log: ShellLog,
   settings?: Record<string, unknown>,
 ) {
@@ -93,6 +98,7 @@ async function realShell(
     nonce,
     String(cols),
     String(rows),
+    dir,
   ]);
   const decoder = new StringDecoder('utf8');
   let pending = '';
@@ -150,12 +156,17 @@ async function realShell(
   } finally {
     clearTimeout(timer);
   }
+  // Handled: the app edits the real shell's prompt, not the fake one's any more.
+  await page.evaluate(() =>
+    (window as unknown as { __terminalHandled: () => Promise<void> }).__terminalHandled(),
+  );
   return child;
 }
 
-const JOB = `sh -c 'sleep 1; echo JO""B1; sleep 1; echo JO""B2; sleep 2' &`;
-/** What the shells say when a job ended (bash, zsh, fish). */
-const NOTICE = /\bDone\b|\bdone\b|has ended/;
+/** Writes twice, then runs until the test makes a file `end` in the shell's folder. */
+const JOB = `sh -c 'sleep 1; echo JO""B1; sleep 1; echo JO""B2; until [ -e end ]; do sleep 0.1; done' &`;
+/** What the shells say when a job ended: bash (`[1]+  Done`), zsh (`[1]  + done`), fish. */
+const NOTICE = /\[\d+\][+-]?\s+Done\b|\[\d+\]\s+[+-]?\s*done\b|has ended/;
 
 for (const shell of ['bash', 'zsh', 'fish']) {
   for (const endedJobOutput of [false, true]) {
@@ -167,13 +178,16 @@ for (const shell of ['bash', 'zsh', 'fish']) {
       test.skip(!installed(shell), `${shell} is not installed`);
       const log: ShellLog = [];
       shellLog = log;
-      const child = await realShell(
-        page,
-        shell,
-        log,
-        endedJobOutput ? { endedJobOutput } : undefined,
-      );
+      const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
+      let child: ChildProcessWithoutNullStreams | null = null;
       try {
+        child = await realShell(
+          page,
+          shell,
+          dir,
+          log,
+          endedJobOutput ? { endedJobOutput } : undefined,
+        );
         const cards = page.getByTestId('block-card');
         const kinds = () =>
           cards.evaluateAll((els) =>
@@ -201,9 +215,23 @@ for (const shell of ['bash', 'zsh', 'fish']) {
         await page.keyboard.press('Enter');
         await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
         await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('JOB');
-        // Ended: zsh and fish notice at once, bash at its next prompt.
-        if (shell === 'bash') await page.waitForTimeout(2500);
-        else await expect(job).toHaveCount(0, { timeout: 5000 });
+        // Still running: its row stays.
+        await expect(job).toHaveCount(1);
+        writeFileSync(join(dir, 'end'), '');
+        // Ended: zsh and fish tell at once, bash at the first prompt after it ended.
+        if (shell === 'bash') {
+          await expect
+            .poll(
+              async () => {
+                await page.keyboard.type('true');
+                await page.keyboard.press('Enter');
+                await page.waitForTimeout(300);
+                return job.count();
+              },
+              { timeout: 10_000 },
+            )
+            .toBe(0);
+        } else await expect(job).toHaveCount(0, { timeout: 5000 });
         await page.keyboard.type('true');
         await page.keyboard.press('Enter');
         await expect(job).toHaveCount(0, { timeout: 5000 });
@@ -226,7 +254,8 @@ for (const shell of ['bash', 'zsh', 'fish']) {
           expect((await kinds()).filter((k) => k.includes('JOB1') || NOTICE.test(k))).toEqual([]);
         }
       } finally {
-        child.kill();
+        child?.kill();
+        rmSync(dir, { recursive: true, force: true });
       }
     });
   }

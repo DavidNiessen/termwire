@@ -2327,6 +2327,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Where the command is on the terminal's cells (the prompt drawn on its own shows it on
       // the same rows when the live part is the prompt).
       inputBox: () => (box?.shown() ? { cells: box.cells(), caret: box.cellCaret() } : null),
+      handled: () => promptEditorRef.current?.handled() ?? Promise.resolve(),
       keepsKey: (e) =>
         programKeeps(e, {
           apple: useKeymap.getState().apple,

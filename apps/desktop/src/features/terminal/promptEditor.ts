@@ -141,6 +141,8 @@ export interface PromptEditor {
    * everything the app sends to the shell's line editor goes with them.
    */
   keys: () => IntegrationKeys | null;
+  /** Resolves once the output written so far is handled (end-to-end tests). */
+  handled: () => Promise<void>;
   /** Draws the line again (after a resize). */
   refresh: () => void;
   /** The session ended: the line drawn goes, and nothing is edited until the next prompt. */
@@ -1091,6 +1093,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   return {
     keys: () => keys,
+    handled: () => chain,
     write: (data, done) => {
       const { pieces, rest } = splitMarks(carry + data);
       // Where the app does not edit the line (no block rendering), output goes to

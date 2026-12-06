@@ -2,16 +2,16 @@
 """A real shell with Termwire's integration script, in a PTY, for the end-to-end tests
 (`real-shells.spec.ts`): as the app starts a local shell, in editor mode with Termwire's prompt.
 
-Usage: shell-bridge.py SCRIPTS SHELL NONCE COLS ROWS. Each line on stdin is JSON, {"keys": "..."}:
-what the app sends to the shell. What the shell writes goes to stdout as base64, a line for each
-read. The shell starts in a folder of its own, with none of the user's startup files (the system's
-still run).
+Usage: shell-bridge.py SCRIPTS SHELL NONCE COLS ROWS DIR. Each line on stdin is JSON,
+{"keys": "..."}: what the app sends to the shell. What the shell writes goes to stdout as base64,
+a line for each read. The shell starts in DIR, an empty folder of its own that is also its home,
+with none of the user's startup files (the system's still run).
 """
-import base64, json, os, pty, select, struct, sys, tempfile, fcntl, termios
+import base64, json, os, pty, select, struct, sys, fcntl, termios
 
 SCRIPTS, shell, nonce = sys.argv[1], sys.argv[2], sys.argv[3]
 cols, rows = int(sys.argv[4]), int(sys.argv[5])
-tmp = tempfile.mkdtemp()
+tmp = sys.argv[6]
 env = dict(os.environ, TERMWIRE_SHELL_INTEGRATION=nonce, TERMWIRE_EDITOR='1', TERMWIRE_PROMPT='1',
            TERM='xterm-256color', HOME=tmp, XDG_CONFIG_HOME=tmp, LANG='C.UTF-8')
 if shell == 'bash':
