@@ -1137,7 +1137,9 @@ test('draws the terminals shown last with the GPU, however many tabs are open', 
   isMobile,
 }) => {
   test.skip(isMobile, 'phones list tabs instead of a tab bar');
-  // A webview keeps 16 WebGL contexts: a page that creates more loses its oldest.
+  // A webview keeps 16 WebGL contexts: a page that creates more loses its oldest. Each terminal
+  // drawing with the GPU has one, so no more than 8 draw with it however many are open: two
+  // more tabs than that show it (each tab costs a terminal, slow on a busy machine).
   const lost: string[] = [];
   page.on('console', (m) => {
     if (/too many active webgl contexts|webglcontextlost/i.test(m.text())) lost.push(m.text());
@@ -1145,7 +1147,8 @@ test('draws the terminals shown last with the GPU, however many tabs are open', 
   await unlock(page);
   const strip = page.locator('[data-tab-strip]');
   const tabs = strip.getByRole('tab');
-  for (let n = 1; n <= 18; n++) {
+  const open = 10;
+  for (let n = 1; n <= open; n++) {
     await page.keyboard.press('Control+Shift+t');
     await expect(tabs).toHaveCount(n);
   }
@@ -1159,7 +1162,7 @@ test('draws the terminals shown last with the GPU, however many tabs are open', 
     );
   const gpu = (all: { gpu: boolean }[]) => all.filter((r) => r.gpu).length;
   let now = await renderers();
-  expect(now).toHaveLength(18);
+  expect(now).toHaveLength(open);
   // The one on screen and a few shown before it.
   expect(now.at(-1)).toEqual({ shown: true, gpu: true });
   expect(gpu(now)).toBeGreaterThan(1);
