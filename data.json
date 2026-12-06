@@ -1,0 +1,273 @@
+{
+  "source": "graphql",
+  "generatedAt": "2026-12-06T10:21:23.797Z",
+  "login": "DavidNiessen",
+  "name": "DavidNiessen",
+  "createdAt": null,
+  "avatarUrl": "",
+  "bio": "",
+  "company": "",
+  "location": "",
+  "blog": "",
+  "followers": 0,
+  "following": 0,
+  "repoCount": 0,
+  "weeks": [],
+  "lastYearTotal": 0,
+  "yearTotal": 0,
+  "allTimeTotal": 0,
+  "totals": {
+    "commits": null,
+    "pullRequests": null,
+    "issues": null,
+    "reviews": null,
+    "stars": null,
+    "forks": null,
+    "privateContributions": null
+  },
+  "languages": [],
+  "projects": [],
+  "repos": [],
+  "yearTotals": {},
+  "events": [],
+  "commitHours": null,
+  "weather": null,
+  "releases": [],
+  "feeds": {},
+  "project": {
+    "owner": "DavidNiessen",
+    "name": "termwire",
+    "fullName": "DavidNiessen/termwire",
+    "description": "A secure, serverless SSH client, terminal and code editor for Windows, macOS, Linux, Android and iOS, with SFTP, Mosh, Telnet and serial",
+    "homepage": "http://termwire.niessen.dev/",
+    "url": "https://github.com/DavidNiessen/termwire",
+    "topics": [],
+    "license": "GPL-3.0",
+    "defaultBranch": "main",
+    "createdAt": "2026-11-27T11:14:20Z",
+    "pushedAt": "2026-12-06T02:05:59Z",
+    "stars": 0,
+    "forks": 0,
+    "watchers": 0,
+    "openIssues": 0,
+    "closedIssues": 1,
+    "openPulls": 12,
+    "mergedPulls": 104,
+    "size": 45053,
+    "language": {
+      "name": "Rust",
+      "color": "#dea584"
+    },
+    "languages": [
+      {
+        "name": "Rust",
+        "color": "#dea584",
+        "bytes": 4142759
+      },
+      {
+        "name": "TypeScript",
+        "color": "#3178c6",
+        "bytes": 4086811
+      },
+      {
+        "name": "Kotlin",
+        "color": "#A97BFF",
+        "bytes": 65583
+      },
+      {
+        "name": "JavaScript",
+        "color": "#f1e05a",
+        "bytes": 45052
+      },
+      {
+        "name": "CSS",
+        "color": "#663399",
+        "bytes": 44784
+      },
+      {
+        "name": "Shell",
+        "color": "#89e051",
+        "bytes": 35346
+      },
+      {
+        "name": "PowerShell",
+        "color": "#012456",
+        "bytes": 25217
+      },
+      {
+        "name": "NSIS",
+        "color": "#8b8b8f",
+        "bytes": 12527
+      },
+      {
+        "name": "Swift",
+        "color": "#F05138",
+        "bytes": 6617
+      },
+      {
+        "name": "Python",
+        "color": "#3572A5",
+        "bytes": 2926
+      },
+      {
+        "name": "Dockerfile",
+        "color": "#384d54",
+        "bytes": 1898
+      },
+      {
+        "name": "HTML",
+        "color": "#e34c26",
+        "bytes": 657
+      }
+    ],
+    "contributors": [
+      {
+        "login": "DavidNiessen",
+        "avatar": "data:image/jpeg;base64,/9j/2wCEAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDIBCQkJDAsMGA0NGDIhHCEyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMv/AABEIAEAAQAMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AMOOLNThAop8acU5lO7FbWGRBTmnC6tQ21pVB6e351T126Nho80yZ3cLx71zCQalqUC/YoZGB4IAG0e9ZTnysuMeY7SK9s5pvJS4QyHouev0qw0VcE1hqdhEz3Vk25X++M7lHqK7XRdSXVbHzOPNjO1x7+tFOpzaBODiEkPtVWSKtd046VVkjrYzHxL2qSRAMGki7VPIMx1bRKZj69YzX+kSQ24zICGC/wB72rR0K8sdLeGwl3eaECcRnGR3zjB64/CpbcBplBGR6VZmu1izO8UXyLuLeWCQBzXFiKfMzqoVfZ6hd6tpVxqAs/mMmfmBjOD7Vi6Doo0q51IrxHJMRGvooz/Un8qfb69Jql9YSWNlbSWlxu8yWRAsikHsM8/r+Fbj4LMQMZOTU0KbjPQutWVSF3uV3Xiqsi9auPVeQV3WOO5AjBRnNBkLn2qAthQKVWq5EomW6igmiEkqo0jBEyfvMegFbi6FDbqxE5UMxdgqZ5PJ715ylhd6/wCPlhiuIYo7Dy5f3zkDAKkgYBySTXrjW9wy7kiMieqc/wD164a1SPNZnTTpya5ktDAHhbTr7UoLy1uRJc2oPlKRsx+GcVyt14yGm67caff2M0MUbbQ7DDjjqVPUHqPauwvcWxacbo3jG48YOBXF/ESxa6trbVxl5Ij5UzHk7Tyv5HI/EVjTnKM0m9zapCMqbcVax0VvfWt/CJrWdJU9VPT6+lD15NZX9xYTLNaymN/Y8H6+or0rTdQGo6bDc8B2GHA7MOtehCVzhasQNJ0FOWSqTSfNUiycVchI5PSlttY8YyvcagLKMyFklPfB4HUdRXr8VtqcMe+0njkTGQBJ/Q15N4q8PwaVHFdW6solPzrngE88elJp/jjVLVRFcFbmIADn5WA+o/rmvNmvaLmidtOSpPlloeuLqk6gW2oWLOp/vpkfgaTU7LTNa0e5sY1aN5oyDn+E9j+BwawdE8UrqkWbW5O9Vy8L/eX8O49xWqk7mXzSRu6nAxXHJNPsdykpLueJ3dhc2F/NZ3SNHLC21l/qD3BrpvB92UkuLNmyrL5iZ7EcH+n5V3fibw7beINMEqBI76Mfupf7w/ut7fyrzPR3ex12OOZCjhjE6kYIJ4/nXo4eqp69TzK1J035H//Z",
+        "contributions": 1329
+      }
+    ],
+    "contributorCount": 2,
+    "commitWeeks": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      377,
+      791,
+      5
+    ],
+    "lastCommit": {
+      "message": "Merge pull request #124 from DavidNiessen/claude/practical-goodall-ofxpfk",
+      "sha": "89b8a10",
+      "date": "2026-12-06T02:05:37Z",
+      "author": "DavidNiessen"
+    },
+    "releases": [
+      {
+        "repo": "termwire",
+        "tag": "v0.6.0",
+        "name": "v0.6.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.6.0",
+        "publishedAt": "2026-12-05T21:39:59Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.5.0",
+        "name": "v0.5.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.5.0",
+        "publishedAt": "2026-12-04T14:06:46Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.4.0",
+        "name": "v0.4.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.4.0",
+        "publishedAt": "2026-12-04T03:11:21Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.3.0",
+        "name": "v0.3.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.3.0",
+        "publishedAt": "2026-12-03T18:35:40Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.2.0",
+        "name": "Termwire 0.2.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.2.0",
+        "publishedAt": "2026-11-29T09:09:23Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "models-v1",
+        "name": "Local AI models",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/models-v1",
+        "publishedAt": "2026-11-28T21:08:14Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.1.1",
+        "name": "Vaultport 0.1.1",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.1.1",
+        "publishedAt": "2026-11-27T19:50:24Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.1.0",
+        "name": "Vaultport 0.1.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.1.0",
+        "publishedAt": "2026-11-27T19:11:19Z"
+      }
+    ],
+    "releaseNotes": {
+      "v0.6.0": "0.6.0 (2026-12-05) · Features · logs: delete all logs at once (18b7f04)",
+      "v0.5.0": "0.5.0 (2026-12-04) · Features · editor: show the view switcher as icons only (dc869ad)",
+      "v0.4.0": "0.4.0 (2026-12-04) · Features · appearance: add built-in themes ported from the colour presets and new flat themes (10aaae8)",
+      "v0.3.0": "0.3.0 (2026-12-03) · ⚠ BREAKING CHANGES · terminal: the global Shell integration over SSH setting is gone.",
+      "v0.2.0": "⚠ BREAKING CHANGES · the app identifier is now dev.niessen.termwire and every key-derivation, AAD and wire-format label moved from \"vaultport/...\" to \"termwire/...\". Vaults, .termwire exports, pairing codes, passkey unl…",
+      "models-v1": "Local AI models for Termwire · Qwen2.5-Coder by the Qwen team, Alibaba Cloud, in the official GGUF builds, · redistributed unmodified under the Apache License 2.0 (see the LICENSE files).",
+      "v0.1.1": "",
+      "v0.1.0": ""
+    },
+    "starHistory": [
+      {
+        "date": "2026-12-06",
+        "stars": 0
+      }
+    ],
+    "ci": {
+      "name": "Fuzz",
+      "status": "running",
+      "url": "https://github.com/DavidNiessen/termwire/actions/runs/47637515773"
+    },
+    "milestones": [],
+    "downloads": []
+  }
+}
