@@ -1189,7 +1189,7 @@ test('renames a tab from its menu, typing straight into the name', async ({ page
   await tab.click({ button: 'right' });
   await page.getByRole('menuitem', { name: /Rename/ }).click();
   const input = page.getByRole('textbox', { name: 'Rename tab' });
-  // The menu gives the keyboard back to the tab as it closes: the name field takes it again.
+  // The name field is shown once the menu has closed, and keeps the keyboard.
   await expect(input).toBeFocused();
   await page.keyboard.type('build box');
   await page.keyboard.press('Enter');

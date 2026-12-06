@@ -3,7 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import * as DropdownPrimitive from '@radix-ui/react-dropdown-menu';
 import * as ContextPrimitive from '@radix-ui/react-context-menu';
 import { ChevronRight, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
@@ -90,6 +90,12 @@ export interface MenuEntry {
   separator?: false;
   /** Opens a submenu with these entries instead of running an action. */
   items?: MenuItemDef[];
+  /**
+   * Its action puts the keyboard somewhere of its own (a field it shows): it runs once the menu
+   * has closed, and the menu does not give the keyboard back to where it was, so nothing takes
+   * it from the field again.
+   */
+  takesFocus?: boolean;
 }
 
 export type MenuItemDef = MenuEntry | { separator: true };
@@ -125,7 +131,32 @@ const CONTEXT: MenuKit = {
 /** Long menus (a block's actions) use smaller rows. */
 const denseItem = 'h-7 rounded-[7px] text-[13px] font-medium pointer-coarse:h-10 [&>svg]:size-3.5';
 
-function renderEntries(items: MenuItemDef[], kit: MenuKit, dense = false): ReactNode {
+/**
+ * Runs the action of an entry that `takesFocus` once its menu has closed: a menu gives the
+ * keyboard back to where it was when it closes, in a task after it is gone, which would take it
+ * from the field the action showed (and end what it is for: a field that ends on blur).
+ */
+function useAfterClose(returnFocus = true) {
+  const pending = useRef<(() => void) | null>(null);
+  return {
+    later: (action: () => void) => {
+      pending.current = action;
+    },
+    onCloseAutoFocus: (e: Event) => {
+      const action = pending.current;
+      pending.current = null;
+      if (action || !returnFocus) e.preventDefault();
+      action?.();
+    },
+  };
+}
+
+function renderEntries(
+  items: MenuItemDef[],
+  kit: MenuKit,
+  later: (action: () => void) => void,
+  dense = false,
+): ReactNode {
   const { Item, Separator: Sep, Sub, SubTrigger, SubContent, Portal } = kit;
   return items.map((item, i) => {
     if (item.separator) {
@@ -150,7 +181,7 @@ function renderEntries(items: MenuItemDef[], kit: MenuKit, dense = false): React
           </SubTrigger>
           <Portal>
             <SubContent sideOffset={6} className={menuContent}>
-              {renderEntries(item.items, kit, dense)}
+              {renderEntries(item.items, kit, later, dense)}
             </SubContent>
           </Portal>
         </Sub>
@@ -161,7 +192,9 @@ function renderEntries(items: MenuItemDef[], kit: MenuKit, dense = false): React
         key={`item-${String(i)}`}
         className={cls}
         disabled={item.disabled}
-        onSelect={item.onSelect}
+        onSelect={
+          item.takesFocus && item.onSelect ? later.bind(null, item.onSelect) : item.onSelect
+        }
       >
         {item.icon}
         <span className="flex-1">{item.label}</span>
@@ -180,12 +213,18 @@ export function DropdownMenu({
   items: MenuItemDef[];
   align?: 'start' | 'end' | 'center';
 }) {
+  const { later, onCloseAutoFocus } = useAfterClose();
   return (
     <DropdownPrimitive.Root>
       <DropdownPrimitive.Trigger asChild>{trigger}</DropdownPrimitive.Trigger>
       <DropdownPrimitive.Portal>
-        <DropdownPrimitive.Content align={align} sideOffset={6} className={menuContent}>
-          {renderEntries(items, DROPDOWN)}
+        <DropdownPrimitive.Content
+          align={align}
+          sideOffset={6}
+          className={menuContent}
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
+          {renderEntries(items, DROPDOWN, later)}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
     </DropdownPrimitive.Root>
@@ -193,12 +232,13 @@ export function DropdownMenu({
 }
 
 export function ContextMenu({ children, items }: { children: ReactNode; items: MenuItemDef[] }) {
+  const { later, onCloseAutoFocus } = useAfterClose();
   return (
     <ContextPrimitive.Root>
       <ContextPrimitive.Trigger asChild>{children}</ContextPrimitive.Trigger>
       <ContextPrimitive.Portal>
-        <ContextPrimitive.Content className={menuContent}>
-          {renderEntries(items, CONTEXT)}
+        <ContextPrimitive.Content className={menuContent} onCloseAutoFocus={onCloseAutoFocus}>
+          {renderEntries(items, CONTEXT, later)}
         </ContextPrimitive.Content>
       </ContextPrimitive.Portal>
     </ContextPrimitive.Root>
@@ -220,6 +260,8 @@ export function PointMenu({
   /** Smaller rows, for long menus. */
   dense?: boolean;
 }) {
+  // (It gives the keyboard back to no one: it was opened at a point, not from an element.)
+  const { later, onCloseAutoFocus } = useAfterClose(false);
   return (
     <DropdownPrimitive.Root open modal={false} onOpenChange={(o) => (o ? undefined : onClose())}>
       <DropdownPrimitive.Trigger asChild>
@@ -236,9 +278,9 @@ export function PointMenu({
           side="bottom"
           sideOffset={2}
           collisionPadding={8}
-          onCloseAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={onCloseAutoFocus}
         >
-          {renderEntries(items, DROPDOWN, dense)}
+          {renderEntries(items, DROPDOWN, later, dense)}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
     </DropdownPrimitive.Root>
