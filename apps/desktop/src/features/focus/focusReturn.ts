@@ -16,7 +16,7 @@ import { VAULT_TAB, useApp, type Tab } from '@/stores/app';
 import { useExplorer } from '../explorer/store';
 import { terminalAt } from '../terminal/registry';
 import { isShown } from './arrowFocus';
-import { focusMain, inOverlay, regionOf, trackRegionFocus } from './regions';
+import { focusMain, inOverlay, regionMoves, regionOf, trackRegionFocus } from './regions';
 
 /**
  * Whether focus is somewhere the user still types or acts: a field, a code editor, or anything
@@ -171,10 +171,13 @@ export function useFocusReturn(): void {
       if (s.activeTab !== prev.activeTab && !splitChange(s, prev)) {
         // Another tab shows: its content takes the keyboard from the tab bar (a click or Enter
         // on a tab) or from the tab that went away (whose hidden terminal would otherwise get
-        // the keys). A new tab's terminal or editor may take a moment to be there.
+        // the keys). A new tab's terminal or editor may take a moment to be there. Not once the
+        // user took the keyboard elsewhere (F6 right after Ctrl+1).
         const tab = s.activeTab;
+        const moved = regionMoves();
         const settle = (tries: number) => {
           if (useApp.getState().activeTab !== tab || overlayOpen()) return;
+          if (regionMoves() !== moved) return;
           const el = document.activeElement;
           if (!focusIsLost(el) && regionOf(el)?.dataset.region !== 'tabs') return;
           // A field took the keyboard meanwhile (a double-click renames the tab): keep it there.

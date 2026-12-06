@@ -17,7 +17,7 @@
  * session's nonce, so a program cannot make the app send keys a shell does not bind.
  * - `csi` (bash, zsh, fish 3): keys no keyboard sends, `ESC [2428~` to `ESC [2455~`.
  * - `f` (fish 4) and `ps` (PowerShell) read keys themselves and know only keys a keyboard has
- *   (Windows' console passes on only the function keys it knows, F1 to F12): Ctrl+Alt+Shift+F8
+ *   (Windows' console passes on only the function keys it knows, F1 to F12): Ctrl+Alt+Shift+F7
  *   to F12, and as data keys Ctrl+Alt+F5 to F12 (0 to 7) and Alt+Shift+F5 to F12 (8 to 15).
  *   PSReadLine has no bracketed paste and may have keys of its own for quotes and brackets: a
  *   command goes to it as data keys too (its UTF-8 bytes), after the key that empties the line.
@@ -36,6 +36,11 @@ export interface IntegrationKeys {
   accept: string;
   /** Stops a background job: its id (8 data keys) and the signal (one) follow. */
   stop: string;
+  /**
+   * Has the shell draw its prompt again where the cursor is (under what a process in the
+   * background printed), where the editor reported it binds it (`Editor=<nonce>;redraw`).
+   */
+  redraw: string;
   /** Reports what a job wrote (PowerShell keeps it): its id follows. `null`: none. */
   output: string | null;
   /** The key for each half byte, 0 to 15. */
@@ -54,6 +59,7 @@ const CTRL_ALT_SHIFT = 8;
 const FN_KEYS = {
   take: fn(20, CTRL_ALT_SHIFT),
   clear: fn(21, CTRL_ALT_SHIFT),
+  redraw: fn(18, CTRL_ALT_SHIFT),
   accept: fn(24, CTRL_ALT_SHIFT),
   stop: fn(23, CTRL_ALT_SHIFT),
   data: [...F5_TO_F12.map((c) => fn(c, CTRL_ALT)), ...F5_TO_F12.map((c) => fn(c, ALT_SHIFT))],
@@ -64,6 +70,7 @@ export const KEY_SETS: Readonly<Record<KeySetName, IntegrationKeys>> = {
     name: 'csi',
     take: '\x1b[2429~',
     clear: '\x1b[2430~',
+    redraw: '\x1b[2431~',
     accept: '\x1b[2432~',
     stop: '\x1b[2428~',
     output: null,

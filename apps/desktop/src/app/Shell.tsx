@@ -19,7 +19,15 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { askText } from '@/components/ask';
@@ -171,10 +179,12 @@ function useShortcuts(onLock: () => void) {
   );
   const editorShortcuts = terminal.editorShortcuts;
   const apple = isApple(platform);
-  useEffect(() => {
+  // Layout effects: the keymap and the handler are there before the window shows the app for
+  // the first time, so a shortcut pressed as soon as it shows (right after unlocking) works.
+  useLayoutEffect(() => {
     useKeymap.getState().set(apple, overrides, editorShortcuts);
   }, [apple, overrides, editorShortcuts]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.type !== 'keydown' || e.isComposing) return;
       const { keymap, recording } = useKeymap.getState();

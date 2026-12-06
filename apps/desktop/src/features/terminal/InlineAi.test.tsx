@@ -20,7 +20,7 @@ vi.mock('@/lib/ipc', () => ({
 const generate = vi.mocked(commands.aiGenerateCommand);
 const cancelRequest = vi.mocked(commands.aiCancelRequest);
 const ASK: AiRequest = { mode: 'ask', prompt: 'find big files' };
-const ANCHOR = { left: 10, width: 600, rowTop: 20, rowBottom: 40, height: 400 };
+const ANCHOR = { left: 10, width: 600, rowTop: 20, rowBottom: 40, height: 400, shown: true };
 
 /** A generation the test settles by hand. */
 function pending<T>() {

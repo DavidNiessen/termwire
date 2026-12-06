@@ -17,7 +17,7 @@ import { commands, errorMessage, newId, type SearchEvent, type SearchMatch } fro
 import type { FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../files/fileIcons';
-import { ensureDoc, modelOf } from './documents';
+import { ensureDoc, modelOf, whenLoaded } from './documents';
 import { fileName } from './fileTypes';
 import { openInEditor } from './open';
 import { useEditor } from './store';
@@ -87,7 +87,9 @@ function regexFor(query: string, o: SearchOptions): RegExp {
 
 /**
  * Searches the contents of the files under `root` for `query` as it changes (debounced),
- * streaming the matches in. Matches are grouped by file, sorted by path.
+ * streaming the matches in. Matches are grouped by file, sorted by path. The matches shown stay
+ * until those of the next search come (or it ends with none): the list does not empty and fill
+ * again with each key typed, and a match the keyboard is on stays where it is.
  */
 export function useContentSearch(
   root: FileRef | null,
@@ -97,34 +99,51 @@ export function useContentSearch(
   byFile: [string, SearchMatch[]][];
   count: number;
   status: SearchStatus;
-  /** Drops the matches of `paths` (dismissed, or replaced). */
+  /**
+   * Drops the matches of `paths` (dismissed, or replaced), also those a search still running
+   * finds, until the query or the options change.
+   */
   drop: (paths: string[]) => void;
 } {
   const [matches, setMatches] = useState<SearchMatch[]>([]);
   const [status, setStatus] = useState<SearchStatus>(null);
   const searchId = useRef<string | null>(null);
+  /** The current search has sent nothing yet: the matches shown are the last search's. */
+  const fresh = useRef(false);
+  /** Files whose matches were dropped, for this query and these options. */
+  const dropped = useRef(new Set<string>());
   const searching = Boolean(root) && query.trim() !== '';
   const { regex, caseSensitive, wholeWord, include, exclude } = opts;
 
   useEffect(() => {
+    dropped.current = new Set();
     if (!root || query.trim() === '') return;
     const id = newId();
     const timer = setTimeout(() => {
       if (searchId.current) void commands.fsSearchCancel(searchId.current);
       searchId.current = id;
-      setMatches([]);
+      fresh.current = true;
       setStatus({ running: true });
+      /** Its first matches replace the last search's; the next ones are added. */
+      const take = (all: SearchMatch[]) => {
+        const first = fresh.current;
+        fresh.current = false;
+        const found = all.filter((x) => !dropped.current.has(x.path));
+        setMatches((m) => (first ? found : [...m, ...found]));
+      };
       const channel = new Channel<SearchEvent>();
       channel.onmessage = (ev) => {
         if (searchId.current !== id) return;
-        if (ev.type === 'matches') setMatches((m) => [...m, ...ev.matches]);
-        else
+        if (ev.type === 'matches') take(ev.matches);
+        else {
+          if (fresh.current) take([]);
           setStatus({
             running: false,
             files: ev.files,
             truncated: ev.truncated,
             error: ev.error ?? null,
           });
+        }
       };
       commands
         .fsSearch(
@@ -143,8 +162,9 @@ export function useContentSearch(
           channel,
         )
         .catch((e: unknown) => {
-          if (searchId.current === id)
-            setStatus({ running: false, files: 0, truncated: false, error: errorMessage(e) });
+          if (searchId.current !== id) return;
+          if (fresh.current) take([]);
+          setStatus({ running: false, files: 0, truncated: false, error: errorMessage(e) });
         });
     }, 250);
     return () => {
@@ -169,13 +189,18 @@ export function useContentSearch(
     byFile,
     count: shown.length,
     status: searching ? status : null,
-    drop: (paths) => setMatches((m) => m.filter((x) => !paths.includes(x.path))),
+    drop: (paths) => {
+      for (const p of paths) dropped.current.add(p);
+      setMatches((m) => m.filter((x) => !dropped.current.has(x.path)));
+    },
   };
 }
 
 /**
  * Replaces the matches of `query` in the files `paths` under `root` with `replacement`, in
- * their documents (opened in the background beside pane `near`, unsaved for review).
+ * their documents (opened in the background beside pane `near`, unsaved for review). Returns
+ * the files that have no match left: those it replaced in, and those that had none anymore.
+ * Files it could not change (read-only, unreadable) are named in a warning, and not returned.
  */
 export async function replaceInFiles(
   root: FileRef,
@@ -184,22 +209,31 @@ export async function replaceInFiles(
   replacement: string,
   opts: SearchOptions,
   near?: string,
-): Promise<void> {
-  let count = 0;
+): Promise<string[]> {
   let re: RegExp;
   try {
     re = regexFor(query, opts);
   } catch (e) {
     toast.error(errorMessage(e));
-    return;
+    return [];
   }
-  for (const path of paths) {
-    const id = ensureDoc({ source: root.source, path }, 'text');
-    // Wait for the document to load.
-    for (let i = 0; i < 100 && useEditor.getState().docs[id]?.state === 'loading'; i++)
-      await new Promise((r) => setTimeout(r, 50));
+  // Every file's document is read at once; then each is changed (in the order of `paths`).
+  const docs = paths.map((path) => ({
+    path,
+    id: ensureDoc({ source: root.source, path }, 'text'),
+  }));
+  await Promise.all(docs.map(({ id }) => whenLoaded(id)));
+  let count = 0;
+  let files = 0;
+  const done: string[] = [];
+  const failed: string[] = [];
+  for (const { path, id } of docs) {
     const model = modelOf(id);
-    if (!model || useEditor.getState().docs[id]?.readOnly) continue;
+    if (!model || useEditor.getState().docs[id]?.readOnly) {
+      failed.push(path);
+      continue;
+    }
+    done.push(path);
     const found = model.findMatches(re.source, false, true, opts.caseSensitive, null, true);
     if (found.length === 0) continue;
     model.pushEditOperations(
@@ -214,6 +248,7 @@ export async function replaceInFiles(
       () => null,
     );
     count += found.length;
+    files += 1;
     openInEditor({
       source: root.source,
       path,
@@ -222,12 +257,20 @@ export async function replaceInFiles(
       preview: false,
     });
   }
-  toast.success(
-    i18n.t('editor.replaced', {
-      count,
-      files: i18n.t('editor.fileCount', { count: paths.length }),
-    }),
-  );
+  if (count > 0) {
+    toast.success(
+      i18n.t('editor.replaced', { count, files: i18n.t('editor.fileCount', { count: files }) }),
+    );
+  }
+  if (failed.length > 0) {
+    toast.warning(
+      i18n.t('editor.notReplaced', {
+        count: failed.length,
+        names: failed.map((path) => fileName(path)).join(', '),
+      }),
+    );
+  }
+  return done;
 }
 
 /**

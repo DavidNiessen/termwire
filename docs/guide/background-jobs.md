@@ -7,7 +7,7 @@ description: Run a command in the background with & (or Start-Job in PowerShell)
 
 A command that ends with `&` runs **in the background**: the shell gives you the prompt back at once, and the command keeps running while you type other commands. That is handy for a dev server, a long build or a log you want to keep an eye on.
 
-Termwire pins every running background job at the top right of the pane, shows how long it has been running and what it printed, and lets you stop it with a click. What a job prints stays with the job: in bash, zsh, fish and PowerShell 7 on Linux and macOS, it never runs through the line you are typing, and it is not put between your commands unless you [ask for it](#when-a-job-ends).
+Termwire pins every running background job at the top right of the pane, shows how long it has been running and what it printed, and lets you stop it with a click. What a job prints stays with the job: in bash, zsh, fish and PowerShell, on Linux, macOS and Windows, it never runs through the line you are typing, and it is not put between your commands unless you [ask for it](#when-a-job-ends).
 
 ::: info Needs shell integration
 The shell tells Termwire which jobs are running, so this needs [shell integration](/guide/shell-integration) (on by default). Background blocks need [block rendering](/guide/command-blocks#block-rendering) as well (also on by default). See [which shells](#shells-and-versions) support what.
@@ -61,24 +61,24 @@ Such output is kept out of your line: Termwire takes it out of the terminal and 
 - **While jobs run** (in bash, zsh and fish), it is taken to be the job started last's: it stays with that job, and the job's row shows it when opened. Once the job ended, it is shown only with [Output of ended background jobs](#when-a-job-ends) on.
 - **Otherwise** (no job runs, or in PowerShell, which keeps what its jobs write itself), it becomes a **background block**: a block of its own, without a command (pointing at it says **Background output**), where your prompt was. Everything printed this way until you run the next command goes into the same block; output after that command starts a new one.
 
-In a local terminal on Windows, in PowerShell on a Windows machine and over [Mosh](/guide/mosh), another program paints the screen, so Termwire does not move the prompt there: output from the background appears where it comes, as in any terminal, and what you type stays in Termwire's own line over it. In cmd the shell edits the line itself.
+In a local terminal on Windows and in PowerShell on a Windows machine (over SSH too), another program paints the screen (Windows' console), so Termwire cannot move the prompt itself there. It has the shell draw its prompt again under the output instead (with a key the integration binds, see [Details](#details)), as soon as the output pauses for a moment, and the output goes to its job or becomes a background block in the same way. Until then, Termwire keeps showing your prompt and what you type as they were. In cmd the shell edits the line itself, and over [Mosh](/guide/mosh) there is no shell integration (see [Shell integration](/guide/shell-integration#the-command-line-at-the-prompt)).
 
 ## Shells and versions
 
-| Shell                                             | Pinned jobs and stop button | Background blocks |
-| ------------------------------------------------- | --------------------------- | ----------------- |
-| bash 5.1 and later                                | yes                         | yes               |
-| bash 4.4 and 5.0                                  | no                          | yes               |
-| zsh                                               | yes                         | yes               |
-| fish 3 and 4                                      | yes                         | yes               |
-| PowerShell 7 on Linux and macOS (with PSReadLine) | yes                         | yes               |
-| PowerShell on Windows (with PSReadLine)           | yes                         | no                |
-| cmd                                               | no                          | no                |
+| Shell                        | Pinned jobs and stop button | Background blocks |
+| ---------------------------- | --------------------------- | ----------------- |
+| bash 5.1 and later           | yes                         | yes               |
+| bash 4.4 and 5.0             | no                          | yes               |
+| zsh                          | yes                         | yes               |
+| fish 3 and 4                 | yes                         | yes               |
+| PowerShell (with PSReadLine) | yes                         | yes               |
+| cmd                          | no                          | no                |
 
 - **bash, zsh and fish** report their processes started with `&` (by process group). Stopping a job signals its whole process group, so the programs it started stop with it.
 - **bash** before 5.1 cannot run Termwire's job report from a key, so its jobs are not pinned.
 - **PowerShell** reports its jobs (those `Get-Job` lists as running). Both the stop button and **Force quit** run `Stop-Job` on the job. This needs PSReadLine, which PowerShell loads by default.
-- Background blocks need Termwire to edit the command line and to move the prompt under the output. It edits the line in every shell but cmd, but does not move the prompt where another program paints the screen: in a local terminal on Windows, in PowerShell on a Windows machine (Windows' console) and over [Mosh](/guide/mosh).
+- Background blocks need Termwire to edit the command line, which it does in every shell but cmd. Where Windows' console paints the screen (a local terminal on Windows, PowerShell on a Windows machine), the shell draws the prompt under the output when Termwire asks it to.
+- Over [Mosh](/guide/mosh) there is no shell integration, so no jobs are pinned and no background blocks are made.
 
 ## PowerShell
 
@@ -105,6 +105,6 @@ In a local terminal on Windows, in PowerShell on a Windows machine and over [Mos
 
 ## Details
 
-The integration scripts report the running jobs to Termwire at each prompt (`OSC 633;P;Jobs=…`): zsh also when a job ends, fish each time it draws the prompt (it draws it again when a job ends). Termwire tells the shell's message that a job ended by the job's command in it, as the shells print it at different times: bash at its next prompt, after it reported the job gone. Stopping a job uses a key the scripts bind, followed by the job's id and the signal, sent as **data keys**: one key for each half byte. The shell's own line editor hands each of these keys to the script in the order they came, so nothing of them is ever typed into your command, also when you click several times or type while Termwire sends them. In bash, zsh and fish 3 these are keys that no keyboard sends (`ESC [2428~`, and `ESC [2440~` to `ESC [2455~`). fish 4 and PowerShell read only keys a keyboard has (Windows' console only passes on function keys up to F12): <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F11</kbd>, then <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F5</kbd> to <kbd>F12</kbd> and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd> to <kbd>F12</kbd>. In PowerShell, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F8</kbd> and the job's id ask for what the job wrote: the script reports it with the session's secret (`OSC 633;P;JobOutput=…`), and Termwire ignores such a report from anything else. The scripts report which keys they bound at each prompt, with the session's secret. If you bound those keys yourself, the integration's bindings replace them in Termwire's sessions.
+The integration scripts report the running jobs to Termwire at each prompt (`OSC 633;P;Jobs=…`): zsh also when a job ends, fish each time it draws the prompt (it draws it again when a job ends). Termwire tells the shell's message that a job ended by the job's command in it, as the shells print it at different times: bash at its next prompt, after it reported the job gone. Stopping a job uses a key the scripts bind, followed by the job's id and the signal, sent as **data keys**: one key for each half byte. The shell's own line editor hands each of these keys to the script in the order they came, so nothing of them is ever typed into your command, also when you click several times or type while Termwire sends them. In bash, zsh and fish 3 these are keys that no keyboard sends (`ESC [2428~`, and `ESC [2440~` to `ESC [2455~`). fish 4 and PowerShell read only keys a keyboard has (Windows' console only passes on function keys up to F12): <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F11</kbd>, then <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F5</kbd> to <kbd>F12</kbd> and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd> to <kbd>F12</kbd>. Where Windows' console paints the screen, the key that has the shell draw its prompt again where the cursor is (under the output) is `ESC [2431~` in bash, zsh and fish 3, and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F7</kbd> in fish 4 and PowerShell; Termwire sends it once the output paused (for longer while its last line is not through), and only once until the shell did. In PowerShell, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F8</kbd> and the job's id ask for what the job wrote: the script reports it with the session's secret (`OSC 633;P;JobOutput=…`), and Termwire ignores such a report from anything else. The scripts report which keys they bound at each prompt, with the session's secret. If you bound those keys yourself, the integration's bindings replace them in Termwire's sessions.
 
 See also: [Command blocks](/guide/command-blocks) · [Shell integration](/guide/shell-integration) · [The terminal](/guide/terminal)

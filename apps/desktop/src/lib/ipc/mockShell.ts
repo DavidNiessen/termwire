@@ -80,6 +80,8 @@ interface FakeSession {
   /** Where the cursor is in `line`, and on which of its lines on screen (as readline keeps it). */
   cursor: number;
   row: number;
+  /** The terminal's width (a line wider than it takes more rows). */
+  cols: number;
   /**
    * The shell asked the terminal where its cursor is (`ESC [ 6 n`) and reads the answer before
    * its first prompt: what came so far (`null`: not asking).
@@ -133,6 +135,18 @@ function framed(s: FakeSession, f: () => void) {
 
 function send(s: FakeSession, text: string) {
   s.channel.onmessage({ type: 'output', data: b64(text) });
+  outputHook?.(text);
+}
+
+/** Called as each piece of output reaches the app (see `mockOnOutput`). */
+let outputHook: ((text: string) => void) | null = null;
+
+/**
+ * Calls `f` with each piece of output a session sends, right after the app got it (before the
+ * terminal parsed it): `window.__mockOnOutput(f)` in tests, to act at that moment. `null` stops.
+ */
+export function mockOnOutput(f: ((text: string) => void) | null): void {
+  outputHook = f;
 }
 
 /** Shell integration marks, as Termwire's bash/zsh scripts emit them. */
@@ -359,11 +373,31 @@ function takeLine(s: FakeSession, run = false, flag = run ? ';run' : '') {
     redrawLine(s);
     return;
   }
+  // As bash (readline) clears the line before a key's command runs: every row it takes on
+  // screen, a line wider than the terminal too, up to the prompt's last row.
+  const up = rowsUp(s);
   s.line = '';
   s.cursor = 0;
   s.row = 0;
-  out(s, `\r\x1b[K\r${OSC(`633;P;Line=${s.nonce};${text}${flag}`)}`);
+  out(s, `\r\x1b[K${'\r\x1b[A\x1b[K'.repeat(up)}\r${OSC(`633;P;Line=${s.nonce};${text}${flag}`)}`);
   drawPromptAgain(s);
+}
+
+/**
+ * How many rows the cursor is below the row the line starts on (the prompt's last row): its
+ * lines', and those each takes where it is wider than the terminal.
+ */
+function rowsUp(s: FakeSession): number {
+  const lines = s.line.slice(0, s.cursor).split('\n');
+  let up = 0;
+  lines.forEach((text, i) => {
+    const start = i > 0 ? continuation(s).length : s.chips ? 0 : visiblePrompt(s).length;
+    const width = start + text.length;
+    if (i < lines.length - 1) up += Math.max(1, Math.ceil(width / s.cols));
+    // The cursor stays on a full row's last column until something is written after it.
+    else up += Math.floor(Math.max(0, width - 1) / s.cols);
+  });
+  return up;
 }
 
 /**
@@ -791,6 +825,7 @@ export function mockSessionOpen(
     frame: null,
     cursor: 0,
     row: 0,
+    cols: req.cols ?? 80,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
@@ -1114,6 +1149,7 @@ export function mockSessionResize(args: Record<string, unknown>): null {
   const s = sessions.get(id);
   if (!s) return null;
   const alive = () => sessions.get(id) === s;
+  s.cols = args.cols as number;
   if (s.screen) {
     s.screen.resize(args.cols as number, args.rows as number);
     // A moment later, as ConPTY's renderer paints on a timer.

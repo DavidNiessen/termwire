@@ -26,6 +26,17 @@ const TABBABLE =
 /** Where the keyboard was last in each region. */
 const lastFocus = new WeakMap<HTMLElement, HTMLElement>();
 
+/** How often the user moved the keyboard to a region (F6, a key that focuses a panel). */
+let moves = 0;
+
+/**
+ * A count that changes whenever the user moves the keyboard to a region: what moves it on its
+ * own a moment later (another tab showing) leaves it where the user took it meanwhile.
+ */
+export function regionMoves(): number {
+  return moves;
+}
+
 /** The regions on screen, in reading order. */
 export function regionsOnScreen(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>('[data-region]')].filter(isShown);
@@ -140,6 +151,7 @@ export function inOverlay(el: Element | null): boolean {
 
 /** Moves the keyboard to the next (`delta` 1) or previous (-1) region. */
 export function cycleRegion(delta: 1 | -1): boolean {
+  moves++;
   const regions = regionsOnScreen();
   // An editor's status line is a region inside the panes region: the innermost one counts.
   let current = regionOf(document.activeElement);
@@ -156,6 +168,7 @@ export function cycleRegion(delta: 1 | -1): boolean {
 
 /** Focuses region `id` on screen, if there is one. */
 export function focusRegionById(id: RegionId): boolean {
+  moves++;
   const region = regionsOnScreen().find((r) => r.dataset.region === id);
   return region ? focusRegion(region) : false;
 }

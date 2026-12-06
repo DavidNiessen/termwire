@@ -8476,6 +8476,7 @@ name = "term-intel"
 version = "0.6.0"
 dependencies = [
  "core-model",
+ "portable-pty",
  "proptest",
  "serde",
  "serde_json",

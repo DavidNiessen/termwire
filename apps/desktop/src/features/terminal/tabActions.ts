@@ -35,7 +35,7 @@ import {
 
 import { terminalCwd } from './cwdStore';
 import { currentProfiles, newTabProfile, rememberProfile, visibleProfiles } from './profiles';
-import { focusPaneElement } from '../workspaces/paneFocus';
+import { focusPaneSoon } from '../workspaces/paneFocus';
 import { MAX_PANES, type Side } from '../workspaces/paneTree';
 import { terminalRegistry } from './registry';
 
@@ -225,8 +225,9 @@ export function splitPane(id: string, side: Side = 'right', kind: SplitWith = 's
     if (pane.kind === 'editor') discardPane(pane.id);
     return;
   }
-  // The new pane gets the keyboard, also after a menu returned it to its trigger.
-  setTimeout(() => focusPaneElement(pane.id), 50);
+  // The new pane gets the keyboard, also after a menu returned it to its trigger (unless a pane
+  // key moved on meanwhile).
+  focusPaneSoon(pane.id, 50);
 }
 
 /** The split tab that is active and has more than one pane, if any. */

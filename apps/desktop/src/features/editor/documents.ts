@@ -289,6 +289,16 @@ export function ensureDoc(ref: FileRef, viewer?: ViewerKind, lazy = false): stri
   return id;
 }
 
+/**
+ * Resolves once document `id` has been read (or failed to be), starting to read it if it was
+ * opened lazily. The first text document also waits for the code editor itself to load.
+ */
+export function whenLoaded(id: string): Promise<void> {
+  const doc = useEditor.getState().docs[id];
+  if (doc?.state !== 'loading') return Promise.resolve();
+  return loads.get(id) ?? load(id);
+}
+
 /** Starts reading a document that was opened lazily, once it is shown. */
 export function ensureLoaded(id: string): void {
   const doc = useEditor.getState().docs[id];

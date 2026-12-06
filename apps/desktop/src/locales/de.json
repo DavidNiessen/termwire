@@ -1863,6 +1863,8 @@
     "replaceInFile": "In {{name}} ersetzen",
     "replaced_one": "{{count}} Treffer in {{files}} ersetzt. Prüfe und speichere sie.",
     "replaced_other": "{{count}} Treffer in {{files}} ersetzt. Prüfe und speichere sie.",
+    "notReplaced_one": "Konnte in {{names}} nicht ersetzen (schreibgeschützt oder nicht lesbar).",
+    "notReplaced_other": "Konnte in {{count}} Dateien nicht ersetzen: {{names}} (schreibgeschützt oder nicht lesbar).",
     "include": "Einzuschließende Dateien",
     "exclude": "Auszuschließende Dateien",
     "includePlaceholder": "Einzuschließende Dateien (z. B. *.ts, src/)",

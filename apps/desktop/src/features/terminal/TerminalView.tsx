@@ -164,6 +164,9 @@ import { CopyModeOverlay } from './CopyModeOverlay';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
+import { gpuRenderers, type GpuRendererHandle } from './gpuRenderers';
+import { KeyOrder } from './keyOrder';
+import { keyPlatform, keyReplay } from './keyReplay';
 import { attachInputBox, boxLastRow, boxedSelection, type InputBox } from './inputBox';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
@@ -184,10 +187,12 @@ import {
   cellAt,
   clickKeys,
   clipboardKey,
+  decidedOnKeydown,
   deleteSelectionKeys,
   editorKey,
   historyOnArrowUp,
   isMacSelectAll,
+  isShiftEnter,
   layOut,
   macEditingKeys,
   newlineKey,
@@ -469,6 +474,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const aiArmedRef = useRef(false);
   /** Where the prompt line is, while an inline panel is shown. */
   const [anchor, setAnchor] = useState<PromptAnchor | null>(null);
+  /** The panel under the prompt is hidden: its prompt is scrolled out of view. */
+  const inlineHiddenRef = useRef(false);
+  useLayoutEffect(() => {
+    inlineHiddenRef.current = anchor?.shown === false;
+  }, [anchor]);
   /** How far the terminal is moved up to make room for a panel under the prompt, in px. */
   const [inlineRoom, setInlineRoom] = useState(0);
   const makeRoom = useCallback((short: number | null) => {
@@ -611,6 +621,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const userScrollRef = useRef(0);
   const pointerDownRef = useRef(false);
   /**
+   * The user scrolled block rendering (a wheel, Shift+PageUp/Down) and the scroll it makes has
+   * not come yet: it is the user's however late it comes (a busy machine draws it well after
+   * the wheel).
+   */
+  const scrollPendingRef = useRef(false);
+  /**
    * Scrolls block rendering to the prompt (the bottom, or the top with the input pinned there),
    * when it follows the prompt (with `keep`, also when it was there before what changed).
    */
@@ -676,6 +692,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const lastTypedRef = useRef(0);
   /** The command at a bash or zsh prompt, edited in the app (see `promptEditor.ts`). */
   const promptEditorRef = useRef<PromptEditor | null>(null);
+  /** Keys read against the output that came before them (see `keyOrder.ts`). */
+  const keyOrderRef = useRef<KeyOrder | null>(null);
   /** The terminal's selected text, with the input box over it (see `inputBox.ts`). */
   const selectionTextRef = useRef<() => string>(() => '');
   const lastOutputRef = useRef(0);
@@ -743,6 +761,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const baseFontSize = inherited?.fontSize ?? settings.fontSize;
   const fontSize = Math.min(40, Math.max(6, baseFontSize + zoom));
 
+  /** Whether the terminal is on screen, for the GPU renderer it is created with. */
+  const activeRef = useRef(active);
+  /** Its place among the terminals that draw with the GPU. */
+  const gpuRef = useRef<GpuRendererHandle | null>(null);
+  // Shown, it takes the GPU renderer before it is drawn (and fitted, below); hidden, it may
+  // give it to another.
+  useLayoutEffect(() => {
+    activeRef.current = active;
+    gpuRef.current?.show(active);
+  }, [active]);
+
   // Create the terminal once.
   useEffect(() => {
     const el = containerRef.current;
@@ -791,15 +820,32 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // File names in the output open in the editor (disposed with the terminal).
     registerFileLinks(term, tab.id, () => blocksRef.current);
     term.open(el);
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => {
-        webgl.dispose();
-      });
-      term.loadAddon(webgl);
-    } catch {
-      // Canvas/DOM renderer fallback (e.g. WebKitGTK without WebGL).
-    }
+    // The GPU renderer while the terminal is on screen or among the last shown (see
+    // `gpuRenderers.ts`); xterm's DOM renderer otherwise, or without WebGL (e.g. WebKitGTK).
+    let webgl: WebglAddon | null = null;
+    const gpu = gpuRenderers.add(
+      {
+        attach: (lost) => {
+          const addon = new WebglAddon();
+          addon.onContextLoss(lost);
+          try {
+            term.loadAddon(addon);
+          } catch (e) {
+            // No WebGL: the addon is given up (xterm keeps it until then).
+            addon.dispose();
+            throw e;
+          }
+          webgl = addon;
+          return true;
+        },
+        detach: () => {
+          webgl?.dispose();
+          webgl = null;
+        },
+      },
+      activeRef.current,
+    );
+    gpuRef.current = gpu;
 
     // OSC 52 clipboard writes, gated by user policy. Clipboard *reads* are never allowed.
     term.parser.registerOscHandler(52, (data) => {
@@ -934,8 +980,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const typeKeys = (data: string) => {
       if (!promptEditorRef.current?.input(data)) sendRaw(data);
     };
+    /**
+     * Keys typed wait behind a key that waits for the output before it (see `keyOrder.ts`), so
+     * they reach the shell in the order they were typed.
+     */
+    const keyOrder = new KeyOrder();
+    keyOrderRef.current = keyOrder;
+    /** Handles a key that waited (see `keyReplay.ts`); `null`: keys never wait. */
+    const replayKey = keyReplay(term);
+    /** Keys that waited, handled now. */
+    const replayed = new WeakSet<KeyboardEvent>();
+    const keyboard = keyPlatform();
     // Sends input to the session, or to every terminal of the split when broadcasting.
-    const send = (data: string) => {
+    const send = (data: string) => keyOrder.inOrder(() => sendNow(data));
+    const sendNow = (data: string) => {
       const panes = broadcastPanes();
       if (panes) {
         for (const pane of panes) {
@@ -1218,10 +1276,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (shown.sent && editor.state() !== 'submitted' && !starting) return null;
       // Text on the terminal's cells from where the command started at this prompt: output
       // that came where it came (a screen another program paints, where the prompt is not
-      // moved), or a line typed ahead into the shell. The terminal shows, as it is.
+      // moved), or a line typed ahead into the shell. The terminal shows, as it is. Not output
+      // of a process in the background the shell is to draw the prompt under: it goes above it.
       const anchor = editor.view()?.anchor ?? null;
       const start = editor.inputStart() ?? anchor;
-      if (!shown.sent && start) {
+      if (!shown.sent && start && !editor.backgroundFrom()) {
         const end = Math.max(start.line, anchor?.line ?? 0, buf.baseY + buf.cursorY);
         for (let y = start.line; y <= end; y++) {
           const text = buf.getLine(y)?.translateToString(true, y === start.line ? start.col : 0);
@@ -1483,13 +1542,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       allowed: () => settingsRef.current.blockRendering && settingsRef.current.shellIntegration,
       // The screen is painted by the PTY (ConPTY) or by Mosh: the app writes nothing into it.
       repaints: () => term.options.windowsPty?.backend === 'conpty' || tab.protocol === 'mosh',
-      onPromptMoved: (line, input, background) => {
+      onPromptMoved: (line, input, background, from) => {
         blocks.movePrompt(line, input);
         const b = blocks.blocks().at(-1);
         if (b && !b.output) moveChips(b, input);
-        if (background) blockView.background();
+        if (background) blockView.background(from ? { from, input } : undefined);
       },
       onBackground: () => blockView.holdForBackground(),
+      onRedraw: (from) => blockView.noteBackground(from),
       onComplete: () => ac.open(),
       onSubmit: () => {
         // An empty line typed ahead is a block of its own as well.
@@ -1742,6 +1802,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         selectedCardRef.current = null;
         setSelectedCard(null);
       }
+      // After a key that waits for the output before it (see `keyOrder.ts`).
+      keyOrder.inOrder(() => typed(data));
+    });
+    /** Keys typed (or pasted), in the order they were typed. */
+    const typed = (data: string) => {
       // Integration is being loaded: keys wait until its prompt shows.
       if (bootRef.current) {
         bootRef.current.queue.push(data);
@@ -1759,8 +1824,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Enter: the line as coloured now is the command that runs.
       if (data === '\r') highlighter.freeze();
       else highlighter.noteTyping();
-      send(data);
-    });
+      sendNow(data);
+    };
     term.onBinary((data) => {
       const id = sessionRef.current;
       if (id) void commands.sessionWrite(id, data).catch(() => undefined);
@@ -1955,6 +2020,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
      * Settings → Terminal → Text-editor shortcuts.
      */
     const editing = () => useKeymap.getState().apple || settingsRef.current.editorShortcuts;
+    /**
+     * Shift+Enter at a prompt: a new line into the command, if the shell's integration reported
+     * how it takes one. `false` where it is Enter.
+     */
+    const shiftEnter = (): boolean => {
+      const nl = newlineKey({
+        fullScreen: term.buffer.active.type === 'alternate',
+        atPrompt: ac.phase() === 'input',
+        newline: ac.newline(),
+      });
+      if (!nl) return false;
+      // Over a selected part of the command, the new line replaces it.
+      const p = promptLine();
+      const sel = p ? selectionInLine(p) : null;
+      if (p && sel) deleteSelection(p, sel);
+      term.input(nl);
+      return true;
+    };
     /** Deletes the selected part of the command (as Backspace presses). */
     const deleteSelection = (p: PromptLine, sel: LineSelection) => {
       // The command edited in the app deletes its own selection with Backspace.
@@ -1975,9 +2058,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         return false;
       }
-      // A panel under the prompt (AI answer, "did you mean") takes its keys first.
-      if (e.type === 'keydown' && inlineKeysRef.current?.(e)) {
+      // A panel under the prompt (AI answer, "did you mean") takes its keys first, while it
+      // shows: scrolled away from the prompt, the keys are the terminal's (Esc goes back down).
+      if (e.type === 'keydown' && !inlineHiddenRef.current && inlineKeysRef.current?.(e)) {
         e.preventDefault();
+        return false;
+      }
+      // Output that may change what this key means has come and is not parsed yet (the prompt
+      // after a command: Ctrl+R searches the history there and goes to the command before; a
+      // full-screen program starting or ending): the key is decided once it is, and keys typed
+      // meanwhile wait for it (see `keyOrder.ts`).
+      if (
+        replayKey &&
+        !replayed.has(e) &&
+        (keyOrder.pending() || keyOrder.waiting()) &&
+        decidedOnKeydown(e, { ...keyboard, optionIsMeta: term.options.macOptionIsMeta ?? false })
+      ) {
+        e.preventDefault();
+        keyOrder.afterOutput(() => {
+          replayed.add(e);
+          replayKey(e);
+        });
         return false;
       }
       if (ac.handleKey(e)) return false;
@@ -2008,7 +2109,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         const page = sc.clientHeight * 0.9;
         userScrollRef.current = Date.now();
+        const from = sc.scrollTop;
         sc.scrollTop += e.key === 'PageUp' ? -page : page;
+        scrollPendingRef.current = sc.scrollTop !== from;
         return false;
       }
       // Escape, scrolled back through the blocks: back to the prompt (the shell does not get it).
@@ -2076,21 +2179,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       // Shift+Enter at a prompt puts a new line into the command, as in a text editor (only
       // where the shell's integration reported how it takes one).
-      if (editing()) {
-        const nl = newlineKey(e, {
-          fullScreen: term.buffer.active.type === 'alternate',
-          atPrompt: ac.phase() === 'input',
-          newline: ac.newline(),
-        });
-        if (nl) {
-          e.preventDefault();
-          // Over a selected part of the command, the new line replaces it.
-          const p = promptLine();
-          const sel = p ? selectionInLine(p) : null;
-          if (p && sel) deleteSelection(p, sel);
-          term.input(nl);
-          return false;
-        }
+      if (editing() && isShiftEnter(e) && shiftEnter()) {
+        e.preventDefault();
+        return false;
       }
       // Only a selection with text in it counts: a click that moved a little selects a few
       // blank cells, and Ctrl+C would then copy nothing instead of interrupting.
@@ -2391,6 +2482,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       highlighter.dispose();
       promptEditor.dispose();
       promptEditorRef.current = null;
+      // Keys still waiting go with the terminal.
+      keyOrder.dispose();
+      keyOrderRef.current = null;
       showCaret();
       blockView.dispose();
       blockViewRef.current = null;
@@ -2401,6 +2495,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       acRef.current = null;
       terminalRegistry.delete(tab.id);
       forgetTerminalCwd(tab.id);
+      gpu.dispose();
+      gpuRef.current = null;
       term.dispose();
       termRef.current = null;
     };
@@ -3394,6 +3490,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
     jumpToPromptRef.current = () => {
       stuckRef.current = true;
+      // Back at the prompt by a key: a wheel just before no longer counts as scrolling away.
+      // The blocks laid out as they come into view move the view a moment later, which would
+      // otherwise read as the user scrolling and leave the prompt again.
+      userScrollRef.current = 0;
+      scrollPendingRef.current = false;
       if (selectedCardRef.current !== null) {
         selectedCardRef.current = null;
         setSelectedCard(null);
@@ -3479,6 +3580,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (el.scrollHeight > el.clientHeight + 1) {
         const room = up ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
         if (room) {
+          // Not the blocks that scroll.
+          scrollPendingRef.current = false;
           e.stopPropagation();
           return;
         }
@@ -3486,7 +3589,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Not above the first row that is not a card.
       const first = blockViewRef.current?.firstLiveRow() ?? 0;
       const terminalCanScroll = up ? buf.viewportY > first : buf.viewportY < buf.baseY;
-      if (atPrompt && terminalCanScroll) return;
+      if (atPrompt && terminalCanScroll) {
+        scrollPendingRef.current = false;
+        return;
+      }
       // Not to the terminal: the browser scrolls the blocks, as the wheel does over them
       // (smoothly, at the same speed; set by hand it went in jumps, and slower).
       e.stopPropagation();
@@ -3607,8 +3713,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // and runs at most once a frame however much output arrives.
       const highlighted = settingsRef.current.highlightKeywords ? highlightSoon : undefined;
       const editor = promptEditorRef.current;
-      if (editor) editor.write(decoder.decode(bytes, { stream: true }), highlighted);
-      else term.write(bytes, highlighted);
+      const text = editor ? decoder.decode(bytes, { stream: true }) : null;
+      // Keys whose meaning depends on what this draws (Ctrl+R at the prompt) wait until it is
+      // parsed (see `keyOrder.ts`).
+      const parsed = keyOrderRef.current?.output(text ?? bytes);
+      const done = () => {
+        parsed?.();
+        highlighted?.();
+      };
+      if (editor && text !== null) editor.write(text, done);
+      else term.write(bytes, done);
     };
     /** Loading integration is over: what the user typed meanwhile goes to the shell. */
     const endBoot = () => {
@@ -4112,11 +4226,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   };
 
   // While a panel sits under the prompt, follow the prompt line: it moves as the shell redraws
-  // it, the terminal scrolls or resizes, or the window changes size.
+  // it, the terminal scrolls or resizes, the blocks scroll, or the window changes size.
   const showsInline = inlineAi !== null || didYouMean !== null || passwordOffer;
   useEffect(() => {
     const term = termRef.current;
     const root = rootRef.current;
+    const sc = scrollRef.current;
     if (!showsInline || !term || !root) {
       setAnchor(null);
       return;
@@ -4130,7 +4245,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         cur?.left === next.left &&
         cur.width === next.width &&
         cur.rowTop === next.rowTop &&
-        cur.height === next.height
+        cur.height === next.height &&
+        cur.shown === next.shown
           ? cur
           : next,
       );
@@ -4147,10 +4263,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     ];
     const ro = new ResizeObserver(schedule);
     ro.observe(root);
+    sc?.addEventListener('scroll', schedule, { passive: true });
     return () => {
       if (frame) cancelAnimationFrame(frame);
       for (const d of subs) d.dispose();
       ro.disconnect();
+      sc?.removeEventListener('scroll', schedule);
     };
   }, [showsInline, inlineRoom]);
 
@@ -4750,8 +4868,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 ? ({ ...blockColors, '--vp-cover': `${String(liveHeight)}px` } as CSSProperties)
                 : blockColors
             }
-            onWheelCapture={() => {
+            onWheelCapture={(e) => {
               userScrollRef.current = Date.now();
+              // Whether it scrolls the blocks: not at their edge it goes towards, and not a
+              // zoom. (Over the live terminal, that may take it instead: see its wheel.)
+              const el = e.currentTarget;
+              scrollPendingRef.current =
+                !isZoomWheel(e.nativeEvent, apple) &&
+                (e.deltaY < 0
+                  ? el.scrollTop > 0
+                  : e.deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1);
             }}
             onTouchMoveCapture={() => {
               userScrollRef.current = Date.now();
@@ -4767,14 +4893,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               // the bottom: content growing or shrinking keeps following the prompt.
               // Typing since then takes back to the prompt (a smooth scroll still running does
               // not count).
+              // The scroll a wheel makes counts however late it comes; after it, the scrolls of
+              // a smooth scroll or a fling going on.
+              const now = Date.now();
               const user =
                 pointerDownRef.current ||
-                (Date.now() - userScrollRef.current < 500 &&
-                  userScrollRef.current > lastTypedRef.current);
+                (userScrollRef.current > lastTypedRef.current &&
+                  (scrollPendingRef.current || now - userScrollRef.current < 500));
               if (!user) {
                 followBottomRef.current();
                 return;
               }
+              scrollPendingRef.current = false;
+              if (!pointerDownRef.current) userScrollRef.current = now;
               stuckRef.current = fromPrompt(el, pinTopRef.current) <= 2;
             }}
           >

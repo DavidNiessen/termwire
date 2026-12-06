@@ -16,7 +16,10 @@
  * Background blocks: output of a process in the background that comes while a command is
  * edited at the prompt goes where the prompt was, and the prompt is drawn again under it (see
  * `promptEditor.ts`); those rows become a card of their own between the commands
- * ([`BlockView.background`]), one for all such output until the next command runs.
+ * ([`BlockView.background`]), one for all such output until the next command runs. Where
+ * another program paints the screen, the shell draws its prompt again under such output, and
+ * only the output is the card: what showed from where the command started to where the prompt
+ * is now, each time (the prompts it came after are hidden).
  *
  * ConPTY answers a resize by painting the whole screen again from its own buffer, at absolute
  * positions: rows of earlier output (cards by now) included, and where its own reflow put
@@ -158,9 +161,18 @@ export interface BlockView {
   /**
    * The prompt was drawn again under output of a process in the background (the tracker's
    * block moved there already): the rows above it are a background card. More of it before the
-   * next command replaces that card (`onCards` with the same key).
+   * next command replaces that card (`onCards` with the same key). Where another program paints
+   * the screen, the output starts at `at.from` (absolute row, column; the rows above it are
+   * prompts, hidden) and the line typed on is row `at.input`; the same `from` again (while the
+   * prompt is being painted) replaces what came of it.
    */
-  background: () => void;
+  background: (at?: { from: { line: number; col: number }; input: number }) => void;
+  /**
+   * The shell is about to draw its prompt again under output of a process in the background,
+   * which shows from `from` (absolute row, column) to the cursor: as it is now, for its card
+   * (bash clears the cursor's row before it draws the prompt there).
+   */
+  noteBackground: (from: { line: number; col: number }) => void;
   /**
    * Output of a process in the background is about to be written where the prompt is: the
    * live part shows the prompt as it is now (`held`) until it is a card (`background`).
@@ -252,6 +264,24 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
   /** What was shown before ConPTY started painting the screen again (kept meanwhile). */
   let lastWindow: LiveWindow | null = null;
   const repainting = () => repaintsDue > 0 && Date.now() < repaintUntil;
+
+  /**
+   * Where the cursor was when the last command's end was marked, until it moves or the next
+   * prompt's input is marked: the shell writes the end, the next prompt's marks and its text
+   * separately, and they can come apart (over SSH in packets of their own). Meanwhile the
+   * cursor waits at the start of the row the prompt goes to, which is not where the caret goes.
+   */
+  let endedAt: { row: IMarker; col: number } | null = null;
+  const dropEnded = () => {
+    endedAt?.row.dispose();
+    endedAt = null;
+  };
+  /** The cursor is where the last command's end was marked (see `endedAt`). */
+  const atEnd = () => {
+    if (!endedAt || endedAt.row.isDisposed) return false;
+    const buf = term.buffer.active;
+    return endedAt.row.line === buf.baseY + buf.cursorY && endedAt.col === buf.cursorX;
+  };
 
   /** What `caretHidden` says, worked out when something changed (renderers ask it often). */
   let caretOff = false;
@@ -459,9 +489,92 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
    * start.
    */
   let openBackground: { key: number; start: IMarker; col: number } | null = null;
+  /**
+   * Where another program paints the screen: the output of the open background card, from where
+   * it started to the prompt drawn under it each time (`done`), and the part the prompt was
+   * drawn under last (`last`, from row `start` and column `col`), as it shows.
+   */
+  let segments: {
+    done: StyledLine[];
+    last: { start: IMarker; col: number; lines: StyledLine[] } | null;
+  } = { done: [], last: null };
+  /**
+   * The output as it was when the shell was asked to draw its prompt under it (see
+   * `noteBackground`): each of its rows, and whether the terminal wrapped it from the one before.
+   */
+  let noted: {
+    start: IMarker;
+    col: number;
+    rows: { line: StyledLine; wrapped: boolean }[];
+  } | null = null;
+  const dropNoted = () => {
+    noted?.start.dispose();
+    noted = null;
+  };
   const closeBackground = () => {
     openBackground?.start.dispose();
     openBackground = null;
+    segments.last?.start.dispose();
+    segments = { done: [], last: null };
+    dropNoted();
+  };
+
+  /**
+   * `lines` without blank lines at their start (the rest of the row the output came on after a
+   * prompt) and end (the row the cursor went to after it).
+   */
+  const trimBlank = (lines: StyledLine[]): StyledLine[] => {
+    const shown = trimEnd(lines);
+    const first = shown.findIndex(
+      (l) => (l.images?.length ?? 0) > 0 || l.runs.some((r) => r.text.trim()),
+    );
+    return first < 0 ? [] : shown.slice(first);
+  };
+
+  /** A background card of `lines` (`null` if they show nothing). */
+  const backgroundCard = (lines: StyledLine[]): Card | null => {
+    const output = trimBlank(lines);
+    if (output.length === 0) return null;
+    return {
+      key: nextKey++,
+      blockId: null,
+      kind: 'background',
+      command: '',
+      cwd: null,
+      exit: null,
+      startedAt: null,
+      finishedAt: null,
+      prompt: [],
+      output,
+      outputText: plainText(output),
+    };
+  };
+
+  /**
+   * Where another program paints the screen: the prompt was drawn at row `top` under output from
+   * `from` (see `BlockView.background`). Its rows as they show now; those the prompt is on now
+   * as they were when the shell was asked to draw it (`noted`: bash clears the cursor's row
+   * first, and draws the prompt there).
+   */
+  const segmentLines = (from: { line: number; col: number }, top: number): StyledLine[] => {
+    const buf = term.buffer.active;
+    const o = deps.options();
+    const lines = from.line < top ? snapshotLines(buf, from.line, top, o, from.col) : [];
+    if (
+      !noted ||
+      noted.start.isDisposed ||
+      noted.start.line !== from.line ||
+      noted.col !== from.col
+    ) {
+      return trimBlank(lines);
+    }
+    for (const row of noted.rows.slice(Math.max(0, top - from.line))) {
+      const last = lines[lines.length - 1];
+      // Copies: the rows are placed again while the prompt is being painted.
+      if (row.wrapped && last) last.runs = [...last.runs, ...row.line.runs];
+      else lines.push({ ...row.line, runs: [...row.line.runs] });
+    }
+    return trimBlank(lines);
   };
 
   const onMark = (data: string) => {
@@ -474,7 +587,12 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     } else if (data.startsWith('B')) {
       inputAt?.dispose();
       inputAt = term.registerMarker(0);
+      dropEnded();
+    } else if (data.startsWith('D')) {
+      dropEnded();
+      endedAt = { row: term.registerMarker(0), col: term.buffer.active.cursorX };
     } else if (data.startsWith('C')) {
+      dropEnded();
       release();
       // Shown in full once it has run for a moment (see `START_MS`).
       if (startTimer) clearTimeout(startTimer);
@@ -626,6 +744,9 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
 
   disposables.push(
     term.onWriteParsed(() => {
+      // Something was drawn after the command's end (the next prompt, or a shell's without its
+      // input mark): the caret shows where it is again.
+      if (endedAt && !atEnd()) dropEnded();
       followCursor();
       updateMode();
       const buf = term.buffer.active;
@@ -793,13 +914,17 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       return b.prompt.line < buf.viewportY ? b : null;
     },
     starting: () => starting?.block ?? null,
-    background: () => {
+    background: (at) => {
       release();
       const buf = term.buffer.active;
       const current = deps.tracker.blocks().at(-1);
       if (buf.type !== 'normal' || mode() !== 'blocks') return;
       if (!current || current.output || current.prompt.isDisposed) return;
       const top = current.prompt.line;
+      if (at) {
+        paintedBackground(at, top);
+        return;
+      }
       const open = openBackground && !openBackground.start.isDisposed ? openBackground : null;
       const from = open ? open.start.line : floorLine();
       if (top <= from) return;
@@ -820,6 +945,22 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
         deps.onCards([card]);
       }
       changed();
+    },
+    noteBackground: (from) => {
+      const buf = term.buffer.active;
+      dropNoted();
+      if (buf.type !== 'normal' || mode() !== 'blocks') return;
+      const cursor = buf.baseY + buf.cursorY;
+      if (from.line > cursor) return;
+      const o = deps.options();
+      const rows: { line: StyledLine; wrapped: boolean }[] = [];
+      for (let y = from.line; y <= cursor; y++) {
+        rows.push({
+          line: snapshotLines(buf, y, y + 1, o, y === from.line ? from.col : 0)[0] ?? { runs: [] },
+          wrapped: y > from.line && (buf.getLine(y)?.isWrapped ?? false),
+        });
+      }
+      noted = { start: term.registerMarker(from.line - cursor), col: from.col, rows };
     },
     promptOf: (b) => {
       if (b.prompt.isDisposed) return [];
@@ -878,10 +1019,66 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       if (starting) clearTimeout(starting.timer);
       closeBackground();
       inputAt?.dispose();
+      dropEnded();
       floor?.dispose();
       for (const d of disposables) d.dispose();
     },
   };
+
+  /**
+   * Where another program paints the screen: the prompt is at row `top` now, under output from
+   * `at.from` (see `BlockView.background`).
+   */
+  function paintedBackground(
+    at: { from: { line: number; col: number }; input: number },
+    top: number,
+  ) {
+    const buf = term.buffer.active;
+    const cursor = buf.baseY + buf.cursorY;
+    const lines = segmentLines(at.from, top);
+    const last = segments.last;
+    // The same output, the prompt painted elsewhere since: what came of it is replaced.
+    const same =
+      last &&
+      !last.start.isDisposed &&
+      last.start.line === at.from.line &&
+      last.col === at.from.col;
+    if (last && !same) {
+      segments.done.push(...last.lines);
+      last.start.dispose();
+    }
+    if (same) last.lines = lines;
+    else {
+      segments.last = {
+        start: term.registerMarker(at.from.line - cursor),
+        col: at.from.col,
+        lines,
+      };
+    }
+    // The rows above the prompt are hidden: the prompts the output came after as well.
+    if (top > floorLine()) {
+      floor?.dispose();
+      floor = term.registerMarker(top - cursor);
+    }
+    inputAt?.dispose();
+    inputAt = term.registerMarker(at.input - cursor);
+    pendingCapture = false;
+    const card = backgroundCard([...segments.done, ...(segments.last?.lines ?? [])]);
+    if (card) {
+      if (openBackground && !openBackground.start.isDisposed && openBackground.key) {
+        card.key = openBackground.key;
+      } else {
+        openBackground?.start.dispose();
+        openBackground = {
+          key: card.key,
+          start: term.registerMarker(at.from.line - cursor),
+          col: at.from.col,
+        };
+      }
+      deps.onCards([card]);
+    }
+    changed();
+  }
 
   /** Whether the caret is not to be drawn now (see `BlockView.caretHidden`). */
   function hideCaret(): boolean {
@@ -891,6 +1088,8 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     if (starting || hold) return true;
     // Not on the chips' row before the prompt's lines are drawn.
     if (promptUndrawn(deps.tracker.blocks().at(-1))) return true;
+    // Not at the start of the row the next prompt goes to before it is drawn there.
+    if (atEnd()) return true;
     const { skip, rows } = view.window();
     const row = buf.baseY + buf.cursorY - buf.viewportY;
     return row < skip || row >= skip + rows;
