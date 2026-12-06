@@ -104,6 +104,27 @@ describe('searching the contents of files as the query changes', () => {
     expect(result.current.status).toMatchObject({ running: false });
   });
 
+  it('leaves out files whose matches were dropped, until the query changes', () => {
+    const style = '/home/you/site/style.css';
+    const theme = '/home/you/site/theme.css';
+    const { result, rerender } = search('accent');
+    // Replaced while the search runs (a view shown again searched once more): what it still
+    // finds in that file does not come back.
+    act(() => result.current.drop([style]));
+    act(() => {
+      searches[0]?.send(found([match(style, 2), match(theme, 1)]));
+      searches[0]?.send(done);
+    });
+    expect(result.current.byFile.map(([path]) => path)).toEqual([theme]);
+    // Another query finds it again.
+    rerender({ q: 'accen' });
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    act(() => searches[1]?.send(found([match(style, 2)])));
+    expect(result.current.byFile.map(([path]) => path)).toEqual([style]);
+  });
+
   it('ignores what an earlier search sends after a newer one started', () => {
     const { result, rerender } = search('acce');
     rerender({ q: 'accent' });

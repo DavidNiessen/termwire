@@ -99,7 +99,10 @@ export function useContentSearch(
   byFile: [string, SearchMatch[]][];
   count: number;
   status: SearchStatus;
-  /** Drops the matches of `paths` (dismissed, or replaced). */
+  /**
+   * Drops the matches of `paths` (dismissed, or replaced), also those a search still running
+   * finds, until the query or the options change.
+   */
   drop: (paths: string[]) => void;
 } {
   const [matches, setMatches] = useState<SearchMatch[]>([]);
@@ -107,10 +110,13 @@ export function useContentSearch(
   const searchId = useRef<string | null>(null);
   /** The current search has sent nothing yet: the matches shown are the last search's. */
   const fresh = useRef(false);
+  /** Files whose matches were dropped, for this query and these options. */
+  const dropped = useRef(new Set<string>());
   const searching = Boolean(root) && query.trim() !== '';
   const { regex, caseSensitive, wholeWord, include, exclude } = opts;
 
   useEffect(() => {
+    dropped.current = new Set();
     if (!root || query.trim() === '') return;
     const id = newId();
     const timer = setTimeout(() => {
@@ -119,9 +125,10 @@ export function useContentSearch(
       fresh.current = true;
       setStatus({ running: true });
       /** Its first matches replace the last search's; the next ones are added. */
-      const take = (found: SearchMatch[]) => {
+      const take = (all: SearchMatch[]) => {
         const first = fresh.current;
         fresh.current = false;
+        const found = all.filter((x) => !dropped.current.has(x.path));
         setMatches((m) => (first ? found : [...m, ...found]));
       };
       const channel = new Channel<SearchEvent>();
@@ -182,7 +189,10 @@ export function useContentSearch(
     byFile,
     count: shown.length,
     status: searching ? status : null,
-    drop: (paths) => setMatches((m) => m.filter((x) => !paths.includes(x.path))),
+    drop: (paths) => {
+      for (const p of paths) dropped.current.add(p);
+      setMatches((m) => m.filter((x) => !dropped.current.has(x.path)));
+    },
   };
 }
 
