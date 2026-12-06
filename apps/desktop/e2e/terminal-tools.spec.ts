@@ -1665,6 +1665,12 @@ async function playZsh(page: Page, settings?: Record<string, unknown>) {
         if (key === '\x1b[2430~') {
           // The scripts' key that empties the line (nothing to draw: it is empty here).
           line = '';
+          if (jobs === '4343') {
+            // `sleep 1 &` ends as the command comes, before zsh read it: its notice, and the
+            // prompt drawn again under it, after Enter.
+            jobs = '';
+            write(`\r\r\n[1]  + done       sleep 1\r\n${ps1().slice(1)}${OSC('633;P;Jobs=')}`);
+          }
         } else if (key === '\x1b[2429~') {
           // The line reported and emptied, the prompt drawn again.
           write(`${OSC(`633;P;Line=${nonce};${line}`)}\r${ESC}[2A${ps1().slice(1)}`);
@@ -1692,6 +1698,10 @@ async function playZsh(page: Page, settings?: Record<string, unknown>) {
               write(`\r\r\n[1]  + exit 1     pnpm dev\r\n${ps1().slice(1)}`);
               write(OSC('633;P;Jobs='));
             }, 861);
+          } else if (cmd === 'sleep 1 &') {
+            jobs = '4343';
+            write('[1] 4343\r\n');
+            write(`${precmd(0)}${context}${ps1()}`);
           } else {
             write('file-a  file-b\r\n');
             write(`${precmd(0)}${context}${ps1()}`);
@@ -1752,6 +1762,39 @@ for (const endedJobOutput of [false, true]) {
       expect(kinds[1]).toMatch(/^command:.*pnpm dev &/);
     }
     expect(kinds[2]).toMatch(/^command:.*ls.*file-a {2}file-b/);
+  });
+}
+
+for (const endedJobOutput of [false, true]) {
+  test(`a job's end report that comes after Enter, before zsh read the command, is not the command's (ended output ${endedJobOutput ? 'on' : 'off'})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'needs a hardware keyboard');
+    await playZsh(page, endedJobOutput ? { endedJobOutput } : undefined);
+    const cards = page.getByTestId('block-card');
+    await page.keyboard.type('sleep 1 &\r');
+    await expect(page.getByTestId('job')).toHaveCount(1);
+    await page.keyboard.type('ls\r');
+    await expect(cards.filter({ hasText: 'file-a' })).toHaveCount(1);
+    await expect(page.getByTestId('job')).toHaveCount(0);
+    const kinds = await cards.evaluateAll((els) =>
+      els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
+    );
+    // The command's block has its prompt and output, not the report above them.
+    const ls = kinds.filter((k) => k.includes('file-a'));
+    expect(ls).toHaveLength(1);
+    expect(ls[0]).toMatch(/^command:/);
+    expect(ls[0]).not.toContain('done');
+    const reports = kinds.filter((k) => k.includes('[1]  + done'));
+    if (endedJobOutput) {
+      // The job's block, headed with it.
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).toMatch(/^background:sleep 1.*\[1\] {2}\+ done {7}sleep 1/);
+    } else {
+      // Off by default: not between the blocks.
+      expect(reports).toEqual([]);
+    }
   });
 }
 

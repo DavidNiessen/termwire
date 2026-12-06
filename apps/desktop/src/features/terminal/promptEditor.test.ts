@@ -279,6 +279,82 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['hi', '', '[1]  + done       ( sleep 1; echo hi; )', 'me$ git st']);
   });
 
+  it('runs a command after the output that came before Enter, under the job report', async () => {
+    const { editor, sent, screen, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo hi');
+    await settle();
+    // The report comes, and Enter before the app is through with it (on a busy machine).
+    editor.write(`\x1b[K\r\r\n[1]  + done       sleep 1\r\n${ZSH_REDRAW}`);
+    editor.input('\r');
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo hi\x1b[201~${ACCEPT_KEY}`]);
+    // The report is background output, above the prompt the command was run at.
+    expect(moves[moves.length - 1]).toEqual({ line: 2, input: 2, background: true });
+    expect(screen()).toEqual(['', '[1]  + done       sleep 1', 'me$ echo hi']);
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('edits the line at once while output is handled, and sends keys after Enter after the command', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.write(`\r\r\n[1]  + done       sleep 1\r\n${ZSH_REDRAW}`);
+    // What the line is reads at once (↑ at an empty prompt opens the history).
+    expect(editor.input('ls')).toBe(true);
+    expect(editor.line()).toEqual({ text: 'ls', cursor: 2 });
+    expect(editor.input('\r')).toBe(true);
+    // Typed after Enter, while the command waits: after it.
+    expect(editor.input('x')).toBe(true);
+    expect(sent).toEqual([]);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`, 'x']);
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('puts a command in after the output that came before it', async () => {
+    const { editor, sent, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.write(`\r\r\n[1]  + done       sleep 1\r\n${ZSH_REDRAW}`);
+    expect(editor.put('ls -l', true)).toBe(true);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls -l\x1b[201~${ACCEPT_KEY}`]);
+    expect(moves[moves.length - 1]).toEqual({ line: 2, input: 2, background: true });
+  });
+
+  it('takes what the shell wrote after Enter as background output when it draws its prompt again', async () => {
+    const { editor, sent, screen, grid, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo hi\r');
+    await settle();
+    // The job's report came before the shell read the command: it draws its prompt again.
+    editor.write(`\x1b[K\r\r\n[1]  + done       sleep 1\r\n${ZSH_REDRAW}`);
+    await settle();
+    expect(moves[moves.length - 1]).toEqual({ line: 2, input: 2, background: true });
+    // The command waits under it, where the shell will show it.
+    expect(screen()).toEqual(['', '[1]  + done       sleep 1', 'me$ echo hi']);
+    editor.write(`\x1b[K\x1b[7mecho hi\x1b[27m\r\r\n${C}hi\r\n`);
+    await settle();
+    expect(grid()).toEqual(['', '[1]  + done       sleep 1', 'me$ echo hi', 'hi']);
+    expect(editor.state()).toBe('idle');
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo hi\x1b[201~${ACCEPT_KEY}`]);
+  });
+
+  it('keeps what the shell wrote after Enter with the command when it ran it', async () => {
+    const { editor, grid, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo hi\r');
+    await settle();
+    editor.write(`echo hi\r\r\n${C}hi\r\n`);
+    await settle();
+    expect(grid()).toEqual(['me$ echo hi', 'hi']);
+    expect(moves).toEqual([]);
+  });
+
   it('takes what was typed ahead into the shell’s line', async () => {
     const { editor, sent, screen } = setup();
     // Typed while a command ran.

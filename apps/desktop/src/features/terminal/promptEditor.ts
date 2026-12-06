@@ -281,6 +281,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let typedAhead = false;
   /** After Enter, the shell drew its prompt again (see the `P` mark). */
   let redrawnAfterSend = false;
+  /**
+   * What the shell wrote after Enter, before it drew its prompt again or ran the command (see
+   * the `P` mark).
+   */
+  let sinceSend = '';
   /** The shell's line was not waited for any longer (see `TAKE_MS`): it may still come. */
   let takeLate = false;
   /** The take key was sent and not answered yet; keys typed meanwhile are held (`queued`). */
@@ -394,6 +399,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   /** Jobs queued and not done yet. */
   let pending = 0;
+  /** Output of the session queued and not handled yet (see `write`). */
+  let outputPending = 0;
+  /**
+   * Keys (and commands put in) queued to follow output that came before them (see `afterOutput`).
+   */
+  let inputPending = 0;
   const enqueue = (job: () => Promise<void> | void) => {
     pending++;
     chain = chain
@@ -518,6 +529,43 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     }
   };
 
+  /**
+   * After Enter, the shell drew its prompt again before it read the command: what it wrote
+   * since Enter is output of a background process (a job's report), not of the command. It
+   * goes where the prompt was, as it would have before Enter (see `placeBackground`), and the
+   * prompt is drawn again under it.
+   */
+  const backgroundAfterSend = async () => {
+    await settled();
+    deps.onBackground?.();
+    const to = goTo(bgEnd ?? promptAt);
+    if (to) {
+      write(to);
+      await eraseBelow();
+      write(sinceSend);
+    }
+    await settled();
+    drop(bgEnd);
+    bgEnd = spotHere();
+    bgSinceDraw = true;
+  };
+
+  /** The command sent shows at the prompt drawn again, and starts there. */
+  const movedSent = () => {
+    if (!promptAt || promptAt.row.isDisposed) return;
+    const buf = term.buffer.active;
+    const cursor = buf.baseY + buf.cursorY;
+    if (sent) {
+      sent.from?.dispose();
+      sent.from = term.registerMarker(promptAt.row.line - cursor);
+    }
+    if (echo) {
+      echo.at.row.dispose();
+      echo.at = spotHere();
+    }
+    deps.onChange?.();
+  };
+
   const atPrompt = () => state === 'editing' || state === 'taking';
 
   const handle = async (pieces: Piece[]) => {
@@ -561,6 +609,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             deps.onBackground?.();
             bgSinceDraw = true;
           }
+          if (state === 'submitted') sinceSend += p.text;
           write(p.text);
         }
         continue;
@@ -591,6 +640,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           sent = null;
           lastSent = null;
           state = 'prompt';
+          sinceSend = '';
           reported = false;
           takeLate = false;
           drop(bgEnd);
@@ -617,7 +667,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           if (state === 'idle' || state === 'submitted') {
             // After Enter: the prompt drawn again before the shell read the command (zsh on a
             // resize), not the prompt of a command left open (PS2 has no such mark).
-            if (state === 'submitted') redrawnAfterSend = true;
+            if (state === 'submitted') {
+              redrawnAfterSend = true;
+              if (own && visible(sinceSend)) await backgroundAfterSend();
+              sinceSend = '';
+            }
             write(p.raw);
             break;
           }
@@ -634,6 +688,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             write(p.raw);
             if (redrawnAfterSend) {
               redrawnAfterSend = false;
+              // Under output of a background process: the command shows under it.
+              if (bgSinceDraw) {
+                await afterDrawing(null);
+                movedSent();
+              }
               break;
             }
             // The shell asks for more of the command (a quote left open): it is given up.
@@ -665,6 +724,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           break;
         }
         case 'C':
+          sinceSend = '';
           sent?.from?.dispose();
           sent = null;
           state = 'idle';
@@ -881,6 +941,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     const text = typed.trim() ? typed : '';
     state = 'submitted';
     redrawnAfterSend = false;
+    sinceSend = '';
     typedAhead = false;
     editor.reset();
     sent?.from?.dispose();
@@ -932,21 +993,99 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       return;
     }
     for (const a of editor.feed(data)) {
-      if (a.type === 'submit') submit(a.text);
-      if (a.type === 'eof') toShell('\x04');
-      else if (a.type === 'clear') toShell('\x0c');
-      if (a.type === 'submit' || a.type === 'eof') {
-        // Keys after Enter (several lines run in turn): edited on if the line was empty, else
-        // for the command or the next prompt, as typed ahead.
-        if (!a.rest) return;
-        if (state === 'editing' && a.type === 'submit') handleKeys(a.rest);
-        else {
+      if (a.type === 'submit') {
+        // Not before the output that came before Enter (see `runsLater`).
+        if (runsLater()) later(() => run(a.text, a.rest));
+        else run(a.text, a.rest);
+        return;
+      }
+      if (a.type === 'eof') {
+        toShell('\x04');
+        if (a.rest) {
           typedAhead = true;
           toShell(a.rest);
         }
         return;
       }
+      if (a.type === 'clear') toShell('\x0c');
     }
+  };
+
+  /**
+   * Runs the command edited (Enter); the keys typed after Enter (`rest`, several lines run in
+   * turn) are for the command or the next prompt, as typed ahead. Where the app edits no command any more (it waited, see `runsLater`, and the
+   * shell went on meanwhile), the command and Enter go to the shell as keys.
+   */
+  const run = (text: string, rest: string) => {
+    if (state !== 'editing') {
+      editor.reset();
+      if (!takeKeys(`${text}\r${rest}`)) toShell(`${text}\r${rest}`);
+      return;
+    }
+    submit(text);
+    if (!rest) return;
+    typedAhead = true;
+    toShell(rest);
+  };
+
+  /**
+   * Keys for the shell: the command edited takes them (`true`), or they go to it (`false`, sent
+   * by the caller), see `PromptEditor.input`.
+   */
+  const takeKeys = (data: string): boolean => {
+    if (state === 'taking' || awaitingTake) {
+      queued += data;
+      return true;
+    }
+    if (state !== 'editing') {
+      // For the command running, or ahead into the shell's line (taken at its prompt); after
+      // the command, while it still goes in parts.
+      typedAhead = true;
+      if (sending) {
+        sendHeld += data;
+        return true;
+      }
+      return false;
+    }
+    if (data === '\t') {
+      deps.onComplete?.();
+      return true;
+    }
+    handleKeys(data);
+    redraw();
+    deps.onChange?.();
+    return true;
+  };
+
+  /** Replaces the command edited with `text`, and runs it with `go`. */
+  const putLine = (text: string, go: boolean) => {
+    editor.set(text.replace(/\r\n?/g, '\n'));
+    if (!go) redraw();
+    else if (runsLater()) later(() => run(editor.text, ''));
+    else submit(editor.text);
+    deps.onChange?.();
+  };
+
+  /**
+   * Called from `input` or `put`, not from the queue (what is queued then came before).
+   */
+  let direct = false;
+  /**
+   * A command runs after the output that came before Enter, as the shell wrote it first:
+   * until that is handled it is not known whether it goes above the prompt (output of a
+   * background process, a job's report) nor where the prompt is, and the command would be run
+   * at the prompt as it was, with that output in its rows. Keys typed after Enter wait for the
+   * command (see `later`), and so come after it, as they would without the wait. Keys that
+   * only edit the line do not wait: what the line is is read as they are typed (↑ at an empty
+   * prompt), and the output does not depend on it.
+   */
+  const runsLater = () => direct && (outputPending > 0 || inputPending > 0);
+  const later = (job: () => void) => {
+    inputPending++;
+    enqueue(() => {
+      inputPending--;
+      if (!disposed) job();
+    });
   };
 
   return {
@@ -968,8 +1107,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         return;
       }
       carry = rest;
+      outputPending++;
       enqueue(async () => {
-        await handle(pieces);
+        try {
+          await handle(pieces);
+        } finally {
+          outputPending--;
+        }
         // Once the terminal parsed it, without holding up the output after it.
         if (done) void settled().then(done);
       });
@@ -977,35 +1121,36 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     input: (data) => {
       // The terminal answering the shell, not keys.
       if (REPORT.test(data)) return false;
-      if (state === 'taking' || awaitingTake) {
-        queued += data;
+      // After a command waiting to run: after it.
+      if (inputPending > 0) {
+        later(() => {
+          if (!takeKeys(data)) toShell(data);
+        });
         return true;
       }
-      if (state !== 'editing') {
-        // For the command running, or ahead into the shell's line (taken at its prompt); after
-        // the command, while it still goes in parts.
-        typedAhead = true;
-        if (sending) {
-          sendHeld += data;
-          return true;
-        }
-        return false;
+      direct = true;
+      try {
+        return takeKeys(data);
+      } finally {
+        direct = false;
       }
-      if (data === '\t') {
-        deps.onComplete?.();
-        return true;
-      }
-      handleKeys(data);
-      redraw();
-      deps.onChange?.();
-      return true;
     },
-    put: (text, run) => {
+    put: (text, go) => {
+      if (inputPending > 0) {
+        later(() => {
+          if (state === 'editing') putLine(text, go);
+          // The shell went on meanwhile: the command is edited at its next prompt.
+          else restore = `${restore ?? ''}${text}`;
+        });
+        return true;
+      }
       if (state !== 'editing') return false;
-      editor.set(text.replace(/\r\n?/g, '\n'));
-      if (run) submit(editor.text);
-      else redraw();
-      deps.onChange?.();
+      direct = true;
+      try {
+        putLine(text, go);
+      } finally {
+        direct = false;
+      }
       return true;
     },
     line: () => (state === 'editing' ? { text: editor.text, cursor: editor.cursor } : null),
