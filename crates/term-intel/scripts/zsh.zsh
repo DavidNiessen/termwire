@@ -138,7 +138,7 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     # The keys bound below (with the nonce): what the app sends goes with them.
     printf '\e]633;P;Keys=%s;csi\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
     [[ ${TERMWIRE_EDITOR-} == 1 ]] &&
-      printf '\e]633;P;Editor=%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
+      printf '\e]633;P;Editor=%s;redraw\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
     __sshc_jobs
     # Slow (git): after the prompt mark, not holding up the card of the command.
     __sshc_list "$__sshc_ran"
@@ -157,9 +157,10 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   }
   # Keys no keyboard sends, which the app sends: on Shift+Enter to put a new line into the
   # command, to stop a background job, and while it edits the command line itself, to take
-  # what was typed ahead into the shell's line (reported, and taken out of the line), to
-  # empty the line before a command is sent and to run it. Enter in the shell's own line then
-  # runs nothing: the line is reported to run (`;run`), and Termwire sends it back to run.
+  # what was typed ahead into the shell's line (reported, and taken out of the line), to draw
+  # the prompt again under output of the background, to empty the line before a command is
+  # sent and to run it. Enter in the shell's own line then runs nothing: the line is reported
+  # to run (`;run`), and Termwire sends it back to run.
   __sshc_newline() { LBUFFER+=$'\n'; }
   __sshc_take() {
     emulate -L zsh
@@ -169,11 +170,16 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     BUFFER=
   }
   __sshc_enter() { __sshc_take ';run'; }
+  # Where another program paints the screen (Windows' console), Termwire cannot move the prompt
+  # under output of a process in the background: zle draws it again on the next row (as after
+  # its own report that a job ended), the output above it kept.
+  __sshc_redraw() { zle -I; }
   zle -N __sshc_newline
   zle -N __sshc_stop_key
   zle -N __sshc_data
   zle -N __sshc_take
   zle -N __sshc_enter
+  zle -N __sshc_redraw
   () {
     local km i
     for km in emacs viins vicmd; do
@@ -183,6 +189,7 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
       bindkey -M $km '\e[2429~' __sshc_take
       bindkey -M $km '\e[2430~' kill-buffer
       if [[ ${TERMWIRE_EDITOR-} == 1 ]]; then
+        bindkey -M $km '\e[2431~' __sshc_redraw
         bindkey -M $km '\e[2432~' accept-line
         bindkey -M $km '^M' __sshc_enter
         bindkey -M $km '^J' __sshc_enter

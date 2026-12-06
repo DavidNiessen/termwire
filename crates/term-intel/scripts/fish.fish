@@ -157,15 +157,27 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         printf '\e]633;P;Line=%s;%s%s\a' "$__sshc_n" "$c" "$argv[1]"
         commandline ''
     end
-    # The keys the app sends (those above, and the one that stops a job, then its data keys),
-    # reported at each prompt with the nonce. fish 3 binds keys no keyboard sends (`csi`); fish 4
-    # reads keys itself and knows only keys a keyboard has (`f`): Ctrl+Alt+Shift+F9, F10, F12 and
-    # F11, and as data keys Ctrl+Alt+F5 to F12 (0 to 7) and Alt+Shift+F5 to F12 (8 to 15).
+    # Where another program paints the screen (Windows' console), Termwire cannot move the prompt
+    # under output of a process in the background: a key it sends has fish draw it again there.
+    # fish draws it from where it believes the prompt starts, as many rows up from the line typed
+    # on as the prompt has over it: as many rows as the prompt has (a line each, more where it is
+    # wider than the terminal; Termwire's has three) go under the output first.
+    function __sshc_redraw
+        set -l p 0 0 0
+        test "$TERMWIRE_PROMPT" = 1; or set p (__sshc_orig_prompt)
+        string repeat -Nn (math -s0 (count $p) + (string length -- "$p") / $COLUMNS) \n
+        commandline -f repaint
+    end
+    # The keys the app sends (those above, the one that draws the prompt again, and the one that
+    # stops a job, then its data keys), reported at each prompt with the nonce. fish 3 binds keys
+    # no keyboard sends (`csi`); fish 4 reads keys itself and knows only keys a keyboard has
+    # (`f`): Ctrl+Alt+Shift+F9, F10, F12, F7 and F11, and as data keys Ctrl+Alt+F5 to F12 (0 to 7)
+    # and Alt+Shift+F5 to F12 (8 to 15).
     set -g __sshc_keys f
-    set -g __sshc_k ctrl-alt-shift-f{9,10,12} enter ctrl-j ctrl-alt-shift-f11 ctrl-alt-f(seq 5 12) alt-shift-f(seq 5 12)
+    set -g __sshc_k ctrl-alt-shift-f{9,10,12} enter ctrl-j ctrl-alt-shift-f11 ctrl-alt-f(seq 5 12) alt-shift-f(seq 5 12) ctrl-alt-shift-f7
     if set -q __sshc_f3
         set __sshc_keys csi
-        set __sshc_k \e\[2429~ \e\[2430~ \e\[2432~ \r \n \e\[2428~ \e\[(seq 2440 2455)~
+        set __sshc_k \e\[2429~ \e\[2430~ \e\[2432~ \r \n \e\[2428~ \e\[(seq 2440 2455)~ \e\[2431~
         function __sshc_postexec --on-event fish_postexec
             printf '\e]133;D;%s\a' $status
         end
@@ -186,6 +198,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         end
         set -q __sshc_editor; or continue
         bind -M $m $__sshc_k[1] __sshc_take
+        bind -M $m $__sshc_k[23] __sshc_redraw
         bind -M $m $__sshc_k[2] 'commandline ""'
         bind -M $m $__sshc_k[3] execute
         for k in $__sshc_k[4..5]
@@ -213,7 +226,7 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             printf '\e]633;P;Newline=alt\a'
             # Termwire edits the line (with the session's nonce, and fish 4's keys): each drawing
             # of the prompt is marked where it starts.
-            set -q __sshc_editor; and printf '\e]633;P;Editor=%s\a\e]133;P;k=i\a' "$__sshc_n"
+            set -q __sshc_editor; and printf '\e]633;P;Editor=%s;redraw\a\e]133;P;k=i\a' "$__sshc_n"
             __sshc_restore_status $ec
             if test "$TERMWIRE_PROMPT" = 1
                 # A line for the chips and one of space, then the line typed on.

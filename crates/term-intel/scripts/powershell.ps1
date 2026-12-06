@@ -357,6 +357,19 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $Global:__VpPaints = if ([Environment]::OSVersion.Platform -eq 'Win32NT') { ';paints' } else { '' }
     } catch {}
   }
+  # There, Termwire cannot move the prompt under output of a process in the background either:
+  # Ctrl+Alt+Shift+F7 has PSReadLine draw it again on a row of its own under that output (which
+  # stays), with what is typed into its line.
+  $Global:__VpRedraw = ''
+  if ($Global:__VpEditor) {
+    try {
+      Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F7' -ErrorAction Stop -ScriptBlock {
+        if ([Console]::CursorLeft -gt 0) { [Console]::Write("`r`n") }
+        [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, [Console]::CursorTop)
+      }
+      $Global:__VpRedraw = ';redraw'
+    } catch {}
+  }
   # `command &` runs it as a job in PowerShell 7. Windows PowerShell 5.1 does not know it: there
   # it runs as `Start-Job` in the current folder (history keeps the line as typed).
   function Global:__VpBackground([string]$line) {
@@ -414,7 +427,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     # The keys bound above (with the nonce): what Termwire sends goes with them.
     if ($Global:__VpStops -or $Global:__VpEditor) { $out += "$e]633;P;Keys=$n;ps$a" }
     if ($Global:__VpStops) { $out += __VpJobs }
-    if ($Global:__VpEditor) { $out += "$e]633;P;Editor=$n$Global:__VpPaints$a$e]133;P;k=i$a" }
+    if ($Global:__VpEditor) { $out += "$e]633;P;Editor=$n$Global:__VpPaints$Global:__VpRedraw$a$e]133;P;k=i$a" }
     # Where the lines after the first of a command start (PSReadLine's continuation prompt).
     try { $out += "$e]633;P;Continuation=$(__VpEsc (Get-PSReadLineOption).ContinuationPrompt)$a" } catch {}
     $loc = $executionContext.SessionState.Path.CurrentLocation
