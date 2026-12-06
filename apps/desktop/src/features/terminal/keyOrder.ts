@@ -4,24 +4,34 @@
  *
  * Output of the session reaches the terminal some time after it arrives: the command edited at
  * the prompt handles it first (see `promptEditor.ts`), then xterm parses it in a later task.
- * Until then the prompt it draws is not known (its marks are not parsed yet), so a key whose
- * meaning depends on the prompt, such as Shift+Enter (a new line in the command at a prompt
- * with integration, Enter elsewhere), is decided only once that output is parsed. Keys typed
- * after it wait for it, so they still reach the shell in the order they were typed.
+ * What a key means can depend on that output: at a prompt Ctrl+R searches the history and
+ * Shift+Enter puts a new line into the command, while a command runs both go to it; a
+ * full-screen program keeps keys the app would take otherwise. When output that changes that
+ * (the shell's prompt and command marks, a full-screen program starting or ending) has arrived
+ * but is not parsed yet, such a key is decided only once it is, and keys typed after it wait
+ * for it, so they still reach the shell in the order they were typed. Other output (a command
+ * printing a lot) holds nothing up: Ctrl+C goes at once however far behind the terminal is.
  */
 export class KeyOrder {
   /** Pieces of output that arrived. */
   private arrived = 0;
+  /** The last of them that changes what keys mean (see `changesKeys`). */
+  private marked = 0;
   /** Pieces of output parsed by the terminal (they are parsed in the order they arrived). */
   private parsed = 0;
+  /** The end of the last piece, where a mark may start that the next one ends. */
+  private carry = '';
   /** What waits, in the order it came: each once `after` pieces of output are parsed. */
   private queue: { after: number; run: () => void }[] = [];
   /** A job of the queue is running: what it sends goes at once, before what waits after it. */
   private running = false;
 
   /** Output arrived: call what this returns once the terminal parsed it. */
-  output(): () => void {
+  output(data: string | Uint8Array): () => void {
     const n = ++this.arrived;
+    const { found, carry } = changesKeys(data, this.carry);
+    this.carry = carry;
+    if (found) this.marked = n;
     let done = false;
     return () => {
       if (done) return;
@@ -31,9 +41,9 @@ export class KeyOrder {
     };
   }
 
-  /** Whether output arrived that the terminal has not parsed yet. */
-  behind(): boolean {
-    return this.parsed < this.arrived;
+  /** Whether output arrived, not parsed yet, that may change what a key means. */
+  pending(): boolean {
+    return this.parsed < this.marked;
   }
 
   /** Whether something waits (keys typed now go after it). */
@@ -41,9 +51,12 @@ export class KeyOrder {
     return this.queue.length > 0;
   }
 
-  /** Runs `job` once the output that arrived so far is parsed, after what waits already. */
+  /**
+   * Runs `job` once the output that arrived so far and changes what keys mean is parsed, after
+   * what waits already.
+   */
   afterOutput(job: () => void): void {
-    this.queue.push({ after: this.arrived, run: job });
+    this.queue.push({ after: this.marked, run: job });
     this.flush();
   }
 
@@ -73,4 +86,45 @@ export class KeyOrder {
       this.running = false;
     }
   }
+}
+
+/**
+ * What changes what keys mean: a mark or report of shell integration (`OSC 133;…` and
+ * `OSC 633;…`: a prompt, a command starting or ending), or a full-screen program starting or
+ * ending (the alternate screen, `CSI ?1049h` and the older `?1047`, `?47`).
+ */
+// eslint-disable-next-line no-control-regex
+const CHANGES_KEYS = /\x1b(?:\](?:133|633);|\[\?(?:1049|1047|47)[hl])/g;
+/** The longest of them, less one: what a piece keeps of its end for the next. */
+const CARRY = 7;
+
+/**
+ * Whether `data` (after `carry`, the end of the piece before it) has something that changes
+ * what keys mean, and what to carry to the next piece.
+ */
+export function changesKeys(
+  data: string | Uint8Array,
+  carry: string,
+): { found: boolean; carry: string } {
+  const text = typeof data === 'string' ? data : ascii(data);
+  const all = carry + text;
+  let found = false;
+  CHANGES_KEYS.lastIndex = 0;
+  for (let m = CHANGES_KEYS.exec(all); m; m = CHANGES_KEYS.exec(all)) {
+    // Not one the piece before had whole (it counted there).
+    if (m.index + m[0].length > carry.length) {
+      found = true;
+      break;
+    }
+  }
+  return { found, carry: all.slice(-CARRY) };
+}
+
+/** The bytes as characters, one each (the marks are ASCII; other bytes only need to stay apart). */
+function ascii(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    out += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + 8192)));
+  }
+  return out;
 }

@@ -2861,6 +2861,64 @@ test('Shift+Enter puts a new line into the command; it runs as one block', async
   await expect(card.locator('.vp-card-body')).toHaveText(/one\s*two/);
 });
 
+interface KeyHook {
+  __mockOnOutput: (f: ((text: string) => void) | null) => void;
+  /** What the test typed so far (see `keyAsPromptComes`). */
+  __typed?: string;
+  /** The key went, and what had been typed by then. */
+  __keyWent?: { typed: string };
+}
+
+/**
+ * Presses key `init` the moment the prompt after the next command reaches the app, before the
+ * terminal parsed it (what the key means there is not known yet). Wait for it with `keyWent`.
+ */
+async function keyAsPromptComes(
+  page: Page,
+  init: { key: string; code: string; shiftKey?: boolean; ctrlKey?: boolean },
+) {
+  await page.evaluate((key) => {
+    const w = window as unknown as KeyHook;
+    w.__typed = '';
+    let ran = false;
+    w.__mockOnOutput((text) => {
+      // The prompt after the command (not one drawn before it started).
+      if (text.includes('\x1b]133;C')) ran = true;
+      if (!ran || !text.includes('\x1b]133;B')) return;
+      w.__mockOnOutput(null);
+      // After the shell's own work (it puts back a line typed ahead), still before xterm parses
+      // the output (a later task).
+      queueMicrotask(() => {
+        document
+          .querySelector('.xterm-helper-textarea')
+          ?.dispatchEvent(
+            new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }),
+          );
+        w.__keyWent = { typed: w.__typed ?? '' };
+      });
+    });
+  }, init);
+}
+
+/** Types `text`, noting it was (see `keyAsPromptComes`). */
+async function typeNoted(page: Page, text: string) {
+  await page.keyboard.type(text);
+  await page.evaluate((t) => {
+    const w = window as unknown as KeyHook;
+    w.__typed = `${w.__typed ?? ''}${t}`;
+  }, text);
+}
+
+/** What had been typed when the key of `keyAsPromptComes` went. */
+async function keyWent(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as KeyHook).__keyWent), {
+      timeout: 10_000,
+    })
+    .toBeTruthy();
+  return page.evaluate(() => (window as unknown as KeyHook).__keyWent?.typed);
+}
+
 test('Shift+Enter pressed as the prompt comes, before the terminal read it, is a new line', async ({
   page,
   isMobile,
@@ -2868,51 +2926,11 @@ test('Shift+Enter pressed as the prompt comes, before the terminal read it, is a
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
   await expect.poll(() => screenRows(page)).toContainEqual(expect.stringMatching(/\$ ?$/));
-  interface Hooked {
-    __mockOnOutput: (f: ((text: string) => void) | null) => void;
-    /** `echo one` was typed (ahead, while the command runs). */
-    __typedAhead?: boolean;
-    /** Shift+Enter went, and whether `echo one` had been typed by then. */
-    __shiftEnter?: { afterTyping: boolean };
-  }
-  // Shift+Enter the moment the next prompt's output reaches the app, before xterm parsed it
-  // (whether the shell is at a prompt is not known then).
-  await page.evaluate(() => {
-    const w = window as unknown as Hooked;
-    let ran = false;
-    w.__mockOnOutput((text) => {
-      // The prompt after the command (not one drawn before it started).
-      if (text.includes('\x1b]133;C')) ran = true;
-      if (!ran || !text.includes('\x1b]133;B')) return;
-      w.__mockOnOutput(null);
-      // After the shell's own work (it puts back the line typed ahead), still before xterm
-      // parses the output (a later task).
-      queueMicrotask(() => {
-        document.querySelector('.xterm-helper-textarea')?.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key: 'Enter',
-            code: 'Enter',
-            shiftKey: true,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-        w.__shiftEnter = { afterTyping: w.__typedAhead === true };
-      });
-    });
-  });
-  await page.keyboard.type('sleep 3');
-  await page.keyboard.press('Enter');
+  await keyAsPromptComes(page, { key: 'Enter', code: 'Enter', shiftKey: true });
+  await page.keyboard.type('sleep 3\r');
   // Typed while it runs: the shell reads it at its next prompt.
-  await page.keyboard.type('echo one');
-  await page.evaluate(() => {
-    (window as unknown as Hooked).__typedAhead = true;
-  });
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as Hooked).__shiftEnter), {
-      timeout: 10_000,
-    })
-    .toEqual({ afterTyping: true });
+  await typeNoted(page, 'echo one');
+  expect(await keyWent(page)).toBe('echo one');
   await page.keyboard.type('echo two');
   // Two lines at the prompt, nothing run yet.
   await expect.poll(() => screenRows(page)).toContainEqual('echo two');
@@ -2922,6 +2940,24 @@ test('Shift+Enter pressed as the prompt comes, before the terminal read it, is a
   await expect(card).toHaveCount(1);
   await expect(card.locator('header .vp-card-line')).toHaveText([/echo one$/, 'echo two']);
   await expect(card.locator('.vp-card-body')).toHaveText(/one\s*two/);
+});
+
+test('Ctrl+R pressed as the prompt comes, before the terminal read it, searches the history', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await expect.poll(() => screenRows(page)).toContainEqual(expect.stringMatching(/\$ ?$/));
+  await keyAsPromptComes(page, { key: 'r', code: 'KeyR', ctrlKey: true });
+  await page.keyboard.type('sleep 1\r');
+  await keyWent(page);
+  // Not taken for a key of the command running then.
+  const search = page.getByTestId('history-popup');
+  await search.getByRole('combobox').fill('nginx');
+  await expect(search.getByRole('option', { name: /systemctl status nginx/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeHidden();
 });
 
 test('a click in the command moves the cursor there; dragging still selects', async ({

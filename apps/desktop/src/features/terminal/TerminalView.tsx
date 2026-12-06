@@ -165,6 +165,7 @@ import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
 import { KeyOrder } from './keyOrder';
+import { keyPlatform, keyReplay } from './keyReplay';
 import { attachInputBox, boxLastRow, boxedSelection, type InputBox } from './inputBox';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
@@ -185,6 +186,7 @@ import {
   cellAt,
   clickKeys,
   clipboardKey,
+  decidedOnKeydown,
   deleteSelectionKeys,
   editorKey,
   historyOnArrowUp,
@@ -950,11 +952,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (!promptEditorRef.current?.input(data)) sendRaw(data);
     };
     /**
-     * Keys typed wait behind a key that waits for the output before it (Shift+Enter, see
-     * `keyOrder.ts`), so they reach the shell in the order they were typed.
+     * Keys typed wait behind a key that waits for the output before it (see `keyOrder.ts`), so
+     * they reach the shell in the order they were typed.
      */
     const keyOrder = new KeyOrder();
     keyOrderRef.current = keyOrder;
+    /** Handles a key that waited (see `keyReplay.ts`); `null`: keys never wait. */
+    const replayKey = keyReplay(term);
+    /** Keys that waited, handled now. */
+    const replayed = new WeakSet<KeyboardEvent>();
+    const keyboard = keyPlatform();
     // Sends input to the session, or to every terminal of the split when broadcasting.
     const send = (data: string) => keyOrder.inOrder(() => sendNow(data));
     const sendNow = (data: string) => {
@@ -2028,6 +2035,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         e.preventDefault();
         return false;
       }
+      // Output that may change what this key means has come and is not parsed yet (the prompt
+      // after a command: Ctrl+R searches the history there and goes to the command before; a
+      // full-screen program starting or ending): the key is decided once it is, and keys typed
+      // meanwhile wait for it (see `keyOrder.ts`).
+      if (
+        replayKey &&
+        !replayed.has(e) &&
+        (keyOrder.pending() || keyOrder.waiting()) &&
+        decidedOnKeydown(e, { ...keyboard, optionIsMeta: term.options.macOptionIsMeta ?? false })
+      ) {
+        e.preventDefault();
+        keyOrder.afterOutput(() => {
+          replayed.add(e);
+          replayKey(e);
+        });
+        return false;
+      }
       if (ac.handleKey(e)) return false;
       if (e.type !== 'keydown') return true;
       // ↑ at an empty prompt opens the command history (Settings → Terminal);
@@ -2126,21 +2150,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       // Shift+Enter at a prompt puts a new line into the command, as in a text editor (only
       // where the shell's integration reported how it takes one).
-      if (editing() && isShiftEnter(e)) {
-        // Output came that the terminal has not parsed yet (the prompt it draws, its marks):
-        // whether the shell is at a prompt then is known only once it has. Keys typed
-        // meanwhile wait for it (see `keyOrder.ts`).
-        if (keyOrder.behind() || keyOrder.waiting()) {
-          e.preventDefault();
-          keyOrder.afterOutput(() => {
-            if (!shiftEnter()) term.input('\r');
-          });
-          return false;
-        }
-        if (shiftEnter()) {
-          e.preventDefault();
-          return false;
-        }
+      if (editing() && isShiftEnter(e) && shiftEnter()) {
+        e.preventDefault();
+        return false;
       }
       // Only a selection with text in it counts: a click that moved a little selects a few
       // blank cells, and Ctrl+C would then copy nothing instead of interrupting.
@@ -3669,14 +3681,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // buffer, so it waits until xterm has parsed the write (which it does in a later task),
       // and runs at most once a frame however much output arrives.
       const highlighted = settingsRef.current.highlightKeywords ? highlightSoon : undefined;
-      // Keys that depend on what this draws (Shift+Enter at a prompt) wait until it is parsed.
-      const parsed = keyOrderRef.current?.output();
+      const editor = promptEditorRef.current;
+      const text = editor ? decoder.decode(bytes, { stream: true }) : null;
+      // Keys whose meaning depends on what this draws (Ctrl+R at the prompt) wait until it is
+      // parsed (see `keyOrder.ts`).
+      const parsed = keyOrderRef.current?.output(text ?? bytes);
       const done = () => {
         parsed?.();
         highlighted?.();
       };
-      const editor = promptEditorRef.current;
-      if (editor) editor.write(decoder.decode(bytes, { stream: true }), done);
+      if (editor && text !== null) editor.write(text, done);
       else term.write(bytes, done);
     };
     /** Loading integration is over: what the user typed meanwhile goes to the shell. */
