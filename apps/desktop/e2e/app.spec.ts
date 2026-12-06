@@ -1106,8 +1106,14 @@ test('scrolls the tab bar with the mouse wheel, with or without Shift', async ({
   for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Shift+t');
   await expect(strip.getByRole('tab')).toHaveCount(3);
   await expect(strip.getByRole('tab').first().locator('span').first()).toBeVisible();
-  for (let i = 0; i < 27; i++) await page.keyboard.press('Control+Shift+t');
-  await expect(strip.getByRole('tab')).toHaveCount(30);
+  // Then the bar scrolls: tabs are opened until it does, by a few tabs' width (each tab is a
+  // terminal, and opening one is not cheap, so no more than that).
+  const overflow = () => strip.evaluate((el) => el.scrollWidth - el.clientWidth);
+  for (let n = 4; (await overflow()) < 120; n++) {
+    expect(n, 'the tab bar scrolls').toBeLessThanOrEqual(30);
+    await page.keyboard.press('Control+Shift+t');
+    await expect(strip.getByRole('tab')).toHaveCount(n);
+  }
   // The active (newest) tab is in view.
   await expect(strip.getByRole('tab', { selected: true })).toBeInViewport();
   const scrollLeft = () => strip.evaluate((el) => el.scrollLeft);
