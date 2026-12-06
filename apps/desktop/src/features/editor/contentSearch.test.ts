@@ -37,7 +37,14 @@ function match(path: string, line: number): SearchMatch {
 }
 
 const found = (matches: SearchMatch[]): SearchEvent => ({ type: 'matches', matches });
-const done: SearchEvent = { type: 'done', files: 2, truncated: false, error: null };
+const done: SearchEvent = {
+  type: 'done',
+  files: 2,
+  matches: 0,
+  truncated: false,
+  cancelled: false,
+  error: null,
+};
 
 describe('searching the contents of files as the query changes', () => {
   beforeEach(() => {
