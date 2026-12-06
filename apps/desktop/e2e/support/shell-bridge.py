@@ -4,10 +4,11 @@
 
 Usage: shell-bridge.py SCRIPTS SHELL NONCE COLS ROWS DIR. Each line on stdin is JSON,
 {"keys": "..."}: what the app sends to the shell. What the shell writes goes to stdout as base64,
-a line for each read. The shell starts in DIR, an empty folder of its own that is also its home,
+a line for each read. When stdin ends, the shell and everything it started end, and the bridge
+exits once they did: nothing writes into DIR after that. The shell starts in DIR, an empty folder of its own that is also its home,
 with none of the user's startup files (the system's still run).
 """
-import base64, json, os, pty, select, struct, sys, fcntl, termios
+import base64, json, os, pty, select, signal, struct, subprocess, sys, fcntl, termios
 
 SCRIPTS, shell, nonce = sys.argv[1], sys.argv[2], sys.argv[3]
 cols, rows = int(sys.argv[4]), int(sys.argv[5])
@@ -50,3 +51,10 @@ while True:
             line, buf = buf.split(b'\n', 1)
             msg = json.loads(line)
             if 'keys' in msg: os.write(fd, msg['keys'].encode())
+
+# The shell's session (it leads it: pty.fork started one), its jobs too; killed, so it writes
+# nothing on its way out (bash its history).
+subprocess.run(['pkill', '-KILL', '-s', str(pid)], check=False)
+try: os.kill(pid, signal.SIGKILL)
+except ProcessLookupError: pass
+os.waitpid(pid, 0)

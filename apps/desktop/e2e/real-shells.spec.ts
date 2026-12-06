@@ -151,7 +151,7 @@ async function realShell(
       }),
     ]);
   } catch (e) {
-    child.kill();
+    await stop(child);
     throw e;
   } finally {
     clearTimeout(timer);
@@ -161,6 +161,19 @@ async function realShell(
     (window as unknown as { __terminalHandled: () => Promise<void> }).__terminalHandled(),
   );
   return child;
+}
+
+/**
+ * Ends the bridge: its input ends, and it ends the shell and what it started and waits for them
+ * (else bash could still write its history into the folder as it is removed).
+ */
+async function stop(child: ChildProcessWithoutNullStreams) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  child.stdin.end();
+  const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+  await exited;
+  clearTimeout(timer);
 }
 
 /** Writes twice, then runs until the test makes a file `end` in the shell's folder. */
@@ -254,7 +267,7 @@ for (const shell of ['bash', 'zsh', 'fish']) {
           expect((await kinds()).filter((k) => k.includes('JOB1') || NOTICE.test(k))).toEqual([]);
         }
       } finally {
-        child?.kill();
+        if (child) await stop(child);
         rmSync(dir, { recursive: true, force: true });
       }
     });
